@@ -353,14 +353,21 @@
     },
     "reportActions": {
       "menu": "Actions for {{name}}",
+      "scopeDenied": "Your access doesn't cover everything in this report.",
       "deleteTitle": "Delete report?",
       "deleteMessage": "\"{{name}}\" is deleted with all its runs. This can't be undone.",
       "locked": {
         "aiSchedule": "The AI schedule manages this report.",
         "portal": "Customers see it in the customer portal. It can't be changed while Reports is on in the organization's portal settings.",
         "series": "This copy belongs to a multi-org report. Exclude the organization there instead.",
-        "permission": "Your role doesn't have the permission for this."
+        "permission": "Your role doesn't have the permission for this.",
+        "allOrganizations": "Only a user with access to all organizations can change this."
       }
+    },
+    "createLost": {
+      "message": "The connection broke off before the server answered. The report may have been created. Look in the list before you create it again.",
+      "openList": "Open the reports list in a new tab",
+      "continue": "It isn't there, continue"
     },
     "reportPreview": {
       "charts": {
@@ -786,6 +793,7 @@
       "recipients": {
         "contacts": "Organization contacts",
         "whenSaved": "Your choice is saved with the report, not before.",
+        "limit": "Only the first {{max}} contacts and those who already receive the report are shown. Add others by email address.",
         "legacy": "Legacy email addresses",
         "convert": "Convert to contact",
         "converted": "Email address converted to a contact",
@@ -823,10 +831,11 @@
       },
       "runTime": "Run time",
       "runTimeZone": {
-        "org": "The run time is in the time zone of the organization.",
-        "series": "The run time is in the time zone of each organization.",
-        "partner": "The run time is in the time zone of your company."
+        "org": "The run time is in the time zone of the organization. If it has none, the time zone of your company counts, and without that UTC.",
+        "series": "The run time is in the time zone of each organization. If it has none, the time zone of your company counts, and without that UTC.",
+        "partner": "The run time is in the time zone of your company. If it has none, UTC counts."
       },
+      "storedTime": "The saved value is \"{{value}}\". The report runs at 09:00 until you set a time.",
       "schedule": "Schedule",
       "scheduleDetail": {
         "day": "Day {{date}}",
@@ -943,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure a report from scratch or start with a blank configuration.",
       "newReport": "New report",
+      "copyLimited_one": "This copy covers only the {{count}} site that the saved report covers.",
+      "copyLimited_other": "This copy covers only the {{count}} sites that the saved report covers.",
       "custom": "Custom",
       "description": "Start from curated templates and tailor the details before publishing.",
       "errors": {
@@ -994,9 +1005,6 @@
         "lastFullMonth": "Last full month",
         "asOfRunDate": "As of run date",
         "format": "Format"
-      },
-      "success": {
-        "created": "Created \"{{name}}\". Generate it from the Reports list."
       },
       "syncing": "Syncing templates...",
       "search": "Search templates and saved reports",
@@ -1091,8 +1099,7 @@
         "contactsLoading": "Loading organization contacts…",
         "contactsFailed": "Could not load this organization's contacts. You can still add email addresses.",
         "noContacts": "This organization has no contacts with an email address.",
-        "removeEmail": "Remove {{email}}",
-        "recipientsFailed": "The report \"{{name}}\" was created, but its recipients could not all be added. Add them from the report."
+        "removeEmail": "Remove {{email}}"
       },
       "standardRange": "Standard"
     },

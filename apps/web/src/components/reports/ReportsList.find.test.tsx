@@ -101,6 +101,55 @@ describe('finding a report in the list', () => {
   });
 });
 
+describe('a filter whose rows cannot be read', () => {
+  it('leaves no rows of the former filter, no Load more, and the error stays until a retry works', async () => {
+    let down = false;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (!isList(url)) return ok({ data: [] });
+      if (down) return { ok: false, status: 500, json: () => Promise.resolve({}) };
+      const monthly = url.includes('schedule=monthly');
+      return ok({ data: monthly ? [ROWS[0]] : ROWS, pagination: { page: 1, limit: 50, total: monthly ? 1 : 80 } });
+    });
+    render(<ReportsList />);
+    await screen.findByTestId('reports-list-cut');
+    const user = userEvent.setup();
+    down = true;
+    await user.selectOptions(screen.getByLabelText('Schedule'), 'Monthly');
+    expect(await screen.findByTestId('reports-error')).toBeInTheDocument();
+    expect(names()).toEqual([]);
+    expect(screen.queryByTestId('reports-list-cut')).toBeNull();
+    // Not "nothing matches": nobody knows. The filter stays within reach.
+    expect(screen.queryByTestId('reports-no-match')).toBeNull();
+    expect(screen.getByLabelText('Schedule')).toHaveValue('monthly');
+    down = false;
+    await user.click(within(screen.getByTestId('reports-error')).getByRole('button'));
+    await waitFor(() => expect(names()).toEqual(['b']));
+    expect(screen.queryByTestId('reports-error')).toBeNull();
+  });
+});
+
+describe('the heads of the table', () => {
+  it('have one style, and a head on two lines keeps its text on the left', async () => {
+    render(<ReportsList />);
+    await screen.findByTestId('report-row-a');
+    const heads = within(screen.getAllByRole('table')[0]!).getAllByRole('columnheader');
+    expect(heads).toHaveLength(7);
+    // A browser does not hand capitals and tracking on to a sort button.
+    expect(heads[0]!.closest('tr')!.className).not.toMatch(/uppercase|tracking|font-semibold/);
+    for (const head of heads) expect(head).toHaveClass('font-medium');
+    for (const button of heads.flatMap((head) => within(head).queryAllByRole('button'))) expect(button.parentElement).toHaveClass('[&>button]:text-left');
+  });
+
+  it('the fixed head is opaque and has the colour of its row', async () => {
+    render(<ReportsList />);
+    await screen.findByTestId('report-row-a');
+    const fixed = screen.getByRole('columnheader', { name: 'Actions' });
+    expect(fixed.closest('thead')).toHaveClass('bg-muted/40');
+    expect(fixed).toHaveClass('sticky', 'bg-card', 'from-muted/40', 'to-muted/40');
+    expect(fixed).not.toHaveClass('bg-muted');
+  });
+});
+
 describe('the tabs', () => {
   it('are in the address, and Back leads to the one before', async () => {
     render(<ReportsList />);

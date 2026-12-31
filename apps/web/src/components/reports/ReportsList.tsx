@@ -156,7 +156,8 @@ type ReportsListProps = {
 
 /** The column of the row menu stays in sight while the table scrolls sideways. */
 const ACTIONS_CELL = 'sticky right-0 bg-card';
-const ACTIONS_HEAD = 'sticky right-0 bg-muted px-4 py-3 text-right';
+/** The colour of the row of heads (`bg-muted/40`) over the card, opaque: nothing shines through while the table scrolls. */
+const ACTIONS_HEAD = 'sticky right-0 bg-card bg-linear-to-r from-muted/40 to-muted/40 px-4 py-3 text-right font-medium';
 
 /** Extract the filename from a Content-Disposition header, if present. */
 function parseContentDispositionFilename(header: string | null): string | null {
@@ -195,6 +196,8 @@ export default function ReportsList({ timezone }: ReportsListProps) {
   const [runsError, setRunsError] = useState<LoadError>(UNREAD);
   const [loadingMore, setLoadingMore] = useState<'reports' | 'runs' | null>(null);
   const ownPages = useRef(1);
+  /** The type and schedule that `own` was read with: rows of another filter are never added to it. */
+  const ownFilter = useRef<string | null>(null);
   const runPages = useRef(1);
   /** Which list is on screen (`listKey`): another organization's rows are never shown as this one's. */
   const [shownKey, setShownKey] = useState<string | null>(null);
@@ -334,6 +337,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
   const fetchReports = useCallback(async () => {
     const seq = ++fetchSeq.current;
     const isCurrent = () => seq === fetchSeq.current;
+    const filter = `${view.type ?? ''}/${view.schedule ?? ''}`;
     try {
       setRefreshing(true);
       setLoadError(null);
@@ -357,6 +361,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
       if (!isCurrent()) return;
       setShownKey(listKey);
       setOwn(ownRows);
+      ownFilter.current = filter;
       setPartnerWide(partnerWideResult.rows);
       setPartnerWideIncomplete(!partnerWideResult.complete);
       setSeriesDetails(seriesResult.rows);
@@ -365,11 +370,12 @@ export default function ReportsList({ timezone }: ReportsListProps) {
       if (seriesResult.forbidden) setSeriesForbidden(true);
     } catch (err) {
       if (!isCurrent()) return;
+      if (ownFilter.current !== filter) setOwn(NO_ROWS);
       setLoadError(loadErrorFromThrown(err) ?? UNREAD);
     } finally {
       if (isCurrent()) setRefreshing(false);
     }
-  }, [mergePartnerWide, fetchPartnerWideReports, readOwnPages, grouped, listKey]);
+  }, [mergePartnerWide, fetchPartnerWideReports, readOwnPages, grouped, listKey, view.type, view.schedule]);
 
   const loadMoreReports = async () => {
     // A refresh that starts meanwhile wins; this page is then dropped.
@@ -647,7 +653,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
       direction={view.dir ?? 'asc'}
       onSort={(key) => updateView(nextSort(view, key), false)}
       testId={`reports-sort-${sort}`}
-      className="px-4"
+      className="px-4 [&>button]:text-left"
     />
   );
   /** Generate, Edit and Delete, after the last result, which can be opened whoever manages the report. */
@@ -807,7 +813,8 @@ export default function ReportsList({ timezone }: ReportsListProps) {
       testId="reports-error"
     />
   );
-  if (loadFailure && (reports.length === 0 || loadError?.kind === 'forbidden')) return loadFailure;
+  // With a filter set the page stays, so that the filter can be taken back.
+  if (loadFailure && ((reports.length === 0 && !(loaded && narrowed)) || loadError?.kind === 'forbidden')) return loadFailure;
 
   return (
     <div className="space-y-6">
@@ -917,7 +924,7 @@ export default function ReportsList({ timezone }: ReportsListProps) {
                 <ReportsFilterChips value={view.filter} onChange={(filter) => updateView({ ...view, filter })} />
               </div>
             )}
-            {entries.length === 0 && refreshing ? (
+            {entries.length === 0 && loadError ? null : entries.length === 0 && refreshing ? (
               <LoadingState layout="rows" columns={7} testId="reports-refreshing" />
             ) : entries.length === 0 && !narrowed ? (
             <div className="rounded-lg border border-dashed p-12 text-center">
@@ -939,14 +946,14 @@ export default function ReportsList({ timezone }: ReportsListProps) {
               <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-muted/40">
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <tr className="text-left text-xs font-medium text-muted-foreground">
                     {sortHead('name', t('reports.reportsList.table.name'))}
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.table.covers')}
                     </th>
                     {sortHead('type', t('reports.reportsList.table.type'))}
                     {sortHead('schedule', t('reports.reportsList.table.schedule'))}
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.table.format')}
                     </th>
                     {sortHead('lastGenerated', t('reports.reportsList.table.lastGenerated'))}
@@ -1044,21 +1051,21 @@ export default function ReportsList({ timezone }: ReportsListProps) {
               <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-muted/40">
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-3">
+                  <tr className="text-left text-xs font-medium text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.report')}
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.organization')}
                     </th>
-                    <th className="px-4 py-3">{t('reports.series.list.runsSeriesColumn')}</th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">{t('reports.series.list.runsSeriesColumn')}</th>
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.status')}
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.started')}
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="px-4 py-3 font-medium">
                       {t('reports.reportsList.runsTable.completed')}
                     </th>
                     <th className={ACTIONS_HEAD}>

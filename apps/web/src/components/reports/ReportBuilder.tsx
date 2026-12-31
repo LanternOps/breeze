@@ -53,8 +53,10 @@ import {
 import { ReportDateRangeField, dateRangeIssue } from './ReportDateRangeField';
 import { FixedFiltersLine } from './FixedFiltersLine';
 import { ReportLivePreview } from './ReportLivePreview';
-import { refusalReason, rowsKey, type GenerateReportRequest } from './previewRequest';
-import { ContactRecipientsField, useContactRecipients, type ContactOption } from './contactRecipients';
+import { deniedReason, refusalReason, rowsKey, type GenerateReportRequest } from './previewRequest';
+import { ContactRecipientsField, useContactRecipients, type ContactOption, openWithFailedContacts } from './contactRecipients';
+import { ReportCreateLost } from './ReportCreateLost';
+import { isRunTime } from './storedSchedule';
 import { UnappliedRulesNotice, ruleFieldSection } from './UnappliedRulesNotice';
 
 export type ReportBuilderFormValues = {
@@ -118,6 +120,8 @@ type ReportBuilderProps = {
    */
   /** A text is the reason; `true` means an option above the form is not valid. */
   submitBlocked?: boolean | string;
+  /** A save started or ended: a host with options of its own locks them meanwhile. */
+  onSavingChange?: (saving: boolean) => void;
   /** `generated` is the /reports/generate response and `request` what was asked; both only in adhoc mode. */
   onSubmit?: (generated?: unknown, request?: GenerateReportRequest) => void | Promise<void>;
   /** Adhoc mode: show the report this request makes. */
@@ -167,6 +171,9 @@ const weekDays = [
   { value: 'sunday', label: 'Sunday' }
 ];
 
+/** Stored on a report, but not a day that the form offers: shown as it is. */
+const isUnknownDay = (day: string) => !weekDays.some(({ value }) => value === day);
+
 /** What a performance report without a period covers (metricsStore `reportRange`). */
 const PERFORMANCE_DEFAULT_DAYS = 30;
 
@@ -189,6 +196,7 @@ export default function ReportBuilder({
   defaultOrgId,
   reportOrgId,
   submitBlocked = false,
+  onSavingChange,
   onSubmit,
   onPreview,
   onRequestChange,
@@ -262,6 +270,11 @@ export default function ReportBuilder({
   const [emailInput, setEmailInput] = useState('');
   const [emailError, setEmailError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    onSavingChange?.(saving);
+  }, [saving, onSavingChange]);
+  /** The request that makes the report got no answer: it may exist. */
+  const [createLost, setCreateLost] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string>();
   // Device groups the report is scoped to (#13138): config.filters.groupIds.
@@ -296,6 +309,8 @@ export default function ReportBuilder({
   const recipientsLocked = permissions !== undefined && !can('reports', 'export');
   /** What the last save already stored, when the part after it failed. */
   const savedPart = useRef<string | null>(null);
+  /** A change of the organizations got no answer or an error: which ones the server has is not known. */
+  const targetsUnsure = useRef(false);
 
   // Group scope applies only to the report types whose generator reads it. A
   // new series drops the ids the partner picker does not list (organization
@@ -532,9 +547,11 @@ export default function ReportBuilder({
           savedPart.current = definitionKey;
         }
         // Only when changed: PUT /targets bumps the revision and reconciles.
-        if (!sameTargets(targets, { targetMode: series.series.targetMode, orgIds: series.targets })) {
+        if (targetsUnsure.current || !sameTargets(targets, { targetMode: series.series.targetMode, orgIds: series.targets })) {
           try {
+            targetsUnsure.current = true;
             await replaceSeriesTargets(id, targets, { errorFallback: t('reports.series.builder.targetsFailed') });
+            targetsUnsure.current = false;
           } catch (err) {
             setError(t('reports.series.builder.targetsFailed'));
             throw err;
@@ -554,6 +571,7 @@ export default function ReportBuilder({
       void navigateTo(id ? `/reports#series/${id}` : '/reports');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (!series && err instanceof ActionError && err.status === 0) setCreateLost(true);
       if (!(err instanceof ActionError)) {
         setError((shown) => shown ?? (err instanceof Error ? err.message : t('reports.series.builder.saveFailed')));
       }
@@ -564,7 +582,7 @@ export default function ReportBuilder({
 
   const handleFormSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitBlocked || periodIssue) return;
+    if (submitBlocked || periodIssue || createLost) return;
     setError(undefined);
     setEmailError(undefined);
 
@@ -608,7 +626,7 @@ export default function ReportBuilder({
             }),
           errorFallback: t('reports.reportBuilder.errors.generateReport'),
           // Some refusals hold a code in `error` and their words in `message`.
-          friendly: (_code, _message, body) => refusalReason(409, body) ?? undefined,
+          friendly: (_code, _message, body) => refusalReason(409, body) ?? deniedReason(body),
           onUnauthorized: () => {
             void navigateTo('/login', { replace: true });
           }
@@ -640,6 +658,7 @@ export default function ReportBuilder({
                     body: JSON.stringify(payload)
                   }),
             errorFallback: t('reports.reportBuilder.errors.saveReport'),
+            suppressErrorToast: (status) => !isEdit && status === 0,
             onUnauthorized
           });
           if (isEdit) {
@@ -653,22 +672,18 @@ export default function ReportBuilder({
         const failed = !recipients.dirty
           ? null
           : savedId
-            ? await recipients.save(savedId).catch((err: unknown) => {
-                if (isEdit) throw err;
-                // The session ended, but the report is made: this form must not make it again.
-                return { names: '', reason: t('reports.reportBuilder.recipients.updateFailed') };
-              })
-            : { names: '', reason: t('reports.reportBuilder.recipients.updateFailed') };
-        if (failed) {
-          const message = t('reports.reportBuilder.recipients.partFailed', failed);
+            ? await recipients.save(savedId)
+            : { names: recipients.changedNames, reason: t('reports.reportBuilder.recipients.updateFailed') };
+        if (failed && isEdit) {
+          if (failed.sessionEnded) return;
+          const message = t('reports.reportBuilder.recipients.partFailed', { names: failed.names, reason: failed.reason });
           showToast({ type: 'error', message });
-          if (isEdit) {
-            setError(message);
-            return;
-          }
-          // The report exists: its own page is where the rest is done, a second Save here would make another one.
+          setError(message);
+          return;
+        }
+        if (failed) {
           releaseGuard();
-          void navigateTo(savedId ? `/reports/${savedId}/edit` : '/reports');
+          openWithFailedContacts(t, savedId, failed);
           return;
         }
 
@@ -682,6 +697,7 @@ export default function ReportBuilder({
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (mode === 'create' && err instanceof ActionError && err.status === 0) setCreateLost(true);
       if (!(err instanceof ActionError)) {
         setError(err instanceof Error ? err.message : t('reports.reportBuilder.errors.generic'));
       }
@@ -693,7 +709,7 @@ export default function ReportBuilder({
   const scheduleLabel = getScheduleOptionLabel(schedule);
   const scheduleDetail =
     schedule === 'weekly'
-      ? getWeekDayLabel(scheduleDay)
+      ? isUnknownDay(scheduleDay) ? scheduleDay : getWeekDayLabel(scheduleDay)
       : schedule === 'monthly'
         ? scheduleDate === LAST_DAY_OF_MONTH
           ? t('reports.reportBuilder.lastDayOfMonth')
@@ -720,7 +736,8 @@ export default function ReportBuilder({
       onSubmit={handleFormSubmit}
       className={cn('grid gap-6', showLivePreview && 'lg:grid-cols-[minmax(0,1fr)_420px]')}
     >
-      <div className="min-w-0 space-y-6">
+      {/* Nothing typed while a save runs could still be part of it. The ad hoc page saves nothing. */}
+      <fieldset disabled={saving && !adhoc} className="min-w-0 space-y-6">
         {error && (
           <div role="alert" data-testid="report-builder-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
@@ -920,6 +937,11 @@ export default function ReportBuilder({
                     onChange={event => setScheduleTime(event.target.value)}
                     className="h-9 w-full rounded-md border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
+                  {scheduleTime && !isRunTime(scheduleTime) && (
+                    <p data-testid="report-stored-time" className="text-xs text-muted-foreground">
+                      {t('reports.reportBuilder.storedTime', { value: scheduleTime })}
+                    </p>
+                  )}
                 </div>
                 {schedule === 'weekly' && (
                   <div className="space-y-2">
@@ -937,6 +959,7 @@ export default function ReportBuilder({
                           {getWeekDayLabel(day.value)}
                         </option>
                       ))}
+                      {isUnknownDay(scheduleDay) && <option value={scheduleDay}>{scheduleDay}</option>}
                     </select>
                   </div>
                 )}
@@ -1103,6 +1126,7 @@ export default function ReportBuilder({
           </div>
         )}
 
+        {createLost && <ReportCreateLost onContinue={() => setCreateLost(false)} />}
         {blockedReason && (
           <p id="report-builder-blocked" data-testid="report-builder-blocked" className="text-sm text-destructive sm:text-right">
             {blockedReason}
@@ -1137,7 +1161,7 @@ export default function ReportBuilder({
             data-testid="report-builder-submit"
             type="submit"
             aria-describedby={blockedReason ? 'report-builder-blocked' : undefined}
-            disabled={saving || Boolean(submitBlocked) || periodIssue !== null}
+            disabled={saving || createLost || Boolean(submitBlocked) || periodIssue !== null}
             className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -1148,7 +1172,7 @@ export default function ReportBuilder({
                 : t('reports.reportBuilder.actions.saveReport')}
           </button>
         </div>
-      </div>
+      </fieldset>
 
       {showLivePreview && (
       <div data-testid="report-builder-live-preview" className="min-w-0 space-y-6 lg:sticky lg:top-6 self-start">

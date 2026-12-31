@@ -534,7 +534,7 @@ describe('ReportBuilder edit: contacts come from the report\'s own org', () => {
     );
 
     expect(await screen.findByTestId('report-recipient-contact-contact-7')).toHaveTextContent('Nora Northwind');
-    expect(contactsUrls()).toEqual(['/orgs/organizations/org-7/contacts']);
+    expect(contactsUrls()).toEqual(['/orgs/organizations/org-7/contacts?limit=100']);
     const [, init] = fetchWithAuthMock.mock.calls.find(([url]) => String(url).includes('/contacts'))!;
     expect(init).toMatchObject({ orgIdOverride: 'org-7' });
   });

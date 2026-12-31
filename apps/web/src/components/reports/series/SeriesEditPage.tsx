@@ -20,6 +20,7 @@ import { getBrowserTimezone } from '../reportExport';
 import { SeriesDrilldown } from './SeriesDrilldown';
 import { fetchSeriesDetail } from './seriesApi';
 import { seriesBuilderDefaults } from './seriesConfig';
+import { useSeriesAccess } from './useSeriesAccess';
 import type { SeriesDetail } from './types';
 
 type LoadState = 'loading' | 'ready' | 'not_found' | 'error';
@@ -31,6 +32,8 @@ export default function SeriesEditPage({ seriesId }: { seriesId: string }) {
   /** The organizations as last read. `detail` stays what the form was opened with, so a run changes nothing typed. */
   const [orgState, setOrgState] = useState<SeriesDetail | null>(null);
   const [state, setState] = useState<LoadState>('loading');
+  const [saving, setSaving] = useState(false);
+  const { writeReason } = useSeriesAccess();
   const [backupRequired, setBackupRequired] = useState(true);
   const [lifecycleOptions, setLifecycleOptions] = useState<HardwareLifecycleOptions>(DEFAULT_HARDWARE_LIFECYCLE_OPTIONS);
 
@@ -127,6 +130,7 @@ export default function SeriesEditPage({ seriesId }: { seriesId: string }) {
           <SeriesDrilldown detail={orgState} onChanged={() => void refreshOrgs()} timezone={getBrowserTimezone()} editsTargets={false} />
         </section>
       )}
+      <fieldset disabled={saving} className="min-w-0 space-y-6 empty:hidden">
       {series.type === 'security_compliance_posture' && (
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <PostureBackupRequiredField backupRequired={backupRequired} onBackupRequiredChange={setBackupRequired} />
@@ -137,8 +141,11 @@ export default function SeriesEditPage({ seriesId }: { seriesId: string }) {
           <HardwareLifecycleOptionsFields value={lifecycleOptions} onChange={setLifecycleOptions} />
         </div>
       )}
+      </fieldset>
       <ReportBuilder
         mode="edit"
+        onSavingChange={setSaving}
+        submitBlocked={writeReason ?? false}
         series={detail}
         defaultValues={defaultValues}
         baseConfig={baseConfig}

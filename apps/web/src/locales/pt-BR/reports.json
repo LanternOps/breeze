@@ -353,14 +353,21 @@
     },
     "reportActions": {
       "menu": "Ações de {{name}}",
+      "scopeDenied": "Seu acesso não abrange tudo o que há neste relatório.",
       "deleteTitle": "Excluir o relatório?",
       "deleteMessage": "“{{name}}” é excluído com todas as suas execuções. Esta ação não pode ser desfeita.",
       "locked": {
         "aiSchedule": "O agendamento de IA gerencia este relatório.",
         "portal": "Os clientes o veem no portal do cliente. Ele não pode ser alterado enquanto Relatórios estiver ativado nas configurações do portal da organização.",
         "series": "Esta cópia pertence a um relatório de várias organizações. Exclua a organização por lá.",
-        "permission": "Sua função não tem a permissão necessária."
+        "permission": "Sua função não tem a permissão necessária.",
+        "allOrganizations": "Somente um usuário com acesso a todas as organizações pode alterar isso."
       }
+    },
+    "createLost": {
+      "message": "A conexão caiu antes de o servidor responder. O relatório pode ter sido criado. Verifique a lista antes de criá-lo novamente.",
+      "openList": "Abrir a lista de relatórios em uma nova guia",
+      "continue": "Não está lá, continuar"
     },
     "reportPreview": {
       "charts": {
@@ -786,6 +793,7 @@
       "recipients": {
         "contacts": "Contatos da organização",
         "whenSaved": "Sua escolha é salva com o relatório, não antes.",
+        "limit": "São exibidos apenas os primeiros {{max}} contatos e quem já recebe o relatório. Adicione outros pelo endereço de e-mail.",
         "legacy": "Endereços de e-mail legados",
         "convert": "Converter em contato",
         "converted": "Endereço de e-mail convertido em contato",
@@ -823,10 +831,11 @@
       },
       "runTime": "Horário de execução",
       "runTimeZone": {
-        "org": "O horário segue o fuso horário da organização.",
-        "series": "O horário segue o fuso horário de cada organização.",
-        "partner": "O horário segue o fuso horário da sua empresa."
+        "org": "O horário segue o fuso horário da organização. Se ela não tiver um, vale o da sua empresa e, na falta dele, UTC.",
+        "series": "O horário segue o fuso horário de cada organização. Se ela não tiver um, vale o da sua empresa e, na falta dele, UTC.",
+        "partner": "O horário segue o fuso horário da sua empresa. Se ela não tiver um, vale UTC."
       },
+      "storedTime": "O valor salvo é \"{{value}}\". O relatório é executado às 09:00 até você definir um horário.",
       "schedule": "Agenda",
       "scheduleDetail": {
         "day": "Dia {{date}}",
@@ -943,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure um relatório do zero ou comece com uma configuração em branco.",
       "newReport": "Novo relatório",
+      "copyLimited_one": "Esta cópia abrange apenas o {{count}} site abrangido pelo relatório salvo.",
+      "copyLimited_other": "Esta cópia abrange apenas os {{count}} sites abrangidos pelo relatório salvo.",
       "custom": "Personalizado",
       "description": "Comece com modelos selecionados e ajuste os detalhes antes de publicar.",
       "errors": {
@@ -994,9 +1005,6 @@
         "lastFullMonth": "Último mês completo",
         "asOfRunDate": "Na data de execução",
         "format": "Formato"
-      },
-      "success": {
-        "created": "\"{{name}}\" criado. Gere-o na lista de Relatórios."
       },
       "syncing": "Sincronizando modelos...",
       "search": "Pesquisar modelos e relatórios salvos",
@@ -1091,8 +1099,7 @@
         "contactsLoading": "Carregando os contatos da organização…",
         "contactsFailed": "Não foi possível carregar os contatos desta organização. Você ainda pode adicionar endereços de e-mail.",
         "noContacts": "Esta organização não tem contatos com endereço de e-mail.",
-        "removeEmail": "Remover {{email}}",
-        "recipientsFailed": "O relatório \"{{name}}\" foi criado, mas não foi possível adicionar todos os destinatários. Adicione-os pelo relatório."
+        "removeEmail": "Remover {{email}}"
       },
       "standardRange": "Padrão"
     },

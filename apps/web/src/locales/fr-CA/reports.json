@@ -353,14 +353,21 @@
     },
     "reportActions": {
       "menu": "Actions pour {{name}}",
+      "scopeDenied": "Votre accès ne couvre pas tout le contenu de ce rapport.",
       "deleteTitle": "Supprimer le rapport ?",
       "deleteMessage": "« {{name}} » est supprimé avec toutes ses exécutions. Cette action est irréversible.",
       "locked": {
         "aiSchedule": "La planification de l’IA gère ce rapport.",
         "portal": "Les clients le voient dans le portail client. Il ne peut pas être modifié tant que Rapports est activé dans les paramètres du portail de l’organisation.",
         "series": "Cette copie appartient à un rapport multi-organisations. Excluez plutôt l’organisation de ce rapport.",
-        "permission": "Votre rôle n’a pas l’autorisation nécessaire."
+        "permission": "Votre rôle n’a pas l’autorisation nécessaire.",
+        "allOrganizations": "Seule une personne ayant accès à toutes les organisations peut modifier cela."
       }
+    },
+    "createLost": {
+      "message": "La connexion a été interrompue avant la réponse du serveur. Le rapport a peut-être été créé. Vérifiez la liste avant de le créer de nouveau.",
+      "openList": "Ouvrir la liste des rapports dans un nouvel onglet",
+      "continue": "Il n’y est pas, continuer"
     },
     "reportPreview": {
       "charts": {
@@ -786,6 +793,7 @@
       "recipients": {
         "contacts": "Contacts de l’organisation",
         "whenSaved": "Votre choix est enregistré avec le rapport, pas avant.",
+        "limit": "Seuls les {{max}} premiers contacts et les destinataires actuels sont affichés. Ajoutez les autres par adresse courriel.",
         "legacy": "Anciennes adresses courriel",
         "convert": "Convertir en contact",
         "converted": "Adresse courriel convertie en contact",
@@ -823,10 +831,11 @@
       },
       "runTime": "Durée de fonctionnement",
       "runTimeZone": {
-        "org": "L’heure est celle du fuseau horaire de l’organisation.",
-        "series": "L’heure est celle du fuseau horaire de chaque organisation.",
-        "partner": "L’heure est celle du fuseau horaire de votre entreprise."
+        "org": "L’heure est celle du fuseau horaire de l’organisation. Si elle n’en a pas, celui de votre entreprise s’applique, et à défaut UTC.",
+        "series": "L’heure est celle du fuseau horaire de chaque organisation. Si elle n’en a pas, celui de votre entreprise s’applique, et à défaut UTC.",
+        "partner": "L’heure est celle du fuseau horaire de votre entreprise. Si elle n’en a pas, UTC s’applique."
       },
+      "storedTime": "La valeur enregistrée est « {{value}} ». Le rapport s’exécute à 09:00 jusqu’à ce que vous définissiez une heure.",
       "schedule": "Calendrier",
       "scheduleDetail": {
         "day": "Jour {{date}}",
@@ -943,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configurez un rapport à partir de zéro ou commencez avec une configuration vide.",
       "newReport": "Nouveau rapport",
+      "copyLimited_one": "Cette copie couvre seulement le {{count}} site que couvre le rapport enregistré.",
+      "copyLimited_other": "Cette copie couvre seulement les {{count}} sites que couvre le rapport enregistré.",
       "custom": "Personnalisé",
       "description": "Commencez par des modèles sélectionnés et adaptez les détails avant de publier.",
       "errors": {
@@ -994,9 +1005,6 @@
         "lastFullMonth": "Dernier mois complet",
         "asOfRunDate": "À la date d'exécution",
         "format": "Format"
-      },
-      "success": {
-        "created": "Créé « {{name}} ». Générez-le à partir de la liste des Rapports."
       },
       "syncing": "Synchronisation des modèles...",
       "search": "Rechercher des modèles et des rapports enregistrés",
@@ -1091,8 +1099,7 @@
         "contactsLoading": "Chargement des contacts de l’organisation…",
         "contactsFailed": "Impossible de charger les contacts de cette organisation. Vous pouvez quand même ajouter des adresses courriel.",
         "noContacts": "Cette organisation n’a aucun contact avec une adresse courriel.",
-        "removeEmail": "Retirer {{email}}",
-        "recipientsFailed": "Le rapport « {{name}} » a été créé, mais tous ses destinataires n’ont pas pu être ajoutés. Ajoutez-les à partir du rapport."
+        "removeEmail": "Retirer {{email}}"
       },
       "standardRange": "Standard"
     },

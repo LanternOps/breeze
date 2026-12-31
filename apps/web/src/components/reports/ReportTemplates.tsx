@@ -121,6 +121,7 @@ import type { ReportFormat, ReportSchedule } from './ReportsList';
 import { fetchWithAuth } from '../../stores/auth';
 import { OrgPickerField, useReportTargetOrg } from './OrgPickerField';
 import { createSeries } from './series/seriesApi';
+import { namesOf, openWithFailedContacts, storeContacts } from './contactRecipients';
 import { isSeriesEligibleReportType, stripSeriesConfig } from './series/seriesConfig';
 import {
   TemplateDeliveryFields,
@@ -637,7 +638,7 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
 };
 
 /** Types that cover all time without a period; the other types apply their own default or have none. */
-const ALL_TIME_WITHOUT_PERIOD: ReadonlySet<string> = new Set(['alert_summary', 'performance', 'executive_summary']);
+const ALL_TIME_WITHOUT_PERIOD: ReadonlySet<string> = new Set(['alert_summary', 'executive_summary']);
 
 /** `config.dateRange` of a report made from a template; none when the template covers all time. */
 const templatePeriod = ({ defaults: { dateRange } }: ReportTemplate) =>
@@ -659,6 +660,23 @@ const keptConfig = ({ savedConfig, report, defaults }: ReportTemplate, orgId: st
   ]);
   return report?.orgId && report.orgId === orgId ? kept : stripSeriesConfig(kept);
 };
+
+/** To how many sites a configuration limits its report; 0 when it covers all. */
+const siteCount = (config: Record<string, unknown>): number => {
+  const inFilters = (config.filters as { siteIds?: unknown } | null | undefined)?.siteIds;
+  return new Set([config.sites, config.siteIds, inFilters].flatMap((ids) => (Array.isArray(ids) ? ids : []))).size;
+};
+
+/** No dialog has a field for the sites, so a copy that keeps the limit says it. */
+function CopiedSitesNote({ count }: { count: number }) {
+  const { t } = useTranslation('reports');
+  if (count === 0) return null;
+  return (
+    <p data-testid="template-copy-limited" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+      {t('reports.reportTemplates.copyLimited', { count })}
+    </p>
+  );
+}
 
 /** The saved reports as cards, without those the platform makes itself. */
 const savedTemplates = (items: TemplateApiItem[]) => {
@@ -819,6 +837,8 @@ export default function ReportTemplates() {
   const effectiveOwnerScope: ReportOwnerScope = canChooseOwnerScope ? ownerScope : 'organization';
   const [builderOpen, setBuilderOpen] = useState(false);
   const [creatingId, setCreatingId] = useState<string | null>(null);
+  /** The request that makes the report got no answer: it may exist. */
+  const [createLost, setCreateLost] = useState(false);
 
   const readSeq = useRef(0);
   /** Reads the first `pages` pages: a deleted report moves the ones behind it, so a page alone could skip one. */
@@ -871,41 +891,6 @@ export default function ReportTemplates() {
     setActiveTemplate(template ?? null);
     setBuilderOpen(true);
   }, []);
-
-  /**
-   * Attach org contacts to a just-created report. Every contact is tried (one
-   * refused contact must not cost the others); false when any failed. API
-   * refusals are reported once by the caller rather than per contact — a
-   * network failure still gets runAction's own toast. An expired session
-   * (401) is not a recipient failure: it redirects and rethrows.
-   */
-  const attachContactRecipients = useCallback(
-    async (reportId: string, contactIds: string[]): Promise<boolean> => {
-      let allAttached = true;
-      for (const contactId of contactIds) {
-        try {
-          await runAction({
-            request: () =>
-              fetchWithAuth(`/reports/${reportId}/recipients`, {
-                method: 'POST',
-                body: JSON.stringify({ contactId })
-              }),
-            errorFallback: t('reports.reportBuilder.recipients.updateFailed'),
-            suppressErrorToast: () => true,
-            onUnauthorized: () => {
-              void navigateTo('/login', { replace: true });
-            }
-          });
-        } catch (err) {
-          if (err instanceof ActionError && err.status === 401) throw err;
-          console.warn('[ReportTemplates] could not attach a report recipient', { reportId, contactId, err });
-          allAttached = false;
-        }
-      }
-      return allAttached;
-    },
-    [t]
-  );
 
   // Reports whose type the freeform builder would downgrade are saved directly
   // with their true type instead of being routed through it.
@@ -1006,38 +991,32 @@ export default function ReportTemplates() {
               })
           }),
           errorFallback: t('reports.reportTemplates.errors.createReport'),
-          successMessage: t('reports.reportTemplates.success.created', { name }),
+          suppressErrorToast: (status) => status === 0,
           onUnauthorized: () => {
             void navigateTo('/login', { replace: true });
           }
         });
-        // Contact recipients hang off the saved report (POST
-        // /reports/:id/recipients), so they attach once it exists. A failure
-        // there leaves a report without the recipients the user asked for:
-        // say so and open that report, where its delivery section can finish
-        // the job, instead of landing on the list as if all went well.
-        if (singleOrg && singleOrg.contactIds.length > 0) {
-          const reportId = created?.id;
-          if (!reportId) {
-            // The create succeeded but named no report to attach to (never
-            // expected from POST /reports, which returns the row).
-            console.error('[ReportTemplates] report created without an id; recipients not attached', { name, created });
-          }
-          const attached = reportId ? await attachContactRecipients(reportId, singleOrg.contactIds) : false;
-          if (!attached) {
-            showToast({ type: 'error', message: t('reports.reportTemplates.delivery.recipientsFailed', { name }) });
-            void navigateTo(reportId ? `/reports/${reportId}/edit` : '/reports');
-            return;
-          }
+        // The same steps as in the form: "saved" is said after the contacts.
+        const contacts = singleOrg?.contacts ?? [];
+        const failed = contacts.length === 0
+          ? null
+          : created?.id
+            ? await storeContacts(t, created.id, contacts.map((contact) => ({ contact, add: true })))
+            : { names: namesOf(contacts), reason: t('reports.reportBuilder.recipients.updateFailed') };
+        if (failed) {
+          openWithFailedContacts(t, created?.id, failed);
+          return;
         }
+        showToast({ type: 'success', message: t('reports.reportBuilder.success.created', { name }) });
         void navigateTo('/reports');
-      } catch {
-        // runAction already surfaced the failure (toast, or redirect on 401).
+      } catch (err) {
+        // runAction said every other failure (toast, or redirect on 401).
+        if (err instanceof ActionError && err.status === 0) setCreateLost(true);
       } finally {
         setCreatingId(null);
       }
     },
-    [attachContactRecipients, orgTarget.orgId, orgTarget.missing, t]
+    [orgTarget.orgId, orgTarget.missing, t]
   );
 
   const handleUseTemplate = useCallback(
@@ -1060,6 +1039,7 @@ export default function ReportTemplates() {
       }
       setTemplateDelivery(initialTemplateDelivery(template.defaults.schedule));
       setSeriesScheduleMissing(false);
+      setCreateLost(false);
       // Seeded on every open, never the last submission's values: a saved
       // report opens with the options it stored, a template with the defaults.
       const saved = template.savedConfig;
@@ -1237,10 +1217,13 @@ export default function ReportTemplates() {
       title={t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(template) })}
       values={[options, templateDelivery]}
       busy={creatingId === template.id}
+      lost={createLost}
+      onContinue={() => setCreateLost(false)}
       onClose={close}
     >
       {(cancel) => (
         <>
+          <CopiedSitesNote count={siteCount(keptConfig(template, templateDelivery.covers.mode === 'series' ? null : orgTarget.orgId))} />
           <TemplateDeliveryFields
             reportType={template.defaults.type ?? ''}
             value={templateDelivery}
@@ -1371,7 +1354,10 @@ export default function ReportTemplates() {
               // dateRange they cannot carry (see businessDefaultRange).
               value:
                 businessDefaultRange(template, t)
-                  ?? (template.defaults.dateRange === null && ALL_TIME_WITHOUT_PERIOD.has(template.defaults.type ?? '')
+                  ?? (template.defaults.dateRange === null && template.defaults.type === 'performance'
+                      // What the server takes when none is stored.
+                      ? t('reports.reportBuilder.period.presets.last_30_days')
+                      : template.defaults.dateRange === null && ALL_TIME_WITHOUT_PERIOD.has(template.defaults.type ?? '')
                       ? t('reports.reportBuilder.period.presets.all_time')
                       : template.defaults.dateRange?.preset
                       ? template.defaults.dateRange.preset.replace(/_/g, ' ')
@@ -1522,7 +1508,8 @@ export default function ReportTemplates() {
             ? getTemplateDescription(activeTemplate)
             : t('reports.reportTemplates.blankConfigurationDescription')}
         </p>
-            <div className="mt-6">
+            <div className="mt-6 space-y-4">
+              <CopiedSitesNote count={siteCount({ filters: builderDefaults?.filters })} />
               <ReportBuilder
                 key={activeTemplate?.id ?? 'custom-template'}
                 mode="create"
@@ -1654,6 +1641,8 @@ export default function ReportTemplates() {
           title={t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(businessTemplate) })}
           values={[ownerScope, ticketSlaOptions, technicianTimeOptions, arAgingOptions, aiUsageOptions, mrrRenewalsOptions, quoteWinRateOptions, clientProfitabilityOptions]}
           busy={creatingId === businessTemplate.id}
+          lost={createLost}
+          onContinue={() => setCreateLost(false)}
           onClose={() => setBusinessTemplate(null)}
         >
           {(cancel) => (
