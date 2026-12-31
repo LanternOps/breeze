@@ -894,12 +894,16 @@
       "searching": "Wird gesucht…",
       "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen zu durchsuchen.",
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
+      "searchingIdentifiers": "Seriennummern und Adressen werden durchsucht…",
+      "identifiersFailed": "Seriennummern und Adressen konnten nicht durchsucht werden.",
+      "flowsFailed": "Abläufe konnten nicht durchsucht werden.",
       "navigationHint": "Mit den Pfeiltasten navigieren, mit Enter öffnen",
       "closeHint": "Mit Esc schließen",
       "sections": {
         "quick-actions": "Schnellaktionen",
         "recent": "Zuletzt verwendet",
         "devices": "Geräte",
+        "devices-by-identifier": "Geräte nach Adresse oder Seriennummer",
         "scripts": "Skripte",
         "alerts": "Warnmeldungen",
         "pages": "Seiten",
@@ -907,6 +911,11 @@
         "settings": "Einstellungen",
         "recent-devices": "Zuletzt geöffnete Geräte",
         "recent-pages": "Zuletzt besucht"
+      },
+      "match": {
+        "serialNumber": "Seriennummer: {{value}}",
+        "macAddress": "MAC-Adresse: {{value}}",
+        "ipAddress": "IP-Adresse: {{value}}"
       },
       "actions": {
         "newDevice": "Neues Gerät",
@@ -2608,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "Befund konnte nicht geladen werden",
+          "runsFailed": "Die neuesten Behebungsläufe konnten nicht gelesen werden.",
           "lifecycleFailed": "Befund konnte nicht aktualisiert werden"
         },
         "resolutionReasons": {
@@ -2618,6 +2628,20 @@
           "log_correlation": "Protokollkorrelation",
           "device_reliability": "Gerätezuverlässigkeit"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Geräte",
+        "metric": "Metrik",
+        "pattern": "Muster",
+        "highestScore": "Höchster Score",
+        "occurrences": "Vorkommen",
+        "belowScore": "Aufgeführt unter einem Score von",
+        "sampleOccurrences_one": "{{formatted}} Vorkommen",
+        "sampleOccurrences_other": "{{formatted}} Vorkommen",
+        "sampleScore": "Score {{score}}",
+        "sampleObserved": "{{observed}} (üblich {{usual}})",
+        "examples": "{{shown}} von {{total}} Geräten als Beispiele",
+        "showRaw": "Rohdaten der Nachweise anzeigen"
       },
       "FixPicker": {
         "title": "Befund beheben",
@@ -2674,6 +2698,7 @@
         "counts": "{{succeeded}} erfolgreich, {{failed}} fehlgeschlagen, {{skipped}} übersprungen von {{targets}} Zielen",
         "polling": "Wird aktualisiert, solange der Lauf aktiv ist…",
         "targetsEmpty": "Kein Gerät dieses Laufs ist für Sie sichtbar.",
+        "wholeResult": "Ganzes Ergebnis anzeigen",
         "targetStatuses": {
           "pending": "Ausstehend",
           "queued": "In Warteschlange",

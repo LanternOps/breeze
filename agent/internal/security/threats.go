@@ -147,13 +147,14 @@ func buildDefaultThreatSignatures() []threatSignature {
 			},
 		},
 		{
-			// C2-framework beacon signature (name + tool token + "beacon").
+			// C2-framework beacon signature (name + tool token). The plain word
+			// "beacon" is no pattern: streets, places and products carry it, and a
+			// folder with that name made every file in it critical (issue #15663).
 			Name:     dec([]byte{0x19, 0x35, 0x38, 0x3b, 0x36, 0x2e, 0x09, 0x2e, 0x28, 0x33, 0x31, 0x3f, 0x77, 0x18, 0x3f, 0x3b, 0x39, 0x35, 0x34}),
 			Type:     "malware",
 			Severity: ThreatSeverityCritical,
 			FilenamePatterns: []string{
 				dec([]byte{0x39, 0x35, 0x38, 0x3b, 0x36, 0x2e, 0x29, 0x2e, 0x28, 0x33, 0x31, 0x3f}),
-				dec([]byte{0x38, 0x3f, 0x3b, 0x39, 0x35, 0x34}), // "beacon"
 			},
 		},
 		{

@@ -6,7 +6,6 @@ components/backup/RecoveryBootstrapTab.tsx
 components/backup/SnapshotBrowser.tsx
 components/billing/InvoicesPage.tsx
 components/billing/quotes/QuotesPage.tsx
-components/configurationPolicies/ConfigPolicyList.tsx
 components/contracts/ContractsList.tsx
 components/devices/DeviceIpHistoryTab.tsx
 components/devices/DeviceNetworkConnections.tsx

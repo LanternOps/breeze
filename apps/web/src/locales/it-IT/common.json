@@ -894,12 +894,16 @@
       "searching": "Ricerca…",
       "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, ticket, script, avvisi e impostazioni.",
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
+      "searchingIdentifiers": "Ricerca nei numeri di serie e negli indirizzi…",
+      "identifiersFailed": "Impossibile cercare nei numeri di serie e negli indirizzi.",
+      "flowsFailed": "Impossibile cercare nei flussi.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
       "sections": {
         "quick-actions": "Azioni rapide",
         "recent": "Recente",
         "devices": "Dispositivi",
+        "devices-by-identifier": "Dispositivi per indirizzo o numero di serie",
         "scripts": "Script",
         "alerts": "Avvisi",
         "pages": "Pagine",
@@ -907,6 +911,11 @@
         "settings": "Impostazioni",
         "recent-devices": "Dispositivi recenti",
         "recent-pages": "Visitati di recente"
+      },
+      "match": {
+        "serialNumber": "Numero di serie: {{value}}",
+        "macAddress": "Indirizzo MAC: {{value}}",
+        "ipAddress": "Indirizzo IP: {{value}}"
       },
       "actions": {
         "newDevice": "Nuovo dispositivo",
@@ -2608,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "Impossibile caricare la rilevazione",
+          "runsFailed": "Impossibile leggere le esecuzioni di correzione più recenti.",
           "lifecycleFailed": "Impossibile aggiornare la rilevazione"
         },
         "resolutionReasons": {
@@ -2618,6 +2628,20 @@
           "log_correlation": "Correlazione dei log",
           "device_reliability": "Affidabilità del dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivi",
+        "metric": "Metrica",
+        "pattern": "Schema",
+        "highestScore": "Punteggio più alto",
+        "occurrences": "Occorrenze",
+        "belowScore": "Elencati sotto un punteggio di",
+        "sampleOccurrences_one": "{{formatted}} occorrenza",
+        "sampleOccurrences_other": "{{formatted}} occorrenze",
+        "sampleScore": "punteggio {{score}}",
+        "sampleObserved": "{{observed}} (di solito {{usual}})",
+        "examples": "{{shown}} dispositivi su {{total}} come esempio",
+        "showRaw": "Mostra le prove non elaborate"
       },
       "FixPicker": {
         "title": "Correggi il rilievo",
@@ -2674,6 +2698,7 @@
         "counts": "{{succeeded}} riuscite, {{failed}} fallite, {{skipped}} saltate su {{targets}} destinazioni",
         "polling": "Aggiornamento in corso mentre l'esecuzione è attiva…",
         "targetsEmpty": "Nessun dispositivo di questa esecuzione è visibile per te.",
+        "wholeResult": "Mostra il risultato completo",
         "targetStatuses": {
           "pending": "In attesa",
           "queued": "In coda",
