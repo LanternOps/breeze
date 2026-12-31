@@ -716,6 +716,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     skipBitLockerSuspend: boolean;
   } | null>(null);
   const matchingSeq = useRef(0);
+  /** What is selected now, as the list last drew it. */
+  const selectionNow = useRef<ListToolbarApi['selection'] | null>(null);
   // A group decision is asked about the group on screen: it goes when the list moves to another.
   useEffect(() => setPendingMatching((prev) => (prev?.decision ? null : prev)), [review.selectionKey]);
   // Another organization, or other projection arguments: an answer still on its
@@ -761,6 +763,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated' || listSet !== listSetSeq.current) return;
+    // Rows ticked or unticked meanwhile: these ids are of another selection, so it is resolved again.
+    const now = selectionNow.current;
+    if (now?.mode !== 'matching') return;
+    if ([...now.excluded].sort().join() !== [...excluded].sort().join()) {
+      await resolveMatchingRef.current(action, query, now.excluded);
+      return;
+    }
     let bitLockerBoxVisible = false;
     if (decision === null && isRestartAction(action.id)) {
       const osById = new Map<string, string | null>();
@@ -1038,7 +1047,11 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
-  const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
+  const toolbar = (api: ListToolbarApi) => {
+    selectionNow.current = api.selection;
+    return staticRows ? toolbarEnd : filterToolbar(api);
+  };
+  const filterToolbar = (api: ListToolbarApi) => (
     <>
       {onSelectionChange && <SelectionReport selection={api.selection} onChange={onSelectionChange} />}
       {showClassSegment && classCounts && !api.held && (
