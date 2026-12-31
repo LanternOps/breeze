@@ -48,8 +48,12 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true}
+		// Zero bytes read as entries of the first root without any identity.
+		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: q.fileRoot || q.id != (directoryID{})}
 		if q.rel == "" {
+			if _, again := checks[q.root]; again {
+				return nil, errTorn
+			}
 			checks[q.root] = prior
 			continue
 		}
@@ -98,6 +102,9 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 }
 
 var ErrVolumeChanged = errors.New("seed directory changed volume")
+
+// ErrTorn reports a damaged list of directories: its volumes are unknown.
+var ErrTorn = errTorn
 var ErrNotDirectory = errors.New("seed directory was replaced")
 
 // Check compares only volume for directories. Recreating a directory on

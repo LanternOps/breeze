@@ -31,6 +31,12 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return nil, errBackupStopped
 	}
+	if errors.Is(err, seedinventory.ErrTorn) {
+		// As on a helper without a saved list: the volumes are unknown.
+		dir := r.seed.crashes.dir
+		log.Warn("a saved backup state file is damaged, continuing without it", "path", filepath.Join(dir.Name(), "directories"), "error", err)
+		checks, err = map[int]seedinventory.RootIdentity{}, dir.Remove("directories")
+	}
 	if err != nil || len(checks) == len(paths) || r.base == nil {
 		return checks, err
 	}

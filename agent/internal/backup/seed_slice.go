@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
-	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 // A nil block only checks for stale state. A manual job may interrupt an open series,
@@ -121,26 +120,47 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.
 	if err != nil {
 		return err
 	}
-	if found {
-		if cutoff != nil && info.ModTime().After(*cutoff) {
-			return nil
-		}
-		data, err := securefs.ReadRegularInRoot(dir, marker)
-		if err != nil {
+	if found && cutoff != nil && info.ModTime().After(*cutoff) {
+		return nil
+	}
+	var prior inventoryOwner
+	err = readSeedRecord(dir, marker, func(data []byte) error {
+		var o inventoryOwner
+		if err := json.Unmarshal(data, &o); err != nil {
 			return err
 		}
-		var prior inventoryOwner
-		if err := json.Unmarshal(data, &prior); err != nil {
-			return err
+		if o.Layout == "" {
+			return errors.New("no owner")
 		}
-		if finishing != nil && !prior.matches(finishing) {
+		prior = o
+		return nil
+	})
+	known := err == nil
+	if !known && !errors.Is(err, errDamagedRecord) && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if finishing != nil && !prior.matches(finishing) {
+		return nil
+	}
+	if !known || !prior.matches(next) {
+		// A saved list proves its selection, but not its series. Without the
+		// owner, make the list again: files that are only in the selection of
+		// another series would be missing from the backup without a word.
+		removed := true
+		switch {
+		case known:
+			removed, err = removeInventoryBefore(dir, inventoryDir("", prior.Layout), cutoff)
+		case next != nil:
+			err = removeInventory(dir, next.LayoutFingerprint)
+		case found:
+			removed, err = removeOtherInventories(dir, "", cutoff)
+		default:
 			return nil
 		}
-		if !prior.matches(next) {
-			removed, err := removeInventoryBefore(dir, prior.Layout, cutoff)
-			if err != nil || !removed {
-				return err
-			}
+		if err != nil || !removed {
+			return err
+		}
+		if found {
 			if err := dir.Remove(marker); err != nil {
 				return err
 			}
@@ -148,6 +168,9 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.
 	}
 	if next == nil {
 		return nil
+	}
+	if _, err := removeOtherInventories(dir, inventoryDir("", next.LayoutFingerprint), nil); err != nil {
+		return err
 	}
 	tmp := marker + ".tmp"
 	if stale, err := stateFileExists(dir, tmp); err != nil {
@@ -157,7 +180,7 @@ func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock, cutoff *time.
 			return err
 		}
 	}
-	return writeSeedRecord(dir, tmp, marker, inventoryOwner{next.LayoutFingerprint, next.SeriesID}, false)
+	return writeSeedRecord(dir, tmp, marker, inventoryOwner{next.LayoutFingerprint, next.SeriesID}, true)
 }
 
 type seedBudgetController interface {
