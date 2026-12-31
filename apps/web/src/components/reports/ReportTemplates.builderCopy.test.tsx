@@ -35,7 +35,8 @@ function mock(rows: Record<string, unknown>[]) {
 }
 
 const openCard = async (name: string) => {
-  const card = (await screen.findByText(name)).closest('[data-testid^="report-template-card-"]') as HTMLElement;
+  // A saved report comes after the template whose name it has.
+  const card = (await screen.findAllByText(name)).at(-1)!.closest('[data-testid^="report-template-card-"]') as HTMLElement;
   fireEvent.click(within(card).getByRole('button', { name: 'Use template' }));
   return card;
 };
@@ -108,13 +109,18 @@ describe('closing the builder dialog', () => {
   it('asks first when there are unsaved edits, and not otherwise', async () => {
     mock([]);
     await openCard('Alert Summary Report');
-    fireEvent.click(await screen.findByTestId('report-template-builder-close'));
+    await screen.findByTestId('report-builder-name');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByTestId('report-builder-submit')).toBeNull();
 
     await openCard('Alert Summary Report');
     fireEvent.change(await screen.findByTestId('report-builder-name'), { target: { value: 'Mine' } });
-    fireEvent.click(screen.getByTestId('report-template-builder-close'));
-    expect(await screen.findByTestId('report-discard-dialog')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    // Escape in the question closes the question only.
+    fireEvent.keyDown(await screen.findByTestId('report-discard-dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('report-discard-dialog')).toBeNull());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await screen.findByTestId('report-discard-dialog');
     expect(screen.getByTestId('report-builder-name')).toHaveValue('Mine');
     fireEvent.click(screen.getByTestId('report-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('report-builder-submit')).toBeNull());

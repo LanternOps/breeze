@@ -5,6 +5,11 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const api = vi.hoisted(() => ({ listContractCurrencyMismatches: vi.fn() }));
 vi.mock('../../lib/api/contracts', async (orig) => ({ ...(await orig<typeof import('../../lib/api/contracts')>()), ...api }));
 
+const mayReadInvoices = vi.hoisted(() => ({ current: true }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => resource === 'invoices' && action === 'read' && mayReadInvoices.current }),
+}));
+
 import CurrencyMismatchesTab from './CurrencyMismatchesTab';
 
 const resp = (payload: unknown, status = 200) =>
@@ -17,7 +22,7 @@ const row = (id: string) => ({
 });
 const page = (ids: string[], nextCursor: string | null = null) => resp({ data: { items: ids.map(row), nextCursor } });
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); mayReadInvoices.current = true; });
 
 describe('CurrencyMismatchesTab when the report could not be read', () => {
   it.each([
@@ -71,4 +76,30 @@ it('links the contract and the organization of a row, and heads the page', async
   expect(within(line).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
   expect(within(line).getByTestId('currency-mismatch-link-ct-1')).toHaveAttribute('href', '/contracts/ct-1');
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Currency mismatches');
+});
+
+describe('the draft invoices that block a change of currency', () => {
+  const blocked = (invoiceIds: string[]) => api.listContractCurrencyMismatches.mockResolvedValue(resp({ data: {
+    items: [{ ...row('ct-1'), draftMonetaryInvoiceCount: invoiceIds.length, blockingDraftInvoiceIds: invoiceIds, activeChangeEligible: false, ineligibleReason: 'UNBILLED_MONETARY_ROWS' }],
+    nextCursor: null,
+  } }));
+
+  it('opens each of them', async () => {
+    blocked(['inv-1', 'inv-2']);
+    render(<CurrencyMismatchesTab />);
+    const cell = await screen.findByTestId('currency-mismatch-eligibility-ct-1');
+    expect(within(cell).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Draft invoice (1)', '/billing/invoices/inv-1'],
+      ['Draft invoice (2)', '/billing/invoices/inv-2'],
+    ]);
+  });
+
+  it('gives a person who may not read invoices the number only', async () => {
+    mayReadInvoices.current = false;
+    blocked(['inv-1']);
+    render(<CurrencyMismatchesTab />);
+    const cell = await screen.findByTestId('currency-mismatch-eligibility-ct-1');
+    expect(cell).toHaveTextContent('1 draft invoice');
+    expect(within(cell).queryByRole('link')).toBeNull();
+  });
 });

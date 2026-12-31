@@ -4,6 +4,7 @@ import { FileText } from 'lucide-react';
 import { QUOTE_ACCEPT_ON_BEHALF_METHODS } from '@breeze/shared';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
+import { useHashParam } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
@@ -114,21 +115,25 @@ export default function SignedAgreementsPage({
   const [sendOpen, setSendOpen] = useState(false);
   const [requestsReload, setRequestsReload] = useState(0);
 
-  // CLAUDE.md: hash for transient UI state, never query params. Embeds do NOT
-  // read the hash — two lists on one page (org record) would fight over it.
-  // They keep the view that is shown when something else on the page writes it.
+  // In an organization's record the choices stand beside the open tab, under a
+  // prefix of their own, as those of the lists around this one do.
+  const inOrgRecord = Boolean(lockedOrgId);
+  const [recordStatus, setRecordStatus] = useHashParam('agreements.status');
+  const [recordUnlinked, setRecordUnlinked] = useHashParam('agreements.unlinked');
+  // CLAUDE.md: hash for transient UI state, never query params. A contract's
+  // list does NOT read these: it keeps the view that is shown when something
+  // else on the page writes the hash.
   const shownRef = useRef({ unlinkedOnly: defaultUnlinkedOnly, status: defaultStatus });
   const mountedRef = useRef(false);
   useEffect(() => { mountedRef.current = true; }, []);
-  const [unlinkedOnly, setUnlinkedOnly] = useHashState<boolean>(
+  const [ownUnlinked, setOwnUnlinked] = useHashState<boolean>(
     defaultUnlinkedOnly,
     (h) => (locked ? shownRef.current.unlinkedOnly : new URLSearchParams(h).get('unlinked') === '1' || undefined),
   );
   // `#status=pending|closed` (omitted for the default signed view), combined
   // with `unlinked=1`, which filters the signed view and stays in the address
-  // while another view is open, so that a reload does not lose it. Embeds keep the
-  // chip state local for the same two-lists-fight-over-the-hash reason.
-  const [status, setStatus] = useHashState<StatusView>(defaultStatus, (h) => {
+  // while another view is open, so that a reload does not lose it.
+  const [ownStatus, setOwnStatus] = useHashState<StatusView>(defaultStatus, (h) => {
     // The "under agreement" mark of the contract page names a signed one. Only a click
     // counts, not an address that still ends in it when this list is mounted again.
     if (lockedContractId && mountedRef.current && h === 'signed-agreements') return 'signed';
@@ -136,23 +141,25 @@ export default function SignedAgreementsPage({
     const v = new URLSearchParams(h).get('status');
     return STATUS_VIEWS.includes(v as StatusView) ? (v as StatusView) : undefined;
   });
+  const unlinkedOnly = inOrgRecord ? recordUnlinked === '1' : ownUnlinked;
+  const status = !inOrgRecord ? ownStatus : STATUS_VIEWS.find((view) => view === recordStatus) ?? defaultStatus;
   shownRef.current = { unlinkedOnly, status };
-  const writeHash = (nextStatus: StatusView, nextUnlinked: boolean) => {
+  const show = (nextStatus: StatusView, nextUnlinked: boolean) => {
+    if (inOrgRecord) {
+      setRecordStatus(nextStatus === defaultStatus ? '' : nextStatus);
+      setRecordUnlinked(nextUnlinked ? '1' : '');
+      return;
+    }
+    setOwnStatus(nextStatus);
+    setOwnUnlinked(nextUnlinked);
     if (locked) return;
     const params = new URLSearchParams();
     if (nextStatus !== 'signed') params.set('status', nextStatus);
     if (nextUnlinked) params.set('unlinked', '1');
     window.location.hash = params.toString();
   };
-  const toggleUnlinked = () => {
-    const next = !unlinkedOnly;
-    setUnlinkedOnly(next);
-    writeHash(status, next);
-  };
-  const selectStatus = (next: StatusView) => {
-    setStatus(next);
-    writeHash(next, unlinkedOnly);
-  };
+  const toggleUnlinked = () => show(status, !unlinkedOnly);
+  const selectStatus = (next: StatusView) => show(next, unlinkedOnly);
 
   const [documents, setDocuments] = useState<ContractDocument[]>([]);
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
@@ -292,9 +299,7 @@ export default function SignedAgreementsPage({
    *  the same view says whether it was recorded. */
   const showSigned = () => {
     setRecordOpen(false);
-    setStatus('signed');
-    setUnlinkedOnly(false);
-    writeHash('signed', false);
+    show('signed', false);
     setSignedReload((n) => n + 1);
   };
 

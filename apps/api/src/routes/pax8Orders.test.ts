@@ -21,12 +21,14 @@ const state = vi.hoisted(() => ({
 
 const mocks = vi.hoisted(() => ({
   listPax8Orders: vi.fn(),
+  listPax8OrdersPage: vi.fn(),
   getOrderWithLines: vi.fn(),
   getOrCreateDraftOrder: vi.fn(),
   addOrderLine: vi.fn(),
   updateOrderLine: vi.fn(),
   removeOrderLine: vi.fn(),
   listPax8Products: vi.fn(),
+  listPax8ProductsPage: vi.fn(),
   preflightOrder: vi.fn(),
   submitOrder: vi.fn(),
   reconcileOrder: vi.fn(),
@@ -87,12 +89,14 @@ vi.mock('../services/pax8OrderService', async () => {
   return {
     Pax8OrderError,
     listPax8Orders: mocks.listPax8Orders,
+    listPax8OrdersPage: mocks.listPax8OrdersPage,
     getOrderWithLines: mocks.getOrderWithLines,
     getOrCreateDraftOrder: mocks.getOrCreateDraftOrder,
     addOrderLine: mocks.addOrderLine,
     updateOrderLine: mocks.updateOrderLine,
     removeOrderLine: mocks.removeOrderLine,
     listPax8Products: mocks.listPax8Products,
+    listPax8ProductsPage: mocks.listPax8ProductsPage,
   };
 });
 
@@ -174,6 +178,8 @@ beforeEach(() => {
   state.partnerId = PARTNER_A;
   state.accessibleOrgIds = [ORG_A];
   mocks.listPax8Orders.mockResolvedValue([baseOrder]);
+  mocks.listPax8OrdersPage.mockResolvedValue({ rows: [baseOrder], total: 120 });
+  mocks.listPax8ProductsPage.mockResolvedValue({ rows: [{ pax8ProductId: 'prod-1' }], total: 230 });
   mocks.getOrderWithLines.mockResolvedValue({ order: baseOrder, lines: [] });
   mocks.getOrCreateDraftOrder.mockResolvedValue(baseOrder);
   mocks.addOrderLine.mockResolvedValue({ id: LINE_ID, orderId: ORDER_ID, orgId: ORG_A });
@@ -685,6 +691,68 @@ describe('Pax8 order route handlers', () => {
     const res = await request('/orders');
     expect(res.status).toBe(500);
     expect(await res.text()).not.toContain('secret');
+  });
+});
+
+describe('Pax8 lists by page', () => {
+  it('answers a page of orders with the total', async () => {
+    const res = await request(`/orders?orgId=${ORG_A}&page=2&limit=100`);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ data: [baseOrder], pagination: { page: 2, limit: 100, total: 120 } });
+    expect(mocks.listPax8OrdersPage).toHaveBeenCalledWith({ partnerId: PARTNER_A, orgId: ORG_A, page: 2, limit: 100 });
+    expect(mocks.listPax8Orders).not.toHaveBeenCalled();
+  });
+
+  it('answers without page and limit as before', async () => {
+    await expect((await request(`/orders?orgId=${ORG_A}`)).json()).resolves.toEqual({ data: [baseOrder] });
+    expect(mocks.listPax8OrdersPage).not.toHaveBeenCalled();
+  });
+
+  it('fills in the page or the limit that is not given', async () => {
+    await request('/orders?limit=10');
+    expect(mocks.listPax8OrdersPage).toHaveBeenLastCalledWith({ partnerId: PARTNER_A, accessibleOrgIds: [ORG_A], page: 1, limit: 10 });
+    await request('/products?page=3');
+    expect(mocks.listPax8ProductsPage).toHaveBeenLastCalledWith({ partnerId: PARTNER_A, page: 3, limit: 50 });
+  });
+
+  it.each(['page=0', 'page=x', 'page=100001', 'limit=0', 'limit=101', 'limit=1.5'])('refuses %s', async (query) => {
+    expect((await request(`/orders?${query}`)).status).toBe(400);
+    expect((await request(`/products?${query}`)).status).toBe(400);
+    expect(mocks.listPax8OrdersPage).not.toHaveBeenCalled();
+    expect(mocks.listPax8ProductsPage).not.toHaveBeenCalled();
+  });
+
+  it('refuses a page of an organization the caller cannot see', async () => {
+    expect((await request(`/orders?orgId=${ORG_B}&page=1`)).status).toBe(403);
+    expect(mocks.listPax8OrdersPage).not.toHaveBeenCalled();
+  });
+
+  it('asks the same permission, scope and partner for a page', async () => {
+    state.permissionDenied = true;
+    expect((await request('/orders?page=1')).status).toBe(403);
+    expect((await request('/products?page=1')).status).toBe(403);
+    state.permissionDenied = false;
+    expect((await request(`/products?page=1&partnerId=${PARTNER_B}`)).status).toBe(403);
+    state.scope = 'organization';
+    expect((await request('/products?search=a')).status).toBe(403);
+    expect(mocks.listPax8OrdersPage).not.toHaveBeenCalled();
+    expect(mocks.listPax8ProductsPage).not.toHaveBeenCalled();
+  });
+
+  it('hands the search and the named products to the service', async () => {
+    const res = await request(`/products?search=${encodeURIComponent(' 50%_a ')}&limit=25`);
+    await expect(res.json()).resolves.toEqual({ data: [{ pax8ProductId: 'prod-1' }], pagination: { page: 1, limit: 25, total: 230 } });
+    expect(mocks.listPax8ProductsPage).toHaveBeenLastCalledWith({ partnerId: PARTNER_A, search: '50%_a', page: 1, limit: 25 });
+    await request('/products?productIds=a,%20b&limit=100');
+    expect(mocks.listPax8ProductsPage).toHaveBeenLastCalledWith({ partnerId: PARTNER_A, productIds: ['a', 'b'], page: 1, limit: 100 });
+    expect(mocks.listPax8Products).not.toHaveBeenCalled();
+  });
+
+  it('refuses a search that is too long and more named products than a page holds', async () => {
+    expect((await request(`/products?search=${'a'.repeat(201)}`)).status).toBe(400);
+    expect((await request(`/products?productIds=${Array.from({ length: 101 }, (_, n) => n).join(',')}`)).status).toBe(400);
+    expect((await request('/products?productIds=')).status).toBe(400);
+    expect(mocks.listPax8ProductsPage).not.toHaveBeenCalled();
   });
 });
 

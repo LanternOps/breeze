@@ -52,6 +52,11 @@ beforeEach(() => {
 // #11618: the Ad-hoc Report entry point must produce a one-off report, not a
 // saved weekly schedule.
 describe('ad-hoc report (#11618)', () => {
+  it('the way back to the reports has a name', () => {
+    render(<ReportBuilderPage />);
+    expect(screen.getByRole('link', { name: 'Back to Reports' })).toHaveAttribute('href', '/reports');
+  });
+
   it('ReportBuilder adhoc submit generates once for the org, writes no saved report, and hands the result to onSubmit', async () => {
     const onSubmit = vi.fn();
     render(<ReportBuilder mode="adhoc" onSubmit={onSubmit} />);

@@ -1191,6 +1191,47 @@ describe('POST /vulnerabilities/tickets', () => {
     expect(body.skipped).toEqual([{ id: DV1, reason: 'ticket_create_failed' }]);
   });
 
+  it('says that the service desk is off when that is why no ticket was created', async () => {
+    granted.add('tickets:write');
+    mockBulkSelects(
+      [{ id: DV1, orgId: 'org-1', deviceId: 'dev-1', vulnerabilityId: 'v-1', status: 'open' }],
+      [{ id: 'dev-1', siteId: 'site-1' }],
+      [{ id: 'dev-1', hostname: 'host-1', displayName: 'WS-01' }],
+      [{ id: 'v-1', cveId: 'CVE-2026-0001' }],
+    );
+    vi.mocked(createTicket).mockRejectedValue(
+      new TicketServiceError('Service Management is turned off for this partner', 409, 'service_management_off'),
+    );
+    const res = await post('/tickets', { deviceVulnerabilityIds: [DV1], title: 'x' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      success: false,
+      tickets: [],
+      skipped: [{ id: DV1, reason: 'ticket_create_failed' }],
+      message: 'No tickets created: Service Management is turned off for this partner',
+    });
+  });
+
+  it('names the switched off service desk also when another finding was skipped for its own reason', async () => {
+    granted.add('tickets:write');
+    mockBulkSelects(
+      [
+        { id: DV1, orgId: 'org-1', deviceId: 'dev-1', vulnerabilityId: 'v-1', status: 'open' },
+        { id: DV2, orgId: 'org-denied', deviceId: 'dev-1', vulnerabilityId: 'v-1', status: 'open' },
+      ],
+      [{ id: 'dev-1', siteId: 'site-1' }],
+      [{ id: 'dev-1', hostname: 'host-1', displayName: 'WS-01' }],
+      [{ id: 'v-1', cveId: 'CVE-2026-0001' }],
+    );
+    vi.mocked(createTicket).mockRejectedValue(
+      new TicketServiceError('Service Management is turned off for this partner', 409, 'service_management_off'),
+    );
+    const res = await post('/tickets', { deviceVulnerabilityIds: [DV1, DV2], title: 'x' });
+    const { message } = await res.json();
+    expect(message).toContain('Service Management is turned off for this partner');
+    expect(message).toContain('organization');
+  });
+
   // C1 REGRESSION GUARD (critical cross-tenant leak fix): the server now builds
   // each per-org ticket's description ITSELF from ONLY that org's rows. Prove
   // org A's description references org A's device/CVE and NEVER org B's, and vice
