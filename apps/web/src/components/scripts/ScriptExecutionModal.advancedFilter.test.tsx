@@ -146,6 +146,22 @@ describe('ScriptExecutionModal advanced filter', () => {
     expect(onExecute.mock.calls[0][1]).toEqual([uuid(1), uuid(2)]);
   });
 
+  it('offers no device for a number nobody typed, and asks with the typed 0 (#13119)', async () => {
+    const queries: DeviceListQuery[] = [];
+    serveFleet(fleet, (q) => { queries.push(q); return json({ data: [], pagination: { page: 1, limit: 1, total: 0 } }); });
+    openDialog();
+    await waitFor(() => expect(box('alpha-1')).toBeInTheDocument());
+    toggleFilter();
+    fireEvent.click(screen.getByTestId('condition-field-button'));
+    fireEvent.click(screen.getByTestId('condition-field-hardware.cpuCores'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+    expect(queries).toEqual([]);
+    expect(box('alpha-1')).toBeNull();
+    fireEvent.change(screen.getByTestId('value-number-input'), { target: { value: '0' } });
+    await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+    expect(JSON.stringify(queries[0]!.filter)).toContain('{"field":"hardware.cpuCores","operator":"equals","value":0}');
+  });
+
   it('keeps offering a connected device in maintenance, as it does without a filter', async () => {
     const leased = summary(6, { hostname: 'alpha-leased', maintenanceUntil: new Date(Date.now() + 3_600_000).toISOString() });
     serveFleet([...fleet, leased]);
