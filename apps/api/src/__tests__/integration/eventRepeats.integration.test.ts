@@ -24,7 +24,7 @@ vi.mock('bullmq', async (importOriginal) => ({
 }));
 
 import { withSystemDbAccessContext, db } from '../../db';
-import { automationRuns, automations, huntressIncidents, huntressIntegrations, huntressOrgMappings, migrationWindows, partnerServicePrincipals, ticketOutbox, tickets, webhookDeliveries, webhooks } from '../../db/schema';
+import { automationRuns, automations, eventDeliveryReceipts, huntressIncidents, huntressIntegrations, huntressOrgMappings, migrationWindows, partnerServicePrincipals, ticketOutbox, tickets, webhookDeliveries, webhooks } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
 import { publishOutboxRows } from '../../jobs/ticketOutboxPublisher';
 import { syncIntegrationById } from '../../jobs/huntressSync';
@@ -132,7 +132,20 @@ async function huntressFixture() {
     title: 'Footholds found', description: null, recommendation: null, status, reportedAt: new Date('2027-03-01T00:00:00Z'),
     resolvedAt: null, huntressAgentId: null, hostname: null, details: {},
   });
-  const sync = (status: string) => syncIntegrationById(integration!.id, 'webhook', { agents: [], incidents: [incident(status)] });
+  /**
+   * One sync, and everything it publishes. The events are stored with the sync
+   * and published after its commit, which the sync does not wait for. An event's
+   * row is settled once every handler has run, so the next sync cannot overtake it.
+   */
+  const sync = async (status: string) => {
+    await syncIntegrationById(integration!.id, 'webhook', { agents: [], incidents: [incident(status)] });
+    await vi.waitFor(async () => {
+      const rows = await sys(() => db.select({ type: eventDeliveryReceipts.eventType, status: eventDeliveryReceipts.status })
+        .from(eventDeliveryReceipts).where(eq(eventDeliveryReceipts.orgId, org.id)));
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.filter((row) => row.status !== 'delivered')).toEqual([]);
+    }, { timeout: 20_000, interval: 25 });
+  };
   const stored = () => getTestDb().select().from(huntressIncidents).where(eq(huntressIncidents.integrationId, integration!.id));
   const setStored = (values: Partial<typeof huntressIncidents.$inferInsert>) =>
     getTestDb().update(huntressIncidents).set(values).where(eq(huntressIncidents.integrationId, integration!.id));
@@ -140,10 +153,10 @@ async function huntressFixture() {
 }
 
 describe('Huntress incidents', () => {
-  it('announces each change once, also when the incident returns to an earlier state', async () => {
+  it('announces each change once, also when the incident returns to an earlier state', { timeout: 120_000 }, async () => {
     const h = await huntressFixture();
     for (const status of ['open', 'closed', 'open', 'closed', 'closed']) await h.sync(status);
-    await vi.waitFor(async () => expect(await deliveriesOf(h.webhookId)).toHaveLength(4));
+    expect(await deliveriesOf(h.webhookId)).toHaveLength(4);
     const types = seen.map((event) => [event.type, event.payload.status]);
     expect(types).toEqual([
       ['huntress.incident_created', 'open'], ['huntress.incident_updated', 'closed'],
@@ -153,7 +166,7 @@ describe('Huntress incidents', () => {
 });
 
 describe('Huntress changes that start from the same stored state', () => {
-  it('are two events when they differ, and one when they are the same', async () => {
+  it('are two events when they differ, and one when they are the same', { timeout: 120_000 }, async () => {
     const h = await huntressFixture();
     await h.sync('open');
     const [before] = await h.stored();
@@ -163,7 +176,7 @@ describe('Huntress changes that start from the same stored state', () => {
       await h.sync(status);
     };
     for (const status of ['in_progress', 'closed', 'closed']) await again(status);
-    await vi.waitFor(async () => expect(await deliveriesOf(h.webhookId)).toHaveLength(3));
+    expect(await deliveriesOf(h.webhookId)).toHaveLength(3);
     expect(seen.map((event) => event.payload.status)).toEqual(['open', 'in_progress', 'closed']);
   });
 });

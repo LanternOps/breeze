@@ -64,7 +64,7 @@ describe('CommandPalette — searches every customer, header customer ranks firs
 
     await waitFor(() => expect(searchCalls()).toHaveLength(1));
     const [url, init] = searchCalls()[0]!;
-    expect(url).toBe(`/search?q=srv-02&preferOrgId=${ORG_A}`);
+    expect(url).toBe(`/search?q=srv-02&preferOrgId=${ORG_A}&deviceFields=identifiers`);
     // null = never inject the ambient org: the API must not narrow.
     expect(init).toEqual({ orgIdOverride: null });
   });
@@ -76,7 +76,7 @@ describe('CommandPalette — searches every customer, header customer ranks firs
     search('srv-02');
 
     await waitFor(() => expect(searchCalls()).toHaveLength(1));
-    expect(searchCalls()[0]).toEqual([`/search?q=srv-02&preferOrgId=${ORG_A}`, { orgIdOverride: null }]);
+    expect(searchCalls()[0]).toEqual([`/search?q=srv-02&preferOrgId=${ORG_A}&deviceFields=identifiers`, { orgIdOverride: null }]);
   });
 
   it('sends no org at all in All-organizations view, and offers no toggle', async () => {
@@ -84,7 +84,7 @@ describe('CommandPalette — searches every customer, header customer ranks firs
     search('srv-02');
 
     await waitFor(() => expect(searchCalls()).toHaveLength(1));
-    expect(searchCalls()[0]).toEqual(['/search?q=srv-02', { orgIdOverride: null }]);
+    expect(searchCalls()[0]).toEqual(['/search?q=srv-02&deviceFields=identifiers', { orgIdOverride: null }]);
     expect(screen.queryByTestId('palette-this-customer-only')).toBeNull();
   });
 
@@ -100,7 +100,7 @@ describe('CommandPalette — searches every customer, header customer ranks firs
     fireEvent.click(toggle);
 
     await waitFor(() => expect(searchCalls()).toHaveLength(2));
-    expect(searchCalls()[1]).toEqual(['/search?q=srv-02', { orgIdOverride: ORG_A }]);
+    expect(searchCalls()[1]).toEqual(['/search?q=srv-02&deviceFields=identifiers', { orgIdOverride: ORG_A }]);
     expect(toggle.checked).toBe(true);
   });
 
@@ -120,7 +120,7 @@ describe('CommandPalette — searches every customer, header customer ranks firs
     act(() => { useOrgStore.setState({ currentOrgId: ORG_B }); });
 
     await waitFor(() => expect(searchCalls()).toHaveLength(2));
-    expect(searchCalls()[1]![0]).toBe(`/search?q=srv-02&preferOrgId=${ORG_B}`);
+    expect(searchCalls()[1]![0]).toBe(`/search?q=srv-02&preferOrgId=${ORG_B}&deviceFields=identifiers`);
   });
 
   it('turning "This customer only" back off searches every customer again', async () => {
@@ -135,7 +135,7 @@ describe('CommandPalette — searches every customer, header customer ranks firs
     fireEvent.click(toggle);
 
     await waitFor(() => expect(searchCalls()).toHaveLength(3));
-    expect(searchCalls()[2]).toEqual([`/search?q=srv-02&preferOrgId=${ORG_A}`, { orgIdOverride: null }]);
+    expect(searchCalls()[2]).toEqual([`/search?q=srv-02&preferOrgId=${ORG_A}&deviceFields=identifiers`, { orgIdOverride: null }]);
   });
 
   it('a stale header customer does not block an unnarrowed search: retries once without the hint', async () => {
@@ -149,8 +149,8 @@ describe('CommandPalette — searches every customer, header customer ranks firs
 
     expect(await screen.findByText('srv-02-b')).toBeInTheDocument();
     expect(searchCalls().map(([url, init]) => [url, init])).toEqual([
-      [`/search?q=srv-02&preferOrgId=${ORG_A}`, { orgIdOverride: null }],
-      ['/search?q=srv-02', { orgIdOverride: null }],
+      [`/search?q=srv-02&preferOrgId=${ORG_A}&deviceFields=identifiers`, { orgIdOverride: null }],
+      ['/search?q=srv-02&deviceFields=identifiers', { orgIdOverride: null }],
     ]);
     expect(screen.queryByText("You don't have access to the selected organization.")).toBeNull();
   });

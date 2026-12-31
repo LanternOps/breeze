@@ -15,6 +15,15 @@ type runPhases struct {
 	current, visible   string
 	started            time.Time
 	until              time.Time
+	tick               func()
+}
+
+// onTick calls fn with every progress report, so at least every
+// progressKeepaliveInterval for as long as the run lasts. fn must not block.
+func (r *runPhases) onTick(fn func()) {
+	r.reporting.mu.Lock()
+	defer r.reporting.mu.Unlock()
+	r.tick = fn
 }
 
 func (r *runPhases) progress(p RunProgress) {
@@ -23,6 +32,9 @@ func (r *runPhases) progress(p RunProgress) {
 	r.reporting.fill(&p)
 	r.latest = p
 	r.send()
+	if r.tick != nil {
+		r.tick()
+	}
 }
 
 func (r *runPhases) start(phase string) {

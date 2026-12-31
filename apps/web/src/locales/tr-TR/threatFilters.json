@@ -1,0 +1,8 @@
+{
+  "states": {
+    "open": "Açık",
+    "in_progress": "Devam ediyor",
+    "contained": "Kontrol altına alındı",
+    "closed": "Kapalı"
+  }
+}

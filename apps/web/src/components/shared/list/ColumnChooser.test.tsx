@@ -254,6 +254,114 @@ describe('shared ColumnChooser', () => {
     });
   });
 
+  describe('column groups (#15690)', () => {
+    const security = { id: 'security', label: 'Security' };
+    const onedrive = { id: 'onedrive', label: 'OneDrive' };
+    const GROUPED: ColumnChooserItem[] = [
+      { id: 'firewall', label: 'Firewall', group: security },
+      ...ITEMS,
+      { id: 'drift', label: 'Library drift', group: onedrive },
+      { id: 'encryption', label: 'Encryption', group: security, unavailableReason: 'Not offered here' },
+    ];
+    const optionIds = (root: HTMLElement) =>
+      within(root).getAllByTestId(/^column-chooser-option-/).map((el) => el.getAttribute('data-testid')!.replace('column-chooser-option-', ''));
+
+    it('lists grouped columns under their heading, after the ungrouped ones', () => {
+      renderChooser({ items: GROUPED });
+      open();
+      const groups = within(panel()).getAllByRole('group');
+      expect(groups.map((g) => g.getAttribute('data-testid'))).toEqual([
+        'column-chooser-shown', 'column-chooser-hidden', 'column-chooser-group-security', 'column-chooser-group-onedrive',
+      ]);
+      expect(screen.getByRole('group', { name: 'Security' })).toBe(groups[2]);
+      expect(within(groups[2]!).getByRole('heading', { name: 'Security' })).toBeInTheDocument();
+      expect(optionIds(groups[1]!)).toEqual(['agentVersion', 'osVersion', 'region']);
+      expect(optionIds(groups[2]!)).toEqual(['firewall', 'encryption']);
+      expect(optionIds(groups[3]!)).toEqual(['drift']);
+      // An unavailable column keeps its reason under its group.
+      const option = screen.getByTestId('column-chooser-option-encryption');
+      expect(within(option).getByRole('checkbox')).toBeDisabled();
+      expect(option).toHaveTextContent('Not offered here');
+    });
+
+    it('a shown column of a group stands in Shown, in the person\'s order', () => {
+      renderChooser({ items: GROUPED, visibleIds: new Set(['name', 'firewall', 'drift']) });
+      open();
+      expect(optionIds(screen.getByTestId('column-chooser-shown'))).toEqual(['firewall', 'name', 'drift']);
+      expect(optionIds(screen.getByTestId('column-chooser-group-security'))).toEqual(['encryption']);
+      expect(screen.queryByTestId('column-chooser-group-onedrive')).toBeNull();
+    });
+
+    it('a search shows only groups with a match', () => {
+      renderChooser({ items: GROUPED });
+      open();
+      fireEvent.change(screen.getByTestId('column-chooser-search'), { target: { value: 'drift' } });
+      expect(within(panel()).getAllByRole('group').map((g) => g.getAttribute('data-testid'))).toEqual(['column-chooser-group-onedrive']);
+      expect(screen.queryByTestId('column-chooser-no-matches')).toBeNull();
+      fireEvent.change(screen.getByTestId('column-chooser-search'), { target: { value: 'zzz' } });
+      expect(within(panel()).queryAllByRole('group')).toEqual([]);
+      expect(screen.getByTestId('column-chooser-no-matches')).toBeInTheDocument();
+    });
+
+    it('without groups the panel is as before', () => {
+      renderChooser();
+      open();
+      expect(within(panel()).getAllByRole('group').map((g) => g.getAttribute('data-testid'))).toEqual(['column-chooser-shown', 'column-chooser-hidden']);
+      expect(optionIds(panel())).toEqual(['name', 'size', 'owner', 'agentVersion', 'osVersion', 'region']);
+      expect(within(panel()).getAllByTestId(/^column-chooser-move-/)).toHaveLength(6);
+    });
+
+    it('Tab, Escape and focus after a tick work across groups', async () => {
+      const user = userEvent.setup();
+      function Harness() {
+        const [visible, setVisible] = useState<ReadonlySet<string>>(new Set(['name', 'size']));
+        const toggle = (id: string) =>
+          setVisible((prev) => {
+            const next = new Set(prev);
+            if (!next.delete(id)) next.add(id);
+            return next;
+          });
+        return <ColumnChooser items={GROUPED} visibleIds={visible} onToggle={toggle} onMove={vi.fn()} onReset={vi.fn()} />;
+      }
+      render(<Harness />);
+      await user.click(trigger());
+      // From the last ungrouped column through the groups to Reset, then round to the search box.
+      screen.getByRole('checkbox', { name: 'Show Region' }).focus();
+      await user.tab();
+      expect(screen.getByRole('checkbox', { name: 'Show Firewall' })).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('checkbox', { name: 'Show Library drift' })).toHaveFocus();
+      await user.tab();
+      expect(screen.getByTestId('column-chooser-reset')).toHaveFocus();
+      await user.tab();
+      expect(screen.getByTestId('column-chooser-search')).toHaveFocus();
+      // A tick moves the column out of its group and back; focus goes with it.
+      screen.getByRole('checkbox', { name: 'Show Firewall' }).focus();
+      await user.keyboard(' ');
+      const inShown = within(screen.getByTestId('column-chooser-shown')).getByRole('checkbox', { name: 'Hide Firewall' });
+      expect(document.activeElement).toBe(inShown);
+      await user.keyboard(' ');
+      const inGroup = within(screen.getByTestId('column-chooser-group-security')).getByRole('checkbox', { name: 'Show Firewall' });
+      expect(document.activeElement).toBe(inGroup);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(trigger()).toHaveFocus();
+    });
+  });
+
+  it('a column with a fixed place has no move buttons, and the last one that can move does not move past it (#15690)', () => {
+    renderChooser({
+      items: [...ITEMS, { id: 'firewall', label: 'Firewall', fixedPlace: true }],
+      visibleIds: new Set(['name', 'size', 'firewall']),
+    });
+    open();
+    expect(screen.queryByTestId('column-chooser-move-up-firewall')).toBeNull();
+    expect(screen.queryByTestId('column-chooser-move-down-firewall')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Hide Firewall' })).toBeChecked();
+    expect(screen.getByTestId('column-chooser-move-down-size')).toBeDisabled();
+    expect(screen.getByTestId('column-chooser-move-down-name')).not.toBeDisabled();
+  });
+
   it('honours a custom testId prefix', () => {
     renderChooser({ testId: 'cols' });
     fireEvent.click(screen.getByTestId('cols-trigger'));
