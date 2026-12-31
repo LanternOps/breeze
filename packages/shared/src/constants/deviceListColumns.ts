@@ -3,6 +3,11 @@
 // apps/web/src/components/devices/columnVisibility.ts (same order); a web test
 // keeps the two equal.
 
+import { deviceFactField } from '../deviceFacts';
+import { BASELINE_FACT_SORT_KEYS } from '../deviceFacts/baseline';
+import { CIS_FACT_SORT_KEYS } from '../deviceFacts/cis';
+import { ONEDRIVE_FACT_SORT_KEYS } from '../deviceFacts/onedrive';
+import { TIME_FACT_SORT_KEYS } from '../deviceFacts/time';
 import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
 
 export const DEVICE_LIST_COLUMN_IDS = [
@@ -206,13 +211,7 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'managementPosture.status',
   'managementPosture.version',
   'managementPosture.scannedAt',
-  'onedrive.signedIn',
-  'onedrive.filesOnDemandOn',
-  'onedrive.kfmRedirected',
-  'onedrive.mountedCount',
-  'onedrive.entitledCount',
-  'onedrive.driftCount',
-  'onedrive.lastReportedAt',
+  ...ONEDRIVE_FACT_SORT_KEYS,
   'fleetFinding.lastSeenAt',
   'fleetFinding.firstSeenAt',
   'fleetFinding.sourceKind',
@@ -221,6 +220,9 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'oemUpdate.lane',
   'oemUpdate.lastAttemptAt',
   'oemUpdate.lastSuccessAt',
+  ...TIME_FACT_SORT_KEYS,
+  ...BASELINE_FACT_SORT_KEYS,
+  ...CIS_FACT_SORT_KEYS,
 ] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
 
@@ -278,12 +280,19 @@ const AGENT_COLUMN_SORT_KEYS: ReadonlySet<string> = new Set(DEVICE_LIST_CLASS_SO
 /**
  * Whether a page of `cls` rows can be ordered by `key`. Agents also take
  * `custom.<key>` and projection keys (the API refuses a projection key whose
- * projection the request does not include).
+ * projection the request does not include). With `factSorts`, class `all` also
+ * takes the sort key of a device fact; network and manual rows have none and
+ * come last.
  */
-export function deviceListSortKeyAllowed(cls: 'agent' | 'network' | 'manual' | 'all', key: string): boolean {
+export function deviceListSortKeyAllowed(
+  cls: 'agent' | 'network' | 'manual' | 'all',
+  key: string,
+  opts?: { factSorts?: boolean },
+): boolean {
   if (cls === 'agent') {
     if (!isDeviceListSortKey(key)) return false;
     return !(DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key) || AGENT_COLUMN_SORT_KEYS.has(key);
   }
+  if (cls === 'all' && opts?.factSorts && deviceFactField(key)?.sortKey === key) return true;
   return (DEVICE_LIST_CLASS_SORT_KEYS[cls] as readonly string[]).includes(key);
 }

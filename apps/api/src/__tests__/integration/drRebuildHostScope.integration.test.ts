@@ -122,6 +122,29 @@ describe('the rebuild host of a DR group through the routes, on real PostgreSQL'
     expect((await create(w.hostA)).status).toBe(201);
   });
 
+  dbCases('creating a plan with its groups judges every group as if it were added alone', async () => {
+    const w = await seedWorld();
+    const plansNamed = async (name: string) =>
+      getTestDb().select({ id: drPlans.id }).from(drPlans).where(and(eq(drPlans.orgId, w.orgId), eq(drPlans.name, name)));
+    const create = (name: string, second: Record<string, unknown>) => w.call('POST', '/plans', {
+      name, groups: [{ name: 'Tier 1', devices: [w.device], restoreConfig: rebuild(w.hostA) }, { name: 'Tier 2', ...second }],
+    });
+    const outside = { status: 403, body: { error: OUTSIDE_ORG } };
+    const denied = { status: 403, body: { error: 'site_access_denied' } };
+
+    expect(await create('Refused', { devices: [w.hostElsewhere] })).toEqual(outside);
+    expect(await create('Refused', { devices: [w.device], restoreConfig: rebuild(w.hostElsewhere) })).toEqual(outside);
+    expect(await create('Refused', { restoreConfig: rebuild(randomUUID()) })).toEqual(outside);
+    expect((await create('Unrestricted', { devices: [w.device], restoreConfig: rebuild(w.hostB) })).status).toBe(201);
+    await w.restrictToSiteA();
+    expect(await create('Refused', { devices: [w.hostB] })).toEqual(denied);
+    expect(await create('Refused', { devices: [w.device], restoreConfig: rebuild(w.hostB) })).toEqual(denied);
+    expect(await plansNamed('Refused')).toEqual([]);
+    const created = await create('Own site', { devices: [w.device.toUpperCase(), w.device], restoreConfig: rebuild(w.hostA) });
+    expect(created).toMatchObject({ status: 201, body: { data: { name: 'Own site' } } });
+    expect(created.body.data.groups.map((group: { devices: string[] }) => group.devices)).toEqual([[w.device], [w.device]]);
+  });
+
   dbCases('editing a group judges the host it proposes', async () => {
     const w = await seedWorld();
     const groupId = await w.seedGroup(w.hostA);
@@ -305,7 +328,7 @@ describe('stopping a run', () => {
     await getTestDb().execute(sql`CREATE TRIGGER test_stop_run AFTER INSERT ON bare_metal_recoveries FOR EACH ROW EXECUTE FUNCTION public.test_stop_run()`);
     try {
       const outcome = await withSystemDbAccessContext(() => reconcileDrExecution(started.body.data.id));
-      expect(outcome).toMatchObject({ nextDelayMs: null, pending: [], execution: { status: 'aborted' } });
+      expect(outcome).toMatchObject({ nextDelayMs: null, deliveries: [], execution: { status: 'aborted' } });
     } finally {
       await getTestDb().execute(sql`DROP TRIGGER test_stop_run ON bare_metal_recoveries`);
       await getTestDb().execute(sql`DROP FUNCTION public.test_stop_run()`);

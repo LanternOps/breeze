@@ -42,7 +42,7 @@
       "document": "Document"
     },
     "waitReason": {
-      "label": "Waiting on",
+      "label": "Waiting for",
       "approval": "Approval",
       "information": "Information",
       "execution": "Execution",
@@ -173,6 +173,9 @@
     "empty": "No AI tasks yet.",
     "emptyHint": "Tasks you start from the Library, a ticket, a contact or an alert appear here.",
     "allStates": "All states",
+    "waitingAny": "Waiting or not",
+    "waitingPerson": "Waiting for a person",
+    "search": "Search tasks by objective or target",
     "loadMore": "Load more",
     "loadMoreFailed": "More tasks failed to load.",
     "refreshFailed": "The tasks could not be updated. The list shows them as of {{time}}."

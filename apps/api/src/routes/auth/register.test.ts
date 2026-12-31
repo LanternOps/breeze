@@ -32,11 +32,12 @@ vi.mock('../../services/partnerCreate', () => ({
 }));
 
 vi.mock('../../services/pendingRegistration', () => ({
-  createPendingRegistration: vi.fn(async () => ({ rawToken: 'raw-token', tokenHash: 'f'.repeat(64) })),
+  createPendingRegistration: vi.fn(async () => 'request-1'),
 }));
 
-vi.mock('../../services/authEmailQueue', () => ({
-  enqueueRegistrationVerification: vi.fn(async () => undefined),
+vi.mock('../../services/mailLinks', () => ({
+  enqueueMailLink: vi.fn(async () => true),
+  mailLinkError: (what: string) => new Error(what),
 }));
 
 vi.mock('../../services/auditEvents', () => ({
@@ -81,7 +82,7 @@ import { db } from '../../db';
 import { createTokenPair, mintRefreshTokenFamily, getRedis, rateLimiter } from '../../services';
 import { createPartner } from '../../services/partnerCreate';
 import { createPendingRegistration } from '../../services/pendingRegistration';
-import { enqueueRegistrationVerification } from '../../services/authEmailQueue';
+import { enqueueMailLink } from '../../services/mailLinks';
 import { createAuditLog } from '../../services/auditService';
 import { captureException } from '../../services/sentry';
 import { setAnomalyMetricsRecorder } from '../../services/anomalyMetrics';
@@ -122,7 +123,7 @@ describe('POST /register-partner — SR2-21: email-first, no account created bef
     vi.clearAllMocks();
     process.env.IS_HOSTED = 'true'; // hosted mode: the setup-admin gate is skipped (no db.select)
     vi.mocked(getRedis).mockReturnValue({} as never);
-    vi.mocked(createPendingRegistration).mockResolvedValue({ rawToken: 'raw-token', tokenHash: 'f'.repeat(64) });
+    vi.mocked(createPendingRegistration).mockResolvedValue('request-1');
   });
 
   afterEach(() => {
@@ -262,10 +263,20 @@ describe('POST /register-partner — SR2-21: email-first, no account created bef
     expect(createPendingRegistration).not.toHaveBeenCalled();
   });
 
-  it('enqueues the verification job with the token HASH, never the raw token', async () => {
+  it('enqueues the id of the stored sign-up and nothing else', async () => {
     await postRegisterPartner(VALID_BODY);
-    const [arg] = vi.mocked(enqueueRegistrationVerification).mock.calls[0]!;
-    expect(arg).toMatch(/^[0-9a-f]{64}$/);
+    expect(vi.mocked(enqueueMailLink).mock.calls).toEqual([['request-1', 'signup']]);
+  });
+
+  it('answers the same when the job could not be queued: the sign-up is stored', async () => {
+    vi.mocked(enqueueMailLink).mockResolvedValueOnce(false);
+    expect((await postRegisterPartner(VALID_BODY)).status).toBe(200);
+  });
+
+  it('answers 503 when the sign-up could not be stored', async () => {
+    vi.mocked(createPendingRegistration).mockRejectedValueOnce(new Error('postgres down'));
+    expect((await postRegisterPartner(VALID_BODY)).status).toBe(503);
+    expect(enqueueMailLink).not.toHaveBeenCalled();
   });
 
   it('Redis down: the generic 503 and NO pending record', async () => {
@@ -281,7 +292,7 @@ describe('POST /register-partner — business-email requirement', () => {
     vi.clearAllMocks();
     process.env.IS_HOSTED = 'true';
     vi.mocked(getRedis).mockReturnValue({} as never);
-    vi.mocked(createPendingRegistration).mockResolvedValue({ rawToken: 'raw-token', tokenHash: 'f'.repeat(64) });
+    vi.mocked(createPendingRegistration).mockResolvedValue('request-1');
   });
 
   afterEach(() => {
@@ -352,7 +363,7 @@ describe('POST /register-partner setup-admin gate (still enforced pre-park)', ()
     vi.clearAllMocks();
     delete process.env.IS_HOSTED;
     vi.mocked(getRedis).mockReturnValue({} as never);
-    vi.mocked(createPendingRegistration).mockResolvedValue({ rawToken: 'raw-token', tokenHash: 'f'.repeat(64) });
+    vi.mocked(createPendingRegistration).mockResolvedValue('request-1');
     // Default self-hosted lookup returns no setup admin.
     vi.mocked(db.select).mockReturnValue(selectChain([]) as never);
   });
@@ -368,7 +379,7 @@ describe('POST /register-partner setup-admin gate (still enforced pre-park)', ()
     const body = await res.json();
     expect(body.error).toMatch(/setup is not yet complete/i);
     expect(vi.mocked(createPendingRegistration)).not.toHaveBeenCalled();
-    expect(vi.mocked(enqueueRegistrationVerification)).not.toHaveBeenCalled();
+    expect(vi.mocked(enqueueMailLink)).not.toHaveBeenCalled();
   });
 
   it('proceeds to park when a setup admin exists (self-hosted)', async () => {

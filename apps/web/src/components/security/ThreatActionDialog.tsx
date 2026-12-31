@@ -17,6 +17,8 @@ export interface ThreatTarget {
   deviceName: string | null;
   deviceDisplayName?: string | null;
   orgId?: string | null;
+  /** Two files on one device can match the same rule: only the path tells them apart. */
+  filePath?: string | null;
 }
 
 /** What the question is about. The caller acts on exactly these targets, whatever changes on the page meanwhile. */
@@ -136,6 +138,7 @@ export function ThreatActionDialog({
         {targets.slice(0, NAMES_SHOWN).map((target) => (
           <li key={target.id} className="wrap-anywhere">
             {lineOf(target)}
+            {target.filePath && <span className="block break-all text-xs text-muted-foreground">{target.filePath}</span>}
           </li>
         ))}
         {count > NAMES_SHOWN && (

@@ -13,6 +13,7 @@ import {
 import type { TFunction } from 'i18next';
 import { vmRestoreRefusal } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
@@ -472,6 +473,17 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   // off. A host is asked for on the step that picks it, and on Review.
   const missingChoice = (): string | null => {
     if (!selectedSnapshot) return t('vMRestoreWizard.chooseASnapshotToContinue');
+    return missingTarget() ?? missingSize();
+  };
+  const missingSize = (): string | null => {
+    // A rebuild without its own Hyper-V machine takes no size.
+    if ((step !== 'specs' && step !== 'review') || (mode === 'rebuild' && !hypervRequested)) return null;
+    const atLeast = (value: number, least: number) => Number.isInteger(value) && value >= least;
+    if (!atLeast(memoryMB, 512) || !atLeast(cpuCount, 1)) return t('vMRestoreWizard.enterSpecsToContinue');
+    const leastDisk = mode === 'instant' ? 10 : 1;
+    return mode === 'rebuild' || atLeast(diskGB, leastDisk) ? null : t('vMRestoreWizard.enterDiskToContinue', { size: leastDisk });
+  };
+  const missingTarget = (): string | null => {
     if (mode === 'rebuild') {
       if (step !== 'mode' && step !== 'review') return null;
       if (!rebuildHostDeviceId) return t('vMRestoreWizard.chooseARebuildHostToContinue');
@@ -487,6 +499,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
 
+  // Every start asks for both (routes/backup). Unknown while they load: no button, and nothing said.
+  const { permissions, can } = usePermissions();
+  const mayStart = can('backup', 'read') && can('devices', 'execute');
   const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'vm');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     // Never submit a mode this viewer cannot use (a hidden feature, or a
@@ -674,7 +689,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                 <>
                 {deviceGroups.length > 1 && (
                   <div className="space-y-2">
-                    <label htmlFor="vm-restore-device" className="text-xs font-medium text-muted-foreground">
+                    <label htmlFor="vm-restore-device" className="block text-xs font-medium text-muted-foreground">
                       {t('restoreWizard.device')}
                     </label>
                     <select
@@ -784,7 +799,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                     />
                   </div>
                   <div className="space-y-2">
-                    <label htmlFor="rebuild-output-path" className="text-xs font-medium text-muted-foreground">
+                    <label htmlFor="rebuild-output-path" className="block text-xs font-medium text-muted-foreground">
                       {t('vMRestoreWizard.outputPath')}
                     </label>
                     <input
@@ -890,7 +905,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <label htmlFor="vm-name" className="text-xs font-medium text-muted-foreground">{t('vMRestoreWizard.vmName')}</label>
+                  <label htmlFor="vm-name" className="block text-xs font-medium text-muted-foreground">{t('vMRestoreWizard.vmName')}</label>
                   <input
                     id="vm-name"
                     value={vmName}
@@ -903,7 +918,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                   ) : null}
                 </div>
                 <div className="space-y-2">
-                  <label htmlFor="vm-switch" className="text-xs font-medium text-muted-foreground">
+                  <label htmlFor="vm-switch" className="block text-xs font-medium text-muted-foreground">
                     {t('vMRestoreWizard.virtualSwitch')} <span className="text-muted-foreground/60">{t('vMRestoreWizard.optional')}</span>
                   </label>
                   <input
@@ -949,7 +964,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           >
             <ArrowLeft className="h-4 w-4" /> {t('vMRestoreWizard.back')} </button>
           <div className="flex items-center gap-2">
-            {missing ? (
+            {isLastStep && permissions && !mayStart ? (
+              <p data-testid="vm-restore-not-allowed" className="text-xs text-muted-foreground">{t('restoreWizard.startNotAllowed')}</p>
+            ) : missing ? (
               <p data-testid="vm-restore-missing" className="text-xs text-muted-foreground">{missing}</p>
             ) : null}
             {isLastStep && vmNameMissing ? (
@@ -969,11 +986,11 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               >
                 {t('vMRestoreWizard.continue')} <ArrowRight className="h-4 w-4" />
               </button>
-            ) : mode !== null ? (
+            ) : mode !== null && mayStart ? (
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || unanswered !== null || !canSubmit || waitingForEstimate}
+                disabled={restoring || unanswered !== null || !canSubmit || missing !== null || waitingForEstimate}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? (
