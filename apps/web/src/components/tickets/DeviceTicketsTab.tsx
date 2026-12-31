@@ -51,9 +51,10 @@ const rowLinkId = (ticketId: string): string => `device-ticket-${ticketId}`;
 
 // As on the Alerts list: below `sm` a row is a card, and the actions stay at the
 // right edge while a wide table scrolls.
-const CARD_ROW = 'max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:p-4';
-const CELL = 'px-3 py-2.5 max-sm:max-w-full max-sm:p-0';
-const STICKY_END = 'sm:sticky sm:right-0 sm:z-[1] sm:bg-card';
+/** A narrow tab draws the rows as cards. It goes by the width of the tab, because the sidebar takes a part of the window. */
+const CARD_ROW = '@max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:gap-x-3 @max-4xl:gap-y-2 @max-4xl:p-4';
+const CELL = 'px-3 py-2.5 @max-4xl:max-w-full @max-4xl:p-0';
+const STICKY_END = '@4xl:sticky @4xl:right-0 @4xl:z-[1] @4xl:bg-card';
 
 function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
@@ -204,9 +205,9 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
             <EmptyState variant="plain" size="sm" title={t('deviceTicketsTab.empty')} testId="device-tickets-empty" />
           )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y text-sm max-sm:block" data-testid="device-tickets-list">
-              <thead className="bg-muted/40 max-sm:sr-only">
+          <div className="@container overflow-x-auto">
+            <table className="min-w-full divide-y text-sm @max-4xl:block" data-testid="device-tickets-list">
+              <thead className="bg-muted/40 @max-4xl:sr-only">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-3 py-3">{t('deviceTicketsTab.ticketColumn')}</th>
                   <th className="px-3 py-3">{t('common:labels.status')}</th>
@@ -214,10 +215,10 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
                   <th className="px-3 py-3">{t('ticketFilters.assignee')}</th>
                   <th className="px-3 py-3">{t('slaTimers.title')}</th>
                   <th className="px-3 py-3">{t('common:labels.updatedAt')}</th>
-                  <th className={cn('px-3 py-3 text-right', STICKY_END, 'sm:bg-muted')}>{t('common:labels.actions')}</th>
+                  <th className={cn('px-3 py-3 text-right', STICKY_END, '@4xl:bg-muted')}>{t('common:labels.actions')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y max-sm:block">
+              <tbody className="divide-y @max-4xl:block">
                 {tickets.map((ticket) => (
                   // The link in it is for the keyboard, the middle button and "copy link"; a click beside it opens the ticket too.
                   <tr
@@ -226,7 +227,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
                     className={cn('cursor-pointer transition hover:bg-muted/40', CARD_ROW)}
                     data-testid={`device-ticket-row-${ticket.id}`}
                   >
-                    <td className={cn(CELL, 'sm:min-w-52 sm:max-w-sm max-sm:w-[calc(100%-3.5rem)]')}>
+                    <td className={cn(CELL, '@4xl:w-full @4xl:min-w-52 @4xl:max-w-0 @max-4xl:w-[calc(100%-3.5rem)]')}>
                       <div id={rowLinkId(ticket.id)} className="flex min-w-0 items-center gap-2 font-medium">
                         <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">{ticketDisplayNumber(ticket)}</span>
                         <EntityLink kind="ticket" id={ticket.id} name={ticket.subject} />
@@ -236,12 +237,12 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
                         <TicketMarks ticket={ticket} />
                       </div>
                     </td>
-                    <td className={cn(CELL, 'max-sm:order-1')}><TicketStatusChip ticket={ticket} config={config} /></td>
-                    <td className={cn(CELL, 'max-sm:order-1')}><TicketPriorityChip ticket={ticket} config={config} /></td>
-                    <td className={cn(CELL, 'max-sm:order-1')}><TicketOwner ticket={ticket} alwaysNamed /></td>
-                    <td className={cn(CELL, 'max-sm:order-1 max-sm:empty:hidden')}><SlaChip ticket={ticket} /></td>
+                    <td className={cn(CELL, '@max-4xl:order-1')}><TicketStatusChip ticket={ticket} config={config} /></td>
+                    <td className={cn(CELL, '@max-4xl:order-1')}><TicketPriorityChip ticket={ticket} config={config} /></td>
+                    <td className={cn(CELL, '@max-4xl:order-1')}><TicketOwner ticket={ticket} alwaysNamed /></td>
+                    <td className={cn(CELL, '@max-4xl:order-1 @max-4xl:empty:hidden')}><SlaChip ticket={ticket} /></td>
                     <td
-                      className={cn(CELL, 'whitespace-nowrap tabular-nums text-muted-foreground max-sm:order-1')}
+                      className={cn(CELL, 'whitespace-nowrap tabular-nums text-muted-foreground @max-4xl:order-1')}
                       title={t('ticketQueueList.ageTitle', { created: formatDateTime(ticket.createdAt), updated: formatDateTime(ticket.updatedAt) })}
                     >
                       {formatLastSeen(ticket.updatedAt)}
@@ -254,7 +255,7 @@ function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
                           label={t('common:list.row.menuLabel', { name: ticketDisplayNumber(ticket) })}
                           items={rowActions(ticket)}
                           testId={`device-ticket-menu-${ticket.id}`}
-                          triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground max-sm:h-11 max-sm:w-11"
+                          triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground @max-4xl:h-11 @max-4xl:w-11"
                         />
                       )}
                     </td>
