@@ -32,7 +32,7 @@
   "SOFTWARE_REMOVAL_NOTHING_TO_REMOVE": "None of the selected devices still has this application",
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Removal not found",
   "KEEP_REMOVING_WILDCARD": "Keep removing cannot be turned on for a name that contains *. Add a rule to a blocklist in the policy editor instead.",
-  "KEEP_REMOVING_APPROVED": "This application is approved on the Default Allowlist. Clear it first, then turn on keep removing.",
+  "KEEP_REMOVING_APPROVED": "This application is approved on the Default Allowlist or the Default Blocklist. Clear it first, then turn on keep removing.",
   "KEEP_REMOVING_WOULD_ARM_LIST": "Enforcement is off on the Default Blocklist, and other applications on it are set to be removed. Turning on keep removing would start removing them too. Edit the list in the policy editor instead.",
   "ARM_REMOVE_EXECUTE_DENIED": "Having Breeze uninstall applications automatically needs the permission to run commands on devices (devices.execute).",
   "DEVICES_EXECUTE_REQUIRED": "Having Breeze install applications automatically needs the permission to run commands on devices (devices.execute).",

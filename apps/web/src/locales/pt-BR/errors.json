@@ -32,7 +32,7 @@
   "SOFTWARE_REMOVAL_NOTHING_TO_REMOVE": "Nenhum dos dispositivos selecionados ainda tem este aplicativo",
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Remoção não encontrada",
   "KEEP_REMOVING_WILDCARD": "\"Continuar removendo\" não pode ser ativado para um nome que contém *. Adicione uma regra a uma lista de bloqueio no editor de políticas.",
-  "KEEP_REMOVING_APPROVED": "Este aplicativo está aprovado na lista de permissão padrão. Remova-o de lá primeiro e depois ative \"Continuar removendo\".",
+  "KEEP_REMOVING_APPROVED": "Este aplicativo está aprovado na lista de permissões ou na lista de bloqueio padrão. Limpe primeiro o status dele e depois ative \"Continuar removendo\".",
   "KEEP_REMOVING_WOULD_ARM_LIST": "A aplicação forçada está desativada na lista de bloqueio padrão, e outros aplicativos da lista estão definidos para remoção. Ativar \"Continuar removendo\" também começaria a removê-los. Edite a lista no editor de políticas.",
   "ARM_REMOVE_EXECUTE_DENIED": "Para que o Breeze desinstale aplicativos automaticamente, é necessária a permissão para executar comandos nos dispositivos (devices.execute).",
   "DEVICES_EXECUTE_REQUIRED": "Para que o Breeze instale aplicativos automaticamente, é necessária a permissão para executar comandos nos dispositivos (devices.execute).",
