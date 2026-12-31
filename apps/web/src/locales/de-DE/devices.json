@@ -897,6 +897,8 @@
     "refresh": "Aktualisieren",
     "howThisDeviceFaresAcrossEvery": "Wie dieses Gerät bei allen ihm zugewiesenen Konfigurationsrichtlinien-Konformitätsregeln abschneidet.",
     "check": "Überprüfen",
+    "policy": "Richtlinie",
+    "policyNotNamed": "Die Richtlinie dieser Prüfung konnte hier nicht benannt werden.",
     "status": "Status",
     "remediation": "Behebung",
     "lastChecked": "Zuletzt überprüft",
@@ -962,7 +964,7 @@
     "scriptExecutionHistory": "Verlauf der Skriptausführung",
     "management": "Management",
     "agentSettingsAndDeviceManagement": "Agenteneinstellungen und Geräteverwaltung",
-    "config": "Konfiguration",
+    "config": "Angewendete Richtlinien",
     "resolvedConfigurationFromAllAssignedPolicies": "Konfiguration aller zugewiesenen Richtlinien behoben",
     "security": "Sicherheit",
     "playbooks": "Spielbücher",
@@ -4020,6 +4022,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Eine Netzwerkprüfung kann einen Alarm auslösen, wenn das Asset nicht mehr antwortet.",
       "emptyTitle": "Keine SNMP-Schwellenwertalarme eingerichtet",
       "emptyDescription": "Abgefragte Werte dieses Assets lösen bisher keine Alarme aus."
     },

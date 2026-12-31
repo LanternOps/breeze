@@ -132,6 +132,7 @@
     "error": "Hata",
     "exec": "Yönetici: {{duration}}ms",
     "noTier3ToolExecutionsFound": "Bu dönemde, görebildiğiniz araç çağrıları ve istekler arasında onay gerektiren eylem yok.",
+    "linkedMissing": "Açtığınız kayıt bu listede yok. Gösterilen kayıtlardan eski olabilir veya başka bir kuruluşa ait olabilir.",
     "pending": "Beklemede",
     "rejected": "Reddedildi",
     "status": {
@@ -1174,6 +1175,7 @@
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
     "endedWithAnother": "Erken sona erdi: Bu cihazdaki başka bir yükseltmenin bitmesi gerekiyordu.",
     "notConfirmed": "Cihaz tarafından onaylanmadı.",
+    "notConfirmedYet": "Cihaz henüz onaylamadı.",
     "notDispatchedInTime": "Zamanında gönderilmedi. Başlatılmayacak.",
     "userDecisionPending": "Cihazda yanıt verilmedi",
     "userDeclined": "Cihazda reddedildi",
@@ -1260,7 +1262,9 @@
       "title": "Son kararlar",
       "empty": "Henüz kararlaştırılan bir istek yok.",
       "newest": "{{count}} yakın tarihli karar, en sonuncusu başta",
-      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir."
+      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir.",
+      "oldSince": "{{status}}: {{time}} itibarıyla",
+      "neverRead": "{{status}}: okunmadı"
     },
     "expires": {
       "expired": "süresi doldu"
@@ -1271,7 +1275,10 @@
     "description": "Filo genelinde yükseklik talepleri, onay kuralları ve denetim geçmişi.",
     "liveStatus": {
       "live": "Canlı",
-      "offline": "Çevrimdışı"
+      "offline": "Çevrimdışı",
+      "partial": "Kısmen güncel değil",
+      "polling": "Her {{seconds}} saniyede bir yenilenir",
+      "lastRead": "son okuma: {{time}}"
     },
     "tabs": {
       "overview": "Genel Bakış",
@@ -1289,12 +1296,23 @@
       "status": "Durum",
       "allStatuses": "Tüm durumlar",
       "flow": "Akış",
-      "allFlows": "Tüm akışlar"
+      "allFlows": "Tüm akışlar",
+      "search": "Kullanıcı, cihaz veya program ara",
+      "organization": "Organizasyon",
+      "allOrganizations": "Tüm organizasyonlar",
+      "orgNotApplied": "Bağlantı {{asked}} isteklerini soruyor, ancak sayfa {{shown}} isteklerini gösteriyor. Organizasyon filtresi uygulanmıyor.",
+      "removeOrg": "Bu filtreyi kaldır",
+      "device": "Cihaz: {{value}}",
+      "allDevices": "tümü",
+      "oneDevice": "bir cihaz",
+      "clearDevice": "Tüm cihazları göster"
     },
     "summary": {
-      "requestCount": "{{count}} istekler",
-      "requestCount_one": "{{count}} isteği",
-      "requestCount_other": "{{count}} istekler"
+      "requestCount": "{{count}} istek",
+      "requestCount_one": "{{count}} istek",
+      "requestCount_other": "{{count}} istek",
+      "onPage": "{{shown}} / {{loaded}}",
+      "pageOnly": "Arama ve organizasyon filtresi yalnızca bu sayfadaki isteklere bakar. Diğer filtrelere {{total}} istek uyuyor."
     },
     "empty": {
       "title": "Yükseltme isteği yok",
@@ -1392,7 +1410,7 @@
       "revoked": "Yükseklik iptal edildi"
     },
     "title": "Etkin yükseltmeyi iptal et",
-    "description": "<target>{{target}}</target> için <device>{{device}}</device> üzerinde yükselme penceresini hemen sonlandırır.",
+    "description": "<device>{{device}}</device> üzerinde <target>{{target}}</target> için verilen yükseltmeyi iptal eder. Erişim, cihaz bunu onayladığında sona erer.",
     "form": {
       "reasonRequired": "Sebep (gerekli)",
       "reasonPlaceholder": "Denetim takibine kaydedildi"
@@ -1404,13 +1422,13 @@
   },
   "pamPamRuleModal": {
     "days": {
-      "sun": "Güneş",
-      "mon": "Pazartesi",
-      "tue": "Salı",
+      "sun": "Paz",
+      "mon": "Pzt",
+      "tue": "Sal",
       "wed": "Çar",
       "thu": "Per",
-      "fri": "Cuma",
-      "sat": "Cumartesi"
+      "fri": "Cum",
+      "sat": "Cmt"
     },
     "notices": {
       "siteScopeReset": "Orijinal istekteki site seçilen kuruluşta kullanılamıyor — kapsam kuruluş geneline sıfırlandı."
@@ -1552,6 +1570,59 @@
       "enabled": "Etkin",
       "orgWide": "Kuruluş çapında"
     },
+    "criteria": {
+      "signer": {
+        "is": "İmzalayan: {{value}}",
+        "not": "İmzalı, ancak imzalayan şu değil: {{value}}"
+      },
+      "thumbprint": {
+        "is": "İmza sertifikası: {{value}}",
+        "not": "İmza sertifikası biliniyor ve şu değil: {{value}}"
+      },
+      "signerGroup": {
+        "is": "Şu gruptan biri imzalamış:",
+        "not": "İmzalı, ancak şu gruptan hiç kimse imzalamamış:"
+      },
+      "hash": {
+        "is": "Dosya karması: {{value}}",
+        "not": "Dosya karması biliniyor ve şu değil: {{value}}"
+      },
+      "path": {
+        "is": "Yol şununla eşleşir: {{value}}",
+        "not": "Yol biliniyor ve şununla eşleşmiyor: {{value}}"
+      },
+      "parent": {
+        "is": "Başlatan: {{value}}",
+        "not": "Bilinen bir program başlattı, ancak şu değil: {{value}}"
+      },
+      "commandLine": {
+        "is": "Komut satırı şunu içerir: {{value}}",
+        "not": "Komut satırı biliniyor ve şunu içermiyor: {{value}}"
+      },
+      "user": {
+        "is": "Kullanıcı: {{value}}",
+        "not": "Kullanıcı şu değil: {{value}}"
+      },
+      "adGroup": {
+        "is": "Kullanıcı şu AD grubunda: {{value}}",
+        "not": "Kullanıcının AD grupları biliniyor ve şunu içermiyor: {{value}}"
+      },
+      "tool": {
+        "is": "Yapay zekâ aracı: {{value}}",
+        "not": "Bir yapay zekâ aracı, ancak şu değil: {{value}}"
+      },
+      "riskTier": {
+        "is": "Risk katmanı: {{value}}",
+        "not": "Risk katmanı biliniyor ve şu değil: {{value}}"
+      },
+      "window": "{{start}} ile {{end}} arasında ({{timezone}})",
+      "windowOvernight": "00:00 ile {{end}} arasında ve {{start}} ile 24:00 arasında ({{timezone}})",
+      "windowInvalid": "Hiçbir zaman: {{start}} – {{end}} ({{timezone}}) zaman aralığı geçerli değil"
+    },
+    "names": {
+      "unread": "Ad okunamadı",
+      "failed": "Bazı site veya imzalayan grubu adları okunamadı."
+    },
     "deleteDialog": {
       "title": "PAM kuralını sil",
       "message": "\"{{name}}\" kuralı silinsin mi? Yükseklik istekleri artık bununla eşleşmeyecek.",
@@ -1589,7 +1660,14 @@
     },
     "deleteDialog": {
       "title": "İmzalayan grubunu sil",
-      "message": "\"{{name}}\" imzalayan grubu silinsin mi? Öncelikle buna atıfta bulunan kuralların güncellenmesi gerekir.",
+      "question": "\"{{name}}\" imzalayan grubu silinsin mi?",
+      "checking": "Onu kullanan kurallar aranıyor…",
+      "unused": "Görebildiğiniz hiçbir kural onu kullanmıyor.",
+      "usedBy": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "usedBy_one": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "usedBy_other": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "rulesFailed": "Onu kullanan kurallar okunamadı. Bir kuralın kullandığı grup silinmez.",
+      "openRules": "Kuralları aç",
       "confirm": "Grubu sil"
     },
     "modal": {
@@ -2272,6 +2350,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Tüm temeller",
+      "unlisted": "Başka bir temel",
+      "failed": "Temeller yüklenemedi"
+    },
+    "scoreFilter": {
+      "all": "Tüm puanlar",
+      "low": "60'ın altında",
+      "medium": "60 ile 79 arası",
+      "high": "80 ve üzeri"
+    },
     "table": {
       "device": "Cihaz",
       "baseline": "Temel",
@@ -2302,7 +2391,9 @@
     "actions": {
       "newBaseline": "Yeni Temel",
       "edit": "Düzenle",
-      "triggerScan": "Taramayı Tetikle"
+      "triggerScan": "Taramayı Tetikle",
+      "editPartnerOnly": "Bu temeli yalnızca tüm kuruluşları yöneten bir kullanıcı düzenleyebilir.",
+      "scanInactive": "Bu temel etkin değil, bu yüzden taranamaz. Önce düzenleyip etkin duruma getirin."
     },
     "messages": {
       "triggerScanFailed": "Tarama tetiklenemedi",
@@ -2339,7 +2430,8 @@
     },
     "status": {
       "active": "Aktif",
-      "inactive": "Etkin değil"
+      "inactive": "Etkin değil",
+      "all": "Tüm durumlar"
     },
     "badges": {
       "allOrgs": "Tüm kuruluşlar",
@@ -2366,7 +2458,13 @@
       "level": "Seviye",
       "benchmarkVersion": "Karşılaştırma Sürümü",
       "enableScheduledScans": "Zamanlanmış taramaları etkinleştir",
-      "active": "Aktif"
+      "active": "Aktif",
+      "intervalHours": "Taramalar arasındaki saat"
+    },
+    "exclusions": {
+      "title_one": "{{count}} hariç tutulan denetim",
+      "title_other": "{{count}} hariç tutulan denetim",
+      "hint": "Bu temelin sonuçlarında sayılmaz. Kaydettiğinizde korunur."
     },
     "os": {
       "windows": "Windows",
@@ -2396,6 +2494,44 @@
       "partnerWideBaselineParenthetical": "(iş ortağı çapında temel)",
       "thisOrganizationOnly": "Yalnızca bu kuruluş"
     }
+  },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Başarısız denetimler",
+    "results": "Bu temelin sonuçlarını göster",
+    "nextScan": "Sonraki tarama",
+    "loading": "Başarısız denetimler yükleniyor...",
+    "partial": "{{total}} sonuç içinden en düşük puanlı {{shown}} sonuca göre.",
+    "back": "Tüm başarısız denetimler",
+    "devicesFailing": "{{checkId}} denetiminde başarısız olan cihazlar",
+    "noneFailing": "Bu sonuçlarda bu denetimde başarısız olan cihaz yok.",
+    "request": "İstek",
+    "devices_one": "{{count}} cihaz",
+    "devices_other": "{{count}} cihaz",
+    "noScored": "Bu temel çizgi için puanlı sonuç yok."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Düzeltme iste",
+    "title": "{{checkId}} için düzeltme istensin mi?",
+    "message_one": "Bu denetimi düzeltmek için {{count}} cihaza bir istek kaydedilir:",
+    "message_other": "Bu denetimi düzeltmek için {{count}} cihaza birer istek kaydedilir:",
+    "approval": "İstek Düzeltmeler sekmesinde onaylanana kadar cihazda hiçbir şey değişmez.",
+    "devices": "İsteğin cihazları",
+    "leftOut": "İstek dışında bırakılanlar:",
+    "alreadyWaits": "Bu denetim için onay bekleyen bir istek zaten var.",
+    "otherOs": "Bu temel çizgi başka bir işletim sistemi içindir.",
+    "otherOwner": "Bu temel çizgi, cihazın kuruluşu için geçerli değildir.",
+    "waitingUnknown": "Bu denetim için onay bekleyen bir istek olup olmadığı bilinmiyor.",
+    "reason": "Neden (isteğe bağlı)",
+    "confirm": "Düzeltme iste",
+    "requested_one": "{{checkId}} düzeltmesi {{count}} cihaz için istendi. Düzeltmeler sekmesinde onay bekliyor.",
+    "requested_other": "{{checkId}} düzeltmesi {{count}} cihaz için istendi. İstekler Düzeltmeler sekmesinde onay bekliyor.",
+    "partial": "{{checkId}} düzeltmesi {{total}} cihazdan {{requested}} tanesi için istendi.",
+    "failed": "Düzeltme istenemedi",
+    "mfaRequired": "Düzeltme istemek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
+    "refused": "Reddedilenler:",
+    "unsure": "{{devices}} için onay bilgisi gelmedi. İstek kaydedilmiş olabilir: yeniden istemeden önce Düzeltmeler sekmesine bakın.",
+    "notTried_one": "{{count}} cihaz denenmedi.",
+    "notTried_other": "{{count}} cihaz denenmedi."
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
@@ -2459,6 +2595,7 @@
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",
+      "reason": "İsteğin nedeni",
       "approvedBy": "Onaylayan",
       "approvedAt": "Onay zamanı",
       "note": "Onay notu",
@@ -2562,8 +2699,7 @@
       "os": "İşletim Sistemi",
       "profile": "Profili",
       "active": "Aktif",
-      "updated": "Güncellendi",
-      "actions": "Eylemler"
+      "updated": "Güncellendi"
     },
     "emptyHint": "Cihazları bir taban çizgisiyle karşılaştırmak ve onu uygulamak için bir taban çizgisi oluşturun.",
     "os": {
@@ -2750,7 +2886,6 @@
       "devices": "Cihazlar",
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
-      "actions": "Eylemler",
       "requestedBy": "İsteyen"
     },
     "approvalFilters": {

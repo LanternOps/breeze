@@ -9,7 +9,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { createManualBackupJobIfIdle, deviceHelperQueues, loadActiveBackupSelections } from '../../services/backupJobCreation';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
-import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob } from '../../services/backupJobCancel';
+import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob, stopCancelledBackupJob } from '../../services/backupJobCancel';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { backupJobColumns, backupJobWarning, isWaitingForDevice, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
@@ -726,13 +726,14 @@ jobsRoutes.post(
   }
 
   const jobId = c.req.valid('param').id;
-  const outcome = await cancelBackupJob({
+  // #14784: no ambient request transaction here
+  // (middleware/selfManagedDbContextRoutes.ts), so the cancel is committed
+  // before the device is told to stop.
+  const outcome = await withAuthDbAccessContext(auth, () => cancelBackupJob({
     orgId,
     jobId,
     permissions: c.get('permissions') as UserPermissions | undefined,
-    userId: auth?.user?.id,
-    audit: (event) => writeRouteAudit(c, event),
-  });
+  }));
 
   if (!outcome.ok) {
     if (outcome.reason === 'not_found') return c.json({ error: 'Job not found' }, 404);
@@ -741,10 +742,13 @@ jobsRoutes.post(
   }
 
   const response = toJobResponse(outcome.row);
-  if (!outcome.alreadyCancelled && outcome.stopSignalNotSent) {
-    return c.json({ ...response, warning: BACKUP_JOB_STOP_NOT_SENT_WARNING });
-  }
-  return c.json(response);
+  if (outcome.alreadyCancelled) return c.json(response);
+  const { stopSignalNotSent } = await stopCancelledBackupJob({
+    cancelled: outcome,
+    userId: auth?.user?.id,
+    audit: (event) => writeRouteAudit(c, event),
+  });
+  return c.json(stopSignalNotSent ? { ...response, warning: BACKUP_JOB_STOP_NOT_SENT_WARNING } : response);
 });
 
 function toJobResponse(stored: Omit<BackupJobRow, 'seedResult' | 'receivedResult'> & { startedOver?: boolean; laterSeries?: boolean; partUnused?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {

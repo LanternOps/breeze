@@ -1652,3 +1652,6 @@ export * from './softwareInventoryBulk';
 
 // Command reconcile on agent reconnect (#14621)
 export * from './commandReconcile';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';
