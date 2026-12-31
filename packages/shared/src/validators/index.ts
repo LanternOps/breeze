@@ -1638,6 +1638,7 @@ export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
 export * from './deviceList';
+export * from './networkAssetList';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';

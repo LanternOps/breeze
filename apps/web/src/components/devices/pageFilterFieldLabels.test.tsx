@@ -15,6 +15,7 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
+import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -23,6 +24,7 @@ import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
 import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
+import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
@@ -60,6 +62,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
+  hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
@@ -69,6 +72,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
   ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
+  edrFilterFields: { factory: edrFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   findingFilterFields: { factory: findingFilterFields as Factory, ns: 'threatFilters' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },

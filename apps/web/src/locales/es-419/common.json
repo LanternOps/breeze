@@ -2719,6 +2719,16 @@
         "backToIncidents": "Volver a incidentes",
         "severity": "Gravedad",
         "assignedTo": "Asignado a",
+        "sourceFinding": {
+          "heading": "Originado por",
+          "s1_threat": "Amenaza de SentinelOne",
+          "huntress_incident": "Incidente de Huntress",
+          "edr_detection": "Detección de EDR",
+          "elsewhere": "Pertenece a una organización distinta de la elegida. Elija esa organización en la parte superior de la página para abrirlo.",
+          "unsure": "No es seguro de qué hallazgo se trata: ninguno, o más de uno, coincide con lo que registró el incidente.",
+          "showList": "Mostrar los hallazgos con este nombre",
+          "failed": "No se pudo buscar el hallazgo"
+        },
         "dates": {
           "detected": "Detectado",
           "contained": "Contenido",
@@ -3641,7 +3651,8 @@
       "fixes": "correcciones",
       "applications": "aplicaciones",
       "alerts": "alertas",
-      "deviceGroups": "grupos de dispositivos"
+      "deviceGroups": "grupos de dispositivos",
+      "virtualMachines": "máquinas virtuales"
     }
   },
   "filterBar": {
