@@ -81,7 +81,7 @@
     "allStatus": "Tüm Durumlar",
     "createPolicy": "Politika Oluştur",
     "more": "{{total}} politikadan ilk {{shown}} tanesi gösteriliyor. Diğerlerini bulmak için filtreleri kullanın.",
-    "notListed": "Açtığınız politika bu listede yok. Bir filtre onu gizliyor olabilir veya kaldırılmış olabilir.",
+    "viewOnly": "Yalnızca görüntüleme. Rolünüz bu politikayı görüntüleyebilir ancak değiştiremez.",
     "partnerWideOnly": "“{{policy}}” tüm kuruluşlar için geçerlidir. Bunu yalnızca tüm kuruluşların politikalarını yöneten biri değiştirebilir.",
     "openFailed": "Politika açılamadı",
     "empty": "Çevre birimi politikası bulunamadı. Başlamak için bir tane oluşturun.",

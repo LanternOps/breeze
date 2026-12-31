@@ -120,6 +120,7 @@ vi.mock('../middleware/auth', () => ({
         orgId: null,
         accessibleOrgIds,
         user: { id: USER_ID, email: 'test@example.com' },
+        token: { sub: USER_ID, type: 'access', aep: 4, mep: 2 },
         canAccessOrg: (id: string) => accessibleOrgIds.includes(id),
       });
     } else {
@@ -129,6 +130,7 @@ vi.mock('../middleware/auth', () => ({
         orgId: ORG_ID,
         accessibleOrgIds: [ORG_ID],
         user: { id: USER_ID, email: 'test@example.com' },
+        token: { sub: USER_ID, type: 'access', aep: 4, mep: 2 },
         canAccessOrg: (id: string) => id === ORG_ID,
       });
     }
@@ -426,6 +428,20 @@ describe('POST /tunnels (VNC)', () => {
     expect(sendCommandToAgent).toHaveBeenCalledOnce();
     const [, command] = vi.mocked(sendCommandToAgent).mock.calls[0]!;
     expect(command.payload).not.toHaveProperty('vncPassword');
+  });
+
+  it('records the sign-in of the access token on the tunnel', async () => {
+    const res = await app.request('/tunnels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, type: 'vnc' }),
+    });
+    expect(res.status).toBe(201);
+    const inserted = vi.mocked(db.insert).mock.results
+      .flatMap((result) => (result.value as any)?.values?.mock?.calls ?? []).map((args: any[]) => args[0]);
+    expect(inserted).toContainEqual(expect.objectContaining({
+      deviceId: DEVICE_ID, type: 'vnc', authEpochSnapshot: 4, mfaEpochSnapshot: 2,
+    }));
   });
 
   it('returns session fields in the 201 response body', async () => {
@@ -800,10 +816,11 @@ describe('POST /tunnels/proxy-connect', () => {
       .mockReturnValueOnce(makeSelectChain([]) as any)
       .mockReturnValueOnce(makeSelectChain([]) as any);              // pre-check: no rule yet
 
+    const sessionInsert = makeInsertChain([proxySessionRow]);
     vi.mocked(db.insert)
       .mockReturnValueOnce(makeInsertChain([newRule]) as any)
       .mockReturnValueOnce(makeAuditAwareInsertChain([]) as any)
-      .mockReturnValueOnce(makeInsertChain([proxySessionRow]) as any)
+      .mockReturnValueOnce(sessionInsert as any)
       .mockReturnValueOnce(makeAuditAwareInsertChain([]) as any);
 
     const res = await app.request('/tunnels/proxy-connect', {
@@ -813,6 +830,8 @@ describe('POST /tunnels/proxy-connect', () => {
     });
 
     expect(res.status).toBe(201);
+    // The row records the sign-in of the access token.
+    expect(sessionInsert.values).toHaveBeenCalledWith(expect.objectContaining({ authEpochSnapshot: 4, mfaEpochSnapshot: 2 }));
     const body = await res.json();
     expect(body).toHaveProperty('tunnel');
     expect(body.tunnel).toMatchObject({ type: 'proxy', targetHost: '10.0.5.20', targetPort: 8080 });
@@ -2575,6 +2594,52 @@ describe('POST /vnc-viewer/downgrade-to-vnc assurance', () => {
     expect(await res.json()).toEqual(expect.objectContaining({ error: 'TRUST_RESTRICTED' }));
     expect(db.insert).not.toHaveBeenCalled();
     expect(sendCommandToAgent).not.toHaveBeenCalled();
+  });
+});
+
+// ─── The sign-in a viewer switch hands on ───────────────────────────────────
+
+describe('a session the viewer switches to keeps the sign-in of the one it replaces', () => {
+  afterEach(() => {
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.insert).mockReset();
+  });
+
+  const signIn = { authEpochSnapshot: 4, mfaEpochSnapshot: 2 };
+  const joined = { deviceId: DEVICE_ID, deviceStatus: 'online', agentId: 'agent-abc', userEmail: 'test@example.com', ...signIn };
+
+  const upgrade = { ...joined, tunnelUserId: USER_ID, tunnelOrgId: ORG_ID, tunnelType: 'vnc', tunnelStatus: 'active' };
+  const downgrade = { ...joined, userId: USER_ID, orgId: ORG_ID };
+  const none = { authEpochSnapshot: null, mfaEpochSnapshot: null };
+
+  it.each([
+    ['/vnc-viewer/upgrade-to-webrtc', 'a record', upgrade, signIn],
+    ['/vnc-viewer/downgrade-to-vnc', 'a record', downgrade, signIn],
+    ['/vnc-viewer/upgrade-to-webrtc', 'no record', { ...upgrade, ...none }, none],
+    ['/vnc-viewer/downgrade-to-vnc', 'no record', { ...downgrade, ...none }, none],
+  ])('%s from a row with %s', async (path, _label, sourceRow, expected) => {
+    vi.clearAllMocks();
+    const app = new Hono();
+    app.route('/vnc-viewer', vncViewerRoutes);
+    vi.mocked(verifyViewerAccessToken).mockResolvedValueOnce({
+      sub: USER_ID, email: 'test@example.com', sessionId: SESSION_ID, purpose: 'viewer', jti: 'viewer-jti-sign-in',
+      iat: 1_000, exp: 2_000, mfaSatisfied: true, assuranceAbsoluteExpiresAt: 2_000,
+    });
+    // The user row already moved on: a sign-out committed after the source was checked.
+    vi.mocked(db.select)
+      .mockReturnValueOnce(makeJoinedSelectChain([sourceRow]) as any)
+      .mockReturnValue(makeSelectChain([{ permissionsEpoch: 1, authEpoch: 5, mfaEpoch: 2 }]) as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+      }),
+    } as any);
+    const values = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'next', status: 'pending' }]) });
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
+
+    await app.request(path, { method: 'POST', headers: { Authorization: 'Bearer viewer-token' } });
+
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID, deviceId: DEVICE_ID, ...expected }));
   });
 });
 

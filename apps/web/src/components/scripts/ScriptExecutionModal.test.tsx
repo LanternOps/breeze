@@ -14,7 +14,7 @@ import { postScriptExecute } from '@/lib/scriptExecute';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
 // The group picker reads the signed-in user's partner-wide access; none here.
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), getAmbientOrgId: () => null, fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);

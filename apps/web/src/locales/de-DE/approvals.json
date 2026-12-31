@@ -3,6 +3,7 @@
   "description": "Prüfen Sie KI-Aktionen und andere folgenreiche Anfragen, die auf Ihre Entscheidung warten.",
   "loading": "Genehmigungen werden geladen…",
   "loadError": "Genehmigungen konnten nicht geladen werden. Versuchen Sie es erneut.",
+  "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Zuletzt gelesen: {{when}}.",
   "retry": "Erneut versuchen",
   "empty": {
     "title": "Keine ausstehenden Genehmigungen",
@@ -51,17 +52,23 @@
   "filters": {
     "orgLabel": "Organisation",
     "allOrganizations": "Alle Organisationen ({{count}})",
+    "allOrganizationsLoaded": "Alle Organisationen ({{formatted}} geladen)",
     "orgOption": "{{name}} ({{count}} ausstehend)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} geladen)",
+    "everyOrganization": "Aufgeführt sind die Anfragen aller Organisationen, nicht nur die von {{name}}.",
+    "onlyOrganization": "Nur {{name}} anzeigen",
     "searchLabel": "Suche",
     "searchPlaceholder": "Suche nach Aktion, Gerät oder Agent…",
     "sortLabel": "Sortieren nach",
     "sortExpiringSoonest": "Läuft bald ab",
     "sortNewest": "Neueste",
     "showingLoaded": "{{shown}} von {{loaded}} geladenen werden angezeigt",
+    "loadedOnly": "Nur die {{loaded}} geladenen Anfragen werden durchsucht. Weitere warten.",
     "clearFilters": "Filter zurücksetzen",
     "noMatches": {
       "title": "Keine Genehmigungen entsprechen Ihren Filtern",
-      "description": "Versuchen Sie eine andere Organisation oder einen anderen Suchbegriff, oder setzen Sie Ihre Filter zurück."
+      "description": "Versuchen Sie eine andere Organisation oder einen anderen Suchbegriff, oder setzen Sie Ihre Filter zurück.",
+      "descriptionLoaded": "Keine der {{loaded}} geladenen Anfragen passt. Weitere warten: Laden Sie mehr, um auch diese zu prüfen."
     }
   },
   "risk": {
@@ -164,6 +171,7 @@
     "retry": "Erneut versuchen",
     "decisionReasonLabel": "Grund des Genehmigers",
     "empty": "Kürzlich wurde nichts abgeschlossen.",
+    "newestOnly": "Nur die neuesten {{formatted}} sind aufgeführt.",
     "status": {
       "failed": "Fehlgeschlagen",
       "rejected": "Abgelehnt",

@@ -6,13 +6,17 @@
  * lines count the stored role, so an agent's own report must not move a
  * device into or out of a privileged role. Such a report is withheld: the
  * stored role stays, and the report is recorded for review (an admin confirms
- * it by setting the role by hand). Other changes, and the steady re-report of
- * the stored role, apply.
+ * it by setting the role by hand). A report of `unknown`, or no report, keeps
+ * the stored role when that is a real role; a device on `unknown` takes the
+ * next role its agent reports. Other changes, and the steady re-report of the
+ * stored role, apply.
  *
  * One rule for every door an agent report comes through: the heartbeat
  * (routes/agents/heartbeat.ts) and the in-place re-enrollment of an existing
  * row (routes/agents/enrollmentDeviceWrite.ts, used by both enrollment paths).
- * A new device's row takes the role its agent reports first.
+ * A new device's row takes the role its agent reports first. Network discovery
+ * likewise never moves a device into or out of a privileged role
+ * (jobs/discoveryWorker.ts).
  */
 import type { RequestLike } from './auditEvents';
 import { recordAggregatedRefusal } from './refusalAuditAggregator';
@@ -49,17 +53,36 @@ export type AgentReportedRoleOutcome =
   /** The report would move the device into or out of a privileged role: keep the stored role, record the report. */
   | { kind: 'withheld'; from: string | null; reported: string };
 
+/** The role a device has until something classifies it; an agent reports it when it cannot tell. */
+export const UNKNOWN_DEVICE_ROLE = 'unknown';
+
+/**
+ * The roles by which Breeze Assist assignments are read for a device: its stored
+ * role and, where the agent set a role other than `workstation` or `server`,
+ * `workstation` as well. With two readings the stricter settings hold. A
+ * change to or from `server` is withheld (see above), so that role is read as
+ * it is.
+ */
+export function assistRoleReadings(device: { deviceRole: string; deviceRoleSource?: string | null }): readonly string[] {
+  const setByAgent = (device.deviceRoleSource ?? 'auto') === 'auto';
+  return !setByAgent || device.deviceRole === 'workstation' || PRIVILEGED_AGENT_ROLE_TARGETS.has(device.deviceRole)
+    ? [device.deviceRole]
+    : [device.deviceRole, 'workstation'];
+}
+
 /**
  * What to do with an agent's role report for a device whose role is
  * `stored`. Only a role the agent set itself (`deviceRoleSource = 'auto'`)
  * follows the agent's report; a role an operator, discovery or Fleet Design
- * set stays.
+ * set stays. A report of `unknown` (or none) keeps a stored role that is a
+ * real role: it is not a claim, so nothing is recorded for it.
  */
 export function resolveAgentReportedDeviceRole(
   stored: StoredDeviceRole,
   reported: string | null | undefined,
 ): AgentReportedRoleOutcome {
   if (!reported || stored.deviceRoleSource !== 'auto' || reported === stored.deviceRole) return { kind: 'unchanged' };
+  if (reported === UNKNOWN_DEVICE_ROLE && stored.deviceRole) return { kind: 'unchanged' };
   if (shouldAutoApplyAgentReportedDeviceRole(stored.deviceRole, reported)) return { kind: 'apply', deviceRole: reported };
   return { kind: 'withheld', from: stored.deviceRole ?? null, reported };
 }
