@@ -21,6 +21,7 @@ vi.mock('../db', () => ({
   },
 }));
 
+import { discoveredAssets } from '../db/schema';
 import { applyClusterWaiterMessage } from './clusterWaiters';
 import { CLUSTER_WAITER_RECEIVED_METRIC } from './clusterWaitersMetrics';
 import { metricsRegistry } from './metricsRegistry';
@@ -98,6 +99,10 @@ describe('applyProbeResult', () => {
   // through the real Postgres dialect and assert every load-bearing
   // predicate from the doc comment above `applyProbeResult` is present, so a
   // deleted predicate fails here instead of only failing silently in prod.
+  it('stores a fractional response time: the agent reports ping times in fractions of a millisecond', () => {
+    expect(discoveredAssets.lastProbeResponseMs.getSQLType()).toBe('real');
+  });
+
   it('CAS WHERE clause carries every load-bearing predicate', async () => {
     updateReturning = [{ id: ASSET }];
     await applyProbeResult(base);

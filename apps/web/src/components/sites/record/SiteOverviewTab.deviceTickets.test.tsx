@@ -25,8 +25,8 @@ describe('SiteOverviewTab — tickets on this site\'s devices', () => {
     granted.add('tickets:read');
     render(<SiteOverviewTab site={site} />);
     const entry = screen.getByTestId('record-jump-off-siteDeviceTickets');
-    expect(entry).toHaveAttribute('href', `/tickets#site=${SITE_ID}`);
-    expect(entry).toHaveTextContent("Tickets on this site's devices");
+    expect(entry).toHaveAttribute('href', `/tickets#site=${SITE_ID}&queue=open`);
+    expect(entry).toHaveTextContent("Open tickets on this site's devices");
     expect(screen.getByTestId('record-jump-off-tickets')).toHaveAttribute('href', `/organizations/${ORG_ID}#tickets`);
   });
 

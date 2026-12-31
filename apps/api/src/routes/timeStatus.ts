@@ -15,6 +15,8 @@ import {
 import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import {
   fleetScope,
+  fleetDomainFiltersSchema,
+  fleetListQuerySchema,
   fleetReportFiltersSchema,
   listFleetTimeStatus,
   FleetTimeForbidden,
@@ -130,15 +132,15 @@ async function csvResponse(
 }
 timeStatusRoutes.get(
   '/',
-  zValidator('query', fleetReportFiltersSchema),
+  zValidator('query', fleetListQuerySchema),
   async (c) =>
     c.json(await listFleetTimeStatus(c.req.valid('query'), c.get('auth'))),
 );
 // The domains of the same devices, with their numbers. `page` and `limit` count
-// domains here; the other filters are those of the list.
+// domains here; the other filters are those of the list, without its order.
 timeStatusRoutes.get(
   '/domains',
-  zValidator('query', fleetReportFiltersSchema),
+  zValidator('query', fleetDomainFiltersSchema),
   async (c) =>
     c.json(await listFleetTimeDomains(c.req.valid('query'), c.get('auth'))),
 );

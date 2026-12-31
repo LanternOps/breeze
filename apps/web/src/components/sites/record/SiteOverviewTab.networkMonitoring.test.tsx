@@ -20,7 +20,7 @@ describe('SiteOverviewTab — network monitoring entry', () => {
     useOrgStore.setState({ organizations: [] as never });
   });
 
-  it('links the Network page on the site by its navigation name with devices:read, without a count', () => {
+  it('links the Network page on the site by its navigation name with devices:read, without a number before it is read', () => {
     granted.add('devices:read');
     render(<SiteOverviewTab site={site} />);
     const tile = screen.getByTestId('record-jump-off-networkMonitoring');

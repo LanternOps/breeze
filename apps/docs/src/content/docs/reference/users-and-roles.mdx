@@ -154,7 +154,7 @@ These changes are recorded in the organisation's audit log under the usual actio
 
 A partner member with access to every organisation can move someone off the partner team and into one of the partner's organisations, in one step.
 
-**In the web console.** On **Settings → Users**, open the person's row and choose **Move to organization…**. The dialog asks for the organisation, the role and the sites, and shows what the move ends before anything is sent, including the active API keys the person created. The same dialog opens from an organisation's **Users** tab: inviting a colleague there is refused, and the refusal offers to move them into that organisation. The action appears only with access to every organisation and both `users:invite` and `users:delete`. When two-factor authentication is on, you confirm with a passkey or an authenticator code; the dialog does not offer SMS codes.
+**In the web console.** On **Settings → Users**, open the person's row and choose **Move to organization…**. The dialog asks for the organisation, the role and the sites, and shows what the move ends before anything is sent, including the active API keys the person created. The same dialog opens from an organisation's **Users** tab: inviting a colleague there is refused, and the refusal offers to move them into that organisation. The action appears only with access to every organisation and both `users:invite` and `users:delete`. When two-factor authentication is on, you confirm with a passkey or an authenticator code. An account whose only second factor is SMS confirms with a code sent to its verified phone, where the policy allows SMS.
 
 **Through the API.** `POST /users/:id/move-to-org`. It needs `users:invite` **and** `users:delete`, an interactive session with MFA, and, while two-factor authentication is on, a step-up grant from `POST /auth/mfa/step-up` for operation `user_move_org`, bound to `{ userId, orgId, roleId, siteIds }`. A grant minted for another person, organisation, role or site set is refused.
 
@@ -194,6 +194,8 @@ Roles and sites follow the same rules as an [invite into an organisation](#invit
 ### Self-Service Profile
 
 Authenticated users can view and update their own profile at `GET /users/me` and `PATCH /users/me` without any special permissions. Updatable fields are `name`, `email`, and `preferences`. Avatars are managed separately via `POST /users/me/avatar` (upload) and `DELETE /users/me/avatar` (remove) -- `PATCH /users/me` rejects an `avatarUrl` field with `400` rather than silently dropping it.
+
+`GET /users/me` also returns `siteRestricted`: `true` when the person is limited to a set of sites in the organization, also when that set is empty, otherwise `false`. The answer does not name the sites.
 
 Changing `email` does not move the address straight away: the new address is held as pending and a confirmation link is sent to it, and the change takes effect when that link is opened. A pending change is cancelled, and the link stops working, when any of the following happens before the link is opened. Request the change again afterwards.
 

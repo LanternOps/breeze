@@ -26,13 +26,16 @@ type Scan = {
   createdAt: string | null;
 };
 
+/** The most scans one answer holds, newest first; it does not say how many there are in all. */
+const MOST = 200;
+
 export default function ScansTab() {
   const { t } = useTranslation('security');
   const { scanStatusLabel } = useSensitiveDataLabels();
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const read = useRead(
-    '/sensitive-data/scans',
+    `/sensitive-data/scans?limit=${MOST}`,
     async (url, signal) => rowsIn((await readBody<{ data?: Scan[] }>(await fetchWithAuth(url, { signal }))).data),
     { keepOnFailure: (rows) => rows.length > 0 },
   );
@@ -85,6 +88,7 @@ export default function ScansTab() {
         testId="sensitive-scans"
       >
         {(scans) => (
+      <div className="space-y-2">
       <div className="overflow-x-auto rounded-lg border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -129,6 +133,10 @@ export default function ScansTab() {
             ))}
           </tbody>
         </table>
+      </div>
+      {scans.length >= MOST && (
+        <p className="text-sm text-muted-foreground">{t('sensitiveDataScansTab.newest', { shown: formatNumber(scans.length) })}</p>
+      )}
       </div>
         )}
       </ReadRegion>

@@ -144,8 +144,8 @@ export default function DashboardTab() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <BarChart labelFor={dataTypeLabel} data={data.byDataType} colorMap={DATA_TYPE_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.findingsByDataType', { defaultValue: 'Findings by Data Type' })} />
-        <PieChart labelFor={riskLabel} order={sortByRisk} data={data.byRisk} colorMap={RISK_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.riskDistribution', { defaultValue: 'Risk Distribution' })} />
+        <BarChart labelFor={dataTypeLabel} data={data.byDataType} colorMap={DATA_TYPE_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.findingsByDataType')} />
+        <PieChart labelFor={riskLabel} order={sortByRisk} data={data.byRisk} colorMap={RISK_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.riskDistribution')} />
       </div>
     </div>
       )}

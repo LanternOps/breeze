@@ -8,10 +8,13 @@ import ReadFailed from '../shared/ReadFailed';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
-import { EmptyState, LoadErrorState, LoadingState, StateRegion, useRead } from '../shared/states';
+import { FilterSelect } from '../shared/FilterSelect';
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
+import { BASELINE_FILTERS, BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
 import { loadBaselines, switchedOffBy, useBaselineLimit } from './baselineShared';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -23,16 +26,39 @@ const osBadge: Record<string, string> = {
   linux: CHIP_TONE.neutral,
 };
 
+const NO_BASELINES: Baseline[] = [];
+
 export default function BaselineList() {
   const { t } = useTranslation(['security', 'flows', 'common']);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
   // A baseline whose activation switches another one off, while the user is asked.
   const [activating, setActivating] = useState<{ baseline: Baseline; others: string } | null>(null);
+  // The baseline this person saved or switched last. When the search and filters of that moment leave it out, the list says so.
+  const [changed, setChanged] = useState<{ id: string; narrowed: string } | null>(null);
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
   const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, (url, signal) => loadBaselines(url, { signal }), {
     keepOnFailure: (data) => data.baselines.length > 0,
   });
+
+  const orgName = (id: string | null) => organizations.find((org) => org.id === id)?.name ?? id ?? '';
+  const osName = (os: string) => (osLabelKey[os] ? t(/* i18n-dynamic */ `auditBaselinesBaselineList.os.${osLabelKey[os]}`) : os);
+  const profileName = (profile: string) => (profileLabelKey[profile] ? t(/* i18n-dynamic */ `auditBaselinesBaselineList.profiles.${profileLabelKey[profile]}`) : profile);
+  const view = useBaselineListView(read.data?.baselines ?? NO_BASELINES, {
+    filters: BASELINE_FILTERS,
+    has: (bl, filter, value) => (filter === 'os' ? bl.osType === value : bl.isActive === (value === 'active')),
+    words: (bl) => [bl.name, currentOrgId ? null : orgName(bl.orgId)],
+    sortBy: {
+      name: (bl) => bl.name,
+      org: (bl) => orgName(bl.orgId),
+      os: (bl) => osName(bl.osType),
+      profile: (bl) => profileName(bl.profile),
+      active: (bl) => (bl.isActive ? 0 : 1),
+      updated: (bl) => Date.parse(bl.updatedAt) || 0,
+    },
+  });
+
+  const narrowed = JSON.stringify([view.search, view.filters]);
 
   const limit = useBaselineLimit(read.data?.canManage ?? true);
 
@@ -62,6 +88,7 @@ export default function BaselineList() {
           : t('auditBaselinesBaselineList.messages.activated', { name: baseline.name }),
         onUnauthorized: handleSessionExpired,
       });
+      setChanged({ id: baseline.id, narrowed });
       read.reload();
     } catch (err) {
       handleActionError(err, t('auditBaselinesBaselineList.messages.toggleFailed'));
@@ -91,6 +118,7 @@ export default function BaselineList() {
     );
   }
   const { baselines } = read.data;
+  const hidden = changed?.narrowed === narrowed && baselines.find((bl) => bl.id === changed.id && !view.shown.includes(bl));
   const canManage = limit === null;
 
   const newButton = (
@@ -118,7 +146,9 @@ export default function BaselineList() {
       )}
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          {t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })}
+          {view.shown.length === baselines.length
+            ? t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })
+            : t('auditBaselinesBaselineList.shownOfTotal', { shown: formatNumber(view.shown.length), total: formatNumber(baselines.length) })}
         </p>
         {canManage ? (
           baselines.length > 0 && newButton
@@ -137,23 +167,56 @@ export default function BaselineList() {
           testId="audit-baselines-empty"
         />
       ) : (
+      <>
+      <BaselineListTools view={view} scope={currentOrgId ? t('auditBaselinesBaselineList.filters.searchName') : t('auditBaselinesBaselineList.filters.search')} testId="audit-baselines-search">
+        <FilterSelect
+          label={t('auditBaselinesBaselineList.filters.os')}
+          value={view.filters.os ?? ''}
+          onChange={(e) => view.setFilter('os', BASELINE_FILTERS.os.find((os) => os === e.target.value))}
+          data-testid="audit-baselines-filter-os"
+        >
+          <option value="">{t('auditBaselinesBaselineList.filters.allOs')}</option>
+          {BASELINE_FILTERS.os.map((os) => <option key={os} value={os}>{osName(os)}</option>)}
+        </FilterSelect>
+        <FilterSelect
+          label={t('auditBaselinesBaselineList.filters.state')}
+          value={view.filters.state ?? ''}
+          onChange={(e) => view.setFilter('state', BASELINE_FILTERS.state.find((state) => state === e.target.value))}
+          data-testid="audit-baselines-filter-state"
+        >
+          <option value="">{t('auditBaselinesBaselineList.filters.allStates')}</option>
+          <option value="active">{t('auditBaselinesBaselineList.status.active')}</option>
+          <option value="inactive">{t('auditBaselinesBaselineList.status.inactive')}</option>
+        </FilterSelect>
+      </BaselineListTools>
+      {hidden && (
+        <div role="status" data-testid="audit-baselines-hidden" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
+          {t('auditBaselinesBaselineList.hiddenByFilter', { name: hidden.name })}{' '}
+          <button type="button" onClick={view.clear} className="font-medium underline" data-testid="audit-baselines-hidden-clear">
+            {t('common:stateParts.noMatch.clearFilters')}
+          </button>
+        </div>
+      )}
+      {view.shown.length === 0 ? (
+        <NoMatchState object={t('common:stateParts.objects.baselines')} onClearFilters={view.clear} testId="audit-baselines-no-match" />
+      ) : (
       <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.name')}</th>
-              {!currentOrgId && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-              <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.os')}</th>
-              <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.profile')}</th>
-              <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.active')}</th>
-              <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.updated')}</th>
-              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('auditBaselinesBaselineList.table.actions')}</th>
+              <BaselineTh view={view} sortKey="name" label={t('auditBaselinesBaselineList.table.name')} />
+              {!currentOrgId && <BaselineTh view={view} sortKey="org" label={t('common:labels.organization')} />}
+              <BaselineTh view={view} sortKey="os" label={t('auditBaselinesBaselineList.table.os')} />
+              <BaselineTh view={view} sortKey="profile" label={t('auditBaselinesBaselineList.table.profile')} />
+              <BaselineTh view={view} sortKey="active" label={t('auditBaselinesBaselineList.table.active')} />
+              <BaselineTh view={view} sortKey="updated" label={t('auditBaselinesBaselineList.table.updated')} />
+              <th className="sticky right-0 bg-muted px-3 py-3 text-right">{t('auditBaselinesBaselineList.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
-            {baselines.map((bl) => (
+            {view.shown.map((bl) => (
                 <tr key={bl.id} className="border-b last:border-0 hover:bg-muted/20">
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3">
                     <a
                       href={`/audit-baselines/${bl.id}`}
                       className="font-medium text-primary hover:underline"
@@ -162,26 +225,26 @@ export default function BaselineList() {
                     </a>
                   </td>
                   {!currentOrgId && (
-                    <td className="px-4 py-3">
-                      <EntityLink kind="org" id={bl.orgId} name={organizations.find((org) => org.id === bl.orgId)?.name ?? bl.orgId} tone="muted" />
+                    <td className="px-3 py-3">
+                      <EntityLink kind="org" id={bl.orgId} name={orgName(bl.orgId)} tone="muted" />
                     </td>
                   )}
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3">
                     <span
                       className={cn(
                         'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
                         osBadge[bl.osType] ?? ''
                       )}
                     >
-                      {osLabelKey[bl.osType] ? t(/* i18n-dynamic */ `auditBaselinesBaselineList.os.${osLabelKey[bl.osType]}`) : bl.osType}
+                      {osName(bl.osType)}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3">
                     <span className="inline-flex rounded-full border bg-muted/30 px-2.5 py-0.5 text-xs font-medium">
-                      {profileLabelKey[bl.profile] ? t(/* i18n-dynamic */ `auditBaselinesBaselineList.profiles.${profileLabelKey[bl.profile]}`) : bl.profile}
+                      {profileName(bl.profile)}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3">
                     <button
                       type="button"
                       onClick={() => askOrToggle(bl)}
@@ -204,10 +267,10 @@ export default function BaselineList() {
                         : t('auditBaselinesBaselineList.status.inactive')}
                     </button>
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">
+                  <td className="px-3 py-3 text-muted-foreground">
                     {formatDate(bl.updatedAt)}
                   </td>
-                  <td className="sticky right-0 bg-card px-4 py-3">
+                  <td className="sticky right-0 bg-card px-3 py-3">
                     <div className="flex items-center justify-end gap-1">
                       {canManage && (
                         <button
@@ -226,6 +289,8 @@ export default function BaselineList() {
           </tbody>
         </table>
       </div>
+      )}
+      </>
       )}
 
       {activating && (
@@ -249,7 +314,9 @@ export default function BaselineList() {
           baseline={modalBaseline}
           baselines={baselines}
           onClose={() => setModalBaseline(undefined)}
-          onSaved={() => {
+          onSaved={(id) => {
+            const saved = modalBaseline?.id ?? id;
+            setChanged(saved ? { id: saved, narrowed } : null);
             setModalBaseline(undefined);
             read.reload();
           }}

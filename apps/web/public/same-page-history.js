@@ -23,35 +23,42 @@
   // installed by the first page a session loads (often /login, which then
   // soft-navigates in), and a script that first runs after a soft swap would
   // register behind it.
+  //
+  // `claimHash` is the same for `hashchange`: the question about typed text has
+  // to come before the listener that shows the other tab, or the text is gone.
   if (window.__breezeSamePageHistory) return;
-  var claims = [];
-  window.__breezeSamePageHistory = {
-    claim: function (fn, options) {
+  function claimsOf(type) {
+    var claims = [];
+    window.addEventListener(
+      type,
+      function (event) {
+        var current = claims.slice();
+        for (var i = 0; i < current.length; i++) {
+          var handled = false;
+          try {
+            handled = current[i](event) === true;
+          } catch (err) {
+            console.error('[same-page-history] A claim failed:', err);
+          }
+          if (handled) {
+            event.stopImmediatePropagation();
+            return;
+          }
+        }
+      },
+      true
+    );
+    return function (fn, options) {
       if (options && options.first) claims.unshift(fn);
       else claims.push(fn);
       return function () {
         var index = claims.indexOf(fn);
         if (index >= 0) claims.splice(index, 1);
       };
-    },
+    };
+  }
+  window.__breezeSamePageHistory = {
+    claim: claimsOf('popstate'),
+    claimHash: claimsOf('hashchange'),
   };
-  window.addEventListener(
-    'popstate',
-    function (event) {
-      var current = claims.slice();
-      for (var i = 0; i < current.length; i++) {
-        var handled = false;
-        try {
-          handled = current[i](event) === true;
-        } catch (err) {
-          console.error('[same-page-history] A claim failed:', err);
-        }
-        if (handled) {
-          event.stopImmediatePropagation();
-          return;
-        }
-      }
-    },
-    true
-  );
 })();

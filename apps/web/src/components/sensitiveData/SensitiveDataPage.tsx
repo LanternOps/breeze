@@ -9,6 +9,7 @@ import DashboardTab from './DashboardTab';
 import FindingsTab from './FindingsTab';
 import ScansTab from './ScansTab';
 import PoliciesTab from './PoliciesTab';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 
 type Tab = 'dashboard' | 'findings' | 'scans' | 'policies';
 
@@ -39,9 +40,14 @@ export default function SensitiveDataPage() {
     [],
   );
 
+  // A policy that is being written, or devices chosen for a scan, ask before another tab drops them.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: (hash) => (isTab(hash) ? hash : 'dashboard') });
   const switchTab = (tab: Tab) => {
-    window.location.hash = tab;
-    setActiveTab(tab);
+    if (tab === activeTab) return;
+    leaveView(() => {
+      window.location.hash = tab;
+      setActiveTab(tab);
+    });
   };
 
   const tabLabel = (tab: Tab) => {
@@ -58,6 +64,7 @@ export default function SensitiveDataPage() {
   };
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <div className="flex items-center gap-3">
         <ScanSearch className="h-6 w-6 text-primary" />
@@ -90,5 +97,7 @@ export default function SensitiveDataPage() {
       {activeTab === 'scans' && <ScansTab />}
       {activeTab === 'policies' && <PoliciesTab />}
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }

@@ -28,6 +28,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
@@ -38,7 +39,7 @@ let router: ClientRouterStandIn;
 beforeEach(() => {
   org.currentOrgId = null;
   router = installAstroClientRouterStandIn();
-  vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
+  withCatalog(vi.mocked(fetchWithAuth)).mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/config') return json({ features: {} });
     if (url === `/patches/${PATCH}`) return json({ id: PATCH, title: 'Edge 131' });

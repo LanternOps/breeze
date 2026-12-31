@@ -708,7 +708,9 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'Display name for resolvedBy. Null when the id no longer resolves to a user.'
           },
           resolutionNote: { type: 'string', nullable: true },
-          suppressedUntil: { type: 'string', format: 'date-time', nullable: true }
+          suppressedUntil: { type: 'string', format: 'date-time', nullable: true },
+          stale: { type: 'boolean', description: 'True for an open alert that gets no new readings because its device is offline. Returned by the list and the detail.' },
+          deviceOfflineSince: { type: 'string', format: 'date-time', nullable: true, description: 'Last contact with the device of a stale alert. Null when the alert is not stale, or the device was never seen.' }
         }
       },
       NotificationChannel: {
@@ -757,7 +759,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               suppressed: { type: 'integer' }
             }
           },
-          total: { type: 'integer' }
+          total: { type: 'integer' },
+          stale: { type: 'integer', description: 'Open alerts that get no new readings because their device is offline. Also counted in the other totals.' }
         }
       },
       ScriptAdmissionTarget: {
@@ -1295,7 +1298,20 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'logout',
         tags: ['Auth'],
         summary: 'Logout',
-        description: 'Invalidate the current session and revoke all tokens. Clears the refresh token cookie.',
+        description: 'Invalidate the current session and revoke all tokens. Clears the refresh token cookie. With `trigger` `user_request` the direct remote desktops of the user end too; without it, or with `inactivity`, they go on.',
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  trigger: { type: 'string', enum: ['user_request', 'inactivity'], description: 'Who started the sign-out.' }
+                }
+              }
+            }
+          }
+        },
         responses: {
           '200': {
             description: 'Logout successful',
@@ -1305,6 +1321,32 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/auth/native/logout': {
+      post: {
+        operationId: 'nativeLogout',
+        tags: ['Auth'],
+        summary: 'Sign out the mobile app',
+        description: 'End the mobile session identified by the x-breeze-native-auth-binding header, end older sessions of the same user on the same phone, and stop push notifications to that phone unless a newer session is signed in there. Sessions of the same user elsewhere stay signed in.',
+        security: [],
+        parameters: [
+          {
+            name: 'x-breeze-native-auth-binding',
+            in: 'header',
+            required: true,
+            description: 'The signed binding of this phone, from the response header of the same name that the sign-in request returned. It is the only credential of this request.',
+            schema: { type: 'string' }
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'Session ended',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Success' } } }
+          },
+          '401': { description: 'The binding is missing or not valid' },
+          '403': { description: 'The request came from a browser' }
         }
       }
     },
@@ -1973,7 +2015,21 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'Current user profile',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/User' }
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/User' },
+                    {
+                      type: 'object',
+                      required: ['siteRestricted'],
+                      properties: {
+                        siteRestricted: {
+                          type: 'boolean',
+                          description: 'Whether this person is limited to a set of sites'
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
@@ -4463,6 +4519,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { name: 'status', in: 'query', schema: { type: 'string', enum: ['active', 'acknowledged', 'resolved', 'suppressed', 'dismissed'] } },
           { name: 'severity', in: 'query', schema: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'info'] } },
           { name: 'deviceId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+          { name: 'stale', in: 'query', description: 'true: only open alerts that get no new readings because their device is offline. false: every other alert.', schema: { type: 'string', enum: ['true', 'false'] } },
           { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date-time' } },
           { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date-time' } }
         ],

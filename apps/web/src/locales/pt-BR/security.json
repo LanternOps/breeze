@@ -141,6 +141,7 @@
       "completed": "Concluído",
       "failed": "Falhou",
       "rejected": "Negado",
+      "refused": "Interrompido",
       "expired": "Expirada",
       "cancelled": "Cancelada"
     },
@@ -182,6 +183,8 @@
     "error": "Erro",
     "failed": "Falhou",
     "noRejectionsOrDenialsFound": "Nenhuma ação negada, bloqueada ou com falha encontrada entre as chamadas e solicitações que você pode ver.",
+    "noMatch": "Nenhuma entrada corresponde à sua pesquisa.",
+    "titlesIncomplete": "Nem todos os títulos de conversas são conhecidos, então pode faltar uma entrada aqui.",
     "rejected": "Negado",
     "rejectionsAndDenials": "Negados e bloqueados",
     "stopped": "Interrompido",
@@ -314,23 +317,16 @@
     "notConnectedDescription": "Conecte o {{provider}} em Integrações para ver aqui as detecções.",
     "huntressIncidents": "Incidentes do Huntress",
     "sentineloneThreats": "Ameaças do SentinelOne",
-    "threatsAndIncidentsAcrossYourFleetFrom": "Ameaças e incidentes em sua frota vindos do SentinelOne e do Huntress.",
+    "description": "Ameaças e incidentes que os provedores de EDR conectados encontraram nos seus dispositivos.",
     "iocScansLink": "Procurando as varreduras de IOC do Breeze? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Outro EDR",
     "statusError": "Não foi possível verificar outros provedores de EDR.",
     "title": "Detecções de outros EDR",
-    "loading": "Carregando detecções...",
     "loadFailed": "Não foi possível carregar as detecções",
-    "showing": "Exibindo {{from}}-{{to}} de {{total}}",
     "refresh": "Atualizar",
     "filters": {
-      "severity": "Gravidade",
-      "status": "Status",
-      "provider": "Provedor",
-      "allSeverities": "Todas as gravidades",
-      "allProviders": "Todos os provedores",
       "openDefault": "Abertas (padrão)",
       "allStatuses": "Todos os status"
     },
@@ -370,7 +366,6 @@
     "never": "Nunca",
     "coverageHeading": "Informações de cobertura",
     "emptyPartial": "Nenhuma detecção retornada. A cobertura está incompleta - veja as notas acima.",
-    "empty": "Nenhuma detecção corresponde aos filtros.",
     "table": {
       "provider": "Provedor",
       "detection": "Detecção",
@@ -383,11 +378,44 @@
     "unnamedDetection": "Detecção",
     "detached": "Desvinculado",
     "promoteToIncident": "Promover a incidente",
-    "promoted": "Promovida",
     "alreadyPromoted": "Já promovida",
-    "promoteFailed": "Falha ao criar o incidente",
-    "previous": "Anterior",
-    "next": "Próximo"
+    "promoteFailed": "Falha ao criar o incidente"
+  },
+  "edrFindings": {
+    "title": "Título",
+    "finding": "Achado",
+    "detections": "detecções",
+    "classification": "Classificação",
+    "process": "Processo",
+    "techniques": "Técnicas do MITRE",
+    "resolvedAt": "Resolvido",
+    "providerId": "ID no provedor",
+    "description": "Descrição",
+    "recommendation": "Recomendação",
+    "gone": "Este achado não está mais na lista. Abaixo está o que foi lido dele por último.",
+    "loadFailed": "Não foi possível carregar o achado",
+    "threatsLoadFailed": "Não foi possível carregar as ameaças",
+    "incidentsLoadFailed": "Não foi possível carregar os incidentes",
+    "notFoundTitle": "Este achado não está na lista",
+    "notFoundDescription": "O filtro o exclui, o provedor não o informa mais ou a lista é longa demais para ser percorrida.",
+    "incidentUnsure": "Um incidente cita este ID do provedor, mas pode tratar de outra detecção",
+    "openOnly": "As detecções fechadas não são mostradas. Escolha um status para vê-las.",
+    "noneOpen": "Nenhuma detecção aberta.",
+    "detectionCount_one": "{{count}} detecção",
+    "detectionCount_other": "{{count}} detecções",
+    "showOpen_one": "Mostrar {{count}} detecção aberta de {{provider}}",
+    "showOpen_other": "Mostrar {{count}} detecções abertas de {{provider}}",
+    "onlyActive": "Somente uma ameaça ativa de uma integração conectada pode ser colocada em quarentena",
+    "quarantineMessage": "O SentinelOne move os arquivos para a quarentena. Ninguém pode abri-los lá, e os programas que precisam deles param de funcionar.",
+    "withoutDevice_one": "{{count}} ameaça não tem um dispositivo que o Breeze conheça.",
+    "withoutDevice_other": "{{count}} ameaças não têm um dispositivo que o Breeze conheça.",
+    "quarantineRequested_one": "Quarentena de {{count}} ameaça solicitada ao SentinelOne",
+    "quarantineRequested_other": "Quarentena de {{count}} ameaças solicitada ao SentinelOne",
+    "quarantineRequestedSome": "Quarentena solicitada para {{done}} de {{total}} ameaças",
+    "refused": {
+      "nested": "As condições sobre achados só podem ser unidas com E, fora de um grupo",
+      "notHere": "Esta lista não pode ser filtrada por isto"
+    }
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "Não foi possível carregar o status do EDR",
@@ -468,32 +496,12 @@
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Integração desconectada",
     "disconnectedIntegrationTooltip": "Sincronizado de uma integração que não está mais conectada",
-    "actions": "Ações",
-    "all": "todos",
-    "allSeverities": "Todas as severidades",
-    "allStatuses": "Todos os status",
     "category": "Categoria",
-    "critical": "Crítica",
-    "device": "Dispositivo",
-    "dismissed": "Descartado",
-    "failedToCreateIncident": "Falha ao criar incidente",
-    "high": "Alta",
     "huntressIncidents": "Incidentes do Huntress",
-    "inProgress": "Em andamento",
     "incidentsMatchYourFilters": "{{count}} incidentes correspondem aos filtros",
-    "loadingFleetIncidents": "Carregando incidentes da frota...",
-    "loadingHuntressIncidents": "Carregando incidentes do Huntress...",
-    "low": "Baixa",
-    "medium": "Média",
     "noHuntressIncidentsFound": "Nenhum incidente do Huntress encontrado.",
-    "open": "Aberto",
-    "promoteToIncident": "Promover a incidente",
-    "refresh": "Atualizar",
     "reported": "Reportado",
-    "resolved": "Resolvido",
     "searchIncidents": "Pesquisar incidentes",
-    "severity": "Severidade",
-    "status": "Status",
     "title": "Título"
   },
   "securityPasswordPolicyPage": {
@@ -634,37 +642,12 @@
   "securityS1ThreatList": {
     "disconnectedIntegration": "Integração desconectada",
     "disconnectedIntegrationTooltip": "Sincronizado de uma integração que não está mais conectada",
-    "actions": "Ações",
-    "active": "Ativo",
-    "all": "todos",
-    "allSeverities": "Todas as severidades",
-    "allStatuses": "Todos os status",
-    "critical": "Crítica",
-    "detected": "Detectado",
-    "device": "Dispositivo",
-    "endDate": "Data final",
-    "failedToCreateIncident": "Falha ao criar incidente",
-    "high": "Alta",
-    "inProgress": "Em andamento",
-    "loadingFleetThreats": "Carregando ameaças da frota...",
-    "loadingSentinelOneThreats": "Carregando ameaças do SentinelOne...",
-    "low": "Baixa",
-    "medium": "Média",
     "noSentinelOneThreatsFound": "Nenhuma ameaça do SentinelOne encontrada.",
-    "promoteToIncident": "Promover a incidente",
-    "quarantined": "Em quarentena",
-    "refresh": "Atualizar",
-    "resolved": "Resolvido",
     "searchThreats": "Pesquisar ameacas",
     "sentineloneThreats": "Ameaças do SentinelOne",
-    "severity": "Severidade",
-    "startDate": "Data inicial",
-    "status": "Status",
     "threat": "Ameaça",
     "threatsMatchYourFilters": "{{count}} ameaças correspondem aos filtros",
-    "unknownThreat": "Ameaça desconhecida",
-    "severityFilterLabel": "Gravidade",
-    "statusFilterLabel": "Status da ameaça"
+    "unknownThreat": "Ameaça desconhecida"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -831,6 +814,12 @@
     "activeScans": "Varreduras ativas",
     "allScanRequestsFailed": "Todas as {{count}} solicitações de varredura falharam",
     "cData": "C:\\\\Dados\\\\",
+    "cancelTitle": "Cancelar a verificação em {{device}}?",
+    "cancelMessage": "1 dispositivo: a verificação ainda não começou e não será executada. Se o dispositivo a iniciar antes, ele a conclui, e o Breeze avisa você.",
+    "keepScan": "Manter a verificação",
+    "scanAlreadyEnded": "A verificação já terminou.",
+    "scanOfSweep": "Esta verificação faz parte de uma varredura. Cancele a varredura.",
+    "partOfSweep": "Parte de uma varredura",
     "customPath": "Caminho personalizado",
     "customScan": "Varredura personalizada",
     "device": "Dispositivo",
@@ -1148,8 +1137,11 @@
     "device": "Dispositivo",
     "loadFailed": "Não foi possível carregar as ameaças",
     "malware": "Malware",
+    "matchingFilters": "De acordo com os filtros",
     "next": "Próximo",
     "noThreatsFound": "Nenhuma ameaca encontrada.",
+    "notCountedForDevice": "Não contado para um único dispositivo",
+    "openThreat": "Abrir ameaça",
     "pageOfTotal": "Página {{page}} de {{totalPages}} ({{total}} no total)",
     "previous": "Anterior",
     "pup": "PUP",
@@ -1168,18 +1160,25 @@
     "vulnerabilities": "Ameaças",
     "quarantineSent": "Quarentena enviada, ainda não confirmada pelo dispositivo",
     "removalSent": "Remoção enviada, ainda não confirmada pelo dispositivo",
+    "restoreSent": "Restauração enviada, ainda não confirmada pelo dispositivo",
     "quarantineSentCount_one": "Quarentena enviada para {{count}} ameaça. Ela aguarda o dispositivo.",
     "quarantineSentCount_other": "Quarentena enviada para {{count}} ameaças. Cada uma aguarda o seu dispositivo.",
     "removalSentCount_one": "Remoção enviada para {{count}} ameaça. Ela aguarda o dispositivo.",
     "removalSentCount_other": "Remoção enviada para {{count}} ameaças. Cada uma aguarda o seu dispositivo.",
     "requestFailed": "Não foi possível enviar a solicitação",
+    "requestFailedFor": "A solicitação para “{{name}}” falhou. Motivo: {{reason}}",
     "requestsFailed_one": "{{count}} solicitação falhou, e a ameaça continua selecionada. Motivo: {{reason}}",
     "requestsFailed_other": "{{count}} solicitações falharam, e as ameaças continuam selecionadas. Último motivo: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Recusada: registro de decisão do dispositivo indisponível",
+    "endedWithAnother": "Encerrada antes do prazo: outra elevação neste dispositivo precisava terminar.",
+    "notConfirmed": "Não confirmado pelo dispositivo.",
+    "notDispatchedInTime": "Não enviada a tempo. Não será iniciada.",
+    "userDecisionPending": "Sem resposta no dispositivo",
     "userDeclined": "Recusada no dispositivo",
-    "userDecisionPending": "Sem resposta no dispositivo"
+    "waitingForDevice": "Ainda não confirmado pelo dispositivo. O Breeze continua tentando.",
+    "waitingForOther": "Aguardando o fim de outra elevação neste dispositivo."
   },
   "pamRespond": {
     "withdrawnConflict": "O usuário retirou esta solicitação no dispositivo."
@@ -1632,6 +1631,10 @@
       "devicesNotReady": "A lista de dispositivos ainda está carregando ou está incompleta. Aguarde a conclusão e tente novamente.",
       "devicesLoadFailed": "Não foi possível carregar a lista de dispositivos. Use Tentar novamente na lista de dispositivos e tente de novo."
     },
+    "started": {
+      "scans": "Varreduras iniciadas: {{scans}}",
+      "skipped": "Varreduras iniciadas: {{scans}}. Dispositivos ignorados: {{skipped}}"
+    },
     "title": "Criar varredura",
     "form": {
       "policyOptional": "Política (opcional)",
@@ -1659,8 +1662,8 @@
       "openFindings": "Achados abertos"
     },
     "charts": {
-      "findingsByDataType": "Achados por tipo de dado",
-      "riskDistribution": "Distribuição de risco"
+      "findingsByDataType": "Todos os achados por tipo de dado, abertos e fechados",
+      "riskDistribution": "Todos os achados por risco, abertos e fechados"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1690,7 +1693,7 @@
       "confidence": "Confiança",
       "status": "Status",
       "device": "Dispositivo",
-      "found": "Encontrado",
+      "lastSeen": "Visto pela última vez",
       "actions": "Ações"
     },
     "empty": {
@@ -1726,6 +1729,8 @@
     },
     "toasts": {
       "policyUpdated": "Política atualizada",
+      "policyOn": "Política \"{{name}}\" ativada",
+      "policyOff": "Política \"{{name}}\" desativada",
       "policyCreated": "Política criada",
       "policyDeleted": "Política \"{{name}}\" excluída"
     },
@@ -1837,6 +1842,7 @@
       "started": "Iniciada",
       "duration": "Duração"
     },
+    "newest": "Mostrando as {{shown}} varreduras mais recentes. As mais antigas não aparecem na lista.",
     "empty": "Ainda não há varreduras. Crie uma nova varredura para começar."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -1984,6 +1990,7 @@
     },
     "topBlocked": {
       "title": "Principais domínios bloqueados",
+      "search": "Eventos cujo domínio contém {{domain}}, também nomes mais longos",
       "empty": "Nenhum domínio bloqueado na janela atual."
     },
     "loading": "Carregando…",
@@ -2022,6 +2029,11 @@
     "empty": {
       "title": "Nenhuma integração DNS configurada",
       "description": "Conecte um provedor compatível para começar a ingerir logs de consultas DNS."
+    },
+    "coverage": {
+      "with": "Organizações com uma integração DNS ativa: {{covered}} de {{total}}",
+      "sites": "Uma integração é configurada para uma organização inteira. Ela não pode ser limitada a um site.",
+      "without": "Organizações sem uma integração DNS ativa: {{total}}"
     },
     "table": {
       "name": "Nome",
@@ -2076,6 +2088,7 @@
       "newPolicy": "Nova política",
       "hide": "Ocultar",
       "editDomains": "Editar domínios",
+      "showDomains": "Mostrar domínios",
       "removeDomain": "Remover {{domain}}",
       "add": "Adicionar"
     },
@@ -2092,14 +2105,24 @@
       "blocklist": "lista de bloqueio",
       "allowlist": "lista de permissão"
     },
-    "domainCount": "{{integrationName}} · {{count}} domínios",
-    "domainCount_one": "{{integrationName}} · {{count}} domínio",
-    "domainCount_other": "{{integrationName}} · {{count}} domínios",
+    "domainCount_one": "{{count}} domínio",
+    "domainCount_other": "{{count}} domínios",
     "noDomains": "Ainda não há domínios.",
+    "removeQuestion": {
+      "title": "Remover domínio",
+      "blocklist": "Remover {{domain}} de “{{policy}}”? Os dispositivos que usam {{integration}} poderão acessá-lo, a menos que outra regra o bloqueie.",
+      "allowlist": "Remover {{domain}} de “{{policy}}”? {{integration}} poderá bloqueá-lo novamente."
+    },
     "fields": {
       "addDomains": "Adicionar domínios"
     },
     "addDomainsHelp": "(um por linha, separados por vírgula, ou cole uma lista)",
+    "problems": {
+      "tooLong_one": "{{count}} nome tem mais de {{max}} caracteres, portanto nada foi enviado. Ele começa com “{{start}}”.",
+      "tooLong_other": "{{count}} nomes têm mais de {{max}} caracteres, portanto nada foi enviado. O primeiro começa com “{{start}}”.",
+      "tooMany": "São {{total}} domínios, e no máximo {{max}} podem ser enviados de uma vez. Nada foi enviado: remova alguns e adicione-os depois.",
+      "allListed": "Estes domínios já estão na lista."
+    },
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
     },
@@ -2135,7 +2158,65 @@
       "last30d": "Últimos 30 dias",
       "last90d": "Últimos 90 dias"
     },
-    "showAll": "Mostrar todos (não apenas bloqueados)",
+    "filters": {
+      "domain": "Domínio contém",
+      "actions": {
+        "blocked": "Bloqueados",
+        "allowed": "Permitidos",
+        "redirected": "Redirecionados",
+        "all": "Todas as ações"
+      },
+      "allCategories": "Todas as categorias",
+      "allIntegrations": "Todas as integrações",
+      "oneIntegration": "Uma integração"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Mineração de criptomoedas",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Conteúdo adulto",
+      "gambling": "Jogos de azar",
+      "social_media": "Redes sociais",
+      "streaming": "Streaming",
+      "unknown": "Desconhecida"
+    },
+    "rule": {
+      "allow": "Permitir {{domain}}",
+      "block": "Bloquear {{domain}}",
+      "button": {
+        "allow": "Permitir",
+        "block": "Bloquear"
+      },
+      "confirm": {
+        "allow": "Permitir domínio",
+        "block": "Bloquear domínio"
+      },
+      "explain": "A alteração é enviada ao provedor de DNS e vale para todos os dispositivos que usam esta integração.",
+      "add": {
+        "allowlist": "Adicionar à lista de permissão “{{policy}}”",
+        "blocklist": "Adicionar à lista de bloqueio “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Remover da lista de bloqueio “{{policy}}”",
+        "allowlist": "Remover da lista de permissão “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} adicionado a “{{policy}}”",
+        "remove": "{{domain}} removido de “{{policy}}”"
+      },
+      "none": {
+        "allow": "Esta integração não tem uma lista de permissão ativa para adicionar o domínio, e nenhuma das suas listas de bloqueio o contém.",
+        "block": "Esta integração não tem uma lista de bloqueio ativa para adicionar o domínio, e nenhuma das suas listas de permissão o contém."
+      },
+      "already": "O domínio já está em “{{policies}}”.",
+      "before": "Os eventos anteriores a essa alteração ainda mostram o que aconteceu na época.",
+      "still": "Outra lista ainda contém o domínio e pode prevalecer: {{policies}}",
+      "openPolicies": "Abrir políticas"
+    },
     "actions": {
       "refresh": "Atualizar",
       "allowed": "permitido",
@@ -2146,7 +2227,7 @@
       "allTitle": "Nenhum evento DNS registrado",
       "blockedTitle": "Nenhum evento DNS bloqueado",
       "allDescription": "Configure uma integração e aguarde a primeira sincronização de 15 minutos terminar.",
-      "blockedDescription": "Nenhuma ameaça bloqueada na janela recente. Experimente ativar \"Mostrar todos\" para ver o tráfego permitido."
+      "blockedDescription": "Nada foi bloqueado neste período. Escolha “Todas as ações” para ver outras consultas."
     },
     "table": {
       "when": "Quando",
@@ -2337,6 +2418,13 @@
       "approved": "Aprovado",
       "rejected": "Rejeitado"
     },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "O dispositivo foi movido para outra organização antes de a alteração ser enviada."
+    },
+    "returned": {
+      "approval_expired": "A aprovação expirou antes de a alteração ser enviada. Aprove novamente.",
+      "approver_lacks_execute": "A pessoa que aprovou não pode mais fazê-lo. Aprove novamente."
+    },
     "actions": {
       "apply": "aplicar",
       "rollback": "reverter"
@@ -2448,6 +2536,14 @@
       "noPermission": "Você não tem permissão para alterar linhas de base."
     },
     "loading": "Carregando linhas de base...",
+    "filters": {
+      "search": "Buscar nome ou organização",
+      "searchName": "Buscar nome",
+      "os": "Sistema operacional",
+      "allOs": "Todos os sistemas operacionais",
+      "state": "Estado",
+      "allStates": "Ativas e inativas"
+    },
     "actions": {
       "newBaseline": "Nova linha de base",
       "edit": "Editar"
@@ -2458,6 +2554,8 @@
       "confirm": "Ativar"
     },
     "baselineCount": "{{count}} linhas de base",
+    "shownOfTotal": "{{shown}} de {{total}} linhas de base",
+    "hiddenByFilter": "“{{name}}” não está na lista: a busca ou um filtro o deixa de fora.",
     "baselineCount_one": "{{count}} linha de base",
     "baselineCount_other": "{{count}} linhas de base",
     "table": {
@@ -2656,6 +2754,12 @@
       "actions": "Ações",
       "requestedBy": "Solicitado por"
     },
+    "approvalFilters": {
+      "search": "Buscar linha de base, organização ou pessoa",
+      "searchOneOrg": "Buscar linha de base ou pessoa",
+      "allStatuses": "Todos os status",
+      "object": "solicitações de aprovação"
+    },
     "baselineState": {
       "changed": "A linha de base mudou desde que esta solicitação foi feita. Envie uma nova solicitação para aplicar as configurações atuais.",
       "notRecorded": "Esta solicitação não registra as configurações de linha de base que abrange. Envie uma nova solicitação."
@@ -2776,6 +2880,17 @@
       "busy_same_sweep": "Uma varredura idêntica ainda está ativa nestes dispositivos.",
       "rule_set_not_eligible": "O sistema operacional ou a organização do dispositivo está fora do alcance do conjunto de regras."
     },
+    "cancelDialog": {
+      "title_one": "Cancelar esta varredura em {{count}} dispositivo?",
+      "title_other": "Cancelar esta varredura em {{count}} dispositivos?",
+      "titleMany_one": "Cancelar {{count}} varredura?",
+      "titleMany_other": "Cancelar {{count}} varreduras?",
+      "message": "Os dispositivos que ainda não receberam a verificação, por exemplo os que estão offline, não são verificados. Um dispositivo que já recebeu a sua verificação a conclui e ainda informa o que encontrar. Uma varredura cancelada não pode ser retomada.",
+      "progress": "Aguardando: {{queued}} · Distribuídas ou em execução: {{running}}",
+      "confirm": "Cancelar varredura",
+      "confirmMany": "Cancelar todas as varreduras",
+      "keep": "Deixar continuar"
+    },
     "dialog": {
       "title": "Varrer dispositivos em busca de correspondências de IOC",
       "ruleSets": "Conjuntos de regras: {{names}}",
@@ -2842,11 +2957,13 @@
     },
     "panel": {
       "empty": "Ainda não há varreduras de IOC. Inicie uma a partir de um conjunto de regras de detecção.",
+      "loadFailed": "Não foi possível carregar as varreduras",
       "refreshFailed": "Não foi possível atualizar a lista. O que você vê pode estar desatualizado.",
       "allSweeps": "Todas as varreduras",
       "openGroup": "Abrir grupo",
       "cancel": "Cancelar",
       "cancelAll": "Cancelar tudo",
+      "groupCancelRefused": "Nada foi cancelado. Um grupo só é cancelado por inteiro, e você não pode cancelar todas as varreduras dele. Você pode cancelar as outras uma a uma.",
       "resweep": "Varrer novamente com as regras atuais",
       "rulesChanged": "Regras alteradas desde o início desta varredura",
       "queued": "Na fila: {{queued}}",
@@ -2903,6 +3020,11 @@
       "builtin": "Breeze (integrado)",
       "allOrgs": "Todas as organizações",
       "organization": "Organização"
+    },
+    "filters": {
+      "searchScope": "Pesquisar conjuntos de regras por nome ou descrição",
+      "notHere": "Os conjuntos de regras não podem ser filtrados por isso",
+      "ownerNotKnown": "Organização desconhecida"
     },
     "badges": {
       "builtin": "Integrado",
@@ -2983,10 +3105,12 @@
         "import": "Importar IOCs",
         "test": "Testar um arquivo"
       },
-      "rename": "Renomear conjunto de regras",
+      "editDetails": "Editar nome e descrição",
       "enabled": "Ativado",
       "autoQuarantine": "Quarentena automática",
       "autoQuarantineHelp": "Mover para a quarentena os arquivos correspondentes em todo dispositivo que faz varredura com este conjunto.",
+      "autoQuarantineOn": "A quarentena automática está ativada.",
+      "autoQuarantineOff": "A quarentena automática está desativada.",
       "deleteSet": "Excluir",
       "deleteSetTitle": "Excluir este conjunto de regras?",
       "deleteSetMessage": "As regras dele também são excluídas. As políticas que ainda o listam vão registrá-lo como não encontrado na próxima varredura.",
@@ -3007,6 +3131,9 @@
       "errorLine": "Linha {{line}}:",
       "publishedVersion": "Versão publicada {{version}}",
       "readOnlyBuiltin": "O conjunto de regras integrado é somente leitura. As regras dele são atualizadas com as versões do Breeze.",
+      "readOnlyPermission": "Você não tem permissão para alterar conjuntos de regras.",
+      "readOnlyPartnerWide": "Este conjunto de regras é para todas as organizações. Você não tem acesso para alterá-lo.",
+      "rulesNeedExecute": "A quarentena automática está ativada para este conjunto de regras. Alterar as regras dele exige a permissão devices:execute.",
       "refreshFailed": "A alteração foi enviada, mas não foi possível recarregar o conjunto de regras. O que você vê pode estar desatualizado."
     },
     "dialog": {

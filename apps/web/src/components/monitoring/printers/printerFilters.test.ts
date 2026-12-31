@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrinterState } from '@breeze/shared';
-import { filterPrinters, lowestSupply, matchesStateFilter, soonestRunOut, sortPrinters } from './printerFilters';
+import { STATE_ORDER, filterPrinters, lowestSupply, matchesStateFilter, soonestRunOut, sortPrinters } from './printerFilters';
 import { row, supply } from './printerTestFixtures';
 
 describe('matchesStateFilter', () => {
@@ -78,7 +78,35 @@ describe('sortPrinters', () => {
   });
 });
 
+describe('sortPrinters by a column', () => {
+  // In no column the same order as in another, nor as by attention.
+  const ROWS = [
+    row({ name: 'a', orgName: 'Birch', siteName: 'West', supplies: [supply({ percent: 40, runsOutInDays: 9 })], pages30d: 900, lastPolledAt: '2026-12-03T00:00:00Z' }),
+    row({ name: 'b', orgName: 'Cedar', siteName: 'East', supplies: [supply({ percent: 9, runsOutInDays: 30 })], pages30d: 1000, lastPolledAt: '2026-12-01T00:00:00Z' }),
+    row({ name: 'c', orgName: 'Acme', siteName: 'North', supplies: [supply({ percent: 70, runsOutInDays: 20 })], pages30d: 80, lastPolledAt: '2026-12-02T00:00:00Z' }),
+  ];
+  it.each([
+    ['printer', 'abc'], ['org', 'cab'], ['site', 'bca'], ['lowest', 'bac'], ['runsOut', 'acb'], ['pages', 'cab'], ['lastReading', 'bca'],
+  ] as const)('%s', (key, order) => {
+    const names = (direction: 'asc' | 'desc') => sortPrinters(ROWS, { key, direction }).map((r) => r.name).join('');
+    expect(names('asc')).toBe(order);
+    expect(names('desc')).toBe([...order].reverse().join(''));
+  });
+});
+
+it('STATE_ORDER puts what needs attention first', () => {
+  const states = Object.keys(STATE_ORDER) as PrinterState[];
+  expect(states.sort((a, b) => STATE_ORDER[a] - STATE_ORDER[b]))
+    .toEqual(['critical', 'low', 'not_reporting', 'no_supply_data', 'ok', 'not_monitored']);
+});
+
 describe('lowestSupply / soonestRunOut', () => {
+  it('read a row that has only the supplies', () => {
+    const facts = { supplies: [supply({ label: 'Black', percent: 40, runsOutInDays: 30 })] };
+    expect(lowestSupply(facts)?.label).toBe('Black');
+    expect(soonestRunOut(facts)?.label).toBe('Black');
+  });
+
   it('picks the smallest non-null value', () => {
     const r = row({
       supplies: [

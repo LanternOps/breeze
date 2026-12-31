@@ -29,7 +29,8 @@ type Props = {
   /** The baselines the page has read, to say which active one this one replaces. */
   baselines?: Baseline[];
   onClose: () => void;
-  onSaved: () => void;
+  /** `id` of the saved baseline, as the API answered. */
+  onSaved: (id: string | undefined) => void;
 };
 
 const OS_OPTIONS = [
@@ -106,13 +107,13 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
       }
       if (settings) body.settings = settings;
 
-      await runAction({
+      const saved = await runAction<{ id?: string } | null>({
         request: () => fetchWithAuth('/audit-baselines', { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: t('auditBaselinesBaselineFormModal.messages.saveFailed'),
         successMessage: t('auditBaselinesBaselineFormModal.messages.saved', { name }),
       });
 
-      onSaved();
+      onSaved(saved?.id);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       setError(err instanceof Error ? err.message : t('auditBaselinesBaselineFormModal.messages.genericError'));

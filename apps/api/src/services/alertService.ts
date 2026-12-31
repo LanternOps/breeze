@@ -31,6 +31,7 @@ import {
   withMetConditionDescriptions, type EvaluateOptions,
 } from './alertConditions';
 import { isCooldownActive, setCooldown, recordStateTransition, isFlapping } from './alertCooldown';
+import { noticesDueAfterInsert } from './alertNotices/marks';
 import { publishEvent } from './eventBus';
 import { alertOwnerKey, isDeviceOwned } from './alertOwner';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
@@ -50,6 +51,7 @@ import {
   type MonitorObservation,
 } from './monitors/episodeService';
 import { fireEscalationLatch } from './monitors/escalationLatch';
+import { hasOwnEvaluationPass } from './monitors/monitorEvaluationPass';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
 import { isDeviceEligibleForAlertEvaluation } from './alertSweepEligibility';
@@ -290,10 +292,10 @@ async function raiseAlert(params: CreateAlertParams): Promise<string | null | Ot
     const rowContext = dispatch ? { ...insertContext, _subjectDispatch: dispatch } : insertContext;
     const [row] = await db.execute<{ id: string; device_org: string | null }>(sql`
       INSERT INTO alerts (owner_kind, rule_id, device_id, org_id, severity, title, message, context,
-        monitor_id, episode_id, requires_human, subject_key, status, triggered_at, id)
+        monitor_id, episode_id, requires_human, subject_key, status, triggered_at, notices_due_at, id)
       SELECT 'device', ${ruleId}::uuid, ${deviceId}::uuid, ${orgId}::uuid, ${severity}::alert_severity, ${title}, ${message},
         ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}::uuid, ${episodeId ?? null}::uuid,
-        ${requiresHuman ?? false}::boolean, ${subjectKey ?? null}::text, 'active'::alert_status, now(), ${alertId}::uuid
+        ${requiresHuman ?? false}::boolean, ${subjectKey ?? null}::text, 'active'::alert_status, now(), ${noticesDueAfterInsert()}, ${alertId}::uuid
         FROM (SELECT ${deviceOrgNow(deviceId)} AS org_id OFFSET 0) device
        WHERE current_setting('breeze.scope', true) IS DISTINCT FROM 'system'
           OR EXISTS (SELECT 1 FROM alert_rules r
@@ -510,7 +512,8 @@ export async function createSourcedAlert(params: CreateSourcedAlertParams): Prom
       episodeId: params.episodeId ?? null,
       requiresHuman: params.requiresHuman ?? false,
       status: 'active',
-      triggeredAt: triggeredAt ?? new Date()
+      triggeredAt: triggeredAt ?? new Date(),
+      noticesDueAt: noticesDueAfterInsert(),
     });
   let newAlert: { id: string; deviceOrg: string | null } | undefined;
   try {
@@ -1359,19 +1362,21 @@ type DeviceEvaluationMode =
  * What one pass does with one applicable rule. `count_only` skips the
  * evaluation but still counts the monitor as evaluated: the per-device sweep
  * does that for the kinds another pass owns, or its detach scan would close
- * their open episode as `monitor_detached` every minute.
+ * their open episode as `monitor_detached` every minute. Which kinds those are
+ * comes from `monitorEvaluationPass.ts`, shared with the stale-alert marker
+ * (#13532). Exported for the test that checks both for every kind.
  */
 type RuleDisposition = 'evaluate' | 'count_only' | 'skip';
 
-function ruleDisposition(
+export function ruleDisposition(
   mode: DeviceEvaluationMode,
-  rule: RuleWithTemplate['rule'],
-  monitor: RuleWithTemplate['monitor'],
+  rule: Pick<RuleWithTemplate['rule'], 'managedByMonitorId'>,
+  monitor: Pick<NonNullable<RuleWithTemplate['monitor']>, 'kind'> | null,
 ): RuleDisposition {
   const kind = monitor?.kind;
   switch (mode.kind) {
     case 'device_sweep':
-      return kind === 'network_check' || kind === 'disk_runway' ? 'count_only' : 'evaluate';
+      return hasOwnEvaluationPass(kind) ? 'count_only' : 'evaluate';
     case 'network_check':
       return kind === 'network_check' && !!rule.managedByMonitorId && mode.monitorIds.has(rule.managedByMonitorId)
         ? 'evaluate'

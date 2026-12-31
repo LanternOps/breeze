@@ -12,11 +12,12 @@ import { PATCH_SKIP_REASONS } from './patchSkipReasons';
 
 
 /** The two reasons the API records today; any other non-empty string shows a generic line. */
-type RestartHoldReason = 'bitlocker_agent_too_old' | 'bitlocker_suspend_failed' | (string & {});
+type RestartHoldReason = 'bitlocker_agent_too_old' | 'bitlocker_suspend_failed' | 'install_recorded_late' | (string & {});
 
 const KNOWN_RESTART_HOLD_REASONS: ReadonlySet<string> = new Set([
   'bitlocker_agent_too_old',
   'bitlocker_suspend_failed',
+  'install_recorded_late',
 ]);
 
 type PatchJobResultRow = {
