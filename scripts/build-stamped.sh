@@ -41,13 +41,17 @@ echo "build-stamped: api=$API_TAG web=$WEB_TAG"
 docker build -f docker/Dockerfile.api --build-arg APP_VERSION="$V" -t "$API_TAG" .
 docker build -f docker/Dockerfile.web --build-arg PUBLIC_APP_VERSION="$V" -t "$WEB_TAG" .
 
-# Verify the stamp actually landed in each built image (inspect the image env,
-# no container run needed). A mismatch fails the build loudly.
+# Verify the stamp actually landed. The two images carry the version
+# differently, so probe each the way it is stored:
+#   - API: APP_VERSION is a runtime env var baked into the image.
+#   - Web: PUBLIC_APP_VERSION is baked into the JS bundle at build time
+#     (import.meta.env), NOT kept as a runtime env var — so grep the bundle.
+# A mismatch fails the build loudly.
 fail=0
 api_env="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$API_TAG")"
 echo "$api_env" | grep -qx "APP_VERSION=$V" || { echo "build-stamped: $API_TAG missing APP_VERSION=$V" >&2; fail=1; }
-web_env="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$WEB_TAG")"
-echo "$web_env" | grep -qx "PUBLIC_APP_VERSION=$V" || { echo "build-stamped: $WEB_TAG missing PUBLIC_APP_VERSION=$V" >&2; fail=1; }
+web_hit="$(docker run --rm --entrypoint sh "$WEB_TAG" -c "grep -rq '$V' /app/dist/client 2>/dev/null && echo yes")"
+[ -n "$web_hit" ] || { echo "build-stamped: $WEB_TAG bundle missing version $V" >&2; fail=1; }
 
 [ "$fail" -eq 0 ] || exit 1
 echo "build-stamped: OK — both images stamped $V"
