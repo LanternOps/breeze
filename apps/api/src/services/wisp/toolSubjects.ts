@@ -52,6 +52,13 @@ export const WISP_NON_FOCAL_TOOLS: ReadonlySet<string> = new Set([
   'cancel_flow_run',
   'cancel_script_execution',
   'capture_agent_pprof',
+  // CIPP deep-data reads (aiToolsCipp.ts): tenant-level enumerations with no
+  // entity id in the input, so like the m365_query_* family they are never a
+  // working-set subject.
+  'cipp_query_devices',
+  'cipp_query_groups',
+  'cipp_query_licenses',
+  'cipp_query_mfa',
   'collect_evidence',
   'computer_control',
   'configuration_policy_compliance',

@@ -6188,6 +6188,59 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       makeHandler('m365_query_sites')
     ),
 
+    // CIPP deep-data read tools — the MSP-managed counterpart to the m365_query_*
+    // family above. Same wiring: registered in the shared `aiTools` map
+    // (aiToolsCipp.ts's registerCippTools), so a plain makeHandler() ->
+    // executeTool() delegation with no session or tenant binding. All four are
+    // read-only, which is what makes them agent-reachable without an allowlist
+    // entry (aiGuardrails gates mutations, not Tier-1 reads).
+    tool(
+      'cipp_query_groups',
+      registryDescription('cipp_query_groups'),
+      {
+        search: z.string().max(255).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_groups')
+    ),
+
+    tool(
+      'cipp_query_licenses',
+      registryDescription('cipp_query_licenses'),
+      {
+        search: z.string().max(255).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_licenses')
+    ),
+
+    tool(
+      'cipp_query_devices',
+      registryDescription('cipp_query_devices'),
+      {
+        search: z.string().max(255).optional(),
+        complianceState: z.string().max(100).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_devices')
+    ),
+
+    tool(
+      'cipp_query_mfa',
+      registryDescription('cipp_query_mfa'),
+      {
+        search: z.string().max(255).optional(),
+        mfaEnabled: z.boolean().optional(),
+        adminsOnly: z.boolean().optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        orgId: uuid.optional(),
+      },
+      makeHandler('cipp_query_mfa')
+    ),
+
     // Action Plan tool (for action_plan and hybrid_plan modes)
     tool(
       'propose_action_plan',

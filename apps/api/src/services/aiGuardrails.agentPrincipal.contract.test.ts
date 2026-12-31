@@ -188,6 +188,12 @@ const EXPECTED_EMPTY_ALLOWLIST_ADMISSIONS: string[] = [
   'analyze_metrics',
   // W01 (#6755)
   'browse_snapshots',
+  // CIPP deep-data reads (aiToolsCipp.ts) — Tier 1 read-only, so an empty
+  // allowlist admits them exactly as it admits every other Tier-1 read.
+  'cipp_query_devices',
+  'cipp_query_groups',
+  'cipp_query_licenses',
+  'cipp_query_mfa',
   'configuration_policy_compliance',
   'export_dataset',
   'find_proven_fixes', // AI Suggested Fixes W1 Tier-1 read
