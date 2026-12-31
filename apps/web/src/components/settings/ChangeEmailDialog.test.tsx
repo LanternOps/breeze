@@ -38,7 +38,7 @@ const NEW = 'casey.new@example.com';
 const PASSWORD = 'Current-pass-1';
 const REQUESTED_AT = '2026-12-01T10:00:00.000Z';
 const SENT = `A link was sent to ${NEW}. Until it is opened, ${OLD} stays the address to sign in with.`;
-const OPEN = `The change to ${NEW} is not finished: its link has not been opened yet. Until it is opened, ${OLD} stays the address to sign in with.`;
+const OPEN = `The change to ${NEW} is not finished: its link has not been opened yet. Until it is opened, ${OLD} stays the address to sign in with. If no mail arrived, send a new link.`;
 const AGAIN = 'The confirmation of your second factor was refused or has expired. Confirm again.';
 const CASEY = { id: 'u1', name: 'Casey', email: OLD, hasPassword: true, mfaEnabled: false };
 const TOTP = { ...CASEY, mfaEnabled: true, mfaMethod: 'totp' as const, totpEnrolled: true };
@@ -147,7 +147,7 @@ describe('the way of a change', () => {
     await sendChange();
     send();
     expect(await screen.findByText(
-      `The mail with the link to ${NEW} could not be sent. An administrator has to set up mail before you send a new link. ${OLD} stays the address to sign in with.`,
+      `The mail with the link to ${NEW} could not be sent. Check the address. If it is right, an administrator has to set up mail. ${OLD} stays the address to sign in with.`,
     )).toBeTruthy();
     expect(screen.queryByText(SENT)).toBeNull();
     expect(screen.queryByText(OPEN)).toBeNull();
@@ -316,12 +316,51 @@ describe('the second factor', () => {
     expect(patches()[1].stepUpGrantId).toBe('grant-2');
   });
 
-  it('asks for a factor that the page did not know of', async () => {
+  it.each([
+    ['an authenticator app', TOTP, 'Authenticator code', { method: 'totp', code: '123456', operation: 'add_factor' }],
+    ['a phone', SMS, 'Verification code', { method: 'sms', code: '123456', operation: 'add_factor' }],
+  ])('asks for %s that the page did not know of, and goes through with it', async (_name, now, label, proof) => {
     patchAnswers = [() => json({ error: 'existing_factor_step_up_required' }, 403)];
+    me = () => json(now);
     await sendChange();
     send();
     expect(await within(dialog()).findByText(AGAIN)).toBeTruthy();
-    expect(within(dialog()).getByText('You will confirm with your passkey when you send the link.')).toBeTruthy();
+    type('Current password', PASSWORD);
+    type(label, '123456');
+    send();
+    await screen.findByText(SENT);
+    expect(mints()).toEqual([proof]);
+  });
+
+  it('asks for a password that the page did not know of', async () => {
+    patchAnswers = [() => json({ error: 'Current password is required to change your email address.' }, 400)];
+    me = () => json(TOTP);
+    await sendChange({ ...TOTP, hasPassword: false });
+    type('Authenticator code', '123456');
+    send();
+    expect(await within(dialog()).findByText('Enter your current password.')).toBeTruthy();
+    type('Current password', PASSWORD);
+    send();
+    await screen.findByText(SENT);
+    expect(patches()[1]).toEqual({ email: NEW, currentPassword: PASSWORD, stepUpGrantId: 'grant-1' });
+  });
+
+  it.each([
+    ['is older than the server keeps it', () => { vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60 * 1000); }],
+    ['belongs to an earlier sign-in', () => { session.sessionGeneration = 1; }],
+  ])('does not send a confirmation that %s, and asks for the factor again', async (_name, pass) => {
+    patchAnswers = [() => json({ error: 'Invalid credentials', code: 'invalid_credentials' }, 401)];
+    await sendChange(TOTP);
+    type('Authenticator code', '123456');
+    send();
+    await within(dialog()).findByText('Your second factor is confirmed.');
+    pass();
+    type('Current password', PASSWORD);
+    send();
+    expect(await within(dialog()).findByText(AGAIN)).toBeTruthy();
+    expect(patches()).toHaveLength(1);
+    expect(field('Current password').value).toBe(PASSWORD);
+    vi.mocked(Date.now).mockRestore?.();
   });
 
   it('does not offer the form to an account that has neither password nor factor, and says why', async () => {

@@ -8,8 +8,8 @@ type Props = {
   account: EmailAccount;
   /** null = not known (yet, or the list could not be read). */
   passkeyCount: number | null;
-  /** The parts of the account that an accepted change moves. */
-  onChange: (part: Pick<EmailAccount, 'email' | 'pendingEmail' | 'pendingEmailRequestedAt'>) => void;
+  /** What an answer of the server says anew about the account. */
+  onChange: (part: Partial<EmailAccount>) => void;
 };
 
 /** The address on the profile page, the way to change it, and the change that waits for its link. */
@@ -29,7 +29,7 @@ export default function EmailAddressField({ account, passkeyCount, onChange }: P
   const handleAnswer = (answer: EmailChangeAnswer) => {
     if (!answer.pendingEmail) {
       // Nothing was asked for, because the address is that one already.
-      onChange({ email: answer.email ?? email, pendingEmail, pendingEmailRequestedAt });
+      onChange({ email: answer.email ?? email });
       return;
     }
     setLastSend({ newEmail: answer.pendingEmail, sent: answer.verificationSent === true });
@@ -100,6 +100,7 @@ export default function EmailAddressField({ account, passkeyCount, onChange }: P
           initialAddress={formAddress}
           onClose={() => setFormAddress(null)}
           onAnswer={handleAnswer}
+          onProofs={onChange}
         />
       )}
     </div>

@@ -201,7 +201,7 @@ Authenticated users can view and update their own profile at `GET /users/me` and
 
 On **Settings → Profile**, choose **Change** beside your email address. Enter the new address and your current password. If your account has a second factor, confirm with your passkey, authenticator app or text message as well. Breeze then sends a link to the new address and a notice to the old one.
 
-The change takes effect when the link is opened. Until then the old address stays the one to sign in with and to reset your password. The profile page shows the open change, and **Send a new link** asks for a fresh link when the first one was lost or has expired. Opening the link signs you out everywhere.
+The change takes effect when the link is opened. Until then the old address stays the one to sign in with and to reset your password. The profile page shows the open change, and **Send a new link** asks for another one when no mail arrived. When the link has expired, the page no longer shows the change: choose **Change** again. Opening the link signs you out everywhere.
 
 You cannot change the address there when:
 
@@ -209,7 +209,7 @@ You cannot change the address there when:
 - you still have to set up a second factor. Set it up first.
 - your account has neither a password nor a second factor.
 
-If no email service is set up, or it does not accept the message, the page says that the mail could not be sent.
+If no email service is set up, or it does not accept the message, the page says that the mail could not be sent. Check the address first; if it is right, an administrator has to set up mail.
 
 `PATCH /users/me` holds the new address as pending and answers `pendingEmail`, `pendingEmailRequestedAt` and `verificationSent`. `verificationSent` is `true` only when the mail with the link was handed to the email service; the status is `200` in both cases. `GET /users/me` returns `pendingEmail` and `pendingEmailRequestedAt` while the link can still be opened, otherwise `null`.
 

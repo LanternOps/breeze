@@ -101,12 +101,19 @@ it.each(['partner', 'organization'] as const)(
   },
 );
 
-it('nothing is pending any more once the link has run out', async () => {
+it.each([
+  ['has run out', { expiresAt: new Date(Date.now() - 1000) }],
+  ['was used', { consumedAt: new Date() }],
+  ['was replaced', { supersededAt: new Date() }],
+  ['belongs to an earlier state of the account', { emailEpoch: 0 }],
+  ['is for another purpose', { purpose: 'signup' }],
+  ['is for another address', { email: 'another@example.com' }],
+])('nothing is pending any more once the link %s', async (_name, link) => {
   const { user, signIn, newEmail } = await person('organization', false);
   const token = await signIn();
   expect((await call(token, 'PATCH', '/users/me', { email: newEmail, currentPassword: PASSWORD })).status).toBe(200);
   await getTestDb().update(emailVerificationTokens)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .set(link)
     .where(eq(emailVerificationTokens.userId, user.id));
   expect((await call(token, 'GET', '/users/me')).body)
     .toMatchObject({ email: user.email, pendingEmail: null, pendingEmailRequestedAt: null });

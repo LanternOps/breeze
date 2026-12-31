@@ -68,6 +68,8 @@ type Props = {
   initialAddress: string;
   onClose: () => void;
   onAnswer: (answer: EmailChangeAnswer) => void;
+  /** What the account proves itself with, read again because the server asked for something else. */
+  onProofs: (proofs: Pick<EmailAccount, 'hasPassword' | 'mfaEnabled' | 'mfaMethod' | 'totpEnrolled'>) => void;
 };
 
 /**
@@ -77,7 +79,7 @@ type Props = {
  *
  * Mount it while it is open: what was typed, and the grant, go when it goes.
  */
-export default function ChangeEmailDialog({ account, passkeyCount, initialAddress, onClose, onAnswer }: Props) {
+export default function ChangeEmailDialog({ account, passkeyCount, initialAddress, onClose, onAnswer, onProofs }: Props) {
   const { t } = useTranslation('settings');
   const id = useId();
   const [address, setAddress] = useState(initialAddress);
@@ -142,6 +144,7 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
     }
     const fields = (body.details as { fieldErrors?: { email?: unknown } } | undefined)?.fieldErrors;
     if (err.status === 400 && fields?.email) return { text: t('profilePage.emailChange.invalidAddress') };
+    if (err.status === 400 && !hasPassword) return { text: t('profilePage.emailChange.passwordRequired') };
     return { text: t('profilePage.emailChange.failed') };
   };
 
@@ -160,6 +163,18 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
     const renewed = await fetchWithAuth('/users/me');
     if (renewed.ok) return patch(payload);
     return renewed.status === 401 ? answer : renewed;
+  };
+
+  /** The page was read before the account got (or lost) a password or a factor: ask for what it has now. */
+  const readProofs = async () => {
+    try {
+      const response = await fetchWithAuth('/users/me');
+      if (!response.ok) return;
+      const { hasPassword: password, mfaEnabled, mfaMethod, totpEnrolled } = await response.json() as EmailAccount;
+      onProofs({ hasPassword: password, mfaEnabled, mfaMethod, totpEnrolled });
+    } catch {
+      // The form still offers the passkey, and the refusal is said either way.
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -228,7 +243,9 @@ export default function ChangeEmailDialog({ account, passkeyCount, initialAddres
       const body = bodyOf(err);
       // The session is over: the redirect is on its way.
       if (err.status === 401 && !isWrongPassword(body)) return;
-      if (body.error === 'existing_factor_step_up_required') setFactorDemanded(true);
+      const demanded = body.error === 'existing_factor_step_up_required';
+      if (demanded) setFactorDemanded(true);
+      if ((demanded && known.length === 0) || (err.status === 400 && !hasPassword)) await readProofs();
       if (!grantStillUsable(err.status, body)) {
         setGrant(null);
         setSmsSent(false);
