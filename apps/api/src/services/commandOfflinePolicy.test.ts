@@ -305,3 +305,76 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     expect(LIFECYCLE_COMMAND_TYPES).not.toContain('chat_message');
   });
 });
+
+/**
+ * The deadline of every type and of every kind of length, written down before a
+ * policy could also hold a time (#15452). Red here means that some caller's
+ * command now waits longer or shorter for its device.
+ */
+describe('the deadline of each command type', () => {
+  const now = new Date('2027-01-01T00:00:00.123Z');
+  const DEADLINES: Record<string, string[]> = {
+    'none': [
+      'actuate_elevation', 'backup_cleanup', 'backup_restore', 'backup_run', 'backup_stop', 'backup_test_restore',
+      'backup_verify', 'bare_metal_rebuild', 'bmr_recover', 'caller_verify', 'capture_pprof', 'chat_close',
+      'chat_message', 'chat_open', 'collect_boot_performance', 'computer_action', 'desktop_stream_stop',
+      'diag_file_list', 'diag_file_read', 'event_log_get', 'event_logs_list', 'event_logs_query', 'file_copy',
+      'file_delete', 'file_list', 'file_list_drives', 'file_mkdir', 'file_read', 'file_rename', 'file_trash_list',
+      'file_trash_purge', 'file_trash_restore', 'file_write', 'get_process', 'get_service', 'hyperv_backup',
+      'hyperv_discover', 'hyperv_restore', 'hyperv_vm_state', 'kill_process', 'list_processes', 'list_services',
+      'mssql_backup', 'mssql_discover', 'mssql_restore', 'mssql_verify', 'network_diagnostic',
+      'network_diagnostic_cancel', 'network_discovery', 'network_discovery_guarded', 'network_dns_check_guarded',
+      'network_http_check_guarded', 'network_ping_guarded', 'network_tcp_check_guarded', 'oem_observe',
+      'oem_update_run', 'registry_delete', 'registry_get', 'registry_key_create', 'registry_key_delete',
+      'registry_keys', 'registry_set', 'registry_values', 'restart_agent', 'restart_service', 'script_cancel',
+      'snmp_poll_guarded', 'start_service', 'stop_service', 'take_screenshot', 'task_disable', 'task_enable',
+      'task_get', 'task_history', 'task_run', 'tasks_list', 'terminal_data', 'terminal_resize', 'terminal_start',
+      'terminal_stop', 'topology_interface_poll', 'update_agent', 'update_watchdog', 'vault_status',
+      'vm_instant_boot', 'vm_restore_estimate', 'vm_restore_from_backup', 'vss_status', 'vss_writer_list', 'wake',
+      'wake_on_lan',
+    ],
+    '2027-01-01T00:15:00.123Z': [
+      'force_reboot', 'lock', 'system_cleanup_list', 'system_cleanup_run',
+    ],
+    '2027-01-01T01:00:00.123Z': [
+      'time_apply_policy', 'time_resync', 'time_set_timezone',
+    ],
+    '2027-01-02T00:00:00.123Z': [
+      'agent_rollback_v1', 'apply_browser_policy', 'collect_audit_policy', 'collect_reliability_metrics',
+      'encryption_collect_keys', 'hardware_profile', 'hyperv_checkpoint', 'manage_startup_item',
+      'pam_request_notify', 'peripheral_policy_sync', 'peripheral_policy_sync_v2', 'reboot', 'reboot_safe_mode',
+      'refresh_inventory', 'schedule_reboot', 'security_collect_status', 'set_auto_update', 'set_log_level',
+      'shutdown', 'system_state_collect', 'update',
+    ],
+    '2027-01-08T00:00:00.123Z': [
+      'apply_audit_policy_baseline', 'apply_cis_remediation', 'cis_benchmark', 'collect_evidence', 'encrypt_file',
+      'encryption_rotate_key', 'execute_containment', 'filesystem_analysis', 'homebrew_bootstrap', 'install_patches',
+      'notify_user', 'oem_update_release', 'pam_reconcile_v2', 'patch_scan', 'quarantine_file',
+      'release_containment', 'repair_package', 'retract_message', 'rollback_patches', 'script', 'secure_delete_file',
+      'security_scan', 'security_threat_quarantine', 'security_threat_remove', 'security_threat_restore',
+      'self_uninstall', 'sensitive_data_scan', 'software_install', 'software_uninstall', 'software_update',
+      'vault_configure', 'vault_sync', 'verify_packages',
+    ],
+  };
+
+  it('is what it was, for every registered type', () => {
+    const actual: Record<string, string[]> = {};
+    for (const type of Object.keys(COMMAND_OFFLINE_POLICY_REGISTRY).sort()) {
+      (actual[deliverByFor(resolveOfflinePolicy(type, undefined), now)?.toISOString() ?? 'none'] ??= []).push(type);
+    }
+    expect(actual).toEqual(DEADLINES);
+  });
+
+  it.each([
+    ['a week', deliveryTtlMs('standard'), '2027-01-08T00:00:00.123Z'],
+    ['a day', deliveryTtlMs('short'), '2027-01-02T00:00:00.123Z'],
+    ['a day after a restart', deliveryTtlMs('power_state'), '2027-01-02T00:00:00.123Z'],
+    ['an hour', deliveryTtlMs('time_sync'), '2027-01-01T01:00:00.123Z'],
+    ['15 minutes', deliveryTtlMs('live_only'), '2027-01-01T00:15:00.123Z'],
+    ['one second', 1000, '2027-01-01T00:00:01.123Z'],
+    ['nothing', 0, '2027-01-01T00:00:00.123Z'],
+  ])('a caller that asks for a length of %s gets it from the time of the call', (_name, deliverWithinMs, expected) => {
+    const policy = resolveOfflinePolicy(CommandTypes.SOFTWARE_INSTALL, { kind: 'queue', deliverWithinMs });
+    expect(deliverByFor(policy, now)?.toISOString()).toBe(expected);
+  });
+});
