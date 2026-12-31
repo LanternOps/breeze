@@ -352,7 +352,7 @@ describe('VaultDashboard list and tiles', () => {
     render(<VaultDashboard />);
     fireEvent.click((await table()).getByRole('button', { name: /Size/ }));
     await waitFor(async () => expect((await names()).slice(0, 3)).toEqual(['SRV-c', 'SRV-b', 'SRV-a']));
-    fireEvent.change(screen.getByLabelText('Search by device or path'), { target: { value: 'd:\\d' } });
+    fireEvent.change(screen.getByLabelText('Search by device name or path'), { target: { value: 'd:\\d' } });
     await waitFor(async () => expect(await names()).toEqual(['SRV-d']));
     expect(window.location.hash).toContain('q=');
   });

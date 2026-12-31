@@ -182,6 +182,11 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
                   : deviceOptions.state === 'error' || !deviceOptions.canSubmit
                     ? (deviceOptions.error?.message ?? t('vaultConfigDialog.deviceNotFound'))
                     : (selectedDevice?.displayName?.trim() || selectedDevice?.hostname || deviceId)}
+                {deviceOptions.state === 'error' && (
+                  <button type="button" onClick={deviceOptions.retry} className="ml-2 font-medium text-primary-ink underline underline-offset-4">
+                    {t('common:actions.retry')}
+                  </button>
+                )}
               </div>
             ) : (
               <DeviceOptionPicker

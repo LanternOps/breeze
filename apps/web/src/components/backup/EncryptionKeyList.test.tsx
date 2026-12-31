@@ -135,6 +135,8 @@ describe('EncryptionKeyList', () => {
     fireEvent.click(screen.getByTestId('encryption-keys-table-sort-name'));
     await waitFor(async () => expect(await names()).toEqual(['A', 'B']));
     unmount();
+    // The order comes from the address, not from the preference of the person.
+    window.localStorage.clear();
     render(<EncryptionKeyList />);
     expect(await names()).toEqual(['A', 'B']);
   });

@@ -36,7 +36,7 @@ export type MssqlNotice = {
 };
 
 export const nameOfDevice = (instance: MssqlInstance, t: T): string =>
-  instance.deviceName || t('bareMetalRecovery.subject.unnamedDevice', { id: instance.deviceId.slice(0, 8) });
+  instance.deviceName || t('backup:bareMetalRecovery.subject.unnamedDevice', { id: instance.deviceId.slice(0, 8) });
 
 /** One database of one instance, as the running backups and their outcomes are kept. */
 export const backupKeyOf = (instanceId: string, database: string) => `${instanceId}:${database}`;
@@ -58,7 +58,7 @@ export const instanceStatusLabels = (t: T): Record<InstanceStatus, string> => ({
 });
 
 export const instanceFilterFields = (t: T): FilterFieldDefinition[] => [{
-  key: 'status', label: t('mssqlDashboard.status'), category: 'mssqlInstance', categoryLabel: t('mssqlDashboard.partInstances'),
+  key: 'status', label: t('backup:mssqlDashboard.status'), category: 'mssqlInstance', categoryLabel: t('backup:mssqlDashboard.partInstances'),
   type: 'enum', operators: ['equals', 'in'], enumValues: [...INSTANCE_STATUSES], enumLabels: instanceStatusLabels(t),
 }];
 

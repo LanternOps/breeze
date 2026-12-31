@@ -161,7 +161,7 @@ export default function VaultDashboard() {
     const list: ObjectAction<Vault, unknown>[] = [
       {
         id: 'sync', label: t('vaultDashboard.sync'), permission: 'devices:execute', surfaces: ['row'], primary: true,
-        accessibleName: (vault) => t('vaultDashboard.actionOn', { action: t('vaultDashboard.sync'), device: vault.deviceLabel }),
+        accessibleName: (vault) => t('vaultDashboard.syncOf', { device: vault.deviceLabel }),
         appliesTo: (vault) => {
           if (!vault.active) return { reason: t('vaultDashboard.inactiveNoSync') };
           return syncingIds.includes(vault.id) ? { reason: t('vaultDashboard.syncStarting') } : true;

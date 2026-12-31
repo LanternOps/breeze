@@ -114,11 +114,12 @@ function columnsOf(t: TFunction<'backup'>, limitText: string | null): ListColumn
 /** The checks of one device, newest first as the server sends them. */
 export default function VerificationHistoryList({ verifications, limit }: {
   verifications: Verification[];
-  /** The most checks one read brings: that many rows mean that older ones may be missing. */
+  /** The most checks shown; more rows than that mean that there are older ones. */
   limit: number;
 }) {
   const { t } = useTranslation('backup');
-  const limitText = verifications.length >= limit ? t('backupVerificationTab.historyLimit', { count: limit }) : null;
+  const limitText = verifications.length > limit ? t('backupVerificationTab.historyLimit', { count: limit }) : null;
+  const rows = useMemo(() => verifications.slice(0, limit), [verifications, limit]);
   const columns = useMemo(() => columnsOf(t, limitText), [t, limitText]);
   return (
     <>
@@ -129,7 +130,7 @@ export default function VerificationHistoryList({ verifications, limit }: {
         object={t('backupVerificationTab.checks')}
         columns={columns}
         defaultColumns={COLUMN_IDS}
-        source={{ kind: 'static', rows: verifications }}
+        source={{ kind: 'static', rows }}
         getRowId={(check) => check.id}
         rowSelection={false}
         sortAllowed={() => limitText === null}

@@ -44,7 +44,7 @@ const severityColors: Record<string, string> = {
   high: 'bg-destructive/10 text-destructive-ink border-destructive/30',
 };
 
-/** `GET /backup/verifications` answers the newest checks up to this many and does not say how many there are. */
+/** The newest checks up to this many are shown. The API does not count them, so one more is asked for: it says whether there are older ones. */
 const HISTORY_LIMIT = 50;
 
 function readinessColor(score: number): string {
@@ -76,24 +76,25 @@ export default function BackupVerificationTab({
   const shownDevice = useRef(deviceId);
   // The checks are read again while one runs: an older answer never replaces a newer one.
   const reads = useRef({ sent: 0, shown: 0 });
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const fetchData = useCallback(async () => {
+  /** True when the history was read. */
+  const fetchData = useCallback(async (): Promise<boolean> => {
     const read = ++reads.current.sent;
     const isLate = () => shownDevice.current !== deviceId || read < reads.current.shown;
     try {
       const [vRes, rRes] = await Promise.all([
-        fetchWithAuth(`/backup/verifications?deviceId=${deviceId}&limit=${HISTORY_LIMIT}`),
+        fetchWithAuth(`/backup/verifications?deviceId=${deviceId}&limit=${HISTORY_LIMIT + 1}`),
         fetchWithAuth(`/backup/recovery-readiness?deviceId=${deviceId}`),
       ]);
 
       const vPayload = vRes.ok ? await vRes.json() : null;
       const rPayload = rRes.ok ? await rRes.json() : null;
-      if (isLate()) return;
+      if (isLate()) return false;
       reads.current.shown = read;
 
       // After a failed read, what is already on screen stays.
-      if (vPayload && vPayload.readFailed !== true) {
+      const historyRead = !!vPayload && vPayload.readFailed !== true;
+      if (historyRead) {
         setVerifications(Array.isArray(vPayload.data) ? vPayload.data : []);
         setHistoryError(null);
       } else {
@@ -110,13 +111,15 @@ export default function BackupVerificationTab({
       } else {
         setReadinessError(rRes.ok ? '' : `HTTP ${rRes.status}`);
       }
+      return historyRead;
     } catch (err) {
-      if (isLate()) return;
+      if (isLate()) return false;
       reads.current.shown = read;
       console.error('[BackupVerificationTab] fetchData:', err);
       const message = friendlyFetchError(err);
       setHistoryError(message);
       setReadinessError(message);
+      return false;
     } finally {
       if (shownDevice.current === deviceId) setLoading(false);
     }
@@ -134,21 +137,12 @@ export default function BackupVerificationTab({
     fetchData();
   }, [fetchData]);
 
-  // Poll while any verification is pending/running
+  const hasPending = verifications.some(({ status }) => status === 'pending' || status === 'running');
   useEffect(() => {
-    const hasPending = verifications.some(
-      (v) => v.status === 'pending' || v.status === 'running'
-    );
-    if (hasPending && !pollRef.current) {
-      pollRef.current = setInterval(fetchData, 3000);
-    } else if (!hasPending && pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [verifications, fetchData]);
+    if (!hasPending) return undefined;
+    const poll = setInterval(() => void fetchData(), 3000);
+    return () => clearInterval(poll);
+  }, [hasPending, fetchData]);
 
   const triggerVerification = async (type: VerificationType) => {
     const check = type === 'integrity' ? t('backupVerificationTab.integrityCheck') : t('backupVerificationTab.testRestore');
@@ -172,18 +166,20 @@ export default function BackupVerificationTab({
       }
     } catch (err) {
       if (err instanceof ActionError && isStartUnknown(err.status, err.code, err.body)) {
-        showToast({ type: 'warning', message: t('backupVerificationTab.outcomeUnknown', { check }) });
+        const read = await fetchData();
+        showToast({ type: 'warning', message: read ? t('backupVerificationTab.outcomeUnknown', { check }) : t('backupVerificationTab.outcomeUnknownUnread', { check }) });
+        return;
       } else {
         handleActionError(err, t('backupVerificationTab.notStarted', { check, reason: t('backupVerificationTab.noReasonGiven') }));
       }
     } finally {
       setTriggering(null);
     }
-    // Also after a refusal or no answer: the history says whether the check runs.
     await fetchData();
   };
 
   const canStart = usePermissions().can('devices', 'execute');
+  const noHistory = canStart ? t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck') : t('backupVerificationTab.noVerificationHistory');
   const startBlock = deviceStartBlock(deviceStatus);
 
   if (loading) {
@@ -252,8 +248,7 @@ export default function BackupVerificationTab({
             </div>
           </div>
         ) : readinessError !== null ? null : (
-          <p className="text-sm text-muted-foreground">
-            {t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck')} </p>
+          <p className="text-sm text-muted-foreground">{noHistory}</p>
         )}
       </div>
 
@@ -326,7 +321,7 @@ export default function BackupVerificationTab({
           </div>
         )}
         {verifications.length === 0 ? historyError !== null ? null : (
-          <p className="text-sm text-muted-foreground">{t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck')}</p>
+          <p className="text-sm text-muted-foreground">{noHistory}</p>
         ) : (
           <VerificationHistoryList verifications={verifications} limit={HISTORY_LIMIT} />
         )}

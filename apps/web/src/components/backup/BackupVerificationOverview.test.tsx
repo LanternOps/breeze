@@ -130,22 +130,30 @@ describe('BackupVerificationOverview', () => {
   });
 
   it('sorts each list on its own, and brings both orders back after a reload', async () => {
-    const base = fetchMock.getMockImplementation()!;
     const low = (deviceId: string, readinessScore: number) => ({ deviceId, deviceName: deviceId, readinessScore, riskFactors: [] });
-    fetchMock.mockImplementation(async (input, init) => (String(input).includes('/backup/recovery-readiness')
-      ? makeJsonResponse({ data: { devices: [low('B', 50), low('A', 60), low('C', 40)] } }) : base(input, init)));
+    const check = (deviceName: string, filesFailed: number) => ({
+      id: deviceName, deviceId: deviceName, deviceName, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed, details: {},
+    });
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/backup/recovery-readiness')) return makeJsonResponse({ data: { devices: [low('B', 50), low('A', 60), low('C', 40)] } });
+      return makeJsonResponse({ data: url.includes('currentFailures') ? [check('X', 9), check('Y', 2), check('Z', 5)] : [] });
+    });
     const names = async (list: typeof lowTable) => (await list()).getAllByRole('link').map((link) => link.textContent);
     const { unmount } = render(<BackupVerificationOverview />);
     expect(await names(lowTable)).toEqual(['C', 'B', 'A']);
-    expect(await names(failureTable)).toEqual(['Low Device']);
+    expect(await names(failureTable)).toEqual(['X', 'Y', 'Z']);
     fireEvent.click(screen.getByTestId('low-readiness-table-sort-device'));
     await waitFor(async () => expect(await names(lowTable)).toEqual(['A', 'B', 'C']));
-    fireEvent.click(screen.getByTestId('verification-failures-table-sort-started'));
+    expect(await names(failureTable)).toEqual(['X', 'Y', 'Z']);
+    fireEvent.click(screen.getByTestId('verification-failures-table-sort-filesFailed'));
+    await waitFor(async () => expect(await names(failureTable)).toEqual(['Y', 'Z', 'X']));
     unmount();
+    // The orders come from the address, not from the preferences of the person.
+    window.localStorage.clear();
     render(<BackupVerificationOverview />);
     expect(await names(lowTable)).toEqual(['A', 'B', 'C']);
-    expect(window.location.hash).toMatch(/^#verification&/);
-    expect(window.location.hash).toContain('failures');
+    expect(await names(failureTable)).toEqual(['Y', 'Z', 'X']);
   });
 
   it('keeps a tile as text when the list shows only a part of its rows (F44)', async () => {

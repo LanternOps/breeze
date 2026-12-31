@@ -29,6 +29,13 @@ describe('VaultConfigDialog device options', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/devices/options?');
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('includeIds=d-99');
   });
+
+  it('lets a person read the device of a saved vault again when that failed', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'down' }, false, 500));
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-99', vaultPath: '/vault', type: 'local' }} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('zzz-vault-device')).toBeInTheDocument();
+  });
 });
 
 describe('VaultConfigDialog (#8385)', () => {

@@ -388,14 +388,66 @@ describe('BackupVerificationTab', () => {
     expect(await files()).toEqual(['7', '3', '5']);
     fireEvent.click(screen.getByTestId('device-verifications-table-sort-filesOk'));
     await waitFor(async () => expect(await files()).toEqual(['3', '5', '7']));
-    expect(window.location.hash).toMatch(/^#backup&/);
+    expect(window.location.hash).toMatch(/^#backup&.*checks\.sort=/);
     unmount();
+    // The order comes from the address, not from the preference of the person.
+    window.localStorage.clear();
     render(<BackupVerificationTab deviceId={deviceId} />);
     expect(await files()).toEqual(['3', '5', '7']);
   });
 
-  it('says that it holds the newest 50 checks only, and offers no order over a part', async () => {
+  it('calls 50 checks the whole history and sorts them', async () => {
     serveVerify(() => makeJsonResponse({}), () => Array.from({ length: 50 }, (_, i) => ({ ...mockVerifications[0], id: `v-${i}` })));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await screen.findByTestId('device-verifications-table-sort-filesOk')).toBeTruthy();
+    expect(screen.queryByTestId('verification-history-limit')).toBeNull();
+  });
+
+  it('keeps reading the history until the check ends', async () => {
+    let status = 'running';
+    serveVerify(() => makeJsonResponse({}), () => [{ ...mockVerifications[0], status }]);
+    vi.useFakeTimers();
+    try {
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      // The first repeated read still finds it running.
+      await act(async () => vi.advanceTimersByTimeAsync(3100));
+      expect(fetchMock.mock.calls).toHaveLength(4);
+      expect(within(screen.getByRole('table')).getByText('Running')).toBeTruthy();
+      status = 'passed';
+      await act(async () => vi.advanceTimersByTimeAsync(3100));
+      expect(within(screen.getByRole('table')).getByText('Passed')).toBeTruthy();
+      const reads = fetchMock.mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(fetchMock.mock.calls).toHaveLength(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that the history could not be read either when nothing answers', async () => {
+    let down = false;
+    fetchMock.mockImplementation(async (input) => {
+      if (down || String(input) === '/backup/verify') { down = true; throw new TypeError('Failed to fetch'); }
+      return makeJsonResponse(String(input).includes('/verifications') ? { data: mockVerifications } : mockReadiness);
+    });
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await press(/Integrity Check/);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: 'No answer came for Integrity Check, so whether it started is not known. The history could not be read again.',
+    }));
+  });
+
+  it('does not tell a person to run a check that they may not run', async () => {
+    signIn({ resource: 'devices', action: 'read' });
+    serveVerify(() => makeJsonResponse({}), () => []);
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await screen.findByText('No verification history.')).toBeTruthy();
+    expect(screen.queryByText(/Run a verification/)).toBeNull();
+  });
+
+  it('says that it holds the newest 50 checks only, and offers no order over a part', async () => {
+    serveVerify(() => makeJsonResponse({}), () => Array.from({ length: 51 }, (_, i) => ({ ...mockVerifications[0], id: `v-${i}` })));
     render(<BackupVerificationTab deviceId={deviceId} />);
     expect(await screen.findByTestId('verification-history-limit')).toHaveTextContent('These are the newest 50 checks');
     expect(screen.queryByTestId('device-verifications-table-sort-filesOk')).toBeNull();
