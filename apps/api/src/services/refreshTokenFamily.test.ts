@@ -81,13 +81,12 @@ vi.mock('drizzle-orm', () => ({
   sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ sql: strings.join('?'), values }),
 }));
 vi.mock('./jwt', () => ({ verifyToken: vi.fn(async () => harness.verified) }));
-vi.mock('./tokenRevocation', () => ({ rememberJtiFamily: vi.fn(), getRotationGraceSeconds: () => 15 }));
+vi.mock('./tokenRevocation', () => ({ rememberJtiFamily: vi.fn() }));
 
 import {
   RefreshTokenCurrentnessError,
   classifyRefreshTokenAuthority,
   digestRefreshTokenJti,
-  judgeRefreshTokenByFamilyRow,
   mintRefreshTokenFamily,
   rotateRefreshTokenFamilyCurrentJti,
 } from './refreshTokenFamily';
@@ -217,37 +216,6 @@ describe('rotateRefreshTokenFamilyCurrentJti', () => {
       successorJti: SUCCESSOR_JTI,
     })).rejects.toBeInstanceOf(RefreshTokenCurrentnessError);
     expect(harness.updates).toHaveLength(0);
-  });
-});
-
-describe('judgeRefreshTokenByFamilyRow (#13513)', () => {
-  const judge = () => judgeRefreshTokenByFamilyRow({ familyId: FAMILY_ID, userId: USER_ID, presentedJti: PRESENTED_JTI });
-  const row = (over: Record<string, unknown> = {}) => ({
-    revokedAt: null, currentRefreshJtiDigest: expectedDigest(SUCCESSOR_JTI), pastGrace: true, ...over,
-  });
-
-  beforeEach(() => {
-    systemDb.current = fakeExecutor();
-  });
-
-  it.each([
-    ['replaced before the grace window', [row()], 'reused'],
-    ['the same on a revoked family', [row({ revokedAt: NOW })], 'revoked'],
-    ['replaced within the grace window', [row({ pastGrace: false })], 'undecided'],
-    ['the current token', [row({ currentRefreshJtiDigest: expectedDigest(PRESENTED_JTI) })], 'undecided'],
-    ['the current token of a revoked family', [row({ currentRefreshJtiDigest: expectedDigest(PRESENTED_JTI), revokedAt: NOW })], 'undecided'],
-    ['a family from before the digest', [row({ currentRefreshJtiDigest: null })], 'undecided'],
-    ['no row', [], 'undecided'],
-  ])('%s', async (_name, rows, verdict) => {
-    harness.selectRows = rows;
-    expect(await judge()).toBe(verdict);
-  });
-
-  it('a failed read decides nothing', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    systemDb.current!.select.mockImplementation(() => { throw new Error('database down'); });
-    expect(await judge()).toBe('undecided');
-    log.mockRestore();
   });
 });
 

@@ -153,7 +153,9 @@ export async function rotateRefreshTokenFamilyCurrentJti(
     .update(refreshTokenFamilies)
     .set({
       currentRefreshJtiDigest: digestRefreshTokenJti(input.successorJti),
-      lastUsedAt: sql`now()`,
+      // The time of this write, not now(): that is the start of the
+      // transaction, and this one may have waited for a lock since.
+      lastUsedAt: sql`clock_timestamp()`,
     })
     .where(and(
       eq(refreshTokenFamilies.familyId, input.familyId),
@@ -163,45 +165,6 @@ export async function rotateRefreshTokenFamilyCurrentJti(
     ))
     .returning({ familyId: refreshTokenFamilies.familyId });
   if (updated.length !== 1) throw new RefreshTokenCurrentnessError();
-}
-
-/**
- * What the durable family row says about a presented refresh token, for when
- * the marker store cannot answer (#13513):
- *
- * - `reused`: another token is the family's current one, and the last rotation
- *   is older than the rotation grace. `last_used_at` moves only with a
- *   successful rotation, so this token was replaced at least that long ago.
- * - `revoked`: the same, on a family that is revoked already.
- * - `undecided`: everything else, including the current token, a family from
- *   before the digest existed, a missing row and a failed read.
- */
-export async function judgeRefreshTokenByFamilyRow(
-  input: { familyId: string; userId: string; presentedJti: string },
-): Promise<'reused' | 'revoked' | 'undecided'> {
-  try {
-    const [family] = await dbModule.runOutsideDbContext(() => dbModule.withSystemDbAccessContext(async () =>
-      dbModule.db
-        .select({
-          revokedAt: refreshTokenFamilies.revokedAt,
-          currentRefreshJtiDigest: refreshTokenFamilies.currentRefreshJtiDigest,
-          // Both times are the database's, so a skewed API clock decides nothing.
-          pastGrace: sql<boolean>`${refreshTokenFamilies.lastUsedAt} < now() - make_interval(secs => ${getRotationGraceSeconds()}::int)`,
-        })
-        .from(refreshTokenFamilies)
-        .where(and(
-          eq(refreshTokenFamilies.familyId, input.familyId),
-          eq(refreshTokenFamilies.userId, input.userId),
-        ))
-        .limit(1),
-    ));
-    if (!family?.currentRefreshJtiDigest || family.pastGrace !== true) return 'undecided';
-    if (family.currentRefreshJtiDigest === digestRefreshTokenJti(input.presentedJti)) return 'undecided';
-    return family.revokedAt === null ? 'reused' : 'revoked';
-  } catch (error) {
-    console.error('[auth] Could not read the refresh family while the marker store is unavailable:', error);
-    return 'undecided';
-  }
 }
 
 export type RefreshAuthority =
@@ -298,21 +261,62 @@ export async function bindRefreshJtiToFamily(jti: string, familyId: string): Pro
 }
 
 /**
- * Fetch a family's revocation + absolute-expiry state for the /refresh gate.
+ * Whether a refresh token was already exchanged, longer ago than the rotation
+ * grace. The family row alone answers this: it holds the digest of the one
+ * token that is current and the time of the last rotation, in database time.
+ *
+ * Three cases that look similar are not reuse:
+ *  - the rotation is younger than the grace: tabs refreshing side by side, or a
+ *    retry whose first attempt did succeed;
+ *  - the family has no digest yet (minted before rotations recorded one);
+ *  - the token is newer than the last recorded rotation: the database lost that
+ *    rotation (a failover to a standby that was behind), and the token is the
+ *    client's latest, not an old one.
+ */
+function wasExchangedBefore(
+  family: { currentRefreshJtiDigest: string | null; lastUsedAt: Date; databaseNow: Date | string },
+  presented: { jti: string; iat?: number },
+): boolean {
+  if (family.currentRefreshJtiDigest === null) return false;
+  if (family.currentRefreshJtiDigest === digestRefreshTokenJti(presented.jti)) return false;
+  const lastRotation = family.lastUsedAt.getTime();
+  if (typeof presented.iat !== 'number' || presented.iat * 1000 > lastRotation) return false;
+  return new Date(family.databaseNow).getTime() - lastRotation > getRotationGraceSeconds() * 1000;
+}
+
+export interface RefreshFamilyState {
+  revokedAt: Date | null;
+  absoluteExpiresAt: Date;
+  /** Set when `presented` was given and is a token this family exchanged before (outside the grace). */
+  presentedAgain?: true;
+}
+
+/**
+ * Fetch a family's revocation + absolute-expiry state for the /refresh gate,
+ * and judge the presented token against it.
  * System-scoped: /refresh runs pre-request-context. Returns null when no row.
  */
 export async function getRefreshFamily(
   familyId: string,
-): Promise<{ revokedAt: Date | null; absoluteExpiresAt: Date } | null> {
+  presented?: { jti: string; iat?: number },
+): Promise<RefreshFamilyState | null> {
   return dbModule.withSystemDbAccessContext(async () => {
-    const rows = await dbModule.db
+    const [row] = await dbModule.db
       .select({
         revokedAt: refreshTokenFamilies.revokedAt,
         absoluteExpiresAt: refreshTokenFamilies.absoluteExpiresAt,
+        currentRefreshJtiDigest: refreshTokenFamilies.currentRefreshJtiDigest,
+        lastUsedAt: refreshTokenFamilies.lastUsedAt,
+        databaseNow: sql<Date | string>`now()`,
       })
       .from(refreshTokenFamilies)
       .where(eq(refreshTokenFamilies.familyId, familyId))
       .limit(1);
-    return rows[0] ?? null;
+    if (!row) return null;
+    return {
+      revokedAt: row.revokedAt,
+      absoluteExpiresAt: row.absoluteExpiresAt,
+      ...(presented && wasExchangedBefore(row, presented) ? { presentedAgain: true as const } : {}),
+    };
   });
 }
