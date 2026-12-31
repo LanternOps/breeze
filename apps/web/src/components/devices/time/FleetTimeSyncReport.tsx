@@ -26,12 +26,15 @@ import {
 import type { FleetTimeDomainsResult, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 import { usePermissions } from '@/lib/permissions';
 import { PageHeader } from '../../shared/PageHeader';
+import { showToast } from '../../shared/Toast';
 import { FilterToggle } from '../../shared/FilterToggle';
 import { SearchBox } from '../../shared/filter/SearchBox';
 import { deviceDisplayLabel } from '../../../lib/deviceDisplayLabel';
 import { useListSelection } from '../../shared/list/useListSelection';
-import DomainGroupView, { TimeRows } from './DomainGroupView';
-import TimeSyncActions from './TimeSyncActions';
+import DomainGroupView from './DomainGroupView';
+import TimeDeviceList, { isOutdated } from './TimeDeviceList';
+import TimeSyncActions, { type TimeSyncTarget } from './TimeSyncActions';
+import { nextDeviceRead } from '../deviceRecordRead';
 import { formatNumber } from '../../../lib/i18n/format';
 import { localDateInputValue } from '../../../lib/localDate';
 /** What a read gave, with the view it answers. */
@@ -42,6 +45,10 @@ type Loaded = { filters: string } & (
 // `aria-disabled`, never `disabled`: the pressed button keeps the focus while its page is read.
 const pagerButton = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const rowId = (row: FleetTimeRow) => row.deviceId;
+/** What the newest answer says of a device; `asked`: the number of its request. */
+type Known = { asked: number; orgId: string; status: string };
+/** How many devices are asked about at a time. */
+const CHECKS_AT_ONCE = 5;
 export default function FleetTimeSyncReport() {
   usePageHistory();
   const { t } = useTranslation('devices');
@@ -55,6 +62,8 @@ export default function FleetTimeSyncReport() {
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]),
     [siteError, setSiteError] = useState(false);
   const [refresh, setRefresh] = useState(0),
+    // Reads the same list again and keeps its rows and ticks meanwhile.
+    [reread, setReread] = useState(0),
     [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(false);
   const [from, setFrom] = useState(''),
@@ -73,24 +82,95 @@ export default function FleetTimeSyncReport() {
   const { view } = state;
   // The commands go through `POST /devices/:id/commands`.
   const canRunCommands = usePermissions().can('devices', 'execute');
+  // The list, a menu and a move in it all tell where a device is; the newest of them holds.
+  const [known, setKnown] = useState<ReadonlyMap<string, Known>>(() => new Map());
+  const knownNow = useRef(known);
+  const learn = (devices: ReadonlyArray<{ id: string } & Known>) => {
+    const next = new Map(knownNow.current);
+    for (const { id, ...now } of devices) if (now.asked >= (next.get(id)?.asked ?? 0)) next.set(id, now);
+    knownNow.current = next;
+    setKnown(next);
+  };
+  const learnRows = (rows: FleetTimeRow[], asked: number) =>
+    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status })));
   const isSelectable = useCallback(
-    (row: FleetTimeRow): true | { reason: string } =>
-      row.status === 'decommissioned'
-        ? { reason: t('timeFleet.removedNoCommands') }
-        : row.view.state === 'reported' ? true : { reason: t('timeFleet.noData') },
-    [t],
+    (row: FleetTimeRow): true | { reason: string } => {
+      const now = known.get(row.deviceId) ?? row;
+      if (now.orgId !== row.orgId) return { reason: t('timeSync.actions.otherOrganization') };
+      if (now.status === 'decommissioned') return { reason: t('timeFleet.removedNoCommands') };
+      return row.view.state === 'reported' ? true : { reason: t('timeFleet.noData') };
+    },
+    [t, known],
   );
-  const selection = useListSelection<FleetTimeRow>({
-    getRowId: rowId,
-    isSelectable,
-    // Ticks survive paging and sorting; other filters or another organization show other devices,
-    // and a refresh can take a ticked device off the list.
-    resetKey: useMemo(
-      () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
-      [state, currentOrgId, refresh],
-    ),
-  });
-  const targets = [...selection.tickedRows().values()].map(({ row }) => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname) }));
+  // Ticks survive paging and sorting; other filters or another organization show other devices,
+  // and a refresh can take a ticked device off the list.
+  const resetKey = useMemo(
+    () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
+    [state, currentOrgId, refresh],
+  );
+  const selection = useListSelection<FleetTimeRow>({ getRowId: rowId, isSelectable, resetKey });
+  // For answers that come later than the render that asked.
+  const now = useRef({ selection, resetKey, org });
+  now.current = { selection, resetKey, org };
+  /** A command goes only to a device that is still in the organization it was ticked in, and in that of the report. */
+  const mayReceive = ({ deviceId, orgId }: TimeSyncTarget) => {
+    const own = knownNow.current.get(deviceId)?.orgId ?? orgId;
+    return own === orgId && (!now.current.org || own === now.current.org);
+  };
+  const targets = [...selection.tickedRows().values()]
+    .map(({ row }): TimeSyncTarget => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname), orgId: row.orgId }))
+    .filter(mayReceive);
+  /** Unticks the devices that are now known to be removed or in another organization. */
+  const untickChanged = () => {
+    const { tickedRows, untickRows } = now.current.selection;
+    untickRows([...tickedRows().values()].flatMap(({ row }) => {
+      const device = knownNow.current.get(row.deviceId);
+      return device && (device.orgId !== row.orgId || device.status === 'decommissioned') ? [row] : [];
+    }));
+  };
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  const [checks, setChecks] = useState(0);
+  /**
+   * Ticked devices that are not on their page any more: on another page they keep the tick. Asks with
+   * the filters of the list. One of which that cannot be learned is unticked: it can be anywhere.
+   */
+  const checkGone = async (rows: FleetTimeRow[], listQuery: string) => {
+    const key = now.current.resetKey;
+    const current = () => here.current && now.current.resetKey === key;
+    let failed = false;
+    const check = async (row: FleetTimeRow) => {
+      const params = new URLSearchParams(listQuery);
+      for (const name of ['page', 'sort', 'sortDir']) params.delete(name);
+      params.set('limit', '1');
+      params.set('deviceId', row.deviceId);
+      const asked = nextDeviceRead();
+      let found: FleetTimeRow | undefined;
+      try {
+        const response = await fetchWithAuth(`/time-status?${params}`);
+        if (!response.ok) throw new Error('check failed');
+        found = ((await response.json()) as FleetTimeResult).data.find((other) => other.deviceId === row.deviceId);
+      } catch {
+        failed = true;
+      }
+      if (!current()) return;
+      if (found) {
+        learnRows([found], asked);
+        untickChanged();
+      } else now.current.selection.untickRows([row]);
+    };
+    setChecks((n) => n + 1);
+    try {
+      for (let start = 0; start < rows.length && current(); start += CHECKS_AT_ONCE)
+        await Promise.all(rows.slice(start, start + CHECKS_AT_ONCE).map(check));
+    } finally {
+      setChecks((n) => n - 1);
+    }
+    if (failed && current()) showToast({ type: 'error', message: t('timeFleet.loadError') });
+  };
   // The organization of the header; undefined until the store knows it.
   const previousOrg = useRef<string | null | undefined>(undefined);
   // Counts the switches: the search box starts anew at each, also without its unsent text.
@@ -126,12 +206,16 @@ export default function FleetTimeSyncReport() {
     setTo(localDateInputValue(end));
     setFrom(localDateInputValue(new Date(+end - 6 * 86_400_000)));
   }, []);
+  // The view on screen with the query it answers, for a read of the same one again.
+  const shown = useRef<{ query: string; loaded: Loaded } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const before = shown.current?.loaded.filters === filters && shown.current.query === query ? shown.current.loaded : null;
     setLoading(true);
     setError(false);
-    setLoaded((shown) => (shown?.filters === filters ? shown : null));
+    setLoaded((last) => (last?.filters === filters ? last : null));
+    const asked = nextDeviceRead();
     void (async () => {
       try {
         const response = await fetchWithAuth(`/time-status${view === 'domain' ? '/domains' : ''}?${query}`, {
@@ -139,9 +223,34 @@ export default function FleetTimeSyncReport() {
         });
         if (!response.ok) throw new Error('load failed');
         const result = await response.json();
-        if (active) setLoaded({ filters, view, result } as Loaded);
+        if (!active) return;
+        const next = { filters, view, result } as Loaded;
+        if (next.view === 'list') {
+          learnRows(next.result.data, asked);
+          untickChanged();
+          if (before?.view === 'list') {
+            const still = new Set(next.result.data.map(rowId));
+            const gone = before.result.data.filter((row) => !still.has(rowId(row)) && now.current.selection.isSelected(rowId(row)));
+            if (gone.length > 0) void checkGone(gone, query);
+          }
+        }
+        const lastPage = Math.ceil(next.result.total / next.result.limit);
+        const { page } = readFleetHash(window.location.hash.replace(/^#/, ''));
+        if (next.result.data.length === 0 && lastPage >= 1 && page > lastPage) {
+          // The last device of this page left the list.
+          change({ page: lastPage }, { inPlace: true });
+          return;
+        }
+        shown.current = { query, loaded: next };
+        setLoaded(next);
       } catch {
         if (!active) return;
+        if (before) {
+          // The rows of the last answer stay, with what was ticked on them.
+          showToast({ type: 'error', message: t('timeFleet.loadError') });
+          return;
+        }
+        shown.current = null;
         setLoaded(null);
         setError(true);
       } finally {
@@ -152,7 +261,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [query, view, filters]);
+  }, [query, view, filters, reread]);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -217,8 +326,20 @@ export default function FleetTimeSyncReport() {
     }
   }
   const current = loaded?.filters === filters;
+  // The menu can have read a newer status than the list; a removal waits for the list.
+  const withStatus = (row: FleetTimeRow): FleetTimeRow => {
+    const status = known.get(row.deviceId)?.status;
+    return !status || status === 'decommissioned' || row.status === 'decommissioned' ? row : { ...row, status };
+  };
   const atStart = state.page <= 1;
   const atEnd = !loaded || loaded.result.page * loaded.result.limit >= loaded.result.total;
+  const count = loaded && (
+    <p className="text-sm text-muted-foreground" data-testid="time-count">
+      {loaded.view === 'list'
+        ? t('timeFleet.count', { count: loaded.result.total })
+        : t('timeFleet.domainCount', { shown: formatNumber(loaded.result.total) })}
+    </p>
+  );
   return (
     <div className="space-y-4" data-testid="fleet-time-sync">
       <PageHeader title={t('timeFleet.title')} description={t('timeFleet.subtitle')} />
@@ -420,7 +541,7 @@ export default function FleetTimeSyncReport() {
               </button>
             </p>
           )}
-          <TimeSyncActions bulk targets={targets} />
+          <TimeSyncActions bulk targets={targets} checking={checks > 0} mayReceive={mayReceive} />
         </div>
       )}
       {loading && (
@@ -442,20 +563,38 @@ export default function FleetTimeSyncReport() {
       )}
       {!error && loaded && current && (
         <div className="space-y-4" data-testid="time-results" aria-busy={loading}>
-          <p className="text-sm text-muted-foreground" data-testid="time-count">
-            {loaded.view === 'list'
-              ? t('timeFleet.count', { count: loaded.result.total })
-              : t('timeFleet.domainCount', { shown: formatNumber(loaded.result.total) })}
-          </p>
+          {!(loaded.view === 'list' && loaded.result.data.length > 0) && count}
           {loaded.result.data.length === 0 ? (
             <p data-testid="time-empty">{t('timeFleet.empty')}</p>
           ) : loaded.view === 'list' ? (
-            <TimeRows
-              rows={loaded.result.data}
+            <TimeDeviceList
+              rows={loaded.result.data.map(withStatus)}
+              total={loaded.result.total}
+              page={loaded.result.page}
+              summary={count}
               selection={canRunCommands ? selection : undefined}
               busy={loading}
               sort={parseFleetSort(state.sort)}
               onSort={(key) => change({ sort: nextFleetSort(state.sort, key), page: 1 })}
+              onSortChange={(sort) => change({ sort: sort ? `${sort.key}.${sort.dir}` : '', page: 1 })}
+              nameOrganization={!org}
+              onRead={(row, device, asked) => {
+                if (device) {
+                  learn([{ id: row.deviceId, asked, orgId: device.orgId, status: device.status }]);
+                  untickChanged();
+                } else selection.untickRows([row]);
+                if (!device || isOutdated(row, device)) setReread((n) => n + 1);
+              }}
+              onChanged={(row, { orgId, removed }) => {
+                learn([{
+                  id: row.deviceId,
+                  asked: nextDeviceRead(),
+                  orgId: orgId ?? row.orgId,
+                  status: removed ? 'decommissioned' : row.status,
+                }]);
+                untickChanged();
+                setReread((n) => n + 1);
+              }}
             />
           ) : (
             <DomainGroupView

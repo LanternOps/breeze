@@ -594,11 +594,16 @@
       "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales.",
       "deferred_by_decision": "Omitido: alguien difirió este parche, así que espera hasta su fecha o una nueva decisión.",
       "declined": "Omitido: alguien rechazó este parche.",
-      "all_patches_left_out_by_decision": "Omitido: todas las actualizaciones de este dispositivo fueron rechazadas o diferidas, así que no se instaló nada."
+      "all_patches_left_out_by_decision": "Omitido: todas las actualizaciones de este dispositivo fueron rechazadas o diferidas, así que no se instaló nada.",
+      "run_not_started_in_time": "No enviado: la ejecución no comenzó dentro de los 30 minutos posteriores a su hora, así que se cerró.",
+      "run_stopped_before_device": "No enviado: la ejecución terminó o se interrumpió antes de que llegara el turno de este dispositivo. Una ejecución inicia instalaciones durante un máximo de 6 horas, o hasta la siguiente ejecución programada, 10 a la vez en cada sitio.",
+      "maintenance_window": "Omitido: la ejecución comenzó tarde y una ventana de mantenimiento retenía los parches en este dispositivo.",
+      "policy_no_longer_applies": "Omitido: cuando llegó el turno de este dispositivo, la política de parches de la ejecución ya no se le aplicaba."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicio retenido: el agente es demasiado antiguo para suspender BitLocker. Actualice el agente o reinicie el dispositivo sin suspender BitLocker.",
       "bitlocker_suspend_failed": "Reinicio retenido: no se pudo suspender BitLocker, por lo que el dispositivo no se reinició.",
+      "install_recorded_late": "Reinicio retenido: la instalación terminó más de 15 minutos antes de que se registrara su resultado, así que el dispositivo no se reinició tarde. Reinícielo cuando sea conveniente.",
       "unknown": "Reinicio retenido."
     },
     "errors": {
