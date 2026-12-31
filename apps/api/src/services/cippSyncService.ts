@@ -7,7 +7,6 @@ import {
 } from '../db/schema';
 import {
   cippUrl,
-  decryptCippSecret,
   fetchCippList,
   fetchJson,
   getCippToken,
@@ -319,6 +318,11 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
 
   const tenants = (await fetchJson(cippUrl(conn.base_url, '/api/ListTenants'), token)) as Array<Record<string, unknown>>;
   const result: CippSyncResult = { ok: true, tenantsSeen: tenants.length, usersSeen: 0, usersImported: 0, groups: 0, licenses: 0, devices: 0, mfa: 0 };
+  // The shared CIPP-SAM app's secret lives in the vault (AKV); the row carries
+  // vault_ref + credential_version and no inline secret. When the deployment
+  // has no graph-read vault ref configured there is nothing to point at, so
+  // the connection write is skipped once (logged) and the tenant sync continues.
+  let connectionWriteSkipped = false;
 
   for (const t of tenants) {
     const { domain, tenantId } = tenantFilterOf(t);
@@ -337,16 +341,31 @@ async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: s
         cipp_delegated_privilege_status = EXCLUDED.cipp_delegated_privilege_status, cipp_excluded = EXCLUDED.cipp_excluded`);
 
     // CIPP Entra App integration: when enabled and the mapping has an org,
-    // populate m365_connections so the native Graph code can read from that tenant.
-    if (integration.entra_enabled && orgId && integration.entra_client_id && integration.entra_client_secret_encrypted) {
-      const decryptedSecret = decryptCippSecret(integration.entra_client_secret_encrypted);
-      if (decryptedSecret) {
-        await db.execute(sql`INSERT INTO m365_connections
-            (org_id, tenant_id, client_id, client_secret, profile, auth_mode, credential_domain, status, created_at, updated_at)
-          VALUES (${orgId}, ${tenantId}, ${integration.entra_client_id}, ${decryptedSecret}, 'customer-graph-read', 'client-credentials', 'customer-graph-read', 'active', now(), now())
-          ON CONFLICT (org_id, profile)
-          DO UPDATE SET tenant_id = EXCLUDED.tenant_id, client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret,
-            status = 'active', updated_at = now()`);
+    // populate m365_connections so the native Graph code can read from that
+    // tenant. The row must satisfy m365_connections' contract: the shared
+    // CIPP-SAM app's secret lives in the vault (AKV), so the row carries
+    // vault_ref + credential_version, no inline secret, and
+    // auth_mode = 'application-certificate' (the profile binding check). The
+    // executor reads the secret from the vault by ref.
+    if (integration.entra_enabled && orgId && integration.entra_client_id) {
+      const vaultRef = process.env.M365_CUSTOMER_GRAPH_READ_VAULT_REF?.trim() || '';
+      const credentialVersion = process.env.M365_CUSTOMER_GRAPH_READ_CREDENTIAL_VERSION?.trim() || '';
+      if (vaultRef && credentialVersion) {
+        try {
+          await db.execute(sql`INSERT INTO m365_connections
+              (org_id, tenant_id, client_id, client_secret, profile, auth_mode, credential_domain, vault_ref, credential_version, status, created_at, updated_at)
+            VALUES (${orgId}, ${tenantId}, ${integration.entra_client_id}, NULL, 'customer-graph-read', 'application-certificate', 'customer-graph-read', ${vaultRef}, ${credentialVersion}, 'active', now(), now())
+            ON CONFLICT (org_id, profile)
+            DO UPDATE SET tenant_id = EXCLUDED.tenant_id, client_id = EXCLUDED.client_id, vault_ref = EXCLUDED.vault_ref,
+              credential_version = EXCLUDED.credential_version, status = 'active', updated_at = now()`);
+        } catch (error) {
+          // Never let the connection write kill the tenant's sync (domains,
+          // contacts, MFA, groups, licenses, devices still land).
+          console.error(`[cipp-sync] m365_connections upsert failed for org ${orgId}:`, error);
+        }
+      } else if (!connectionWriteSkipped) {
+        connectionWriteSkipped = true;
+        console.warn('[cipp-sync] m365_connections not populated: M365_CUSTOMER_GRAPH_READ_VAULT_REF / M365_CUSTOMER_GRAPH_READ_CREDENTIAL_VERSION not configured');
       }
     }
     if (orgId) {
