@@ -427,7 +427,7 @@ export function useFlowListActions({ rowFor, refresh, mayChange }: UseFlowListAc
           open
           flow={runTarget}
           onClose={closeRun}
-          onBusyChange={(busy) => { answering.current = busy ? runTarget.id : null; }}
+          onSendingChange={(sending) => { answering.current = sending ? runTarget.id : null; }}
         />
       )}
       {enableTarget && (

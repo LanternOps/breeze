@@ -46,6 +46,12 @@
       "everyMinute": "Ogni minuto",
       "everyNMinutes": "Ogni {{count}} minuti",
       "everyHourAtMinute": "Ogni ora al minuto {{minute}}",
+      "everyDayAt": "Ogni giorno alle {{times}}",
+      "onWeekdays": "Ogni {{days}} alle {{times}}",
+      "onMonthDay": "Il giorno {{day}} di ogni mese alle {{times}}",
+      "onMonthDays": "Nei giorni {{days}} di ogni mese alle {{times}}",
+      "exceptShortMonths": "{{schedule}}, tranne nei mesi senza quel giorno",
+      "skippingMissingDays": "{{schedule}}; i giorni che un mese non ha vengono saltati",
       "timezone": "Fuso orario: {{timezone}}",
       "quickPresets": "Preset rapidi:",
       "presets": {
@@ -901,6 +907,7 @@
       "tooManyGroups": "Un'esecuzione può avere al massimo {{max}} gruppi come destinazione.",
       "countingMembers": "Conteggio dei membri...",
       "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite durante l'esecuzione.",
+      "detailsFailed": "Impossibile leggere quali di questi dispositivi corrispondono al sistema operativo dello script e quali sono offline.",
       "summaryUnique": "{{count}} dispositivo/i univoco/i nei gruppi selezionati",
       "summaryCompatible": "{{count}} possono eseguire questo script (sistema operativo compatibile)",
       "summaryOffline": "{{count}} di questi sono offline e verranno eseguiti quando il dispositivo sarà online",
@@ -910,6 +917,7 @@
       "warningsTitle": "Note del server",
       "confirmDescription": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono messi in coda e iniziano subito.",
       "confirmDescriptionOffline": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online.",
+      "confirmDescriptionUnknown": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e i dispositivi offline verranno eseguiti quando tornano online.",
       "confirmMembers": "In questo momento {{count}} dispositivo/i univoco/i fanno parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
       "confirmMembersUnknown": "Il numero di dispositivi non è ancora noto; l'appartenenza viene letta alla conferma.",
       "errors": {

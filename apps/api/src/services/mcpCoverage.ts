@@ -581,6 +581,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/queryTargets.ts': { exempt: 'internal_plumbing', note: "#13852 W3a1: resolves the list UI's 'select all matching' to bulk-action ids; the bulk actions themselves are the tool surface." },
   'devices/queryExport.ts': { tools: ['query_devices'] }, // #13852 W3a1: the device list as a CSV download; the same filtered listing is query_devices
   'devices/queryCounts.ts': { tools: ['query_devices'] }, // #13852: counts over the device list's matching set for a page's tiles; the same filtered listing and its total is query_devices
+  'devices/queryFields.ts': { exempt: 'internal_plumbing', note: '#15690: which device facts and limits the list UI may use on this server; the filtered listing itself is query_devices.' },
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
   'devices/deviceGroupStanding.ts': { exempt: 'internal_plumbing', note: 'Read-only list behind the device record\'s Device groups card (#14588); no AI tool in this change. Groups and their review lists reach the model through manage_groups.' },
