@@ -64,12 +64,15 @@ export function TemplateDeliveryFields({
   reportType,
   value,
   onChange,
+  onEmailText,
   orgTarget,
   seriesScheduleMissing,
 }: {
   reportType: string;
   value: TemplateDeliveryValue;
   onChange: (next: TemplateDeliveryValue) => void;
+  /** The address in the field that is not added yet; '' when there is none. The dialog counts it as a change. */
+  onEmailText?: (text: string) => void;
   orgTarget: ReportTargetOrg;
   seriesScheduleMissing: boolean;
 }) {
@@ -78,7 +81,11 @@ export function TemplateDeliveryFields({
   const singleOrg = value.covers.mode === 'org';
   const recurring = value.schedule !== 'one_time';
   const [contactsState, setContactsState] = useState<ContactsState>({ status: 'idle', ...NO_CONTACTS });
-  const [emailInput, setEmailInput] = useState('');
+  const [emailInput, setEmailText] = useState('');
+  const setEmailInput = (text: string) => {
+    setEmailText(text);
+    onEmailText?.(text.trim());
+  };
   const [emailInvalid, setEmailInvalid] = useState(false);
   // As in the report form: the server asks for `reports:export` to add someone who receives a report.
   const { permissions, can } = usePermissions();

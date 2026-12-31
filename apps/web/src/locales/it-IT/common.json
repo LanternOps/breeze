@@ -2987,7 +2987,8 @@
           "timestamp": "Timestamp",
           "level": "Livello",
           "category": "Categoria",
-          "message": "Messaggio"
+          "message": "Messaggio",
+          "eventId": "ID evento"
         },
         "unknownSite": "Sito sconosciuto",
         "empty": "Nessun log corrispondeva ai filtri correnti.",
