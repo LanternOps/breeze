@@ -46,11 +46,14 @@ import type {
 import { resolveSoftwarePolicyForDevice } from './featureConfigResolver';
 import {
   armedRemovalCheck, evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules,
-  titleHasVersionRule, type RemovalRule,
+  readRemovalRule, titleHasVersionRule, type RemovalRule,
 } from './softwarePolicyService';
+import { foldRuleName } from './softwareRuleNameMatch';
 import { isAutomaticPolicyUninstall } from './softwareUninstallClaimHold';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+/** A title's name, folded as the rule matcher compares names. */
+const titleName = (value: unknown): string => (typeof value === 'string' ? foldRuleName(value.trim()) : '');
 
 const NO_LONGER_APPLIES = {
   cancel: 'removal_no_longer_applies',
@@ -91,7 +94,7 @@ async function readPolicyRemovals(
       stillRemoves: ({ name, version, vendor, catalogId, rule }) => {
         const anyVersion = !titleHasVersionRule(rules, { name });
         const isTitle = ({ software }: (typeof found)[number]) =>
-          text(software?.name) === name && (anyVersion || text(software?.version) === version);
+          titleName(software?.name) === name && (anyVersion || text(software?.version) === version);
         if (rule === undefined) return armed.some(isTitle);
         const isCopy = (violation: (typeof found)[number]) => isTitle(violation)
           && text(violation.software?.vendor) === vendor && text(violation.software?.catalogId) === catalogId;
@@ -107,8 +110,7 @@ async function readPolicyRemovals(
 function ruleOfCommand(payload: Record<string, unknown>): RemovalRule | null | undefined | 'unreadable' {
   const { rule } = payload;
   if (rule === undefined || rule === null) return rule;
-  const { list, identity } = typeof rule === 'object' ? rule as Record<string, unknown> : {};
-  return (list === 'software' || list === 'denied') && typeof identity === 'string' ? { list, identity } : 'unreadable';
+  return readRemovalRule(rule) ?? 'unreadable';
 }
 
 export async function automaticUninstallRefusal(
@@ -118,7 +120,7 @@ export async function automaticUninstallRefusal(
   if (!isAutomaticPolicyUninstall(row)) return null;
   const payload = row.payload as Record<string, unknown>;
   const policyId = typeof payload.policyId === 'string' ? payload.policyId : '';
-  const name = text(payload.name);
+  const name = titleName(payload.name);
   const rule = ruleOfCommand(payload);
   if (!policyId || !name || rule === 'unreadable') return NO_LONGER_APPLIES;
 

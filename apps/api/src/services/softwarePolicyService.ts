@@ -316,8 +316,14 @@ export function hasArmedRemovalRule(policy: SoftwareRuleArmingInput, rules: Deni
   return (armedDenials(policy, rules)?.rules ?? []).some((rule) => rule.autoRemove === true);
 }
 
-/** The denial that an uninstall acts for: its list, and what it matches (`softwareRuleIdentity`). */
-export type RemovalRule = { list: DenyingList; identity: string };
+/**
+ * The denial that an uninstall acts for: its list, and the fields that decide
+ * what it matches. Findings and commands store the fields, never their
+ * `softwareRuleIdentity`: its text may change between versions, so it is made
+ * on both sides at the moment of comparing.
+ */
+export type RemovalRule = { list: DenyingList } & Pick<
+  SoftwarePolicyRuleDefinition, 'name' | 'vendor' | 'minVersion' | 'maxVersion' | 'catalogId' | 'literalName'>;
 
 type FoundSoftware = { name?: string; version?: string | null; vendor?: string | null; catalogId?: string | null };
 
@@ -331,7 +337,7 @@ const installedRow = (name: string, software: FoundSoftware | undefined): Softwa
 type UninstallViolationLike = {
   type?: string;
   software?: FoundSoftware;
-  rule?: { list?: string; name?: string };
+  rule?: Partial<Omit<RemovalRule, 'list'>> & { list?: string };
 };
 
 /**
@@ -344,10 +350,23 @@ type UninstallViolationLike = {
 export function removalRuleOfFinding(finding: UninstallViolationLike): RemovalRule | null | undefined {
   if (finding.software?.catalogId === undefined) return undefined;
   if (!finding.rule) return null;
-  const { list } = finding.rule;
-  return list === 'software' || list === 'denied'
-    ? { list, identity: softwareRuleIdentity(finding.rule) }
-    : undefined;
+  return readRemovalRule(finding.rule) ?? undefined;
+}
+
+/** The rule of a stored finding or command; null when it names no denial. */
+export function readRemovalRule(stored: unknown): RemovalRule | null {
+  if (!stored || typeof stored !== 'object') return null;
+  const { list, name, vendor, minVersion, maxVersion, catalogId, literalName } = stored as Partial<RemovalRule>;
+  if ((list !== 'software' && list !== 'denied') || typeof name !== 'string' || !name.trim()) return null;
+  return {
+    list,
+    name,
+    ...(vendor ? { vendor } : {}),
+    ...(minVersion ? { minVersion } : {}),
+    ...(maxVersion ? { maxVersion } : {}),
+    ...(catalogId ? { catalogId } : {}),
+    ...(literalName === true ? { literalName } : {}),
+  };
 }
 
 /**
@@ -366,7 +385,7 @@ export function armedRemovalCheck(
   return (rule, software) => {
     const name = software?.name?.trim();
     if (!name || isProtectedSoftwareTitle(name) || rule.list !== armed?.list) return false;
-    const live = byIdentity.get(rule.identity);
+    const live = byIdentity.get(softwareRuleIdentity(rule));
     return live !== undefined && matchesSoftwareRule(installedRow(name, software), live);
   };
 }

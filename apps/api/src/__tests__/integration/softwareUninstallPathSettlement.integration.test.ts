@@ -49,7 +49,6 @@ import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
 import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
-import { softwareRuleIdentity } from '../../services/softwarePolicyRuleLists';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
@@ -210,7 +209,7 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
     const [command] = await uninstallCommands(f);
     expect(command!.payload).toMatchObject({
       name: TITLE, version: VERSION, vendor: 'Example Vendor', catalogId: null,
-      rule: { list: 'software', identity: softwareRuleIdentity({ name: TITLE }) },
+      rule: { list: 'software', name: TITLE },
     });
     const [row] = await getTestDb().select({ violations: softwareComplianceStatus.violations }).from(softwareComplianceStatus)
       .where(eq(softwareComplianceStatus.policyId, f.policyId));

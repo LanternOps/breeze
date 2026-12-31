@@ -16,7 +16,6 @@ import {
 import '../../services/deviceActionCommandRevalidation';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { PERMISSIONS } from '../../services/permissions';
-import { softwareRuleIdentity } from '../../services/softwarePolicyRuleLists';
 import {
   assignUserToPartner, createDevice, createOrganization, createPartner, createRole, createSite, createUser, deviceAgentId, grantRolePermissions,
 } from './db-utils';
@@ -55,7 +54,7 @@ describe('an automatic uninstall at the claim', () => {
         complianceStatusId: compliance!.id, source: 'software_policy',
         ...(over.rule === undefined ? {} : {
           vendor: over.vendor === undefined ? 'Example' : over.vendor, catalogId: null,
-          rule: over.rule && { list: over.rule.list, identity: softwareRuleIdentity(over.rule.rule) },
+          rule: over.rule && { ...over.rule.rule, list: over.rule.list },
         }),
         ...('origin' in over ? { rule: over.origin } : {}),
       },
@@ -201,6 +200,12 @@ describe('an automatic uninstall at the claim', () => {
       expect(await claim('system')).toEqual([pushed]);
     });
 
+    runDb('is still there in another case: sent', async () => {
+      const id = await queue({ rule: made });
+      await save(lists([{ ...rule, name: TITLE.toUpperCase(), vendor: 'EXAMPLE' }]));
+      expect(await claim()).toEqual([id]);
+    });
+
     runDb('is still there when a newer armed rule covers the title too: sent', async () => {
       const id = await queue({ rule: made });
       await save(lists([rule, { name: `${TITLE}*`, autoRemove: true }]));
@@ -245,7 +250,7 @@ describe('an automatic uninstall at the claim', () => {
     });
 
     runDb('a command whose rule cannot be read is not sent', async () => {
-      const ids = [await queue({ origin: 'x' }), await queue({ origin: { list: 'approved', identity: softwareRuleIdentity(rule) } }), await queue({ origin: { list: name } })];
+      const ids = [await queue({ origin: 'x' }), await queue({ origin: { ...rule, list: 'approved' } }), await queue({ origin: { list: name } })];
       expect(await claim()).toEqual([]);
       for (const id of ids) expect(await stored(id)).toEqual(CANCELLED);
     });

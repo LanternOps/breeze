@@ -79,7 +79,6 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
-import { softwareRuleIdentity } from '../services/softwarePolicyRuleLists';
 import { isReusableState } from '../services/bullmqUtils';
 import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 import {
@@ -1557,7 +1556,7 @@ describe('processRemediateDevice: a finding names its rule, and only that rule r
     await auto();
     expect(payloads()).toEqual([{
       name: 'Unwanted App', version: '1.0', vendor: 'Acme', catalogId: 'cat-1',
-      rule: { list: 'software', identity: softwareRuleIdentity(rule) },
+      rule: { list: 'software', name: 'Unwanted App', vendor: 'Acme' },
       policyId: POLICY_ID, complianceStatusId: 'cs-1', source: 'software_policy',
     }]);
   });
