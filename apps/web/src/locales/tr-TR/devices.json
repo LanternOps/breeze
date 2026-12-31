@@ -2303,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Yayın tarihi: {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} hariç tutuldu",
+      "excluded_other": "{{count}} hariç tutuldu",
+      "excludedHidden_one": "{{count}} hariç tutuldu (gizlendi)",
+      "excludedHidden_other": "{{count}} hariç tutuldu (gizlendi)",
       "compliant": "{{percent}}% uyumlu",
       "description": "Bekleyen ve yüklü güncellemeler",
       "installed": "{{count}} kuruldu",
@@ -2323,6 +2327,7 @@
       "message_other": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir."
     },
     "controls": {
+      "hideExcluded": "Hariç tutulanları gizle",
       "description": "Bu cihaz için taramaları ve yüklemeleri sıraya alın",
       "installOsPatches": "Bekleyen işletim sistemi yamalarını yükleyin ({{count}})",
       "installThirdPartyPatches": "3. taraf yamaları yükleyin ({{count}})",

@@ -2303,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Publié le {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} exclu",
+      "excluded_other": "{{count}} exclus",
+      "excludedHidden_one": "{{count}} exclu (masqué)",
+      "excludedHidden_other": "{{count}} exclus (masqués)",
       "compliant": "{{percent}} % conforme",
       "description": "Mises à jour en attente vs installées",
       "installed": "{{count}} installé",
@@ -2323,6 +2327,7 @@
       "message_other": "Mettre en file d’attente l’installation de {{count}} correctifs sur cet appareil ? Un redémarrage peut être nécessaire."
     },
     "controls": {
+      "hideExcluded": "Masquer les exclus",
       "description": "Les scans et installations de file d’attente pour cet appareil",
       "installOsPatches": "Installer les correctifs du système d’exploitation en attente ({{count}})",
       "installThirdPartyPatches": "Installer des correctifs tiers ({{count}})",

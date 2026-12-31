@@ -2303,6 +2303,10 @@
   "devicePatchStatusTab": {
     "released": "Publicado el {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluido",
+      "excluded_other": "{{count}} excluidos",
+      "excludedHidden_one": "{{count}} excluido (oculto)",
+      "excludedHidden_other": "{{count}} excluidos (ocultos)",
       "compliant": "{{percent}}% compatible",
       "description": "Actualizaciones pendientes vs instaladas",
       "installed": "{{count}} instalado",
@@ -2323,6 +2327,7 @@
       "message_other": "¿Poner en cola la instalación de {{count}} parches en este dispositivo? Es posible que sea necesario reiniciar."
     },
     "controls": {
+      "hideExcluded": "Ocultar excluidos",
       "description": "Exploraciones e instalaciones en cola para este dispositivo",
       "installOsPatches": "Aplicar parches OS pendientes ({{count}})",
       "installThirdPartyPatches": "Aplicar parches de terceros ({{count}})",
