@@ -198,6 +198,8 @@ describe('Header terminal logout UX', () => {
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('logout-retry'));
     await waitFor(() => expect(authState.apiPrepare).toHaveBeenCalledTimes(2));
+    // The person asked, also on the retry.
+    expect(authState.apiPrepare.mock.calls.map(([trigger]) => trigger)).toEqual(['user_request', 'user_request']);
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -260,6 +262,7 @@ describe('Header terminal logout UX', () => {
     rendered.rerender(<Header />);
     fireEvent.click(screen.getByTestId('logout-retry'));
     await waitFor(() => expect(authState.apiLogout).toHaveBeenCalledTimes(2));
+    expect(authState.apiLogout.mock.calls.map(([trigger]) => trigger)).toEqual(['user_request', 'user_request']);
 
     expect(screen.getByText('layout.header.guest')).toBeInTheDocument();
     expect(screen.queryByText('User One')).not.toBeInTheDocument();

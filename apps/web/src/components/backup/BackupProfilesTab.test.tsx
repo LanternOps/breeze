@@ -102,6 +102,20 @@ describe('who may change profiles, and whose they are', () => {
     session.user = { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: true };
   });
 
+  it('names the policies that keep a profile, as links, when the server refuses its deletion (F32)', async () => {
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'DELETE'
+      ? makeJsonResponse({ error: 'In use', referencingPolicies: [{ policyId: 'cp-1', policyName: 'Servers' }, { policyId: 'cp-2', policyName: 'Laptops' }] }, false, 409)
+      : makeJsonResponse({ data: [profile({})], canWrite: true })));
+    render(<BackupProfilesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).at(-1)!);
+    const names = await screen.findByTestId('backup-profile-used-by');
+    expect(within(names).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Servers', '/configuration-policies/cp-1'], ['Laptops', '/configuration-policies/cp-2'],
+    ]);
+    expect(screen.getByText(/used by 2 configuration policies/)).toBeInTheDocument();
+  });
+
   it('offers New, Edit and Delete to a role with the permission', async () => {
     serve({ data: [profile({})], canWrite: true });
     render(<BackupProfilesTab />);

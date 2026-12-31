@@ -147,13 +147,16 @@ const LOADERS: Record<WispEntityKind, Loader> = {
     return r ? { orgId: r.orgId, orgName: r.orgName, title: join(`Agent run (${r.profile})`, `— ${r.orgName}`), status: r.status } : null;
   },
   task: async (id, partnerId) => {
+    // The site is its device's, as on the task page: a task without a device
+    // has none (null), which a site restriction refuses.
     const [r] = await db
-      .select({ orgId: aiOperatorTasks.orgId, agentName: aiOperatorTasks.agentName, objective: aiOperatorTasks.objective, state: aiOperatorTasks.state, orgName: organizations.name })
+      .select({ orgId: aiOperatorTasks.orgId, siteId: devices.siteId, agentName: aiOperatorTasks.agentName, objective: aiOperatorTasks.objective, state: aiOperatorTasks.state, orgName: organizations.name })
       .from(aiOperatorTasks)
       .innerJoin(organizations, eq(organizations.id, aiOperatorTasks.orgId))
+      .leftJoin(devices, and(eq(devices.id, aiOperatorTasks.deviceId), eq(devices.orgId, aiOperatorTasks.orgId)))
       .where(and(eq(aiOperatorTasks.id, id), orgPin(partnerId)))
       .limit(1);
-    return r ? { orgId: r.orgId, orgName: r.orgName, title: join(`${r.agentName}:`, r.objective), status: r.state } : null;
+    return r ? { orgId: r.orgId, siteId: r.siteId ?? null, orgName: r.orgName, title: join(`${r.agentName}:`, r.objective), status: r.state } : null;
   },
   user: async (id, partnerId) => {
     const [r] = await db

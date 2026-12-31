@@ -140,7 +140,7 @@ For recurring reports, the **Schedule and delivery** panel in the report builder
 |-------|------------------|-----------|--------|
 | `schedule.time` | Run time | All recurring cadences | 24-hour `HH:MM`, e.g. `09:00` |
 | `schedule.day` | Day of week | `weekly` | Weekday name, e.g. `monday` |
-| `schedule.date` | Day of month | `monthly` | Day of month, `1`-`31` |
+| `schedule.date` | Day of month | `monthly` | Day of month, `1`-`31`. In a shorter month the report runs on the last day, so `31` (**Last day of the month**) always runs on the last day |
 | `emailRecipients` | Email distribution list | Any recurring cadence | Array of up to 50 email addresses |
 
 See [Scheduling](#scheduling) below for how these are evaluated and what recipients receive.
@@ -271,6 +271,8 @@ Add addresses to the **Email distribution list** (or `config.emailRecipients`) t
 - **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment. A software report of more than 4,000 rows is never attached as a PDF (see [size limits](#size-limits-of-the-software-report)).
 - **CSV and Excel-format** reports attach the data as a CSV file.
 - The email leads with a one-line trend summary when a prior run exists to compare against, for example "Posture score 79 -- up from 74 last run."
+
+The contacts and addresses you choose in the form are saved together with the report, when you save it.
 
 The reports list also shows the next scheduled run time (e.g. "Next: Mon, Jul 6, 9:00 AM") and a recipient count badge on recurring reports.
 
@@ -610,7 +612,11 @@ On the **All organizations** view, each multi-org report is one row. Its last-ru
 - **Exclude** / **Include** stops or restarts that organization's copy. An excluded copy is archived with its run history, and including it again restores the same copy.
 - **Detach** turns that organization's copy into a standalone report you can edit freely. It keeps its run history and stops following the multi-org report. While that standalone copy exists, the organization stays out of the multi-org report, even if you include it again, so it never receives two copies.
 
-**Pause** (on the row, or at the top of the expanded list) stops every organization's copy from running until you **Resume** it. A paused report is marked **Paused** in the list.
+**Pause** (in the row's menu, or at the top of the expanded list) stops every organization's copy from running until you **Resume** it. A paused report is marked **Paused** in the list.
+
+Search the list by the name of a report or its organization, narrow it by **Type** and **Schedule**, and sort it by a column. **Type** and **Schedule** look at every report. The search, the sorting and the chips look only at the reports loaded so far; the line below the list says so when there are more.
+
+**Generate now**, **Edit** and **Delete** are in each row's menu. An action that is not available stays in the menu with the reason, for example on a report that customers see in the customer portal.
 
 The **All · Multi-org · Single-org · Combined** chips filter the list. With one organization selected in the switcher, its copy appears as an ordinary row with a **Multi-org** badge that links to the multi-org report.
 

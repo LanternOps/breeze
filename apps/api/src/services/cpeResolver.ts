@@ -12,7 +12,7 @@ import cpedictJson from './__fixtures__/cpe-dictionary.json';
 
 // Raise this when a rule or a dictionary entry changes: cached matches from an older
 // version are resolved again.
-export const RESOLVER_VERSION = 5;
+export const RESOLVER_VERSION = 6;
 
 // Tokens stripped from a raw registry DisplayName. Architecture, then version-ish
 // trailers. Order matters: strip arch/locale before trailing-number cleanup.
@@ -22,7 +22,8 @@ const PAREN_GROUP = /\([^)]*\)/g;
 const TRAILING_VERSION = /\s+\d[\d.]*\s*$/g;
 const MULTISPACE = /\s+/g;
 
-const VENDOR_ALIASES: Record<string, string> = {
+// Only the entries listed here are aliases.
+const VENDOR_ALIASES = new Map(Object.entries({
   'adobe inc.': 'adobe',
   'adobe systems': 'adobe',
   adobe: 'adobe',
@@ -41,7 +42,7 @@ const VENDOR_ALIASES: Record<string, string> = {
   wireshark: 'wireshark',
   'wireshark foundation': 'wireshark',
   'the wireshark developers': 'wireshark',
-};
+}));
 const VENDOR_SUFFIX =
   /\b(inc|inc\.|llc|ltd|corp|corporation|gmbh|co|company|foundation|project|team|the)\b/gi;
 const STOPWORDS = new Set([
@@ -78,6 +79,9 @@ const STOPWORDS = new Set([
   'pro',
   'plus',
 ]);
+// Release channels of the same program, with the same version numbers.
+const CHANNEL_WORDS = new Set(['beta', 'dev', 'developer', 'canary', 'nightly', 'preview', 'insiders']);
+const VERSION_WORD = /^v?\d+$/;
 const MIN_DISTINCTIVE_TOKENS = 1;
 
 /**
@@ -89,15 +93,16 @@ const MIN_DISTINCTIVE_TOKENS = 1;
  * "Microsoft Photos". Its versions (26.x) also use another scheme than that product's
  * (2022.x), so every old CVE matched.
  */
-const NAMES_WITHOUT_PRODUCT: Record<string, ReadonlySet<string>> = {
-  microsoft: new Set(['photos']),
-};
+const NAMES_WITHOUT_PRODUCT: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['microsoft', new Set(['photos'])],
+]);
 
 function canonicalVendor(vendor: string): string {
   const v = vendor.toLowerCase().trim();
-  if (VENDOR_ALIASES[v]) return VENDOR_ALIASES[v];
+  const alias = VENDOR_ALIASES.get(v);
+  if (alias) return alias;
   const stripped = v.replace(VENDOR_SUFFIX, '').replace(/\s+/g, ' ').trim();
-  return VENDOR_ALIASES[stripped] ?? stripped;
+  return VENDOR_ALIASES.get(stripped) ?? stripped;
 }
 
 function vendorAgrees(invVendor: string | null, cpeVendor: string | null): boolean {
@@ -126,6 +131,17 @@ function sharesEnoughWords(
   const distinctive = [...productTokens].filter((t) => !STOPWORDS.has(t) && !vendorWords.has(t));
   const shared = distinctive.filter((t) => queryWords.has(t)).length;
   return shared * 2 >= distinctive.length;
+}
+
+/**
+ * Whether the installed name has a distinctive word that the product does not have. Such a
+ * word names another program: "Chrome Remote Desktop Host" is not Google Chrome (#15622).
+ * Versions and release channels do not count.
+ */
+function hasForeignWord(queryWords: Set<string>, productWords: Set<string>): boolean {
+  return [...queryWords].some(
+    (w) => !productWords.has(w) && !STOPWORDS.has(w) && !CHANNEL_WORDS.has(w) && !VERSION_WORD.test(w),
+  );
 }
 
 export function normalizeDisplayName(name: string): string {
@@ -203,6 +219,8 @@ export interface CatalogIndex {
       cpeProduct: string | null;
       catalogVendor: string | null;
       productTokens: Set<string>;
+      /** Every word of the product: name, vendor and CPE. */
+      allWords: Set<string>;
     }
   >;
 }
@@ -253,6 +271,7 @@ export function buildCatalogIndex(products: CatalogProduct[]): CatalogIndex {
       cpeProduct: cpeParts?.product ?? null,
       catalogVendor: product.normalizedVendor,
       productTokens,
+      allWords: recallWords,
     });
   }
 
@@ -286,7 +305,7 @@ export function resolve(
 ): Resolution {
   const normName = normalizeDisplayName(displayName);
 
-  if (vendor && NAMES_WITHOUT_PRODUCT[canonicalVendor(vendor)]?.has(normName)) return NONE;
+  if (vendor && NAMES_WITHOUT_PRODUCT.get(canonicalVendor(vendor))?.has(normName)) return NONE;
 
   // Layer A.1 - curated translation dictionary.
   const curatedHit = curated.get(normName);
@@ -368,6 +387,7 @@ export function resolve(
   if (m.cpe && !isWellFormedCpe(m.cpe)) return NONE;
   // Checked on the winner only, so a rejected candidate never lets a weaker one win.
   if (!sharesEnoughWords(queryWords, m.productTokens, m.cpeVendor ?? m.catalogVendor)) return NONE;
+  if (hasForeignWord(queryWords, m.allWords)) return NONE;
   return {
     productId: best.id,
     cpe: m.cpe,

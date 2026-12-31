@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ResponsiveTable, DataCard, CardField } from '../shared/ResponsiveTable';
@@ -9,7 +9,7 @@ import { KevBadge } from './KevBadge';
 import { PATCH_EXPLANATION, RISK_EXPLANATION } from './vulnExplanations';
 import { groupPatchState } from './patchState';
 import { VulnEmptyState, type VulnEmptyVariant } from './VulnEmptyState';
-import { densityTableClasses, readDensity, subscribeDensity, type Density } from '../../lib/density';
+import { DEFAULT_DENSITY, densityTableClasses, readDensity, subscribeDensity, type Density } from '../../lib/density';
 import {
   fetchSoftwareGroups,
   type SoftwareGroup,
@@ -60,8 +60,14 @@ export function SoftwareGroupTable({
   const { items, hasMore, loading, failure, retry } = useVulnList(filters, refreshKey, readPage);
   // Table density reflects the account-wide preference (breeze.density) set in
   // the top-bar theme/display menu — same mechanism as DeviceList.
-  const [density, setDensity] = useState<Density>(() => readDensity());
-  useEffect(() => subscribeDensity(setDensity), []);
+  // The server draws this table (its skeleton) at the default density, and React
+  // keeps the server's class while hydrating: start from it, and take the stored
+  // one before the next paint.
+  const [density, setDensity] = useState<Density>(DEFAULT_DENSITY);
+  useLayoutEffect(() => {
+    setDensity(readDensity());
+    return subscribeDensity(setDensity);
+  }, []);
 
   // Skeleton only on empty loads (first paint / after an error retry). A
   // filter-change refetch keeps the previous rows on screen instead of flashing.

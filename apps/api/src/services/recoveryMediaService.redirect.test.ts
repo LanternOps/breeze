@@ -35,7 +35,7 @@ vi.mock('./recoverySigning', () => ({
 // Manifest verification is exercised by recoveryMediaService.test.ts; here it
 // must not be the thing that fails, so the download outcome is unambiguous.
 vi.mock('./releaseArtifactManifest', () => ({
-  verifyGithubReleaseArtifactBuffer: vi.fn(async () => ({
+  verifyGithubReleaseArtifactFile: vi.fn(async () => ({
     sha256: 'a'.repeat(64),
     release: 'v1.2.3',
   })),

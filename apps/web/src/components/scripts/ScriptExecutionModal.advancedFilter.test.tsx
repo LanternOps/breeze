@@ -12,6 +12,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 const ambient = vi.hoisted(() => ({ orgId: null as string | null }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   getAmbientOrgId: () => ambient.orgId,
   useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),

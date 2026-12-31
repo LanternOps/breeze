@@ -374,9 +374,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   LOGIN_ACCOUNT_LOCKOUT_MAX: 'rate limit knob',
   LOGIN_ACCOUNT_LOCKOUT_WINDOW_SECONDS: 'rate limit knob',
   // LOG_*
-  LOG_FORWARDING_MAX_JOB_BYTES: 'log forwarding queue bound',
-  LOG_FORWARDING_MAX_PENDING_PER_ORG: 'log forwarding queue bound',
-  LOG_FORWARDING_MAX_WAITING_GLOBAL: 'log forwarding queue bound',
+  LOG_FORWARDING_MAX_JOB_BYTES: 'log forwarding request bound',
   LOG_LEVEL: 'logging verbosity',
   // M365_*
   M365_SYNC_CONCURRENCY: 'worker throughput knob',

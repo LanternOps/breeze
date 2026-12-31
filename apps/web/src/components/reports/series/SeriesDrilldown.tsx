@@ -4,21 +4,29 @@ import { useTranslation } from 'react-i18next';
 import { handleActionError } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { EntityLink } from '../../shared/EntityLink';
 import { DeliveryStatusChip } from '../DeliveryStatusChip';
 import { detachSeriesChild, generateSeriesChild, replaceSeriesTargets } from './seriesApi';
 import { SeriesPauseButton, SeriesPausedBadge } from './SeriesPauseButton';
 import { canExcludeOrg, targetsAfterExclude, targetsAfterInclude } from './listModel';
+import { useSeriesAccess } from './useSeriesAccess';
 import type { SeriesDetail, SeriesOrgStatus } from './types';
 
 type Pending = { kind: 'exclude' | 'detach'; org: SeriesOrgStatus } | null;
 const HAS_CHILD_STATES = new Set<SeriesOrgStatus['state']>(['active', 'blocked_no_authority', 'blocked_no_recipients']);
 
-/** The per-org lines of one series (spec §3.7): Run now / Edit recipients / Exclude / Include / Detach. */
-export function SeriesDrilldown({ detail, onChanged, timezone }: { detail: SeriesDetail; onChanged: () => void; timezone: string }) {
+/**
+ * The per-org lines of one series (spec §3.7): Run now / Edit recipients / Exclude / Include / Detach.
+ * `editsTargets` false: the page around it has a form that chooses the organizations, and saving that
+ * form would undo a change made here.
+ */
+export function SeriesDrilldown({ detail, onChanged, timezone, editsTargets = true }: { detail: SeriesDetail; onChanged: () => void; timezone: string; editsTargets?: boolean }) {
   const { t } = useTranslation('reports');
   const [pending, setPending] = useState<Pending>(null);
   const [busyOrgId, setBusyOrgId] = useState<string | null>(null);
   const seriesId = detail.series.id;
+  const { writeReason } = useSeriesAccess();
+  const locked = writeReason !== null;
   const orgs = useMemo(() => [...detail.orgs].sort((a, b) => a.orgName.localeCompare(b.orgName)), [detail.orgs]);
 
   const act = async (org: SeriesOrgStatus, action: () => Promise<unknown>, fallback: string) => {
@@ -60,6 +68,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone }: { detail: Serie
         {detail.series.enabled === false && <SeriesPausedBadge testId={`series-drilldown-paused-${seriesId}`} />}
         <SeriesPauseButton detail={detail} onChanged={onChanged} testId={`series-drilldown-pause-${seriesId}`} />
       </div>
+      {writeReason && <p data-testid={`series-drilldown-locked-${seriesId}`} className="mb-2 text-sm text-muted-foreground">{writeReason}</p>}
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -82,12 +91,12 @@ export function SeriesDrilldown({ detail, onChanged, timezone }: { detail: Serie
                 ? t('reports.series.drilldown.detachedHint')
                 : org.state === 'blocked_no_authority'
                 ? t('reports.series.drilldown.noAuthorityHint')
-                : org.state !== 'excluded' && !excludable
+                : editsTargets && org.state !== 'excluded' && !excludable
                   ? t('reports.series.drilldown.lastOrgHint')
                   : null;
             return (
               <tr key={org.orgId} data-testid={`series-org-row-${org.orgId}`} data-state={org.state}>
-                <td className="px-3 py-2 font-medium">{org.orgName}</td>
+                <td className="px-3 py-2 font-medium"><EntityLink kind="org" id={org.orgId} name={org.orgName} /></td>
                 <td className="px-3 py-2">
                   {t(/* i18n-dynamic */ `reports.series.drilldown.states.${org.state}`)}
                   {hint && <p data-testid={`series-org-hint-${org.orgId}`} className="text-xs text-muted-foreground">{hint}</p>}
@@ -111,7 +120,7 @@ export function SeriesDrilldown({ detail, onChanged, timezone }: { detail: Serie
                       <button
                         type="button"
                         data-testid={`series-org-run-${org.orgId}`}
-                        disabled={busy || org.state === 'blocked_no_authority'}
+                        disabled={locked || busy || org.state === 'blocked_no_authority'}
                         onClick={() => void runNow(org)}
                         className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >
@@ -128,11 +137,11 @@ export function SeriesDrilldown({ detail, onChanged, timezone }: { detail: Serie
                         {t('reports.series.drilldown.actions.editRecipients')}
                       </a>
                     )}
-                    {detached ? null : org.state === 'excluded' ? (
+                    {detached || !editsTargets ? null : org.state === 'excluded' ? (
                       <button
                         type="button"
                         data-testid={`series-org-include-${org.orgId}`}
-                        disabled={busy}
+                        disabled={locked || busy}
                         onClick={() => void include(org)}
                         className="inline-flex h-8 items-center rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >
@@ -142,18 +151,18 @@ export function SeriesDrilldown({ detail, onChanged, timezone }: { detail: Serie
                       <button
                         type="button"
                         data-testid={`series-org-exclude-${org.orgId}`}
-                        disabled={busy || !excludable}
+                        disabled={locked || busy || !excludable}
                         onClick={() => setPending({ kind: 'exclude', org })}
                         className="inline-flex h-8 items-center rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >
                         {t('reports.series.drilldown.actions.exclude')}
                       </button>
                     )}
-                    {hasChild && (
+                    {hasChild && editsTargets && (
                       <button
                         type="button"
                         data-testid={`series-org-detach-${org.orgId}`}
-                        disabled={busy}
+                        disabled={locked || busy}
                         onClick={() => setPending({ kind: 'detach', org })}
                         className="inline-flex h-8 items-center rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
                       >

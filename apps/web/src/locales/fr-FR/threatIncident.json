@@ -1,3 +1,7 @@
 {
-  "create": "Créer l’incident"
+  "create": "Créer l’incident",
+  "creating": "L’incident est en cours de création",
+  "foundBy": "Détecté par {{source}}",
+  "foundByTitle": "Détecté par {{source}} : {{title}}",
+  "edrProduct": "un produit EDR"
 }

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EDR_INSTALLER_FETCH_ERROR_CODES } from "@breeze/shared";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
 import EdrTenantMapping from "./EdrTenantMapping";
@@ -36,11 +36,8 @@ function route(rows: unknown[], suggestions: unknown[] = []) {
 }
 const puts = () => fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "PUT");
 
-let confirmSpy: ReturnType<typeof vi.spyOn>;
-beforeEach(() => {
-  vi.clearAllMocks();
-  confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-});
+beforeEach(() => vi.clearAllMocks());
+const accept = async () => fireEvent.click(await screen.findByTestId("edr-tenant-remap-confirm"));
 
 describe("EdrTenantMapping", () => {
   it("shows a suggestion badge and does NOT map until Apply is clicked", async () => {
@@ -64,7 +61,16 @@ describe("EdrTenantMapping", () => {
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "__unmapped__" } });
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    // Without an organization nothing is synced again, so the question does not promise it.
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Removing the mapping for Acme North removes this tenant's synced endpoints from Acme.");
+    expect(dialog).toHaveTextContent("detections stay there as detached history");
+    expect(dialog).toHaveTextContent(/installer data.*deleted/);
+    expect(dialog).toHaveTextContent("Nothing is assigned to a customer until the tenant is mapped again");
+    expect(dialog).toHaveTextContent(/new sync.*only what this provider offers/);
+    expect(dialog).not.toHaveTextContent("synced again under");
+    expect(puts()).toHaveLength(0);
+    await accept();
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: null });
   });
@@ -75,6 +81,125 @@ describe("EdrTenantMapping", () => {
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-1" } });
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-1" });
+  });
+
+  it("keeps the question for one tenant open when another was saved meanwhile", async () => {
+    route([tenant(), tenant({ id: "ten-2", vendorTenantName: "Globex South", orgId: "org-2", orgName: "Globex", mappingSource: "manual" })]);
+    const get = fetchMock.getMockImplementation()!;
+    let saved: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((input, init) =>
+      ((init as RequestInit | undefined)?.method === "PUT" ? new Promise((resolve) => { saved = resolve; }) : get(input, init)));
+    const onChanged = vi.fn();
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={onChanged} />);
+    fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-1" } });
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    fireEvent.change(screen.getByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Globex South");
+    saved(res({ data: {} }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.getByRole("dialog")).toHaveTextContent("Globex South");
+  });
+
+  describe("when another person moved the tenant meanwhile", () => {
+    const three = [...orgs, { id: "org-3", name: "Initech" }];
+    const mapped = (orgId: string | null, name: string | null) => tenant({ orgId, orgName: name, mappingSource: orgId ? "manual" : null });
+    const change = async (value: string) => fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value } });
+    const show = () => render(<EdrTenantMapping connectionId="conn-1" orgs={three} canManage onChanged={vi.fn()} />);
+
+    it("sends nothing, says so, and asks again with the organization that has it now", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      expect(await screen.findByRole("dialog")).toHaveTextContent("from Acme to Globex");
+      route([mapped("org-3", "Initech")]);
+      await accept();
+      await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("from Initech to Globex"));
+      expect(screen.getByRole("dialog")).toHaveTextContent("The organization of Acme North was changed meanwhile. Nothing has been sent.");
+      expect(puts()).toHaveLength(0);
+      await accept();
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-2" });
+    });
+
+    it("asks before it takes a tenant that the list showed without an organization", async () => {
+      route([tenant()]);
+      show();
+      await screen.findByTestId("edr-tenant-select-ten-1");
+      route([mapped("org-3", "Initech")]);
+      await change("org-2");
+      expect(await screen.findByRole("dialog")).toHaveTextContent("from Initech to Globex");
+      expect(puts()).toHaveLength(0);
+    });
+
+    it.each([["has the chosen organization already", mapped("org-2", "Globex")], ["has none any more", mapped(null, null)]])(
+      "closes the question and sends nothing when the tenant %s", async (_what, now) => {
+        route([mapped("org-1", "Acme")]);
+        show();
+        await change("org-2");
+        route([now]);
+        await accept();
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "warning", message: expect.stringContaining("Nothing has been sent.") }));
+        expect(puts()).toHaveLength(0);
+      });
+
+    it("corrects an open question when the list is read again for another tenant", async () => {
+      const other = tenant({ id: "ten-2", vendorTenantName: "Globex South" });
+      route([mapped("org-1", "Acme"), other]);
+      show();
+      const get = fetchMock.getMockImplementation()!;
+      let saved: (r: Response) => void = () => {};
+      fetchMock.mockImplementation((input, init) =>
+        ((init as RequestInit | undefined)?.method === "PUT" ? new Promise((resolve) => { saved = resolve; }) : get(input, init)));
+      fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      await change("org-2");
+      route([mapped("org-3", "Initech"), other]);
+      saved(res({ data: {} }));
+      await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("from Initech to Globex"));
+    });
+
+    it("leaves the open question of another tenant alone", async () => {
+      const other = tenant({ id: "ten-2", vendorTenantName: "Globex South" });
+      route([mapped("org-1", "Acme"), other]);
+      show();
+      await screen.findByTestId("edr-tenant-select-ten-2");
+      let answered: (r: Response) => void = () => {};
+      fetchMock.mockImplementation(() => new Promise((resolve) => { answered = resolve; }));
+      fireEvent.change(screen.getByTestId("edr-tenant-select-ten-2"), { target: { value: "org-1" } });
+      await change("org-2");
+      answered(res({ data: [mapped("org-1", "Acme"), { ...other, orgId: "org-3", orgName: "Initech" }], suggestions: [], summary: {} }));
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "warning", message: expect.stringContaining("Globex South") })));
+      expect(screen.getByRole("dialog")).toHaveTextContent("Changing the mapping for Acme North from Acme to Globex");
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("reads the list and does not say that nothing was sent when the answer to the change was lost", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      const get = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => {
+        if ((init as RequestInit | undefined)?.method !== "PUT") return get(input, init);
+        route([mapped("org-2", "Globex")]);
+        return Promise.reject(new Error("Failed to fetch"));
+      });
+      await accept();
+      await waitFor(() => expect(screen.getByTestId("edr-tenant-select-ten-1")).toHaveValue("org-2"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("Nothing has been sent") }));
+    });
+
+    it("sends nothing when the mapping cannot be read before the request", async () => {
+      route([mapped("org-1", "Acme")]);
+      show();
+      await change("org-2");
+      fetchMock.mockResolvedValue(res({}, false, 500));
+      await accept();
+      await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })));
+      expect(puts()).toHaveLength(0);
+      expect(screen.getByRole("dialog")).toHaveTextContent("from Acme to Globex");
+    });
   });
 
   describe("a vendor tenant another connection already maps (#8169)", () => {
@@ -193,15 +318,20 @@ describe("EdrTenantMapping", () => {
   });
 
   it("does not PUT and keeps the old value when the remap confirm is declined", async () => {
-    confirmSpy.mockReturnValue(false);
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     const select = (await screen.findByTestId("edr-tenant-select-ten-1")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "org-2" } });
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(String(confirmSpy.mock.calls[0]![0])).toContain("Acme");
-    expect(String(confirmSpy.mock.calls[0]![0])).toContain("Globex");
-    await new Promise((r) => setTimeout(r, 20));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Change the organization of Acme North?");
+    expect(dialog).toHaveTextContent("from Acme to Globex");
+    expect(dialog).toHaveTextContent("removes this tenant's synced endpoints from Acme");
+    expect(dialog).toHaveTextContent("detections stay there as detached history");
+    expect(dialog).toHaveTextContent("Endpoints and recent detections are synced again under Globex");
+    // Moving keeps the installer data.
+    expect(dialog).not.toHaveTextContent("installer data");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(puts()).toHaveLength(0);
     expect(select.value).toBe("org-1");
   });
@@ -210,8 +340,23 @@ describe("EdrTenantMapping", () => {
     route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-2" } });
+    expect(puts()).toHaveLength(0);
+    await accept();
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ orgId: "org-2" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the question open when the change is refused, so it can be tried again", async () => {
+    route([tenant({ orgId: "org-1", orgName: "Acme", mappingSource: "manual" })]);
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      ((init as RequestInit | undefined)?.method === "PUT" ? res({ error: "busy" }, false, 503) : get(input, init)));
+    render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-2" } });
+    await accept();
+    await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Acme North");
   });
 
   it("does not prompt when mapping a currently-unmapped tenant", async () => {
@@ -219,7 +364,7 @@ describe("EdrTenantMapping", () => {
     render(<EdrTenantMapping connectionId="conn-1" orgs={orgs} canManage onChanged={vi.fn()} />);
     fireEvent.change(await screen.findByTestId("edr-tenant-select-ten-1"), { target: { value: "org-1" } });
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("renders a fallback option for a mapped org missing from the orgs list", async () => {

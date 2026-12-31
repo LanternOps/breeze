@@ -157,13 +157,16 @@ describe('ticketStaleWindow', () => {
 });
 
 describe('ticketStaleEventId', () => {
-  it('is a deterministic UUID the event bus accepts, distinct per ticket and threshold', () => {
+  it('is a deterministic UUID the event bus accepts, distinct per ticket, threshold and last update', () => {
+    const at = new Date('2026-10-01T00:00:00Z');
     const re = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    const a = ticketStaleEventId(T1, 72);
+    const a = ticketStaleEventId(T1, 72, at);
     expect(a).toMatch(re);
-    expect(ticketStaleEventId(T1, 72)).toBe(a);
-    expect(ticketStaleEventId(T1, 48)).not.toBe(a);
-    expect(ticketStaleEventId('00000000-0000-4000-8000-0000000000a2', 72)).not.toBe(a);
+    expect(ticketStaleEventId(T1, 72, at)).toBe(a);
+    expect(ticketStaleEventId(T1, 48, at)).not.toBe(a);
+    // Worked on, and stale again later: another event.
+    expect(ticketStaleEventId(T1, 72, new Date('2026-11-01T00:00:00Z'))).not.toBe(a);
+    expect(ticketStaleEventId('00000000-0000-4000-8000-0000000000a2', 72, at)).not.toBe(a);
   });
 });
 
@@ -223,7 +226,7 @@ describe('pollStaleTickets', () => {
       'ticket.stale', ORG,
       { ticketId: T1, orgId: ORG, staleHours: 72, updatedAt: updatedAt.toISOString() },
       'wisp-pollers',
-      { eventId: ticketStaleEventId(T1, 72), occurredAt: new Date(updatedAt.getTime() + 72 * HOUR).toISOString() },
+      { eventId: ticketStaleEventId(T1, 72, updatedAt), occurredAt: new Date(updatedAt.getTime() + 72 * HOUR).toISOString() },
     );
     expect(h.publishedInsideSystem).toEqual([false]);
   });
@@ -236,7 +239,7 @@ describe('pollStaleTickets', () => {
     await expect(pollStaleTickets(NOW)).resolves.toEqual({ scanned: 1, published: 1 });
     await expect(pollStaleTickets(new Date(NOW.getTime() + 5 * 60_000))).resolves.toEqual({ scanned: 1, published: 0 });
     expect(h.publishEvent).toHaveBeenCalledTimes(1);
-    expect(h.redisSet).toHaveBeenCalledWith(`wisp:ticket-stale:${ticketStaleEventId(T1, 72)}`, '1', 'EX', expect.any(Number), 'NX');
+    expect(h.redisSet).toHaveBeenCalledWith(`wisp:ticket-stale:${ticketStaleEventId(T1, 72, new Date(NOW.getTime() - 72 * HOUR))}`, '1', 'EX', expect.any(Number), 'NX');
   });
 
   it('releases the marker when the publish fails, so the next tick retries', async () => {
