@@ -22,6 +22,9 @@ const AT_A_TIME = 5;
 const START_LIMIT_MS = 30_000;
 /** So many starts in a row without an answer end the run. */
 const NO_ANSWERS_MAX = 5;
+/** How often a device is asked again after "too many requests", and the longest wait before that: the whole window of the limit. */
+const SLOW_DOWN_TRIES = 5;
+const SLOW_DOWN_SECONDS = 60;
 const NAMES_SHOWN = 10;
 
 type RunEnd = 'signedOut' | 'sessionPending' | 'mfa' | 'outage';
@@ -29,7 +32,8 @@ type Start =
   /** `partly`: only some of its jobs. `notDue`: the next part of the first backup is not due; the other jobs started. */
   | { outcome: 'started'; partly?: boolean; notDue?: boolean }
   | { outcome: 'running' }
-  | { outcome: 'refused'; code?: string; text: string }
+  /** `wait`: too many requests; the server did not look at the device, and takes it again after so many seconds. */
+  | { outcome: 'refused'; code?: string; text: string; wait?: number }
   /** It left, and nobody knows what became of it. */
   | { outcome: 'unknown' }
   /** The server did nothing with it. `text`: what it said about that, if it said anything. */
@@ -50,6 +54,7 @@ async function start(target: BackupTarget, owner: string | null): Promise<Start>
   let left = false;
   let gone = false;
   let cause: unknown;
+  let retryAfter: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -64,7 +69,7 @@ async function start(target: BackupTarget, owner: string | null): Promise<Start>
       suppressErrorToast: () => true,
       request: async () => {
         try {
-          return await Promise.race([late, fetchWithAuth(`/backup/jobs/run/${encodeURIComponent(target.deviceId)}`, {
+          const response = await Promise.race([late, fetchWithAuth(`/backup/jobs/run/${encodeURIComponent(target.deviceId)}`, {
             method: 'POST',
             orgIdOverride: target.orgId,
             signal: limit.signal,
@@ -76,6 +81,8 @@ async function start(target: BackupTarget, owner: string | null): Promise<Start>
             // Turned away: it waits for a new session to leave again.
             onAnswer: (status) => { if (status === 401) left = false; },
           })]);
+          retryAfter = response.headers?.get('Retry-After') ?? null;
+          return response;
         } catch (err) {
           cause = err;
           throw err;
@@ -102,6 +109,11 @@ async function start(target: BackupTarget, owner: string | null): Promise<Start>
     if (err.code === 'already_running') return { outcome: 'running' };
     // A gateway, or a server that is not up, says nothing about the device.
     if (err.status >= 500 && !isRoutesOwn(body)) return { outcome: 'unknown' };
+    if (err.status === 429) {
+      const named = retryAfter === null ? NaN : Number(retryAfter);
+      const wait = Number.isFinite(named) && named >= 0 ? Math.min(named, SLOW_DOWN_SECONDS) : SLOW_DOWN_SECONDS;
+      return { outcome: 'refused', code: err.code, text: err.message, wait };
+    }
     return { outcome: 'refused', code: err.code, text: err.message };
   } finally {
     clearTimeout(timer);
@@ -154,6 +166,7 @@ export async function backUpSeveral(targets: readonly BackupTarget[], onProgress
   const refused: Array<{ name: string; reason: string }> = [];
   const unknown: string[] = [];
   const partly: string[] = [];
+  const notDue: string[] = [];
   let started = 0;
   let running = 0;
   let noAnswers = 0;
@@ -167,12 +180,19 @@ export async function backUpSeveral(targets: readonly BackupTarget[], onProgress
         gone = true;
         return;
       }
-      const result = await start(next, owner);
+      let result = await start(next, owner);
+      for (let tries = 1; result.outcome === 'refused' && result.wait !== undefined && tries < SLOW_DOWN_TRIES; tries += 1) {
+        const seconds = result.wait;
+        await new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
+        if (ended || gone) return;
+        result = await start(next, owner);
+      }
       noAnswers = result.outcome === 'unknown' ? noAnswers + 1 : 0;
       switch (result.outcome) {
         case 'started':
           started += 1;
           if (result.partly) partly.push(next.name);
+          if (result.notDue) notDue.push(next.name);
           break;
         case 'running': running += 1; break;
         case 'refused': refused.push({ name: next.name, reason: reasonText(result.code, result.text) }); break;
@@ -196,6 +216,7 @@ export async function backUpSeveral(targets: readonly BackupTarget[], onProgress
     ...groupNotStarted(refused).map((group) => `${t('backup:backupOverviewContent.run.group', { reason: group.reason, count: group.count })}: ${listNames(group.names, 3)}.`),
     unknown.length > 0 && `${t('backup:backupOverviewContent.run.unknown', { count: unknown.length })} ${listNames(unknown, 3)}.`,
     partly.length > 0 && `${t('backup:backupOverviewContent.run.partly', { count: partly.length })} ${listNames(partly, 3)}.`,
+    notDue.length > 0 && `${t('backup:backupOverviewContent.run.group', { reason: t('backup:backupOverviewContent.run.reason.seed_not_due'), count: notDue.length })}: ${listNames(notDue, 3)}.`,
   ].filter(Boolean).join(' ');
   const allWell = refused.length + unknown.length + partly.length + notSent === 0;
   showToast({

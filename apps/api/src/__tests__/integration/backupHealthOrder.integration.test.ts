@@ -156,9 +156,10 @@ describe('the order of the backup health list against real policies', () => {
           expect((await walk(scope, { sort, order }, 3)).sort()).toEqual(plain.map((row) => row.key).sort());
         }
       }
-      // The organization that the policies keep from this caller adds nothing, also when it is asked for.
-      const wider = await walk({ ...scope, orgIds: [fx.first, fx.second] }, { sort: 'status', order: 'asc' }, 50);
-      expect(wider).toHaveLength(4);
+      // The policies keep the other organization from this caller, also when it is asked for and no site narrows the list.
+      const own = await walk({ orgIds: [fx.first] }, { sort: 'status', order: 'asc' }, 50);
+      expect(own).toHaveLength(10);
+      expect(await walk({ orgIds: [fx.first, fx.second] }, { sort: 'status', order: 'asc' }, 50)).toEqual(own);
       expect(await walk({ ...scope, siteIds: [] }, { sort: 'status', order: 'asc' }, 50)).toEqual([]);
     });
   });

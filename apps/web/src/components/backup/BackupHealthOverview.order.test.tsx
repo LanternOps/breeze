@@ -135,11 +135,14 @@ describe('Backup health: the server sorts the list', () => {
     expect(names()[0]).toBe('PC-001');
     expect(screen.getByTestId('backup-health-load-more')).toBeDisabled();
     const second = held();
-    sortBy('errors');
-    await second(await sorting()('/x?sort=errors&order=desc'));
-    await first(await sorting()('/x?sort=errors&order=asc'));
-    expect(names()[0]).toBe('PC-001');
-    expect(hash()).toContain('errors.desc');
+    sortBy('device');
+    sortBy('device');
+    await second(await sorting()('/x?sort=device&order=asc'));
+    await waitFor(() => expect(names()[0]).toBe('PC-450'));
+    expect(hash()).toContain('device.desc');
+    // The oldest answer comes last: its rows would begin with another machine.
+    await first(res({ data: { rows: [full({ key: 'late', name: 'LATE', errorsCount: 0 })], summary, nextCursor: null, orderedBy: { sort: 'errors', order: 'asc' } } }));
+    expect(names()[0]).toBe('PC-450');
   });
 
   it('shows the error and no row in a wrong order when the read of an order fails', async () => {
@@ -213,5 +216,20 @@ describe('Backup health with a server that does not sort', () => {
     expect(names()[0]).toBe('PC-450');
     await act(async () => {});
     expect(reads()).toHaveLength(3);
+  });
+
+  it('starts at page one when the server is updated while the page is open, and claims no complete list', async () => {
+    signIn({ 'backup-health': { v: 1, columns: [], pageSize: 50, sort: { key: 'errors', dir: 'asc' } } });
+    render(<BackupHealthOverview orgId="org-1" />);
+    await waitFor(() => expect(names()[0]).toBe('PC-001'));
+    // The new server does not take the cursor of the old one.
+    fetchMock.mockImplementation(sorting());
+    fireEvent.click(screen.getByTestId('backup-health-load-more'));
+    await waitFor(() => expect(names()[0]).toBe('PC-001'));
+    await waitFor(() => expect(screen.getByTestId('backup-health-cut')).toHaveTextContent('Not everything is loaded yet (rows so far: 200).'));
+    expect(screen.getByTestId('backup-health-cut')).not.toHaveTextContent('sorted');
+    expect(screen.queryByTestId('backup-health-order-applied')).toBeNull();
+    sortBy('errors');
+    await waitFor(() => expect(names()[0]).toBe('PC-450'));
   });
 });

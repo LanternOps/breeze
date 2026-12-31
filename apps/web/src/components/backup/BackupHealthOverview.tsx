@@ -118,7 +118,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const shown = useRef<{ of: string; pages: number }>({ of: '', pages: 0 });
   const latest = useRef(0);
   const load = useCallback(
-    async (cursor: string | null, { quiet = false }: { quiet?: boolean } = {}) => {
+    /** False when a newer read took its place. */
+    async (cursor: string | null, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean> => {
       const mine = ++latest.current;
       const by = healthOrderOfHash(window.location.hash);
       // Where the browser sorts, the rows are the same ones in every order.
@@ -150,7 +151,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
           if (response.status === 400 && params.has('cursor')) {
             const refused = await response.json().catch(() => null);
-            if (mine !== latest.current) return;
+            if (mine !== latest.current) return false;
             if (refused?.code !== BACKUP_HEALTH_CURSOR_MISMATCH) throw new Error(`${response.status}`);
             // The cursor is of another order (the server was updated meanwhile): the first page again.
             params.delete('cursor');
@@ -164,7 +165,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           }
           if (!response.ok) throw new Error(`${response.status}`);
           const payload = await response.json();
-          if (mine !== latest.current) return;
+          if (mine !== latest.current) return false;
           data = payload?.data ?? {};
           read.push(...(data.rows ?? []));
           if (data.nextCursor) params.set('cursor', data.nextCursor);
@@ -186,8 +187,9 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         setUnmappedDevices(Number(data.unmappedDevices ?? 0));
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
+        if (mine !== latest.current) return false;
         // Nobody asked for a quiet read: the rows stay as they were.
-        if (mine !== latest.current || quiet) return;
+        if (quiet) return true;
         if (cursor) shown.current.pages -= 1;
         // What is on screen is of another organization or of other filters.
         if (!same) {
@@ -205,6 +207,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       } finally {
         if (mine === latest.current) setLoading(false);
       }
+      return true;
     },
     [orgId, health, source, search, withBackup, list],
   );
@@ -225,13 +228,13 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const current = answerOf === list;
 
   // After a backup started the list is read once more, behind the rows, when no other read is under way.
+  // One that "Load more" or a filter overtook is made up for after that read.
   const [started, setStarted] = useState(0);
   const onStarted = useCallback(() => setStarted((n) => n + 1), []);
   const readFor = useRef(0);
   useEffect(() => {
     if (started === readFor.current || loading) return;
-    readFor.current = started;
-    void load(null, { quiet: true });
+    void load(null, { quiet: true }).then((done) => { if (done) readFor.current = started; });
   }, [started, loading, load]);
   const shownRows = current ? rows : NO_ROWS;
   const shownSummary = current ? summary : null;
@@ -358,7 +361,11 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 
       {current && nextCursor && (
         <div data-testid="backup-health-cut" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          <p>{t(serverOrder ? 'backupHealth.loadedSoFar' : 'backupHealth.notAllLoaded', { shown: formatNumber(shownRows.length) })}</p>
+          <p>
+            {serverOrder
+              ? t('backupHealth.loadedSoFar', { shown: formatNumber(shownRows.length) })
+              : t('backupHealth.notAllLoaded', { shown: formatNumber(shownRows.length) })}
+          </p>
           <button
             type="button"
             data-testid="backup-health-load-more"

@@ -20,7 +20,7 @@ export const linkedDevice = (row: BackupHealthRow) => (isSaas(row) ? null : row.
 const canStart = (row: BackupHealthRow) => row.source === 'breeze' && linkedDevice(row) !== null;
 
 /** What the question is about; it keeps these rows when the list is read again behind it. */
-type Question = { of: string; targets: BackupTarget[]; offline: number; otherProducts: number; cloudAccounts: number };
+type Question = { of: string; targets: BackupTarget[]; offline: number; alreadyAsked: number; otherProducts: number; cloudAccounts: number };
 
 /**
  * What a person can do with the rows of the health list: start a backup, for one row or for the ticked
@@ -47,7 +47,9 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const [starting, setStarting] = useState<ReadonlySet<string>>(new Set());
   const [question, setQuestion] = useState<Question | null>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [running, setRunning] = useState<{ done: number; total: number; by: string | null } | null>(null);
+  // The run of whoever was signed in before is nothing to the next person.
+  const progress = running?.by === userId ? running : null;
   const [runs, setRuns] = useState(0);
 
   const view = JSON.stringify([viewKey, userId]);
@@ -79,10 +81,9 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
           const row = targets.mode === 'ids' ? rowOf(targets.ids[0]) : undefined;
           if (!row || !canStart(row)) return;
           const target = targetOf(row);
-          const asked = live.current.view;
           setStarting((now) => new Set(now).add(target.key));
           try {
-            if (await backUpOne(target) && live.current.view === asked) live.current.onStarted?.();
+            if (await backUpOne(target)) live.current.onStarted?.();
           } finally {
             setStarting((now) => new Set([...now].filter((key) => key !== target.key)));
           }
@@ -103,6 +104,7 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
             of: live.current.view,
             targets: ready.map(targetOf),
             offline: ready.filter((row) => row.agentOnline === false).length,
+            alreadyAsked: ticked.filter((row) => canStart(row)).length - ready.length,
             otherProducts: ticked.filter((row) => !canStart(row)).length - cloudAccounts,
             cloudAccounts,
           });
@@ -121,13 +123,13 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
     setQuestion(null);
     setRuns((n) => n + 1);
     setStarting((now) => new Set([...now, ...keys]));
-    setProgress({ done: 0, total: targets.length });
+    setRunning({ done: 0, total: targets.length, by: userId });
     try {
-      const worthReading = await backUpSeveral(targets, (done) => setProgress({ done, total: targets.length }));
-      // Another list has been read since, or is being read.
-      if (worthReading && live.current.view === asked.of) live.current.onStarted?.();
+      const worthReading = await backUpSeveral(targets, (done) => setRunning({ done, total: targets.length, by: userId }));
+      // Also when another page or filter is on screen by now: it may show some of these devices.
+      if (worthReading) live.current.onStarted?.();
     } finally {
-      setProgress(null);
+      setRunning(null);
       setStarting((now) => new Set([...now].filter((key) => !keys.has(key))));
     }
   };
@@ -149,6 +151,7 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
               {t('backupHealth.backUpNow.message', { names: listNames(asked.targets.map((target) => target.name)) })}
             </span>
             {asked.offline > 0 && <span className="block">{t('backupHealth.backUpNow.offline', { count: asked.offline })}</span>}
+            {asked.alreadyAsked > 0 && <span className="block">{t('backupHealth.backUpNow.alreadyAsked', { count: asked.alreadyAsked })}</span>}
             {asked.otherProducts > 0 && <span className="block">{t('backupHealth.backUpNow.otherProducts', { count: asked.otherProducts })}</span>}
             {asked.cloudAccounts > 0 && <span className="block">{t('backupHealth.backUpNow.cloudAccounts', { count: asked.cloudAccounts })}</span>}
           </span>
@@ -161,5 +164,5 @@ export function useBackupHealthActions({ rows, nameOf, viewKey, onStarted }: {
     </>
   );
 
-  return { actions, selectable, selectionKey: `${viewKey}:${runs}`, extra };
+  return { actions, selectable, selectionKey: `${view}:${runs}`, extra };
 }

@@ -337,12 +337,16 @@ export default function BackupHealthDeviceTable({ rows, complete = true, serverO
       column.sortKey ? { ...column, sortKey: undefined, sortDisabledReason: t('backupHealth.sortNeedsAll') } : column
     ));
   }, [t, complete, serverOrder]);
-  const orderedBy = useAppliedOrder(complete || serverOrder, loading, narrowKey);
+  const appliedOrder = useAppliedOrder(complete, loading, narrowKey);
+  // Only where the browser sorts do the rows change places by themselves.
+  const orderedBy = serverOrder ? null : appliedOrder;
   const defaultColumns = useMemo(() => columns.map((column) => column.id), [columns]);
   const nameOf = useCallback((row: BackupHealthRow) => rowName(row, t), [t]);
-  const { page } = useHealthAddress();
+  const { page, order } = useHealthAddress();
   const { actions, selectable, selectionKey, extra } = useBackupHealthActions({
-    rows, nameOf, viewKey: `${narrowKey ?? ''}:${page}`, onStarted,
+    rows, nameOf, // Another order brings other rows, where the server sorts: a tick would be on a row that is out of sight.
+    viewKey: `${narrowKey ?? ''}:${page}:${serverOrder ? order : ''}`,
+    onStarted,
   });
 
   return (

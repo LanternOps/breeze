@@ -186,6 +186,52 @@ describe('After a start the list is read again', () => {
     expect(table().getByTestId('backup-health-table-row-breeze:srv01')).toBeInTheDocument();
   });
 
+  it('also when another page and another filter are on screen by then', async () => {
+    rows = Array.from({ length: 60 }, (_, i) => row(`m${String(i + 1).padStart(2, '0')}`));
+    let answer!: (r: Response) => void;
+    onStart = () => new Promise((resolve) => { answer = resolve; });
+    await show();
+    fireEvent.click(inline('breeze:m01')!);
+    await settle();
+    fireEvent.click(screen.getByTestId('backup-health-pager-next'));
+    await settle();
+    let before = listReads();
+    await act(async () => answer(res({ jobCount: 1 }, 201)));
+    await waitFor(() => expect(listReads()).toBe(before + 1));
+    fireEvent.click(inline('breeze:m51')!);
+    await settle();
+    fireEvent.change(screen.getByTestId('backup-health-filter-health'), { target: { value: 'healthy' } });
+    await settle();
+    before = listReads();
+    await act(async () => answer(res({ jobCount: 1 }, 201)));
+    await waitFor(() => expect(listReads()).toBe(before + 1));
+  });
+
+  it('with every part that is loaded, and again when "Load more" overtook it', async () => {
+    const part = (n: number) => row(`p${n}`);
+    const answer = fetchMock.getMockImplementation()!;
+    let quiet: Promise<void> | null = null;
+    fetchMock.mockImplementation(async (url, options) => {
+      if (String(url).startsWith(RUN)) return answer(url, options);
+      const cursor = Number(new URLSearchParams(String(url).split('?')[1]).get('cursor') ?? 0);
+      if (cursor === 0 && quiet) await quiet;
+      return res({ data: { rows: [part(cursor)], summary, nextCursor: cursor < 2 ? String(cursor + 1) : null, orderedBy: { sort: 'device', order: 'asc' } } });
+    });
+    await show();
+    const cursors = () => fetchMock.mock.calls.filter(([url]) => !String(url).startsWith(RUN)).map(([url]) => new URLSearchParams(String(url).split('?')[1]).get('cursor'));
+    let release!: () => void;
+    quiet = new Promise((resolve) => { release = resolve; });
+    fireEvent.click(inline('breeze:p0')!);
+    await waitFor(() => expect(cursors()).toEqual([null, null]));
+    fireEvent.click(screen.getByTestId('backup-health-load-more'));
+    await waitFor(() => expect(table().getByTestId('backup-health-table-row-breeze:p1')).toBeInTheDocument());
+    await act(async () => { quiet = null; release(); });
+    await waitFor(() => expect(cursors()).toEqual([null, null, '1', null, '1']));
+    await settle();
+    expect(cursors()).toHaveLength(5);
+    expect(table().getByTestId('backup-health-table-row-breeze:p1')).toBeInTheDocument();
+  });
+
   it('not when the server refused', async () => {
     onStart = () => res({ code: 'offline', error: 'x' }, 409);
     await show();
@@ -333,6 +379,81 @@ describe('Back up now, for several rows', () => {
     expect(lastToast().message).toContain('8 not sent');
   });
 
+  it('stops after five starts in a row without an answer', async () => {
+    rows = Array.from({ length: 12 }, (_, i) => row(`m${i + 1}`));
+    onStart = () => { throw new TypeError('Failed to fetch'); };
+    await show();
+    for (const { key } of rows) tick(key);
+    fireEvent.click(backUpSelected());
+    await question();
+    confirm();
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(starts().length).toBeLessThan(12);
+    expect(lastToast().message).toMatch(/did not answer several times in a row\..* 0 refused, \d+ not known, [1-9]\d* not sent\./);
+  });
+
+  it('stops when the session is over, and counts the rest as not sent', async () => {
+    rows = Array.from({ length: 8 }, (_, i) => row(`m${i + 1}`));
+    onStart = () => res({}, 401);
+    await show();
+    for (const { key } of rows) tick(key);
+    fireEvent.click(backUpSelected());
+    await question();
+    confirm();
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(lastToast().message).toMatch(/Sign in again.* 0 not known, 8 not sent\./);
+  });
+
+  it('waits and asks again after "too many requests"', async () => {
+    let asked = 0;
+    onStart = (id) => (id === 'srv02' && (asked += 1) === 1
+      ? { ...res({ error: 'Too many requests' }, 429), headers: new Headers({ 'Retry-After': '0' }) } as Response
+      : res({ jobCount: 1 }, 201));
+    await show();
+    tick('breeze:srv01');
+    tick('breeze:srv02');
+    fireEvent.click(backUpSelected());
+    await question();
+    confirm();
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(asked).toBe(2);
+    expect(lastToast()).toMatchObject({ type: 'success', message: 'Backups: 2 started, 0 already running, 0 refused, 0 not known.' });
+  });
+
+  it('names a device whose next part is not due, and one that is being asked already', async () => {
+    let answer!: (r: Response) => void;
+    rows = [row('srv01'), row('srv02'), row('srv03')];
+    onStart = (id) => (id === 'srv01' ? new Promise((resolve) => { answer = resolve; })
+      : id === 'srv02' ? res({ code: 'seed_not_due', error: 'x', jobIds: ['j1'] }, 409) : res({ jobCount: 1 }, 201));
+    await show();
+    fireEvent.click(inline('breeze:srv01')!);
+    await settle();
+    for (const { key } of rows) tick(key);
+    fireEvent.click(backUpSelected());
+    const asked = await question();
+    expect(asked).toHaveTextContent('Start a backup on 2 devices now?');
+    expect(asked).toHaveTextContent('Not included: 1 selected device that is being asked to start already.');
+    confirm();
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(lastToast()).toMatchObject({ message: 'Backups: 2 started, 0 already running, 0 refused, 0 not known.', detail: 'The next part of the first backup is not due yet (1): SRV02.' });
+    await act(async () => answer(res({ jobCount: 1 }, 201)));
+  });
+
+  it('goes on, and says how it ended, when the page shows something else', async () => {
+    rows = Array.from({ length: 8 }, (_, i) => row(`m${i + 1}`));
+    const answers: Array<() => void> = [];
+    onStart = () => new Promise((resolve) => { answers.push(() => resolve(res({ jobCount: 1 }, 201))); });
+    const { unmount } = await show();
+    for (const { key } of rows) tick(key);
+    fireEvent.click(backUpSelected());
+    await question();
+    confirm();
+    await waitFor(() => expect(answers).toHaveLength(5));
+    unmount();
+    while (toast.mock.calls.length === 0) await act(async () => { answers.shift()?.(); await Promise.resolve(); });
+    expect(lastToast().message).toContain('8 started');
+  });
+
   it('sends nothing further and says nothing once another person is signed in', async () => {
     rows = Array.from({ length: 8 }, (_, i) => row(`m${i + 1}`));
     const answers: Array<(r: Response) => void> = [];
@@ -352,6 +473,19 @@ describe('Back up now, for several rows', () => {
 });
 
 describe('The ticks', () => {
+  it('go with another order and with another person', async () => {
+    await show();
+    tick('breeze:srv01');
+    expect(bulk()).not.toBeNull();
+    fireEvent.click(screen.getByTestId('backup-health-table-sort-errors'));
+    await waitFor(() => expect(bulk()).toBeNull());
+    await settle();
+    tick('breeze:srv01');
+    expect(bulk()).not.toBeNull();
+    act(() => signIn(undefined, 'u2'));
+    await waitFor(() => expect(bulk()).toBeNull());
+  });
+
   const many = () => Array.from({ length: 60 }, (_, i) => row(`m${String(i + 1).padStart(2, '0')}`));
 
   it('go with another filter, another organization and another page', async () => {
