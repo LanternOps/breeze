@@ -12,6 +12,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * hands the devices to (the last describe below).
  */
 
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: vi.fn(async () => undefined) }));
 // This suite pins other checks; the PAM in-effect check is pinned in
 // configurationPolicy.pamInEffect.test.ts.
 vi.mock('./configPolicyPamLink', async (importOriginal) => ({
@@ -23,10 +25,10 @@ vi.mock('./configPolicyExecutableRules', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configPolicyExecutableRules')>()),
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
-vi.mock('./configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: vi.fn(async () => false),
-  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
-  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+vi.mock('./configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: vi.fn(async () => null),
+  parentPolicySoftwareChange: vi.fn(async () => null),
+  defaultListLinkSoftwareChange: vi.fn(async () => null),
 }));
 vi.mock('../db', () => ({
   db: {
@@ -97,6 +99,8 @@ const author = (overrides: Partial<Authority> = {}): Authority => ({
  */
 let tables: Map<unknown, unknown[][]>;
 const writes: { insert: unknown[]; update: unknown[]; delete: unknown[] } = { insert: [], update: [], delete: [] };
+/** Without the time an edit notes on the policy itself. */
+const assignmentUpdates = () => writes.update.filter((write) => (write as { table: unknown }).table === configPolicyAssignments);
 
 function rowsFor(table: unknown): unknown[] {
   const sets = tables.get(table);
@@ -300,7 +304,7 @@ describe('editing an assignment', () => {
     tables.set(configPolicyAssignments, [[{ ...existing, roleFilter: ['server', 'workstation'] }]]);
     await expect(updateAssignment('assignment-1', POLICY, { roleFilter: ['server'] }, db, noScripts))
       .resolves.toMatchObject({ changed: true });
-    expect(writes.update).toHaveLength(1);
+    expect(assignmentUpdates()).toHaveLength(1);
   });
 
   it('lowering its precedence or narrowing a filter is not gated', async () => {
@@ -308,13 +312,13 @@ describe('editing an assignment', () => {
       .resolves.toMatchObject({ changed: true });
     await expect(updateAssignment('assignment-1', POLICY, { osFilter: ['windows'] }, db, noScripts))
       .resolves.toMatchObject({ changed: true });
-    expect(writes.update).toHaveLength(2);
+    expect(assignmentUpdates()).toHaveLength(2);
   });
 
   it('a widening edit is stored for a caller with the authority', async () => {
     await expect(updateAssignment('assignment-1', POLICY, { priority: 1, roleFilter: null }, db, { codeAuthority: author() }))
       .resolves.toMatchObject({ changed: true });
-    expect(writes.update).toHaveLength(1);
+    expect(assignmentUpdates()).toHaveLength(1);
   });
 });
 
@@ -509,7 +513,7 @@ describe('handing devices to another policy that runs code', () => {
       shadowing({ ownAssignments: [[siteAssignment]] });
       await expect(updateAssignment('assignment-1', POLICY, { priority: 9 }, db, { codeAuthority: author() }))
         .resolves.toMatchObject({ changed: true });
-      expect(writes.update).toHaveLength(1);
+      expect(assignmentUpdates()).toHaveLength(1);
     });
   });
 

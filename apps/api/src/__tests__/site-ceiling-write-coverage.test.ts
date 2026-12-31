@@ -157,7 +157,9 @@ const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
   // caller-facing request reaches it.
   'services/backupStorageCapabilityProbe.ts':
     'writes only provider_capabilities.conditionalWrites from a background system-context probe; no caller-facing write path reaches it',
-  // configurationPolicy.ts is the ONLY place that literally calls
+  'services/deviceGroupDelete.ts':
+    'writes only updated_at, on the policies whose assignment to a partner-owned group the delete removed; the one caller that deletes a partner-owned group, routes/groups.ts DELETE /:id, requires canManagePartnerWidePolicies first',
+  // Apart from that timestamp, configurationPolicy.ts is the ONLY place that literally calls
   // .insert/.update/.delete(configurationPolicies | configPolicyFeatureLinks)
   // — routes/configurationPolicies/{crud,featureLinks}.ts and
   // services/aiToolsConfigPolicy.ts delegate to it and are gated themselves

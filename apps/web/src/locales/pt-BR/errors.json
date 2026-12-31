@@ -36,6 +36,7 @@
   "KEEP_REMOVING_APPROVED": "Este aplicativo está aprovado na lista de permissão padrão. Remova-o de lá primeiro e depois ative \"Continuar removendo\".",
   "KEEP_REMOVING_WOULD_ARM_LIST": "A aplicação forçada está desativada na lista de bloqueio padrão, e outros aplicativos da lista estão definidos para remoção. Ativar \"Continuar removendo\" também começaria a removê-los. Edite a lista no editor de políticas.",
   "ARM_REMOVE_EXECUTE_DENIED": "Para que o Breeze desinstale aplicativos automaticamente, é necessária a permissão para executar comandos nos dispositivos (devices.execute).",
+  "DEVICES_EXECUTE_REQUIRED": "Para que o Breeze instale aplicativos automaticamente, é necessária a permissão para executar comandos nos dispositivos (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Uma regra usa uma configuração que o modo desta política não oferece suporte. \"Permitido, não obrigatório\" se aplica apenas a listas de permissão. \"Continuar removendo\" se aplica apenas a listas de bloqueio.",
   "SOFTWARE_POLICY_CHANGED": "Esta política mudou enquanto você a editava. Recarregue e tente novamente.",
   "SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY": "Uma lista de permissão sem regras de software que não permite software desconhecido não pode ter a desinstalação automática ativada. Adicione ou mantenha uma regra de software, permita software desconhecido ou desative a desinstalação automática.",

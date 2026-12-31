@@ -324,7 +324,7 @@ export default function Header() {
     try {
       const cfAccessEnabled = useFeaturesStore.getState().cfAccessLogin.enabled;
       if (cfAccessEnabled) {
-        const outcome = await apiPrepareCfTerminalLogout(bearer.token);
+        const outcome = await apiPrepareCfTerminalLogout('user_request', bearer.token);
         if (outcome.kind === 'ready') {
           clearLogoutBearer();
           window.location.assign(outcome.navigationUrl);
@@ -339,7 +339,7 @@ export default function Header() {
         return;
       }
 
-      const outcome = await apiLogout(bearer.token);
+      const outcome = await apiLogout('user_request', bearer.token);
       if (outcome.kind === 'complete') {
         clearLogoutBearer();
         await navigateTo('/login', { replace: true });

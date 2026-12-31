@@ -36,6 +36,7 @@
   "KEEP_REMOVING_APPROVED": "Cette application est approuvée dans la liste d'autorisation par défaut. Retirez-la d'abord de cette liste, puis activez « Continuer à retirer ».",
   "KEEP_REMOVING_WOULD_ARM_LIST": "L'application des règles est désactivée sur la liste de blocage par défaut, et d'autres applications de la liste sont configurées pour être retirées. Activer « Continuer à retirer » commencerait à les retirer aussi. Modifiez plutôt la liste dans l'éditeur de politiques.",
   "ARM_REMOVE_EXECUTE_DENIED": "Pour que Breeze désinstalle automatiquement des applications, il faut la permission d'exécuter des commandes sur les appareils (devices.execute).",
+  "DEVICES_EXECUTE_REQUIRED": "Pour que Breeze installe automatiquement des applications, il faut la permission d'exécuter des commandes sur les appareils (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Une règle utilise un paramètre que le mode de cette politique ne prend pas en charge. « Autorisé, non requis » s'applique uniquement aux listes d'autorisation. « Continuer à retirer » s'applique uniquement aux listes de blocage.",
   "SOFTWARE_POLICY_CHANGED": "Cette politique a changé pendant que vous la modifiiez. Rechargez et réessayez.",
   "SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY": "Une liste des permis sans règle logicielle qui n'autorise pas les logiciels inconnus ne peut pas utiliser la désinstallation automatique. Ajoutez ou conservez une règle logicielle, autorisez les logiciels inconnus ou désactivez la désinstallation automatique.",

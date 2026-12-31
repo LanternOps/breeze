@@ -1,0 +1,34 @@
+{
+  "button": "Planifier…",
+  "buttonFor": "Planifier {{script}}…",
+  "block": {
+    "no_permission": "La planification nécessite l’autorisation de modifier les automatisations.",
+    "several_owners": "Une planification appartient à une seule organisation. Choisissez des appareils d’une même organisation ou un groupe d’appareils à l’échelle du partenaire.",
+    "partner_forbidden": "Seules les personnes qui gèrent les éléments à l’échelle du partenaire peuvent planifier sur ce groupe.",
+    "partner_script": "Une planification à l’échelle du partenaire n’accepte que les scripts à l’échelle du partenaire et les scripts intégrés.",
+    "elevated": "Une planification ne peut pas exécuter un script avec des privilèges élevés. Choisissez une autre identité."
+  },
+  "limitPerOrganization": "La limite de 500 s’applique à chaque organisation lors de l’exécution.",
+  "checking": "Lecture de l’organisation des appareils…",
+  "checkFailed": "L’organisation des appareils n’a pas pu être lue. Réessayez.",
+  "storeFailed": "Le navigateur n’a pas enregistré la sélection, l’éditeur ne peut donc pas s’ouvrir avec elle.",
+  "name": {
+    "item": "{{script}} sur {{name}}",
+    "devices_one": "{{script}} sur {{count}} appareil",
+    "devices_other": "{{script}} sur {{count}} appareils",
+    "groups_one": "{{script}} sur {{count}} groupe d’appareils",
+    "groups_other": "{{script}} sur {{count}} groupes d’appareils"
+  },
+  "notice": {
+    "item": "Rempli depuis la fenêtre d’exécution : {{script}} sur {{name}}.",
+    "devices_one": "Rempli depuis la fenêtre d’exécution : {{script}} sur {{count}} appareil.",
+    "devices_other": "Rempli depuis la fenêtre d’exécution : {{script}} sur {{count}} appareils.",
+    "groups_one": "Rempli depuis la fenêtre d’exécution : {{script}} sur {{count}} groupe d’appareils.",
+    "groups_other": "Rempli depuis la fenêtre d’exécution : {{script}} sur {{count}} groupes d’appareils.",
+    "next": "Choisissez quand il s’exécute, puis Enregistrer et activer. Rien ne s’exécute avant cela.",
+    "approval": "À la dernière étape, approuvez le script à l’avance, sinon chaque exécution attend que quelqu’un l’approuve.",
+    "moved": "Si l’un de ces appareils passe dans une autre organisation, rien ne s’exécute tant que vous n’avez pas modifié la liste. Un groupe d’appareils suit les changements.",
+    "gone": "La sélection de la fenêtre d’exécution n’est plus disponible."
+  },
+  "back": "Retour à la page précédente"
+}
