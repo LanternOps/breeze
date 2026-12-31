@@ -28,7 +28,7 @@
 # shipped docker/Caddyfile.prod when the proxy starts.
 #
 # The proxy's trust: this file sets no TRUSTED_PROXY_CIDRS of its own. Unless
-# .env sets one (the shipped .env.example does, to the default pin), every API
+# .env sets one (the shipped .env.example does, to the pin it sets), every API
 # process takes it from the shipped file: the address it pins for the proxy,
 # BREEZE_CADDY_IP, as a /32. With slots, a process whose list is empty,
 # or names an address on none of the networks it is attached to, refuses to
@@ -41,7 +41,8 @@
 # The proxy's address: a new container gets the lowest free one. With more than
 # eight other containers on the network (four slots, or the monitoring stack),
 # one of them can take the proxy's 172.31.0.10 while the proxy is being replaced,
-# and the proxy then does not start ("Address already in use"). Before you run
+# and the proxy then does not start ("Address already in use"). A new install has
+# a high address from .env.example. With an older .env, before you run
 # that many, set BREEZE_CADDY_IP in .env to a high address of the subnet, for
 # example 172.31.0.250, and TRUSTED_PROXY_CIDRS to the same one as a /32 if .env
 # sets it.
