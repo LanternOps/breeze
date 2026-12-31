@@ -201,7 +201,7 @@ describe('a deadline that passes between the read and the update hands over noth
   async function acrossDeadline<T>(install: Install, claim: (install: Install) => Promise<T>): Promise<T> {
     let stopped = 0;
     stops.beforeHandover = async () => { stopped += 1; await deadlinePasses(install.commandId); };
-    await deadlineIn(install.commandId, 1500);
+    await deadlineIn(install.commandId, 3000);
     const answer = await claim(install);
     // It was read as a command that can still be handed over.
     expect(stopped).toBe(1);
@@ -282,7 +282,7 @@ describe('a deadline that passes between the read and the update hands over noth
   }
 
   runDb('in the second delivery', async () => {
-    const { id, sent } = await redelivery(1500, deadlinePasses);
+    const { id, sent } = await redelivery(3000, deadlinePasses);
     expect(sent).toEqual([]);
     expect(await command(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
   });

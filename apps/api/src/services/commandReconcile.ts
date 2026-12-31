@@ -239,7 +239,7 @@ async function takeRedelivery(row: ReconcileRow, connection: ReconcileConnection
   // plan can prove the partial index of `notSuperseded` usable for them.
   const taken = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     // Locked first: an update that waits for the row does not read the clock again.
-    await db.select({ id: deviceCommands.id }).from(deviceCommands).where(eq(deviceCommands.id, row.id)).for('update');
+    await db.select({ id: deviceCommands.id }).from(deviceCommands).where(eq(deviceCommands.id, row.id)).for('no key update');
     return neverAutoPrepare(db
       .update(deviceCommands)
       .set({ redeliveredAt: sql`now()` })
