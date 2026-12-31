@@ -22,17 +22,31 @@
  * (`resolveSoftwarePolicyCoverage`, the compliance worker's own device set: the
  * policy's assignments, a group's execution members, the winning software
  * policy per device). The compliance rows are kept as history.
+ *
+ * Titles (#15436). The preview also lists, for each device, every title with
+ * its vendor and version (`targets`). The confirmation sends that list back,
+ * and the order holds the titles that are still findings of the device
+ * (`confirmedRemediationTitles`). Two titles are the same when name, vendor and
+ * version are (`remediationTitleKey`), so a title that updated itself is not
+ * the one that the person saw.
  */
 
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { devices, softwareComplianceStatus } from '../db/schema';
+import { devices, softwareComplianceStatus, type SoftwareRemediationTitle } from '../db/schema';
 import { resolveSoftwarePolicyCoverage } from './featureConfigResolver';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_NAMES } from './softwareProtectedTitles';
+import { foldRuleName } from './softwareRuleNameMatch';
 
 /** Upper bound on one remediation request — the remediate route's explicit
  *  deviceIds schema, its legacy implicit selection, and this preview. */
 export const MAX_REMEDIATION_DEVICES = 500;
+
+/** Upper bounds on the titles that one confirmation names. */
+export const MAX_REMEDIATION_TITLES_PER_DEVICE = 1_000;
+export const MAX_REMEDIATION_TITLES = 20_000;
+/** What the preview offers must fit the body limit of the remediate route (middleware/bodyLimit.ts). */
+export const MAX_REMEDIATION_TARGETS_BYTES = 4 * 1024 * 1024;
 
 export const REMEDIATION_PREVIEW_SAMPLE_DEVICES = 10;
 export const REMEDIATION_PREVIEW_TOP_SOFTWARE = 15;
@@ -79,6 +93,78 @@ function readUninstalls(violations: unknown): RemediationPreviewUninstall[] {
     out.push(version ? { name, version } : { name });
   }
   return out;
+}
+
+const comparable = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
+
+/**
+ * One text for one title: the name folded as the rules compare names, the
+ * vendor and the version in lower case, all without outer white space. No
+ * vendor and an empty one are the same.
+ */
+export function remediationTitleKey(title: { name: string; vendor?: string | null; version?: string | null }): string {
+  return JSON.stringify([foldRuleName(title.name.trim()), comparable(title.vendor), comparable(title.version)]);
+}
+
+/** Every title of a device's findings that Remediate removes, once, with its vendor. */
+export function readRemediationTitles(violations: unknown): SoftwareRemediationTitle[] {
+  if (!Array.isArray(violations)) return [];
+  const titles = new Map<string, SoftwareRemediationTitle>();
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  for (const violation of violations as Array<{ type?: unknown; software?: Record<string, unknown> } | null>) {
+    if (!violation || typeof violation !== 'object' || violation.type !== 'unauthorized') continue;
+    const name = text(violation.software?.name);
+    if (!name || isProtectedSoftwareTitle(name)) continue;
+    const title = { name, vendor: text(violation.software?.vendor), version: text(violation.software?.version) };
+    const key = remediationTitleKey(title);
+    if (!titles.has(key)) titles.set(key, title);
+  }
+  return [...titles.values()];
+}
+
+/** The findings that a person confirmed, with the values of the finding. A confirmed title that is no finding is dropped. */
+export function confirmedRemediationTitles(
+  findings: readonly SoftwareRemediationTitle[],
+  confirmed: ReadonlyArray<{ name: string; vendor?: string | null; version?: string | null }>,
+): SoftwareRemediationTitle[] {
+  const keys = new Set(confirmed.map(remediationTitleKey));
+  return findings.filter((title) => keys.has(remediationTitleKey(title)));
+}
+
+/** What each of the devices would lose, from the findings that the last pass stored. Runs in the caller's context. */
+export async function remediationTitlesByDevice(
+  policyId: string,
+  deviceIds: readonly string[],
+): Promise<Map<string, SoftwareRemediationTitle[]>> {
+  if (deviceIds.length === 0) return new Map();
+  const rows = await db
+    .select({ deviceId: softwareComplianceStatus.deviceId, violations: softwareComplianceStatus.violations })
+    .from(softwareComplianceStatus)
+    .where(and(
+      eq(softwareComplianceStatus.policyId, policyId),
+      inArray(softwareComplianceStatus.deviceId, [...deviceIds]),
+    ));
+  return new Map(rows.map((row) => [row.deviceId, readRemediationTitles(row.violations)]));
+}
+
+export type RemediationTargets = {
+  /** Every device of `deviceIds` with every title it would lose. Empty when `targetsCapped`. */
+  targets: Array<{ deviceId: string; titles: SoftwareRemediationTitle[] }>;
+  /** There are more titles than one confirmation may name, so `targets` is empty: a part would read as the whole. */
+  targetsCapped: boolean;
+  /** The titles of all devices, also when capped. */
+  titleCount: number;
+};
+
+export function remediationTargets(rows: RemediationPreviewRow[]): RemediationTargets {
+  const targets = rows
+    .map((row) => ({ deviceId: row.deviceId, titles: readRemediationTitles(row.violations) }))
+    .filter((target) => target.titles.length > 0);
+  const titleCount = targets.reduce((sum, target) => sum + target.titles.length, 0);
+  const targetsCapped = titleCount > MAX_REMEDIATION_TITLES
+    || targets.some((target) => target.titles.length > MAX_REMEDIATION_TITLES_PER_DEVICE)
+    || Buffer.byteLength(JSON.stringify(targets)) > MAX_REMEDIATION_TARGETS_BYTES;
+  return { targets: targetsCapped ? [] : targets, targetsCapped, titleCount };
 }
 
 export function summarizeRemediationTargets(rows: RemediationPreviewRow[]): RemediationPreviewSummary {
@@ -199,11 +285,13 @@ function hasUninstallWork(): SQL {
   ))`;
 }
 
-export type RemediationPreviewResult = RemediationPreviewSummary & {
+export type RemediationPreviewResult = RemediationPreviewSummary & RemediationTargets & {
   /** Uncapped count of devices that qualify; >= deviceCount. */
   totalTargetDevices: number;
   capped: boolean;
   maxDevices: number;
+  maxTitlesPerDevice: number;
+  maxTitles: number;
 };
 
 /**
@@ -255,8 +343,11 @@ export async function queryRemediationPreview(input: {
   const totalTargetDevices = Math.max(total, summary.deviceCount);
   return {
     ...summary,
+    ...remediationTargets(rows),
     totalTargetDevices,
     capped: totalTargetDevices > summary.deviceCount,
     maxDevices: MAX_REMEDIATION_DEVICES,
+    maxTitlesPerDevice: MAX_REMEDIATION_TITLES_PER_DEVICE,
+    maxTitles: MAX_REMEDIATION_TITLES,
   };
 }

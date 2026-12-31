@@ -1,7 +1,7 @@
 import { Job, Queue, Worker } from 'bullmq';
 import { and, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
-import { deviceCommands, devices, organizations, softwareComplianceStatus, softwarePolicies, softwareRemediationRequests, type RemediationError } from '../db/schema';
+import { deviceCommands, devices, organizations, softwareComplianceStatus, softwarePolicies, softwareRemediationRequests, type RemediationError, type SoftwarePolicyRulesDefinition, type SoftwarePolicyViolation, type SoftwareRemediationTitle } from '../db/schema';
 import { recordSoftwareRemediationDecision } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
 import { featureWorkerName } from '../services/serverFeatureNames';
@@ -10,8 +10,12 @@ import { CommandTypes, queueCommand } from '../services/commandQueue';
 import { defaultOfflinePolicy, deliverByFor, deliveryTtlMs } from '../services/commandOfflinePolicy';
 import { getCommandTimeoutMs } from '../services/commandTimeouts';
 import {
+  evaluateSoftwareInventoryDetailed,
   evaluateSoftwarePolicyArming,
+  getSoftwareInventoryByDeviceIds,
   hasArmedRemovalRule,
+  isArmedDenial,
+  matchesSoftwareRule,
   matchArmedUninstallViolations,
   removalRuleOfFinding,
   withLiveDenialStart,
@@ -22,7 +26,8 @@ import {
 import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
 import { dueForRemoval } from '../services/softwareRemovalWait';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
-import { resolveSecurityAgentsLinkForDevice } from '../services/featureConfigResolver';
+import { resolveSecurityAgentsLinkForDevice, resolveSoftwarePolicyForDevice } from '../services/featureConfigResolver';
+import { remediationTitleKey } from '../services/softwarePolicyRemediationPreview';
 import {
   loadManagedRuleApplicability,
   type ManagedRuleApplicability,
@@ -172,7 +177,15 @@ function readTrigger(data: RemediateDeviceJobData): SoftwareRemediationTrigger {
   return data.trigger === 'manual' ? 'manual' : 'auto';
 }
 
-export type ManualAuthorizationResult = { authorized: boolean; requestedByUserId: string | null };
+/** The titles that a person's order covers, and when they gave it (#15436). */
+export type RemediationOrder = { titles: SoftwareRemediationTitle[]; orderedAt: Date };
+
+export type ManualAuthorizationResult = {
+  authorized: boolean;
+  requestedByUserId: string | null;
+  /** Null: not authorized, or an order from before orders held titles. That one covers every finding. */
+  order: RemediationOrder | null;
+};
 
 /**
  * #3553: verify a job's `trigger:'manual'` claim against its durable
@@ -198,7 +211,7 @@ export async function consumeManualRemediationAuthorization(input: {
   deviceId: string;
 }): Promise<ManualAuthorizationResult> {
   if (!input.manualRequestId) {
-    return { authorized: false, requestedByUserId: null };
+    return { authorized: false, requestedByUserId: null, order: null };
   }
   const [row] = await db
     .update(softwareRemediationRequests)
@@ -224,11 +237,94 @@ export async function consumeManualRemediationAuthorization(input: {
           )
       )`,
     ))
-    .returning({ requestedByUserId: softwareRemediationRequests.requestedByUserId });
+    .returning({
+      requestedByUserId: softwareRemediationRequests.requestedByUserId,
+      titles: softwareRemediationRequests.titles,
+      createdAt: softwareRemediationRequests.createdAt,
+    });
   if (!row) {
-    return { authorized: false, requestedByUserId: null };
+    return { authorized: false, requestedByUserId: null, order: null };
   }
-  return { authorized: true, requestedByUserId: row.requestedByUserId ?? null };
+  // Only a missing list is an order for everything. One that cannot be read covers nothing.
+  const titles = row.titles ?? null;
+  return {
+    authorized: true,
+    requestedByUserId: row.requestedByUserId ?? null,
+    order: titles === null ? null : { titles: Array.isArray(titles) ? titles : [], orderedAt: row.createdAt },
+  };
+}
+
+const TITLE_STAYS = {
+  gone: 'Not removed: it is no longer on the device.',
+  changed: 'Not removed: another version or publisher of it is on the device now than the one that was confirmed. Start the removal again to include it.',
+  not_a_finding: 'Not removed: the policy does not remove it now, or it was denied again after the removal was confirmed.',
+} as const;
+/** The status row names this many titles that stay; the audit entry has the numbers. */
+const MAX_STAYING_TITLES_NAMED = 20;
+
+/**
+ * What a person's order removes from the device now (#15436): the titles on it
+ * (name, vendor and version) that the policy finds in the inventory of now by a
+ * denial that is not newer than the order. The stored findings are not enough:
+ * after an Approve they are old until the next pass. A denial that came after
+ * the order is taken out of the rules first, because a title that was approved
+ * and then denied again is a new decision; an older rule that covers the title
+ * as well still counts. A strict allowlist finds a title without any denial;
+ * one that only a newer denial names stays there too.
+ */
+function judgeRemediationOrder(
+  policy: Parameters<typeof isArmedDenial>[0] & { mode: typeof softwarePolicies.$inferSelect.mode },
+  rules: SoftwarePolicyRulesDefinition,
+  order: RemediationOrder,
+  inventory: Parameters<typeof evaluateSoftwareInventoryDetailed>[2],
+): { removes: SoftwarePolicyViolation[]; stays: Array<{ name: string; why: keyof typeof TITLE_STAYS }> } {
+  // A start that cannot be read counts as newer.
+  const isKnown = ({ since }: { since?: string }) => since === undefined || Date.parse(since) <= order.orderedAt.getTime();
+  const known = (list: SoftwarePolicyRulesDefinition['software'] = []) => list.filter(isKnown);
+  const rulesOfThen = policy.mode === 'blocklist' ? { ...rules, software: known(rules.software) }
+    : policy.mode === 'allowlist' ? { ...rules, denied: known(rules.denied) } : rules;
+
+  const denied = policy.mode === 'allowlist' ? rules.denied ?? [] : [];
+  const deniedLater = (row: (typeof inventory)[number]) => {
+    const matching = denied.filter((rule) => matchesSoftwareRule(row, rule));
+    return matching.length > 0 && !matching.some(isKnown);
+  };
+
+  const ordered = new Set(order.titles.map(remediationTitleKey));
+  const removes = evaluateSoftwareInventoryDetailed(policy.mode, rulesOfThen, inventory.filter((row) => !deniedLater(row)), { isArmed: isArmedDenial(policy) })
+    .violations.filter(({ type, software }) => type === 'unauthorized' && !!software?.name?.trim()
+      && !isProtectedSoftwareTitle(software.name) && ordered.has(remediationTitleKey(software)));
+
+  const removed = new Set(removes.map(({ software }) => remediationTitleKey(software!)));
+  const nameKey = (name: string) => remediationTitleKey({ name });
+  const installed = new Set(inventory.map(remediationTitleKey));
+  const installedNames = new Set(inventory.map(({ name }) => nameKey(name)));
+  const stays = order.titles.filter((title) => !removed.has(remediationTitleKey(title))).map((title) => ({
+    name: title.name,
+    why: installed.has(remediationTitleKey(title)) ? 'not_a_finding' as const
+      : installedNames.has(nameKey(title.name)) ? 'changed' as const : 'gone' as const,
+  }));
+  return { removes, stays };
+}
+
+/** An order for its audit entry: the numbers, and the first titles that stay (the status row loses its notes with the next result). */
+function orderCounts(order: RemediationOrder, stays: ReturnType<typeof judgeRemediationOrder>['stays']) {
+  const count = (why: keyof typeof TITLE_STAYS) => stays.filter((title) => title.why === why).length;
+  return {
+    titlesOrdered: order.titles.length,
+    titlesStaying: {
+      gone: count('gone'), changed: count('changed'), notAFinding: count('not_a_finding'),
+      names: stays.slice(0, MAX_STAYING_TITLES_NAMED).map(({ name }) => name),
+    },
+  };
+}
+
+function stayingTitleNotes(stays: ReturnType<typeof judgeRemediationOrder>['stays']): RemediationError[] {
+  const more = stays.length - MAX_STAYING_TITLES_NAMED;
+  return [
+    ...stays.slice(0, MAX_STAYING_TITLES_NAMED).map(({ name, why }) => ({ softwareName: name, message: TITLE_STAYS[why] })),
+    ...(more > 0 ? [{ message: `${more} more titles of this order were not removed.` }] : []),
+  ];
 }
 
 let softwareRemediationQueue: Queue<SoftwareRemediationJobData> | null = null;
@@ -479,8 +575,37 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         policyId: data.policyId,
         deviceId: data.deviceId,
       })
-    : { authorized: false, requestedByUserId: null };
+    : { authorized: false, requestedByUserId: null, order: null };
   const trigger: SoftwareRemediationTrigger = manualAuth.authorized ? 'manual' : 'auto';
+  const { order } = manualAuth;
+  /** For an order that queues nothing: an uninstall of an earlier one may still be on its way, and the row waits for it. */
+  const statusWithoutCommand = async () => {
+    const waiting = await readInFlightUninstallKeys(data.deviceId, compliance.id);
+    return [...waiting.values()].some(({ ownedByPolicy }) => ownedByPolicy) ? 'pending' : 'none';
+  };
+
+  // #15436: another policy decides the device by now, or none does. The order
+  // is used up and removes nothing; it is not turned into an automatic job.
+  if (order && await resolveSoftwarePolicyForDevice(data.deviceId) !== policy.id) {
+    await db
+      .update(softwareComplianceStatus)
+      .set({
+        remediationStatus: await statusWithoutCommand(),
+        remediationErrors: [{ message: 'Nothing was removed: this policy no longer applies to the device.' }],
+      })
+      .where(eq(softwareComplianceStatus.id, compliance.id));
+    fireAudit({
+      orgId: auditOrgId,
+      partnerId: policy.partnerId,
+      policyId: policy.id,
+      deviceId: data.deviceId,
+      action: 'remediation_order_ended',
+      actor: 'system',
+      details: { policyName: policy.name, reason: 'policy_not_deciding', titlesOrdered: order.titles.length },
+    });
+    recordSoftwareRemediationDecision('policy_not_deciding');
+    return { policyId: data.policyId, deviceId: data.deviceId, commandsQueued: 0, errors: 0 };
+  }
 
   const arming = evaluateSoftwarePolicyArming(policy, 'uninstall');
   // #8959 W4a: with the policy's automatic uninstall off, an automatic job
@@ -641,7 +766,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const unauthorizedViolations = rawViolations.filter((violation) =>
       !!violation && violation.type === 'unauthorized' && !!violation.software?.name?.trim());
 
-    if (unauthorizedViolations.length === 0) {
+    // An order with a list is judged on the inventory of now, below: a pass that
+    // failed or that followed an Approve stores no findings.
+    if (!order && unauthorizedViolations.length === 0) {
       await db
         .update(softwareComplianceStatus)
         .set({
@@ -658,9 +785,16 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       };
     }
 
+    // #15436: a person's order removes the titles that they saw and that are
+    // still findings now. Null: an automatic job, or an order without a list.
+    const judged = order && judgeRemediationOrder(
+      policy, policyRules, order, (await getSoftwareInventoryByDeviceIds([data.deviceId])).get(data.deviceId) ?? [],
+    );
+    const stayingNotes = judged ? stayingTitleNotes(judged.stays) : [];
+
     // #8959 W4a: what this job may uninstall. An automatic job acts on the
     // findings whose own rule is still live and armed; a verified manual job
-    // keeps today's meaning. Neither ever
+    // on its order, or without a list on every finding. Neither ever
     // targets the Breeze agent or Breeze Assist: the command queue refuses
     // those, so queueing one would only fail and use up the attempt budget.
     // One uninstall per name and version, chosen after the arming: of two
@@ -669,7 +803,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     // judged on the policy, the finding and the times as they are now: any of
     // them may have changed since the job was queued. An order by a person does
     // not wait.
-    const armedViolations = trigger === 'manual'
+    const armedViolations = judged ? judged.removes : trigger === 'manual'
       ? unauthorizedViolations.filter((violation) => !isProtectedSoftwareTitle(violation.software?.name ?? ''))
       : withLiveDenialStart(policy, policyRules, matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations));
     const outOfForce = trigger === 'auto' && Boolean(compliance.outOfForceAt);
@@ -692,6 +826,23 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       };
     }
     const actionableViolations = uniqueTitles(dueViolations);
+    if (judged && actionableViolations.length === 0) {
+      await db
+        .update(softwareComplianceStatus)
+        .set({ remediationStatus: await statusWithoutCommand(), remediationErrors: stayingNotes.length > 0 ? stayingNotes : null })
+        .where(eq(softwareComplianceStatus.id, compliance.id));
+      fireAudit({
+        orgId: auditOrgId,
+        partnerId: policy.partnerId,
+        policyId: policy.id,
+        deviceId: data.deviceId,
+        action: 'remediation_order_ended',
+        actor: 'system',
+        details: { policyName: policy.name, reason: 'nothing_to_remove', ...orderCounts(order, judged.stays) },
+      });
+      recordSoftwareRemediationDecision('order_nothing_to_remove');
+      return { policyId: data.policyId, deviceId: data.deviceId, commandsQueued: 0, errors: 0 };
+    }
     if (actionableViolations.length === 0) {
       const protectedNames = unauthorizedViolations
         .map((violation) => violation.software?.name?.trim() ?? '')
@@ -835,7 +986,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       if (skippedForeign > 0) return 'none';
       return 'completed';
     })();
-    const notes = [...remediationErrors, ...(waitingOnOwnCommand ? [] : foreignNotes)];
+    // The page shows the last one of a failed row, so a failure comes after the titles that stay.
+    const notes = [...stayingNotes, ...remediationErrors, ...(waitingOnOwnCommand ? [] : foreignNotes)];
 
     await db
       .update(softwareComplianceStatus)
@@ -873,6 +1025,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         commandsQueued,
         skippedInFlight,
         errors: remediationErrors,
+        ...(order && judged ? orderCounts(order, judged.stays) : {}),
       },
     });
 
@@ -1518,6 +1671,7 @@ async function createManualRemediationAuthorizations(
   policyId: string,
   deviceIds: string[],
   requestedByUserId: string | null,
+  titles: ReadonlyMap<string, SoftwareRemediationTitle[]>,
 ): Promise<Array<{ id: string; deviceId: string }>> {
   return dbModule.runOutsideDbContext(() =>
     runWithSystemDbAccess(async () => {
@@ -1548,6 +1702,10 @@ async function createManualRemediationAuthorizations(
           deviceId,
           requestedByUserId,
           expiresAt,
+          // Compared with the start of a denial, which comes from this clock too.
+          createdAt: new Date(),
+          // Never NULL: that is an order for everything. A device without a list gets an empty one.
+          titles: titles.get(deviceId) ?? [],
         }));
       if (values.length === 0) {
         return [];
@@ -1565,7 +1723,12 @@ export async function scheduleSoftwareRemediation(
   deviceIds: string[],
   // Defaults to the gated path: a caller that says nothing gets `auto`, so a
   // new producer cannot accidentally inherit the manual override (#3543).
-  options: { trigger?: SoftwareRemediationTrigger; requestedByUserId?: string | null } = {}
+  options: { trigger?: 'auto'; requestedByUserId?: string | null } | {
+    trigger: 'manual';
+    requestedByUserId: string | null;
+    /** What the order covers, for each device (#15436). A device that is missing here loses nothing. */
+    titles: ReadonlyMap<string, SoftwareRemediationTitle[]>;
+  } = {}
 ): Promise<number> {
   const trigger: SoftwareRemediationTrigger = options.trigger === 'manual' ? 'manual' : 'auto';
   const uniqueDeviceIds = Array.from(new Set(deviceIds.filter((id) => typeof id === 'string' && id.length > 0)));
@@ -1575,11 +1738,12 @@ export async function scheduleSoftwareRemediation(
 
   // #3553: commit the manual authorizations BEFORE enqueuing (see helper).
   const manualRequestIdByDevice = new Map<string, string>();
-  if (trigger === 'manual') {
+  if (options.trigger === 'manual') {
     const minted = await createManualRemediationAuthorizations(
       policyId,
       uniqueDeviceIds,
       options.requestedByUserId ?? null,
+      options.titles,
     );
     for (const row of minted) {
       manualRequestIdByDevice.set(row.deviceId, row.id);
