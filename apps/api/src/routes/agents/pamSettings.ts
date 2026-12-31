@@ -1,4 +1,13 @@
+import type { ApplicabilityRule } from '../../services/devicePolicySet';
 import { getPamBaseline } from '../../services/policyBaselineDefaults';
+
+/**
+ * Which 'pam' assignments reach a device: raw partner, and the assignment's
+ * role and OS filters, as for every other feature. One rule for the agent's
+ * config (resolveDevicePamSettings) and the UAC interception count
+ * (services/uacInterceptionCount.ts).
+ */
+export const PAM_APPLICABILITY: ApplicabilityRule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'sql' };
 
 /**
  * PAM config-policy feature ('pam') — inline settings shape.

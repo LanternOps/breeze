@@ -80,6 +80,11 @@ type VSSMetadata struct {
 
 	Warnings   []string `json:"warnings,omitempty"`
 	DurationMs int64    `json:"durationMs"`
+
+	// ShadowStorage is the space for shadow copies per drive as it was while
+	// the run read from them. Filled in when the run ends, so it is not part of
+	// the session. Absent when nothing could be read.
+	ShadowStorage ShadowStorageList `json:"shadowStorage,omitempty"`
 }
 
 // Config holds VSS provider configuration.

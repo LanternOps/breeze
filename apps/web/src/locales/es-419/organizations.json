@@ -855,10 +855,13 @@
       "success": "{{name}} restaurada — estado: {{status}}.",
       "recreateRequiredNote": "Antes de que esté completamente utilizable de nuevo: {{items}}",
       "suspendedNote": "Estaba suspendida antes de archivarse, así que se restauró como suspendida — resuelva eso antes de que la organización reanude el acceso normal.",
+      "erasureWithdrawnNote": "Se había confirmado la eliminación permanente de esta organización y aún no había comenzado. Se retiró y no se eliminó nada. Si todavía se desea, debe solicitarse de nuevo.",
       "errors": {
         "restore": "No se pudo restaurar la organización",
         "mfaRequired": "Restaurar organizaciones requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",
-        "purging": "Esta organización ya se está eliminando permanentemente y no se puede restaurar."
+        "purging": "Esta organización ya se está eliminando permanentemente y no se puede restaurar.",
+        "erasureBegun": "{{name}} no se puede restaurar: su eliminación permanente ya comenzó y es posible que parte de sus datos ya se haya eliminado.",
+        "partlyErased": "{{name}} no se puede restaurar: su eliminación permanente se interrumpió y es posible que parte de sus datos ya se haya eliminado."
       }
     },
     "add": {

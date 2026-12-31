@@ -10,7 +10,7 @@ import { db, systemDbAccessContext, withDbAccessContext, withDbTransaction, with
 import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
 import { isStatementTimeoutError } from '../db/requestStatementTimeout';
 import { commandCasPriorStatusTags } from '../services/commandCasDiagnostics';
-import { devices, deviceCommands, discoveryJobs, scriptExecutions, scriptExecutionBatches, remoteSessions, backupJobs, restoreJobs, tunnelSessions, supportSessions, organizations } from '../db/schema';
+import { devices, deviceCommands, discoveryJobs, scriptExecutions, scriptExecutionBatches, remoteSessions, backupJobs, restoreJobs, tunnelSessions, supportSessions, organizations, partners } from '../db/schema';
 import {
   handleTerminalOutput,
   getActiveTerminalSession,
@@ -34,7 +34,12 @@ import { verifiedNetworkSchema, type VerifiedNetwork } from '@breeze/shared';
 import { lockSitesForNetworkGate } from '../services/learnedNetworks/siteLock';
 import { attemptFromRecord, verifyDiscoveryResult } from '../services/learnedNetworks/verify';
 import { GATE_FAILURE_MESSAGES } from '../services/learnedNetworks/messages';
-import { enqueueBackupResults } from '../jobs/backupWorker';
+import {
+  buildBackupResultsJob,
+  queueStoredBackupResult,
+  type BackupResultsJob,
+  type ProcessResultsResult,
+} from '../jobs/backupEnqueue';
 import { deviceHasBackupCatchUp, dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
 import { enqueueSnmpPollResults, type SnmpMetricResult } from '../jobs/snmpWorker';
 import { enqueueMonitorCheckResult, recordMonitorCheckResult, type MonitorCheckResult } from '../jobs/monitorWorker';
@@ -43,13 +48,13 @@ import { getRedis, isRedisAvailable } from '../services/redis';
 import { isIP } from 'node:net';
 import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../services/deviceIpHistory';
 import { processBackupVerificationResult } from './backup/verificationService';
-import { applyBackupCommandResultToJob } from '../services/backupResultPersistence';
+import { storeBackupResult } from '../services/backupReceivedResult';
 import {
   applyVaultSyncCommandResult,
   findRecentCompletedSnapshotForDevice,
   resolveVaultForResult,
 } from '../services/vaultSyncPersistence';
-import { claimConsumeOnce, consumeDispatchedExpectation, recordDispatchedExpectation } from '../services/agentWorkExpectation';
+import { claimConsumeOnce } from '../services/agentWorkExpectation';
 import {
   applyBackupCommandAck,
   applyBackupProgress,
@@ -417,6 +422,8 @@ interface ActiveAgentConnection {
   ws: WSContext;
   partnerId: string | null;
   trustState: PartnerTrustState;
+  /** Counts the announcements of a trust change that reached this socket. */
+  trustAnnouncements?: number;
   credentialTokenHash?: string;
   credentialRevoked: boolean;
   /**
@@ -677,6 +684,15 @@ export {
   type AgentCredentialRevocationPublishResult,
 } from '../services/agentCredentialRevocation';
 
+/**
+ * The partner whose trust a socket follows: without one at the handshake, the
+ * one the upgrade authenticated. The announcement and the re-check ask here,
+ * so neither misses a socket that the other changes.
+ */
+function trustPartnerOf(conn: ActiveAgentConnection): string | null {
+  return conn.partnerId ?? conn.identity?.partnerId ?? null;
+}
+
 export async function handleTrustChanged(msg: unknown): Promise<void> {
   let parsed: unknown = msg;
   if (typeof msg === 'string') {
@@ -700,8 +716,10 @@ export async function handleTrustChanged(msg: unknown): Promise<void> {
   }
 
   for (const connection of activeConnections.values()) {
-    if (connection.partnerId === partnerId) {
+    if (trustPartnerOf(connection) === partnerId) {
+      connection.partnerId = partnerId;
       connection.trustState = trustState as PartnerTrustState;
+      connection.trustAnnouncements = (connection.trustAnnouncements ?? 0) + 1;
     }
   }
 }
@@ -1757,6 +1775,19 @@ async function updateDeviceStatus(
 }
 
 /**
+ * Only the fast way to the restore point: what the queue does not take, the
+ * sweep offers again (jobs/backupResultSweep.ts). A function of its own, so
+ * that a queue call that waits for Redis holds the id and not the result.
+ */
+function storedBackupResultDelivery(jobId: string): CommandResultAfterCommit {
+  return {
+    kind: 'afterCommit',
+    label: `backup: enqueue the result of job ${jobId}`,
+    run: async () => queueStoredBackupResult(jobId),
+  };
+}
+
+/**
  * Handle command results for commands dispatched directly via WebSocket
  * (without a deviceCommands DB record). This covers discovery scans
  * and SNMP polls which use their own job tracking tables.
@@ -2318,9 +2349,9 @@ export async function processOrphanedCommandResult(
       return;
     }
 
-    // Both guards below MUST run before consumeDispatchedExpectation: it is
-    // one-shot, and consuming it for a non-terminal signal would cause the
-    // real terminal result to be dropped later as a "replay".
+    // Both guards below MUST run before the result is stored: a job takes one
+    // result, and storing a non-terminal signal would cause the real terminal
+    // result to be ignored later as a second one.
 
     // Started-ack guard: an async-capable agent (backup_run_async) reports an
     // immediate `{"started":true}` result right after dispatch, well before
@@ -2355,184 +2386,134 @@ export async function processOrphanedCommandResult(
       return;
     }
 
-    // Integrity gate (F6): accept a backup completion only if it corresponds to a
-    // dispatch we recorded and hasn't already been consumed. This blocks a
-    // compromised agent that preemptively reports `completed` with fabricated
-    // metadata, replays a result, or re-drives an already-terminal/never-dispatched
-    // job UUID. Fail-closed: Redis unavailable ⇒ dropped (not trusted).
-    const backupExpectation = await consumeDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
-    if (!backupExpectation.ok) {
-      console.warn(
+    console.log(`[AgentWs] Processing backup result for job ${backupJob.id} from agent ${agentId}`);
+    // backup_run is not a "critical family", so the WS layer does not populate
+    // result.result from the agent's stdout. The agent forwards backup stdout
+    // as a JSON *string* in result.result (or result.stdout), never a
+    // pre-parsed object. Decode it so the schema can read snapshot id / total
+    // size / file count (F13). Without this a completed backup shows Size "-"
+    // and Storage Used stays 0 B.
+    const parsedBackup = backupCommandResultSchema.safeParse(
+      tryParseBackupResultPayload(result.result, result.stdout) ?? {});
+    const backupData = parsedBackup.success ? parsedBackup.data : undefined;
+    // A success without details at all is refused where it is recorded.
+    const ownError = result.error || result.stderr;
+    const resultError = parsedBackup.success ? ownError : unreadableBackupResultError(result.status, parsedBackup.error, ownError);
+
+    const queueJobFor = (reported: ProcessResultsResult) => buildBackupResultsJob(
+      backupJob.id,
+      backupJob.orgId,
+      backupJob.deviceId,
+      reported,
+      { actorType: 'agent', actorId: agentId, source: 'route:agentWs:backup-result' },
+      // storeBackupResult below admits only the first result of a job that was
+      // sent, so the consumer may record an attestation for it.
+      { dispatchExpectationVerified: true },
+    );
+    let resultJob: BackupResultsJob;
+    try {
+      resultJob = queueJobFor(
+        {
+          // A malformed stdout must not ride an agent-reported 'completed'
+          // through to a completed job with no snapshot. Without this, a
+          // truncated/invalid system_image result completes green and the
+          // parse error is discarded.
+          status: result.status === 'completed' && parsedBackup.success ? 'completed' : 'failed',
+          // The agent's own terminal status, carried alongside (not instead
+          // of) the outer one — `partial` cannot be expressed by the outer
+          // completed/failed pair (#3000).
+          agentStatus: backupData?.status,
+          snapshotId: backupData?.snapshotId,
+          filesBackedUp: backupData?.filesBackedUp,
+          bytesBackedUp: backupData?.bytesBackedUp,
+          uploadedBytes: backupData?.uploadedBytes,
+          warning: backupData?.warning,
+          errorCount: backupData?.errorCount,
+          referencedFiles: backupData?.referencedFiles,
+          referencedBytes: backupData?.referencedBytes,
+          backupType: backupData?.backupType,
+          metadata: backupData?.metadata,
+          systemStateManifest: backupData?.systemStateManifest,
+          layoutManifest: backupData?.layoutManifest,
+          bareMetal: backupData?.bareMetal,
+          vssMetadata: backupData?.vssMetadata,
+          snapshot: backupData?.snapshot,
+          attestation: backupData?.attestation,
+          ...(backupData && Object.keys(backupData).some(key => key.startsWith('seed')) ? {
+            ...(backupData.jobId ? {jobId: backupData.jobId} : {}),
+            seedFit: backupData.seedFit,
+            seedCoverageKind: backupData.seedCoverageKind,
+            seedSeriesId: backupData.seedSeriesId,
+            seedOrdinal: backupData.seedOrdinal,
+            seedBaseEpoch: backupData.seedBaseEpoch,
+            seedCaptureStartedAt: backupData.seedCaptureStartedAt,
+            seedCaptureEndedAt: backupData.seedCaptureEndedAt,
+            seedCutoffAt: backupData.seedCutoffAt,
+            seedFilesCovered: backupData.seedFilesCovered,
+            seedFilesCoveredOnly: backupData.seedFilesCoveredOnly,
+            seedBytesCovered: backupData.seedBytesCovered,
+            seedBytesCoveredCumulative: backupData.seedBytesCoveredCumulative,
+            seedFilesInventoried: backupData.seedFilesInventoried,
+            seedBytesInventoried: backupData.seedBytesInventoried,
+            seedFilesCarried: backupData.seedFilesCarried,
+            seedFilesReplaced: backupData.seedFilesReplaced,
+            seedFilesDroppedByFilter: backupData.seedFilesDroppedByFilter,
+            seedFilesDroppedDeleted: backupData.seedFilesDroppedDeleted,
+            seedBytesRemaining: backupData.seedBytesRemaining,
+            seedInventoryComplete: backupData.seedInventoryComplete,
+            seedStopReason: backupData.seedStopReason,
+            seedUnknownSubtrees: backupData.seedUnknownSubtrees,
+            seedOutstandingFiles: backupData.seedOutstandingFiles,
+            seedLiveRoots: backupData.seedLiveRoots,
+            seedDeclinedReason: backupData.seedDeclinedReason,
+          } : {}),
+          error: resultError,
+        },
+      );
+    } catch (err) {
+      // Scope note: this catches a ZodError from ANY strict schema of the queue
+      // payload (backupQueueJobDataSchema wraps the actor meta and the job keys
+      // too), not only the backup-result fields. That breadth is deliberate —
+      // every one of them is a deterministic server-side rejection, and
+      // describeZodIssues names which field failed.
+      if (!(err instanceof z.ZodError)) throw err;
+      captureException(err);
+      // #5413 lesson (a): a schema rejection is DETERMINISTIC — the strict
+      // queue schema (jobs/queueSchemas.ts) refused a payload the route schema
+      // already accepted, and every retry of the identical result will be
+      // refused again. The job takes a failure that names the field instead, so
+      // the class fails fast and loudly.
+      const detail = describeZodIssues(err);
+      console.error(
+        `[AgentWs] Backup result for job ${backupJob.id} was REJECTED by the queue schema ` +
+          `(${detail}) — failing the job instead of dropping the result. This is a ` +
+          'server-side schema gap: a field accepted by routes/backup/resultSchemas.ts must ' +
+          'also be declared in jobs/queueSchemas.ts (#5413).'
+      );
+      resultJob = queueJobFor({
+        status: 'failed',
+        error: `Backup result rejected by the server queue-result schema: ${detail}`,
+      });
+    }
+
+    // The agent deletes its copy when it is acknowledged, so the result is
+    // stored on the job first (services/backupReceivedResult.ts). A failure to
+    // store throws: the caller then answers with an error frame, no ack, and
+    // the agent sends the result again. This is also the integrity gate (F6):
+    // a result for a job that was never sent, and a second result for the same
+    // job, are not taken, whatever they say.
+    const stored = await storeBackupResult({ jobId: backupJob.id, deviceId: backupJob.deviceId, result: resultJob.result });
+    if (stored !== 'stored') {
+      const log = stored === 'duplicate' ? console.debug : console.warn;
+      log(
         `[AgentWs] Dropping backup result for job ${backupJob.id} from agent ${agentId}: ` +
-        `no outstanding dispatch expectation (forged, replayed, or already-consumed). reason=expectation-not-consumed`
+          (stored === 'duplicate' ? 'the job has its result already' : 'the job was never sent')
       );
       return;
     }
-    console.log(`[AgentWs] Processing backup result for job ${backupJob.id} from agent ${agentId}`);
-    try {
-      // backup_run is not a "critical family", so the WS layer does not populate
-      // result.result from the agent's stdout. Fall back to parsing stdout JSON so
-      // snapshot id / total size / file count get recorded (F13 — otherwise a
-      // completed backup shows Size "-" and Storage Used stays 0 B).
-      // The agent forwards backup stdout as a JSON *string* in result.result (or
-      // result.stdout), never a pre-parsed object. Decode it so the schema can
-      // read snapshot id / total size / file count (F13). Without this a
-      // completed backup shows Size "-" and Storage Used stays 0 B.
-      const parsedBackup = backupCommandResultSchema.safeParse(
-        tryParseBackupResultPayload(result.result, result.stdout) ?? {});
-      const backupData = parsedBackup.success ? parsedBackup.data : undefined;
-      // A success without details at all is refused where it is recorded.
-      const ownError = result.error || result.stderr;
-      const resultError = parsedBackup.success ? ownError : unreadableBackupResultError(result.status, parsedBackup.error, ownError);
-
-      if (isRedisAvailable()) {
-        // Exit the held org-scoped transaction context for the Redis
-        // round-trips (#1105) — see the note on the monitor-result branch.
-        await runOutsideDbContext(() => enqueueBackupResults(
-          backupJob.id,
-          backupJob.orgId,
-          backupJob.deviceId,
-          {
-            // A malformed stdout must not ride an agent-reported 'completed'
-            // through to a completed job with no snapshot (mirrors the inline
-            // path below). Without this, a truncated/invalid system_image
-            // result completes green and the parse error is discarded.
-            status: result.status === 'completed' && parsedBackup.success ? 'completed' : 'failed',
-            // The agent's own terminal status, carried alongside (not instead
-            // of) the outer one — `partial` cannot be expressed by the outer
-            // completed/failed pair (#3000).
-            agentStatus: backupData?.status,
-            snapshotId: backupData?.snapshotId,
-            filesBackedUp: backupData?.filesBackedUp,
-            bytesBackedUp: backupData?.bytesBackedUp,
-            uploadedBytes: backupData?.uploadedBytes,
-            warning: backupData?.warning,
-            errorCount: backupData?.errorCount,
-            referencedFiles: backupData?.referencedFiles,
-            referencedBytes: backupData?.referencedBytes,
-            backupType: backupData?.backupType,
-            metadata: backupData?.metadata,
-            systemStateManifest: backupData?.systemStateManifest,
-            layoutManifest: backupData?.layoutManifest,
-            bareMetal: backupData?.bareMetal,
-            vssMetadata: backupData?.vssMetadata,
-            snapshot: backupData?.snapshot,
-            attestation: backupData?.attestation,
-            ...(backupData && Object.keys(backupData).some(key => key.startsWith('seed')) ? {
-              ...(backupData.jobId ? {jobId: backupData.jobId} : {}),
-              seedFit: backupData.seedFit,
-              seedCoverageKind: backupData.seedCoverageKind,
-              seedSeriesId: backupData.seedSeriesId,
-              seedOrdinal: backupData.seedOrdinal,
-              seedBaseEpoch: backupData.seedBaseEpoch,
-              seedCaptureStartedAt: backupData.seedCaptureStartedAt,
-              seedCaptureEndedAt: backupData.seedCaptureEndedAt,
-              seedCutoffAt: backupData.seedCutoffAt,
-              seedFilesCovered: backupData.seedFilesCovered,
-              seedFilesCoveredOnly: backupData.seedFilesCoveredOnly,
-              seedBytesCovered: backupData.seedBytesCovered,
-              seedBytesCoveredCumulative: backupData.seedBytesCoveredCumulative,
-              seedFilesInventoried: backupData.seedFilesInventoried,
-              seedBytesInventoried: backupData.seedBytesInventoried,
-              seedFilesCarried: backupData.seedFilesCarried,
-              seedFilesReplaced: backupData.seedFilesReplaced,
-              seedFilesDroppedByFilter: backupData.seedFilesDroppedByFilter,
-              seedFilesDroppedDeleted: backupData.seedFilesDroppedDeleted,
-              seedBytesRemaining: backupData.seedBytesRemaining,
-              seedInventoryComplete: backupData.seedInventoryComplete,
-              seedStopReason: backupData.seedStopReason,
-              seedUnknownSubtrees: backupData.seedUnknownSubtrees,
-              seedOutstandingFiles: backupData.seedOutstandingFiles,
-              seedLiveRoots: backupData.seedLiveRoots,
-              seedDeclinedReason: backupData.seedDeclinedReason,
-            } : {}),
-            error: resultError,
-          },
-          {
-            actorType: 'agent',
-            actorId: agentId,
-            source: 'route:agentWs:backup-result',
-          },
-          // The expectation was consumed above; the consumer may record an
-          // attestation for this result.
-          { dispatchExpectationVerified: true },
-        ));
-      } else {
-        console.warn(`[AgentWs] Redis unavailable, marking backup job ${backupJob.id} with inline result`);
-        const persisted = await applyBackupCommandResultToJob({
-          jobId: backupJob.id,
-          orgId: backupJob.orgId,
-          deviceId: backupJob.deviceId,
-          resultStatus: result.status === 'completed' && parsedBackup.success ? 'completed' : 'failed',
-          agentStatus: backupData?.status,
-          result: {
-            ...(backupData ?? {}),
-            error: resultError,
-          },
-          dispatchExpectationVerified: true,
-        });
-        if (!persisted.applied) {
-          console.warn(`[AgentWs] Ignoring stale inline backup result for job ${backupJob.id} from agent ${agentId}`);
-        }
-      }
-    } catch (err) {
-      console.error(`[AgentWs] Failed to process backup results for ${agentId}:`, err);
-      captureException(err);
-      // Scope note: this catches a ZodError from ANY strict schema on the
-      // enqueue path (backupQueueJobDataSchema wraps the actor meta and the
-      // job keys too), not only the backup-result fields. That breadth is
-      // deliberate — every one of them is a deterministic server-side
-      // rejection, and describeZodIssues names which field failed.
-      if (err instanceof z.ZodError) {
-        // #5413 lesson (a): a schema rejection is DETERMINISTIC — the strict
-        // queue schema (jobs/queueSchemas.ts) refused a payload the route
-        // schema already accepted, and every retry of the identical result
-        // will be refused again. Re-recording the expectation here is what
-        // left three Windows file jobs `running` forever with the device
-        // online, no snapshot row and no reaper rule covering "result
-        // rejected". Fail the job loudly instead so the class fails fast.
-        const detail = describeZodIssues(err);
-        console.error(
-          `[AgentWs] Backup result for job ${backupJob.id} was REJECTED by the queue schema ` +
-            `(${detail}) — failing the job instead of dropping the result. This is a ` +
-            'server-side schema gap: a field accepted by routes/backup/resultSchemas.ts must ' +
-            'also be declared in jobs/queueSchemas.ts (#5413).'
-        );
-        try {
-          const failed = await applyBackupCommandResultToJob({
-            jobId: backupJob.id,
-            orgId: backupJob.orgId,
-            deviceId: backupJob.deviceId,
-            resultStatus: 'failed',
-            result: {
-              error: `Backup result rejected by the server queue-result schema: ${detail}`,
-            },
-          });
-          if (!failed.applied) {
-            // Guarded no-op (job already terminal/cancelled). Say so, or the
-            // log above reads as "job failed" while the row was untouched.
-            console.warn(
-              `[AgentWs] Backup job ${backupJob.id} was already terminal — schema-rejection failure not applied`
-            );
-          }
-        } catch (failErr) {
-          console.error(`[AgentWs] Failed to fail backup job ${backupJob.id} after a schema rejection:`, failErr);
-          captureException(failErr);
-          // The fail-write itself broke (transient DB/Redis). Without this the
-          // job would be left running with its expectation already consumed —
-          // the very state this branch exists to prevent. Re-arm so a
-          // legitimate agent retry can still be accepted; it will land in this
-          // same branch and get another chance to fail the job.
-          await recordDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
-        }
-        return;
-      }
-      // We already consumed the dispatch expectation but persistence failed
-      // (e.g. transient BullMQ/DB error). Re-record it so a legitimate agent
-      // retry of this same result can be accepted instead of being permanently
-      // dropped as "already-consumed". Best-effort; safe to no-op on Redis down.
-      await recordDispatchedExpectation('backup', backupJob.deviceId, backupJob.id);
-    }
+    const delivery = storedBackupResultDelivery(backupJob.id);
+    if (options.afterCommit) options.afterCommit(delivery);
+    else runAfterDbContextCommit(delivery.label, delivery.run);
     return;
   }
 
@@ -5953,7 +5934,7 @@ export function registerConnection(
   agentId: string,
   ws: { readyState: number; send(data: string): void },
   trust: {
-    partnerId: string;
+    partnerId: string | null;
     trustState: PartnerTrustState;
     parked?: boolean;
     connectionToken?: string;
@@ -6622,8 +6603,9 @@ export const AGENT_SOCKET_REVALIDATE_BATCH = 500;
  * connections of the pool, and only while Postgres does not answer.
  *
  * A batch ends within AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, so a pass over N
- * batches ends within ceil(N / this) times that: 15,000 sockets in one process
- * fit into the 30 s between two passes even when every batch times out.
+ * batches ends within ceil(N / this) times that, plus one more for the read of
+ * the partners' trust: 14,000 sockets in one process fit into the 30 s between
+ * two passes even when every read times out.
  */
 export const AGENT_SOCKET_REVALIDATE_CONCURRENCY = 2;
 
@@ -6637,7 +6619,7 @@ export interface AgentSocketRevalidation {
 const AGENT_SOCKET_BATCH_EXPIRED = Symbol('agent socket re-check batch deadline');
 
 /**
- * The device rows of one batch, or AGENT_SOCKET_BATCH_EXPIRED when they did not
+ * The rows of one query of the re-check, or AGENT_SOCKET_BATCH_EXPIRED when they did not
  * arrive within AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS, counted from here: waiting
  * for a connection included. The same limit is the transaction's
  * `statement_timeout`, counted by Postgres from the query's own start, so a
@@ -6645,7 +6627,7 @@ const AGENT_SOCKET_BATCH_EXPIRED = Symbol('agent socket re-check batch deadline'
  * the pool at most one more limit later. A connection that arrives after the
  * deadline is given back without a query.
  */
-async function readAuthorizationBatch(agentIds: string[]) {
+async function readForRecheck<T>(query: () => Promise<T[]>): Promise<T[] | typeof AGENT_SOCKET_BATCH_EXPIRED> {
   let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<typeof AGENT_SOCKET_BATCH_EXPIRED>((resolve) => {
@@ -6657,12 +6639,7 @@ async function readAuthorizationBatch(agentIds: string[]) {
   const read = runWithPoolLane('background', () => runOutsideDbContext(() =>
     withDbAccessContext(
       systemDbAccessContext('agentWs.socketRecheck'),
-      async () => (expired
-        ? []
-        : db
-          .select({ ...agentAuthorizationColumns(), agentId: devices.agentId })
-          .from(devices)
-          .where(inArray(devices.agentId, agentIds))),
+      async () => (expired ? [] : query()),
       { statementTimeoutMs: AGENT_CREDENTIAL_RECHECK_TIMEOUT_MS },
     )));
   try {
@@ -6673,6 +6650,60 @@ async function readAuthorizationBatch(agentIds: string[]) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+const readAuthorizationBatch = (agentIds: string[]) => readForRecheck(async () => db
+  .select({ ...agentAuthorizationColumns(), agentId: devices.agentId })
+  .from(devices)
+  .where(inArray(devices.agentId, agentIds)));
+
+/**
+ * Bring the partner trust that each socket carries in line with the database.
+ * A change is announced over Redis (`handleTrustChanged`); this is what finds
+ * one whose announcement was lost, or that was made while this process had no
+ * subscription. One query for the whole process, whatever the number of
+ * sockets, and none with the trust mode off.
+ *
+ * Rule: only an answer of the database changes a socket. A failed or late read
+ * leaves every socket as it is, so it neither cuts off a trusted device nor
+ * trusts one that was not; the next check is 30 seconds away. A partner that
+ * the database does not know reads as restricted, as at the handshake. A socket
+ * that got an announcement while the query ran keeps what that one said.
+ */
+async function refreshLocalPartnerTrust(): Promise<void> {
+  if (partnerTrustMode() === 'off') return;
+  const sockets = [...activeConnections.values()].flatMap((conn) => {
+    const partnerId = trustPartnerOf(conn);
+    return partnerId && conn.credentialTokenHash !== undefined && isSocketOpen(conn)
+      ? [{ conn, partnerId, announcements: conn.trustAnnouncements }]
+      : [];
+  });
+  if (sockets.length === 0) return;
+  let rows: Awaited<ReturnType<typeof readForRecheck<{ id: string; trustState: PartnerTrustState }>>>;
+  try {
+    const partnerIds = [...new Set(sockets.map(({ partnerId }) => partnerId))];
+    rows = await readForRecheck(async () => db
+      .select({ id: partners.id, trustState: partners.trustState })
+      .from(partners)
+      .where(inArray(partners.id, partnerIds)));
+  } catch (err) {
+    console.error('[AgentWs] partner trust re-check failed; every socket keeps its state:', err);
+    return;
+  }
+  if (rows === AGENT_SOCKET_BATCH_EXPIRED) {
+    console.error('[AgentWs] partner trust re-check timed out; every socket keeps its state');
+    return;
+  }
+  const trustOf = new Map(rows.map((row) => [row.id, row.trustState]));
+  let changed = 0;
+  for (const { conn, partnerId, announcements } of sockets) {
+    const trustState = trustOf.get(partnerId) ?? 'restricted';
+    if (conn.trustAnnouncements !== announcements || conn.trustState === trustState) continue;
+    conn.trustState = trustState;
+    conn.partnerId = partnerId;
+    changed += 1;
+  }
+  if (changed > 0) console.warn(`[AgentWs] partner trust re-check corrected ${changed} socket(s)`);
 }
 
 /**
@@ -6694,6 +6725,7 @@ async function readAuthorizationBatch(agentIds: string[]) {
  * Never rejects.
  */
 export async function revalidateLocalAgentSockets(stopped: () => boolean = () => false): Promise<AgentSocketRevalidation> {
+  await refreshLocalPartnerTrust();
   const sockets = [
     ...[...activeConnections]
       .filter(([, conn]) => conn.credentialTokenHash !== undefined && isSocketOpen(conn))

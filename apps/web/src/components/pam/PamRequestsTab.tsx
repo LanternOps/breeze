@@ -98,15 +98,19 @@ function withdrawReasonLabel(t: TFunction, reason: string | null | undefined): s
 }
 
 /**
- * #8971: the agent refused an approved/auto_approved request because of the
- * device user's own decision. Only those three codes are shown here; any other
- * enforcement reason is not a user decision and stays hidden.
+ * Why an approved/auto_approved request did not take effect: the device user's
+ * own decision (#8971), or Breeze could not send it in time. Any other
+ * enforcement reason stays hidden.
  */
-function userDecisionEnforcementLabel(
+function notInEffectLabel(
   t: TFunction,
   status: string,
   reason: string | null | undefined,
 ): string | null {
+  // Never sent: true after its time is over as well.
+  if (reason === 'not_dispatched_in_time' && ['approved', 'auto_approved', 'expired', 'revoked'].includes(status)) {
+    return t('pamEnforcement.notDispatchedInTime', { defaultValue: 'Not sent in time. Will not start.' });
+  }
   if (status !== 'approved' && status !== 'auto_approved') return null;
   switch (reason) {
     case 'user_declined':
@@ -117,6 +121,25 @@ function userDecisionEnforcementLabel(
       return t('pamEnforcement.declineRecordUntrusted', {
         defaultValue: 'Refused: device decision record unavailable',
       });
+    default:
+      return null;
+  }
+}
+
+/**
+ * An elevation that was ended here (expired or revoked) while the device has
+ * not confirmed it, so that the row does not look finished. The API says
+ * whether an attempt is still made (`cleanupState`).
+ */
+function openCleanupLabel(t: TFunction, r: ElevationRequest): string | null {
+  if (r.status !== 'expired' && r.status !== 'revoked') return null;
+  switch (r.cleanupState) {
+    case 'trying':
+      return t('pamEnforcement.waitingForDevice', { defaultValue: 'Not confirmed by the device yet. Breeze keeps trying.' });
+    case 'waiting':
+      return t('pamEnforcement.waitingForOther', { defaultValue: 'Waiting for another elevation on this device to end.' });
+    case 'stopped':
+      return t('pamEnforcement.notConfirmed', { defaultValue: 'Not confirmed by the device.' });
     default:
       return null;
   }
@@ -346,13 +369,31 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                           {withdrawReasonLabel(t, r.withdrawnReason)}
                         </div>
                       )}
-                      {userDecisionEnforcementLabel(t, r.status, r.enforcementReason) && (
+                      {notInEffectLabel(t, r.status, r.enforcementReason) && (
                         <div
                           className="mt-0.5 max-w-[180px] truncate text-xs text-destructive"
                           data-testid={`pam-enforcement-reason-${r.id}`}
-                          title={userDecisionEnforcementLabel(t, r.status, r.enforcementReason) ?? undefined}
+                          title={notInEffectLabel(t, r.status, r.enforcementReason) ?? undefined}
                         >
-                          {userDecisionEnforcementLabel(t, r.status, r.enforcementReason)}
+                          {notInEffectLabel(t, r.status, r.enforcementReason)}
+                        </div>
+                      )}
+                      {r.status === 'revoked' && r.endedWithAnother && (
+                        <div
+                          className="mt-0.5 max-w-[180px] text-xs text-muted-foreground"
+                          data-testid={`pam-ended-with-another-${r.id}`}
+                        >
+                          {t('pamEnforcement.endedWithAnother', {
+                            defaultValue: 'Ended early: another elevation on this device had to end.',
+                          })}
+                        </div>
+                      )}
+                      {openCleanupLabel(t, r) && (
+                        <div
+                          className="mt-0.5 max-w-[180px] text-xs text-destructive"
+                          data-testid={`pam-open-cleanup-${r.id}`}
+                        >
+                          {openCleanupLabel(t, r)}
                         </div>
                       )}
                       {r.deviceUnableAt && (
