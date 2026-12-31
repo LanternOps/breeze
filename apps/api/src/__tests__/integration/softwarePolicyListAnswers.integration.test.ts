@@ -93,7 +93,7 @@ describe.each(WRITERS)('%s and a policy with both kinds of entry', (_name, save)
     const blocklist = await insertListPolicy({ orgId: a.organization.id }, { mode: 'blocklist', rules: BLOCKLIST });
     const allowlist = await insertListPolicy({ orgId: a.organization.id }, { mode: 'allowlist', rules: ALLOWLIST });
 
-    for (const lists of [null, { software: [{ name: 'Example Editor' }] }]) {
+    for (const lists of [null, { software: [{ name: 'Example Editor' }], allowUnknown: true }]) {
       for (const policyId of [blocklist, allowlist]) {
         const outcome = await save(a, policyId, lists);
         expect(outcome.ok, JSON.stringify(outcome.body)).toBe(true);
@@ -107,7 +107,7 @@ describe.each(WRITERS)('%s and a policy with both kinds of entry', (_name, save)
     expect(await storedRules(blocklist)).toEqual({
       software: [{ name: 'Example Editor', since: expect.any(String) }],
       approved: BLOCKLIST.approved,
-      allowUnknown: false,
+      allowUnknown: true,
     });
     expect(await storedRules(allowlist)).toEqual({
       software: [{ name: 'Example Editor' }],
