@@ -18,7 +18,6 @@ components/settings/OrgPortalUsersEditor.tsx
 components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx
-components/software/DeploymentList.tsx
 components/software/SoftwareVersionManager.tsx
 components/topology/TopologyTemplateApply.tsx
 lib/dateTimeFormat.ts

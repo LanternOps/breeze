@@ -232,6 +232,7 @@
       "offline": "Çevrimdışıyken kuyruğa alındı — 1 saat sonra süresi dolar",
       "delivered": "İletildi — yürütülmeyi bekliyor",
       "noExpected": "Atlandı — beklenen saat dilimi yok",
+      "otherOrganization": "Gönderilmedi: cihaz artık bu raporun kuruluşunda değil.",
       "outcomes": "Komut sonuçları",
       "checking": "Geçerli beklenen saat dilimi denetleniyor"
     },
