@@ -2,6 +2,17 @@
 
 Branch: `feature/15690-device-questions-on-devices-list/wave-15702`. **No pull request**, as asked; the text for it is below.
 
+## Round 2: the independent review
+
+Verdict: **"merge after fixes"**. The seven facts give the same SQL as `main`, and the restructuring made no cycle.
+
+1. **A missing count of threats**: agreed. Storing is unchanged; the comments, the field's documentation (`packages/shared`), the release note and the pull request text now say that such a report is stored as 0, so "is 0" finds it and the export says "None reported".
+2. **An empty account summary**: agreed and fixed. The agent never sends `{}` for "none": every platform sends a list and both counts (`agent/internal/security/status.go:835-840`, `:853-858`, `:906-911`, `agent/internal/security/local_admin_group_probe.go:357-364`). A count that the summary does not give is unknown now, in the one function behind the list, sort, filters, tiles and export (`largestReported` in `securityStatusValues.ts`), with tests for the list, tiles, sort, export and the admin audit page. That page has its own reader, which already read `{}` as not reported.
+3. **The sort by recovery key**: agreed. Written at the sort and in the field's documentation, pinned by a test in both directions.
+4. **Missing tests**: added. Class All is paged through all fifteen sort keys both ways (23 rows, pages of 10): no device twice, none missing, the order of the whole list. A report without a count of threats goes through the real ingest and is checked in the list, filters, tiles and export.
+5. **`isNull` with a value next to it**: agreed, no change. The value is ignored, as for the other fields of the list, and the web itself sends an empty one.
+6. **The measurement**: its tables are only in this file; the pull request text names the five fields and that a later wave can store them.
+
 ## Read this first: what other waves are built on
 
 **1. The measurement said no for five fields.** `encryptionStatus`, `encryptionMethod`, `passwordPolicyCompliant`,
@@ -41,6 +52,7 @@ wave's file) allows class All only for the sort key of a fact: it refuses those 
 | Export: Not reported, Unknown, None reported | done, for the five page fields too |
 | `ready/security.ts` on | done |
 | The deciding measurement | done: five fields over the limit, see above |
+| Account counts of a summary that states none are unknown (round 2) | done |
 | A NUL character in a text value is refused | done: 400, "securityStatus.encryptionMethod takes text without a NUL character" |
 | Shared definition, compiler and projection take the same operators | done, tested for every field and operator |
 | Rows, counts, export and targets for each caller of the rigor table | done |
@@ -77,6 +89,8 @@ Some requests of table (a) were near the limit, and such an answer can differ fr
 
 ## Today's answers against the new ones
 
+This was the first round. Since round 2 one more answer differs, on purpose: an account count that the summary does not state is unknown, and was 0.
+
 The projection before and after the move, on one set of real rows (all of the projection suite's report shapes, a network and a
 manual device), for every field, operator and value, three callers, all sorts, the values, the export and the tiles: 2,909 answers.
 Different are only: the account counts' `isNull`/`isNotNull` (a 400 before), the order of the words in the refusals of
@@ -100,6 +114,8 @@ file has no part per family, and five suites use it for OneDrive.
 
 ## Seen red
 
+- Round 2: "an empty account summary is no count …" failed with 0 and 0 where unknown was wanted. With the lower bound taken out of `largestReported`, its negative count fails too.
+  The tests for the threat count, the recovery key order, the paging and the admin audit page passed at once: they pin today's behaviour.
 - Before the move: 13 unit cases (no compiler, no read, a blank export cell, `0` for no threats, not the fact's own function).
 - With the family switched off: "each fact finds the same devices …", "a fact without its projection reads each report once", both caller cases, each with "Unknown filter field".
 - **Not** seen red: "class all sorts by each fact" and "each field tells not reported, unknown and zero apart" (today's behaviour, kept), and "a group's rule
@@ -110,39 +126,45 @@ file has no part per family, and five suites use it for OneDrive.
 Review run: in-session reviewer subagent. One blocker, five nits, no fault in the production code; all fixed:
 an old suite still expected a blank firewall cell in the export; one rule with two families that each have a read was no longer tested;
 three comments were stale; the two new work cases now also bound key look-ups and require that a condition decides.
-The review ran before deviation 2, which my own wider test run asked for; no reviewer has read that restructuring.
+The review ran before deviation 2, which my own wider test run asked for; only the independent review of round 2 has read that restructuring.
+
+Round 2, review run: in-session reviewer subagent on the round's diff. No blocker, three nits, all fixed: a negative count without a list was untested,
+two file headers did not name the account counts as an exception, and a changed fixture had dropped a case.
 
 ## Checks
 
-All on the final code unless marked. The last merge of `main` came after them; the fact, projection and engine fact tests were run again on it and passed.
+On the final code of round 2 unless marked. The last merge of `main` (nine commits, no file of this wave) came after them; the API unit and contract row was run again on the merged code and passed, the others were not.
 
 | Check | Result |
 |---|---|
-| Integration: `deviceListSecurity*` (5 suites), `deviceFactGroupSql`, `deviceFactValues`, `deviceListExport`, `deviceListTargets`, `deviceListQuery.rls`, `deviceListQueryCounts`, `securityUnmeasuredValues`, `securityPasswordShare` | 13 files, 163 passed |
-| Integration: `deviceListOneDrive*` (before the last restructuring, in a run of 10 files, 133 passed) | passed |
-| API unit: all contract tests, `deviceFacts`, `deviceListQuery`, filter engine and catalog, rules, groups, list routes | 348 files, 11,224 passed, 3 skipped |
-| API unit: the 160 files that mock `drizzle-orm` without its real module, `routes/security`, `routes/agents` (before the last restructuring) | 15 files did not load and 3 contract cases failed; fixed, and those files run again: all passed |
+| Integration: `deviceListSecurity*` (5 suites), `deviceListOneDrive*`, `deviceFactGroupSql`, `deviceFactValues`, `deviceListExport`, `deviceListTargets`, `deviceListQuery.rls`, `deviceListQueryCounts`, `securityUnmeasuredValues`, `securityPasswordShare` | 15 files, 188 passed |
+| Integration: `deviceListSecurityReadings`, `securityUnmeasuredValues` again, after the review's three nits (tests and comments) | 12 passed |
+| API unit: all contract tests, `deviceFacts`, `deviceListQuery`, filter engine and catalog, rules, groups, list routes, `routes/security` | 376 files, 11,745 passed, 3 skipped |
+| API unit: the 160 files that mock `drizzle-orm` without its real module, `routes/agents` (round 1, before the last restructuring) | 15 files did not load and 3 contract cases failed; fixed, and those files run again: all passed |
 | Web unit: catalog parity, refused fields, `components/security` | 70 files, 1,350 passed |
 | Shared unit: `deviceFacts`, `constants` | 18 files, 152 passed |
-| `integration-suites` registration test | 26 passed, no line needed |
+| `integration-suites` registration test (round 1; round 2 adds no suite) | 26 passed, no line needed |
 | `pnpm pre-pr` | 62 passed, 1 failed: the API typecheck's test half ran out of memory |
-| API typecheck | source half passed; the 18 test files this wave changes passed on their own; the whole test half is left to CI |
+| API typecheck | source half passed; the test files this wave changes passed on their own (4 of them again in round 2); the whole test half is left to CI |
 
 ## Not verified
 
 - The API typecheck over all test files, the whole API unit suite, the whole web suite, and every integration suite not named above: left to CI.
 - `wave-15708`, `wave-15700` and `wave-15700b` together with this branch: read or not at all, never merged or run.
 - A group rule on a security fact through the production registry: groups are closed, and `deviceFactGroupSql` opens them with a mock.
+- The measurement after round 2: it ran before the change to the account counts, and was not repeated.
 - The measurement on other hardware or on real customer data.
 - Nothing was looked at in a browser.
 
 ## In a browser
 
-Nothing until W4. With W4: on Devices, filter by "Firewall is unknown" and "Threats is greater than 0", sort class All by antivirus, and export:
+Nothing until W4: the account counts of round 2 change only for a summary that agents do not send. With W4: on Devices, filter by "Firewall is unknown" and "Threats is greater than 0", sort class All by antivirus, and export:
 the empty cells say Not reported or Unknown.
 
 ## Decisions for the owner
 
+0. **Should `GET /security/password-policy` and the assistant's password policy view also give no count instead of 0?** Both still answer 0 accounts for a
+   missing or empty summary (`apps/api/src/routes/security/compliance.ts:299-300`, `apps/api/src/services/aiToolsSecurityCompliance.ts:213`). No page reads those numbers. Not changed: a public answer, in files outside this wave.
 1. **Do the five fields get a stored value?** The plan gives that a wave of its own, with a migration. Until then they are filters on the
    security pages only, and no group can be built on them. Recommended: yes, for encryption status and password policy first.
 2. **Measure again elsewhere before that?** The specification's first measurement answered several requests that are over the limit here.
@@ -154,7 +176,8 @@ One private note for the orchestrator: the cost of the five fields, `apps/api/sr
 ## Release note
 
 The device list API (`POST /devices/query`) can filter by antivirus, firewall, threat and recovery key facts without naming a projection.
-Encryption and password policy filters still need `include: securityStatus`.
+Encryption and password policy filters still need `include: securityStatus`. A report without a count of threats counts as 0 threats, and the export writes 0 as "None reported".
+On the Password policy page, a device whose report states no account count shows no count instead of 0.
 
 (The plan's sentence also names encryption and password policy; after the measurement that would be wrong.)
 
@@ -166,22 +189,27 @@ Title: `feat(api): security fields for every device list`
 > status, real-time protection, firewall, threats and recovery key. Each is compiled in one place
 > (`services/deviceFacts/security.ts`), and the `securityStatus` projection uses the same functions.
 >
-> - A device without a report, a report without the value, and 0 are three answers. The export says "Not reported", "Unknown" and "None reported".
-> - Local and admin account counts take "is unknown" and "is known", with the projection.
+> - A device without a report, a report without the value, and 0 are three answers, except for threats: a report without a count is stored
+>   as 0, so "is 0" finds it and the export says "None reported". How reports are stored does not change here.
+> - The export says "Not reported" and "Unknown" for the two empty answers.
+> - Local and admin account counts take "is unknown" and "is known", with the projection. A summary that states no count, such as an empty one, is unknown; it was 0.
+> - A sort by recovery key does not put devices without a report last, for the key is not read from the report.
 > - A text value with a NUL character is refused with a message that names the field.
 > - Rows, tile counts, export and "all matching" give each caller the devices of its own organizations and sites.
 >
-> **The measurement that decides** (10,000 devices, three runs): encryption status, encryption method, password policy, local accounts and admin
-> accounts were over the limit alone with a sort, or with two others. They are not in the shared definition and stay filter fields of the
-> projection. (Tables: `HANDOFF.md`, "The measurement".)
+> **Five fields stay with the projection:** encryption status, encryption method, password policy, local accounts and admin accounts. They are not in the
+> shared definition; a request filters by them when it includes `securityStatus`. A later wave can store their values and make them facts.
 >
 > No migration, setting, permission or flag. Group rules stay closed.
 >
 > **Tests that changed because the five fields are no facts:** the shared definition's, the engine's, the list's and the rules' tests name other facts.
 >
-> **Evidence.** See "Checks" in the handoff.
+> **Evidence.** Integration, the security, OneDrive, export, targets, counts, row security and group suites: 15 files, 188 passed. API unit with all
+> contract tests: 376 files, 11,745 passed, 3 skipped. Web: 70 files, 1,350 passed. Shared: 18 files, 152 passed. `pnpm pre-pr`: all but the API
+> typecheck's test half, which ran out of memory; the source half and the test files changed here passed.
 >
-> **Not verified.** See "Not verified" in the handoff.
+> **Not verified.** The API typecheck over all test files, the whole API and web unit suites and the other integration suites (CI); the web wave on top
+> of this branch; nothing was looked at in a browser, as only an account count that no agent leaves out changes on a page before the web wave.
 >
 > Review run: in-session reviewer subagent.
 >
