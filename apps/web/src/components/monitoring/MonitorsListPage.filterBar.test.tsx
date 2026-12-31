@@ -511,7 +511,7 @@ describe('a switch that takes its row out of the filter', () => {
     press('disk');
     screen.getByTestId('monitors-filter-search').focus();
     await waitFor(() => expect(shown()).toEqual(['offline']));
-    expect(screen.getByTestId('monitors-filter-search')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('monitors-filter-search')).toHaveFocus());
   });
 
   it('says that the row was switched when it stays, and not when the write is refused', async () => {

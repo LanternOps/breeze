@@ -11,9 +11,10 @@
  */
 
 import { findVariableTokens, type TenantVariable } from '@breeze/shared';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { asList } from '@/lib/asList';
 import { fetchWithAuth } from '@/stores/auth';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '@/components/shared/states/loadError';
 
 /** One offerable variable. `value` is deliberately absent — pickers insert keys, never values. */
 export interface TenantVariableEntry {
@@ -56,12 +57,38 @@ export function toTenantVariableEntries(rows: readonly TenantVariable[]): Tenant
  */
 export async function fetchTenantVariableEntries(): Promise<TenantVariableEntry[]> {
   try {
-    const response = await fetchWithAuth('/tenant-variables?limit=200');
-    if (!response.ok) return [];
-    return toTenantVariableEntries(asList<TenantVariable>(await response.json()));
+    return await readTenantVariableEntries();
   } catch {
     return [];
   }
+}
+
+/** The same read, for a caller that says when it failed. */
+async function readTenantVariableEntries(): Promise<TenantVariableEntry[]> {
+  const response = await fetchWithAuth('/tenant-variables?limit=200');
+  if (!response.ok) throw loadErrorFromStatus(response.status);
+  return toTenantVariableEntries(asList<TenantVariable>(await response.json()));
+}
+
+/** The variables at mount, and why they are not there when they could not be read. */
+export function useTenantVariablesRead(): { entries: TenantVariableEntry[]; error: LoadError | null; retry: () => Promise<void> } {
+  const [read, setRead] = useState<{ entries: TenantVariableEntry[]; error: LoadError | null }>({ entries: [], error: null });
+  const mounted = useRef(true);
+  const retry = useCallback(async () => {
+    let next: typeof read;
+    try {
+      next = { entries: await readTenantVariableEntries(), error: null };
+    } catch (err) {
+      next = { entries: [], error: loadErrorFromThrown(err) }; // null: the session ended
+    }
+    if (mounted.current) setRead(next);
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    void retry();
+    return () => { mounted.current = false; };
+  }, [retry]);
+  return { ...read, retry };
 }
 
 /**

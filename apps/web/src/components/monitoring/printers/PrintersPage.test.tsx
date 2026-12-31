@@ -870,9 +870,9 @@ describe('PrintersPage — Open Web UI', () => {
     wire(() => Promise.resolve(res({ data: ASSET })));
     await userEvent.click(await openButton());
     expect(await screen.findByTestId('network-detail-proxy-popover')).toBeInTheDocument();
-    expect(screen.getByTestId('proxy-popover-port')).toHaveValue(80);
+    expect(screen.getByTestId('proxy-popover-page')).toHaveTextContent('80 · HTTP');
     expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveValue('dev-2');
-    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/devices?siteId=${SITE_HQ}`);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/devices?siteId=${SITE_HQ}&status=online&includeTotal=true`);
     await userEvent.click(screen.getByTestId('proxy-popover-connect'));
     await waitFor(() => expect(open).toHaveBeenCalled());
     const call = fetchMock.mock.calls.find(([url]) => url === '/tunnels/proxy-connect')!;
@@ -895,7 +895,7 @@ describe('PrintersPage — Open Web UI', () => {
   it('puts the keyboard in the panel, and back on the button on Escape', async () => {
     wire(() => Promise.resolve(res({ data: ASSET })));
     await userEvent.click(await openButton());
-    expect(await screen.findByTestId('proxy-popover-port')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveFocus());
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
     expect(await openButton()).toHaveFocus();
@@ -907,8 +907,59 @@ describe('PrintersPage — Open Web UI', () => {
     await userEvent.click(await openButton());
     screen.getByTestId('printers-search').focus();
     await act(async () => answer(res({ data: ASSET })));
-    await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-expanded', 'false'));
-    expect(screen.getByTestId('printers-search')).toHaveFocus();
+    await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-busy', 'false'));
+    await waitFor(() => expect(screen.getByTestId('printers-search')).toHaveFocus());
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
+  });
+});
+
+describe('PrintersPage — sorting the supplies', () => {
+  const names = () => desktop().getAllByTestId(/^printer-row-/).map((tr) => tr.dataset.testid!.replace('printer-row-', ''));
+
+  it('starts with what needs attention, turns the pressed column round, and goes back', async () => {
+    renderPage();
+    await waitFor(() => expect(names()[0]).toBe('p-crit'));
+    const start = names();
+    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
+    expect(names().slice(0, 2)).toEqual(['p-crit', 'p-low']);
+    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
+    expect(names().slice(0, 2)).toEqual(['p-low', 'p-crit']);
+    expect(window.location.hash).toContain('sort=-runsOut');
+    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
+    expect(names()).toEqual(start);
+    expect(window.location.hash).not.toContain('sort=');
+  });
+
+  it('exports the rows in the order on the screen', async () => {
+    renderPage();
+    await waitFor(() => expect(names()[0]).toBe('p-crit'));
+    await userEvent.click(desktop().getByTestId('printers-sort-printer'));
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    const lines = (await (downloadMock.mock.calls[0]![0] as Blob).text()).trim().split('\n').slice(1);
+    const order = ['Canon iR', 'Epson WF', 'Front Desk HP', 'Lab Xerox', 'Lexmark Office', 'Office Brother'];
+    expect(lines.map((line) => order.find((name) => line.includes(name)))).toEqual(order);
+  });
+
+  it('shows on the cards which order is on, and changes it there', async () => {
+    window.history.replaceState(null, '', '/monitoring/printers#supplies&sort=-lastReading');
+    renderPage();
+    const select = await screen.findByRole('combobox', { name: 'Sort by' });
+    expect(select).toHaveDisplayValue('Last reading, descending');
+    expect(select.parentElement).toHaveClass('sm:hidden');
+    await userEvent.selectOptions(select, 'Printer, ascending');
+    expect(window.location.hash).toContain('sort=printer');
+    expect(names()[0]).toBe('p-nodata');
+  });
+
+  it('writes every header of the row in capitals', async () => {
+    renderPage();
+    await waitFor(() => expect(names()[0]).toBe('p-crit'));
+    for (const button of desktop().getAllByTestId(/^printers-sort-/)) expect(button.closest('th')).toHaveClass('[&>button]:uppercase');
+  });
+
+  it('opens on the order that the address names', async () => {
+    window.history.replaceState(null, '', '/monitoring/printers#supplies&sort=printer');
+    renderPage();
+    await waitFor(() => expect(names()).toEqual(['p-nodata', NOT_MONITORED_ID, 'p-ok', 'p-crit', 'p-notrep', 'p-low']));
   });
 });

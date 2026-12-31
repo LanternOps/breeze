@@ -106,7 +106,7 @@ export type CommandFailure = {
  * classifier outcome — a future edit cannot quietly reintroduce a swallowed
  * body.
  */
-export const CLOUDFLARE_SWALLOWED_STATUSES = [502, 504] as const;
+export { CLOUDFLARE_SWALLOWED_STATUSES } from '../../lib/cdnSwallowedStatuses';
 
 /**
  * Deterministic refusals: the agent understood a well-formed command and
@@ -285,6 +285,19 @@ export function classifyCommandFailure(
       message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
       status: 409,
       code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+    };
+  }
+
+  // The wait ended before any sender had taken the command, and closed it: it
+  // did not run and never will (#15350).
+  if (result.neverSent) {
+    return {
+      kind: ERROR_CODES.DEVICE_UNREACHABLE,
+      message: opts.mutating
+        ? 'The device could not be reached. The operation was never sent to it, so it did not run.'
+        : DEVICE_UNREACHABLE_ERROR,
+      status: 503,
+      code: ERROR_CODES.DEVICE_UNREACHABLE,
     };
   }
 

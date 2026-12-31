@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   scope: {} as Record<string, unknown>,
   target: {} as Record<string, unknown>,
 }));
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -112,10 +114,11 @@ describe('DeploymentWizard review step', () => {
     expect(within(screen.getByTestId('deployment-review-chosen')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a', 'pc-b']);
   });
 
-  it('names devices chosen in advanced targeting, and counts those whose names are not known', async () => {
+  it('names devices chosen in advanced targeting, and leaves out those that are gone', async () => {
     serveWizard(fetchMock);
     const targets = await reviewAdvanced({ type: 'devices', deviceIds: [DEVICE_A, 'gone'] });
-    await waitFor(() => expect(targets).toHaveTextContent('The name of 1 device could not be read.'));
+    expect(await screen.findByText('1 chosen device was left out: it was not found in this organization.')).toBeInTheDocument();
+    await waitFor(() => expect(targets).toHaveTextContent('1 device'));
     expect(within(targets).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a']);
   });
 
@@ -224,7 +227,7 @@ describe('words of the wizard', () => {
     await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
     next();
     // The device list of this step has no groups; Advanced has.
-    expect(screen.getByText('Select devices for deployment.')).toBeInTheDocument();
+    expect(screen.getByTestId('deployment-chosen-devices')).toHaveTextContent('1 device');
     expect(screen.getByText(/to deploy to a group, choose Advanced/i)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/Selecting a group/);
     next();

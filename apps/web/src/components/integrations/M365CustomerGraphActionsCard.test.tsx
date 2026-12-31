@@ -584,7 +584,6 @@ describe("M365CustomerGraphActionsCard", () => {
   });
 
   it("warns and disconnects through runAction against the actions path", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     fetchWithAuthMock
       .mockResolvedValueOnce(makeResponse(envelope({ connection: connection() })))
       .mockResolvedValueOnce(makeResponse({ connection: connection({ status: "revoked" }) }))
@@ -592,6 +591,13 @@ describe("M365CustomerGraphActionsCard", () => {
 
     render(<M365CustomerGraphActionsCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
+    const question = await screen.findByTestId("m365-actions-disconnect-dialog");
+    expect(question).toHaveTextContent("Customer Graph Actions: disconnect Northwind Tenant from Breeze?");
+    expect(question).toHaveTextContent(
+      "Disconnecting stops Breeze from using this connection. Microsoft tenant-wide consent remains until a customer administrator removes it in Microsoft Entra.",
+    );
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("m365-actions-disconnect-confirm"));
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3));
     expect(runActionMock).toHaveBeenCalledTimes(1);
@@ -600,7 +606,27 @@ describe("M365CustomerGraphActionsCard", () => {
       `/m365/customer-graph-actions/connections/${CONNECTION_ID}/disconnect?orgId=${ORG_A}`,
       { method: "POST" },
     );
-    confirm.mockRestore();
+  });
+
+  it("sends nothing when the disconnect question is cancelled", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection() })));
+    render(<M365CustomerGraphActionsCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
+    await screen.findByTestId("m365-actions-disconnect-dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("m365-actions-disconnect-dialog")).not.toBeInTheDocument();
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the disconnect question when the organization changes under it", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection() })));
+    const view = render(<M365CustomerGraphActionsCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Breeze" }));
+    await screen.findByTestId("m365-actions-disconnect-dialog");
+    state.currentOrgId = ORG_B;
+    view.rerender(<M365CustomerGraphActionsCard />);
+    await screen.findByRole("button", { name: "Disconnect from Breeze" });
+    expect(screen.queryByTestId("m365-actions-disconnect-dialog")).not.toBeInTheDocument();
   });
 
   it("disables every mutation without organizations:write", async () => {

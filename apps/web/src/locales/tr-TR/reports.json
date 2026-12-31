@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Güncellendi {{time}}",
       "subtitle": "Filonuz ve hizmetleriniz hakkında bilgiler",
+      "tilesAsOfNow": "Yalnızca uzaktan oturumlar tarih aralığını izler. Diğer sayılar şu anki durumu gösterir.",
       "title": "Analitik",
       "trend": {
         "operationalHealth": "Operasyonel sağlık",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Şu anda açık olan uyarılar. Tarih aralığı bu sayıları değiştirmez.",
           "count": "Sayım",
           "severity": "Önem",
           "title": "Uyarı İstatistikleri"
@@ -110,6 +112,9 @@
         "sum": "Toplam"
       },
       "coverageNote": "Sorgular yalnızca ilk {{count}} çevrimiçi cihazı kapsar. Çevrimdışı cihazlar ve daha büyük bir filonun geri kalanı dahil değildir.",
+      "coverageNone": "Şu anda çevrimiçi cihaz yok, bu yüzden sorgulanacak bir şey de yok. Çevrimdışı cihazlar dahil değildir.",
+      "coverageOnline_one": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
+      "coverageOnline_other": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
       "customRangeIncomplete": "Sorguyu çalıştırmak için önce başlangıç olmak üzere bir başlangıç ve bitiş tarihi seçin.",
       "description": "Çevrimiçi cihazlarınızı sorgulamak için bir ölçüm ve toplama seçin",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "CPU Kullanımı",
         "diskUsage": "Disk Kullanımı",
         "memoryUtilization": "Bellek Kullanımı",
-        "networkThroughput": "Ağ Verimi"
+        "networkThroughput": "Ağ verimi, yalnızca gelen"
       },
       "metricTypes": {
         "performance": "Performans"
@@ -339,7 +344,30 @@
       "loading": "Rapor yükleniyor...",
       "notFound": "Rapor bulunamadı",
       "reportsBreadcrumb": "Raporlar",
-      "title": "Raporu Düzenle"
+      "title": "Raporu Düzenle",
+      "runs": {
+        "title": "Son çalıştırmalar",
+        "description": "“Şimdi oluştur” son kaydedilen sürümü kullanır, aşağıdaki değişiklikleri değil.",
+        "open": "Çalıştırmayı aç"
+      }
+    },
+    "reportActions": {
+      "menu": "{{name}} için işlemler",
+      "scopeDenied": "Erişiminiz bu rapordaki her şeyi kapsamıyor.",
+      "deleteTitle": "Rapor silinsin mi?",
+      "deleteMessage": "\"{{name}}\" tüm çalıştırmalarıyla birlikte silinir. Bu işlem geri alınamaz.",
+      "locked": {
+        "aiSchedule": "Bu raporu yapay zeka zamanlaması yönetir.",
+        "portal": "Müşteriler bu raporu müşteri portalında görür. Kuruluşun portal ayarlarında Raporlar açıkken değiştirilemez.",
+        "series": "Bu kopya çok kuruluşlu bir rapora aittir. Bunun yerine kuruluşu o rapordan hariç tutun.",
+        "permission": "Rolünüzün bunun için izni yok.",
+        "allOrganizations": "Bunu yalnızca tüm kuruluşlara erişimi olan bir kullanıcı değiştirebilir."
+      }
+    },
+    "createLost": {
+      "message": "Sunucu yanıt vermeden bağlantı kesildi. Rapor oluşturulmuş olabilir. Yeniden oluşturmadan önce listeye bakın.",
+      "openList": "Rapor listesini yeni sekmede aç",
+      "continue": "Orada yok, devam et"
     },
     "reportPreview": {
       "charts": {
@@ -514,7 +542,6 @@
         "managedBySchedule": "Yapay zeka programı tarafından yönetiliyor",
         "openLatest": "En sonuncuyu aç"
       },
-      "confirmDelete": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz?",
       "createReport": "Rapor Oluştur",
       "description": "Altyapınız için raporlar oluşturun ve planlayın.",
       "download": "İndir",
@@ -541,6 +568,10 @@
         "pdf": "PDF"
       },
       "loading": "Raporlar yükleniyor...",
+      "search": "Ada veya kuruluşa göre ara",
+      "allTypes": "Tüm türler",
+      "allSchedules": "Tüm zamanlamalar",
+      "objects": "rapor",
       "never": "Hiçbir zaman",
       "notGeneratedYet": "Henüz oluşturulmadı",
       "success": {
@@ -631,7 +662,7 @@
       "nextZoneUnknown": "Sonraki çalıştırma gösterilmiyor: saat dilimi bilgisine erişiminiz yok.",
       "shownOfTotal": "{{total}} kayıttan {{shown}} tanesi gösteriliyor.",
       "loadMore": "Daha fazla yükle",
-      "filterOnShown": "Filtre yalnızca gösterilen raporlarda arama yapar.",
+      "filterOnShown": "Arama, sıralama ve “Göster” filtresi yalnızca gösterilen raporlara bakar.",
       "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları.",
       "oneReport": {
         "note": "Yalnızca bir raporun çalıştırmaları.",
@@ -648,7 +679,12 @@
         "updateReport": "Raporu güncelle"
       },
       "addRecipient": "Alıcı ekle",
+      "blocked": {
+        "options": "Yukarıdaki seçeneklerden biri geçerli değil. Devam etmek için düzeltin.",
+        "period": "Dönem geçerli değil. Devam etmek için düzeltin."
+      },
       "dayOfMonth": "Ayın günü",
+      "lastDayOfMonth": "Ayın son günü",
       "dayOfWeek": "Haftanın günü",
       "emailDistributionList": "E-posta dağıtım listesi",
       "errors": {
@@ -756,12 +792,13 @@
       },
       "recipients": {
         "contacts": "Kuruluş kişileri",
+        "whenSaved": "Seçiminiz rapor kaydedilirken kaydedilir, daha önce değil.",
+        "limit": "Yalnızca ilk {{max}} kişi ve raporu zaten alanlar gösterilir. Diğerlerini e-posta adresiyle ekleyin.",
         "legacy": "Eski e-posta adresleri",
         "convert": "Kişiye dönüştür",
-        "added": "Rapor alıcısı eklendi",
-        "removed": "Rapor alıcısı kaldırıldı",
         "converted": "E-posta adresi kişiye dönüştürüldü",
         "updateFailed": "Rapor alıcıları güncellenemedi",
+        "partFailed": "Rapor kaydedildi, ancak şu kişiler değiştirilemedi: {{names}}. {{reason}}",
         "convertFailed": "Bu e-posta adresi dönüştürülemedi",
         "mfaRequired": "Bir alıcıyı dönüştürmek için çok faktörlü kimlik doğrulama gerekir. Profilinizde MFA'yı etkinleştirin ve tekrar deneyin.",
         "loadFailed": "Rapor alıcıları yüklenemedi",
@@ -793,6 +830,12 @@
         }
       },
       "runTime": "Çalıştırma zamanı",
+      "runTimeZone": {
+        "org": "Çalışma saati kuruluşun saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
+        "series": "Çalışma saati her kuruluşun kendi saat dilimindedir. Kuruluşun saat dilimi yoksa şirketinizinki, o da yoksa UTC geçerlidir.",
+        "partner": "Çalışma saati şirketinizin saat dilimindedir. Şirketinizin saat dilimi yoksa UTC geçerlidir."
+      },
+      "storedTime": "Kayıtlı değer: \"{{value}}\". Siz bir saat belirleyene kadar rapor 09:00'da çalışır.",
       "schedule": "Program",
       "scheduleDetail": {
         "day": "Gün {{date}}",
@@ -909,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Bir raporu sıfırdan yapılandırın veya boş bir yapılandırmayla başlayın.",
       "newReport": "Yeni rapor",
+      "copyLimited_one": "Bu kopya yalnızca kayıtlı raporun kapsadığı {{count}} siteyi kapsar.",
+      "copyLimited_other": "Bu kopya yalnızca kayıtlı raporun kapsadığı {{count}} siteyi kapsar.",
       "custom": "Özel",
       "description": "Seçilen şablonlardan başlayın ve yayınlamadan önce ayrıntıları uyarlayın.",
       "errors": {
@@ -961,10 +1006,10 @@
         "asOfRunDate": "Çalıştırma tarihi itibarıyla",
         "format": "Biçimi"
       },
-      "success": {
-        "created": "\"{{name}}\" oluşturuldu. Raporlar listesinden oluşturun."
-      },
       "syncing": "Şablonlar senkronize ediliyor...",
+      "search": "Şablonlarda ve kayıtlı raporlarda ara",
+      "searchOnShown": "Arama ve tür filtresi yalnızca şimdiye kadar yüklenen kayıtlı raporlara bakar.",
+      "objects": "şablon",
       "template": "Şablon",
       "templates": {
         "alert_summary": {
@@ -1046,14 +1091,15 @@
       "groups": {
         "business": "İş",
         "general": "Genel",
+        "saved": "Kayıtlı raporlar",
+        "savedDescription": "Kayıtlı bir raporun seçenekleriyle yeni bir rapor başlatın.",
         "businessDescription": "Müşteri cihazlarına değil, MSP'nin kendi işine ait rakamlar — yalnızca personel için."
       },
       "delivery": {
         "contactsLoading": "Kuruluş kişileri yükleniyor…",
         "contactsFailed": "Bu kuruluşun kişileri yüklenemedi. Yine de e-posta adresi ekleyebilirsiniz.",
         "noContacts": "Bu kuruluşun e-posta adresi olan kişisi yok.",
-        "removeEmail": "{{email}} adresini kaldır",
-        "recipientsFailed": "\"{{name}}\" raporu oluşturuldu, ancak alıcılarının tümü eklenemedi. Bunları rapordan ekleyin."
+        "removeEmail": "{{email}} adresini kaldır"
       },
       "standardRange": "Standart"
     },
@@ -1287,7 +1333,6 @@
           "single": "Tek kuruluşlu",
           "combined": "Birleşik"
         },
-        "noMatches": "Bu filtreyle eşleşen rapor yok.",
         "loadFailed": "Çok kuruluşlu raporlar yüklenemedi. Diğer raporlar gösteriliyor.",
         "multiOrgBadge": "Çok kuruluşlu",
         "multiOrgBadgeTitle": "“{{name}}” çok kuruluşlu raporunun parçası",
@@ -1407,6 +1452,8 @@
       "editPage": {
         "title": "Çok kuruluşlu raporu düzenle",
         "description": "Değişiklikler “{{name}}” raporunun her kuruluştaki kopyasına uygulanır.",
+        "orgsTitle": "Kuruluşlar",
+        "orgsDescription": "Her kuruluşun kopyasının durumu. “Şimdi çalıştır” son kaydedilen sürümü kullanır, aşağıdaki değişiklikleri değil.",
         "breadcrumb": "Raporlar",
         "back": "Raporlara dön",
         "loading": "Çok kuruluşlu rapor yükleniyor…",

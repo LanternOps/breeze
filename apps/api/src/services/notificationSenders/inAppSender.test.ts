@@ -50,6 +50,9 @@ vi.mock('drizzle-orm', () => ({
   }))
 }));
 
+const grantsMock = vi.hoisted(() => vi.fn());
+vi.mock('../roleInheritance', () => ({ getRolesPermissionGrants: grantsMock }));
+
 import { sendInAppNotification, sendInAppNotificationToUsers } from './inAppSender';
 import { and, eq, sql } from 'drizzle-orm';
 import { partnerUsers } from '../../db/schema';
@@ -77,6 +80,10 @@ function createUserSelect(rows: unknown[]) {
 describe('in-app sender', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    grantsMock.mockResolvedValue(new Map([
+      ['reader', [{ resource: 'alerts', action: 'read' }]],
+      ['approver', [{ resource: 'devices', action: 'read' }]],
+    ]));
     insertMock.mockReturnValue({
       // sendInAppNotification terminates the insert with .onConflictDoNothing()
       // (the alert dedupe key), so `values` must return a chainable, not a promise.
@@ -89,7 +96,7 @@ describe('in-app sender', () => {
   it.each([true, false])('renders the subject in the in-app body (workload=%s)', async (workload) => {
     const valuesMock = vi.fn().mockReturnValue({ onConflictDoNothing: vi.fn().mockResolvedValue(undefined) });
     insertMock.mockReturnValue({ values: valuesMock });
-    selectMock.mockReturnValueOnce(createOrgSelect([{ partnerId: null }])).mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1' }]));
+    selectMock.mockReturnValueOnce(createOrgSelect([{ partnerId: null }])).mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1', roleId: 'reader' }]));
     const subjectName = workload ? 'Microsoft 365 mail backup · Example customer' : 'Server-1';
     await sendInAppNotification({ alertId: 'alert-1', alertName: 'Alert', severity: 'high', message: 'Failed', orgId: 'org-1', subjectName, ownerKind: workload ? 'backup_workload' : 'device', deviceName: workload ? undefined : 'Server-1' });
     expect(valuesMock.mock.calls[0]?.[0][0]).toMatchObject({ title: 'Alert', message: workload ? `${subjectName}: Failed` : 'Failed', metadata: { subjectName, ownerKind: workload ? 'backup_workload' : 'device' } });
@@ -106,7 +113,7 @@ describe('in-app sender', () => {
 
     selectMock
       .mockReturnValueOnce(createOrgSelect([{ partnerId: 'partner-1' }]) as any)
-      .mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1' }]) as any)
+      .mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1', roleId: 'reader' }]) as any)
       .mockReturnValueOnce(createUserSelect([{ userId: 'partner-user-1' }, { userId: 'org-user-1' }]) as any);
 
     const result = await sendInAppNotification(payload);
@@ -124,6 +131,29 @@ describe('in-app sender', () => {
         return strings.join('?').includes('= ANY(') && values.includes(payload.orgId);
       })
     ).toBe(true);
+  });
+
+  it.each([
+    { about: 'an alert of site-a', extra: { siteId: 'site-a' }, told: ['no-limit', 'in-site-a', 'partner-user'] },
+    { about: 'an alert without a site', extra: { siteId: null }, told: ['no-limit', 'partner-user'] },
+    { about: 'an alert whose site the caller did not give', extra: {}, told: ['no-limit', 'partner-user'] },
+    { about: 'something else than an alert', extra: { notAboutAlert: true as const }, told: ['no-limit', 'in-site-a', 'in-site-b', 'no-sites', 'approver', 'no-role', 'partner-user'] },
+  ])('applies the site limit and the role of a member: a notice about $about', async ({ extra, told }) => {
+    const valuesMock = vi.fn().mockReturnValue({ onConflictDoNothing: vi.fn().mockResolvedValue(undefined) });
+    insertMock.mockReturnValue({ values: valuesMock });
+    selectMock
+      .mockReturnValueOnce(createOrgSelect([{ partnerId: 'partner-1' }]))
+      .mockReturnValueOnce(createUserSelect([
+        { userId: 'no-limit', roleId: 'reader', siteIds: null }, { userId: 'in-site-a', roleId: 'reader', siteIds: ['site-a'] },
+        { userId: 'in-site-b', roleId: 'reader', siteIds: ['site-b'] }, { userId: 'no-sites', roleId: 'reader', siteIds: [] },
+        { userId: 'approver', roleId: 'approver', siteIds: null }, { userId: 'no-role', roleId: null, siteIds: null },
+      ]))
+      .mockReturnValueOnce(createUserSelect([{ userId: 'partner-user' }]));
+
+    await sendInAppNotification({ alertId: 'alert-1', alertName: 'Alert', severity: 'high', message: 'Failed', orgId: 'org-1', ...extra });
+
+    expect(valuesMock.mock.calls[0]?.[0].map((row: { userId: string }) => row.userId)).toEqual(told);
+    expect(grantsMock).toHaveBeenCalledTimes('notAboutAlert' in extra ? 0 : 1);
   });
 
   it('returns zero notifications when no org or partner recipients are eligible', async () => {
@@ -159,7 +189,7 @@ describe('in-app sender', () => {
 
     selectMock
       .mockReturnValueOnce(createOrgSelect([{ partnerId: null }]) as any)
-      .mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1' }]) as any);
+      .mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1', roleId: 'reader' }]) as any);
 
     const result = await sendInAppNotification({
       alertId: 'alert-1',
@@ -184,7 +214,7 @@ describe('in-app sender', () => {
 
     selectMock
       .mockReturnValueOnce(createOrgSelect([{ partnerId: null }]) as any)
-      .mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1' }]) as any);
+      .mockReturnValueOnce(createUserSelect([{ userId: 'org-user-1', roleId: 'reader' }]) as any);
 
     await sendInAppNotification({
       alertId: 'alert-2',

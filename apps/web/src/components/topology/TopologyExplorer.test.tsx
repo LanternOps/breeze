@@ -64,7 +64,7 @@ it('provides keyboard-equivalent list inspection and preserves conflict drafts',
   fireEvent.click(screen.getByTestId('topology-list-toggle'));
   fireEvent.click(screen.getByTestId(`topology-node-${NODE}`));
   expect(await screen.findByTestId('topology-inspector')).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Reported gateway' })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Reported gateway' })).toHaveFocus());
   await layoutApplied();
   fireEvent.click(screen.getByTestId('topology-arrange'));
   await screen.findByTestId('topology-unsaved-layout');
@@ -73,7 +73,7 @@ it('provides keyboard-equivalent list inspection and preserves conflict drafts',
   expect(screen.getByTestId('topology-unsaved-layout')).toBeVisible();
   fireEvent.keyDown(screen.getByTestId('topology-inspector'), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByTestId('topology-inspector')).not.toBeInTheDocument());
-  expect(screen.getByTestId('topology-list-toggle')).toHaveFocus();
+  await waitFor(() => expect(screen.getByTestId('topology-list-toggle')).toHaveFocus());
 });
 it('read-only users can arrange but cannot save shared coordinates', async () => {
   vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify({ ...topologyGraphFixture(), permissions: { canEdit: false, canDiagnose: false, canConfigureMonitoring: false, canMoveDevices: false } })));

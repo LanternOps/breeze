@@ -26,13 +26,14 @@ import {
   wispGrants,
 } from '../../db/schema';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
-import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
+import { buildOrgAccessClosures, siteAccessCheck, type AuthContext } from '../../middleware/auth';
 import { loadEntityForPartner } from '../../services/wisp/entityLoaders';
-import { resolveEntityRef } from '../../services/wisp/entityRefs';
+import { resolveEntityForCaller, resolveEntityRef } from '../../services/wisp/entityRefs';
 import { resolveGrantCeiling } from '../../services/wisp/grantAuthority';
 import { getOrCreateUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { getOrCreateThread } from '../../services/wisp/threads';
 import {
+  assignUserToOrganization,
   assignUserToPartner,
   createDevice,
   createOrganization,
@@ -245,6 +246,50 @@ describe('loadEntityForPartner: site fields', () => {
     });
     expect((await loadEntityForPartner('quote', q.id, t.partner.id))!.siteId).toBeNull();
     expect((await loadEntityForPartner('invoice', i.id, t.partner.id))!.siteId).toBeNull();
+  });
+});
+
+describe('resolveEntityForCaller: an AI Operator task and a site limit', () => {
+  it('resolves only for a caller who can reach the site of its device; a task without a device needs no site limit', async () => {
+    const t = await tenant();
+    const site = await createSite({ orgId: t.org.id });
+    const otherSite = await createSite({ orgId: t.org.id });
+    const user = await createUser({ partnerId: t.partner.id, orgId: t.org.id, email: `op-task-${randomUUID()}@wisp.test` });
+    const role = await createRole({ scope: 'organization', orgId: t.org.id });
+    await grantRolePermissions(role.id, [{ resource: 'ai_agents', action: 'read' }]);
+    await assignUserToOrganization(user.id, t.org.id, role.id);
+
+    const ownDevice = await createDevice({ orgId: t.org.id, siteId: site!.id });
+    const otherDevice = await createDevice({ orgId: t.org.id, siteId: otherSite!.id });
+    const { id: withoutDevice } = await seedEntity('task', t.partner.id, t.org.id, t.user.id);
+    // Two more tasks of the same agent (an organization has one agent of a kind), each on a device.
+    const [own, other] = await asSystem(async () => {
+      const [{ agentId }] = await db.select({ agentId: aiOperatorTasks.agentId }).from(aiOperatorTasks)
+        .where(eq(aiOperatorTasks.id, withoutDevice)) as [{ agentId: string }];
+      const rows = await db.insert(aiOperatorTasks).values([ownDevice, otherDevice].map((device) => ({
+        orgId: t.org.id, agentId, agentKind: 'triage' as const, agentName: 'Operator', workflowKey: 'service_recovery',
+        workflowVersion: 1, originKind: 'manual' as const, requesterUserId: t.user.id, objective: 'loader task', deviceId: device.id,
+      }))).returning({ id: aiOperatorTasks.id, deviceId: aiOperatorTasks.deviceId });
+      return [ownDevice, otherDevice].map((device) => rows.find((row) => row.deviceId === device.id)!.id) as [string, string];
+    });
+
+    const resolved = async (allowedSiteIds: string[] | undefined) => {
+      const auth = {
+        principal: { kind: 'user_session' }, user: { id: user.id, email: user.email, name: 'Tech', isPlatformAdmin: false },
+        token: null, partnerId: t.partner.id, orgId: t.org.id, scope: 'organization', accessibleOrgIds: [t.org.id],
+        ...buildOrgAccessClosures([t.org.id]), allowedSiteIds, canAccessSite: siteAccessCheck(allowedSiteIds),
+      } as unknown as AuthContext;
+      const outcome = async (id: string) => {
+        const r = await resolveEntityForCaller(auth, { kind: 'task', id });
+        return 'reason' in r ? r.reason : r.label;
+      };
+      return { own: await outcome(own), other: await outcome(other), withoutDevice: await outcome(withoutDevice) };
+    };
+
+    const label = 'Operator: loader task';
+    expect(await resolved(undefined)).toEqual({ own: label, other: label, withoutDevice: label });
+    expect(await resolved([site!.id])).toEqual({ own: label, other: 'forbidden', withoutDevice: 'forbidden' });
+    expect(await resolved([])).toEqual({ own: 'forbidden', other: 'forbidden', withoutDevice: 'forbidden' });
   });
 });
 

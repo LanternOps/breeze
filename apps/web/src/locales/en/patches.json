@@ -286,6 +286,10 @@
       "bulkInRing": "In ring {{ring}}: {{message}}",
       "bulkInAllRings": "For all rings: {{message}}",
       "loadFailed": "The patches could not be loaded.",
+      "selectAllMatching": "The matching patches could not be selected. Your selection was not changed.",
+      "tooManyToSelect": "There are too many matching patches to select at once. Narrow the list with a search or a filter.",
+      "checkFailed": "The selected patches could not be checked, so nothing was changed. Try again.",
+      "tooManyToCheck": "The list is too long to check the selected patches, so nothing was changed. Narrow it with a search or a filter and select them again.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },
     "severity": {
@@ -298,8 +302,14 @@
       "derivedNote": "Derived rating",
       "derivedTooltip": "The vendor published no rating for this update. This severity was derived from its classification and title."
     },
+    "needed": {
+      "only": "Only patches a device needs",
+      "emptyTitle": "No device needs a patch",
+      "emptyDescription": "Every reported patch is installed or no longer offered.",
+      "showAll": "Show patches no device needs"
+    },
     "approval": {
-      "pending": "Pending",
+      "pending": "Not approved",
       "approved": "Approved",
       "declined": "Declined",
       "deferred": "Deferred",
@@ -341,10 +351,6 @@
       "actions": "Actions"
     },
     "releaseUnknown": "Unknown",
-    "pagination": {
-      "rowsPerPage": "Rows per page",
-      "pageStatus": "Page {{current}} of {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Install failed on {{count}} device",
       "badgeDevices_other": "Install failed on {{count}} devices",
@@ -369,6 +375,14 @@
       "id": "Catalog ID {{id}}",
       "title": "Another catalog entry has the same title. Each is approved separately."
     },
+    "bulkTitles": {
+      "more": "and {{count}} more"
+    },
+    "ticksLost": {
+      "line_one": "{{count}} patch was decided or removed meanwhile and is no longer selected.",
+      "line_other": "{{count}} patches were decided or removed meanwhile and are no longer selected.",
+      "nothingLeft": "All patches this was meant for were decided or removed meanwhile. Nothing was changed."
+    },
     "bulkDecline": {
       "titleOne": "Decline {{count}} patch?",
       "titleMany": "Decline {{count}} patches?",
@@ -389,7 +403,7 @@
   },
   "patchFilters": {
     "category": "Patch",
-    "search": "Search by name, package ID, KB or CVE",
+    "search": "Search by name, vendor, package ID, KB or CVE",
     "fields": {
       "severity": "Severity",
       "status": "Approval status",
@@ -495,9 +509,7 @@
       "editTitle": "Edit update ring",
       "createTitle": "Create update ring"
     },
-    "truncatedNotice": "Showing {{shown}} of {{total}} patches. The filters here only narrow what's already loaded, so the rest can't be reached from this view — use the patches API to work through the full catalog.",
     "emptyRingSeverityNotice": "No devices in this ring yet. Device-reported severity appears once devices are assigned, so most patches read Unrated until then.",
-    "shiftedNotice": "Showing {{shown}} of {{total}} patches — the catalog changed while it was loading. Reload to see the rest.",
     "ringDelete": {
       "messageNone": "No policies use this ring. Its approval rules and schedule settings will be deleted and cannot be restored.",
       "title": "Delete {{name}}?",
@@ -588,11 +600,16 @@
       "held_versions_changed": "Cancelled before delivery: a version of a package in this install was held after it was queued. Run the install again to send the current held versions.",
       "deferred_by_decision": "Skipped: somebody deferred this patch, so it waits until its date or a new decision.",
       "declined": "Skipped: somebody declined this patch.",
-      "all_patches_left_out_by_decision": "Skipped: every update for this device was declined or deferred by somebody, so nothing was installed."
+      "all_patches_left_out_by_decision": "Skipped: every update for this device was declined or deferred by somebody, so nothing was installed.",
+      "run_not_started_in_time": "Not sent: the run did not start within 30 minutes of its time, so it was closed.",
+      "run_stopped_before_device": "Not sent: the run ended or was interrupted before it was this device's turn. A run starts installs for up to 6 hours, or until its next scheduled run, 10 at a time at each site.",
+      "maintenance_window": "Skipped: the run started late, and a maintenance window was holding patches back on this device.",
+      "policy_no_longer_applies": "Skipped: when it was this device's turn, the run's patch policy no longer applied to it."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.",
       "bitlocker_suspend_failed": "Restart held: BitLocker could not be suspended, so the device was not restarted.",
+      "install_recorded_late": "Restart held: the install ended more than 15 minutes before its result was recorded, so the device was not restarted late. Restart it when it suits.",
       "unknown": "Restart held."
     },
     "errors": {

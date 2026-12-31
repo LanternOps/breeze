@@ -213,7 +213,7 @@ describe('VulnerabilitiesCard zero-findings state (#3613)', () => {
 
 describe('FleetStatusCard failure visibility', () => {
   function renderFleet(devices: DashboardQueryState<DeviceStats>) {
-    return render(<FleetStatusCard devices={devices} offline={loaded<OfflineDevice[]>([])} alerts={loaded(alertsSummary)} />);
+    return render(<FleetStatusCard devices={devices} offline={loaded<OfflineDevice[]>([])} alerts={loaded(alertsSummary)} showOrg={false} onChanged={() => {}} />);
   }
 
   it('stays visible with an explicit failure note when the device query fails', () => {

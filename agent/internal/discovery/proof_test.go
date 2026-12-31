@@ -182,7 +182,8 @@ func TestBoundProbes_ReportBetweenTheProofAndTheWriteHoldsIt(t *testing.T) {
 		},
 		"tcp": func(_ *testing.T, b *netguard.Binding) bool {
 			openers.dialTCP = systemDialTCP
-			return len(scanPortsWith(context.Background(), b, target, []PortRange{{port, port}}, 5*time.Second, 1)) == 1
+			open, missed := scanPortsWith(context.Background(), b, target, []PortRange{{port, port}}, 5*time.Second, 1)
+			return len(open) == 1 && len(missed) == 0
 		},
 		"arp": func(_ *testing.T, b *netguard.Binding) bool {
 			sent := 0

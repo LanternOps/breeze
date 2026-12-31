@@ -103,7 +103,7 @@ function OrgContactSelect({ orgId, value, onChange, testId, placeholder }: {
       });
     return () => controller.abort();
   }, [orgId, page, attempt]);
-  const labelOf = (c: ContactOption) => c.name ?? c.email ?? c.id;
+  const labelOf = (c: ContactOption) => c.name ?? c.email ?? t('startRecipe.unnamedContact');
   return (
     <div className="space-y-1">
       <select data-testid={testId} className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -142,7 +142,7 @@ function SiteSelect({ orgId, value, onChange }: { orgId: string; value: string; 
         if (!res.ok) throw new Error(`sites ${res.status}`);
         const body = (await res.json()) as { data?: Array<{ id: string; name?: string | null }> };
         if (!Array.isArray(body.data)) throw new Error('sites malformed');
-        if (live) setSites(body.data.map((s) => ({ id: s.id, name: s.name ?? s.id })));
+        if (live) setSites(body.data.map((s) => ({ id: s.id, name: s.name ?? '' })));
       })
       // Optional field, but a failed list must say so: "No site" alone reads as "this org has none".
       .catch((err: unknown) => {
@@ -155,7 +155,7 @@ function SiteSelect({ orgId, value, onChange }: { orgId: string; value: string; 
     <div className="space-y-1">
       <select data-testid="start-recipe-site" className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{t('startRecipe.onboarding.noSite')}</option>
-        {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        {sites.map((s) => <option key={s.id} value={s.id}>{s.name || t('startRecipe.unnamedSite')}</option>)}
       </select>
       {failed && (
         <p role="alert" data-testid="start-recipe-site-error" className="text-xs text-destructive">

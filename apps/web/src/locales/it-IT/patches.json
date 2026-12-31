@@ -286,6 +286,10 @@
       "bulkInRing": "Nell'anello {{ring}}: {{message}}",
       "bulkInAllRings": "Per tutti gli anelli: {{message}}",
       "loadFailed": "Impossibile caricare le patch.",
+      "selectAllMatching": "Non è stato possibile selezionare le patch corrispondenti. La selezione non è stata modificata.",
+      "tooManyToSelect": "Le patch corrispondenti sono troppe per selezionarle tutte insieme. Restringi l'elenco con una ricerca o un filtro.",
+      "checkFailed": "Non è stato possibile verificare le patch selezionate, quindi non è stato modificato nulla. Riprova.",
+      "tooManyToCheck": "L'elenco è troppo lungo per verificare le patch selezionate, quindi non è stato modificato nulla. Restringilo con una ricerca o un filtro e selezionale di nuovo.",
       "staleList": "{{message}} Viene mostrato l'elenco caricato in precedenza, che potrebbe non essere aggiornato."
     },
     "severity": {
@@ -298,8 +302,14 @@
       "derivedNote": "Valutazione derivata",
       "derivedTooltip": "Il fornitore non ha pubblicato una valutazione per questo aggiornamento. Questa gravità è stata derivata dalla classificazione e dal titolo."
     },
+    "needed": {
+      "only": "Solo le patch necessarie a un dispositivo",
+      "emptyTitle": "Nessun dispositivo ha bisogno di una patch",
+      "emptyDescription": "Tutte le patch segnalate sono installate o non vengono più offerte.",
+      "showAll": "Mostra le patch non necessarie ad alcun dispositivo"
+    },
     "approval": {
-      "pending": "In sospeso",
+      "pending": "Non approvata",
       "approved": "Approvata",
       "declined": "Rifiutata",
       "deferred": "Rimandata",
@@ -341,10 +351,6 @@
       "actions": "Azioni"
     },
     "releaseUnknown": "Sconosciuta",
-    "pagination": {
-      "rowsPerPage": "Righe per pagina",
-      "pageStatus": "Pagina {{current}} di {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Installazione non riuscita su {{count}} dispositivo",
       "badgeDevices_other": "Installazione non riuscita su {{count}} dispositivi",
@@ -369,6 +375,14 @@
       "id": "ID catalogo {{id}}",
       "title": "Un’altra voce del catalogo ha lo stesso titolo. Ognuna viene approvata separatamente."
     },
+    "bulkTitles": {
+      "more": "e altre {{count}}"
+    },
+    "ticksLost": {
+      "line_one": "Nel frattempo {{count}} patch è stata decisa o rimossa e non è più selezionata.",
+      "line_other": "Nel frattempo {{count}} patch sono state decise o rimosse e non sono più selezionate.",
+      "nothingLeft": "Nel frattempo tutte le patch di questa azione sono state decise o rimosse. Non è stato modificato nulla."
+    },
     "bulkDecline": {
       "titleOne": "Rifiutare {{count}} patch?",
       "titleMany": "Rifiutare {{count}} patch?",
@@ -389,7 +403,7 @@
   },
   "patchFilters": {
     "category": "Patch",
-    "search": "Cerca per nome, ID pacchetto, KB o CVE",
+    "search": "Cerca per nome, fornitore, ID pacchetto, KB o CVE",
     "fields": {
       "severity": "Gravità",
       "status": "Stato di approvazione",
@@ -495,9 +509,7 @@
       "editTitle": "Modifica anello di aggiornamento",
       "createTitle": "Crea anello di aggiornamento"
     },
-    "truncatedNotice": "Vengono mostrate {{shown}} patch su {{total}}. I filtri qui restringono solo ciò che è già caricato, quindi il resto non è raggiungibile da questa vista: usa l'API delle patch per consultare il catalogo completo.",
     "emptyRingSeverityNotice": "Nessun dispositivo in questo anello. La gravità segnalata dai dispositivi compare dopo l’assegnazione dei dispositivi, quindi fino ad allora la maggior parte delle patch risulta Non valutata.",
-    "shiftedNotice": "Vengono mostrate {{shown}} patch su {{total}}: il catalogo è cambiato durante il caricamento. Ricarica per vedere il resto.",
     "ringDelete": {
       "messageNone": "Nessun criterio usa questo anello. Le sue regole di approvazione e le impostazioni di pianificazione verranno eliminate e non potranno essere ripristinate.",
       "title": "Eliminare {{name}}?",
@@ -588,11 +600,16 @@
       "held_versions_changed": "Annullato prima della consegna: una versione di un pacchetto di questa installazione è stata trattenuta dopo l'accodamento. Esegui di nuovo l'installazione per inviare le versioni trattenute attuali.",
       "deferred_by_decision": "Ignorata: qualcuno ha rimandato questa patch, che attende la data o una nuova decisione.",
       "declined": "Ignorata: qualcuno ha rifiutato questa patch.",
-      "all_patches_left_out_by_decision": "Saltato: tutti gli aggiornamenti di questo dispositivo sono stati rifiutati o rimandati, quindi non è stato installato nulla."
+      "all_patches_left_out_by_decision": "Saltato: tutti gli aggiornamenti di questo dispositivo sono stati rifiutati o rimandati, quindi non è stato installato nulla.",
+      "run_not_started_in_time": "Non inviato: l’esecuzione non è iniziata entro 30 minuti dal suo orario, quindi è stata chiusa.",
+      "run_stopped_before_device": "Non inviato: l’esecuzione è terminata o è stata interrotta prima del turno di questo dispositivo. Un’esecuzione avvia installazioni per un massimo di 6 ore, o fino alla successiva esecuzione pianificata, 10 alla volta in ogni sito.",
+      "maintenance_window": "Saltato: l’esecuzione è iniziata in ritardo e una finestra di manutenzione tratteneva le patch su questo dispositivo.",
+      "policy_no_longer_applies": "Saltato: quando è arrivato il turno di questo dispositivo, il criterio di patch dell’esecuzione non gli si applicava più."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Riavvio trattenuto: l’agente è troppo vecchio per sospendere BitLocker. Aggiorna l’agente oppure riavvia il dispositivo senza sospendere BitLocker.",
       "bitlocker_suspend_failed": "Riavvio trattenuto: non è stato possibile sospendere BitLocker, quindi il dispositivo non è stato riavviato.",
+      "install_recorded_late": "Riavvio trattenuto: l’installazione è terminata più di 15 minuti prima della registrazione del risultato, quindi il dispositivo non è stato riavviato in ritardo. Riavvialo quando è opportuno.",
       "unknown": "Riavvio trattenuto."
     },
     "errors": {

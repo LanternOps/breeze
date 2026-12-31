@@ -486,7 +486,7 @@ describe('EnrollmentKeyManager — create form site selector', () => {
       routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
       await openCreateForm();
       expect(screen.getByPlaceholderText('10 (org default)')).toBeInTheDocument();
-      expect(screen.getByText('Leave blank for 7 days (org default).')).toBeInTheDocument();
+      expect(screen.getByText('Leave blank for 7 days (org default). At most 365 days from now.')).toBeInTheDocument();
     });
 
     // #9876: direct load of /settings/enrollment-keys never runs the org
@@ -514,7 +514,7 @@ describe('EnrollmentKeyManager — create form site selector', () => {
       await screen.findByText(EMPTY);
       fireEvent.click(screen.getByText('Create Key'));
       expect(await screen.findByPlaceholderText('7 (org default)')).toBeInTheDocument();
-      expect(screen.getByText('Leave blank for 1 day (org default).')).toBeInTheDocument();
+      expect(screen.getByText('Leave blank for 1 day (org default). At most 365 days from now.')).toBeInTheDocument();
     });
 
     it('sends the resolved device count and ttlMinutes (not expiresAt) when both are blank', async () => {
@@ -532,13 +532,37 @@ describe('EnrollmentKeyManager — create form site selector', () => {
       seedDefaults();
       const calls = routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
       await openCreateForm();
+      const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16);
       fireEvent.change(screen.getByTestId('enrollment-key-expires-at'), {
-        target: { value: '2999-01-01T00:00' },
+        target: { value: nextWeek },
       });
       submitForm();
       await waitFor(() => expect(postOf(calls)).toBeTruthy());
       expect(typeof postOf(calls)?.body?.expiresAt).toBe('string');
       expect(postOf(calls)?.body?.ttlMinutes).toBeUndefined();
+    });
+
+    // #13797: the server refuses it, and said so in a toast about "ttlMinutes".
+    it('says in the form that an expiry is above the maximum, and takes the last allowed minute', async () => {
+      seedDefaults();
+      const calls = routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
+      await openCreateForm();
+      const expiry = screen.getByTestId('enrollment-key-expires-at') as HTMLInputElement;
+      const latest = expiry.max;
+      expect(Math.abs(new Date(latest).getTime() - (Date.now() + 365 * 86_400_000))).toBeLessThan(2 * 60_000);
+
+      fireEvent.change(expiry, { target: { value: '2999-01-01T00:00' } });
+      expect(screen.getByRole('alert')).toHaveTextContent('Expiry can be at most 365 days from now.');
+      expect(expiry).toHaveAccessibleDescription(expect.stringContaining('Expiry can be at most 365 days from now.'));
+      const submit = document.querySelector('form button[type="submit"]') as HTMLButtonElement;
+      expect(submit).toBeDisabled();
+      fireEvent.submit(submit.closest('form')!);
+      expect(postOf(calls)).toBeUndefined();
+
+      fireEvent.change(expiry, { target: { value: latest } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      submitForm();
+      await waitFor(() => expect(postOf(calls)).toBeTruthy());
     });
 
     it('hints in the Usage column when the count came from the default', async () => {
@@ -934,8 +958,8 @@ describe('EnrollmentKeyManager — row installer download device count (#9615)',
 
   async function openInstallerDialog(platform: 'Windows (.msi)' | 'macOS (.zip)', row = 0) {
     await screen.findAllByText('Prod key');
-    fireEvent.click(screen.getAllByTitle('Download pre-configured installer')[row]);
-    fireEvent.click(screen.getByText(platform));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Download pre-configured installer' })[row]!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: platform }));
     return (await screen.findByTestId('installer-device-count')) as HTMLInputElement;
   }
 

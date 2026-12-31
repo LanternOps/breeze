@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useId, useRef, useCallback, type ComponentType } from 'react';
+import { useMemo, useState, useEffect, useLayoutEffect, useId, useRef, useCallback, type ComponentType } from 'react';
 import { useForm, useFieldArray, Controller, type FieldErrors, type FieldPath, type UseFormRegisterReturn } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -12,7 +12,7 @@ import CollapsibleSection from './CollapsibleSection';
 import ScriptSecurityReview from './ScriptSecurityReview';
 import ScriptVariablePicker from './ScriptVariablePicker';
 import TenantVariableMenu from './TenantVariableMenu';
-import { findUnknownVariableKeys, useTenantVariables, type TenantVariableEntry } from '@/lib/tenantVariableTokens';
+import { findUnknownVariableKeys, useTenantVariablesRead, type TenantVariableEntry } from '@/lib/tenantVariableTokens';
 import HelpTooltip from '../shared/HelpTooltip';
 import CustomFieldHelp from './CustomFieldHelp';
 import { cn } from '@/lib/utils';
@@ -31,6 +31,7 @@ import {
   type ScriptFormDefaults, type ScriptFormValues, type ScriptSubmitValues,
 } from './ScriptFormSchema';
 import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
@@ -155,14 +156,32 @@ function TenantVariableBindingField({
   );
 }
 
+const ALL_OS: OSType[] = ['windows', 'macos', 'linux'];
+
 type ScriptFormProps = {
   onSubmit?: (values: ScriptSubmitValues) => void | Promise<void>;
   /** After Save, once the form no longer asks about unsaved changes. Not after the save before a test run. */
   onSaved?: () => void;
+  /** After Save, when the form was changed while it was saved: those changes are still in it. */
+  onSavedWithMore?: () => void;
   onCancel?: () => void;
+  /** Each change of a field, by the person or by the assistant. */
+  onEdit?: () => void;
   defaultValues?: ScriptFormDefaults;
   submitLabel?: string;
+  /** Why the last save was refused: shown beside Save. */
+  saveError?: string;
+  /** Whether the form holds changes that are not saved. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** The person gave the changes up in the page's own question: leaving asks no second time. */
+  discarded?: boolean;
+  /** The categories of the other scripts, offered beside the standard ones. */
+  categories?: string[];
+  /** Set when those could not be read: reads them again. */
+  categoriesUnread?: () => Promise<void>;
   loading?: boolean;
+  /** The page is at work on the script: Save and Cancel wait. */
+  held?: boolean;
   isNew?: boolean;
   // System scripts can't be re-scoped through this form (they're read-only for
   // non-system users and stay system-scope-seed-only). Hides the picker on edit.
@@ -175,10 +194,18 @@ type ScriptFormProps = {
 export default function ScriptForm({
   onSubmit,
   onSaved,
+  onSavedWithMore,
   onCancel,
+  onEdit,
   defaultValues,
   submitLabel,
+  saveError,
+  onDirtyChange,
+  discarded = false,
+  categories,
+  categoriesUnread,
   loading,
+  held = false,
   isNew = false,
   isSystemScript = false,
   scriptId,
@@ -285,6 +312,7 @@ export default function ScriptForm({
     setValue,
     setFocus,
     reset,
+    resetField,
     formState: { errors, isSubmitting, isDirty }
   } = useForm<ScriptFormValues>({
     // Sanitized on the way in: a row switched to `tenantSecret` still carries
@@ -314,6 +342,18 @@ export default function ScriptForm({
       ...defaultValues
     }
   });
+
+  // The server knows no user, so a form it drew started from the partner-wide
+  // default. Corrected as the default, so it does not count as a change.
+  const usesDefaultScope = defaultValues?.availability === undefined;
+  useLayoutEffect(() => {
+    if (usesDefaultScope && !canManagePartnerWide && getValues('availability') === 'partner') {
+      // Only a registered field can be reset, and the picker comes later (the
+      // token and the organizations are still being read) or not at all.
+      register('availability');
+      resetField('availability', { defaultValue: 'org' });
+    }
+  }, [usesDefaultScope, canManagePartnerWide, getValues, register, resetField]);
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -369,10 +409,27 @@ export default function ScriptForm({
 
   // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
   const [saved, setSaved] = useState(false);
-  useUnsavedGuard(isDirty && !saved, t('scriptForm.unsavedConfirm'));
-  const onSavedRef = useRef(onSaved);
-  onSavedRef.current = onSaved;
-  useEffect(() => { if (saved) onSavedRef.current?.(); }, [saved]);
+  const [savedWithMore, setSavedWithMore] = useState(false);
+  const hasUnsaved = isDirty && !discarded;
+  useUnsavedGuard(hasUnsaved, t('scriptForm.unsavedConfirm'));
+  useEffect(() => { onDirtyChange?.(hasUnsaved); }, [hasUnsaved, onDirtyChange]);
+  const callbacks = useRef({ onSaved, onSavedWithMore, onEdit });
+  callbacks.current = { onSaved, onSavedWithMore, onEdit };
+  // The form was set to what was saved, so what is dirty now was typed since.
+  useEffect(() => {
+    if (!saved) return;
+    setSaved(false);
+    setSavedWithMore(isDirty);
+    if (isDirty) callbacks.current.onSavedWithMore?.();
+    else callbacks.current.onSaved?.();
+  }, [saved, isDirty]);
+  useEffect(() => {
+    const subscription = watch((_values, { name }) => { if (name) callbacks.current.onEdit?.(); });
+    return () => subscription.unsubscribe();
+  }, [watch]);
+  const busy = held || (loading ?? isSubmitting);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -385,7 +442,10 @@ export default function ScriptForm({
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 's') {
         e.preventDefault();
-        formRef.current?.requestSubmit();
+        // A dialog over the form (Run, Delete) is not the form: saving would leave the page and lose it.
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+        // Unlike a press on Save, this is not stopped by the button being off.
+        if (!busyRef.current) formRef.current?.requestSubmit();
       }
     };
     window.addEventListener('keydown', handler);
@@ -393,6 +453,11 @@ export default function ScriptForm({
   }, [togglePanel]);
 
   const storedCategory = defaultValues?.category ?? '';
+  // The standard categories first; then those of the scripts, which the list's bulk action can type.
+  const offeredCategories = useMemo(() => {
+    const others = [storedCategory, ...(categories ?? [])].filter((name) => name && !categoryOptions.includes(name));
+    return [...categoryOptions, ...[...new Set(others)].sort((a, b) => a.localeCompare(b))];
+  }, [storedCategory, categories]);
   const watchLanguage = watch('language');
   const watchOsTypes = watch('osTypes');
   const watchParameters = watch('parameters');
@@ -404,7 +469,7 @@ export default function ScriptForm({
   // part of `scriptSchema`/zodResolver, which would block the save: a key may
   // legitimately be created after the script that references it, and dispatch
   // already fails those devices loudly.
-  const tenantVariables = useTenantVariables();
+  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead();
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
@@ -449,14 +514,16 @@ export default function ScriptForm({
   const severityLabel = (value: string) => t(/* i18n-dynamic */ `scriptForm.severity.${value}`);
   const osLabel = (os: OSType) => t(/* i18n-dynamic */ `scriptForm.os.${os}`);
 
+  // The order as stored, then the order of the buttons: off and on again is no change.
+  const osOrder = [...new Set([...(defaultValues?.osTypes ?? []), ...ALL_OS])];
   const handleOsToggle = (os: OSType) => {
     const current = watchOsTypes || [];
     if (current.includes(os)) {
       if (current.length > 1) {
-        setValue('osTypes', current.filter(o => o !== os));
+        setValue('osTypes', current.filter(o => o !== os), { shouldDirty: true });
       }
     } else {
-      setValue('osTypes', [...current, os]);
+      setValue('osTypes', osOrder.filter(o => o === os || current.includes(o)), { shouldDirty: true });
     }
   };
 
@@ -595,6 +662,8 @@ export default function ScriptForm({
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
       onSubmit={handleSubmit(async values => {
+        // The fields as they are saved: a comparison with the parsed `values` would find changes that nobody made.
+        const asSaved = structuredClone(getValues()) as ScriptFormValues;
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
           const submitValues: ScriptSubmitValues = {
@@ -602,6 +671,7 @@ export default function ScriptForm({
             exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping),
           };
           await onSubmit?.(submitValues);
+          reset(asSaved, { keepValues: true });
           setSaved(true);
         } catch {
           // Save failed: the page says why, and the form still asks before it is left.
@@ -699,14 +769,16 @@ export default function ScriptForm({
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('category')}
           >
-            {/* A category typed in the list's bulk action is one of these too. */}
-            {(categoryOptions.includes(storedCategory) ? categoryOptions : [storedCategory, ...categoryOptions]).filter(Boolean).map(cat => (
+            {offeredCategories.map(cat => (
               <option key={cat} value={cat}>
                 {cat}
               </option>
             ))}
           </select>
           {errors.category && <p className="text-sm text-destructive">{errors.category.message}</p>}
+          {categoriesUnread && (
+            <ReadFailed message={t('scriptForm.categoriesUnread')} onRetry={categoriesUnread} testId="script-categories-unread" />
+          )}
         </div>
 
         <div className="space-y-2 md:col-span-2">
@@ -743,7 +815,7 @@ export default function ScriptForm({
         <div className="space-y-2">
           <label className="text-sm font-medium">{t('scriptForm.fields.targetOs')}</label>
           <div className="flex flex-wrap gap-2">
-            {(['windows', 'macos', 'linux'] as OSType[]).map(os => (
+            {ALL_OS.map(os => (
               <button
                 key={os}
                 type="button"
@@ -853,6 +925,11 @@ export default function ScriptForm({
           content={watchContent ?? ''}
           onInsert={next => setValue('content', next, { shouldDirty: true })}
         />
+        {variablesError && (variablesError.kind === 'forbidden' ? (
+          <p className="text-xs text-muted-foreground" data-testid="script-variables-unread">{t('scriptForm.variables.forbidden')}</p>
+        ) : (
+          <ReadFailed message={t('scriptForm.variables.unread')} onRetry={retryVariables} testId="script-variables-unread" />
+        ))}
         {unknownVariableKeys.length > 0 && (
           <p
             data-testid="script-variable-warning"
@@ -1183,20 +1260,27 @@ export default function ScriptForm({
 
       {/* Form Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="hidden text-xs text-muted-foreground sm:block">
-          {t('scriptForm.keyboardSave', { shortcut: saveShortcut })}
-        </p>
-        <div className="flex flex-col gap-3 sm:flex-row">
+        {saveError ? (
+          <p role="alert" data-testid="script-save-error" className="min-w-0 text-sm text-destructive wrap-break-word">{saveError}</p>
+        ) : savedWithMore && isDirty ? (
+          <p role="status" data-testid="script-saved-with-more" className="min-w-0 text-sm text-muted-foreground">{t('scriptForm.savedWithMore')}</p>
+        ) : (
+          <p className="hidden text-xs text-muted-foreground sm:block">
+            {t('scriptForm.keyboardSave', { shortcut: saveShortcut })}
+          </p>
+        )}
+        <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
           <button
             type="button"
             onClick={onCancel}
-            className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
+            disabled={busy}
+            className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={busy}
             className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {isLoading ? t('common:states.saving') : resolvedSubmitLabel}

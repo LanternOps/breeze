@@ -348,6 +348,7 @@ export default function AppliesToPanel({
                   key={row.key}
                   row={row}
                   name={values.level === 'partner' ? null : (names[targetNameKey(values.level, values.targetId)] ?? null)}
+                  orgId={owner.kind === 'org' ? owner.orgId : previews[row.key]?.targetOrgId}
                   onEdit={(patch) => dispatch({ type: 'edit', key: row.key, patch })}
                   onRemove={() => dispatch({ type: 'remove', key: row.key })}
                   onRestore={() => dispatch({ type: 'restore', key: row.key })}

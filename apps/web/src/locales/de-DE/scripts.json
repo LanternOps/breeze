@@ -46,6 +46,12 @@
       "everyMinute": "Jede Minute",
       "everyNMinutes": "Alle {{count}} Minuten",
       "everyHourAtMinute": "Jede Stunde zur Minute {{minute}}",
+      "everyDayAt": "Jeden Tag um {{times}}",
+      "onWeekdays": "Jeden {{days}} um {{times}}",
+      "onMonthDay": "Am {{day}}. jedes Monats um {{times}}",
+      "onMonthDays": "An den Tagen {{days}} jedes Monats um {{times}}",
+      "exceptShortMonths": "{{schedule}}, außer in Monaten ohne diesen Tag",
+      "skippingMissingDays": "{{schedule}}; Tage, die ein Monat nicht hat, entfallen",
       "timezone": "Zeitzone: {{timezone}}",
       "quickPresets": "Schnellvoreinstellungen:",
       "presets": {
@@ -463,6 +469,7 @@
     },
     "run": {
       "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "noDevices": "„{{name}}“ lief auf keinem Gerät: Das Ziel enthält derzeit keines.",
       "starting": "Wird gestartet…",
       "view": "Lauf anzeigen",
       "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
@@ -596,20 +603,48 @@
       "exitCode": "Exit-Code"
     },
     "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "requested": "Angefordert {{time}}",
     "pageOnly": {
       "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
       "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
     },
     "actions": {
       "viewDetails": "Details anzeigen",
+      "runAgainOn": "Auf {{device}} erneut ausführen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
-      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
+      "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
+      "confirmStopOnDevice": "Sie sind dabei, {{script}} auf {{device}} zu stoppen.",
+      "stopRules": "Eine Ausführung, die das Gerät noch nicht erhalten hat, wird nicht gestartet. Andernfalls bittet Breeze das Gerät, sie zu stoppen; das kann einige Sekunden dauern. Ein Gerät, das offline ist, wird gefragt, wenn es innerhalb von 2 Stunden wieder online ist. „Sofort stoppen“ überspringt die Karenzzeit: Das Gerät beendet den Prozess, sobald es die Anforderung erhält."
     },
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",
       "cancelFailed": "Der Stopp der Ausführung ist fehlgeschlagen."
+    },
+    "stopMany": {
+      "action": "Ausführungen stoppen",
+      "title_one": "{{count}} Ausführung stoppen?",
+      "title_other": "{{count}} Ausführungen stoppen?",
+      "message": "Sie sind dabei, {{script}} auf diesen Geräten zu stoppen.",
+      "states": "Laufend: {{running}}. Wartet auf das Gerät: {{waiting}}. Gerät offline: {{offline}}.",
+      "hasEnded": "Diese Ausführung ist beendet.",
+      "noneOpen": "Auf dieser Seite kann keine Ausführung mehr gestoppt werden.",
+      "result": "{{script}} stoppen: {{result}}",
+      "asked_one": "Stopp für {{count}} Ausführung angefordert.",
+      "asked_other": "Stopp für {{count}} Ausführungen angefordert.",
+      "stopped_one": "{{count}} gestoppt.",
+      "stopped_other": "{{count}} gestoppt.",
+      "alreadyStopping_one": "{{count}} wurde bereits gestoppt.",
+      "alreadyStopping_other": "{{count}} wurden bereits gestoppt.",
+      "ended_one": "{{count}} war bereits beendet.",
+      "ended_other": "{{count}} waren bereits beendet.",
+      "unconfirmed_one": "{{count}} ohne Bestätigung des Stopps.",
+      "unconfirmed_other": "{{count}} ohne Bestätigung des Stopps.",
+      "failed_one": "{{count}} konnte nicht gestoppt werden: {{reason}}",
+      "failed_other": "{{count}} konnten nicht gestoppt werden: {{reason}}",
+      "noAnswer_one": "Keine Antwort für {{count}}: Der Stopp wurde möglicherweise angefordert. Prüfen Sie den Status.",
+      "noAnswer_other": "Keine Antwort für {{count}}: Der Stopp wurde möglicherweise angefordert. Prüfen Sie den Status."
     }
   },
   "scriptAiInput": {
@@ -696,21 +731,29 @@
   "scriptEditPage": {
     "errors": {
       "fetch": "Das Skript konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "save": "Das Skript konnte nicht gespeichert werden",
       "duplicate": "Das Skript konnte nicht dupliziert werden"
     },
     "toast": {
       "created": "Skript erstellt",
-      "saved": "Skript gespeichert"
+      "saved": "Skript gespeichert",
+      "duplicated": "Kopie erstellt. Sie bearbeiten jetzt die Kopie.",
+      "copyMade": "Kopie erstellt. Sie finden sie in der Skriptliste."
     },
     "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
       "executionHistory": "Ausführungsgeschichte",
       "duplicate": "Duplizieren",
+      "run": "Auf Geräten ausführen",
       "create": "Skript erstellen",
       "saveChanges": "Änderungen speichern"
+    },
+    "runUnsaved": "Speichern Sie Ihre Änderungen, um das Skript auszuführen: Eine Ausführung verwendet die gespeicherte Version.",
+    "duplicateUnsaved": {
+      "title": "Ohne Ihre Änderungen duplizieren?",
+      "message": "Die Kopie übernimmt die gespeicherte Version dieses Skripts. Ihre nicht gespeicherten Änderungen gehen verloren, weil die Seite zur Kopie wechselt.",
+      "confirm": "Verwerfen und duplizieren"
     },
     "breadcrumb": {
       "scripts": "Skripte",
@@ -725,7 +768,9 @@
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Bitte wählen Sie mindestens ein Gerät aus",
-      "executionFailed": "Die Ausführung ist fehlgeschlagen"
+      "executionFailed": "Die Ausführung ist fehlgeschlagen",
+      "sitesUnread": "Die Standorte konnten nicht geladen werden. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen.",
+      "sitesForbidden": "Sie haben keinen Zugriff auf die Standorte. Die Geräte lassen sich daher nicht auf einen Standort eingrenzen."
     },
     "title": "Skript ausführen",
     "fields": {
@@ -781,6 +826,11 @@
       "offlineFiltered_other": "Keine {{status}}-Geräte gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
       "showAllDevices": "Alle Geräte anzeigen"
     },
+    "leftOut": {
+      "some": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt.",
+      "counted_one": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weiteres Gerät kann dieses Skript ausführen.",
+      "counted_other": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weitere Geräte können dieses Skript ausführen."
+    },
     "orSeparator": "oder",
     "progress": {
       "submitting": "Übermittlung an {{count}} Geräte...",
@@ -835,6 +885,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Bei {{formatted}} Gerät ist nicht bekannt, ob das Skript angekommen ist, und es wird nicht erneut gesendet",
+      "deliveryUnknown_other": "Bei {{formatted}} Geräten ist nicht bekannt, ob das Skript angekommen ist, und es wird nicht erneut gesendet",
       "runsWhenOnline": "Wird ausgeführt, sobald das Gerät online ist",
       "someRunWhenOnline": "{{formatted}} von {{total}} Geräten sind nicht online: Dort läuft das Skript, sobald sie online sind",
       "someRunWhenOnline_one": "{{formatted}} von {{total}} Geräten ist nicht online: Dort läuft das Skript, sobald es online ist",
@@ -858,6 +910,7 @@
       "tooManyGroups": "Ein Lauf kann höchstens {{max}} Gruppen als Ziel haben.",
       "countingMembers": "Mitglieder werden gezählt...",
       "countFailed": "Die Mitglieder der ausgewählten Gruppen konnten nicht gezählt werden. Der Server prüft das Limit beim Ausführen.",
+      "detailsFailed": "Es konnte nicht gelesen werden, welche dieser Geräte zum Betriebssystem des Skripts passen und welche offline sind.",
       "summaryUnique": "{{count}} eindeutige(s) Gerät(e) in den ausgewählten Gruppen",
       "summaryCompatible": "{{count}} können dieses Skript ausführen (passendes Betriebssystem)",
       "summaryOffline": "{{count}} davon sind offline und laufen, sobald das Gerät online ist",
@@ -867,6 +920,7 @@
       "warningsTitle": "Hinweise vom Server",
       "confirmDescription": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
       "confirmDescriptionOffline": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{offline}} Offline-Gerät(e) laufen, sobald sie wieder online sind.",
+      "confirmDescriptionUnknown": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, Offline-Geräte laufen, sobald sie wieder online sind.",
       "confirmMembers": "Derzeit gehören {{count}} eindeutige Geräte zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
       "confirmMembersUnknown": "Die Anzahl der Geräte ist noch nicht bekannt; die Mitgliedschaft wird beim Bestätigen gelesen.",
       "errors": {
@@ -888,12 +942,12 @@
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
       "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
+      "openRun": "Die Ausführung aus diesem Link konnte nicht geöffnet werden.",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
     "loading": "Ausführungen werden geladen...",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
-      "backToScript": "Zurück zum Skript",
       "runScript": "Skript ausführen"
     },
     "breadcrumb": {
@@ -961,6 +1015,19 @@
       "source": "Quelle",
       "fallbackValue": "Ersatzwert"
     },
+    "validation": {
+      "nameRequired": "Der Skriptname ist erforderlich",
+      "categoryRequired": "Die Kategorie ist erforderlich",
+      "osRequired": "Wählen Sie mindestens ein Betriebssystem aus",
+      "contentRequired": "Der Skriptinhalt ist erforderlich",
+      "timeoutRequired": "Geben Sie ein Zeitlimit ein",
+      "timeoutWhole": "Das Zeitlimit muss eine ganze Zahl sein",
+      "timeoutMin": "Das Zeitlimit muss mindestens 1 Sekunde betragen",
+      "timeoutMax": "Das Zeitlimit darf 1 Stunde (3600 Sekunden) nicht überschreiten",
+      "exitCodeWhole": "Der Exit-Code muss eine nicht negative ganze Zahl sein",
+      "exitCodeDuplicate": "Exit-Code {{code}} ist doppelt"
+    },
+    "categoriesUnread": "Die Kategorien der anderen Skripte konnten nicht geladen werden, daher stehen nur die Standardkategorien zur Auswahl.",
     "placeholders": {
       "name": "Temporäre Dateien löschen",
       "description": "Beschreiben Sie, was dieses Skript tut ...",
@@ -996,6 +1063,7 @@
       "suppressHint": "Warnung unterdrücken – Der Exit-Code wird als Information behandelt, es wird kein Vorfall ausgelöst."
     },
     "keyboardSave": "{{shortcut}} zum Speichern",
+    "savedWithMore": "Gespeichert. Was Sie während des Speicherns geändert haben, ist noch nicht gespeichert.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1040,7 +1108,9 @@
       "insertTitle": "Variable einfügen",
       "empty": "Noch keine Variablen.",
       "secretUnavailable": "Geheim – binden Sie sie über einen Parameter mit der Quelle „Aus einer geheimen Variablen“ ein.",
-      "unknown": "Für {{keys}} existiert keine Variable – die Ausführung schlägt auf jedem Zielgerät fehl, bis Sie sie anlegen."
+      "unknown": "Für {{keys}} existiert keine Variable – die Ausführung schlägt auf jedem Zielgerät fehl, bis Sie sie anlegen.",
+      "unread": "Die Variablen konnten nicht geladen werden, daher wird auf unbekannte Variablen im Skript nicht hingewiesen.",
+      "forbidden": "Sie haben keinen Zugriff auf die Variablen, daher wird auf unbekannte Variablen im Skript nicht hingewiesen."
     },
     "parameterSources": {
       "runtime": "Wird bei der Ausführung abgefragt",
@@ -1222,31 +1292,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Skriptversionen konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
-      "rollback": "Das Rollback des Skripts ist fehlgeschlagen",
-      "rollbackFailed": "Rollback fehlgeschlagen"
+      "fetch": "Skriptversionen konnten nicht abgerufen werden"
     },
-    "currentVersion": "Aktuelle Version",
     "loading": "Versionsverlauf wird geladen...",
-    "title": "Versionsgeschichte",
-    "description": "Verfolgen Sie Skriptrevisionen und vergleichen Sie Änderungen.",
-    "activeVersion": "Aktive Version:",
-    "empty": "Kein Versionsverlauf verfügbar.",
-    "actions": {
-      "rollback": "Rollback",
-      "rollingBack": "Zurückrollen...",
-      "confirmRollback": "Rollback bestätigen"
-    },
-    "compare": {
-      "title": "Versionen vergleichen",
-      "onlyOne": "Nur eine Version verfügbar. Nehmen Sie Änderungen vor, um Unterschiede anzuzeigen.",
-      "selectTwo": "Wählen Sie zwei Versionen aus, um einen Unterschied anzuzeigen."
-    },
-    "rollbackDialog": {
-      "title": "Rollback-Skript",
-      "confirmPrefix": "Führen Sie ein Rollback zur Version durch",
-      "confirmSuffix": "Dadurch wird es zur aktiven Revision."
+    "version": "Version {{number}}",
+    "showEarlier_one": "{{count}} frühere Version anzeigen",
+    "showEarlier_other": "{{count}} frühere Versionen anzeigen",
+    "hideEarlier": "Frühere Versionen ausblenden",
+    "sameText": "Gleicher Skripttext wie die aktuelle Version",
+    "differentText": "Skripttext weicht von der aktuellen Version ab",
+    "openProposal": "Vorschlag öffnen",
+    "nameUnavailable": "Name nicht verfügbar",
+    "approvalMethod": {
+      "supervised_self": "freigegeben von der Person, die es angefordert hat",
+      "four_eyes": "von einer zweiten Person freigegeben",
+      "unattended_reviewer_gated": "unbeaufsichtigt nach einer KI-Prüfung ausgeführt",
+      "direct_ui": "in der Konsole gespeichert",
+      "automation": "von einer Automatisierung ausgeführt",
+      "unattended_mcp_principal": "unbeaufsichtigt über MCP ausgeführt"
     }
   },
   "scriptsPage": {
@@ -1257,11 +1320,14 @@
       "deleteTryAgain": "Das Skript konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
       "alreadyInLibrary": "„{{name}}“ ist bereits in Ihrer Bibliothek",
       "import": "Skript konnte nicht importiert werden",
-      "duplicate": "Das Skript konnte nicht dupliziert werden"
+      "duplicate": "Das Skript konnte nicht dupliziert werden",
+      "runLink": "Das Skript aus diesem Link ist nicht in der Liste und kann hier nicht ausgeführt werden.",
+      "linkForbidden": "Ihnen fehlt die Berechtigung, die dieser Link erfordert."
     },
     "toast": {
       "deleting": "„{{name}}“ wird gelöscht...",
       "deleteCancelled": "Skriptlöschung abgebrochen",
+      "deleteTooLate": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht",
       "deleted": "„{{name}}“ gelöscht"
     },
     "loading": "Skripte werden geladen...",
@@ -1340,6 +1406,9 @@
     "exportLimit": "Sie können bis zu {{max}} Skripte pro Bundle exportieren.",
     "importDoneTitle": "Import abgeschlossen",
     "importDoneNothing": "Es wurde nichts importiert",
+    "importDonePartly": "Nur ein Teil der Skripte wurde importiert. Die Gründe stehen unten.",
+    "importDoneFailed": "Es wurde kein Skript importiert. Die Gründe stehen unten.",
+    "importDoneSkipped": "Nichts importiert: Alle Skripte wurden übersprungen.",
     "importDoneOpen": "Skript öffnen",
     "resultActionImported": "Importiert",
     "resultActionRenamed": "Umbenannt von {{name}}",
@@ -1360,6 +1429,7 @@
     "saveFirst": "Speichern Sie das Skript einmal, um Testläufe zu aktivieren.",
     "requiredParams": "Pflichtparameter ohne Standardwerte ({{params}}) — verwenden Sie stattdessen den Dialog „Skript ausführen“.",
     "offlineWarning": "Das ausgewählte Gerät ist offline — der Lauf wartet, bis es sich wieder verbindet.",
+    "sessionsUnread": "Die Sitzungen dieses Geräts konnten nicht geladen werden, daher kann keine davon ausgewählt werden.",
     "exitCode": "Exit {{code}}",
     "viewHistory": "Verlauf anzeigen",
     "runAgain": "Erneut ausführen",
@@ -1376,7 +1446,7 @@
     },
     "errors": {
       "execute": "Testlauf konnte nicht gestartet werden",
-      "save": "Speichern fehlgeschlagen — beheben Sie die Fehler oben und versuchen Sie es erneut.",
+      "save": "Speichern fehlgeschlagen – beheben Sie, worauf das Formular hinweist, und versuchen Sie es erneut.",
       "notStarted": "Der Lauf wurde nicht gestartet (das Gerät befindet sich möglicherweise in Wartung).",
       "pollDeadline": "Noch kein Ergebnis — prüfen Sie den Ausführungsverlauf.",
       "pollFailed": "Ergebnis konnte nicht gelesen werden — der Lauf wurde möglicherweise gelöscht oder Ihr Zugriff hat sich geändert."
@@ -1402,13 +1472,24 @@
     "loading": "Wird geladen …",
     "loadError": "Dieser Vorschlag konnte nicht geladen werden.",
     "object": "Skriptvorschlag",
+    "pageName": "Skriptvorschlag",
     "evidenceErased": "Die Prüfnachweise dieses Vorschlags wurden gelöscht (die Quellorganisation wurde zusammengeführt oder die Aufbewahrungsfrist ist abgelaufen). Die daraus resultierende Skriptausführung ist weiterhin im Geräteverlauf sichtbar.",
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "savedScript": "In der Bibliothek gespeichert",
+    "openSavedScript": "Skript öffnen",
     "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
     "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
     "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
+    "findingLine": "(Zeile {{line}})",
+    "claim": {
+      "exitCode": "Das Skript endet mit Exit-Code {{code}}",
+      "serviceRunning": "Der Dienst „{{name}}“ läuft",
+      "processAbsent": "Der Prozess „{{name}}“ läuft nicht",
+      "fileExists": "Die Datei „{{path}}“ ist vorhanden",
+      "outputMatches": "Die Ausgabe entspricht „{{pattern}}“"
+    },
     "runs": "Läufe",
     "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
     "noDevices": "Kein für Sie sichtbares Zielgerät.",

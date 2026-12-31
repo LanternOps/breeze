@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { LOCK_MIN_AGENT_VERSION } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
 import {
+  lockRefusal,
   lockSkipCountsFromResult,
   lockSkipReasons,
   lockSkipTotal,
@@ -67,5 +69,27 @@ describe('lockSkipReasons (#14375)', () => {
       + `devices:devicesPage.toasts.lockReasonAgentUpgrade:{"count":1,"version":"${LOCK_MIN_AGENT_VERSION}"}`,
     );
     expect(lockSkipReasons({ macos: 0, otherOs: 0, agentUpgrade: 0 }, t)).toBe('');
+  });
+});
+
+describe('the lock reason as it is read', () => {
+  const read = i18n.t.bind(i18n) as unknown as Parameters<typeof lockSkipReasons>[1];
+
+  it.each([
+    [{ os: 'windows', agentVersion: '0.133.0' }, `Cannot be locked: needs agent ${LOCK_MIN_AGENT_VERSION} or later`],
+    [{ os: 'macos', agentVersion: '9.0.0' }, 'Cannot be locked: not supported on macOS'],
+    [{ os: 'freebsd', agentVersion: '9.0.0' }, 'Cannot be locked: not supported on this device'],
+  ])('has no count for one device: %o', (device, text) => {
+    expect(lockRefusal(device, read)).toBe(text);
+  });
+
+  it('has no count in a message about one skipped device either', () => {
+    expect(lockSkipReasons({ macos: 1, otherOs: 0, agentUpgrade: 0 }, read)).toBe('not supported on macOS');
+  });
+
+  it('counts each reason for several devices', () => {
+    expect(lockSkipReasons({ macos: 1, otherOs: 0, agentUpgrade: 2 }, read)).toBe(
+      `not supported on macOS (1), needs agent ${LOCK_MIN_AGENT_VERSION} or later (2)`,
+    );
   });
 });

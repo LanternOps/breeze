@@ -21,7 +21,16 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: vi.fn(() => ({ scope: null, orgId: null, partnerId: null })), useJwtClaims: () => ({ status: 'resolved', claims: { scope: null, orgId: null, partnerId: null } }) }));
 vi.mock('../auth/MfaPolicyOffBanner', () => ({ PARTNER_SETTINGS_SAVED_EVENT: 'breeze:partner-settings-saved', default: () => null }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('./EmailTemplatesTab', () => ({ default: () => <div data-testid="stub-email-templates-tab" /> }));
+vi.mock('./EmailTemplatesTab', async () => {
+  const { useState } = await import('react');
+  const { useUnsavedForm } = await import('./unsavedForms');
+  function StubEmailTemplates() {
+    const [text, setText] = useState('');
+    useUnsavedForm(text !== '');
+    return <div data-testid="stub-email-templates-tab"><input aria-label="stub template" value={text} onChange={(e) => setText(e.target.value)} /></div>;
+  }
+  return { default: StubEmailTemplates };
+});
 const cvEnabled = vi.hoisted(() => ({ value: true }));
 vi.mock('../../lib/useCallerVerificationEnabled', () => ({ useCallerVerificationEnabled: () => cvEnabled.value }));
 vi.mock('@/lib/api/callerVerification', async () => {
@@ -122,5 +131,45 @@ describe('PartnerSettingsPage navigation guard and form semantics (W2 Task 23)',
     render(<PartnerSettingsPage />);
     expect(await screen.findByTestId('partner-settings-ticketing-panel')).toBeTruthy();
     expect(window.location.hash).toBe('#ticketing');
+  });
+
+  it('leaving a section whose card holds typed text asks first, and Cancel keeps the section', async () => {
+    const user = await renderPage('#email-templates');
+    await user.type(screen.getByLabelText('stub template'), 'x');
+    await user.click(screen.getByTestId('partner-settings-tab-company'));
+    expect(screen.getByTestId('stub-email-templates-tab')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('stub template')).toHaveValue('x');
+    expect(window.location.hash).toBe('#email-templates');
+
+    await user.click(screen.getByTestId('partner-settings-tab-company'));
+    await user.click(screen.getByTestId('settings-discard-confirm'));
+    expect(screen.queryByTestId('stub-email-templates-tab')).toBeNull();
+    expect(window.location.hash).toBe('#company');
+  });
+
+  it.each([
+    ['is not on the list', { currentIp: '198.51.100.7', configured: true }, 'Your current IP is not in this allowlist.'],
+    ['could not be read', null, 'Couldn’t verify your current IP against this allowlist.'],
+  ])('asks in the page before it saves an IP allowlist when your address %s', async (_case, status, words) => {
+    const browserQuestion = vi.spyOn(window, 'confirm');
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/orgs/partners/me') return json({ ...PARTNERS_ME_FIXTURE, settings: { ...PARTNERS_ME_FIXTURE.settings, security: { ipAllowlist: ['203.0.113.0/24'] } } });
+      if (url === '/orgs/partners/me/ip-allowlist/status') return status ? json(status) : json({}, 500);
+      return read(url, init);
+    });
+    const user = await renderPage();
+    await user.type(screen.getByLabelText(/company name/i), '!');
+    await user.click(screen.getByTestId('partner-settings-save'));
+    expect(await screen.findByTestId('partner-ip-lockout-dialog')).toHaveTextContent(words);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(patches()).toHaveLength(0);
+
+    await waitFor(() => expect(screen.getByTestId('partner-settings-save')).not.toBeDisabled());
+    await user.click(screen.getByTestId('partner-settings-save'));
+    await user.click(await screen.findByTestId('partner-ip-lockout-confirm'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(browserQuestion).not.toHaveBeenCalled();
   });
 });

@@ -232,6 +232,7 @@
       "offline": "En cola sin conexión — vence después de 1 hora",
       "delivered": "Entregado — pendiente de ejecución",
       "noExpected": "Omitido — no hay zona horaria esperada",
+      "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
       "checking": "Verificando la zona horaria esperada actual"
     },
@@ -608,6 +609,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Todos los estados excepto descartadas",
+    "anySeverity": "Todas las gravedades",
+    "severityNotAllowed": "El enlace pide una sola gravedad. Tu rol no puede filtrar por gravedad, por lo que se muestran todas.",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
     "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
@@ -791,21 +794,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "No se pudieron cargar los detalles del dispositivo",
-    "loadingDevices": "Cargando dispositivos...",
     "deviceComparison": "Comparación de dispositivos",
     "exportPdf": "Exportar PDF",
     "pdfWindowBlocked": "El navegador bloqueó la ventana con el PDF. Permita las ventanas emergentes de este sitio y exporte de nuevo.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Enlace copiado",
     "shareLink": "Compartir enlace",
-    "failedToLoadDevices2": "No se pudieron cargar los dispositivos.",
     "retry": "Reintentar",
     "selectDevices24": "Seleccionar dispositivos (2-4)",
     "chooseTheDevicesYouWantTo": "Elija los dispositivos que desea comparar. Las URL que se pueden compartir se actualizan automáticamente.",
-    "searchByHostname": "Buscar por nombre de host",
-    "noDevicesMatchYourSearch": "Ningún dispositivo coincide con su búsqueda.",
     "limitReached": "Límite alcanzado",
-    "add": "Agregar",
     "selectedDevices": "Dispositivos seleccionados",
     "clearAll": "Borrar todo",
     "selectAtLeastTwoDevicesTo": "Seleccione al menos dos dispositivos para comenzar a comparar.",
@@ -899,6 +897,8 @@
     "refresh": "Actualizar",
     "howThisDeviceFaresAcrossEvery": "Cómo le va a este dispositivo en cada regla de cumplimiento de la Política de configuración que se le asigna.",
     "check": "Comprobar",
+    "policy": "Política",
+    "policyNotNamed": "No se pudo indicar aquí la política de esta comprobación.",
     "status": "Estado",
     "remediation": "Remediación",
     "lastChecked": "Última comprobación",
@@ -964,7 +964,7 @@
     "scriptExecutionHistory": "Historial de ejecución de scripts",
     "management": "Gestión",
     "agentSettingsAndDeviceManagement": "Configuración de agentes y administración de dispositivos",
-    "config": "Configuración",
+    "config": "Políticas aplicadas",
     "resolvedConfigurationFromAllAssignedPolicies": "Configuración resuelta de todas las políticas asignadas.",
     "security": "Seguridad",
     "playbooks": "Playbooks",
@@ -1111,6 +1111,7 @@
         "enableProxy": "Proxy de red",
         "clipboardHostToViewer": "Portapapeles desde el dispositivo",
         "clipboardViewerToHost": "Portapapeles hacia el dispositivo",
+        "blankWallpaper": "Oscurecer el fondo de pantalla",
         "sessionPromptMode": "Aviso de sesión",
         "consentUnavailableBehavior": "Cuando nadie responde",
         "requireSignedReleaseToken": "Se requiere token de liberación firmado",
@@ -1535,6 +1536,12 @@
     "reportUsageMore": "y {{count}} más",
     "reportUsageNextRun": "Aún puede eliminarlo. Cada uno fallará en su próxima ejecución hasta que se elija otro grupo.",
     "reportUsageUnavailable": "No se pudo comprobar qué informes usan este grupo.",
+    "policiesUsingGroup": "Políticas asignadas a este grupo ({{count}}):",
+    "automationsUsingGroup": "Automatizaciones que usan este grupo ({{count}}):",
+    "groupRulesUsingGroup": "Otros grupos con una regla que usa este grupo ({{count}}):",
+    "usagePolicyRemoved": "Al eliminar el grupo, se quita de estas políticas.",
+    "usageKeepsGroup": "Las automatizaciones y las reglas de grupo seguirán apuntando al grupo eliminado hasta que las cambie.",
+    "usageUnavailable": "No se pudo comprobar qué políticas, automatizaciones y grupos usan este grupo.",
     "failedToRunScriptOnGroups": "No se pudo ejecutar el script en grupos",
     "bulkScriptNoDevices": "Los grupos seleccionados no tienen dispositivos en los que pueda ejecutar un script.",
     "bulkScriptTooManyDevices": "Los grupos seleccionados contienen {{count}} dispositivos; un script puede ejecutarse en un máximo de {{max}} a la vez. Seleccione menos grupos.",
@@ -2478,6 +2485,7 @@
       "writeOps": "Operaciones de escritura"
     },
     "loading": "Cargando gráficos de rendimiento...",
+    "loadError": "No se pudieron cargar los datos de rendimiento.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disco",
@@ -2489,12 +2497,26 @@
     },
     "networkBandwidth": "Ancho de banda de red",
     "title": "Gráficos de rendimiento",
-    "noSamples": "Sin muestras en las últimas {{range}}",
+    "noSamples": {
+      "24h": "Sin muestras en las últimas 24 horas",
+      "7d": "Sin muestras en los últimos 7 días",
+      "30d": "Sin muestras en los últimos 30 días"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 días",
+      "30d": "30 días"
+    },
     "offlineSince": "Dispositivo sin conexión · visto por última vez {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Almacenamiento",
     "rangeAll": "Todo",
+    "range": {
+      "30d": "30 días",
+      "90d": "90 días",
+      "1y": "1 año"
+    },
     "rangeAria": "Rango del historial de almacenamiento",
     "usedFree": "{{used}} usados · {{free}} libres",
     "usedFreeAsOf": "{{used}} usados · {{free}} libres · al {{date}}",
@@ -3070,6 +3092,9 @@
       "lockReasonMacos": "no compatible con macOS ({{count}})",
       "lockReasonOsNotSupported": "no compatible con este dispositivo ({{count}})",
       "lockReasonAgentUpgrade": "requiere el agente {{version}} o posterior ({{count}})",
+      "lockReasonMacosSingle": "no compatible con macOS",
+      "lockReasonOsNotSupportedSingle": "no compatible con este dispositivo",
+      "lockReasonAgentUpgradeSingle": "requiere el agente {{version}} o posterior",
       "lockUnsupportedTail": ", {{count}} omitidos ({{reasons}})",
       "bulkActionFailed": "Falló la acción masiva {{action}}",
       "bulkMaintenanceSuccess": "dispositivos {{count}} {{verb}} modo de mantenimiento",
@@ -3171,6 +3196,7 @@
       "bulkWakeAllBlockedByPolicy": "No se envió ningún wake: {{count}} bloqueados por la política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
+      "scriptDeliveryUnknownOne": "La conexión se interrumpió mientras se enviaba el script a {{hostname}}. No se sabe si se ejecuta ahí y no se vuelve a enviar",
       "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará si el dispositivo se reconecta antes de que caduque la ejecución",
       "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
       "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
@@ -3518,13 +3544,13 @@
     "confirmUnlinkMessage": "El activo detectado y el dispositivo administrado se mostrarán como elementos separados. La vinculación automática permanecerá desactivada para este activo hasta que lo vuelva a vincular.",
     "connecting": "Conectando",
     "emptyPorts": "No se encontraron puertos abiertos en el último análisis.",
-    "emptySnmp": "No se recopilaron datos de SNMP; es posible que el dispositivo no haya respondido o que no se haya sondeado SNMP. Compruebe que el método SNMP esté habilitado y que la cadena de comunidad esté configurada en el perfil de descubrimiento.",
+    "emptySnmp": "No se recopilaron datos de SNMP; es posible que el activo no haya respondido o que no se haya sondeado SNMP. Compruebe que el método SNMP esté habilitado y que la cadena de comunidad esté configurada en el perfil de descubrimiento.",
     "errors": {
       "unexpected": "Algo salió mal. Vuelve a intentarlo.",
-      "load": "No se pudo cargar este dispositivo de red. Comprueba tu conexión e inténtalo de nuevo.",
-      "malformed": "El servidor devolvió una respuesta inesperada para este dispositivo de red. Inténtalo de nuevo y, si el problema persiste, comunícate con soporte.",
-      "notFound": "Dispositivo de red no encontrado",
-      "monitoringLoad": "No se pudieron cargar los datos de monitoreo de este dispositivo. Inténtalo de nuevo.",
+      "load": "No se pudo cargar este activo de red. Comprueba tu conexión e inténtalo de nuevo.",
+      "malformed": "El servidor devolvió una respuesta inesperada para este activo de red. Inténtalo de nuevo y, si el problema persiste, comunícate con soporte.",
+      "notFound": "Activo de red no encontrado",
+      "monitoringLoad": "No se pudieron cargar los datos de monitoreo de este activo. Inténtalo de nuevo.",
       "checksLoad": "No se pudieron cargar las comprobaciones de red.",
       "thresholdsLoad": "No se pudieron cargar las alertas de umbral.",
       "templateLoad": "No se pudo cargar la plantilla SNMP."
@@ -3551,7 +3577,7 @@
       "ipAddress": "Dirección IP",
       "macAddress": "Dirección MAC",
       "nicVendor": "Fabricante de la tarjeta de red",
-      "nicVendorHint": "El fabricante registrado de la dirección MAC, que difiere del fabricante del dispositivo cuando la tarjeta de red la fabrica otra empresa.",
+      "nicVendorHint": "El fabricante registrado de la dirección MAC, que difiere del fabricante del activo cuando la tarjeta de red la fabrica otra empresa.",
       "site": "Sitio",
       "sysObjectId": "sysObjectID (sin procesar)",
       "legacyScanVerdict": "Resultado del último escaneo",
@@ -3564,18 +3590,26 @@
     "goBack": "Volver",
     "live": {
       "webUiOpened": "La interfaz web se abrió en una pestaña nueva",
-      "refreshed": "Detalles del dispositivo actualizados"
+      "refreshed": "Detalles del activo actualizados"
     },
-    "loading": "Cargando dispositivo de red...",
+    "loading": "Cargando activo de red...",
     "manuallySet": "Establecer manualmente",
     "manuallySetWithDetected": "Configurado manualmente · escaneo detectado {{type}}",
-    "networkDevice": "Dispositivo de red",
+    "networkDevice": "Activo de red",
     "notConfigured": "No configurado",
     "notLinked": "Aún no está vinculado a un dispositivo administrado.",
     "openWebUi": "Abrir interfaz web",
+    "webPages": {
+      "none": "No se encontró ninguna página web en este activo",
+      "unchecked": "Aún no se comprobó si este activo tiene páginas web",
+      "notConfirmed": "El análisis no comprobó si una página web responde en este puerto.",
+      "notVerified": "No se pudo verificar el certificado de este activo para esta dirección. Para conectarte, marca la casilla de abajo.",
+      "otherPort": "Otro puerto",
+      "otherPortHint": "Abrir una página web en un puerto que el análisis no cubre"
+    },
     "ports": {
       "insecure": "Sin cifrar",
-      "insecureHint": "Este servicio envía credenciales en texto plano. Desactívalo en el dispositivo si es posible.",
+      "insecureHint": "Este servicio envía credenciales en texto plano. Desactívalo en el activo si es posible.",
       "kind": {
         "mgmt": "Administración",
         "remote": "Acceso remoto",
@@ -3590,6 +3624,13 @@
       "mfaRequired": "El acceso remoto requiere autenticación de dos factores. Actívala en tu perfil y vuelve a intentarlo.",
       "noOnlineAgent": "Ningún agente en línea puede llegar a {{ip}} en este momento. Pon en línea un agente de esta red y vuelve a intentarlo.",
       "agentListFailed": "No se pudo cargar la lista de agentes. Reintentar."
+    },
+    "agents": {
+      "more": "Se muestran {{listed}} de {{total}} agentes en línea. Escribe un nombre para encontrar otro.",
+      "searchFailed": "No se pudo buscar entre los demás agentes. Vuelve a escribir para reintentar.",
+      "noMatch": "Ningún agente en línea coincide de forma única con este nombre. Escribe el nombre completo o el nombre de host.",
+      "searching": "Buscando entre los demás agentes…",
+      "moreMatch": "Coinciden más agentes de los que se pueden mostrar. Escribe el nombre de host completo."
     },
     "resetToAutoDetected": "Restablecer a detección automática",
     "sections": {
@@ -3607,7 +3648,7 @@
       "networkChecks": "Comprobaciones de red",
       "thresholds": "Alertas de umbral SNMP",
       "history": "Historial",
-      "deviceHealth": "Estado del dispositivo"
+      "deviceHealth": "Estado del activo"
     },
     "stats": {
       "asOf": "a partir de {{time}}",
@@ -3622,11 +3663,11 @@
       "checkNow": "Comprobar ahora",
       "checking": "Comprobando…",
       "errors": {
-        "noAgentInSite": "Ningún agente en línea de este sitio puede acceder al dispositivo. Conecta un agente en este sitio y vuelve a intentarlo.",
-        "inFlight": "Ya hay una comprobación en curso para este dispositivo.",
+        "noAgentInSite": "Ningún agente en línea de este sitio puede acceder al activo. Conecta un agente en este sitio y vuelve a intentarlo.",
+        "inFlight": "Ya hay una comprobación en curso para este activo.",
         "noIp": "Este activo no tiene una dirección IP para comprobar.",
         "timedOut": "El agente no respondió en un minuto. Puede estar desconectado u ocupado.",
-        "unknown": "No se pudo comprobar este dispositivo en este momento.",
+        "unknown": "No se pudo comprobar este activo en este momento.",
         "noSite": "Este activo no tiene un sitio asignado. Asígnalo a un sitio y vuelve a intentarlo.",
         "refreshFailed": "Se guardó, pero la página no pudo leer el resultado. Vuelve a cargarla."
       }
@@ -3637,10 +3678,10 @@
     },
     "toasts": {
       "proxyConnectFailed": "No se pudo abrir la interfaz web",
-      "typeReset": "Tipo de dispositivo restablecido a detección automática",
-      "typeResetFailed": "No se pudo restablecer el tipo de dispositivo",
-      "typeUpdateFailed": "No se pudo actualizar el tipo de dispositivo",
-      "typeUpdated": "Tipo de dispositivo actualizado",
+      "typeReset": "Tipo de activo restablecido a detección automática",
+      "typeResetFailed": "No se pudo restablecer el tipo de activo",
+      "typeUpdateFailed": "No se pudo actualizar el tipo de activo",
+      "typeUpdated": "Tipo de activo actualizado",
       "unlinkFailed": "No se pudo desvincular el dispositivo",
       "unlinked": "Dispositivo desvinculado",
       "linked": "Dispositivo vinculado",
@@ -3687,10 +3728,10 @@
       "identity": {
         "description": "Elige cómo se identifica este activo.",
         "displayName": "Nombre para mostrar",
-        "type": "Tipo de dispositivo",
+        "type": "Tipo de activo",
         "typeFixed": "Este tipo guardado no se puede volver a seleccionar. Puedes elegir otro tipo.",
         "typeDetected": "Detectado: {{type}}",
-        "typeConsequence": "Cambia la plantilla SNMP sugerida y la vista del dispositivo.",
+        "typeConsequence": "Cambia la plantilla SNMP sugerida y la vista del activo.",
         "resetToDetected": "Restablecer al tipo detectado",
         "tags": "Etiquetas",
         "tagsHint": "Separa las etiquetas con comas.",
@@ -3780,7 +3821,7 @@
         "approve": "Aprobar",
         "dismiss": "Descartar",
         "deleteTitle": "Eliminar activo",
-        "deleteDescription": "Elimina el activo y todos los datos recopilados para él. La detección lo volverá a crear en el próximo escaneo si el dispositivo sigue en la red.",
+        "deleteDescription": "Elimina el activo y todos los datos recopilados para él. La detección lo volverá a crear en el próximo escaneo si el activo sigue en la red.",
         "deleteAsset": "Eliminar activo",
         "deleteConfirmTitle": "¿Eliminar este activo?",
         "deleteConfirmMessage": "Se eliminarán \"{{name}}\" y todos los elementos que se indican a continuación. Esta acción no se puede deshacer.",
@@ -3843,12 +3884,12 @@
           "never_polled": "Nunca consultado"
         },
         "snmpFailures": "{{count}} fallas consecutivas",
-        "snmpNote": "Una falla de SNMP puede deberse al agente intermediario y no al dispositivo — las fallas se cuentan al enviar la consulta.",
+        "snmpNote": "Una falla de SNMP puede deberse al agente intermediario y no al activo — las fallas se cuentan al enviar la consulta.",
         "scan": {
           "seen": "Detectado",
           "missed": "No detectado"
         },
-        "emptyTitle": "No hay reportes sobre este dispositivo",
+        "emptyTitle": "No hay reportes sobre este activo",
         "emptyDescription": "Ningún escaneo, verificación, consulta o sondeo manual ha producido una observación todavía."
       },
       "state": {
@@ -3877,7 +3918,7 @@
       },
       "unknownNeedsAgentUpdate": "Esta versión del agente no puede leer valores de tablas. Actualiza el agente en el dispositivo puente.",
       "partialRows": "Parcial: el recorrido alcanzó su límite de filas.",
-      "unsupportedWithCode": "El dispositivo respondió {{code}} — este OID no está implementado en él.",
+      "unsupportedWithCode": "El activo respondió {{code}} — este OID no está implementado en él.",
       "status": {
         "ok": "Consultando",
         "failing": "Con fallas",
@@ -3901,12 +3942,12 @@
       "empty": {
         "title": "Todavía no se está monitoreando nada",
         "titleWithCheck": "Sin datos de estado SNMP",
-        "descriptionWithCheck": "Hay una verificación de red activa para este dispositivo, por lo que la accesibilidad sigue monitoreándose. Activa SNMP para recopilar también datos de estado.",
+        "descriptionWithCheck": "Hay una verificación de red activa para este activo, por lo que la accesibilidad sigue monitoreándose. Activa SNMP para recopilar también datos de estado.",
         "action": "Configurar monitoreo",
         "benefit": {
           "printer": "Activa SNMP para ver los niveles de tóner y tinta, las bandejas de papel, los contadores de páginas y los errores de la impresora.",
           "switch": "Activa SNMP para ver el estado de las interfaces, el tráfico por puerto y el tiempo de actividad.",
-          "generic": "Activa SNMP para recopilar datos de estado de este dispositivo o agrega una verificación de ping o de puerto."
+          "generic": "Activa SNMP para recopilar datos de estado de este activo o agrega una verificación de ping o de puerto."
         }
       },
       "noTemplate": "SNMP está activado, pero no hay ninguna plantilla asignada, por lo que no se está consultando nada.",
@@ -3977,8 +4018,8 @@
       "everyHours": "cada {{count}} h"
     },
     "checks": {
-      "emptyTitle": "No hay comprobaciones de red para este dispositivo",
-      "emptyDescription": "Una comprobación de ping o de puerto determina la accesibilidad de este dispositivo independientemente del escaneo de descubrimiento.",
+      "emptyTitle": "No hay comprobaciones de red para este activo",
+      "emptyDescription": "Una comprobación de ping o de puerto determina la accesibilidad de este activo independientemente del escaneo de descubrimiento.",
       "add": "Agregar una comprobación",
       "paused": "En pausa",
       "status": {
@@ -3989,8 +4030,9 @@
       }
     },
     "thresholds": {
+      "useCheck": "Una comprobación de red puede generar una alerta cuando el activo deja de responder.",
       "emptyTitle": "No hay alertas de umbral SNMP configuradas",
-      "emptyDescription": "Los valores consultados de este dispositivo todavía no generarán ninguna alerta."
+      "emptyDescription": "Los valores consultados de este activo todavía no generarán ninguna alerta."
     },
     "loadingMonitoring": "Cargando datos de monitoreo…"
   },
@@ -4371,6 +4413,8 @@
     "addTitle": "Agregar activo manual",
     "editTitle": "Editar activo manual",
     "cancel": "Cancelar",
+    "viewTitle": "Activo manual",
+    "close": "Cerrar",
     "create": "Crear",
     "save": "Guardar",
     "unlink": "Desvincular",
@@ -4514,11 +4558,14 @@
     "refresh": "Actualizar",
     "batchGone_one": "{{count}} de los dispositivos elegidos ya no espera asignación.",
     "batchGone_other": "{{count}} de los dispositivos elegidos ya no esperan asignación.",
+    "onlyOfKey": "Solo se muestran los dispositivos inscritos con la clave «{{name}}».",
+    "showAll": "Mostrar todos los dispositivos",
     "bulkAssign": "Asignar seleccionados ({{count}})",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
     "loading": "Cargando dispositivos…",
     "loadFailed": "No se pudieron cargar los dispositivos sin asignar.",
     "empty": "No hay dispositivos esperando asignación.",
+    "noneOfKey": "Ningún dispositivo inscrito con la clave «{{name}}» espera asignación.",
     "emptyNext": "Un dispositivo aparece aquí cuando se inscribe con una clave de implementación. Cree una clave, inclúyala en una imagen de equipo y asigne después los dispositivos que lleguen.",
     "emptyNextTechnician": "Un dispositivo aparece aquí cuando se inscribe con una de las claves de implementación de su partner. Un administrador completo del partner gestiona las claves.",
     "openDeployKeys": "Abrir claves de implementación",
@@ -4555,6 +4602,8 @@
     "loadFailed": "No se pudieron cargar las claves de implementación.",
     "onlyNamed": "Solo se muestran las claves con el nombre «{{name}}».",
     "showAll": "Mostrar todas las claves",
+    "showParked_one": "Mostrar el {{count}} dispositivo en espera inscrito con «{{name}}»",
+    "showParked_other": "Mostrar los {{count}} dispositivos en espera inscritos con «{{name}}»",
     "rotatedSuccessor": "Sucesora de rotación",
     "neverUsed": "Nunca usada",
     "anySource": "Cualquier red",
@@ -4750,12 +4799,14 @@
     "organization": "Organización",
     "site": "Sitio",
     "all": "Todos",
+    "searchPlaceholder": "Buscar por nombre del dispositivo",
     "refresh": "Actualizar",
     "device": "Dispositivo",
     "source": "Fuente de hora",
     "received": "Última recepción",
     "stale": "Desactualizado",
     "noData": "Aún no hay datos de hora",
+    "removedNoCommands": "Un dispositivo quitado no acepta comandos.",
     "unknown": "Desconocido",
     "never": "Nunca",
     "none": "Ninguno",
@@ -4766,12 +4817,12 @@
     "domain": "Dominio de AD",
     "clearDomain": "Mostrar todos los dominios",
     "clearOrganization": "Mostrar todas las organizaciones",
-    "pdcMissing": "El PDC no está registrado en el inventario al que tienes acceso. Puede estar fuera de tu alcance de acceso.",
+    "pdcMissing": "El PDC no está registrado en el inventario al que tienes acceso. Puede estar fuera de tu alcance de acceso o haberse quitado.",
     "exportCurrent": "Exportar CSV actual",
     "exportHistory": "Exportar CSV diario",
     "from": "Desde (UTC)",
     "to": "Hasta (UTC)",
-    "evidence": "Sincronización observada e informada por el agente de Breeze; los días sin informe se muestran como períodos sin datos. Exporta hasta 400 días UTC. Los filtros seleccionan el conjunto actual de dispositivos.",
+    "evidence": "Sincronización observada e informada por el agente de Breeze; los días sin informe se muestran como períodos sin datos. Exporta hasta 400 días UTC. La búsqueda y los filtros eligen los dispositivos; los archivos mantienen el orden de la lista. Los dispositivos quitados solo están en los archivos mientras “Mostrar dispositivos quitados” está activado.",
     "rangeError": "Selecciona un intervalo de 1 a 400 días UTC.",
     "exportError": "No se pudo exportar la evidencia. Inténtalo de nuevo.",
     "siteError": "No se pudieron cargar los sitios. Actualiza para intentarlo de nuevo.",

@@ -188,7 +188,6 @@
       "saving": "Wird gespeichert…",
       "create": "Monitor erstellen",
       "test": "Auf einem Gerät testen",
-      "deploy": "Bereitstellen für…",
       "delete": "Löschen"
     },
     "errors": {
@@ -444,12 +443,16 @@
     "dns_check": "DNS-Prüfung"
   },
   "deploy": {
-    "title": "Monitor bereitstellen",
-    "monitor": "Bereitzustellender Monitor",
+    "title": "An Konfigurationsrichtlinie anhängen",
+    "monitor": "Anzuhängender Monitor",
+    "monitorCount_one": "{{formatted}} Monitor",
+    "monitorCount_other": "{{formatted}} Monitore",
     "selectMonitor": "Wählen Sie einen Monitor aus",
     "noMonitorsForPartnerGroup": "Kein Monitor kann diese Gruppe überwachen. Eine partnerweite Gruppe nimmt nur partnerweite Monitore an, und es gibt keine.",
     "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
-    "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Für ihre Bereitstellung ist vollständiger Partnerzugriff erforderlich.",
+    "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Um sie anzuhängen, ist vollständiger Partnerzugriff erforderlich.",
+    "partnerWidePoliciesRefused": "Sie können Konfigurationsrichtlinien für alle Organisationen nicht ändern. Deshalb lässt sich hier keine davon auswählen oder erstellen.",
+    "noPolicyFits": "Keine Konfigurationsrichtlinie kann dies aufnehmen. Erstellen Sie unten eine.",
     "existingPolicy": "An eine vorhandene Konfigurationsrichtlinie anhängen",
     "newPolicy": "Konfigurationsrichtlinie erstellen für",
     "levels": {
@@ -460,12 +463,27 @@
     "selectPolicy": "Konfigurationsrichtlinie",
     "attachToPolicy": "An Konfigurationsrichtlinie anhängen…",
     "selectTarget": "Ziel",
-    "noOrgSelected": "Wählen Sie eine Organisation aus, für die bereitgestellt werden soll.",
+    "noOrgSelected": "Wählen Sie zuerst eine Organisation aus.",
     "unknownOrganization": "Unbekannte Organisation",
     "policyName": "Name der Konfigurationsrichtlinie",
     "defaultName": "Monitore – {{target}}",
     "attach": "Anhängen",
     "attached": "Monitor angehängt",
+    "attachedCount_one": "{{formatted}} Monitor an „{{policy}}“ angehängt",
+    "attachedCount_other": "{{formatted}} Monitore an „{{policy}}“ angehängt",
+    "progress": "Erledigte Monitore: {{done}} von {{total}}",
+    "stopping": "Wird angehalten…",
+    "report": {
+      "some": "{{attached}} von {{total}} Monitoren an „{{policy}}“ angehängt",
+      "none": "Es wurde kein Monitor angehängt.",
+      "created": "Die Konfigurationsrichtlinie „{{policy}}“ wurde erstellt.",
+      "monitorGone": "Der Monitor existiert nicht mehr.",
+      "policyGone": "Die Konfigurationsrichtlinie existiert nicht mehr. Wählen Sie eine andere.",
+      "noAnswer": "Der Server hat nicht geantwortet. Der Monitor ist möglicherweise trotzdem angehängt.",
+      "noAnswerNew": "Der Server hat nicht geantwortet. Die Konfigurationsrichtlinie besteht möglicherweise trotzdem: Suchen Sie sie unter den vorhandenen, bevor Sie eine weitere erstellen.",
+      "notSent": "Nicht gesendet: {{names}}",
+      "before": "Bereits vorher angehängt: {{names}}"
+    },
     "cancel": "Abbrechen",
     "detachConfirm": "Von {{policy}} lösen?",
     "detach": "Lösen",
@@ -478,6 +496,8 @@
       "detach": "Monitor konnte nicht gelöst werden",
       "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
       "notAttachable": "Dieser Monitor kann nicht an diese Konfigurationsrichtlinie angehängt werden. Eine Richtlinie für alle Organisationen nimmt nur Monitore für alle Organisationen auf, und die Richtlinie einer Organisation keinen Monitor einer anderen.",
+      "notAttachableShort": "Diese Konfigurationsrichtlinie nimmt sie nicht an, weil sie zu einer anderen Organisation oder zu allen gehört",
+      "mixedOwners": "Diese Monitore gehören zu verschiedenen Organisationen, und eine einzige Konfigurationsrichtlinie kann nicht alle aufnehmen. Hängen Sie die Monitore jeder Organisation getrennt an.",
       "loadMonitors": "Monitore konnten nicht geladen werden.",
       "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
@@ -556,8 +576,14 @@
   },
   "devices": {
     "title": "Geräte",
+    "count": "Geräte ({{formatted}})",
+    "countAtLeast": "Geräte ({{formatted}} oder mehr)",
+    "limit": "Diese Liste ist möglicherweise nicht vollständig: Sie enthält höchstens {{formatted}} Geräte, und der Monitor kann mehr abdecken. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
+    "unavailable": "Entfernt oder nicht verfügbar",
+    "unavailableTitle": "Entfernt oder nicht verfügbar ({{formatted}})",
+    "unavailableHint": "Der Monitor hat für diese Geräte noch einen Zustand. Auf ihnen kann keine Aktion ausgeführt werden.",
+    "orgUnknown": "Organisation nicht bekannt",
     "columns": {
-      "device": "Gerät",
       "enabled": "Aktiviert",
       "overrides": "Überschreibungen",
       "source": "Quellrichtlinie"
@@ -571,7 +597,6 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "device": "Gerät",
       "state": "Status",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
@@ -593,13 +618,18 @@
       "success": "Eskalation zurückgesetzt",
       "error": "Eskalation konnte nicht zurückgesetzt werden"
     },
-    "empty": {
-      "title": "Noch keine Aktivität",
-      "body": "Dieser Monitor hat noch kein Gerät ausgewertet."
+    "filters": {
+      "search": "Geräte nach Name oder Standort suchen",
+      "responsesPaused": "Reaktionen pausiert",
+      "notHere": "Die Geräte eines Monitors können hiernach nicht gefiltert werden"
     },
     "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
+    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden. Bis dahin kann auf ihnen keine Aktion ausgeführt werden.",
+    "orgsFailed": "Die Organisationen der Geräte konnten nicht geladen werden.",
     "episodes": {
       "title": "Episoden",
+      "titleOf": "Episoden auf {{device}}",
+      "show": "Episoden anzeigen",
       "empty": "Noch keine Episoden auf diesem Gerät.",
       "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
       "openAlert": "Alarm öffnen",
@@ -765,6 +795,7 @@
     "title": "Wirksame Monitore",
     "empty": "Für dieses Gerät gelten keine Monitore.",
     "error": "Wirksame Monitore konnten nicht geladen werden.",
+    "resetConfirm": "Eskalation des Monitors „{{monitor}}“ auf {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und der Alarm nicht aufgelöst.",
     "monitor": "Monitorname",
     "kind": "Art",
     "policy": "Quellrichtlinie",

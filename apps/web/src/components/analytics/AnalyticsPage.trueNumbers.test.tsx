@@ -1,7 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } })
+}));
 
 const charts = vi.hoisted(() => ({ props: [] as Array<{ title: string; data: Array<Record<string, unknown>> }> }));
 vi.mock('./ChartWidget', async (orig) => ({
@@ -114,14 +118,14 @@ describe('Offline and Critical are the sets of the dashboard, and open them (F3,
     render(<AnalyticsPage />);
     await settled();
     expect(tile('offline')).toHaveTextContent(/3$/);
-    expect(tile('offline')).toHaveAttribute('href', metricHref('fleet.legend.offline'));
+    expect(screen.getByTestId('analytics-tile-offline-link')).toHaveAttribute('href', metricHref('fleet.legend.offline'));
   });
 
   it('Critical counts critical open alerts only, names the high ones, and opens the critical list', async () => {
     render(<AnalyticsPage />);
     await settled();
     expect(tile('critical')).toHaveTextContent(/^Critical2.*9 High$/);
-    expect(tile('critical')).toHaveAttribute('href', metricHref('kpi.critical'));
+    expect(screen.getByTestId('analytics-tile-critical-link')).toHaveAttribute('href', metricHref('kpi.critical'));
   });
 });
 

@@ -1019,6 +1019,21 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     expect(select.selectedOptions[0]!.textContent).not.toBe("Acme Corp");
   });
 
+  it("heads every column with what stands in it", async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ data: [suggestedOrgProposal] }));
+    render(
+      <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
+    );
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    const table = await screen.findByTestId("quickbooks-mapping-table");
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
+      "Name",
+      "Suggested match",
+      "QuickBooks record",
+      "Actions",
+    ]);
+  });
+
   it("does NOT push to QuickBooks after an Unlink decision", async () => {
     fetchWithAuthMock
       .mockResolvedValueOnce(jsonResponse({ data: [suggestedOrgProposal] }))
@@ -1037,7 +1052,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-linkstatus-${ORG_ID}`)).toHaveTextContent(
-        /unlink/i,
+        "Not linked",
       ),
     );
     expect(syncCalls()).toHaveLength(0);

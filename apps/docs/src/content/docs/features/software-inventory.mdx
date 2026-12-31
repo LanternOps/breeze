@@ -268,7 +268,7 @@ The database schema also supports associating a deployment with a **maintenance 
 | `deploymentType` | string | The action type (install, uninstall, update). Max 20 characters. |
 | `targetType` | string | How targets are specified (e.g., device list, group, filter). Max 50 characters. |
 | `targetIds` | JSON | Array of target identifiers based on `targetType`. |
-| `scheduleType` | string | Scheduling mode (immediate, scheduled, maintenance_window). Max 30 characters. |
+| `scheduleType` | string | When the deployment runs: `immediate`, `scheduled` or `maintenance`. |
 | `scheduledAt` | timestamp | When the deployment should execute (for scheduled deployments). |
 | `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. For a maintenance deployment the window must also be scheduled and must not have ended. |
 | `options` | JSON | Additional deployment options. |
@@ -344,7 +344,7 @@ Cancelling ends the devices that are still pending, and only those:
 
 - Every device result with status `pending` is set to `cancelled`. A result with any other status stays as it is.
 - An install that has not been sent to such a device is not sent.
-- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`.
+- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`. An install whose sending fails is not sent again.
 
 The confirmation in the console says how many devices are still pending. When none is, there is nothing left to cancel.
 

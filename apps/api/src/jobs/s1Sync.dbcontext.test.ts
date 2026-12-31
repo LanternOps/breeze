@@ -18,7 +18,7 @@ let contextDepth = 0;
 // vacuously. Asserting maxDepth === 1 is what actually catches the re-wrap.
 let maxDepth = 0;
 const httpDepths: number[] = [];
-const publishDepths: number[] = [];
+const stageDepths: number[] = [];
 const dbCallDepths: number[] = [];
 let selectResults: unknown[][] = [];
 const updatePayloads: Array<{ depth: number; payload: Record<string, unknown> }> = [];
@@ -115,13 +115,21 @@ vi.mock('../services/sentinelOne/metrics', () => ({
 
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../services/eventBus', () => ({
-  publishEvent: vi.fn(async () => {
-    publishDepths.push(contextDepth);
+vi.mock('../services/eventOutbox', () => ({
+  stageEvents: vi.fn(async (events: unknown[]) => {
+    for (const _event of events) stageDepths.push(contextDepth);
   }),
 }));
 
 const { processSyncIntegration, processPollActions } = await import('./s1Sync');
+
+const LOCKED = {
+  isActive: true,
+  managementUrl: 'https://s1.example.com',
+  threatsReadUntil: null,
+  threatsReadConsole: 'https://s1.example.com',
+  threatsNewsSince: null,
+};
 
 describe('s1Sync — DB context boundaries (#1896)', () => {
   beforeEach(() => {
@@ -129,7 +137,7 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
     contextDepth = 0;
     maxDepth = 0;
     httpDepths.length = 0;
-    publishDepths.length = 0;
+    stageDepths.length = 0;
     dbCallDepths.length = 0;
     selectResults = [];
     updatePayloads.length = 0;
@@ -146,6 +154,8 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
         isActive: true,
         lastSyncAt: null,
       }],
+      [], [], // agent sync: lock, mapped sites
+      [LOCKED],
     ];
 
     const result = await processSyncIntegration({
@@ -211,8 +221,11 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
         isActive: true,
         lastSyncAt: null,
       }],
-      // 2. agentRows (s1_agents) — provides the org/device context for the threat
+      [LOCKED], [], // 2. reading position and sites, before the read
+      [LOCKED], [], // 3. the same again under the lock, before anything is stored
+      // 4. agentRows (s1_agents) — provides the org/device context for the threat
       [{ s1AgentId: 'agent-1', orgId: 'org-1', deviceId: 'device-1' }],
+      [], // 5. what is stored of these threats
     ];
     // One active, recently-detected threat for agent-1 → a detection is emitted.
     // Use mockImplementationOnce (not mockResolvedValueOnce) so the depth-recording
@@ -251,9 +264,9 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
     for (const depth of dbCallDepths) {
       expect(depth).toBeGreaterThan(0);
     }
-    // ...and the event-bus publish ran OUTSIDE it (a regression that emits
-    // inside the Phase-2 context would hold a connection over the Redis call).
-    expect(publishDepths).toEqual([0]);
+    // ...and the detection was stored in it; the event outbox publishes it after
+    // the commit, so no connection is held over the Redis call.
+    expect(stageDepths).toEqual([1]);
     expect(maxDepth).toBe(1);
     expect(result.fetchedThreats).toBe(1);
   });
@@ -283,8 +296,8 @@ describe('s1Sync — DB context boundaries (#1896)', () => {
     for (const depth of dbCallDepths) {
       expect(depth).toBeGreaterThan(0);          // reads + status write inside a context
     }
-    // The completed-action event published OUTSIDE any held transaction.
-    expect(publishDepths).toEqual([0]);
+    // The completed-action event is stored with the status write.
+    expect(stageDepths).toEqual([1]);
     expect(maxDepth).toBe(1);
     expect(result.polled).toBe(1);
     expect(result.updated).toBe(1);

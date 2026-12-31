@@ -1,17 +1,19 @@
 import '@/lib/i18n';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Layers, Plus, Pencil, Trash2, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 import { nextCronOccurrenceAt } from '@breeze/shared';
 import { DETECTION_CLASSES, DATA_TYPE_COLORS } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { showToast } from '../shared/Toast';
 import { rowsIn } from '../security/readListBody';
 import { ReadRegion, readBody, useRead } from '../shared/states';
@@ -73,7 +75,12 @@ export default function PoliciesTab() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
   const [showForm, setShowForm] = useState(false);
+  // The form as it was opened.
+  const opened = useRef(defaultForm);
+  useUnsavedForm(showForm && JSON.stringify(form) !== JSON.stringify(opened.current));
   const [saving, setSaving] = useState(false);
+  // A new cron schedule runs in this zone; a stored one without a zone runs in UTC.
+  const defaultTimezone = useDefaultTimezone();
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -93,6 +100,7 @@ export default function PoliciesTab() {
   const openCreate = () => {
     setEditingId(null);
     setForm(defaultForm);
+    opened.current = defaultForm;
     setOwnerScope(defaultOwnerScope);
     setShowForm(true);
   };
@@ -101,7 +109,7 @@ export default function PoliciesTab() {
     const classes = Array.isArray(policy.detectionClasses) ? policy.detectionClasses as string[] : ['credential'];
     const schedule = policy.schedule as Record<string, unknown> | null;
     setEditingId(policy.id);
-    setForm({
+    const stored: FormState = {
       name: policy.name,
       detectionClasses: classes,
       isActive: policy.isActive,
@@ -113,7 +121,9 @@ export default function PoliciesTab() {
       scheduleDeviceIds: Array.isArray(schedule?.deviceIds)
         ? (schedule.deviceIds as unknown[]).filter((v): v is string => typeof v === 'string')
         : undefined,
-    });
+    };
+    setForm(stored);
+    opened.current = stored;
     setShowForm(true);
   };
 
@@ -149,6 +159,7 @@ export default function PoliciesTab() {
       if (form.scheduleType === 'cron') schedule.cron = form.cron;
       if (editingId && form.scheduleEnabled !== undefined) schedule.enabled = form.scheduleEnabled;
       if (editingId && form.scheduleTimezone) schedule.timezone = form.scheduleTimezone;
+      if (!editingId && form.scheduleType === 'cron') schedule.timezone = defaultTimezone;
       if (editingId && form.scheduleDeviceIds?.length) schedule.deviceIds = form.scheduleDeviceIds;
 
       const body = {
@@ -231,6 +242,7 @@ export default function PoliciesTab() {
             body: JSON.stringify({ isActive: !policy.isActive }),
           }),
         errorFallback: fallback,
+        successMessage: t(/* i18n-dynamic */ `sensitiveDataPoliciesTab.toasts.${policy.isActive ? 'policyOff' : 'policyOn'}`, { name: policy.name }),
         onUnauthorized: handleSessionExpired,
       });
       setError(undefined);
@@ -242,8 +254,8 @@ export default function PoliciesTab() {
 
   if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
-  const formCronNextRun = form.scheduleType === 'cron' ? nextCronRunLabel(form.cron, form.scheduleTimezone) : null;
-  const cronZone = form.scheduleTimezone || 'UTC';
+  const cronZone = editingId ? form.scheduleTimezone || 'UTC' : defaultTimezone;
+  const formCronNextRun = form.scheduleType === 'cron' ? nextCronRunLabel(form.cron, cronZone) : null;
 
   return (
     <>
@@ -254,14 +266,7 @@ export default function PoliciesTab() {
             {t('sensitiveDataPoliciesTab.heading', { defaultValue: 'Scan Policies' })}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {t('sensitiveDataPoliciesTab.descriptionPrefix', {
-              defaultValue: 'Manage sensitive data scan policies. For hierarchical assignment, use',
-            })}{' '}
-            <a href="/configuration-policies" className="text-primary underline underline-offset-2">
-              {t('sensitiveDataPoliciesTab.configurationPoliciesLink', {
-                defaultValue: 'Configuration Policies',
-              })}
-            </a>.
+            {t('sensitiveDataPoliciesTab.description')}
           </p>
         </div>
         <button

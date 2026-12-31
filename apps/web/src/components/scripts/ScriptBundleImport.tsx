@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2, Upload, X } from 'lucide-react';
 import { navigateTo } from '@/lib/navigation';
@@ -6,6 +6,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { loadErrorFromStatus, ReadRegion, useRead } from '../shared/states';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
@@ -133,16 +134,16 @@ export function ScriptBundleExportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="flex w-full max-w-lg max-h-[80vh] flex-col overflow-hidden rounded-lg border bg-card shadow-lg">
+    <Dialog open onClose={onClose} title={t('bundle.exportTitle')} labelledBy="bundle-export-title" maxWidth="lg" className="flex max-h-[80vh] flex-col overflow-hidden">
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">{t('bundle.exportTitle')}</h2>
+            <h2 id="bundle-export-title" className="text-lg font-semibold">{t('bundle.exportTitle')}</h2>
             <p className="text-sm text-muted-foreground">{t('bundle.exportDescription')}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t('common:actions.close')}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             data-testid="bundle-export-close"
           >
@@ -235,8 +236,7 @@ export function ScriptBundleExportModal({
             {t('bundle.exportSelected', { count: selected.size })}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -247,11 +247,14 @@ export function ScriptBundleExportModal({
 export function ScriptBundleImportModal({
   isOpen,
   onClose,
-  onImported
+  onImported,
+  onBusyChange
 }: {
   isOpen: boolean;
   onClose: () => void;
   onImported: () => void;
+  /** Whether a request runs: the result is only in this dialog, so it must not be closed then. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation('scripts');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -264,6 +267,10 @@ export function ScriptBundleImportModal({
   const [tagLegacy, setTagLegacy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
 
   // Same UX gate as ScriptForm (#3262): the option is only meaningful for
   // partner-scope callers (the route rejects every other scope), and within
@@ -276,6 +283,9 @@ export function ScriptBundleImportModal({
 
   if (!isOpen) return null;
 
+  const wrote = result !== null && writtenEntries(result).length > 0;
+  const clean = wrote && result.errors.length === 0;
+
   const reset = () => {
     setBundle(null);
     setFileErrors([]);
@@ -287,6 +297,7 @@ export function ScriptBundleImportModal({
   };
 
   const handleClose = () => {
+    if (busy) return;
     reset();
     onClose();
   };
@@ -344,6 +355,14 @@ export function ScriptBundleImportModal({
     if (bundle) await runPreview(bundle, checked);
   };
 
+  const summary = (res: ImportResult) => t('bundle.resultSummary', {
+    imported: res.imported,
+    renamed: res.renamed,
+    versioned: res.versioned,
+    skipped: res.skipped,
+    failed: res.errors.length
+  });
+
   const handleImport = async () => {
     if (!bundle) return;
     setBusy(true);
@@ -360,14 +379,8 @@ export function ScriptBundleImportModal({
             })
           }),
         errorFallback: t('bundle.importFailed'),
-        successMessage: res =>
-          t('bundle.resultSummary', {
-            imported: res.imported,
-            renamed: res.renamed,
-            versioned: res.versioned,
-            skipped: res.skipped,
-            failed: res.errors.length
-          })
+        // Only an import that wrote something, and all of it, is a success.
+        successMessage: res => (res.errors.length === 0 && writtenEntries(res).length > 0 ? summary(res) : '')
       });
       setResult(data);
       onImported();
@@ -381,12 +394,20 @@ export function ScriptBundleImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="flex w-full max-w-2xl max-h-[85vh] flex-col overflow-hidden rounded-lg border bg-card shadow-lg">
+    <Dialog
+      open
+      // Not while a request runs, and not by a press beside it while files are chosen.
+      onClose={handleClose}
+      dismissOnBackdrop={!bundle || result !== null}
+      title={t('bundle.importTitle')}
+      labelledBy="bundle-import-title"
+      maxWidth="2xl"
+      className="flex max-h-[85vh] flex-col overflow-hidden"
+    >
         <div className="flex items-center justify-between border-b px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold">
-              {result ? t('bundle.importDoneTitle') : t('bundle.importTitle')}
+            <h2 id="bundle-import-title" className="text-lg font-semibold">
+              {result ? (wrote ? t('bundle.importDoneTitle') : t('bundle.importDoneNothing')) : t('bundle.importTitle')}
             </h2>
             {!result && (
               <p className="text-sm text-muted-foreground">{t('bundle.importDescription')}</p>
@@ -395,7 +416,9 @@ export function ScriptBundleImportModal({
           <button
             type="button"
             onClick={handleClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+            disabled={busy}
+            aria-label={t('common:actions.close')}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
             data-testid="bundle-import-close"
           >
             <X className="h-5 w-5" />
@@ -432,7 +455,6 @@ export function ScriptBundleImportModal({
                 type="file"
                 multiple
                 className="hidden"
-                // @ts-expect-error non-standard but universally supported attribute
                 webkitdirectory=""
                 onChange={e => {
                   void handleFiles(e.target.files);
@@ -571,23 +593,26 @@ export function ScriptBundleImportModal({
 
           {result && (
             <div className="space-y-4" data-testid="bundle-import-result">
-              <div className="flex items-start gap-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div
+                data-testid="bundle-import-outcome"
+                data-outcome={clean ? 'success' : 'warning'}
+                className={cn(
+                  'flex items-start gap-3 rounded-md border px-4 py-3',
+                  clean ? 'border-success/40 bg-success/10' : 'border-warning/40 bg-warning/10'
+                )}
+              >
+                {clean
+                  ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success-ink" />
+                  : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning-ink" />}
                 <div>
                   <p className="text-sm font-medium">
-                    {writtenEntries(result).length > 0
+                    {clean
                       ? t('bundle.importDoneTitle')
-                      : t('bundle.importDoneNothing')}
+                      : wrote
+                        ? t('bundle.importDonePartly')
+                        : result.errors.length > 0 ? t('bundle.importDoneFailed') : t('bundle.importDoneSkipped')}
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    {t('bundle.resultSummary', {
-                      imported: result.imported,
-                      renamed: result.renamed,
-                      versioned: result.versioned,
-                      skipped: result.skipped,
-                      failed: result.errors.length
-                    })}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{summary(result)}</p>
                 </div>
               </div>
               {writtenEntries(result).length > 0 && (
@@ -638,7 +663,8 @@ export function ScriptBundleImportModal({
           <button
             type="button"
             onClick={handleClose}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            disabled={busy}
+            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
           >
             {result ? t('common:actions.done') : t('common:actions.cancel')}
           </button>
@@ -670,7 +696,6 @@ export function ScriptBundleImportModal({
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

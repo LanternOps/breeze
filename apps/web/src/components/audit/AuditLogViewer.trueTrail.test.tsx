@@ -154,27 +154,7 @@ describe('AuditLogViewer tells what the trail is', () => {
     apply();
     expect(await screen.findByTestId('audit-no-match')).toBeInTheDocument();
     expect(screen.queryByText(/^Showing/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
-  });
-
-  it('goes back to the last page when the next one turns out to be empty', async () => {
-    const full = Array.from({ length: 25 }, (_, i) => entry(`n${i}`));
-    fetchMock.mockImplementation(async (url) => {
-      const page = new URLSearchParams(String(url).split('?')[1]).get('page');
-      return {
-        ok: true,
-        status: 200,
-        json: async () => (page === '1'
-          ? { data: full, pagination: { total: -1, totalPages: -1 } }
-          : { data: [], pagination: { total: 25, totalPages: 1 } }),
-      } as unknown as Response;
-    });
-    render(<AuditLogViewer />);
-    await screen.findByText('Person n0');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(listQueries().map((query) => query.get('page'))).toEqual(['1', '2', '1']));
-    expect(await screen.findByText('Person n0')).toBeInTheDocument();
-    expect(screen.queryByTestId('audit-empty')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
   describe('when a read fails', () => {

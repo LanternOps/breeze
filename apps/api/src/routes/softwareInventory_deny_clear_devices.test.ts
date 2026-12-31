@@ -35,6 +35,7 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     orgId: 'devices.orgId',
   },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name',
@@ -78,10 +79,10 @@ vi.mock('../db/schema', () => ({
     assignedBy: 'configPolicyAssignments.assignedBy',
   },
 }));
-vi.mock('../services/configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: vi.fn(async () => false),
-  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
-  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+vi.mock('../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: vi.fn(async () => null),
+  parentPolicySoftwareChange: vi.fn(async () => null),
+  defaultListLinkSoftwareChange: vi.fn(async () => null),
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -191,17 +192,19 @@ function mockSelectFromInnerJoinWhere(rows: any[]) {
 }
 
 /**
- * Mock helper: db.select().from().innerJoin().where().orderBy().limit().offset()
+ * Mock helper: db.select().from().innerJoin().leftJoin().where().orderBy().limit().offset()
  * Used by: /:name/devices data query
  */
 function mockSelectFromInnerJoinWhereOrderByLimitOffset(rows: any[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({
-            limit: vi.fn().mockReturnValue({
-              offset: vi.fn().mockResolvedValue(rows),
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockResolvedValue(rows),
+              }),
             }),
           }),
         }),

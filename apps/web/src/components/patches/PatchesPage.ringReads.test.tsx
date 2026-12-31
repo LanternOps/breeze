@@ -20,12 +20,13 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const HELD = '/update-rings/held-indefinitely';
-const listOf = (ringId: string, held = false) => `/update-rings/${ringId}/patches?limit=200${held ? '&held=indefinitely' : ''}`;
+const listOf = (ringId: string, held = false) => `/update-rings/${ringId}/patches?view=catalog${held ? '&held=indefinitely' : ''}`;
 const ring = (id: string, name: string) => ({ id, name, enabled: true, ringOrder: 0, deferralDays: 0, gracePeriodHours: 0, autoApprove: { enabled: false } });
 const patch = (id: string, title: string) => ({ id, title, severity: 'critical', source: 'microsoft', os: 'windows', approvalStatus: 'pending' });
 
@@ -33,7 +34,7 @@ type Answer = () => Promise<Response>;
 const ok = (body: unknown): Answer => async () => new Response(JSON.stringify(body), { status: 200 });
 const status = (code: number): Answer => async () => new Response(JSON.stringify({ error: 'x' }), { status: code });
 let answers: Record<string, Answer>;
-const readsOf = (url: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([asked]) => String(asked) === url).length;
+const readsOf = (url: string) => [...vi.mocked(fetchWithAuth).mock.calls.map(([u]) => String(u)), ...listsRead(vi.mocked(fetchWithAuth))].filter((u) => u === url).length;
 const open = (hash: string) => {
   window.history.replaceState({}, '', `/#${hash}`);
   render(<PatchesPage />);
@@ -48,11 +49,11 @@ beforeEach(() => {
   answers = {
     '/update-rings': ok({ data: [ring(A, 'Broad'), ring(B, 'Pilot')] }),
     [HELD]: ok({ data: [{ ringId: A, patchCount: 3, deviceCount: 7 }] }),
-    '/patches?limit=200': ok({ data: [patch('p1', 'Update one')], counts: { microsoft: 1 } }),
+    '/patches?view=catalog': ok({ data: [patch('p1', 'Update one')], counts: { microsoft: 1 } }),
     [listOf(A, true)]: ok({ data: [patch('p1', 'Update one')], counts: { microsoft: 1 } }),
     [listOf(B)]: ok({ data: [patch('p2', 'Update two')], counts: { microsoft: 1 } }),
   };
-  vi.mocked(fetchWithAuth).mockImplementation((input) => (answers[String(input)] ?? ok({ data: [] }))());
+  withCatalog(vi.mocked(fetchWithAuth)).mockImplementation((input) => (answers[String(input)] ?? ok({ data: [] }))());
 });
 
 describe('the counts of patches a ring holds indefinitely', () => {
@@ -100,9 +101,9 @@ describe('the ring in view', () => {
     await screen.findByTestId('patch-ring-selector-failed');
     await screen.findAllByText('Update one');
     expect(ringChoice().value).toBe(A);
-    const before = readsOf('/patches?limit=200');
+    const before = readsOf('/patches?view=catalog');
     fireEvent.change(ringChoice(), { target: { value: '' } });
-    await waitFor(() => expect(readsOf('/patches?limit=200')).toBe(before + 1));
+    await waitFor(() => expect(readsOf('/patches?view=catalog')).toBe(before + 1));
     expect(ringChoice().selectedOptions[0]!.textContent).toBe('All Rings');
   });
 
@@ -135,7 +136,7 @@ describe('the ring in view', () => {
 });
 
 describe('an answer without its list is a failed read', () => {
-  it.each([['/update-rings', 'rings', 'No update rings found.'], ['/patches?limit=200', 'patches', 'No patches yet']])('%s', async (url, tab, none) => {
+  it.each([['/update-rings', 'rings', 'No update rings found.'], ['/patches?view=catalog', 'patches', 'No patches yet']])('%s', async (url, tab, none) => {
     answers[url] = ok({ pagination: {} });
     open(tab);
     expect(await screen.findByRole('button', { name: /retry|try again/i })).toBeInTheDocument();

@@ -63,6 +63,7 @@ Because a desktop session is peer-to-peer, screen and input traffic flows straig
 The agent holds a short lease and renews it about every 25 seconds over its existing control connection. Each renewal re-checks, live, that the technician is still allowed to be there:
 
 - the session is still open and the user account is still active;
+- the user has not signed out since the session started (see below), and has not changed their password or a sign-in factor;
 - the user is still a member of the customer organisation the device belongs to;
 - their role, role permissions, and site scope have not changed since the session started;
 - the device is still inside their site scope;
@@ -72,6 +73,8 @@ The agent holds a short lease and renews it about every 25 seconds over its exis
 The MFA check evaluates the role's *actual, effective* MFA policy, not just its raw flag — a Partner Admin who hasn't enrolled an MFA factor no longer has their desktop sessions revoked when MFA isn't actually required by policy.
 
 If any of those checks fails, the session ends within about half a minute: the agent stops capture and input, the viewer shows **Session ended: access revoked**, and the session record is marked disconnected. Removing a technician's membership or changing their role now ends their live sessions immediately as well, rather than only blocking the next one.
+
+**Signing out.** When a technician signs out of the Breeze console, their remote sessions end on every device: a direct (WebRTC) desktop at once or at the next lease renewal, and the viewer shows **You signed out, so the session ended.** When the console signs them out for inactivity, a direct desktop in the viewer app goes on, because they may be working in it while the console is idle; sessions that run through the server (terminal, the WebSocket fallback, VNC and web tunnels) end. If the connection of that desktop drops, sign in and connect again. A script that signs a person out has to send `"trigger": "user_request"` to `POST /auth/logout` for this. Signing out of the phone app ends the sessions of that phone only.
 
 With agents from this release on, the WebSocket (JPEG) fallback keeps the same lease: the agent renews it over the same connection and stops capturing when it is revoked or lapses, exactly as on WebRTC. Older agents do not hold a lease on this transport; for them the server re-checks the session about every 30 seconds and stops relaying frames and input when it no longer passes. With any agent version, ending a session (**End**, or any server-side teardown) stops relaying a WebSocket-fallback session at once, rather than at the relay's next half-minute check.
 
@@ -314,6 +317,10 @@ Scaling and audio are remembered per device, along with keyboard mode. These pre
 
 **macOS viewer.** Cmd+H, Cmd+M and Cmd+W go to the remote; Hide, Minimize and Close Window are still in the menu bar. Cmd+Q asks before quitting while sessions are open.
 
+### Wallpaper
+
+Breeze blacks out the device's desktop wallpaper during a remote desktop session and restores it when the session ends, which saves bandwidth. To leave the wallpaper as it is, turn off **Black out wallpaper** on the **Remote Access** feature of a configuration policy. It is on by default. The setting applies to sessions started after the change, and needs an agent that supports it; older agents always black out the wallpaper.
+
 ### Clipboard
 
 On a WebRTC session the clipboard syncs in both directions: text up to 1 MiB and PNG or JPEG images up to 8 MiB. Each direction is a separate setting on the **Remote Access** feature of a configuration policy: **Clipboard: remote → viewer (copy from remote)** and **Clipboard: viewer → remote (paste to remote)**. Copying from the remote is the data-egress direction (whatever the end user copies reaches the technician) and is off by default on hosted Breeze.
@@ -357,13 +364,15 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 1. Go to **Devices & Assets → Network** and open the discovered device's detail page.
 
-2. Find the open port for the service you want to reach (80, 443, 8080, and similar web ports are detected automatically) and click **Open Web UI** on that port.
+2. Click **Open Web UI** at the top of the page, or on a port in the **Open ports** list. Breeze offers this only for the web pages that the network scan found. If the scan found none, or has not looked for them yet, the page says so. Lists that show the asset, such as the discovered assets list, have the same button on its row; a list that does not know the pages looks them up when you click, and tells you if there are none.
 
-3. In the **Proxy to `ip:port`** popover, pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed, set the scheme, and check **Allow self-signed certificate** up front if you already know the target uses one (common for printers, iLO/IPMI, and switches).
+3. In the **Proxy to `ip:port`** popover, check the port and protocol, for example **443 · HTTPS**. If the device has more than one page, choose one. A port that the scan has not checked for a web page says so, and there you can change the protocol. Then pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed. If the scan could not verify the certificate of the device for this address, the popover says so. This is common for printers, iLO/IPMI, and switches: the certificate can be self-signed, or name a host instead of the IP address. Check **Allow self-signed certificate** to connect; the box is never checked for you, and closing the popover clears it. If the device was last seen more than a day ago, the popover shows when.
 
 4. Click **Connect**. The LAN device's web UI opens in a new tab.
 
 </Steps>
+
+For a web page on a port that the scan does not cover, click **Other port** at the top of the device page and enter the port and protocol yourself.
 
 <Aside type="note">
   If the target device uses a self-signed certificate and you didn't check the box up front, the request fails with an untrusted-certificate error and the session shows a **Reconnect allowing self-signed certificate** button in place. Clicking it opens a fresh session to the same target with certificate verification skipped — it does not change any persistent trust settings, and it only applies to that session.
@@ -380,6 +389,24 @@ If your administrator has set up a dedicated tunnel domain, a partner can turn o
 **Session lifetime:**
 
 A proxy session stays alive as long as it's actively used: each request slides the session's expiry forward, so there's no fixed cutoff while you're working — up to an absolute cap of 12 hours from when the session started. If the session sits idle for 10 minutes with no requests, it stops sliding and the page shows a **Session expired — Reconnect** state instead of silently failing behind the scenes. Clicking **Reconnect** reloads the embedded page from scratch, so any in-progress form state on the target device's own web UI (for example, a partially filled-out printer configuration page) is lost — save your work on the target's UI before stepping away for a while.
+
+#### When a page does not open
+
+If the device does not serve its first page, the proxy page says what the device did. The session stays open, so you can fix the cause and select **Try again**. The message stays until you do. If a page fails later, or in its own tab, the same reason is shown in short where that page would be, and the rest keeps working.
+
+| Message | What it means | What to check |
+|---|---|---|
+| The device did not answer on port … | The bridge computer tried to connect and got no answer. | Is the device on, and does it have a web page on this port? A firewall that drops connections, or a very slow device, looks the same. |
+| The device refused the connection on port … | The device is on the network, but nothing is listening on this port. | The port number, and whether the web interface is switched on in the device. |
+| The bridge computer cannot reach the device | The device is switched off, or the bridge computer has no route to it. | Is the device on, and is the address right? If the device is on another network, choose a bridge computer on that network. |
+| The secure connection on port … failed | The port answers, but HTTPS could not be set up. | Whether the device uses plain HTTP on this port, or only an old TLS version. An untrusted certificate has its own message with a **Reconnect allowing self-signed certificate** button. |
+| Port … does not serve a web page | The port answers with something that is not HTTP. | Whether another service, such as SSH, uses the port. |
+| The device did not finish its answer on port … | The bridge computer connected, but no complete answer came in time. | Whether the device is busy or still starting. |
+| The device closed the connection on port … | The device ended the connection before it sent a complete page. | Whether the device is restarting. |
+
+When port 80 or 443 fails, the page can also offer the other one: **Try port 80 (HTTP)** or **Try port 443 (HTTPS)**. That opens a new session and closes the old one. The [allowlist](#network-proxy) must permit the other port as well. If it does not, the page says that the port is not allowed yet. When you came from a network device, it also links to that device, where connecting to the port allows it.
+
+If the agent on the bridge computer itself does not answer, or reports an error Breeze does not recognize, the message names the bridge agent and not the device. If the bridge computer is offline, the page says so. Try again when it is back online.
 
 **Security model:**
 
@@ -590,7 +617,7 @@ pending → connecting → active → disconnected / failed / denied
 | `failed` | Connection could not be established, or an active connection dropped unexpectedly |
 | `denied` | The end user declined the connection at the consent prompt (or the policy's *"When consent can't be asked"* fallback was set to **Block**). The technician sees that the user denied the remote connection. |
 
-A session ended by the lease recheck (see [Session lease and revocation](#session-lease-and-revocation)) becomes `disconnected` with a recorded reason such as `revoked:membership_removed`, `revoked:permissions_changed`, `revoked:site_scope_lost` or `revoked:hard_deadline`, which appears in the session's history entry.
+A session ended by the lease recheck (see [Session lease and revocation](#session-lease-and-revocation)) becomes `disconnected` with a recorded reason such as `revoked:membership_removed`, `revoked:permissions_changed`, `revoked:signed_out`, `revoked:site_scope_lost` or `revoked:hard_deadline`, which appears in the session's history entry.
 
 When a session ends (`disconnected` or `failed`), the platform records `durationSeconds` (calculated from start time). The `bytesTransferred` field is available but must be supplied by the caller when ending the session via `POST /remote/sessions/:id/end`.
 
@@ -612,7 +639,7 @@ Every remote session that ends records a reason, shown under its status in **Fle
 | Screen capture stopped | The device stopped producing video mid-session and ended it; the details panel shows the device's reason. |
 | Failed to start | The device or the API could not start the session; the details panel shows the error. |
 | Consent declined | The person at the device declined the consent prompt. |
-| Access revoked | The technician's access ended: a live access check failed (role, membership, MFA or the remote access policy changed), or their account was changed (password or MFA reset, deactivation). |
+| Access revoked | The technician's access ended: a live access check failed (role, membership, MFA or the remote access policy changed), their account was changed (password or MFA reset, deactivation), or they signed out. |
 | Maximum session duration reached | The session reached the policy's maximum duration, or the 24-hour server limit. |
 | Device removed or reinstalled | The device was decommissioned, reinstalled, or had its credentials revoked. |
 

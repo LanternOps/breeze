@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MONITOR_BULK_MAX } from '@breeze/shared';
+import { MONITOR_ATTACH_MAX } from './attachMonitors';
 import { useMonitorListActions, type MonitorRow } from './monitorListActions';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -27,13 +28,14 @@ describe('useMonitorListActions (#7947 W7b)', () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204, json: vi.fn().mockResolvedValue({}) } as unknown as Response);
   });
 
-  it('gates every action on alerts:write, caps it, and offers Attach and Delete on a row', () => {
+  it('gates every action on alerts:write, caps it, and offers Attach and Delete on a row and on a selection', () => {
     const { hook } = setup();
     for (const a of hook.result.current.actions) {
       expect(a.permission).toBe('alerts:write');
-      if (a.surfaces.includes('bulk')) expect(a.maxTargets).toBe(MONITOR_BULK_MAX);
+      if (a.surfaces.includes('bulk')) expect(a.maxTargets).toBe(a.id === 'attach' ? MONITOR_ATTACH_MAX : MONITOR_BULK_MAX);
     }
     expect(hook.result.current.actions.filter((a) => a.surfaces.includes('row')).map((a) => a.id)).toEqual(['attach', 'delete']);
+    expect(hook.result.current.actions.filter((a) => a.surfaces.includes('bulk')).map((a) => a.id)).toEqual(['enable', 'disable', 'attach', 'delete']);
   });
 
   it('deletes a single target through the row route, naming it in the confirmation', async () => {

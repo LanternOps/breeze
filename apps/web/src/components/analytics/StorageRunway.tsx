@@ -5,9 +5,9 @@ import {
   STORAGE_RUNWAY_WINDOWS,
   type StorageRunwayResponse,
   type StorageRunwayRow,
-  type StorageRunwayWindowParam,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { useHashState } from '../../lib/useHashState';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
 import { throwIfNotOk } from '../../lib/httpError';
 import { formatNumber } from '../../lib/i18n/format';
@@ -24,8 +24,8 @@ import {
   formatPaceMonthly,
   utcToday,
 } from '../devices/storage/storageCardModel';
+import { DEFAULT_ANALYTICS_VIEW, keepInAddress, parseAnalyticsHash, type AnalyticsView, type RunwayWindow } from './analyticsHash';
 
-type RunwayWindow = StorageRunwayWindowParam;
 const WINDOWS = STORAGE_RUNWAY_WINDOWS;
 const PAGE_SIZE = 25;
 /** Inside this many days a projected date also says how many days are left (spec §8.2). */
@@ -112,17 +112,24 @@ export function parseStorageRunwayResponse(json: unknown): StorageRunwayResponse
 
 /**
  * Fleet list of volumes projected to fill, soonest first, from the nightly
- * stored forecasts (disk space over time, #13090). The window and the page are
- * component state: the Analytics page already owns the hash for its tab.
+ * stored forecasts (disk space over time, #13090). The window and the page
+ * stand in the hash beside the Analytics page's own part (`analyticsHash.ts`).
  */
 export default function StorageRunway({ refreshToken }: { refreshToken: number }): JSX.Element {
   const { t } = useTranslation(['reports', 'common']);
-  const [windowDays, setWindowDays] = useState<RunwayWindow>('90');
-  const [page, setPage] = useState(1);
+  // Null until the address was read, so its window and page are the first asked for.
+  const [view, setView] = useHashState<Pick<AnalyticsView, 'within' | 'page'> | null>(null, parseAnalyticsHash);
+  const { within: windowDays, page } = view ?? DEFAULT_ANALYTICS_VIEW;
+  const viewRead = view !== null;
+  const show = useCallback((change: Partial<Pick<AnalyticsView, 'within' | 'page'>>) => {
+    keepInAddress(change);
+    setView(parseAnalyticsHash(window.location.hash));
+  }, [setView]);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const requestRef = useRef<CancellableRequest | null>(null);
 
   const load = useCallback(async () => {
+    if (!viewRead) return;
     // A newer load supersedes the one in flight; its late response is dropped.
     requestRef.current?.cancel();
     const request = createCancellableRequest();
@@ -140,7 +147,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
       // moved): an emptied later page goes back to the first instead of
       // showing a blank table.
       if (parsed.data.length === 0 && page > 1) {
-        setPage(1);
+        show({ page: 1 });
         return;
       }
       setState({ status: 'loaded', response: parsed });
@@ -152,17 +159,14 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
       request.settle();
     }
     // refreshToken is a dependency only so the page's refresh reruns the load.
-  }, [windowDays, page, refreshToken]);
+  }, [viewRead, windowDays, page, show, refreshToken]);
 
   useEffect(() => {
     void load();
     return () => requestRef.current?.cancel();
   }, [load]);
 
-  const chooseWindow = (option: RunwayWindow) => {
-    setWindowDays(option);
-    setPage(1);
-  };
+  const chooseWindow = (option: RunwayWindow) => show({ within: option, page: 1 });
 
   const today = utcToday();
 
@@ -325,7 +329,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
                 type="button"
                 data-testid="storage-runway-prev"
                 disabled={!hasPrevious}
-                onClick={() => setPage(pagination.page - 1)}
+                onClick={() => show({ page: pagination.page - 1 })}
                 className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('analytics.storageRunway.previous')}
@@ -334,7 +338,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
                 type="button"
                 data-testid="storage-runway-next"
                 disabled={!hasNext}
-                onClick={() => setPage(pagination.page + 1)}
+                onClick={() => show({ page: pagination.page + 1 })}
                 className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('analytics.storageRunway.next')}

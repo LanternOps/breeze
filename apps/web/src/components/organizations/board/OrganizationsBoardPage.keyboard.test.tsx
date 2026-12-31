@@ -3,14 +3,18 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth } from '@/stores/auth';
-import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, renderedRowIds } from './boardTestKit';
+import { ALPHA, BETA, GAMMA, flush, jsonResponse, mockBoardApi, renderedRowIds, signInForBoard } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock, keepHashAcrossOrgSwitch: () => () => {} }));
 // The workspace (OrgSwitcher) selection and the partner's Service Management
 // mode, read through store selectors; mutate per test before rendering.
 const store = vi.hoisted(() => ({
@@ -45,10 +49,11 @@ vi.mock('@/lib/permissions', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 const name = (id: string) => desktop().getByTestId(`org-board-name-${id}`);
-const handle = (id: string) => within(desktop().getByTestId(`org-board-row-${id}`)).getByTestId('org-board-drag-handle');
+const handle = (id: string) => within(desktop().getByTestId(`org-board-table-row-${id}`)).getByTestId('org-board-drag-handle');
 const patches = () => fetchMock.mock.calls.filter(([url, init]) => String(url) === '/orgs/organizations/order' && init?.method === 'PATCH');
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   fetchMock.mockReset();
   navigateTo.mockReset();
@@ -66,7 +71,7 @@ describe('OrganizationsBoardPage — keyboard operability', () => {
     mockBoardApi(fetchMock);
     render(<OrganizationsBoardPage />);
     await flush();
-    expect(screen.getByRole('searchbox', { name: 'Search organizations, contacts and emails' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search organizations, contacts and emails' })).toBeInTheDocument();
   });
 
   it('the first row’s name link is the roving tab stop; rows never carry aria-current', async () => {
@@ -76,7 +81,7 @@ describe('OrganizationsBoardPage — keyboard operability', () => {
     expect(name(ALPHA.id)).toHaveAttribute('tabindex', '0');
     expect(name(BETA.id)).toHaveAttribute('tabindex', '-1');
     expect(name(ALPHA.id)).not.toHaveAttribute('aria-current');
-    expect(desktop().getByTestId(`org-board-row-${ALPHA.id}`)).not.toHaveAttribute('aria-current');
+    expect(desktop().getByTestId(`org-board-table-row-${ALPHA.id}`)).not.toHaveAttribute('aria-current');
   });
 
   it('Arrow/Home/End move focus and the tab stop without opening a record', async () => {
@@ -103,8 +108,8 @@ describe('OrganizationsBoardPage — keyboard operability', () => {
     await flush();
     expect(handle(ALPHA.id)).toHaveAttribute('tabindex', '0');
     expect(handle(BETA.id)).toHaveAttribute('tabindex', '-1');
-    expect(desktop().getByTestId(`org-board-more-${ALPHA.id}`)).toHaveAttribute('tabindex', '0');
-    expect(desktop().getByTestId(`org-board-more-${BETA.id}`)).toHaveAttribute('tabindex', '-1');
+    expect(desktop().getByTestId(`org-board-menu-${ALPHA.id}`)).toHaveAttribute('tabindex', '0');
+    expect(desktop().getByTestId(`org-board-menu-${BETA.id}`)).toHaveAttribute('tabindex', '-1');
   });
 
   it('the reorder handle moves the org with the arrow keys, persists the order, and announces the move', async () => {

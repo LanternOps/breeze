@@ -1,11 +1,18 @@
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Layers, ShieldMinus } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
+import { DeviceGroupLink } from '../TargetLink';
 import type { FeatureType } from '../featureTabs/types';
 import type { FeatureState } from './featureState';
 import { outrankedFor, restrictingFor, type PolicyPrecedence } from './precedenceApi';
 
+/** Stands for the group links in the translated sentence. */
+const GROUPS_HERE = '[[groups]]';
+
 type OutrankedLineProps = {
+  /** The organization that owns the policy, and with it every group it applies to; null for a policy of the MSP. */
+  policyOrgId: string | null;
   featureType: FeatureType;
   state: FeatureState;
   precedence: PolicyPrecedence | null;
@@ -18,14 +25,14 @@ type OutrankedLineProps = {
  * own message with no number. There is no device-list filter by policy, so
  * the line points at a device's Configuration tab instead of a link.
  */
-export default function OutrankedLine({ featureType, state, precedence }: OutrankedLineProps) {
+export default function OutrankedLine({ policyOrgId, featureType, state, precedence }: OutrankedLineProps) {
   useTranslation('policies');
   const outranked = outrankedFor(precedence, featureType, state);
   const restricting = restrictingFor(precedence, featureType, state);
   if (!outranked && !restricting) return null;
   return (
     <>
-      {restricting && <RestrictingNote featureType={featureType} {...restricting} />}
+      {restricting && <RestrictingNote policyOrgId={policyOrgId} featureType={featureType} {...restricting} />}
       {outranked && <OutrankedNote outranked={outranked} />}
     </>
   );
@@ -39,13 +46,17 @@ export default function OutrankedLine({ featureType, state, precedence }: Outran
  * strict; the devices not admitted yet get it in full once they are. Names the
  * groups.
  */
-function RestrictingNote({ featureType, count, groups, awaitingAdmission }: {
+function RestrictingNote({ policyOrgId, featureType, count, groups, awaitingAdmission }: {
+  policyOrgId: string | null;
   featureType: FeatureType;
   count: number;
   groups: Array<{ id: string; name: string | null }>;
   awaitingAdmission: number;
 }) {
-  const names = groups.map((g) => g.name ?? g.id).join(', ');
+  const detail = featureType === 'peripheral_control'
+    ? i18n.t('policies:configurationPolicies.restricting.peripheralDetail', { groups: GROUPS_HERE })
+    : i18n.t('policies:configurationPolicies.restricting.detail', { groups: GROUPS_HERE });
+  const [before, after] = detail.split(GROUPS_HERE);
   return (
     <div
       data-testid="config-policy-restricting"
@@ -56,9 +67,16 @@ function RestrictingNote({ featureType, count, groups, awaitingAdmission }: {
       <p>
         <span className="font-medium">{i18n.t('policies:configurationPolicies.restricting.line', { count })}</span>{' '}
         <span className="text-muted-foreground">
-          {featureType === 'peripheral_control'
-            ? i18n.t('policies:configurationPolicies.restricting.peripheralDetail', { groups: names })
-            : i18n.t('policies:configurationPolicies.restricting.detail', { groups: names })}
+          {before}
+          {groups.map((group, index) => (
+            <Fragment key={group.id}>
+              {index > 0 && ', '}
+              {group.name === null
+                ? i18n.t('policies:configurationPolicies.appliesToPanel.unnamedTarget', { id: group.id.slice(0, 8) })
+                : <DeviceGroupLink id={group.id} name={group.name} orgId={policyOrgId ?? undefined} className="align-bottom" />}
+            </Fragment>
+          ))}
+          {after}
         </span>
         {awaitingAdmission > 0 && (
           <>

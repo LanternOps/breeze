@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Key, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
@@ -7,6 +7,9 @@ import { formatTime } from './backupDashboardHelpers';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { ErrorState } from '../shared/states/ErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
+import { ObjectList, type ListColumn } from '../shared/list';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -28,6 +31,42 @@ const KEY_TYPE_LABELS: Record<string, string> = {
   rsa_2048: 'RSA-2048',
 };
 
+const COLUMN_IDS = ['name', 'type', 'status', 'created', 'expires'];
+
+function columnsOf(t: TFunction<'backup'>): ListColumn<EncryptionKey>[] {
+  const typeOf = (key: EncryptionKey) => KEY_TYPE_LABELS[key.keyType] ?? key.keyType;
+  const statusOf = (key: EncryptionKey) => (key.isActive ? t('encryptionKeyList.statusActive') : t('encryptionKeyList.statusInactive'));
+  return [
+    { id: 'name', label: t('encryptionKeyList.name'), sortKey: 'name', locked: true, card: 'title', exportValue: (key) => key.name, cell: (key) => key.name },
+    {
+      id: 'type', label: t('encryptionKeyList.type'), sortKey: 'type', exportValue: typeOf,
+      cell: (key) => <span className="font-mono text-xs text-muted-foreground">{typeOf(key)}</span>,
+    },
+    {
+      id: 'status', label: t('encryptionKeyList.status'), sortKey: 'status', exportValue: statusOf,
+      cell: (key) => (
+        <span
+          className={cn(
+            'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
+            key.isActive ? 'bg-success/10 text-success-ink' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          {statusOf(key)}
+        </span>
+      ),
+    },
+    {
+      id: 'created', label: t('encryptionKeyList.created'), sortKey: 'created',
+      exportValue: (key) => Date.parse(key.createdAt) || null, cell: (key) => formatTime(key.createdAt),
+    },
+    {
+      id: 'expires', label: t('encryptionKeyList.expires'), sortKey: 'expires',
+      exportValue: (key) => (key.expiresAt ? Date.parse(key.expiresAt) || null : null),
+      cell: (key) => (key.expiresAt ? formatTime(key.expiresAt) : <MissingValue reason="none" />),
+    },
+  ];
+}
+
 // ── Component ─────────────────────────────────────────────────────
 
 // Client-side encryption is a hidden feature in the feature maturity registry:
@@ -45,6 +84,7 @@ export default function EncryptionKeyList() {
 // (missing key material, wrong HTTP verb), so none are offered.
 function EncryptionKeyListBody() {
   const { t } = useTranslation('backup');
+  const columns = useMemo(() => columnsOf(t), [t]);
   const [keys, setKeys] = useState<EncryptionKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -109,40 +149,18 @@ function EncryptionKeyListBody() {
             <p className="mt-2 text-sm text-muted-foreground">{t('encryptionKeyList.noEncryptionKeysConfigured')}</p>
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="pb-2 pr-4 font-medium">{t('encryptionKeyList.name')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('encryptionKeyList.type')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('encryptionKeyList.status')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('encryptionKeyList.created')}</th>
-                  <th className="pb-2 font-medium">{t('encryptionKeyList.expires')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {keys.map((key) => (
-                  <tr key={key.id} className="border-b last:border-0">
-                    <td className="py-2.5 pr-4 font-medium text-foreground">{key.name}</td>
-                    <td className="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
-                      {KEY_TYPE_LABELS[key.keyType] ?? key.keyType}
-                    </td>
-                    <td className="py-2.5 pr-4">
-                      <span
-                        className={cn(
-                          'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                          key.isActive ? 'bg-success/10 text-success-ink' : 'bg-muted text-muted-foreground',
-                        )}
-                      >
-                        {key.isActive ? t('encryptionKeyList.statusActive') : t('encryptionKeyList.statusInactive')}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">{formatTime(key.createdAt)}</td>
-                    <td className="py-2.5 text-muted-foreground">{formatTime(key.expiresAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <ObjectList<EncryptionKey>
+              listId="backup-encryption-keys"
+              label={t('encryptionKeyList.encryptionKeys')}
+              object={t('encryptionKeyList.encryptionKeys')}
+              columns={columns}
+              defaultColumns={COLUMN_IDS}
+              source={{ kind: 'static', rows: keys }}
+              getRowId={(key) => key.id}
+              rowSelection={false}
+              testId="encryption-keys"
+            />
           </div>
         )}
       </div>

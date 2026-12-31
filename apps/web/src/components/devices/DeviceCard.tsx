@@ -308,7 +308,7 @@ export default function DeviceCard({
     {startChat.dialog}
     <div
       onClick={() => onClick?.(device)}
-      className="group relative cursor-pointer rounded-lg border bg-card p-4 shadow-xs transition hover:border-primary/50 hover:shadow-md"
+      className="group relative h-full cursor-pointer rounded-lg border bg-card p-4 shadow-xs transition hover:border-primary/50 hover:shadow-md"
     >
       {/* The name gives way and truncates; the actions keep their width. */}
       <div data-testid="device-card-header" className="flex items-start justify-between gap-2">

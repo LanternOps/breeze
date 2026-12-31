@@ -1461,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Détails du journal d’audit",
       "subtitle": "{{action}} sur {{resource}}",
-      "close": "Fermer",
       "activitySummary": "Résumé de l’activité",
       "changesSnapshot": "Instantané des changements",
       "before": "Avant",
@@ -1521,13 +1520,6 @@
         "fieldsUpdated_other": "{{count}} champs mis à jour",
         "reviewFullSnapshot": "Aperçu complet de la relecture"
       },
-      "pagination": {
-        "showingRange": "Affichage de {{from}} à {{to}}",
-        "showingOf": "Affichage de {{from}} à {{to}} sur {{total}}",
-        "previous": "Précédent",
-        "page": "Page {{page}}",
-        "next": "Suivant"
-      },
       "results": {
         "success": "Réussie",
         "failure": "Échouée",
@@ -1541,39 +1533,6 @@
         "addDates": "La recherche est plus rapide avec une plage de dates.",
         "lastSevenDays": "Afficher les 7 derniers jours",
         "shortenDates": "Choisissez une plage de dates plus courte pour accélérer la recherche."
-      }
-    },
-    "userActivityReport": {
-      "title": "Rapport d’activité utilisateur",
-      "description": "Examinez les tendances d’activité et l’historique des exportations.",
-      "allUsers": "Tous les utilisateurs",
-      "unknown": "Inconnu",
-      "retry": "Réessayer",
-      "exportActivity": "Activité d’exportation",
-      "selectedActivity": "{{user}} activité",
-      "totalActions": "Nombre total d’actions",
-      "topAction": "Meilleure action",
-      "notApplicable": "N/D",
-      "occurrences": "{{count}} occurrences",
-      "occurrences_one": "{{count}} occurrence",
-      "occurrences_other": "{{count}} occurrences",
-      "distinctActions": "Actions distinctes",
-      "activityTimeline": "Chronologie des activités",
-      "noActivity": "Aucune activité trouvée.",
-      "actionsByType": "Actions par type",
-      "noActionsRecorded": "Aucune action enregistrée.",
-      "recentActions": "Actions récentes",
-      "noRecentActions": "Aucune action récente trouvée.",
-      "errors": {
-        "fetchUsers": "Impossible de récupérer les utilisateurs",
-        "fetchActivity": "Impossible de récupérer l’activité",
-        "loadData": "Impossible de charger les données"
-      },
-      "table": {
-        "time": "Temps",
-        "action": "Action",
-        "resource": "Ressource",
-        "ip": "IP"
       }
     }
   },

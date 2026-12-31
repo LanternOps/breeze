@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Actualizado {{time}}",
       "subtitle": "Información sobre su flota y servicios",
+      "tilesAsOfNow": "Solo las sesiones remotas siguen el intervalo de fechas. Las demás cifras muestran el estado actual.",
       "title": "Analítica",
       "trend": {
         "operationalHealth": "Salud operativa",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Alertas abiertas en este momento. El intervalo de fechas no cambia estas cifras.",
           "count": "Cantidad",
           "severity": "Gravedad",
           "title": "Estadísticas de alerta"
@@ -110,6 +112,9 @@
         "sum": "Suma"
       },
       "coverageNote": "Las consultas solo cubren los primeros {{count}} dispositivos en línea. Los dispositivos sin conexión y el resto de una flota mayor no se incluyen.",
+      "coverageNone": "No hay ningún dispositivo en línea ahora, así que no hay nada que consultar. Los dispositivos sin conexión no se incluyen.",
+      "coverageOnline_one": "La consulta cubre el {{count}} dispositivo que está en línea ahora. Los dispositivos sin conexión no se incluyen.",
+      "coverageOnline_other": "La consulta cubre los {{count}} dispositivos que están en línea ahora. Los dispositivos sin conexión no se incluyen.",
       "customRangeIncomplete": "Elija una fecha de inicio y una de fin, primero la de inicio, para ejecutar la consulta.",
       "description": "Elija una métrica y una agregación para consultar sus dispositivos en línea",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "CPU Utilización",
         "diskUsage": "Uso del disco",
         "memoryUtilization": "Utilización de la memoria",
-        "networkThroughput": "Rendimiento de la red"
+        "networkThroughput": "Rendimiento de la red, solo entrante"
       },
       "metricTypes": {
         "performance": "Rendimiento"
@@ -339,7 +344,30 @@
       "loading": "Cargando informe...",
       "notFound": "Informe no encontrado",
       "reportsBreadcrumb": "Informes",
-      "title": "Editar informe"
+      "title": "Editar informe",
+      "runs": {
+        "title": "Últimas ejecuciones",
+        "description": "«Generar ahora» usa la última versión guardada, no los cambios de abajo.",
+        "open": "Abrir ejecución"
+      }
+    },
+    "reportActions": {
+      "menu": "Acciones de {{name}}",
+      "scopeDenied": "Su acceso no abarca todo lo que contiene este informe.",
+      "deleteTitle": "¿Eliminar el informe?",
+      "deleteMessage": "«{{name}}» se elimina con todas sus ejecuciones. Esta acción no se puede deshacer.",
+      "locked": {
+        "aiSchedule": "La programación de IA administra este informe.",
+        "portal": "Los clientes lo ven en el portal de clientes. No se puede cambiar mientras Informes esté activado en la configuración del portal de la organización.",
+        "series": "Esta copia pertenece a un informe de varias organizaciones. Excluya allí la organización.",
+        "permission": "Su rol no tiene el permiso necesario.",
+        "allOrganizations": "Solo un usuario con acceso a todas las organizaciones puede cambiarlo."
+      }
+    },
+    "createLost": {
+      "message": "La conexión se interrumpió antes de que el servidor respondiera. Es posible que el informe se haya creado. Revise la lista antes de crearlo de nuevo.",
+      "openList": "Abrir la lista de informes en una pestaña nueva",
+      "continue": "No está, continuar"
     },
     "reportPreview": {
       "charts": {
@@ -514,7 +542,6 @@
         "managedBySchedule": "Gestionado por la programación de IA",
         "openLatest": "Abrir el más reciente"
       },
-      "confirmDelete": "¿Está seguro de que desea eliminar \"{{name}}\"?",
       "createReport": "Crear informe",
       "description": "Genere y programe informes para su infraestructura.",
       "download": "Descargar",
@@ -541,6 +568,10 @@
         "pdf": "PDF"
       },
       "loading": "Cargando informes...",
+      "search": "Buscar por nombre u organización",
+      "allTypes": "Todos los tipos",
+      "allSchedules": "Todas las programaciones",
+      "objects": "informes",
       "never": "Nunca",
       "notGeneratedYet": "Aún no generado",
       "success": {
@@ -631,7 +662,7 @@
       "nextZoneUnknown": "No se muestra la próxima ejecución: su zona horaria no está disponible para usted.",
       "shownOfTotal": "Se muestran {{shown}} de {{total}}.",
       "loadMore": "Cargar más",
-      "filterOnShown": "El filtro solo busca en los informes mostrados.",
+      "filterOnShown": "La búsqueda, el orden y el filtro «Mostrar» solo miran los informes mostrados.",
       "runsAllOrganizations": "Ejecuciones de todas las organizaciones, no solo de la seleccionada en la parte superior.",
       "oneReport": {
         "note": "Solo las ejecuciones de un informe.",
@@ -648,7 +679,12 @@
         "updateReport": "Informe de actualización"
       },
       "addRecipient": "Agregar destinatario",
+      "blocked": {
+        "options": "Una de las opciones de arriba no es válida. Corríjala para continuar.",
+        "period": "El período no es válido. Corríjalo para continuar."
+      },
       "dayOfMonth": "Día del mes",
+      "lastDayOfMonth": "Último día del mes",
       "dayOfWeek": "dia de la semana",
       "emailDistributionList": "Lista de distribución de correo electrónico",
       "errors": {
@@ -756,12 +792,13 @@
       },
       "recipients": {
         "contacts": "Contactos de la organización",
+        "whenSaved": "Su selección se guarda con el informe, no antes.",
+        "limit": "Solo se muestran los primeros {{max}} contactos y quienes ya reciben el informe. Agregue otros por correo electrónico.",
         "legacy": "Direcciones de correo electrónico heredadas",
         "convert": "Convertir en contacto",
-        "added": "Destinatario del informe agregado",
-        "removed": "Destinatario del informe eliminado",
         "converted": "Dirección de correo electrónico convertida en contacto",
         "updateFailed": "No se pudieron actualizar los destinatarios del informe",
+        "partFailed": "El informe se guardó, pero no se pudieron cambiar estos contactos: {{names}}. {{reason}}",
         "convertFailed": "No se pudo convertir esta dirección de correo electrónico",
         "mfaRequired": "La conversión de un destinatario requiere autenticación multifactor. Activa MFA en tu perfil y vuelve a intentarlo.",
         "loadFailed": "No se pudieron cargar los destinatarios del informe",
@@ -793,6 +830,12 @@
         }
       },
       "runTime": "tiempo de ejecución",
+      "runTimeZone": {
+        "org": "La hora es la de la zona horaria de la organización. Si no tiene ninguna, rige la de su empresa y, a falta de esta, UTC.",
+        "series": "La hora es la de la zona horaria de cada organización. Si no tiene ninguna, rige la de su empresa y, a falta de esta, UTC.",
+        "partner": "La hora es la de la zona horaria de su empresa. Si no tiene ninguna, rige UTC."
+      },
+      "storedTime": "El valor guardado es \"{{value}}\". El informe se ejecuta a las 09:00 hasta que defina una hora.",
       "schedule": "Cronograma",
       "scheduleDetail": {
         "day": "Día {{date}}",
@@ -909,6 +952,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure un informe desde cero o comience con una configuración en blanco.",
       "newReport": "Nuevo informe",
+      "copyLimited_one": "Esta copia abarca solo el {{count}} sitio que abarca el informe guardado.",
+      "copyLimited_other": "Esta copia abarca solo los {{count}} sitios que abarca el informe guardado.",
       "custom": "Personalizado",
       "description": "Comience a partir de plantillas seleccionadas y adapte los detalles antes de publicar.",
       "errors": {
@@ -961,10 +1006,10 @@
         "asOfRunDate": "A la fecha de ejecución",
         "format": "Formato"
       },
-      "success": {
-        "created": "Creado \"{{name}}\". Generarlo desde la lista de Informes."
-      },
       "syncing": "Sincronizando plantillas...",
+      "search": "Buscar plantillas e informes guardados",
+      "searchOnShown": "La búsqueda y el filtro de tipo solo miran los informes guardados cargados hasta ahora.",
+      "objects": "plantillas",
       "template": "Plantilla",
       "templates": {
         "alert_summary": {
@@ -1046,14 +1091,15 @@
       "groups": {
         "business": "Negocio",
         "general": "Otros",
+        "saved": "Informes guardados",
+        "savedDescription": "Inicie un informe nuevo con las opciones de uno guardado.",
         "businessDescription": "Cifras del propio negocio del MSP, no de los dispositivos de los clientes — solo para el personal."
       },
       "delivery": {
         "contactsLoading": "Cargando los contactos de la organización…",
         "contactsFailed": "No se pudieron cargar los contactos de esta organización. Aún puede agregar direcciones de correo electrónico.",
         "noContacts": "Esta organización no tiene contactos con dirección de correo electrónico.",
-        "removeEmail": "Quitar {{email}}",
-        "recipientsFailed": "Se creó el informe \"{{name}}\", pero no se pudieron agregar todos sus destinatarios. Agréguelos desde el informe."
+        "removeEmail": "Quitar {{email}}"
       },
       "standardRange": "Estándar"
     },
@@ -1287,7 +1333,6 @@
           "single": "Una organización",
           "combined": "Combinado"
         },
-        "noMatches": "Ningún informe coincide con este filtro.",
         "loadFailed": "No se pudieron cargar los informes multiorganización. Se muestran los demás informes.",
         "multiOrgBadge": "Multiorganización",
         "multiOrgBadgeTitle": "Parte del informe multiorganización “{{name}}”",
@@ -1407,6 +1452,8 @@
       "editPage": {
         "title": "Editar informe multiorganización",
         "description": "Los cambios se aplican a la copia de cada organización de “{{name}}”.",
+        "orgsTitle": "Organizaciones",
+        "orgsDescription": "El estado de la copia de cada organización. «Ejecutar ahora» usa la última versión guardada, no los cambios de abajo.",
         "breadcrumb": "Informes",
         "back": "Volver a Informes",
         "loading": "Cargando informe multiorganización…",

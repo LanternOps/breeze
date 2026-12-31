@@ -19,7 +19,21 @@
       "policy_override": "Policy Override"
     },
     "peripheralType": "Peripheral type",
+    "allTypes": "All types",
+    "types": {
+      "usb": "USB",
+      "bluetooth": "Bluetooth"
+    },
     "vendor": "Vendor",
+    "vendorExact": "Vendor (whole name)",
+    "from": "From",
+    "to": "To",
+    "period": {
+      "lastDay": "Showing the last 24 hours. Choose dates to see other days.",
+      "oneDay": "Showing only that day. Choose a first day to see more.",
+      "order": "The first day is after the last day. Choose an earlier first day.",
+      "tooLong": "At most {{days}} days can be shown at once. Choose a shorter period."
+    },
     "empty": "No peripheral activity found.",
     "columns": {
       "occurredAt": "Occurred At",
@@ -28,6 +42,18 @@
       "serialNumber": "Serial Number",
       "device": "Device",
       "policy": "Policy"
+    },
+    "allow": "Allow…",
+    "allowNamed": "Allow {{name}}",
+    "mayNotAllow": "You do not have permission to change peripheral policies, so you cannot allow a blocked peripheral here.",
+    "inForce": {
+      "unknown": "Which policies apply to {{device}} today could not be checked. Another policy may still block the peripheral.",
+      "others": "Other policies can still block it on {{device}}: {{policies}}. An exception here does not change them.",
+      "several": "More than one policy can block it on {{device}} today: one for storage devices, one for other USB devices. Choose where to allow it.",
+      "notThisOne": "“{{policy}}” does not block it on {{device}} today.",
+      "these": "These policies can:",
+      "none": "No policy blocks it there today, so there is nothing to allow. If it is still blocked, the device may not have the current policies yet.",
+      "allowIn": "Allow in “{{policy}}”"
     },
     "pagination": "Showing {{from}}–{{to}} of {{total}}",
     "prev": "Prev",
@@ -51,8 +77,25 @@
       "read_only": "Read Only",
       "alert": "Alert"
     },
+    "switch": {
+      "off": "Switch off",
+      "on": "Switch on",
+      "offNamed": "Switch off {{name}}",
+      "onNamed": "Switch on {{name}}",
+      "offTitle": "Switch off “{{name}}”?",
+      "onTitle": "Switch on “{{name}}”?",
+      "offMessage": "The rule “{{deviceClass}}: {{action}}” no longer applies on the devices that this policy covers. The policy and its exceptions stay, and you can switch it on again.",
+      "onMessage": "The rule “{{deviceClass}}: {{action}}” applies again on the devices that this policy covers.",
+      "everyOrganization": "This policy covers devices in every organization.",
+      "offDone": "“{{name}}” is switched off",
+      "onDone": "“{{name}}” is switched on"
+    },
     "allStatus": "All Status",
     "createPolicy": "Create Policy",
+    "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
+    "viewOnly": "View only. Your role can view this policy but not change it.",
+    "partnerWideOnly": "“{{policy}}” applies to all organizations. Only someone who manages policies for all organizations can change it.",
+    "openFailed": "The policy could not be opened",
     "empty": "No peripheral policies found. Create one to get started.",
     "columns": {
       "deviceClass": "Device Class",
@@ -82,9 +125,20 @@
       "organization": "All devices",
       "site": "Specific sites ({{total}})",
       "group": "Specific device groups ({{total}})",
-      "device": "Specific devices ({{total}})"
+      "device": "Specific devices ({{total}})",
+      "everyOrganization": "Every device in every organization"
     },
-    "targetReadOnlyHint": "Targeting can't be changed in this form. Saving keeps the current targets.",
+    "targetTypes": {
+      "organization": "All devices of the organization",
+      "site": "Specific sites",
+      "group": "Specific device groups",
+      "device": "Specific devices"
+    },
+    "removeTarget": "Remove {{name}}",
+    "moreTargets": "The first {{shown}} of {{total}} targets are listed. Remove one to see the next.",
+    "targetMissing": "Choose at least one target. Without one the policy applies to no device.",
+    "targetLinkHint": "If a configuration policy uses this policy, that one decides which devices get it, not the targets chosen here. The kind of target still decides which policy wins when several reach a device: devices, then device groups, sites, and all devices. This form cannot tell whether a configuration policy uses it.",
+    "targetReadOnlyHint": "The targets of a policy for all organizations can't be changed here. Saving keeps them.",
     "deviceClass": "Device Class",
     "classes": {
       "storage": "Storage",
@@ -103,6 +157,20 @@
     "addException": "Add Exception",
     "noExceptions": "No exceptions configured.",
     "exceptionNumber": "Exception {{number}}",
+    "removeException": "Remove exception {{number}}",
+    "exceptionBlank": "Exception {{number}} needs a vendor, a product or a serial number. Without one it matches nothing.",
+    "fromEvent": {
+      "filled": "Exception {{number}} was filled in from the event. Nothing changes until you save.",
+      "allows": {
+        "one": "It allows this peripheral on every device that gets this policy.",
+        "vendorProduct": "Without a serial number it allows every “{{product}}” from “{{vendor}}”, not only this one, on every device that gets this policy.",
+        "product": "Without a vendor and a serial number it allows every “{{product}}”, not only this one, on every device that gets this policy.",
+        "vendor": "Without a product and a serial number it allows everything from “{{vendor}}”, on every device that gets this policy."
+      },
+      "matches": "Exception {{number}} allows the peripheral from the event.",
+      "noMatch": "As the fields are now, no exception allows the peripheral from the event.",
+      "already": "Exception {{number}} allows it already, so none was added. If it is still blocked, the device may not have the current policy yet."
+    },
     "vendor": "Vendor",
     "product": "Product",
     "serialNumber": "Serial Number",

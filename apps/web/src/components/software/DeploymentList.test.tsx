@@ -142,6 +142,25 @@ describe("DeploymentList", () => {
     expect(screen.queryByText("Canceled")).not.toBeInTheDocument();
   });
 
+  it("tells the page about a cancellation, which reads the list again with the numbers above it", async () => {
+    fetchMock.mockImplementation((url: string, options?: RequestInit) =>
+      Promise.resolve(jsonResponse(
+        options?.method === "POST"
+          ? { data: { ...DEP_PENDING, status: "cancelled", counts: { ...DEP_PENDING.counts, pending: 0, cancelled: 4 } } }
+          : listPayload([DEP_PENDING]),
+      )),
+    );
+    const onChanged = vi.fn();
+    const { rerender } = render(<DeploymentList refreshToken={0} onChanged={onChanged} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/software/deployments?")).length;
+    expect(reads()).toBe(1);
+    rerender(<DeploymentList refreshToken={1} onChanged={onChanged} />);
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
   it("shows Cancel only for pending/in_progress rows and cancels via POST + refetch", async () => {
     let listCalls = 0;
     fetchMock.mockImplementation((url: string, options?: RequestInit) => {
@@ -372,7 +391,7 @@ describe("DeploymentList", () => {
 
       answer!(jsonResponse({}, false));
       await screen.findByTestId("deployment-list-error");
-      expect(next).toHaveFocus();
+      await waitFor(() => expect(next).toHaveFocus());
       fireEvent.click(screen.getByTestId("deployment-page-prev"));
       expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
     });
@@ -387,7 +406,7 @@ describe("DeploymentList", () => {
       next.focus();
       fireEvent.click(next);
       await screen.findByText("Firefox Patch");
-      expect(next).toHaveFocus();
+      await waitFor(() => expect(next).toHaveFocus());
       expect(next).toHaveAttribute("aria-disabled", "true");
       choose("deployment-status-filter", "failed");
       expect(screen.queryByTestId("deployment-page-next")).not.toBeInTheDocument();

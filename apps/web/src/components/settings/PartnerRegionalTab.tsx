@@ -54,17 +54,18 @@ export default function PartnerRegionalTab({
           </div>
           <div className="space-y-2">
             <FieldLabel htmlFor="partner-date-format" fieldId="regional.dateFormat">{t('partner.regional.dateFormat')}</FieldLabel>
-            <select id="partner-date-format" value={dateFormat ?? ''}
+            <select id="partner-date-format" aria-describedby="partner-date-format-scope" value={dateFormat ?? ''}
               onChange={e => onDateFormatChange((e.target.value || undefined) as DateFormat | undefined)}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm">
               <option value="">{t('partner.regional.notSet')}</option>
               {DATE_FORMATS.map(fmt => <option key={fmt.value} value={fmt.value}>{fmt.value} ({t(/* i18n-dynamic */ `partner.regional.dateFormats.${fmt.labelKey}`)})</option>)}
             </select>
+            <p id="partner-date-format-scope" className="text-xs text-muted-foreground">{t('partner.regional.formatScope')}</p>
             <InheritanceLine fieldId="regional.dateFormat" />
           </div>
           <div className="space-y-2">
-            <FieldLabel fieldId="regional.timeFormat">{t('partner.regional.timeFormat')}</FieldLabel>
-            <div className="flex flex-wrap gap-4">
+            <FieldLabel id="partner-time-format-label" fieldId="regional.timeFormat">{t('partner.regional.timeFormat')}</FieldLabel>
+            <div role="radiogroup" aria-labelledby="partner-time-format-label" aria-describedby="partner-time-format-scope" className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2">
                 <input type="radio" name="timeFormat" checked={timeFormat === undefined}
                   onChange={() => onTimeFormatChange(undefined)} className="h-4 w-4" />
@@ -81,6 +82,7 @@ export default function PartnerRegionalTab({
                 <span className="text-sm">{t('partner.regional.twentyFourHour')}</span>
               </label>
             </div>
+            <p id="partner-time-format-scope" className="text-xs text-muted-foreground">{t('partner.regional.formatScope')}</p>
             <InheritanceLine fieldId="regional.timeFormat" />
           </div>
           <div className="space-y-2">

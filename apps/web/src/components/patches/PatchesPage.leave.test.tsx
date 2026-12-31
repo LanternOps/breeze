@@ -24,6 +24,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 
 const RING = '11111111-1111-4111-8111-111111111111';
 const PATCH = '22222222-2222-4222-8222-222222222222';
@@ -33,9 +34,9 @@ beforeEach(() => {
   window.localStorage.clear();
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [{ id: 'org-a', name: 'Alpha Org' }] } as never);
-  serveDeviceList(vi.mocked(fetchWithAuth), () => ({ rows: [summary(1, { orgId: 'org-a', orgName: 'Alpha Org' })], total: 1 }), (url) => {
+  serveDeviceList(withCatalog(vi.mocked(fetchWithAuth)), () => ({ rows: [summary(1, { orgId: 'org-a', orgName: 'Alpha Org' })], total: 1 }), (url) => {
     if (url === '/update-rings') return json({ data: [{ id: RING, name: 'Broad', enabled: true, ringOrder: 0, deferralDays: 0, gracePeriodHours: 0, autoApprove: { enabled: false } }] });
-    if (url.includes('/patches?limit=')) return json({ data: [{ id: PATCH, title: 'Edge 131', severity: 'low', source: 'microsoft', os: 'windows', approvalStatus: 'pending' }] });
+    if (url.includes('/patches?view=catalog')) return json({ data: [{ id: PATCH, title: 'Edge 131', severity: 'low', source: 'microsoft', os: 'windows', approvalStatus: 'pending' }] });
     return json({ data: [] });
   });
 });

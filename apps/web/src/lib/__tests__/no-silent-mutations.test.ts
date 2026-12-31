@@ -218,6 +218,11 @@ const TARGET_GLOBS = [
   // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
   'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
+  // Revoking a phone or an app of one's own account ends its access.
+  'src/components/account/MobileDevicesPage.tsx',
+  'src/components/account/MyConnectedAppsPage.tsx',
+  'src/components/account/AccountDeletionPage.tsx',
+  'src/components/account/TestApprovalPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
   'src/components/settings/AiAgentsPage.tsx',
@@ -427,6 +432,7 @@ const TARGET_GLOBS = [
   'src/components/discovery/DiscoveredAssetList.tsx',
   'src/components/discovery/DiscoveryJobList.tsx',
   'src/components/sensitiveData/PoliciesTab.tsx',
+  'src/components/sensitiveData/CreateScanModal.tsx',
   'src/components/settings/EnrollmentKeyManager.tsx',
   'src/components/settings/UsersPage.tsx',
   'src/components/settings/MoveUserToOrgDialog.tsx',
@@ -447,13 +453,14 @@ const TARGET_GLOBS = [
   // Alert -> PSA ticket settings (#10535): the PUT enables automatic ticket creation in the
   // partner's PSA; a silent failure would leave the tech believing alerts are ticketed.
   'src/components/psa/PsaAlertTicketingCard.tsx',
-  // CIS hardening: the whole directory has exactly two mutations (baseline
-  // create/update, trigger scan) and both now route through runAction. The scan
+  // CIS hardening: baseline create/update, trigger scan and the request of a
+  // remediation all route through runAction. The scan
   // queues work that changes nothing on screen — the results land minutes later
   // on another tab — so before the migration a queued scan and a no-op looked
   // identical to the tech.
   'src/components/cisHardening/CisBaselineForm.tsx',
   'src/components/cisHardening/CisBaselinesTab.tsx',
+  'src/components/cisHardening/CisRemediationRequest.tsx',
   // PSA company import (#3246): the commit creates organizations and sites in
   // the partner's tenant tree from a remote list. A silent failure would leave
   // the tech believing a tenant tree was provisioned when nothing was written.
@@ -656,6 +663,8 @@ const TARGET_GLOBS = [
   'src/components/devices/ReliabilityBaselineSection.tsx',
   // Sweep G4: peripheral policy save + config-policy partner-wide toggle toast their outcome.
   'src/components/peripherals/PeripheralPolicyForm.tsx',
+  'src/components/peripherals/PeripheralPoliciesList.tsx',
+  'src/components/dnsSecurity/DomainRuleDialog.tsx',
   // #12306: the policy details save (name, description, status) toasts its outcome.
   'src/components/configurationPolicies/ConfigPolicyDetailPage.tsx',
   // #12469: the details save moved off the page into the details form.

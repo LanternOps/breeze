@@ -13,6 +13,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvi
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import OperatorWorkspace from './OperatorWorkspace';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -83,6 +84,26 @@ describe('OperatorWorkspace (MOUNT)', () => {
     expect(taskCalls()).toBe(1);
   });
 
+  it('a search keeps its words when the tab changes', async () => {
+    window.location.hash = 'q=print%20spooler%20%2B1';
+    render(<OperatorWorkspace />);
+    await screen.findByTestId('operator-task-list-no-match');
+    fireEvent.click(screen.getByTestId('operator-tab-library'));
+    await waitFor(() => expect(window.location.hash).toContain('tab=library'));
+    fireEvent.click(screen.getByTestId('operator-tab-tasks'));
+    await waitFor(() => expect(window.location.hash).toContain('tab=tasks'));
+    expect(screen.getByTestId('operator-task-list-search')).toHaveValue('print spooler +1');
+    expect(taskCalls()).toBe(1);
+  });
+
+  it('gives the entry of a tab the state that Back needs to stay on the page', async () => {
+    render(<OperatorWorkspace />);
+    await screen.findByTestId('operator-task-list-empty');
+    window.history.pushState(null, '', '#tab=library');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(window.history.state).not.toBeNull();
+  });
+
   it('starting a recipe from the Library opens the start form in place, deep-linked by #recipe=', async () => {
     window.location.hash = 'tab=library';
     render(<OperatorWorkspace />);
@@ -90,6 +111,37 @@ describe('OperatorWorkspace (MOUNT)', () => {
     expect(await screen.findByTestId('start-recipe-form')).toBeInTheDocument();
     expect(screen.getByTestId('start-recipe-person-hint')).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe('#tab=library&recipe=identity_offboarding'));
+  });
+
+  it.each([
+    ['tab=tasks&state=failed', 'tab=tasks&state=failed'],
+    ['state=failed', 'state=failed'],
+    ['tab=tasks&waiting=person&q=print%20spooler', 'tab=tasks&waiting=person&q=print%20spooler'],
+    // A recipe is what one organization can start, and its form is half filled in for it.
+    ['tab=library&recipe=identity_offboarding&state=waiting', 'tab=library&state=waiting'],
+    ['recipe=identity_offboarding', null],
+    // The header says whose tasks are shown from here on.
+    ['tab=tasks&state=failed&org=org-2', 'tab=tasks&state=failed'],
+  ])('a change of the organization keeps the tab and the filter of "%s", not the open recipe', async (hash, kept) => {
+    window.location.hash = hash;
+    const { unmount } = render(<OperatorWorkspace />);
+    await act(async () => {});
+    expect(orgSwitchKeptHash()).toBe(kept);
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('with all organizations in view, lists the tasks of all, and the Library asks for one', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    try {
+      render(<OperatorWorkspace />);
+      await screen.findByTestId('operator-task-list-empty');
+      fireEvent.click(screen.getByTestId('operator-tab-library'));
+      expect(await screen.findByTestId('recipe-library-no-org')).toHaveTextContent('Select an organization to see which recipes it can run.');
+      expect(workflowCalls()).toBe(0);
+    } finally {
+      useOrgStore.setState({ allOrgs: false });
+    }
   });
 
   it('the Astro page imports the workspace with an island directive', () => {

@@ -5,7 +5,7 @@ import type { AiAgentApprovalMeasureRow, AiAgentDraftOutcomeRow, AiAgentImpactHe
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizations: [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }] }),
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }] }),
 }));
 
 const { fetchWithAuth } = await import('../../stores/auth');
@@ -73,6 +73,15 @@ describe('ImpactHelpdeskBand', () => {
     const row = await screen.findByTestId('ai-impact-helpdesk-approval-row');
     expect(row.textContent).toContain('2');
     expect(row.textContent).toContain('30');
+  });
+
+  it('names the kind of work of an approval row in words', async () => {
+    mockHelpdesk(dto({ approvals: [approvalRow(), approvalRow({ profile: 'ticket_work' })] }));
+    render(<ImpactHelpdeskBand window={30} />);
+    const rows = await screen.findAllByTestId('ai-impact-helpdesk-approval-row');
+    expect(rows[0]).toHaveTextContent('Ticket triage');
+    expect(rows[1]).toHaveTextContent('Ticket work');
+    expect(rows[1]).not.toHaveTextContent('ticket_work');
   });
 
   it('shows the site-restricted state, not an empty table', async () => {

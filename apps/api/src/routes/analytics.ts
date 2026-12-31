@@ -123,7 +123,7 @@ async function getOrgIdsForAuth(
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted user must not read
 // per-device metrics / capacity predictions for devices in other sites within
-// the same org. Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// the same org. Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined,
@@ -1740,6 +1740,16 @@ analyticsRoutes.post(
       }
     }
 
+    // A new target follows the caller's site access, by the same rule as the
+    // list and compliance routes. No site limit: no lookup and no change.
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const [permittedTarget] = await filterSlaDefinitionsForSiteScope(orgId, perms, [
+      { targetType: data.targetType, targetIds: data.targetIds ?? null }
+    ]);
+    if (!permittedTarget) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+
     const [sla] = await db
       .insert(slaDefinitionsTable)
       .values({
@@ -2060,6 +2070,9 @@ analyticsRoutes.get(
           rows.map((r) => ({
             name: `${r.osType} ${r.osVersion}`.trim(),
             value: Number(r.count),
+            // As stored: the page filters the Devices list by them, never by `name`.
+            osType: r.osType,
+            osVersion: r.osVersion,
           }))
         );
       }

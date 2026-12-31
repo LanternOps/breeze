@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -196,5 +197,54 @@ describe('ScriptList: the keyboard focus', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByTestId('script-table-row-script-1')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('script-search')).toHaveFocus());
+  });
+});
+
+describe('ScriptList: what a row leads to', () => {
+  const ran = script(1, { lastRunAt: '2026-02-09T10:00:00.000Z' });
+
+  it('the name is a link to the script', async () => {
+    render(<ScriptList scripts={[ran]} />);
+    await screen.findByTestId('script-table');
+    expect(inTable().getByRole('link', { name: 'Script 1' })).toHaveAttribute('href', '/scripts/script-1');
+  });
+
+  it('the last run is a link to the runs; without one there is none', async () => {
+    render(<ScriptList scripts={[ran, script(2)]} />);
+    await screen.findByTestId('script-table');
+    expect(inTable().getByTestId('script-last-run-script-1')).toHaveAttribute('href', '/scripts/script-1/executions');
+    expect(inTable().queryByTestId('script-last-run-script-2')).toBeNull();
+    expect(inTable().getByText('Never')).toBeInTheDocument();
+  });
+
+  it('the row menu opens the runs', async () => {
+    const user = userEvent.setup();
+    render(<ScriptList scripts={[ran]} />);
+    await user.click(await inTable().findByTestId('script-menu-script-1'));
+    expect(await screen.findByTestId('script-action-runs-script-1')).toHaveTextContent('Execution History');
+  });
+});
+
+describe('ScriptList: the organization', () => {
+  const owned = [
+    script(1, { orgId: 'o-b', partnerId: 'p' }), script(2, { orgId: 'o-a', partnerId: 'p' }), script(3, { orgId: null, partnerId: 'p' }),
+  ];
+  const organizations = [{ id: 'o-a', name: 'Alpha' }, { id: 'o-b', name: 'Bravo' }];
+  const rows = () => screen.getAllByTestId(/^script-table-row-/).map((row) => row.getAttribute('data-testid')!.slice(-1));
+
+  it('is a column that sorts by its name while all organizations are on screen', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    render(<ScriptList scripts={owned} organizations={organizations} />);
+    fireEvent.click(await screen.findByTestId('script-table-sort-organization'));
+    expect(rows()).toEqual(['2', '1', '3']); // Alpha, Bravo, Partner-wide
+    expect(within(screen.getByTestId('script-table-row-script-1')).getAllByTestId('scope-badge')).toHaveLength(1);
+  });
+
+  it('is no column within one organization, where the name still says whose it is', async () => {
+    useOrgStore.setState({ currentOrgId: 'o-a', allOrgs: false } as never);
+    render(<ScriptList scripts={owned} organizations={organizations} />);
+    await screen.findByTestId('script-table');
+    expect(screen.queryByTestId('script-table-sort-organization')).toBeNull();
+    expect(within(screen.getByTestId('script-table-row-script-3')).getAllByTestId('scope-badge')).toHaveLength(1);
   });
 });

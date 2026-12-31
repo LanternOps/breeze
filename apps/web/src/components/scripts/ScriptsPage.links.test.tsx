@@ -14,9 +14,12 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('./ScriptExecutionModal', () => ({ default: ({ script, onClose }: { script: { name: string }; onClose(): void }) => (
-  <div data-testid="run-dialog">{script.name}<button type="button" data-testid="run-dialog-close" onClick={onClose} /></div>
+vi.mock('./ScriptExecutionModal', () => ({ default: ({ script, onClose, onExecute, onTouchedChange }: { onTouchedChange?(touched: boolean): void; script: { id: string; name: string }; onClose(): void; onExecute(id: string, devices: string[], parameters: object, runAs: string): Promise<unknown> }) => (
+  <div data-testid="run-dialog">{script.name}<button type="button" data-testid="run-dialog-touch" onClick={() => onTouchedChange?.(true)} /><button type="button" data-testid="run-dialog-start" onClick={() => void onExecute(script.id, ['d1'], {}, 'system')} /><button type="button" data-testid="run-dialog-close" onClick={onClose} /></div>
 ) }));
+
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast: toast }));
 
 import ScriptsPage from './ScriptsPage';
 
@@ -309,5 +312,171 @@ describe('an action goes to the row that was pressed', () => {
     expect(await screen.findByTestId('script-delete-dialog')).toBeInTheDocument();
     follow('#os=windows');
     await waitFor(() => expect(screen.queryByTestId('script-delete-dialog')).toBeNull());
+  });
+});
+
+describe('the dialogs of the page in the address', () => {
+  // The list writes its page size too.
+  const hash = () => window.location.hash.replace(/&?size=50/, '').replace(/^#&/, '#').replace(/^#$/, '');
+
+  it('Export and Import write themselves into it, beside the list, and go with a close', async () => {
+    open('#sort=name.asc');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    fireEvent.click(screen.getByTestId('bundle-export-open'));
+    expect(hash()).toBe('#sort=name.asc&open=export');
+    fireEvent.click(screen.getByTestId('bundle-export-close'));
+    expect(hash()).toBe('#sort=name.asc');
+    fireEvent.click(screen.getByTestId('bundle-import-open'));
+    expect(hash()).toBe('#sort=name.asc&open=import');
+  });
+
+  it.each([
+    ['export', 'bundle-export-close'],
+    ['import', 'bundle-import-close'],
+    ['library', 'scripts-library-dialog'],
+  ])('#open=%s opens it, and leaves the filters of the link', async (name, testId) => {
+    signIn();
+    open(`#open=${name}&os=windows`);
+    render(<ScriptsPage />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    expect(await screen.findByTestId('script-table-row-two')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-table-row-one')).toBeNull();
+    expect(hash()).toContain(`open=${name}`);
+  });
+
+  it('#run=<id> opens the run dialog of that script', async () => {
+    answers['/scripts/two'] = () => json(script('two'));
+    open('#run=two');
+    render(<ScriptsPage />);
+    expect(await screen.findByTestId('run-dialog')).toHaveTextContent('Script two');
+    expect(hash()).toBe('#run=two');
+    fireEvent.click(screen.getByTestId('run-dialog-close'));
+    expect(hash()).toBe('');
+  });
+
+  it('a script that is not in the list opens nothing, and the address lets go of it', async () => {
+    open('#run=gone');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    await waitFor(() => expect(hash()).toBe(''));
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+  });
+
+  it('opens nothing for a person who may only read', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'read' }] } } as never);
+    open('#open=import');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    expect(screen.queryByTestId('bundle-import-close')).toBeNull();
+    // It says why, and the address does not keep a dialog that is not there.
+    expect(toast).toHaveBeenCalledWith({ type: 'error', message: 'You do not have the permission that this link needs.' });
+    expect(hash()).toBe('');
+    toast.mockClear();
+    follow('#run=one');
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'error', message: 'You do not have the permission that this link needs.' }));
+    expect(hash()).toBe('');
+  });
+
+  it.each([['#run=two', 'run-dialog'], ['#open=export', 'bundle-export-close']])('Back from %s closes its dialog', async (link, testId) => {
+    answers['/scripts/two'] = () => json(script('two'));
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    follow(link);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    follow('');
+    expect(screen.queryByTestId(testId)).toBeNull();
+  });
+
+  it('a link to the run dialog that is open already does not open it again after it was closed', async () => {
+    answers['/scripts/two'] = () => json(script('two'));
+    open('#run=two');
+    render(<ScriptsPage />);
+    await screen.findByTestId('run-dialog');
+    follow('#run=two');
+    await act(async () => { fireEvent.click(screen.getByTestId('run-dialog-close')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+  });
+
+  describe('with script one in the open run dialog', () => {
+    beforeEach(async () => {
+      answers['/scripts/one'] = () => json(script('one'));
+      answers['/scripts/two'] = () => json(script('two'));
+      open('#run=one');
+      render(<ScriptsPage />);
+      await screen.findByTestId('run-dialog');
+    });
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    it('a link to another script shows that one, and only that one', async () => {
+      follow('#run=two');
+      await waitFor(() => expect(screen.getByTestId('run-dialog')).toHaveTextContent('Script two'));
+      expect(hash()).toBe('#run=two');
+      fireEvent.click(screen.getByTestId('run-dialog-close'));
+      await settle();
+      expect(screen.queryByTestId('run-dialog')).toBeNull();
+      expect(hash()).toBe('');
+    });
+
+    it('keeps it, and its address, when something was chosen or typed there', async () => {
+      fireEvent.click(screen.getByTestId('run-dialog-touch'));
+      follow('#run=two');
+      await settle();
+      expect(screen.getByTestId('run-dialog')).toHaveTextContent('Script one');
+      expect(hash()).toBe('#run=one');
+      fireEvent.click(screen.getByTestId('run-dialog-close'));
+      await settle();
+      expect(screen.queryByTestId('run-dialog')).toBeNull();
+    });
+
+    it.each(['', '#run=two', '#open=library'])('stays while its run is sent, and the address with it (address changed to "%s")', async (to) => {
+      let answer!: (r: Response) => void;
+      answers['/scripts/one/execute'] = () => new Promise((resolve) => { answer = resolve; });
+      fireEvent.click(screen.getByTestId('run-dialog-start'));
+      await waitFor(() => expect(answer).toBeTypeOf('function'));
+      follow(to);
+      await settle();
+      expect(screen.getByTestId('run-dialog')).toHaveTextContent('Script one');
+      expect(hash()).toBe('#run=one');
+      // Refused: the dialog has the reasons, and Back closes it now that it was answered.
+      await act(async () => answer(json({ requestId: 'r', status: 'rejected', targets: [{ requestedDeviceId: 'd1', admission: 'blocked' }] })));
+      await settle();
+      expect(screen.getByTestId('run-dialog')).toHaveTextContent('Script one');
+      follow('');
+      expect(screen.queryByTestId('run-dialog')).toBeNull();
+    });
+  });
+
+  it('the import dialog stays while its import is sent, and shows the result', async () => {
+    let answer!: (r: Response) => void;
+    answers['/scripts/bundle/preview'] = () => json({ entries: [{ index: 0, name: 'A', status: 'new' }] });
+    answers['/scripts/bundle/import'] = () => new Promise((resolve) => { answer = resolve; });
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    follow('#open=import');
+    const file = new File(['echo hi'], 'A.sh', { type: 'text/plain' });
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve('echo hi') });
+    fireEvent.change(await screen.findByTestId('bundle-import-file-input'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId('bundle-import-submit')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('bundle-import-submit'));
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    follow('');
+    expect(screen.getByTestId('bundle-import-submit')).toBeInTheDocument();
+    expect(hash()).toBe('#open=import');
+    await act(async () => answer(json({ imported: 0, skipped: 0, renamed: 0, versioned: 0, errors: [{ index: 0, name: 'A', error: 'x' }], scripts: [] })));
+    expect(await screen.findByTestId('bundle-import-outcome')).toBeInTheDocument();
+    follow('');
+    expect(screen.queryByTestId('bundle-import-outcome')).toBeNull();
+  });
+
+  it('after a run the address lets go of the dialog, so that Back does not offer the run again', async () => {
+    answers['/scripts/two'] = () => json(script('two'));
+    answers['/scripts/two/execute'] = () => json({ requestId: 'r', status: 'queued', targets: [{ requestedDeviceId: 'd1', admission: 'admitted', executionId: 'e1' }] });
+    open('#run=two');
+    render(<ScriptsPage />);
+    fireEvent.click(await screen.findByTestId('run-dialog-start'));
+    await waitFor(() => expect(hash()).not.toContain('run='));
   });
 });

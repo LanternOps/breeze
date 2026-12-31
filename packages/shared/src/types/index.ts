@@ -23,6 +23,7 @@ export * from './aiModelRegistry';
 export * from './aiModelQuality';
 export * from './hourBlock';
 export * from './remoteSessionEndReason';
+export * from './signOut';
 export * from './deviceGroupExecution';
 
 // ============================================
@@ -431,6 +432,8 @@ export interface RemoteAccessPolicy {
   // Enforced agent-side. Mirrors the API's RemoteAccessSettings.
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Black out the desktop wallpaper while a remote desktop session is live.
+  blankWallpaper: boolean;
   enableProxy: boolean;
   policyName: string | null;
   policyId: string | null;
@@ -1110,6 +1113,7 @@ export * from './networkPrinters';
 export * from './deviceList';
 export * from './deviceListManagementPosture';
 export * from './deviceListSecurityStatus';
+export * from './networkAssetList';
 
 // Device groups on the dashboard (#13139 W1)
 export * from './dashboardGroups';
@@ -1138,3 +1142,6 @@ export type {
   BackupJobBulkCode,
   SoftwareTitleSkipReason,
 } from './bulkActions';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';

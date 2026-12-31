@@ -50,6 +50,19 @@ describe('ScriptProposalDetail', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/ai/script-proposals/proposal-1');
   });
 
+  it('links the script that was saved from the proposal, and shows no link before that', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail({ proposal: { status: 'promoted', promotedScriptId: 's-9' } })));
+    const { unmount } = render(<ScriptProposalDetail proposalId="proposal-1" />);
+    expect(await screen.findByRole('link', { name: 'Open the script' })).toHaveAttribute('href', '/scripts/s-9');
+    expect(screen.getByText('Saved to the library')).toBeInTheDocument();
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail({ proposal: { status: 'verified' } })));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    await screen.findByText('Restart the print spooler');
+    expect(screen.queryByText('Saved to the library')).toBeNull();
+  });
+
   it('renders "evidence erased" when the proposal 404s with error: not_found (source org merged/erased)', async () => {
     // The real route (routes/ai/scriptProposals.ts) returns exactly this
     // body for a genuinely gone row.
@@ -58,6 +71,7 @@ describe('ScriptProposalDetail', () => {
     render(<ScriptProposalDetail proposalId="proposal-2" />);
 
     await waitFor(() => expect(screen.getByTestId('script-proposal-evidence-erased')).toBeTruthy());
+    expect(screen.getByRole('link', { name: 'Scripts' })).toHaveAttribute('href', '/scripts');
   });
 
   it('proposals switched off are a load error, without the code of the server', async () => {
@@ -155,10 +169,35 @@ describe('ScriptProposalDetail: what a person needs in order to decide', () => {
       proposal: { rollbackNote: 'Start cups again', strictHits: ['Deletes files recursively'], touchClasses: ['services'] },
       review: { findings: [{ severity: 'blocking', text: 'No check that cups exists', lineRef: 2 }], blastRadius: ['All print queues'] },
     }));
-    for (const text of ['Printing works again', 'Start cups again', 'System', '120', 'Deletes files recursively', 'services', 'All print queues']) {
+    for (const text of ['Printing works again', 'Start cups again', 'System', '120', 'Deletes files recursively', 'Services', 'All print queues']) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
     expect(screen.getByText(/No check that cups exists/).closest('li')).toHaveTextContent('Blocking');
+  });
+
+  it.each([
+    [{ kind: 'exit_code', equals: 3 }, 'The script ends with exit code 3'],
+    [{ kind: 'service_running', name: 'cups' }, 'The service “cups” is running'],
+    [{ kind: 'process_absent', name: 'cups' }, 'The process “cups” is not running'],
+    [{ kind: 'file_exists', path: '/tmp/done' }, 'The file “/tmp/done” exists'],
+    [{ kind: 'output_matches', regex: '^ok$' }, 'The output matches “^ok$”'],
+    [{ kind: 'something_new' }, 'something_new'],
+    [null, 'None'],
+  ])('says how the result will be checked: %j', async (verification, words) => {
+    await show(detail({ proposal: { verification } }));
+    expect(screen.getByTestId('script-proposal-verification')).toHaveTextContent(words);
+  });
+
+  it('writes the language and the line of a finding in words', async () => {
+    await show(detail({ proposal: { language: 'powershell' }, review: { findings: [{ severity: 'info', text: 'Look here', lineRef: 12 }] } }));
+    expect(screen.getByText('PowerShell')).toBeInTheDocument();
+    expect(screen.getByText(/Look here/).closest('li')).toHaveTextContent('Look here (line 12)');
+  });
+
+  it('is headed by the goal, with a way back to the scripts', async () => {
+    await show(detail());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Restart the print spooler');
+    expect(screen.getByRole('link', { name: 'Scripts' })).toHaveAttribute('href', '/scripts');
   });
 
   it.each([['approve', 'Reviewer recommends approving'], ['changes', 'Reviewer recommends changes'], ['reject', 'Reviewer recommends rejecting']] as const)(
@@ -196,7 +235,7 @@ describe('ScriptProposalDetail: what a person needs in order to decide', () => {
     expect(screen.getByTestId('script-proposal-scan-hits')).toHaveTextContent('Formats a disk');
   });
 
-  it.each([['reviewed', 90, 'Expires in 89m'], ['reviewed', -5, 'Expired'], ['executed', 90, null]] as const)(
+  it.each([['reviewed', 90, 'Expires in 1h 29m'], ['reviewed', -5, 'Expired'], ['executed', 90, null]] as const)(
     'says when it expires while it can be decided (%s, %i minutes)', async (status, minutes, words) => {
       await show(detail({ proposal: { status, expiresAt: new Date(Date.now() + minutes * 60_000 - 1000).toISOString() } }));
       if (words) expect(screen.getByTestId('script-proposal-expiry')).toHaveTextContent(words);

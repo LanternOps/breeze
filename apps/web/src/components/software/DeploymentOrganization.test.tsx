@@ -1,5 +1,5 @@
 /** The deployments list and an open deployment say whose deployments they show. */
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -74,7 +74,8 @@ describe('An open deployment', () => {
     render(<DeploymentProgress deploymentId="dep-1" orgId="org-2" />);
     expect(await screen.findByTestId('deployment-organization')).toHaveTextContent('Birch Legal');
     act(() => inHeader('org-1', [ACME]));
+    // The list can change before the page listens to it, so the name goes away a moment later.
+    await waitFor(() => expect(screen.queryByTestId('deployment-organization')).toBeNull());
     expect(screen.getByRole('heading', { name: 'Chrome Rollout' })).toBeInTheDocument();
-    expect(screen.queryByTestId('deployment-organization')).toBeNull();
   });
 });

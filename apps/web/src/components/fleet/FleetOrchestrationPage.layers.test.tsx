@@ -81,18 +81,22 @@ beforeEach(() => {
 async function openRunOverDrawer() {
   render(<FleetOrchestrationPage />);
   const remediate = await screen.findByTestId('finding-remediate');
+  // The drawer takes the focus one frame after it opens. No person starts a run before that.
+  await waitFor(() => expect(screen.getByTestId('finding-drawer')).toContainElement(document.activeElement as HTMLElement));
   // A real click focuses the button; the remediation dialog hands focus back
   // to it when the run starts.
   remediate.focus();
   fireEvent.click(remediate);
   fireEvent.click(await screen.findByTestId('fix-picker-start'));
   await screen.findByTestId('run-progress-backdrop');
+  // The shared Drawer takes the focus one frame after it opens.
+  await waitFor(() => expect(runPanel()).toContainElement(document.activeElement as HTMLElement));
   return remediate;
 }
 
 const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
-const findRunPanel = () => document.querySelector('[role="dialog"][aria-label="Remediation run"]');
+const findRunPanel = () => screen.queryByRole('dialog', { name: 'Remediation run' });
 const runPanel = () => {
   const el = findRunPanel();
   if (!el) throw new Error('no run-progress panel');
@@ -131,7 +135,7 @@ describe('the run-progress panel over the finding drawer', () => {
     expect(backdrop.parentElement).toBe(document.body);
     expect(follows(backdrop, drawerLayer)).toBe(true);
     expect(follows(runPanel(), drawerLayer)).toBe(true);
-    for (const el of [drawerLayer, backdrop, runPanel()]) expect(el.className).toContain('z-50');
+    for (const el of [drawerLayer, backdrop]) expect(el.className).toContain('z-50');
   });
 
   it('a click on its backdrop closes the panel and leaves the drawer open', async () => {
@@ -175,7 +179,6 @@ describe('the run-progress panel over the finding drawer', () => {
     appendPageAfter();
     const close = await screen.findByTestId('run-progress-close');
     await screen.findByTestId('run-progress-retry');
-    expect(document.activeElement).toBe(runPanel());
 
     // Both ways round, from the panel itself: never the drawer under it, never the page.
     await expectCycleWithin(user, runPanel);

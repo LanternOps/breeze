@@ -20,10 +20,10 @@
     "loadingDetails": "Loading network asset details…",
     "networkDetailsTitle": "Network Details",
     "noOpenPorts": "No open ports detected.",
-    "noSnmpData": "No SNMP data was collected — the device may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
+    "noSnmpData": "No SNMP data was collected — the asset may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
     "openPorts": "Open Ports",
     "proxy": {
-      "manageOnDevicePage": "Manage proxy access on the network device page",
+      "manageOnDevicePage": "Manage proxy access on the network asset page",
       "title": "Proxy Access"
     },
     "snmpDataTitle": "SNMP Data",
@@ -261,10 +261,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Changed devices",
-      "alertOnDisappeared": "Disappeared devices",
-      "alertOnNew": "New devices",
-      "description": "Alert when new or changed devices are detected on this subnet.",
+      "alertOnChanged": "Changed assets",
+      "alertOnDisappeared": "Disappeared assets",
+      "alertOnNew": "New assets",
+      "description": "Alert when new or changed assets are detected on this subnet.",
       "enable": "Enable network alerting",
       "title": "Network Alerting"
     },
@@ -449,10 +449,10 @@
       "viewChanges": "View changes"
     },
     "alertLabels": {
-      "changed": "Device changed",
-      "disappeared": "Device disappeared",
-      "newDevice": "New device",
-      "rogue": "Rogue device"
+      "changed": "Asset changed",
+      "disappeared": "Asset disappeared",
+      "newDevice": "New asset",
+      "rogue": "Rogue asset"
     },
     "alertNames": {
       "changed": "changed",
@@ -462,7 +462,7 @@
     },
     "alertsSummary": "Alerts: {{alerts}}",
     "columns": {
-      "knownDevices": "Known devices",
+      "knownDevices": "Known assets",
       "lastScan": "Last scan",
       "schedule": "Schedule",
       "subnet": "Subnet"
@@ -553,7 +553,7 @@
     },
     "linkManagedDeviceTitle": "Link Managed Device",
     "noNotes": "No notes recorded.",
-    "noStates": "Nothing was recorded about this device before or after the change.",
+    "noStates": "Nothing was recorded about this asset before or after the change.",
     "notLinked": "Not linked",
     "notesTitle": "Notes",
     "options": {
@@ -611,7 +611,7 @@
       "enableAlerting": "Enable Alerting",
       "filtered": "No change events match the selected filters.",
       "noEventsTitle": "No change events recorded yet.",
-      "noProfilesDescription": "Network change events are created by discovery profiles. Create a profile and enable Alerting to record new, changed, or disappeared devices.",
+      "noProfilesDescription": "Network change events are created by discovery profiles. Create a profile and enable Alerting to record new, changed, or disappeared assets.",
       "noProfilesTitle": "Set up a network discovery profile to start tracking changes.",
       "profileAlertingDisabled": "Discovery scans on “{{profile}}” won’t record changes until Alerting is enabled on that profile.",
       "enableAlertingSuffix": "in the profile’s settings (Profiles tab) to start tracking network changes.",
@@ -668,7 +668,7 @@
     "type": {
       "device_changed": "Changed",
       "device_disappeared": "Disappeared",
-      "new_device": "New device",
+      "new_device": "New asset",
       "rogue_device": "Rogue"
     }
   },
@@ -759,7 +759,7 @@
     "pickAgentHint": "Pick an agent on the same network as {{ip}}.",
     "scheme": "Protocol",
     "allowSelfSignedHint": "Skips certificate verification for this session only.",
-    "throughAgentHelp": "Traffic to this device is relayed through the selected Breeze agent, which must be on the same network."
+    "throughAgentHelp": "Traffic to this asset is relayed through the selected Breeze agent, which must be on the same network."
   },
   "assetTypes": {
     "workstation": "Workstation",

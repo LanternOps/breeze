@@ -5,7 +5,10 @@ import { formatRelativeTime } from '@/lib/utils';
 import { fetchWispActivity, safeActivityHref } from './wispActivity';
 
 const MAX_ROWS = 5;
-const FETCH_LIMIT = 50;
+/** The most one activity read returns. */
+const FETCH_LIMIT = 100;
+/** Specialists share the timeline with everything else Wisp does: look past the newest page, but not without end. */
+const MAX_PAGES = 3;
 /** Refetch cadence while any listed specialist is still queued, running or waiting on an approval. */
 const POLL_INTERVAL_MS = 10_000;
 
@@ -33,9 +36,27 @@ function workerStatus(item: ActivityItem): { key: string; href: string | null } 
   };
 }
 
+/**
+ * The newest specialists. Reads on only while none was found. `cutAfter` is how
+ * many activities were read when older ones were left unread, else null.
+ */
+async function findSpecialists(threadId: string, wanted: () => boolean): Promise<{ items: ActivityItem[]; cutAfter: number | null }> {
+  let cursor: string | null = null;
+  let read = 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const answer = await fetchWispActivity(threadId, cursor, FETCH_LIMIT);
+    read += answer.items.length;
+    const items = answer.items.filter((i) => i.kind === 'specialist').slice(0, MAX_ROWS);
+    if (items.length > 0 || answer.nextCursor === null || !wanted()) return { items, cutAfter: null };
+    cursor = answer.nextCursor;
+  }
+  return { items: [], cutAfter: read };
+}
+
 export default function WispWorkersPanel({ threadId, refreshKey = 0 }: { threadId: string; refreshKey?: number }) {
   const { t } = useTranslation('ai');
   const [items, setItems] = useState<ActivityItem[]>([]);
+  const [cutAfter, setCutAfter] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const polling = items.some(isLive);
@@ -52,10 +73,11 @@ export default function WispWorkersPanel({ threadId, refreshKey = 0 }: { threadI
   useEffect(() => {
     // Cleanup flips this, so an unmounted or outdated request never commits.
     let current = true;
-    fetchWispActivity(threadId, null, FETCH_LIMIT)
-      .then((page) => {
+    findSpecialists(threadId, () => current)
+      .then((found) => {
         if (!current) return;
-        setItems(page.items.filter((i) => i.kind === 'specialist').slice(0, MAX_ROWS));
+        setItems(found.items);
+        setCutAfter(found.cutAfter);
         setFailed(false);
         setLoaded(true);
       })
@@ -78,7 +100,9 @@ export default function WispWorkersPanel({ threadId, refreshKey = 0 }: { threadI
           <p data-testid="wisp-workers-load-error" className="text-xs text-destructive">{t('wisp.activity.loadFailed')}</p>
         )}
         {loaded && !failed && items.length === 0 && (
-          <p data-testid="wisp-workers-empty" className="text-xs text-muted-foreground">{t('wisp.rail.workersEmpty')}</p>
+          <p data-testid="wisp-workers-empty" className="text-xs text-muted-foreground">
+            {cutAfter === null ? t('wisp.rail.workersEmpty') : t('wisp.rail.workersNoneRecent', { count: cutAfter })}
+          </p>
         )}
         {!failed && items.length > 0 && (
           <ul className="space-y-2">

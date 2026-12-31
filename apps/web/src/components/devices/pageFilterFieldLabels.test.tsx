@@ -13,17 +13,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
+import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
+import { hypervVmFilterFields } from '../backup/hypervVmFilter';
+import { instanceFilterFields } from '../backup/mssqlInstances';
+import { vaultFilterFields } from '../backup/vaultRows';
+import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
+import { adminAuditFilterFields } from '../security/AdminAuditPage';
+import { recommendationFilterFields } from '../security/recommendationFilter';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
+import { ruleSetFilterFields } from '../security/detectionRules/ruleSetFilter';
+import { edrFilterFields } from '../security/edr/edrFilter';
 import { threatFilterFields } from '../security/threatFilterCatalog';
+import { findingFilterFields } from '../security/threats/findingFilters';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
+import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
@@ -53,18 +64,29 @@ type Factory = (t: never) => FilterFieldDefinition[];
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
+  hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
+  instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
+  vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
+  adminAuditFilterFields: { factory: adminAuditFilterFields, ns: 'security' },
+  recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
+  ruleSetFilterFields: { factory: ruleSetFilterFields, ns: 'security' },
+  edrFilterFields: { factory: edrFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
+  findingFilterFields: { factory: findingFilterFields as Factory, ns: 'threatFilters' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
+  organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
@@ -275,7 +297,7 @@ describe('the filter controls show a page field by its own label', () => {
 // #13852: every security page offers "Not reported", a quick filter on the
 // projection's `reported` field; the chip and the field read as labels.
 describe('the Not reported filter reads as labels on every security page', () => {
-  const SECURITY = ['encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
+  const SECURITY = ['adminAuditFilterFields', 'encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());

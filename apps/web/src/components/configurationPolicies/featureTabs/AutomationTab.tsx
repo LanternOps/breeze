@@ -26,10 +26,11 @@ import AutomationRunHistory, {
 } from "@/components/automations/AutomationRunHistory";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { useDefaultTimezone } from "@/hooks/useDefaultTimezone";
 import { QUIET_PERIOD_MINUTES, type JobTrigger } from "@breeze/shared";
 import AutomationTriggerList, {
   DEFAULT_SCHEDULE_CRON,
-  DEFAULT_TIMEZONE,
+  STORED_TIMEZONE_FALLBACK,
   hasBlockingTriggerIssue,
   type TriggerDraft,
 } from "./AutomationTriggerList";
@@ -75,9 +76,7 @@ type StoredAutomationItem = Partial<AutomationItem> & {
 const defaultItem: AutomationItem = {
   name: "",
   enabled: true,
-  triggers: [
-    { kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: DEFAULT_TIMEZONE },
-  ],
+  triggers: [],
   quietPeriodMinutes: QUIET_PERIOD_MINUTES.default,
   actions: [{ type: "run_script" }],
   onFailure: "stop",
@@ -218,7 +217,7 @@ function deriveTriggers(stored: StoredAutomationItem): TriggerDraft[] {
       {
         kind: "schedule",
         cron: stored.cronExpression ?? "",
-        timezone: stored.timezone || DEFAULT_TIMEZONE,
+        timezone: stored.timezone || STORED_TIMEZONE_FALLBACK,
       },
     ];
   if (stored.triggerType === "event")
@@ -269,9 +268,13 @@ function loadItems(
   }
   // Legacy single-item format
   if ((raw as any).triggerType) {
-    return [normalizeItem({ ...(raw as StoredAutomationItem), name: "Automation 1" })];
+    return [normalizeItem({ ...(raw as StoredAutomationItem), name: automationNumber(1) })];
   }
   return [];
+}
+/** The name that a new automation starts with, in the language it was made in. */
+function automationNumber(number: number): string {
+  return i18n.t("policies:configurationPolicies.featureTabs.automationTab.newAutomationName", { number });
 }
 function triggerSummary(item: AutomationItem): string {
   if (item.triggers.length === 0) return "";
@@ -282,10 +285,10 @@ function triggerSummary(item: AutomationItem): string {
           trigger.timezone && trigger.timezone !== "UTC"
             ? ` (${trigger.timezone})`
             : "";
-        return (trigger.cron || "No schedule") + tz;
+        return (trigger.cron || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noSchedule")) + tz;
       }
-      if (trigger.kind === "event") return trigger.eventType || "No event";
-      return "Webhook";
+      if (trigger.kind === "event") return trigger.eventType || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noEvent");
+      return i18n.t("policies:configurationPolicies.featureTabs.automationTab.webhook");
     })
     .join(", ");
 }
@@ -307,6 +310,7 @@ export default function AutomationTab({
   existingLink,
   onLinkChanged,
   parentLink,
+  orgId,
 }: FeatureTabProps) {
   const { t } = useTranslation("policies");
   const { save, remove, saving, error, errorDetail, clearError } =
@@ -403,12 +407,13 @@ export default function AutomationTab({
       }),
     );
   };
+  const defaultTimezone = useDefaultTimezone(!isInherited);
   const addItem = () => {
     const newItem: AutomationItem = {
       ...defaultItem,
-      name: `Automation ${items.length + 1}`,
+      name: automationNumber(items.length + 1),
       actions: [{ ...defaultItem.actions[0] }],
-      triggers: defaultItem.triggers.map((trigger) => ({ ...trigger })),
+      triggers: [{ kind: "schedule", cron: DEFAULT_SCHEDULE_CRON, timezone: defaultTimezone }],
     };
     setItems((prev) => [...prev, newItem]);
     setExpandedIndex(items.length);
@@ -778,9 +783,15 @@ export default function AutomationTab({
                                   onChange={(id) =>
                                     updateAction(index, ai, choicePatch(action, id))
                                   }
-                                  endpoint="/scripts?limit=200"
+                                  // What a policy may run: the scripts of its own organization, those for all
+                                  // organizations and the built-in ones. No address leaves out every
+                                  // organization, as a policy of the MSP needs it: `usable` does.
+                                  endpoint={`/scripts?limit=200&includeSystem=true${orgId ? `&orgId=${encodeURIComponent(orgId)}` : ""}`}
+                                  usable={orgId === null ? (script) => script.isSystem || script.orgId == null : undefined}
                                   itemEndpoint="/scripts"
+                                  recordKind="script"
                                   serverSearch
+                                  serverSearchMatchesCase
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
                                   )}
@@ -799,6 +810,7 @@ export default function AutomationTab({
                                       extra: s.language
                                         ? `${s.language} — ${s.category || i18n.t("policies:configurationPolicies.featureTabs.automationTab.general")}`
                                         : s.category,
+                                      words: s.description ?? undefined,
                                     }))
                                   }
                                 />
@@ -899,6 +911,7 @@ export default function AutomationTab({
                                     updateAction(index, ai, choicePatch(action, id))
                                   }
                                   endpoint="/alerts/channels?limit=200"
+                                  itemEndpoint="/alerts/channels"
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.notificationChannel",
                                   )}

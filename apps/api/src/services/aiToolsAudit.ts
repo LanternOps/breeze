@@ -13,6 +13,7 @@ import { devices, auditLogs, deviceChangeLog } from '../db/schema';
 import { eq, ne, or, and, not, isNull, desc, sql, gte, lte, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
+import { correctsOf, loadCorrections } from './auditCorrections';
 import { auditLogReadCondition } from './auditReadScope';
 import {
   resolveSiteAllowedDeviceIds,
@@ -81,7 +82,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'audit log, recent actions, actors and resource changes',
     definition: {
       name: 'query_audit_log',
-      description: 'Search the audit log for recent actions. Useful for investigating what happened on devices or who made changes.',
+      description: 'Search the audit log for recent actions. Useful for investigating what happened on devices or who made changes. A correction on an entry means the request that recorded it did not save its database changes (not_saved) or may not have (unknown), although effects outside the database can stand.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -239,6 +240,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
         const detailsKeys = row.details && typeof row.details === 'object' && !Array.isArray(row.details)
           ? Object.keys(row.details as Record<string, unknown>)
           : [];
+        const corrects = correctsOf(row);
         return {
           id: row.id,
           timestamp: row.timestamp instanceof Date ? row.timestamp.toISOString() : row.timestamp,
@@ -249,6 +251,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
           resourceType: row.resourceType,
           resourceName: row.resourceName,
           result: row.result,
+          ...(corrects ? { corrects } : {}),
           ...(includeDetails ? { details: auditDetailsForAi(row.details) } : { detailsKeys }),
         };
       });
@@ -257,9 +260,13 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
         key: 'entries', items, limit, fingerprint, after,
         keyOf: (r) => ({ t: r.timestampText, i: r.id }),
       });
-      const outEntries = (envelope.entries as Array<Record<string, unknown>>).map(
-        ({ timestampText: _timestampText, ...rest }) => rest
-      );
+      const entries = envelope.entries as typeof items;
+      const corrections = await loadCorrections(entries.map((entry) => entry.id));
+      const outEntries = entries.map(({ timestampText: _timestampText, ...rest }) => {
+        // Left out when there is none: a null on every row would push the default page over the chat budget.
+        const correction = corrections.get(rest.id);
+        return correction ? { ...rest, correction } : rest;
+      });
       return JSON.stringify({ ...envelope, entries: outEntries });
     }
   });

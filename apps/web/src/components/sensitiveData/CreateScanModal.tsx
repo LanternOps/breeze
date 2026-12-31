@@ -3,8 +3,12 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { rowsIn } from '../security/readListBody';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { ActionError, runAction } from '@/lib/runAction';
+import { formatNumber } from '@/lib/i18n/format';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import ReadFailed from '../shared/ReadFailed';
@@ -17,6 +21,12 @@ type Policy = {
   detectionClasses: unknown;
   isActive: boolean;
 };
+
+interface StartedScans {
+  scans?: Array<{ id: string; deviceId: string; orgId: string }>;
+  /** Asked for, but not the person's to scan or no longer there. */
+  skippedDeviceIds?: string[];
+}
 
 type CreateScanModalProps = {
   onClose: () => void;
@@ -32,6 +42,10 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   const [detectionClasses, setDetectionClasses] = useState<string[]>(['credential']);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+
+  const dirty = deviceIds.length > 0;
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
 
   const policyRead = useRead('/sensitive-data/policies', async (url, signal) => {
     const json = await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }));
@@ -82,31 +96,23 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
       if (policyId) body.policyId = policyId;
       else if (detectionClasses.length > 0) body.detectionClasses = detectionClasses;
 
-      const res = await fetchWithAuth('/sensitive-data/scan', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const json = await runAction<{ data?: StartedScans }>({
+        request: () => fetchWithAuth('/sensitive-data/scan', { method: 'POST', body: JSON.stringify(body) }),
+        errorFallback: t('sensitiveDataCreateScanModal.errors.createScan'),
+        successMessage: ({ data }) => {
+          const skipped = data?.skippedDeviceIds?.length ?? 0;
+          const outcome = skipped > 0 ? 'skipped' : 'scans';
+          return t(/* i18n-dynamic */ `sensitiveDataCreateScanModal.started.${outcome}`, {
+            scans: formatNumber(data?.scans?.length ?? 0),
+            skipped: formatNumber(skipped),
+          });
+        },
+        onUnauthorized: handleSessionExpired,
       });
-
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(
-          json.error ||
-            t('sensitiveDataCreateScanModal.errors.createScan', {
-              defaultValue: 'Failed to create scan',
-            }),
-        );
-      }
-
-      const json = await res.json();
       onCreated(json.data?.scans ?? []);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t('sensitiveDataCreateScanModal.errors.createScan', {
-              defaultValue: 'Failed to create scan',
-            }),
-      );
+      if (err instanceof ActionError && err.status === 401) return;
+      setError(err instanceof Error ? err.message : t('sensitiveDataCreateScanModal.errors.createScan'));
     } finally {
       setSubmitting(false);
     }
@@ -115,7 +121,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   return (
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={requestClose}
       title={t('sensitiveDataCreateScanModal.title', { defaultValue: 'Create Scan' })}
       className="p-6"
     >
@@ -123,7 +129,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
           <h2 className="text-lg font-semibold">
             {t('sensitiveDataCreateScanModal.title', { defaultValue: 'Create Scan' })}
           </h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
+          <button type="button" onClick={requestClose} className="rounded-md p-1 hover:bg-muted">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -222,7 +228,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
           )}
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+            <button type="button" onClick={requestClose} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
               {t('common:actions.cancel', { defaultValue: 'Cancel' })}
             </button>
             <button
@@ -241,6 +247,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
             </button>
           </div>
         </div>
+      {discardDialog}
     </Dialog>
   );
 }

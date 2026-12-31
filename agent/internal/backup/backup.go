@@ -19,6 +19,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
@@ -1147,6 +1148,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	}
 	// VSS: create shadow copy on Windows for application-consistent backup
 	var vssSession *vss.VSSSession
+	var shadowSpace *shadowSpaceWatch
 	var freezeLowerBound time.Time
 	// vssFailed records that this run asked for VSS and did not get it, so
 	// system-state collection does not ask the same VSS subsystem again for
@@ -1206,6 +1208,12 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 					log.Warn("failed to release VSS shadow copy", "error", releaseErr.Error())
 				}
 			}()
+			// Every kind of run reads from this session, and its progress ticks
+			// go on until it is released. Reported before the result is delivered.
+			shadowSpace = newShadowSpaceWatch(runCtx, provider, session)
+			phases.onTick(shadowSpace.poke)
+			shadowSpace.poke()
+			defer func() { shadowSpace.report(job, runErr) }()
 		}
 	}
 
@@ -1346,7 +1354,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 
 	// Rewrite paths to shadow copy device paths when VSS is active
 	if vssSession != nil {
-		sourceLiveness = newShadowRootLiveness(vssSession.ShadowPaths)
+		sourceLiveness = shadowSpace.explain(newShadowRootLiveness(vssSession.ShadowPaths))
 		var unmappedIdx []int
 		backupPaths, unmappedIdx = walkRoots(m.config.Paths, vssSession.ShadowPaths)
 
@@ -1618,6 +1626,9 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	reportSkippedReparsePoints(job, reparseSkipped)
 	if n := len(reparseSkipped.junctions); n > 0 {
 		log.Info("backup scan captured junctions as links", "jobId", job.ID, "junctions", n)
+	}
+	if n := reparseSkipped.systemFiles; n > 0 {
+		log.Info("backup scan left out Windows shadow copy storage and memory files", "jobId", job.ID, "files", n)
 	}
 	log.Info("scan complete",
 		"jobId", job.ID,
@@ -2633,6 +2644,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		Roots: roots, LiveRoots: liveRoots, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		SourceGone: func() error { return req.sourceLiveness.anyGone(roots) },
+		Never:      neverBackedUp,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return false // recorded as a link by both walks
@@ -2851,8 +2863,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	add := sink.add
 	var linkPath linkPathReader
 	report := func(err error) { errs = append(errs, err) }
+	never := neverBackedUp
 	if len(streaming) > 0 {
 		r := streaming[0]
+		never = func(name string) bool { return neverBackedUp(livePathForVSS(name, r.shadows)) }
 		report = r.recordScan
 		if r.seed != nil && r.seed.reconcile != nil {
 			rec = r
@@ -2902,11 +2916,11 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 		volumeGap, directoryLink := false, false
 		var rootVolume uint64
 		if rec == nil || trial {
-			info, err = os.Stat(cleanRoot)
+			info, err = literalpath.Stat(cleanRoot)
 			if trial && err == nil {
 				// Follow a selected link exactly as the ordinary walk does.
 				// Record the link itself for the next slice's Lstat check.
-				actual, e := os.Lstat(cleanRoot)
+				actual, e := literalpath.Lstat(cleanRoot)
 				if e != nil {
 					return skips, errors.Join(errTrialUnavailable, e)
 				}
@@ -2917,7 +2931,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				directoryLink = info.IsDir() && actual.Mode()&os.ModeSymlink != 0
 			}
 		} else {
-			info, err = os.Lstat(cleanRoot)
+			info, err = literalpath.Lstat(cleanRoot)
 			if prior, ok := checks[idx]; ok && err == nil {
 				err = prior.Check(cleanRoot, info)
 			}
@@ -2926,14 +2940,14 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if !checks[idx].File {
 					err = errors.New("unexpected root link")
 				} else {
-					info, err = os.Stat(cleanRoot)
+					info, err = literalpath.Stat(cleanRoot)
 					// walkTree uses Lstat and captures a directory link itself.
 					directoryLink = err == nil && info.IsDir()
 				}
 			}
 			if err == nil && checks[idx].File && !info.IsDir() && info.Mode()&os.ModeIrregular != 0 {
 				// The walk captures a junction itself, as on an ordinary run.
-				if target, e := os.Stat(cleanRoot); e == nil && target.IsDir() {
+				if target, e := literalpath.Stat(cleanRoot); e == nil && target.IsDir() {
 					info, directoryLink = target, true
 				}
 			}
@@ -2966,6 +2980,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 
 		rootLabel := fmt.Sprintf("path_%d", idx)
 		if !info.IsDir() {
+			if never(cleanRoot) {
+				skips.systemFiles++
+				continue
+			}
 			if sp, skip := skipBackupDataFile(cleanRoot, info); skip {
 				if err := skipped(cleanRoot); err != nil {
 					return skips, err
@@ -3176,6 +3194,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				return nil
 			}
 			delete(empty, idx)
+			if never(path) {
+				skips.systemFiles++
+				return nil
+			}
 			countChild(path, 1)
 			if replaced.leaf(path) {
 				return nil // the content of that selected folder is kept instead
@@ -3187,7 +3209,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				return unknown(path)
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
-				target, linkErr := os.Readlink(path)
+				target, linkErr := literalpath.Readlink(path)
 				if linkErr != nil {
 					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
 					return unknown(path)
@@ -3239,7 +3261,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			d := dirs[len(dirs)-1]
 			dirs = dirs[:len(dirs)-1]
-			info, statErr := os.Lstat(d.path)
+			info, statErr := literalpath.Lstat(d.path)
 			if statErr != nil {
 				permissions.folders++
 				if rec != nil {

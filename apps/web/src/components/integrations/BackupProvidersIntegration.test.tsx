@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let scope: "system" | "partner" | "organization" = "partner";
@@ -140,6 +140,53 @@ describe("BackupProvidersIntegration", () => {
     render(<BackupProvidersIntegration />);
     fireEvent.click(await screen.findByTestId("backup-connection-test"));
     expect(await screen.findByTestId("backup-test-modal")).toBeInTheDocument();
+  });
+
+  it("closes the test result with Escape", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-connection-test"));
+    await screen.findByTestId("backup-test-modal");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("backup-test-modal")).toBeNull());
+  });
+
+  it("keeps typed text on the card while a sync request reads the list again", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.change(await screen.findByTestId("backup-connection-name"), { target: { value: "Typed name" } });
+    const base = fetchMock.getMockImplementation()!;
+    let answer: ((r: Response) => void) | undefined;
+    fetchMock.mockImplementation((input, init) =>
+      input === "/backup/providers/connections"
+        ? new Promise<Response>((resolve) => { answer = resolve; })
+        : base(input, init));
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    await waitFor(() => expect(answer).toBeDefined());
+    await act(async () => undefined);
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+    await act(async () => answer!(res({ data: [conn] })));
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+  });
+
+  it("keeps the newest list when an older answer arrives late", async () => {
+    render(<BackupProvidersIntegration />);
+    await screen.findByTestId("backup-connection-conn-1");
+    const base = fetchMock.getMockImplementation()!;
+    let answerOld: (r: Response) => void = () => undefined;
+    let reads = 0;
+    fetchMock.mockImplementation((input, init) => {
+      if (input !== "/backup/providers/connections") return base(input, init);
+      reads += 1;
+      return reads === 1
+        ? new Promise<Response>((resolve) => { answerOld = resolve; })
+        : Promise.resolve(res({ data: [{ ...conn, isActive: false }] }));
+    });
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    await waitFor(() => expect(reads).toBe(1));
+    await waitFor(() => expect(screen.getByTestId("backup-connection-sync")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    await screen.findByTestId("backup-connection-badge-inactive");
+    await act(async () => answerOld(res({ data: [conn] })));
+    expect(screen.getByTestId("backup-connection-badge-inactive")).toBeInTheDocument();
   });
 
   it("loads the customer mapping grid for each connection", async () => {

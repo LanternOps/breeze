@@ -5,7 +5,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { navigateTo } from '../../lib/navigation';
 import { usePermissions } from '../../lib/permissions';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -34,6 +34,8 @@ export default function ImapMailboxCard() {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canAdmin = can('ticket_mailbox', 'admin');
+  // Every route that changes a mailbox asks for partner-wide access too.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const [available, setAvailable] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
@@ -124,6 +126,8 @@ export default function ImapMailboxCard() {
   }
 
   if (!available && !rows.length && !loadError && !retrying) return null;
+  const partnerWideReason = canAdmin && !canManagePartnerWide && (available || rows.length > 0) ? 'imap-partner-wide-reason' : undefined;
+  const off = busy || !canManagePartnerWide;
   const selected = editing === 'new' ? null : editing;
   return (
     <section className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
@@ -131,6 +135,11 @@ export default function ImapMailboxCard() {
         <h2 className="text-lg font-semibold">{t('imapMailbox.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('imapMailbox.description')}</p>
       </div>
+      {partnerWideReason ? (
+        <p id={partnerWideReason} className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="imap-partner-wide-needed">
+          {t('imapMailbox.changeNeedsPartnerWide')}
+        </p>
+      ) : null}
       <StateRegion label={t('imapMailbox.title')} className="empty:hidden">
         {loadError ? (
           <LoadErrorState error={loadError} onRetry={() => void retryLoad()} title={t('imapMailbox.loadFailed')} size="sm" testId="imap-mailbox-error" />
@@ -147,8 +156,8 @@ export default function ImapMailboxCard() {
           </div>
           {canAdmin && (
             <div className="flex gap-2">
-              {available && <button type="button" className={secondary} disabled={busy} onClick={() => { setEditing(row); setTyped(false); }}>{t('imapMailbox.edit')}</button>}
-              {row.status !== 'disabled' && <button type="button" className={secondary} disabled={busy} onClick={() => setDisconnecting(row)}>{t('imapMailbox.disable')}</button>}
+              {available && <button type="button" className={secondary} disabled={off} aria-describedby={partnerWideReason} onClick={() => { setEditing(row); setTyped(false); }}>{t('imapMailbox.edit')}</button>}
+              {row.status !== 'disabled' && <button type="button" className={secondary} disabled={off} aria-describedby={partnerWideReason} onClick={() => setDisconnecting(row)}>{t('imapMailbox.disable')}</button>}
             </div>
           )}
         </div>
@@ -171,11 +180,11 @@ export default function ImapMailboxCard() {
             <input className={fieldClass} name="folder" required maxLength={512} defaultValue={selected?.imapSettings.folder ?? 'INBOX'} />
           </label>
           <div className="flex items-end gap-2 sm:col-span-2">
-            <button type="submit" className={primary} disabled={busy}>{t('imapMailbox.save')}</button>
+            <button type="submit" className={primary} disabled={off} aria-describedby={partnerWideReason}>{t('imapMailbox.save')}</button>
             <button type="button" className={secondary} disabled={busy} onClick={() => setEditing(null)}>{t('imapMailbox.cancel')}</button>
           </div>
         </form>
-      ) : <button type="button" className={primary} disabled={busy} onClick={() => { setEditing('new'); setTyped(false); }}>{t('imapMailbox.add')}</button>)}
+      ) : <button type="button" className={primary} disabled={off} aria-describedby={partnerWideReason} onClick={() => { setEditing('new'); setTyped(false); }}>{t('imapMailbox.add')}</button>)}
       <ConfirmDialog open={!!disconnecting} onClose={() => setDisconnecting(null)}
         onConfirm={() => { if (disconnecting) void disable(disconnecting); }}
         title={t('imapMailbox.disable')} confirmLabel={t('imapMailbox.disable')}

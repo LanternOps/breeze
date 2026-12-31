@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -26,4 +27,17 @@ it('explains opt-in attachment, independent subjects, freshness and evidence lim
     'deleted with the device',
   ])
     expect(doc).toContain(text);
+});
+
+it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])(
+  'names the choice that puts removed devices into the files by its label (%s)',
+  (locale) => {
+    const strings = JSON.parse(readFileSync(resolve(__dirname, `../../../locales/${locale}/devices.json`), 'utf8'));
+    expect(strings.timeFleet.evidence).toContain(strings.devicesPage.listOptions.showRemoved);
+  },
+);
+it('says in the docs which removed devices the files hold, and that a removed PDC is missing', () => {
+  const doc = readFileSync(resolve(__dirname, '../../../../../docs/src/content/docs/features/time-sync.mdx'), 'utf8').replace(/\s+/g, ' ');
+  expect(doc).toContain('Removed devices are in the files only while **Show removed devices** is on');
+  expect(doc).toContain('unenrolled, outside your access or removed');
 });

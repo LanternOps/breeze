@@ -1142,3 +1142,169 @@ describe('ScriptForm unsaved changes', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 });
+
+describe('ScriptForm while it saves', () => {
+  let settle: { ok: () => void; fail: (err: Error) => void };
+  const onSubmit = vi.fn(() => new Promise<void>((ok, fail) => { settle = { ok, fail }; }));
+  const values = { name: 'Draft', category: 'Custom', language: 'bash' as const, content: 'exit 0' };
+  const saveButton = () => screen.getByRole('button', { name: /save script|saving/i });
+  beforeEach(() => {
+    onSubmit.mockClear();
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    orgStoreMock.mockReturnValue({ organizations: [], partners: [], sites: [] });
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+  });
+
+  it('Cancel waits for the save, and a second save is not sent', async () => {
+    const onCancel = vi.fn();
+    render(<ScriptForm onSubmit={onSubmit} onCancel={onCancel} defaultValues={values} />);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await act(async () => settle.fail(new Error('refused')));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('keeps what is typed during the save, says so, and does not leave', async () => {
+    const onSaved = vi.fn();
+    const onSavedWithMore = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<ScriptForm onSubmit={onSubmit} onSaved={onSaved} onSavedWithMore={onSavedWithMore} defaultValues={values} />);
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'First' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } });
+    await act(async () => settle.ok());
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onSavedWithMore).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('Second')).toBeInTheDocument();
+    expect(screen.getByTestId('script-saved-with-more')).toHaveTextContent('What you changed while it was being saved is not saved yet.');
+    expect(confirmLeave()).toBe(false);
+    // The next save takes it, and then the page may go.
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Second' }));
+    await act(async () => settle.ok());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
+  it('is held while the page does something else with the script', async () => {
+    const onCancel = vi.fn();
+    render(<ScriptForm onSubmit={onSubmit} onCancel={onCancel} defaultValues={values} held />);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('tells the page of each edit', async () => {
+    const onEdit = vi.fn();
+    render(<ScriptForm onEdit={onEdit} defaultValues={values} />);
+    await act(async () => {});
+    onEdit.mockClear();
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'First' } });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } });
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ScriptForm after the changes were given up', () => {
+  it('no longer asks: the page has asked already', async () => {
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const values = { name: 'Draft', category: 'Custom', language: 'bash' as const, content: 'exit 0' };
+    const { rerender } = render(<ScriptForm defaultValues={values} discarded={false} />);
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Edited' } });
+    await waitFor(() => expect(confirmLeave()).toBe(false));
+    confirm.mockClear();
+    rerender(<ScriptForm defaultValues={values} discarded />);
+    expect(confirmLeave()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+});
+
+describe('ScriptForm says what it could not read, and keeps what was chosen', () => {
+  const stored = { name: 'Draft', category: 'Custom', language: 'powershell' as const, osTypes: ['windows' as const], content: 'echo {{var.nope}}' };
+  const variable = { key: 'known', description: null, isSecret: false, ownerScope: 'partner' };
+  let variables: () => Response;
+  beforeEach(() => {
+    variables = () => new Response(JSON.stringify({ data: [variable] }), { status: 200 });
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      (String(url).startsWith('/tenant-variables') ? variables() : new Response(JSON.stringify({ data: [] }), { status: 200 })));
+  });
+
+  it('a change of only the operating system is an unsaved change', async () => {
+    const onDirtyChange = vi.fn();
+    render(<ScriptForm defaultValues={stored} onDirtyChange={onDirtyChange} />);
+    expect(confirmLeave()).toBe(true);
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Linux' }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    expect(confirmLeave()).toBe(false);
+    ask.mockRestore();
+  });
+
+  it.each([
+    [['windows', 'linux'], 'Windows'],
+    [['linux', 'windows'], 'Linux'],
+  ])('an operating system of %j switched off and on again (%s) is no change', async (osTypes, name) => {
+    const onDirtyChange = vi.fn();
+    render(<ScriptForm defaultValues={{ ...stored, osTypes: osTypes as Array<'windows' | 'linux'> }} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it('variables that could not be read are said to be so, with Retry; then the unknown one is flagged', async () => {
+    const works = variables;
+    variables = () => new Response('{}', { status: 500 });
+    render(<ScriptForm defaultValues={stored} />);
+    const notice = await screen.findByTestId('script-variables-unread');
+    expect(notice).toHaveTextContent('The variables could not be loaded, so unknown ones in the script are not pointed out.');
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+    variables = works;
+    await act(async () => { fireEvent.click(notice.querySelector('button')!); });
+    expect(await screen.findByTestId('script-variable-warning')).toHaveTextContent('nope');
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+  });
+
+  it('offers the categories of other scripts, and keeps the chosen one when they arrive late', async () => {
+    const { rerender } = render(<ScriptForm defaultValues={stored} />);
+    const select = screen.getByLabelText('Category') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'Maintenance' } });
+    rerender(<ScriptForm defaultValues={stored} categories={['Printers', 'Maintenance']} />);
+    expect([...select.options].filter((option) => option.value === 'Maintenance')).toHaveLength(1);
+    expect([...select.options].map((option) => option.value)).toContain('Printers');
+    expect(select).toHaveValue('Maintenance');
+  });
+
+  it('leaves Ctrl+S alone while a dialog is open over the form', () => {
+    const { rerender } = render(<><ScriptForm defaultValues={stored} /><div role="dialog" aria-modal="true"><input aria-label="In the dialog" /></div></>);
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
+    fireEvent.keyDown(screen.getByLabelText('In the dialog'), { key: 's', ctrlKey: true });
+    expect(submit).not.toHaveBeenCalled();
+    rerender(<><ScriptForm defaultValues={stored} /></>);
+    fireEvent.keyDown(screen.getByLabelText('Category'), { key: 's', ctrlKey: true });
+    expect(submit).toHaveBeenCalledTimes(1);
+    submit.mockRestore();
+  });
+
+  it('shows why a save was refused beside the Save button', () => {
+    render(<ScriptForm defaultValues={stored} saveError="A secret cannot be used here" />);
+    const alert = screen.getByTestId('script-save-error');
+    expect(alert).toHaveTextContent('A secret cannot be used here');
+    expect(alert.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
+  });
+});

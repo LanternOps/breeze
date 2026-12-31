@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiModelsSnapshotDto, AiOfferingDto, AiSurfaceDefaultsDto } from '@breeze/shared';
+import OrgNameList from './OrgNameList';
 import { ROLE_LABEL_KEYS, SURFACE_LABEL_KEYS, unavailableIds, unavailableModelLabel } from './surfaceLabels';
 import { FallbackListEditor } from './FallbackListEditor';
 import { usePartnerSettingsDraftStore, type Slice } from '../partnerSettings/partnerSettingsDraftStore';
@@ -81,6 +82,19 @@ function normalize(draft: RowDraft, eligible: AiOfferingDto[], d: AiSurfaceDefau
     display: next.display && opts.display.includes(next.display) ? next.display : '',
     speed: next.speed && opts.speed.includes(next.speed) ? next.speed : '',
   };
+}
+
+/** The number of organizations with their own row; it opens their names when the server gives any. */
+function OrgOverrides({ id, count, orgs }: { id: string; count: number; orgs: AiSurfaceDefaultsDto['orgOverrides'] }) {
+  const { t } = useTranslation('settings');
+  const label = t('aiModels.defaults.orgOverrides', { count });
+  if (!orgs?.length) return <span data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs text-muted-foreground">{label}</span>;
+  return (
+    <details data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs">
+      <summary className="cursor-pointer text-primary hover:underline">{label}</summary>
+      <OrgNameList orgs={orgs} more={count - orgs.length} linked />
+    </details>
+  );
 }
 
 export default function FeatureDefaultsCard({
@@ -182,13 +196,7 @@ export default function FeatureDefaultsCard({
                   </span>
                 )}
                 {d.orgOverrideCount > 0 && (
-                  <a
-                    data-testid={`ai-defaults-org-overrides-${id}`}
-                    href="/settings/organizations"
-                    className="text-xs text-primary hover:underline"
-                  >
-                    {t('aiModels.defaults.orgOverrides', { count: d.orgOverrideCount })}
-                  </a>
+                  <OrgOverrides id={id} count={d.orgOverrideCount} orgs={d.orgOverrides} />
                 )}
               </div>
               {problem && (

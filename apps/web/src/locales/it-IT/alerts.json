@@ -94,8 +94,7 @@
         "builtin": "predefinito integrato",
         "legacy": "regola di avviso"
       }
-    },
-    "refreshFailed": "Impossibile aggiornare questo avviso. I dati visualizzati potrebbero non essere aggiornati."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Apri la pagina dell'avviso",
@@ -110,7 +109,6 @@
     "deviceInformation": "Informazioni dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regola avviso",
-    "managedInConfigurationPolicies": "Gestito in Criteri di configurazione",
     "triggered": "Attivato",
     "acknowledged": "Confermato",
     "by": "da",
@@ -152,6 +150,20 @@
     },
     "dismissHint": "Ignora: toglie questo avviso dall’elenco. Non può essere riattivato; filtra per Stato per vederlo."
   },
+  "alertStale": {
+    "badge": "Dispositivo offline",
+    "since": "Offline dal {{date}}",
+    "explain": "Finché il dispositivo è offline non arrivano nuove letture, quindi questo avviso potrebbe non essere aggiornato.",
+    "filter": "Non verificato mentre è offline",
+    "filterActive": "Solo avvisi non verificati mentre il dispositivo è offline",
+    "yes": "sì",
+    "no": "no",
+    "summary_one": "{{count}} su un dispositivo offline",
+    "summary_other": "{{count}} su dispositivi offline",
+    "notStaleCount_one": "{{count}} resta aperto perché il dispositivo non è più offline",
+    "notStaleCount_other": "{{count}} restano aperti perché i dispositivi non sono più offline",
+    "bulkResolve": "Un avviso il cui dispositivo è nel frattempo tornato online resta aperto. Una condizione ancora vera al ritorno del dispositivo genera un nuovo avviso dopo il periodo di cooldown. Un avviso su un evento ritorna solo se l’evento si verifica di nuovo."
+  },
   "alertFilters": {
     "category": "Avviso",
     "ofDevice": "Dispositivo: {{name}}",
@@ -167,6 +179,7 @@
     "saveAsGroup": "Salva le condizioni dei dispositivi come gruppo",
     "saveAsGroupTitle": "Salva le condizioni dei dispositivi di questo filtro come gruppo di dispositivi",
     "sitesFailed": "Impossibile caricare i siti",
+    "orgsFailed": "Impossibile caricare le organizzazioni",
     "refused": {
       "nested": "Le condizioni sull’avviso possono essere unite solo con E, fuori da un gruppo",
       "twice": "L’elenco accetta una sola condizione su questo campo",
@@ -186,6 +199,8 @@
     "dismissPermanently": "Ignora definitivamente",
     "clearSelection": "Cancella selezione",
     "selectAllAlerts": "Seleziona tutti gli avvisi",
+    "selectNewestMatching": "Seleziona i {{max}} più recenti su {{total}} corrispondenti",
+    "selectMatchingFailed": "Impossibile selezionare gli altri avvisi. È selezionata solo questa pagina.",
     "device": "Dispositivo",
     "title": "Titolo",
     "severity": "Gravità",
@@ -214,6 +229,7 @@
     "acknowledgeAlert": "Conferma: {{title}}",
     "resolveAlert": "Risolvi: {{title}}",
     "suppressAlert": "Sopprimi: {{title}}",
+    "createTicketFor": "Crea ticket: {{title}}",
     "dismissAlert": "Ignora: {{title}}",
     "severityLabel": {
       "critical": "Critica",
@@ -482,6 +498,9 @@
     "failedBulkAction": "Impossibile {{action}} gli avvisi",
     "skippedCount": "{{count}} ignorati",
     "failedCount": "{{count}} non riusciti",
+    "changedCount": "{{count}} esclusi: modificati da qualcun altro",
+    "bulkNothingSent": "Non è stato inviato nulla: nel frattempo qualcun altro ha modificato questi avvisi.",
+    "bulkCheckFailed": "Non è stato inviato nulla: Breeze non ha potuto verificare se gli avvisi sono cambiati. Riprova.",
     "noAlertsBulkActioned": "Nessun avviso {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} avviso {{action}}{{extras}}",
     "bulkAction": {
@@ -505,6 +524,9 @@
     "bulkLeftOut_one": "{{count}} avviso viene escluso: è cambiato o non è più nell'elenco da quando è stata posta la domanda.",
     "bulkLeftOut_other": "{{count}} avvisi vengono esclusi: sono cambiati o non sono più nell'elenco da quando è stata posta la domanda.",
     "bulkNoneLeft": "Nessuno di questi avvisi è rimasto com'era al momento della domanda. Non c'è nulla da confermare.",
+    "bulkOtherPages": "{{count}} di questi non è in questa pagina.",
+    "bulkOtherPages_one": "{{count}} di questi non è in questa pagina.",
+    "bulkOtherPages_other": "{{count}} di questi non sono in questa pagina.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} avviso?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} avvisi?",
     "subtitle": "Monitora gli avvisi su tutti i dispositivi. Le soglie si definiscono in <monitors>Monitor</monitors>; distribuiscile ai clienti con <policies>Criteri di configurazione</policies>.",
@@ -557,6 +579,13 @@
       "routing": "Instradamento",
       "escalation": "Criteri di escalation",
       "inheritedChannels": "Condivisi dal tuo partner"
+    },
+    "search": {
+      "rules": "Cerca regole per nome, condizione, canale o criterio",
+      "ruleObjects": "regole di instradamento",
+      "policies": "Cerca criteri per nome",
+      "policyObjects": "criteri di escalation",
+      "shown": "Visualizzati {{shown}} di {{total}}"
     },
     "routing": {
       "everythingElse": "Tutto il resto",
@@ -639,7 +668,18 @@
     "inboxReduction": "Riduzione inbox",
     "avgNoiseCut": "Riduzione rumore media",
     "tileScope": "nei {{limit}} gruppi più recenti",
-    "limitNote": "Questa pagina mostra i {{limit}} gruppi più recenti. Potrebbero essercene di più vecchi.",
+    "limitNote": "Questa pagina mostra i {{limit}} gruppi più recenti; ricerca e filtri considerano solo questi. Potrebbero essercene di più vecchi.",
+    "filters": {
+      "category": "Gruppo di avvisi",
+      "search": "Cerca gruppi per avviso o dispositivo",
+      "notHere": "I gruppi di avvisi non possono essere filtrati in base a questo",
+      "object": "gruppi di avvisi",
+      "shown_one": "{{shown}} di {{total}} gruppo",
+      "shown_other": "{{shown}} di {{total}} gruppi",
+      "hidesLinked": "Il filtro nasconde il gruppo aperto da questo indirizzo.",
+      "showAllGroups": "Mostra tutti i gruppi",
+      "showAllAlerts": "Mostra tutti gli avvisi raggruppati"
+    },
     "correlatedAlertGroups": "Gruppi di avvisi correlati",
     "clusterAlertsByLikelyIncidentAndShared": "Avvisi che probabilmente hanno la stessa causa, raggruppati in base alle prove condivise.",
     "refresh": "Aggiorna",
@@ -784,26 +824,13 @@
     "close": "Chiudi",
     "couldnTCheckForExistingTicketsOn": "Impossibile verificare l'esistenza di ticket per questo avviso - potrebbe già essere aperto un duplicato.",
     "openTicketNoNumberWarning": "Questo avviso ha già un ticket aperto. È possibile crearne un altro, ma il lavoro potrebbe essere duplicato.",
-    "subject": "Oggetto",
-    "description": "Descrizione",
-    "priority": "Priorità",
-    "category": "Categoria",
-    "none": "Nessuna",
-    "categoriesCouldnTBeLoaded": "Impossibile caricare l'elenco delle categorie.",
-    "retry": "Riprova",
     "cancel": "Annulla",
     "failedToCreateTicket": "Impossibile creare il ticket",
     "ticketCreatedWithNumber": "Ticket {{ticket}} creato",
     "ticketCreated": "Ticket creato",
     "openTicketWarning": "Questo avviso ha già il ticket aperto {{ticket}}. È consentito crearne un altro, ma potrebbe duplicare il lavoro.",
     "creating": "Creazione...",
-    "createTicket": "Crea ticket",
-    "priorityOption": {
-      "low": "Bassa",
-      "normal": "Normale",
-      "high": "Alta",
-      "urgent": "Urgente"
-    }
+    "createTicket": "Crea ticket"
   },
   "notificationChannelForm": {
     "channelName": "Nome canale",
@@ -811,6 +838,7 @@
     "enabled": "Abilitato",
     "enableThisNotificationChannel": "Abilita questo canale di notifica",
     "channelType": "Tipo canale",
+    "channelTypeLocked": "Il tipo di un canale non può essere modificato. Crea invece un nuovo canale.",
     "emailConfiguration": "Configurazione email",
     "addRecipient": "Aggiungi destinatario",
     "emailExampleCom": "email@example.com",
@@ -1089,6 +1117,8 @@
     "endSuppression": "Termina soppressione",
     "endSuppressionFor": "Termina soppressione: {{title}}",
     "endSuppressionHint": "Termina la soppressione; l'avviso è di nuovo aperto",
+    "changeSuppression": "Modifica soppressione",
+    "changeSuppressionHint": "Scegli un'altra fine per la soppressione",
     "suppressionEnded": "“{{title}}” non è più soppresso",
     "suppressionEndedStatus": "“{{title}}” non è più soppresso. Stato: {{status}}",
     "suppressedUntil": "Soppresso fino al {{date}}",

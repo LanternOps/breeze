@@ -2,6 +2,7 @@ import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
 import type { SoftwareRemovalAutomaticState, SoftwareRemovalDeviceState } from '../constants/softwareRemoval';
+import type { WebPage } from '../utils/networkPorts';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -379,6 +380,8 @@ export interface DeviceSummary {
   source?: string | null;
   /** Network rows only: the identity of a website or service asset. */
   url?: string | null;
+  /** Network rows only: the web pages that the last scan found (`findWebPages`); empty when it found none or has not looked. */
+  webPages?: WebPage[];
   /** Manual rows only. */
   assetTag?: string | null;
   location?: string | null;

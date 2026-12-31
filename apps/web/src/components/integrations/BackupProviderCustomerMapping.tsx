@@ -332,7 +332,11 @@ export default function BackupProviderCustomerMapping({
                     ) : row.orgId ? (
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                     ) : (
-                      <span className="text-xs text-muted-foreground">{t("backupProviders.keepUnmapped")}</span>
+                      <span data-testid={`backup-mapping-status-${row.id}`} className="text-xs text-muted-foreground">
+                        {row.mappingSource === "manual_unmapped"
+                          ? t("backupProviders.keepUnmapped")
+                          : t("backupProviders.notDecidedYet")}
+                      </span>
                     )}
                   </td>
                 </tr>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -136,8 +136,12 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   // The fields as loaded, in the order of `formState` below.
   const [loadedForm, setLoadedForm] = useState('');
 
+  // Only the answer to the newest question is shown, and none after the panel closed.
+  const previewRequest = useRef(0);
   const closeCurrencyPanel = useCallback(() => {
+    previewRequest.current += 1;
     setCurrencyPanelOpen(false);
+    setImpactLoading(false);
     setImpact(null);
     setImpactError(false);
     setCurrencyStale(false);
@@ -194,6 +198,8 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
    *  be created between this preview and the change (the server-side org SHARE
    *  barrier, not this count, is what makes the cutover exact). */
   const previewCurrency = useCallback(async (code: string) => {
+    const request = ++previewRequest.current;
+    const isCurrent = () => previewRequest.current === request;
     setCurrencyPanelOpen(true);
     setCurrencyStale(false);
     setImpact(null);
@@ -212,11 +218,12 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
       if (res.status === 401) return UNAUTHORIZED();
       if (!res.ok) throw new Error('impact failed');
       const body = (await res.json()) as { data: OrgCurrencyImpact };
-      setImpact(body.data);
+      if (!body.data) throw new Error('impact shape');
+      if (isCurrent()) setImpact(body.data);
     } catch {
-      setImpactError(true);
+      if (isCurrent()) setImpactError(true);
     } finally {
-      setImpactLoading(false);
+      if (isCurrent()) setImpactLoading(false);
     }
   }, [orgId]);
 
@@ -261,6 +268,8 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
         // precondition with the code the server says is current — confirming
         // again is a deliberate second decision, not a silent retry.
         setCurrencyCode(stale.currentCurrencyCode);
+        previewRequest.current += 1;
+        setImpactLoading(false);
         setImpact(stale.impact);
         setImpactError(false);
         setCurrencyStale(true);
@@ -365,6 +374,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             id="ob-currency" value={selectedCurrency}
             onChange={(e) => onSelectCurrency(e.target.value)}
             data-testid="org-billing-currency"
+            disabled={changingCurrency}
             aria-describedby={partnerDefaultCurrency ? 'ob-currency-partner-default' : undefined}
             className={inputCls}
           >
@@ -403,7 +413,10 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             )}
             {impactError && (
               <p className="mt-2 text-sm text-destructive" data-testid="org-billing-currency-error">
-                {t('orgBillingSettings.currency.error')}
+                {t('orgBillingSettings.currency.error')}{' '}
+                <button type="button" onClick={() => void previewCurrency(selectedCurrency)} disabled={changingCurrency} data-testid="org-billing-currency-retry" className="underline hover:no-underline disabled:opacity-50">
+                  {t('common:actions.retry')}
+                </button>
               </p>
             )}
 
@@ -490,13 +503,13 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
 
             <div className="mt-4 flex justify-end gap-2">
               <button
-                type="button" onClick={cancelCurrencyChange} data-testid="org-billing-currency-cancel"
-                className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+                type="button" onClick={cancelCurrencyChange} disabled={changingCurrency} data-testid="org-billing-currency-cancel"
+                className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
               >
                 {t('orgBillingSettings.currency.cancel')}
               </button>
               <button
-                type="button" onClick={requestCurrencyChange} disabled={changingCurrency}
+                type="button" onClick={requestCurrencyChange} disabled={changingCurrency || !(impact || impactError)}
                 data-testid="org-billing-currency-confirm"
                 className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
@@ -637,6 +650,14 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
           disabled={saving || paymentSettings.saving || !canManageAutopay} />
         {paymentSettings.view.autopayEnabled && canManageAutopay && <OrgAutopayCard orgId={orgId} />}
       </div>}
+      {paymentSettings.error && !paymentSettings.loading && (
+        <div role="alert" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-billing-payments-error">
+          {t('orgBillingSettings.paymentsError')}{' '}
+          <button type="button" onClick={() => void paymentSettings.load()} data-testid="org-billing-payments-retry" className="underline hover:text-foreground">
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
       {paymentSettings.stepUpPrompt}
 
       <div className="flex justify-end">

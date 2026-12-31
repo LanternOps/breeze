@@ -1,7 +1,7 @@
 /**
  * Built-in default monitors — CPU, memory, disk usage, patch compliance,
- * hardware/RAID health, time sync, container image currency and backup
- * continuity.
+ * hardware/RAID health, time sync, container image currency, backup
+ * continuity and failed Windows logons.
  *
  * Every partner is provisioned PARTNER-WIDE monitor_definitions rows (one per
  * entry in `BUILT_IN_MONITOR_DEFAULTS`)
@@ -38,6 +38,7 @@ import type { MonitorKind } from '@breeze/shared';
 import type {
   BackupContinuityCondition,
   ContainerImageCurrencyCondition,
+  EventLogCondition,
   HardwareHealthCondition,
   TimeSyncCondition,
 } from '../alertConditions/types';
@@ -48,7 +49,7 @@ import type {
  * lazily — the next `ensureBuiltInMonitorsForPartner` call (route, boot
  * backfill) inserts only the defaults newer than their stored marker.
  */
-export const BUILT_IN_MONITORS_VERSION = 7;
+export const BUILT_IN_MONITORS_VERSION = 8;
 
 export interface ThresholdDefaultCondition {
   operator: 'gt' | 'gte' | 'lt' | 'lte';
@@ -60,6 +61,7 @@ export type HardwareHealthDefaultCondition = Omit<HardwareHealthCondition, 'type
 export type TimeSyncDefaultCondition = Omit<TimeSyncCondition, 'type'>;
 export type ContainerImageCurrencyDefaultCondition = Omit<ContainerImageCurrencyCondition, 'type'>;
 export type BackupContinuityDefaultCondition = Omit<BackupContinuityCondition, 'type'>;
+export type EventLogDefaultCondition = Omit<EventLogCondition, 'type'>;
 
 export interface BuiltInMonitorDefault {
   key:
@@ -77,7 +79,8 @@ export interface BuiltInMonitorDefault {
     | 'time_policy_not_applied'
     | 'container_image_out_of_date'
     | 'backup_missed'
-    | 'backup_failing';
+    | 'backup_failing'
+    | 'failed_logon_burst';
   name: string;
   description: string;
   kind: MonitorKind;
@@ -86,7 +89,8 @@ export interface BuiltInMonitorDefault {
     | HardwareHealthDefaultCondition
     | TimeSyncDefaultCondition
     | ContainerImageCurrencyDefaultCondition
-    | BackupContinuityDefaultCondition;
+    | BackupContinuityDefaultCondition
+    | EventLogDefaultCondition;
   severity: 'critical' | 'high' | 'medium' | 'low';
   cooldownMinutes: number;
   /** The `BUILT_IN_MONITORS_VERSION` that introduced this default. */
@@ -295,6 +299,20 @@ export const BUILT_IN_MONITOR_DEFAULTS: readonly BuiltInMonitorDefault[] = [
     severity: 'high',
     cooldownMinutes: 240,
     sinceVersion: 7,
+  },
+  {
+    // #12304. The agent sends at most 50 Security events per pass (perQueryCap)
+    // and passes run every 15 minutes by default, so the threshold stays below
+    // 50 and the window spans several passes: one pass can raise the alert.
+    key: 'failed_logon_burst',
+    name: 'Failed logon burst',
+    description:
+      'Alerts when Windows records 20 or more failed logons (event 4625) on a device within 60 minutes. Built-in default — edit thresholds to suit your fleet.',
+    kind: 'event_log',
+    condition: { category: 'security', level: 'warning', eventIds: [4625], countThreshold: 20, windowMinutes: 60 },
+    severity: 'high',
+    cooldownMinutes: 60,
+    sinceVersion: 8,
   },
 ];
 

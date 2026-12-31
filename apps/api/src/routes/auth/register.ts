@@ -23,7 +23,7 @@ import {
   businessEmailRequired,
   isConsumerEmailDomain,
 } from '../../services/consumerEmailDomains';
-import { enqueueRegistrationVerification } from '../../services/authEmailQueue';
+import { enqueueMailLink, mailLinkError } from '../../services/mailLinks';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import {
   runWithSystemDbAccess,
@@ -90,8 +90,8 @@ registerRoutes.post('/register', zValidator('json', registerSchema), async (c) =
 // Enumeration defense (overseer binding decision): structurally branch-free AND
 // an explicit timing floor. The handler does the IDENTICAL sequence for every
 // accepted input — isPasswordStrong → hashPassword (argon2, the dominant cost)
-// → one Redis SETEX → one queue add → the same 200 body — with no branch on the
-// email and no DB read (hosted mode). We additionally share /login's floor
+// → store one request → one queue add → the same 200 body — with no branch on the
+// email and no account read (hosted mode). We additionally share /login's floor
 // equalizer so a future regression reintroducing existence-dependent work still
 // cannot leak a latency delta. The floor is kicked off first and awaited before
 // EVERY return.
@@ -222,9 +222,9 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
   // trusted IP + user-agent. Step 2 threads THESE into createPartner — never the
   // verification click's IP/UA, which is routinely a mail client or a link
   // scanner in another country and would poison the signup-abuse corpus.
-  let tokenHash: string;
+  let requestId: string;
   try {
-    const created = await createPendingRegistration({
+    requestId = await createPendingRegistration({
       email: email.toLowerCase().trim(),
       companyName,
       name,
@@ -237,20 +237,19 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
       signupIp: getTrustedClientIpOrUndefined(c),
       signupUserAgent: c.req.header('user-agent'),
     });
-    tokenHash = created.tokenHash;
-    // The raw token never leaves createPendingRegistration except inside the
-    // verification EMAIL (built by the worker). It is not returned to the
-    // client, not logged, and not audited.
+    // The link does not exist yet: the worker makes its token when it sends the
+    // mail, so there is nothing here to return, log or audit by mistake.
   } catch (err) {
-    console.error('[register-partner] pending-registration write failed', err);
-    captureException(err, c);
+    const reported = mailLinkError('sign-up not stored', err);
+    console.error('[register-partner]', reported.message);
+    captureException(reported, c);
     await floorPromise;
     return c.json({ error: 'Service temporarily unavailable' }, 503);
   }
 
-  // The queue job carries ONLY the token hash — never the raw token, the email,
-  // or the password hash. The worker reads the Redis record.
-  await enqueueRegistrationVerification(tokenHash);
+  // The queue job carries ONLY the request's id. Without the job the timer finds
+  // the request; the answer is the same.
+  await enqueueMailLink(requestId, 'signup');
 
   await floorPromise;
   return c.json({

@@ -29,7 +29,7 @@ func marshalBackupRunResult(job *backup.BackupJob, err error) backupipc.BackupCo
 
 // Keep the pre-H0 whole-job marshal as a test-only allocation and byte oracle.
 func legacyRunResult(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
-	job = withoutSecurityDescriptorTable(job)
+	job = withoutManifestTables(job)
 	if err == nil {
 		return marshalResult(job, nil)
 	}
@@ -56,11 +56,11 @@ func TestRunResultGolden(t *testing.T) {
 	warning.Warning = strings.Repeat("w", maxResultTextBytes-1)
 	descriptors := one("file")
 	descriptors.Snapshot.SecurityDescriptors = []string{"secret"}
-	// Only top-level containers trigger tier 2b. Nested junctions reach tier 3.
+	// Only top-level containers trigger tier 2b. Nested lists reach tier 3.
 	bulk := sizedRunJob(serverResultBudget + 1)
 	bulk.VSSMetadata = &vss.VSSMetadata{UnprotectedVolumes: []string{strings.Repeat("v", serverResultBudget)}}
 	scalars := one("file")
-	scalars.Snapshot.Junctions = []backup.SnapshotJunction{{SourcePath: strings.Repeat("j", serverResultBudget)}}
+	scalars.Snapshot.IncompleteFilePaths = []string{strings.Repeat("j", serverResultBudget)}
 	minimal := one("file")
 	minimal.Snapshot.BaseSnapshotID = strings.Repeat("b", serverResultBudget)
 	const id = "cmd-1"
@@ -186,7 +186,7 @@ func TestRunResultSpilled(t *testing.T) {
 		t.Run(fmt.Sprint(tier), func(t *testing.T) {
 			snap := &backup.Snapshot{ID: "snap"}
 			if tier == 3 {
-				snap.Junctions = []backup.SnapshotJunction{{SourcePath: strings.Repeat("x", serverResultBudget)}}
+				snap.IncompleteFilePaths = []string{strings.Repeat("x", serverResultBudget)}
 			}
 			if tier == 4 {
 				snap.BaseSnapshotID = strings.Repeat("x", serverResultBudget)
@@ -229,7 +229,7 @@ func TestRunResultKeepsManifestFormat(t *testing.T) {
 		"files omitted":       {index: summaryIndex{false}, note: "entries"},
 		"spilled":             {index: summaryIndex{true}},
 		"bulk fields omitted": {job: backup.BackupJob{VSSMetadata: &vss.VSSMetadata{Warnings: []string{long}}}, index: summaryIndex{true}, note: "vssMetadata"},
-		"scalars only":        {job: backup.BackupJob{Snapshot: &backup.Snapshot{Junctions: []backup.SnapshotJunction{{SourcePath: long}}}}, index: summaryIndex{true}, note: "summary scalars"},
+		"scalars only":        {job: backup.BackupJob{Snapshot: &backup.Snapshot{IncompleteFilePaths: []string{long}}}, index: summaryIndex{true}, note: "summary scalars"},
 	} {
 		for _, seed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/seed=%t", name, seed), func(t *testing.T) {
@@ -304,8 +304,8 @@ func TestRunResultBadFile(t *testing.T) {
 }
 
 func TestRunResultSpillNoteCrossesLimit(t *testing.T) {
-	job := &backup.BackupJob{Snapshot: &backup.Snapshot{Files: []backup.SnapshotFile{}, Junctions: []backup.SnapshotJunction{{}}}}
-	job.Snapshot.Junctions[0].SourcePath = strings.Repeat("x", serverResultBudget-1-len(legacyRunResult(job, nil).Stdout))
+	job := &backup.BackupJob{Snapshot: &backup.Snapshot{Files: []backup.SnapshotFile{}, IncompleteFilePaths: []string{""}}}
+	job.Snapshot.IncompleteFilePaths[0] = strings.Repeat("x", serverResultBudget-1-len(legacyRunResult(job, nil).Stdout))
 	b := (runBuilder{}).buildBackupRunResult(job, nil, summaryIndex{true})
 	if b.limit != limitServerResult || strings.Contains(b.result.Stdout, "0 byte ") {
 		t.Fatalf("wrong limit %+v", b.limit)

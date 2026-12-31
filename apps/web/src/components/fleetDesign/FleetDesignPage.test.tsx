@@ -146,6 +146,30 @@ describe('FleetDesignPage', () => {
     fetchAllSitesMock.mockResolvedValue([]);
   });
 
+  it('shows nothing of the former design while the chosen one loads', async () => {
+    const other = { ...DETAIL, reportRunId: 'run-2', summary: { fleetDesign: { outcome: { ...OUTCOME, sections: { ...OUTCOME.sections, functions: [
+      { functionKey: 'shared_workstation', label: 'Kiosk', deviceIds: ['d9'], confidence: 0.8, evidence: [], itemRef: 'functions:shared_workstation' },
+    ] } } } } };
+    listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-2' }]);
+    let answer: (d: unknown) => void = () => {};
+    getDesignMock.mockImplementation((id: string) => (id === 'run-2' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(DETAIL)));
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-list-row-run-1'));
+    fireEvent.click(await screen.findByText('2 devices · 90% confidence'));
+    expect(await screen.findByTestId('fleet-design-devices-shared_workstation')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('fleet-design-list-row-run-2'));
+    expect(screen.queryByTestId('fleet-design-devices-shared_workstation')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fleet-design-section-functions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fleet-design-review-apply')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading design…')).toBeInTheDocument();
+
+    await act(async () => answer(other));
+    expect(await screen.findByText('1 devices · 80% confidence')).toBeInTheDocument();
+    // The list of the former design's role is not open here.
+    expect(screen.queryByTestId('fleet-design-devices-shared_workstation')).not.toBeInTheDocument();
+  });
+
   // #6214: the page bootstraps its own designer agent instead of dead-ending
   // on "No designer agent is configured" with no way forward.
   describe('designer setup banner', () => {
@@ -547,6 +571,55 @@ describe('FleetDesignPage', () => {
     await waitFor(() => expect(listDesignsMock.mock.calls.length).toBe(reads + 1));
   });
 
+  it('keeps what a rollback refused when the design cannot be read again, and offers Retry', async () => {
+    listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+    rollbackMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ rolledBack: [], refused: [{ itemRef: 'monitoring:shared_workstation:rule:0', reason: 'modified_since_apply' }] }),
+    });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+    getDesignMock.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(await screen.findByTestId('fleet-design-rollback-confirm'));
+
+    expect(await screen.findByTestId('fleet-design-detail-error')).toHaveTextContent('may be out of date');
+    expect(screen.getByTestId('fleet-design-rollback-refused')).toHaveTextContent('High CPU: it was changed after the design was applied');
+
+    const reads = getDesignMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('fleet-design-detail-retry'));
+    await waitFor(() => expect(getDesignMock.mock.calls.length).toBe(reads + 1));
+    await waitFor(() => expect(screen.queryByTestId('fleet-design-detail-error')).toBeNull());
+    expect(screen.getByTestId('fleet-design-rollback-refused')).toBeInTheDocument();
+  });
+
+  it('offers Retry for a design that could not be read at all, and never shows another one in its place', async () => {
+    listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-3' }]);
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    await screen.findByTestId('fleet-design-section-found');
+    getDesignMock.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(screen.getByTestId('fleet-design-list-row-run-3'));
+    expect(await screen.findByTestId('fleet-design-detail-error')).toHaveTextContent('Failed to load this Fleet Design.');
+    expect(screen.queryByTestId('fleet-design-section-found')).toBeNull();
+    fireEvent.click(screen.getByTestId('fleet-design-detail-retry'));
+    await screen.findByTestId('fleet-design-section-found');
+    expect(getDesignMock).toHaveBeenLastCalledWith('run-3');
+  });
+
+  it('says which items a rollback left as they are, by name and with the reason in words', async () => {
+    listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+    rollbackMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ rolledBack: [], refused: [{ itemRef: 'monitoring:shared_workstation:rule:0', reason: 'modified_since_apply' }] }),
+    });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+    fireEvent.click(await screen.findByTestId('fleet-design-rollback-confirm'));
+    expect(await screen.findByTestId('fleet-design-rollback-refused')).toHaveTextContent('High CPU: it was changed after the design was applied');
+  });
+
   it('says that the sites could not be read and reads them again', async () => {
     fetchAllSitesMock.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Head office' }]);
     render(<FleetDesignPage />);
@@ -567,7 +640,7 @@ describe('FleetDesignPage', () => {
     expect(startDesignRunMock).toHaveBeenCalledWith('org-2', undefined);
   });
 
-  it('turns the buttons of the open design off while another one loads', async () => {
+  it('takes the buttons of the open design away while another one loads', async () => {
     listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-3' }]);
     window.location.hash = '#run-1';
     render(<FleetDesignPage />);
@@ -575,8 +648,20 @@ describe('FleetDesignPage', () => {
     getDesignMock.mockReturnValue(new Promise(() => {}));
     fireEvent.click(await screen.findByTestId('fleet-design-list-row-run-3'));
     for (const id of ['fleet-design-review-apply', 'fleet-design-download', 'fleet-design-file-document']) {
-      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.queryByTestId(id)).not.toBeInTheDocument();
     }
+  });
+
+  it('does not carry the open Apply drawer over to the next design', async () => {
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-review-apply'));
+    expect(screen.getByTestId('apply-drawer-stub')).toBeInTheDocument();
+    getDesignMock.mockResolvedValue({ ...DETAIL, reportRunId: 'run-3' });
+    act(() => { window.location.hash = '#run-3'; });
+    await waitFor(() => expect(getDesignMock).toHaveBeenCalledWith('run-3'));
+    expect(await screen.findByTestId('fleet-design-review-apply')).toBeInTheDocument();
+    expect(screen.queryByTestId('apply-drawer-stub')).not.toBeInTheDocument();
   });
 
   it('opens a linked design under its own organization', async () => {

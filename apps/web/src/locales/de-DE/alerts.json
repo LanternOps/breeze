@@ -94,8 +94,7 @@
         "builtin": "integrierter Standard",
         "legacy": "Alarmregel"
       }
-    },
-    "refreshFailed": "Diese Warnung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Alarmseite öffnen",
@@ -110,7 +109,6 @@
     "deviceInformation": "Geräteinformationen",
     "device": "Gerät",
     "alertRule": "Alarmregel",
-    "managedInConfigurationPolicies": "Verwaltet in Konfigurationsrichtlinien",
     "triggered": "Ausgelöst",
     "acknowledged": "Anerkannt",
     "by": "von",
@@ -152,6 +150,20 @@
     },
     "dismissHint": "Verwerfen: nimmt diese Warnung aus der Liste. Sie kann nicht wieder aktiviert werden; filtern Sie nach Status, um sie zu sehen."
   },
+  "alertStale": {
+    "badge": "Gerät offline",
+    "since": "Offline seit {{date}}",
+    "explain": "Solange das Gerät offline ist, kommen keine neuen Messwerte an. Dieser Alarm ist möglicherweise nicht mehr aktuell.",
+    "filter": "Offline nicht geprüft",
+    "filterActive": "Nur offline nicht geprüfte Alarme",
+    "yes": "ja",
+    "no": "nein",
+    "summary_one": "{{count}} auf einem Offline-Gerät",
+    "summary_other": "{{count}} auf Offline-Geräten",
+    "notStaleCount_one": "{{count}} bleibt offen, weil das Gerät nicht mehr offline ist",
+    "notStaleCount_other": "{{count}} bleiben offen, weil die Geräte nicht mehr offline sind",
+    "bulkResolve": "Ein Alarm, dessen Gerät bis dahin wieder online ist, bleibt offen. Eine Bedingung, die bei der Rückkehr des Geräts noch zutrifft, löst nach der Abklingzeit einen neuen Alarm aus. Ein Alarm zu einem Ereignis kommt nur wieder, wenn es erneut eintritt."
+  },
   "alertFilters": {
     "category": "Warnung",
     "ofDevice": "Gerät: {{name}}",
@@ -167,6 +179,7 @@
     "saveAsGroup": "Gerätebedingungen als Gruppe speichern",
     "saveAsGroupTitle": "Speichert die Gerätebedingungen dieses Filters als Gerätegruppe",
     "sitesFailed": "Standorte konnten nicht geladen werden",
+    "orgsFailed": "Organisationen konnten nicht geladen werden",
     "refused": {
       "nested": "Bedingungen für die Warnung können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
@@ -186,6 +199,8 @@
     "dismissPermanently": "Endgültig verwerfen",
     "clearSelection": "Auswahl aufheben",
     "selectAllAlerts": "Wählen Sie alle Warnungen aus",
+    "selectNewestMatching": "Die neuesten {{max}} von {{total}} Treffern auswählen",
+    "selectMatchingFailed": "Die übrigen Alarme konnten nicht ausgewählt werden. Nur diese Seite ist ausgewählt.",
     "device": "Gerät",
     "title": "Titel",
     "severity": "Schweregrad",
@@ -214,6 +229,7 @@
     "acknowledgeAlert": "Quittieren: {{title}}",
     "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
+    "createTicketFor": "Ticket erstellen: {{title}}",
     "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",
@@ -482,6 +498,9 @@
     "failedBulkAction": "{{action}} Warnungen konnten nicht erstellt werden",
     "skippedCount": "{{count}} übersprungen",
     "failedCount": "{{count}} fehlgeschlagen",
+    "changedCount": "{{count}} ausgelassen: von jemand anderem geändert",
+    "bulkNothingSent": "Es wurde nichts gesendet: Diese Alarme wurden inzwischen von jemand anderem geändert.",
+    "bulkCheckFailed": "Es wurde nichts gesendet: Breeze konnte nicht prüfen, ob sich die Alarme geändert haben. Versuchen Sie es erneut.",
     "noAlertsBulkActioned": "Keine Warnungen {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} Alarm {{action}}{{extras}}",
     "bulkAction": {
@@ -505,6 +524,9 @@
     "bulkLeftOut_one": "{{count}} Alarm wird ausgelassen: Er hat sich seit der Rückfrage geändert oder ist nicht mehr in der Liste.",
     "bulkLeftOut_other": "{{count}} Alarme werden ausgelassen: Sie haben sich seit der Rückfrage geändert oder sind nicht mehr in der Liste.",
     "bulkNoneLeft": "Keiner dieser Alarme ist noch so wie bei der Rückfrage. Es gibt nichts zu bestätigen.",
+    "bulkOtherPages": "{{count}} davon ist nicht auf dieser Seite.",
+    "bulkOtherPages_one": "{{count}} davon ist nicht auf dieser Seite.",
+    "bulkOtherPages_other": "{{count}} davon sind nicht auf dieser Seite.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} Alarm?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} Alarme?",
     "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt.",
@@ -557,6 +579,13 @@
       "routing": "Weiterleitung",
       "escalation": "Eskalationsrichtlinien",
       "inheritedChannels": "Von Ihrem Partner bereitgestellt"
+    },
+    "search": {
+      "rules": "Regeln nach Name, Bedingung, Kanal oder Richtlinie durchsuchen",
+      "ruleObjects": "Weiterleitungsregeln",
+      "policies": "Richtlinien nach Name durchsuchen",
+      "policyObjects": "Eskalationsrichtlinien",
+      "shown": "{{shown}} von {{total}} angezeigt"
     },
     "routing": {
       "everythingElse": "Alles andere",
@@ -639,7 +668,18 @@
     "inboxReduction": "Reduzierung des Posteingangs",
     "avgNoiseCut": "Durchschnittlicher Lärmschutz",
     "tileScope": "in den {{limit}} neuesten Gruppen",
-    "limitNote": "Diese Seite zeigt die {{limit}} neuesten Gruppen. Möglicherweise gibt es ältere.",
+    "limitNote": "Diese Seite zeigt die {{limit}} neuesten Gruppen; Suche und Filter berücksichtigen nur diese. Möglicherweise gibt es ältere.",
+    "filters": {
+      "category": "Alarmgruppe",
+      "search": "Gruppen nach Warnung oder Gerät durchsuchen",
+      "notHere": "Die Alarmgruppen können danach nicht gefiltert werden",
+      "object": "Alarmgruppen",
+      "shown_one": "{{shown}} von {{total}} Gruppe",
+      "shown_other": "{{shown}} von {{total}} Gruppen",
+      "hidesLinked": "Der Filter blendet die Gruppe aus, die diese Adresse öffnet.",
+      "showAllGroups": "Alle Gruppen anzeigen",
+      "showAllAlerts": "Alle gruppierten Warnungen anzeigen"
+    },
     "correlatedAlertGroups": "Korrelierte Alarmgruppen",
     "clusterAlertsByLikelyIncidentAndShared": "Warnungen mit wahrscheinlich gemeinsamer Ursache, gruppiert nach gemeinsamen Belegen.",
     "refresh": "Aktualisieren",
@@ -784,26 +824,13 @@
     "close": "Schließen",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",
     "openTicketNoNumberWarning": "Dieser Alarm hat bereits ein offenes Ticket. Ein weiteres ist erlaubt, kann aber doppelte Arbeit verursachen.",
-    "subject": "Betreff",
-    "description": "Beschreibung",
-    "priority": "Priorität",
-    "category": "Kategorie",
-    "none": "Keine",
-    "categoriesCouldnTBeLoaded": "Kategorien konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
     "cancel": "Abbrechen",
     "failedToCreateTicket": "Ticket konnte nicht erstellt werden",
     "ticketCreatedWithNumber": "Ticket {{ticket}} erstellt",
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "creating": "Erstellen…",
-    "createTicket": "Ticket erstellen",
-    "priorityOption": {
-      "low": "Niedrig",
-      "normal": "Normal",
-      "high": "Hoch",
-      "urgent": "Dringend"
-    }
+    "createTicket": "Ticket erstellen"
   },
   "notificationChannelForm": {
     "channelName": "Kanalname",
@@ -811,6 +838,7 @@
     "enabled": "Aktiviert",
     "enableThisNotificationChannel": "Aktivieren Sie diesen Benachrichtigungskanal",
     "channelType": "Kanaltyp",
+    "channelTypeLocked": "Der Typ eines Kanals kann nicht geändert werden. Erstellen Sie stattdessen einen neuen Kanal.",
     "emailConfiguration": "E-Mail-Konfiguration",
     "addRecipient": "Empfänger hinzufügen",
     "emailExampleCom": "email@example.com",
@@ -1089,6 +1117,8 @@
     "endSuppression": "Unterdrückung beenden",
     "endSuppressionFor": "Unterdrückung beenden: {{title}}",
     "endSuppressionHint": "Unterdrückung beenden; der Alarm ist dann wieder offen",
+    "changeSuppression": "Unterdrückung ändern",
+    "changeSuppressionHint": "Ein anderes Ende für die Unterdrückung wählen",
     "suppressionEnded": "„{{title}}“ wird nicht mehr unterdrückt",
     "suppressionEndedStatus": "„{{title}}“ wird nicht mehr unterdrückt. Status: {{status}}",
     "suppressedUntil": "Unterdrückt bis {{date}}",

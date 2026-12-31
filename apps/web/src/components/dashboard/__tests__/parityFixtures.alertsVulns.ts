@@ -56,7 +56,7 @@ export interface AlertsParityExpectation {
   tileCount: (summary: ReturnType<typeof alertSummaryFor>) => number;
 }
 
-const open = (severity: 'critical' | 'high' | 'medium'): AlertsParityExpectation => ({
+const open = (severity: 'critical' | 'high' | 'medium' | 'low'): AlertsParityExpectation => ({
   status: 'active,acknowledged',
   severities: [severity],
   tileCount: (s) => s.openBySeverity[severity],
@@ -69,6 +69,7 @@ export const ALERTS_PARITY: Record<string, AlertsParityExpectation> = {
   'alerts.highCount': open('high'),
   'kpi.medium': open('medium'),
   'alerts.mediumCount': open('medium'),
+  'analytics.lowAlerts': open('low'),
   // The total comes with the feed's own rows (same status, no severity).
   'alerts.shownOfTotal': {
     status: 'active,acknowledged',

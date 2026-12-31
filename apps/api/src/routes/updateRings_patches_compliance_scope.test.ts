@@ -28,6 +28,7 @@ vi.mock('../services/ringApprovedPatches', () => ({ loadRingApprovedPatchIds: vi
 // The ring patch list narrows to catalog rows the caller's own devices
 // reported; the device scope itself is covered by its own tests.
 vi.mock('../services/patchOutstandingDevices', () => ({
+  outstandingDeviceRow: vi.fn(() => ({})),
   resolveOutstandingDeviceScope: vi.fn(() => []),
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
 }));
@@ -37,7 +38,8 @@ vi.mock('../db', () => ({
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
-    delete: vi.fn()
+    delete: vi.fn(),
+    execute: vi.fn(async () => [{ nestloop: 'on', jit: 'on' }])
   }
 ,
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
