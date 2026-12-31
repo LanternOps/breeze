@@ -29,3 +29,21 @@ func TestSweepClosesAnIndicatorWhoseSessionIsGone(t *testing.T) {
 	}
 	eventually(t, func() bool { return len(closeReasons(t, native)) == 1 }, "the close to reach the renderer")
 }
+
+// A lost helper: the owner map still names a helper the broker no longer has.
+func TestSweepClosesAnIndicatorWhoseHelperWasLost(t *testing.T) {
+	native := remoteProbe(t, ipc.HelperRoleUser, 501, []string{"notify", ipc.ScopeConsentUIFallback}, []string{"remote.session@1"})
+	h := noticeHeartbeat(t, []string{"remote.session"}, native)
+	prompt := consentPrompt("block", 30_000)
+	prompt.Mode, prompt.ShowIndicator = "notify", true
+	t.Cleanup(func() { takeDesktopPrompt(remoteTestSession) })
+	h.afterDesktopStart(remoteTestSession, prompt, "")
+	firstShow(t, native)
+	h.desktopOwners.Store(remoteTestSession, "helper-that-left")
+
+	h.sweepSessionIndicators()
+	h.sweepSessionIndicators()
+	if h.promptHost.IsOpen(promptkinds.RemoteSessionPromptID(remoteTestSession)) {
+		t.Fatal("the indicator of a session with a lost helper stayed open")
+	}
+}

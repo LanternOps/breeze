@@ -34,6 +34,11 @@ import (
 // id it carries, so a hide is held back while another session's banner is up
 // where the hide would land (bannerHideConflictLocked). A session shown again
 // (a viewer reconnecting under the same id) cancels its pending re-sends.
+//
+// A held hide leaves that one window naming, and owned by, a session that has
+// ended: a helper ignores a hide for any other id, so the last technician's
+// hide would not close it. The window is handed to the newest session still
+// live there (reshowBannerLocked).
 
 // defaultBannerHideRetryDelays are the re-send times after the first hide,
 // measured from that first hide. About two minutes in all, enough to outlast
@@ -69,11 +74,18 @@ type bannerTracker struct {
 	// indicators: desktop session id -> indicator shown through the prompt
 	// host and not yet closed.
 	indicators map[string]*shownBanner
+	// shows counts banner shows, to order the live ones.
+	shows uint64
 }
 
 type shownBanner struct {
 	target string // the Windows session it was shown in ("" = untargeted)
 	misses int    // consecutive sweeps that found its session gone
+
+	// What a later re-show needs; unused for indicators.
+	label     string
+	startedMs int64
+	order     uint64
 }
 
 type pendingBannerHide struct {
@@ -108,17 +120,49 @@ func (h *Heartbeat) sendBannerShow(sessionID string, prompt *ipc.DesktopPrompt, 
 	if b.shown == nil {
 		b.shown = make(map[string]*shownBanner)
 	}
-	b.shown[sessionID] = &shownBanner{target: targetWinSession}
+	b.shows++
+	rec := &shownBanner{
+		target:    targetWinSession,
+		label:     bannerLabel(prompt),
+		startedMs: time.Now().UnixMilli(),
+		order:     b.shows,
+	}
+	b.shown[sessionID] = rec
 	// Shown again: re-sends owed to an earlier end of this id would now
 	// take down the live banner.
 	delete(b.pending, sessionID)
+	sendBannerShowTo(session, sessionID, rec)
+}
+
+func sendBannerShowTo(session *sessionbroker.Session, sessionID string, rec *shownBanner) {
 	req := ipc.BannerShowRequest{
 		SessionID:       sessionID,
-		Label:           bannerLabel(prompt),
-		StartedAtUnixMs: time.Now().UnixMilli(),
+		Label:           rec.label,
+		StartedAtUnixMs: rec.startedMs,
 	}
 	if err := session.SendNotify("banner-show-"+sessionID, ipc.TypeBannerShow, req); err != nil {
 		log.Warn("failed to send banner show", "sessionId", sessionID, "error", err.Error())
+	}
+}
+
+// reshowBannerLocked shows the newest banner still live where the ended one was
+// drawn, so the window names a technician who is connected and that session's
+// own end can close it. Nothing is sent unless both resolve to the same
+// helper. Callers hold h.banners.mu.
+func (h *Heartbeat) reshowBannerLocked(endedTarget string) {
+	drawnIn := h.bannerUISession(endedTarget)
+	if drawnIn == nil {
+		return
+	}
+	var newestID string
+	var newest *shownBanner
+	for id, rec := range h.banners.shown {
+		if (newest == nil || rec.order > newest.order) && h.bannerUISession(rec.target) == drawnIn {
+			newestID, newest = id, rec
+		}
+	}
+	if newest != nil {
+		sendBannerShowTo(drawnIn, newestID, newest)
 	}
 }
 
@@ -151,6 +195,9 @@ func (h *Heartbeat) hideBanner(sessionID, targetWinSession string, expect *shown
 		targetWinSession = rec.target
 	}
 	sent, held := h.sendBannerHideLocked(sessionID, targetWinSession, false)
+	if wasShown && held {
+		h.reshowBannerLocked(targetWinSession)
+	}
 	var p *pendingBannerHide
 	if wasShown && !held {
 		p = &pendingBannerHide{target: targetWinSession, delivered: sent}
