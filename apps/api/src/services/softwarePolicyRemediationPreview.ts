@@ -313,11 +313,11 @@ function hasUninstallWork(): SQL {
 export type RemediationPreviewResult = RemediationPreviewSummary & RemediationTargets & {
   /**
    * The titles that stay because a Security agents setting installs them on that
-   * device: no target, and in no count. Of the devices that were read
-   * (at most `maxDevices`).
+   * device: no target, and in no count. Of the devices that were read, and of
+   * at most `maxDevices` of them.
    */
   managedByBreeze: RemediationTargets['targets'];
-  /** Uncapped count of devices that qualify; >= deviceCount. */
+  /** Uncapped count of devices that qualify; >= deviceCount. When `capped`, a device not read counts even if all its titles are managed. */
   totalTargetDevices: number;
   capped: boolean;
   maxDevices: number;
@@ -341,41 +341,55 @@ export async function queryRemediationPreview(input: {
     input.policyId, input.orgCondition, input.siteAllowedDeviceIds, await remediationCoveredDeviceIds(input.policyId),
   );
 
-  let rows: RemediationPreviewRow[] = [];
+  const removable: RemediationPreviewRow[] = [];
+  const managedByBreeze: RemediationTargets['targets'] = [];
   let total = 0;
+  let read = 0;
   if (base) {
     const conditions = and(
       ...base,
       hasUninstallWork(),
     );
-    rows = await db
-      .select({
-        deviceId: softwareComplianceStatus.deviceId,
-        hostname: devices.hostname,
-        violations: softwareComplianceStatus.violations,
-      })
-      .from(softwareComplianceStatus)
-      .innerJoin(devices, eq(softwareComplianceStatus.deviceId, devices.id))
-      .where(conditions)
-      .orderBy(devices.hostname, softwareComplianceStatus.deviceId)
-      .limit(MAX_REMEDIATION_DEVICES);
-
     const [countRow] = await db
       .select({ count: sql<number>`count(distinct ${softwareComplianceStatus.deviceId})::int` })
       .from(softwareComplianceStatus)
       .innerJoin(devices, eq(softwareComplianceStatus.deviceId, devices.id))
       .where(conditions);
     total = Number(countRow?.count ?? 0);
+
+    // A device whose titles are all managed is no target and never leaves this
+    // list, so it takes no place: the next devices are read instead.
+    for (let more = true; more && removable.length < MAX_REMEDIATION_DEVICES;) {
+      const page: RemediationPreviewRow[] = await db
+        .select({
+          deviceId: softwareComplianceStatus.deviceId,
+          hostname: devices.hostname,
+          violations: softwareComplianceStatus.violations,
+        })
+        .from(softwareComplianceStatus)
+        .innerJoin(devices, eq(softwareComplianceStatus.deviceId, devices.id))
+        .where(conditions)
+        .orderBy(devices.hostname, softwareComplianceStatus.deviceId)
+        .limit(MAX_REMEDIATION_DEVICES)
+        .offset(read);
+      const managed = await managedSoftwareOnDevices(page.map((row) => ({ deviceId: row.deviceId, rows: readRemediationTitles(row.violations) })));
+      const part = leaveOutManagedTitles(page, managed);
+      const managedOf = new Map(part.managedByBreeze.map((entry) => [entry.deviceId, entry]));
+      for (const row of part.rows) {
+        if (removable.length === MAX_REMEDIATION_DEVICES) break;
+        read += 1;
+        const entry = managedOf.get(row.deviceId);
+        if (entry && managedByBreeze.length < MAX_REMEDIATION_DEVICES) managedByBreeze.push(entry);
+        if (readRemediationTitles(row.violations).length > 0) removable.push(row);
+      }
+      more = page.length === MAX_REMEDIATION_DEVICES;
+    }
   }
 
-  const managed = await managedSoftwareOnDevices(rows.map((row) => ({ deviceId: row.deviceId, rows: readRemediationTitles(row.violations) })));
-  const { rows: removable, managedByBreeze } = leaveOutManagedTitles(rows, managed);
   const summary = summarizeRemediationTargets(removable);
-  // The count can only be >= the capped selection; never report a total
-  // smaller than what is actually listed. A device whose titles are all managed
-  // was read and counted, and is no target.
-  const readDevices = new Set(rows.map((row) => row.deviceId)).size;
-  const totalTargetDevices = summary.deviceCount + Math.max(0, total - readDevices);
+  // Exact when every device was read. Else the devices that were not read count
+  // as targets, although their titles may all be managed.
+  const totalTargetDevices = summary.deviceCount + Math.max(0, total - read);
   return {
     ...summary,
     ...remediationTargets(removable),

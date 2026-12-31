@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, softwareComplianceStatus,
+  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, devices, softwareComplianceStatus,
   softwareInventory, softwarePolicies, softwareRemediationRequests,
 } from '../../db/schema';
 import { getSoftwareComplianceQueue, processCheckPolicy, shutdownSoftwareComplianceWorker } from '../../jobs/softwareComplianceWorker';
@@ -126,6 +126,8 @@ describe('a wildcard denial leaves the managed title alone', () => {
     await manage();
     await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, OTHER.name));
     await pass();
+    // Successful uninstalls of other titles have used attempts; with nothing left to remove the count starts again.
+    await getTestDb().update(softwareComplianceStatus).set({ uninstallRemediationAttempts: 4 }).where(eq(softwareComplianceStatus.deviceId, managedDevice));
     await automatic(managedDevice);
     expect(await removed(managedDevice)).toEqual([]);
     expect(await statusOf(managedDevice)).toMatchObject({
@@ -162,6 +164,23 @@ describe('a wildcard denial leaves the managed title alone', () => {
     await pass();
     const { body } = await call(`/software-policies/${policyId}/remediate/preview`);
     expect(body).toMatchObject({ deviceIds: [plainDevice], totalTargetDevices: 1, capped: false, managedByBreeze: [{ deviceId: managedDevice }] });
+  });
+
+  runDb('devices with only managed findings do not take the places of the others, and the total is right', async () => {
+    await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, OTHER.name));
+    await manage();
+    // 501 devices with only the managed title come first by name; two others after them.
+    const rows = await getTestDb().insert(devices).values(Array.from({ length: 502 }, (_, i) => ({
+      orgId, siteId: i < 501 ? w.siteA1.id : w.siteA2.id, agentId: randomUUID(), hostname: `a-${String(i).padStart(4, '0')}`,
+      osType: 'windows' as const, osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+    }))).returning({ id: devices.id, siteId: devices.siteId });
+    await getTestDb().insert(softwareComplianceStatus).values([...rows, { id: plainDevice }].map(({ id }) => ({
+      deviceId: id, policyId, status: 'violation' as const, lastChecked: new Date(), violations: [{ type: 'unauthorized' as const, software: GUARD, severity: 'high' as const }],
+    })) as never);
+    const { body } = await call(`/software-policies/${policyId}/remediate/preview`);
+    expect([...body.deviceIds].sort()).toEqual([plainDevice, ...rows.filter((row) => row.siteId === w.siteA2.id).map((row) => row.id)].sort());
+    expect(body).toMatchObject({ deviceCount: 2, totalTargetDevices: 2, capped: false });
+    expect(body.managedByBreeze).toHaveLength(500);
   });
 
   const claim = async (deviceId: string, system = false) => {

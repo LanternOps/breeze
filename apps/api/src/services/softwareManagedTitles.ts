@@ -42,7 +42,7 @@ type ManagedRules = Array<{ linkId: string; rules: SoftwarePolicyRuleDefinition[
 const managedRules = (rows: Array<{ managedByLinkId: string | null; rules: unknown }>): ManagedRules => rows.flatMap((row) =>
   (row.managedByLinkId ? [{ linkId: row.managedByLinkId, rules: normalizeSoftwarePolicyRules(row.rules).software }] : []));
 
-/** The active managed policies that `owner` lets reach a device. */
+/** The policies generated from a setting; each caller adds isManagedPolicy and who owns them. */
 const managedPolicies = () => db.select({ managedByLinkId: softwarePolicies.managedByLinkId, rules: softwarePolicies.rules }).from(softwarePolicies);
 const isManagedPolicy = [eq(softwarePolicies.isActive, true), isNotNull(softwarePolicies.managedByLinkId)];
 

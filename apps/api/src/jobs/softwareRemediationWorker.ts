@@ -870,6 +870,9 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
           remediationErrors: protectedNames.length + stayingNotes.length > 0
             ? [...stayingNotes, ...protectedNames.map((softwareName) => ({ softwareName, message: PROTECTED_SOFTWARE_TITLE_MESSAGE }))]
             : null,
+          // Only managed titles are left to find, so nothing is left to remove: the
+          // attempts start again, as the pass does where no finding is armed.
+          ...(trigger === 'auto' && stayingNotes.length > 0 ? { uninstallRemediationAttempts: 0 } : {}),
         })
         .where(eq(softwareComplianceStatus.id, compliance.id));
       recordSoftwareRemediationDecision(stayingNotes.length > 0 ? 'managed_title' : protectedNames.length > 0 ? 'protected_title' : 'no_armed_violations');

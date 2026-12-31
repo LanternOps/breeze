@@ -249,7 +249,7 @@ describe('processRemediateDevice — a wildcard denial over a managed title (#15
     prime([AGENT]);
     expect(await automatic()).toMatchObject({ commandsQueued: 0, errors: 0 });
     expect(removed()).toEqual([]);
-    expect(lastStatus()).toEqual({ remediationStatus: 'none', remediationErrors: [NOTE] });
+    expect(lastStatus()).toEqual({ remediationStatus: 'none', remediationErrors: [NOTE], uninstallRemediationAttempts: 0 });
   });
 
   it('says so also while the other titles still wait', async () => {

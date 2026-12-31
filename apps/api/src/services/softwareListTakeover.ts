@@ -186,18 +186,14 @@ function listDecidesAfter(
  * another policy or with stored rules. Two assignments make such a case: the
  * one that brings the list, and the one that decides now (or none). A place
  * that holds these two and as little else as possible shows it if any does: an
- * assignment that ranks below both changes neither answer. Only the
- * organization's own sites count, and any role and system.
+ * assignment that ranks below both changes neither answer. Any role and system
+ * counts, and a site without an assignment: a new site has none.
  */
 function holdsForFutureDevices(input: {
-  candidates: readonly Candidate[]; siteIds: readonly string[]; owner: Owner; listId: string | null; bringsRules: boolean; familyIds: ReadonlySet<string>;
+  candidates: readonly Candidate[]; owner: Owner; listId: string | null; bringsRules: boolean; familyIds: ReadonlySet<string>;
 }): boolean {
-  const { candidates, siteIds, owner, listId, bringsRules, familyIds } = input;
+  const { candidates, owner, listId, bringsRules, familyIds } = input;
   const general = candidates.filter((candidate) => candidate.assignmentLevel !== 'device');
-  const assignedSites = new Set(general.flatMap((candidate) => (candidate.assignmentLevel === 'site' ? [candidate.targetId] : [])));
-  const plainSite = siteIds.find((id) => !assignedSites.has(id));
-  const elsewhere = plainSite || siteIds.length === 0 ? [plainSite ?? null] : [...assignedSites];
-
   const newlyDecides = (at: Situation): boolean => {
     const reaching = general.filter((candidate) => reaches(candidate, at, owner));
     const winner = sortByHierarchy(reaching.filter((candidate) => candidate.linked))[0] ?? null;
@@ -212,11 +208,10 @@ function holdsForFutureDevices(input: {
       const pairSites = new Set(pair.flatMap((candidate) => (candidate.assignmentLevel === 'site' ? [candidate.targetId] : [])));
       if (pairSites.size > 1) continue;
       const groupIds = new Set(pair.flatMap((candidate) => (candidate.assignmentLevel === 'device_group' ? [candidate.targetId.toLowerCase()] : [])));
-      for (const siteId of pairSites.size === 1 ? pairSites : elsewhere) {
-        for (const deviceRole of DEVICE_ROLES) {
-          for (const osType of OS_TYPES) {
-            if (newlyDecides({ deviceId: null, siteId, groupIds, deviceRole, osType })) return true;
-          }
+      const siteId = [...pairSites][0] ?? null;
+      for (const deviceRole of DEVICE_ROLES) {
+        for (const osType of OS_TYPES) {
+          if (newlyDecides({ deviceId: null, siteId, groupIds, deviceRole, osType })) return true;
         }
       }
     }
@@ -276,7 +271,6 @@ export async function readListTakeover(tx: DefaultListTx, input: ListTakeoverInp
 
   const family = await readFamily(tx, orgId);
   const stored = await readCandidates(tx, owner, family.ids);
-  const siteIds = (await tx.select({ id: sites.id }).from(sites).where(eq(sites.orgId, orgId))).map((row) => row.id);
   const orgDevices = await tx
     .select({ id: devices.id, siteId: devices.siteId, deviceRole: devices.deviceRole, osType: devices.osType })
     .from(devices)
@@ -328,7 +322,7 @@ export async function readListTakeover(tx: DefaultListTx, input: ListTakeoverInp
   }
 
   const rules = storedRuleCount(list);
-  const futureDevices = holdsForFutureDevices({ candidates, siteIds, owner, listId: list?.id ?? null, bringsRules: rules > 0, familyIds });
+  const futureDevices = holdsForFutureDevices({ candidates, owner, listId: list?.id ?? null, bringsRules: rules > 0, familyIds });
   if (lost.size === 0 && !(rules > 0 && gained.length > 0) && !futureDevices) return { ask: false };
 
   const [listState] = list ? await tx.select({ approvalGeneration: softwarePolicies.approvalGeneration })

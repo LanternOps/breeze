@@ -31,7 +31,7 @@ import {
 } from '../../services/softwareInventoryDefaultLists';
 import { ensureDefaultConfigPolicyLink } from '../../services/softwareInventoryPolicy';
 import { readListTakeover, type ListTakeover } from '../../services/softwareListTakeover';
-import { createDevice } from './db-utils';
+import { createDevice, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { insertListPolicy, seedListAnswersWorld, toolAuth, type ListAnswersWorld } from './softwareListAnswers.fixtures';
 
@@ -164,6 +164,13 @@ async function askAndProve(input: Input = {}): Promise<ListTakeover & { gainedIn
   return { ...answer, gainedInFact: gained };
 }
 
+/** A device that came after the write is decided by the list, as `futureDevices` said. */
+async function expectListDecides(deviceId: string) {
+  const [stored] = await getTestDb().select({ id: softwarePolicies.id }).from(softwarePolicies)
+    .where(and(eq(softwarePolicies.orgId, orgId), eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME)));
+  expect((await winners()).get(deviceId)?.featurePolicyId).toBe(stored!.id);
+}
+
 describe('the cases that ask', () => {
   runDb('a partner-wide policy decides the devices now', async () => {
     const devicesOfA = [await device(), await device(w.siteA2.id)];
@@ -243,11 +250,20 @@ describe('the cases that ask', () => {
     expect(await askAndProve()).toMatchObject({ ask: true, facts: { displaced: [], gainedDeviceCount: 1, futureDevices: true } });
   });
 
+  runDb('a site that is not there yet, where every site of today has a policy of its own', async () => {
+    await other([atSite(w.siteA1.id), atSite(w.siteA2.id)]);
+    await other([atPartner()], { partner: true });
+    expect(await askAndProve()).toMatchObject({ ask: true, facts: { gainedDeviceCount: 0, futureDevices: true } });
+    const later = await createSite({ orgId });
+    await expectListDecides(await device(later.id));
+  });
+
   for (const [what, filter] of [['role', { role: ['printer'] }], ['system', { os: ['linux'] }]] as const) {
     runDb(`an assignment for a ${what} without a device asks`, async () => {
       await device();
       await other([atPartner({ role: undefined, os: undefined, ...(filter as object) })], { partner: true });
       expect(await askAndProve()).toMatchObject({ ask: true, facts: { displaced: [], gainedDeviceCount: 1, futureDevices: true } });
+      await expectListDecides(await device(w.siteA1.id, what === 'role' ? { deviceRole: 'printer' } : { osType: 'linux' }));
     });
   }
 
