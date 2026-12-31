@@ -1247,6 +1247,7 @@ sessionRoutes.post(
           iceServers: icePlan.iceServers,
           ...(icePlan.relayOnly ? { relayOnly: true } : {}),
           clipboard: desktopPolicy.clipboard,
+          blankWallpaper: desktopPolicy.blankWallpaper,
           idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
           maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
           revocationLease: leaseResult.lease,

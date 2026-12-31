@@ -1108,6 +1108,7 @@
         "enableProxy": "Proxy di rete",
         "clipboardHostToViewer": "Appunti dal dispositivo",
         "clipboardViewerToHost": "Appunti verso il dispositivo",
+        "blankWallpaper": "Oscura lo sfondo del desktop",
         "sessionPromptMode": "Avviso di sessione",
         "consentUnavailableBehavior": "Quando nessuno risponde",
         "requireSignedReleaseToken": "Token di rilascio firmato richiesto",
