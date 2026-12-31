@@ -534,9 +534,9 @@ export default function RunsListPage() {
   }, []);
 
   // Review finding #3: only flips true once the agents list has actually
-  // loaded successfully — a fetch failure leaves it false so a deep-linked
-  // `agentFilter` is never dropped just because we couldn't confirm it
-  // against an incomplete (empty) options list.
+  // loaded, so that an agent of the address is called "not in the list" only
+  // when that is known. The list leaves out agents that are switched off, and
+  // their runs are still there: the filter stays, and the server is asked with it.
   const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [agentsFailed, setAgentsFailed] = useState(false);
   const loadAgents = useCallback(async () => {
@@ -562,18 +562,6 @@ export default function RunsListPage() {
   useEffect(() => {
     void loadAgents();
   }, [loadAgents]);
-
-  // Review finding #3: a deep-linked agent that matches nothing in the loaded
-  // agents list (a stale link, a deleted agent, or a partner-wide agent
-  // invisible under this caller's RLS context) can be neither named nor chosen
-  // again. Once the agents list has genuinely loaded, such a filter goes, from
-  // the address too.
-  useEffect(() => {
-    // A filter that is held stays for the person to change: without it every run would be listed.
-    if (held || !agentsLoaded || !agentFilter) return;
-    if (agents.some((agent) => agent.id === agentFilter)) return;
-    removeFilter('agentId');
-  }, [held, agentsLoaded, agents, agentFilter, removeFilter]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
@@ -831,6 +819,7 @@ export default function RunsListPage() {
             state={filters.bar}
             supports={filters.supports}
             agents={agents}
+            agentsLoaded={agentsLoaded}
             agentName={runs.find((run) => run.agentId === agentFilter)?.agentName ?? undefined}
             presetChip={filters.counted ? {
               label: countedLabel(t, filters.counted),

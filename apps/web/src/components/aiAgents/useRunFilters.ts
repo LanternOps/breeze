@@ -13,7 +13,7 @@ import { parseListHash } from '../shared/list/useListHashState';
 import { writeHashKeys } from '../../lib/hashParams';
 import { useOrganizationFilter } from './OrganizationFilter';
 import {
-  addRunFilterParams, countedFromHash, foldAgentParam, runFilterSupports, runFilterValue, RUNS_LEGACY_KEYS, withoutCounted,
+  addRunFilterParams, countedFromHash, foldAgentParam, isRunFilterId, runFilterSupports, runFilterValue, RUNS_LEGACY_KEYS, withoutCounted,
   withoutRunFilter, type CountedRuns,
 } from './runFilterQuery';
 
@@ -73,7 +73,9 @@ export function useRunFilters(t: TFunction<'settings'>): RunFilters {
     setCountedState(null);
   }, [setCountedState]);
 
-  const askedOrg = runFilterValue(filter, 'orgId');
+  const orgId = runFilterValue(filter, 'orgId');
+  // One that is no id is no organization to speak of: the bar shows it as the filter that cannot be applied.
+  const askedOrg = isRunFilterId(orgId) ? orgId : '';
   const orgFilter = useOrganizationFilter(askedOrg);
   // While the header selects the organization, the one of the address is no filter of the
   // list: `LinkOrganizationNotice` speaks of it, and an edit of the rest keeps it.

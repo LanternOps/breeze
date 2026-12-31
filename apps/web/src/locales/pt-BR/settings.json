@@ -6,6 +6,7 @@
       "last24Hours": "Últimas 24 horas",
       "last7Days": "Últimos 7 dias",
       "last30Days": "Últimos 30 dias",
+      "unlistedAgent": "um agente que não está na lista",
       "unknownDevice": "um dispositivo que não pode ser exibido",
       "counted": {
         "ticketsTriaged": "Execuções que fizeram a triagem de um chamado, de {{from}} a {{to}}",

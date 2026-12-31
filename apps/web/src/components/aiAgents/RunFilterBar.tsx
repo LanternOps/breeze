@@ -22,7 +22,9 @@ export interface RunFilterBarProps {
   /** The page's own rule for what the list can be asked for. */
   supports: FilterSupports;
   agents: readonly Named[];
-  /** The agent of the filter by the name its runs carry, when the agents cannot be read. */
+  /** False while the agents are not known, also when they could not be read. */
+  agentsLoaded: boolean;
+  /** The agent of the filter by the name its runs carry, when it is not among the agents. */
   agentName: string | undefined;
   presetChip?: PresetChip;
   end?: ReactNode;
@@ -30,7 +32,7 @@ export interface RunFilterBarProps {
 
 const TEST_IDS: Record<string, string> = { clear: 'runs-list-clear-filters' };
 
-export function RunFilterBar({ state, supports, agents, agentName, presetChip, end }: RunFilterBarProps) {
+export function RunFilterBar({ state, supports, agents, agentsLoaded, agentName, presetChip, end }: RunFilterBarProps) {
   const { t } = useTranslation('settings');
   const allOrgs = useOrgStore((s) => s.allOrgs && !s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
@@ -47,13 +49,13 @@ export function RunFilterBar({ state, supports, agents, agentName, presetChip, e
   const hiddenFields = useMemo(() => [...(allOrgs ? [] : ['orgId']), ...(mayReadDevices ? [] : ['deviceId'])], [allOrgs, mayReadDevices]);
 
   const nameOf = useCallback((field: string, id: string): string | undefined => {
-    if (field === 'agentId') return agents.find((agent) => agent.id === id)?.name ?? agentName ?? t('aiAgentsPage.runs.noAgent');
+    if (field === 'agentId') return agents.find((agent) => agent.id === id)?.name ?? agentName ?? (agentsLoaded ? t('aiAgentsRuns.filters.unlistedAgent') : t('aiAgentsPage.runs.noAgent'));
     if (field === 'orgId') return orgs.find((org) => org.id === id)?.name ?? (orgsLoaded ? t('aiAgentsPage.impact.helpdesk.unknownOrganization') : t('common:states.loading'));
     if (field !== 'deviceId') return undefined;
     const known = device.options.find((option) => option.id === id);
     if (known) return deviceDisplayLabel(known.displayName, known.hostname, id);
     return mayReadDevices && device.state === 'loading' ? t('common:states.loading') : t('aiAgentsRuns.filters.unknownDevice');
-  }, [t, agents, agentName, orgs, orgsLoaded, device.options, device.state, mayReadDevices]);
+  }, [t, agents, agentsLoaded, agentName, orgs, orgsLoaded, device.options, device.state, mayReadDevices]);
 
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>((field, condition) => {
     const id = String(condition.value);

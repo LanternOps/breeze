@@ -6,6 +6,7 @@
       "last24Hours": "Letzte 24 Stunden",
       "last7Days": "Letzte 7 Tage",
       "last30Days": "Letzte 30 Tage",
+      "unlistedAgent": "ein Agent, der nicht in der Liste steht",
       "unknownDevice": "ein Gerät, das nicht angezeigt werden kann",
       "counted": {
         "ticketsTriaged": "Läufe, die ein Ticket sortiert haben, {{from}} bis {{to}}",

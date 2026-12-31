@@ -19,7 +19,9 @@ import type { FilterSupports } from '../shared/filter/types';
 
 type Entry = FilterConditionGroup['conditions'][number];
 
+/** The ids of agents, organizations and devices. The endpoint refuses anything else. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isRunFilterId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
 // ---- the filter's conditions ----
 
@@ -80,9 +82,8 @@ function isSendable(condition: FilterCondition): boolean {
   switch (field) {
     case 'agentId':
     case 'orgId':
-      return operator === 'equals' && typeof value === 'string' && value !== '';
     case 'deviceId':
-      return operator === 'equals' && typeof value === 'string' && UUID.test(value);
+      return operator === 'equals' && isRunFilterId(value);
     case 'status':
       return isOneOf(condition, AI_AGENT_RUN_STATUSES, false);
     case 'triggerKind':
@@ -146,11 +147,11 @@ const oneOf = (field: string, takes: (value: string) => boolean = () => true): L
   value !== undefined && takes(value) ? { field, operator: 'equals', value } : undefined;
 
 export const RUNS_LEGACY_KEYS: LegacyFilterKeys = {
+  // One that is no id, here or below, holds the list: it would be refused.
   agent: oneOf('agentId'),
   // A status nobody knows never narrowed the list.
   status: oneOf('status', (value) => (AI_AGENT_RUN_STATUSES as readonly string[]).includes(value)),
   org: oneOf('orgId'),
-  // One that is no id holds the list: it would be refused.
   device: oneOf('deviceId'),
 };
 

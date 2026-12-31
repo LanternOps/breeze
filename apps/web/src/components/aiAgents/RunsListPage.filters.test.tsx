@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
-let mockCurrentOrgId: string | null = 'org-1';
-const organizations = [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Zenith Dental' }];
+let mockCurrentOrgId: string | null = '0a000000-0000-4000-8000-000000000001';
+const organizations = [{ id: '0a000000-0000-4000-8000-000000000001', name: 'Acme Corp' }, { id: '0a000000-0000-4000-8000-000000000002', name: 'Zenith Dental' }];
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: Object.assign(
     (selector: (s: unknown) => unknown) =>
@@ -32,7 +32,7 @@ const DEVICE = '11111111-1111-4111-8111-111111111111';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 const run = (id: string, over: Record<string, unknown> = {}) => ({
-  schemaVersion: 1, id, agentId: 'a1', agentName: 'Triage', orgId: 'org-1', orgName: 'Acme Corp', deviceId: null,
+  schemaVersion: 1, id, agentId: 'a0000000-0000-4000-8000-000000000001', agentName: 'Triage', orgId: '0a000000-0000-4000-8000-000000000001', orgName: 'Acme Corp', deviceId: null,
   status: 'completed', triggerKind: 'alert', profile: 'full', runVerdict: 'remediated', queuedAt: '2026-08-20T10:00:00.000Z',
   startedAt: null, finishedAt: null, costCents: 0, findingsToReview: 0, summaryExcerpt: null, ...over,
 });
@@ -53,7 +53,7 @@ const go = (hash: string) => {
 const COUNTED = 'counted=ticketsTriaged&from=2026-12-01&to=2026-12-30';
 
 beforeEach(() => {
-  mockCurrentOrgId = 'org-1';
+  mockCurrentOrgId = '0a000000-0000-4000-8000-000000000001';
   mayReadDevices = true;
   localStorage.clear();
   runsAnswer = () => json({ data: [run('r1')], nextCursor: null });
@@ -61,9 +61,9 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url.startsWith('/ai/agents/runs')) return runsAnswer(url);
-    if (url.startsWith('/ai/agents')) return json({ data: [{ id: 'a1', name: 'Triage', kind: 'triage' }] });
+    if (url.startsWith('/ai/agents')) return json({ data: [{ id: 'a0000000-0000-4000-8000-000000000001', name: 'Triage', kind: 'triage' }] });
     if (url.startsWith('/devices/options')) {
-      return json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: 'Front desk', status: 'online', osType: 'windows', orgId: 'org-1', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
+      return json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: 'Front desk', status: 'online', osType: 'windows', orgId: '0a000000-0000-4000-8000-000000000001', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
     }
     return json({ data: [] });
   });
@@ -199,6 +199,9 @@ describe('filters of the runs list', () => {
 
   it.each([
     ['a device that is no id', 'device=WS-01'],
+    ['an agent that is no id', 'agent=x'],
+    ['an agent that is no id beside another filter', 'agent=x&status=failed'],
+    ['an organization that is no id', 'org=x'],
     ['an agent compared in a way the list cannot', link({ field: 'agentId', operator: 'contains', value: 'Triage' })],
     ['a range that ends past the last year', link({ field: 'queuedAt', operator: 'between', value: { from: '2026-12-01', to: '9999-12-31' } })],
     ['a trigger nobody knows', link({ field: 'triggerKind', operator: 'equals', value: 'moon' })],
@@ -219,6 +222,43 @@ describe('filters of the runs list', () => {
     await screen.findByTestId('runs-list-row-r1');
     expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25']);
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('an organization of the address that is no id, with one selected in the header', () => {
+  it('is shown as the filter that cannot be applied, and taking it away lists the runs', async () => {
+    open('status=failed&org=x');
+    await screen.findByTestId('runs-list-filter-unreadable');
+    // Not as a link to another organization: no runs are shown.
+    expect(screen.queryByTestId('runs-list-link-org')).toBeNull();
+    expect(runsUrls()).toEqual([]);
+    fireEvent.click(screen.getByTestId('runs-filter-chip-orgId-remove'));
+    await screen.findByTestId('runs-list-row-r1');
+    expect(runsUrls()).toEqual(['/ai/agents/runs?limit=25&status=failed']);
+    expect(inAddress()).toEqual({ status: 'failed' });
+  });
+});
+
+describe('a range of days over a change of the clocks', () => {
+  const zone = process.env.TZ;
+  beforeEach(() => { process.env.TZ = 'America/Denver'; });
+  afterEach(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+
+  it.each([
+    ['to summer time', '2026-03-07', '2026-03-08', '2026-03-07T07:00:00.000Z', '2026-03-09T06:00:00.000Z'],
+    ['back to winter time', '2026-10-31', '2026-11-01', '2026-10-31T06:00:00.000Z', '2026-11-02T07:00:00.000Z'],
+  ])('asks from local midnight to local midnight: %s', async (_what, from, to, queuedFrom, queuedTo) => {
+    open();
+    await screen.findByTestId('runs-list-row-r1');
+    fireEvent.click(screen.getByTestId('runs-filter-add'));
+    fireEvent.click(screen.getByTestId('runs-filter-field-queuedAt'));
+    if (!screen.queryByTestId('runs-filter-chip-queuedAt-editor')) fireEvent.click(chip('queuedAt')!);
+    const editor = within(screen.getByTestId('runs-filter-chip-queuedAt-editor'));
+    fireEvent.change(editor.getAllByRole('combobox')[0]!, { target: { value: 'between' } });
+    fireEvent.change(editor.getByTestId('value-range-from'), { target: { value: from } });
+    fireEvent.change(editor.getByTestId('value-range-to'), { target: { value: to } });
+    fireEvent.click(screen.getByTestId('runs-filter-chip-queuedAt-apply'));
+    await waitFor(() => expect(lastParams()).toEqual({ limit: '25', queuedFrom, queuedTo }));
   });
 });
 
@@ -316,14 +356,14 @@ describe('the runs an impact figure counted', () => {
   });
 
   it('stay through the switch to the organization of the link', async () => {
-    open(`${COUNTED}&org=org-2`);
+    open(`${COUNTED}&org=0a000000-0000-4000-8000-000000000002`);
     expect(await screen.findByTestId('runs-list-link-org')).toHaveTextContent('Zenith Dental');
     // The filters beside it can be changed without losing the organization of the link.
     addFilter('status', 'completed');
     await waitFor(() => expect(lastParams()).toMatchObject({ status: 'completed' }));
     expect(lastParams()).not.toHaveProperty('orgId');
     expect(screen.getByTestId('runs-list-link-org')).toBeInTheDocument();
-    mockCurrentOrgId = 'org-2';
+    mockCurrentOrgId = '0a000000-0000-4000-8000-000000000002';
     const kept = new URLSearchParams(orgSwitchKeptHash()!);
     expect(kept.get('counted')).toBe('ticketsTriaged');
     expect(kept.has('org')).toBe(false);
