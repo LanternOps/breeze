@@ -1790,14 +1790,15 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Failed to fetch findings",
-      "updateFinding": "Failed to update finding",
-      "actionFailed": "Action failed"
+      "updateFinding": "Failed to update finding"
     },
     "filters": {
       "allTypes": "All Types",
       "allRisks": "All Risks",
       "allStatuses": "All Statuses",
-      "searchPlaceholder": "Search file paths..."
+      "searchPage": "Search the file paths on this page",
+      "ofScan": "Only findings that scan {{scan}} found first",
+      "allScans": "Show the findings of all scans"
     },
     "actions": {
       "remediateSelected": "Remediate ({{count}})",
@@ -1806,6 +1807,7 @@
       "markFalsePositiveTitle": "Mark False Positive",
       "fp": "FP"
     },
+    "mayNotRun": "You do not have permission to run actions on devices, so you cannot start scans or change findings.",
     "table": {
       "filePath": "File Path",
       "type": "Type",
@@ -1822,6 +1824,8 @@
       "neverScannedDescription": "Start a scan to look for sensitive data on your devices.",
       "unfinishedTitle": "No scan has finished yet",
       "unfinishedDescription": "Findings appear when a scan completes. The Scans tab shows what is running and what failed.",
+      "partlyTitle": "Nothing found in the files that were read",
+      "partlyDescription": "At least one finished scan read no files, skipped some, stopped early, or did not say how much it read. Open a scan to see its numbers.",
       "cleanTitle": "No sensitive data found",
       "cleanDescription": "The finished scans found nothing that matches their detection classes.",
       "scansUnknown": "There are no findings, and Breeze could not check whether a scan has run",
@@ -1842,11 +1846,8 @@
     "errors": {
       "fetchPolicies": "Failed to fetch policies",
       "savePolicy": "Failed to save policy",
-      "saveFailed": "Save failed",
       "deletePolicy": "Failed to delete policy",
-      "deleteFailed": "Delete failed",
-      "updatePolicy": "Failed to update policy",
-      "updateFailed": "Update failed"
+      "updatePolicy": "Failed to update policy"
     },
     "toasts": {
       "policyUpdated": "Policy updated",
@@ -1856,8 +1857,7 @@
       "policyDeleted": "Policy \"{{name}}\" deleted"
     },
     "heading": "Scan Policies",
-    "descriptionPrefix": "Manage sensitive data scan policies. For hierarchical assignment, use",
-    "configurationPoliciesLink": "Configuration Policies",
+    "description": "Scheduled scans run only from the policies on this page. The sensitive data settings of a configuration policy start no scan.",
     "actions": {
       "newPolicy": "New Policy",
       "saving": "Saving...",
@@ -1931,7 +1931,8 @@
       "afterCount": "This action may modify or remove files on target devices."
     },
     "secondApproval": {
-      "notice": "Secure delete requires a second approval token.",
+      "notice": "Secure delete can require a second approval token.",
+      "source": "Breeze does not issue this token. Ask the person who runs your Breeze server: they set it, and they decide whether it is required. If it is required, nothing is deleted when it is missing or wrong.",
       "approvalToken": "Approval Token",
       "placeholder": "Enter second approval token"
     },
@@ -1962,6 +1963,39 @@
       "findings": "Findings",
       "started": "Started",
       "duration": "Duration"
+    },
+    "detail": {
+      "title": "Scan {{scan}}",
+      "open": "Open scan {{scan}}",
+      "loadFailed": "The scan could not be opened",
+      "finished": "Finished",
+      "filesRead": "Files read",
+      "filesSkipped": "Files skipped",
+      "otherOrganization": "This scan belongs to {{organization}}. Choose that organization to see it.",
+      "otherOrganizationUnnamed": "This scan belongs to another organization. Choose that organization to see it.",
+      "unfinished": "The scan has not finished. Refresh to see its findings once it has.",
+      "incomplete": "This scan did not look at everything on the device it was asked to.",
+      "unread": "The device could not read:",
+      "moreUnread": "The first {{shown}} of {{total}} places are listed.",
+      "failedTitle": "Why it failed",
+      "reasons": {
+        "authorization_invalid": "The scan was no longer authorized when it was due to start.",
+        "device_org_changed": "The device moved to another organization before the scan started.",
+        "requester_authority_revoked": "The person behind this scan no longer has permission to run it.",
+        "requester_out_of_scope": "The person behind this scan no longer has access to this device.",
+        "queue_expired": "The scan waited too long to start and was given up. Start a new scan.",
+        "device": "The device reported that the scan failed. No reason was recorded.",
+        "places": "The device could not scan the places in the policy or the request.",
+        "none": "No reason was recorded."
+      },
+      "foundTitle": "Found first by this scan",
+      "nothing": "This scan found no sensitive data.",
+      "nothingSoFar": "The scan found nothing in what it looked at.",
+      "readNothing": "This scan read no files, so it says nothing about the data on the device.",
+      "nothingNew": "This scan found nothing new.",
+      "alreadyKnown": "Findings matched by the scan: {{matched}}, new: {{listed}}. The others belong to the earlier scan that found them first.",
+      "showAll_one": "Show the finding",
+      "showAll_other": "Show all {{count}} findings"
     },
     "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
     "empty": "No scans yet. Create a new scan to get started."
