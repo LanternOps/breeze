@@ -153,7 +153,7 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
 
     const list = await defaultList(f.orgId, 'Default Blocklist');
     expect(list).toMatchObject({ id: body.policyId, mode: 'blocklist', enforceMode: true, remediationOptions: null });
-    expect(rulesOf(list)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true }]);
+    expect(rulesOf(list)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true, since: expect.any(String) }]);
     expect(await policyAuditActions(list!.id)).toEqual(expect.arrayContaining(['inventory_deny', 'inventory_keep_removing_on']));
   });
 
@@ -173,7 +173,7 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
     expect(after!.approvalGeneration).toBeGreaterThan(before!.approvalGeneration);
     expect(after!.remediationOptions).toEqual({ autoUninstall: true, cooldownMinutes: 60 });
     expect(after!.enforceMode).toBe(true);
-    expect(rulesOf(after)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true }]);
+    expect(rulesOf(after)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true, since: expect.any(String) }]);
   });
 
   it('takes several titles in one request', async () => {
@@ -184,8 +184,8 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
     });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(rulesOf(await defaultList(f.orgId, 'Default Blocklist'))).toEqual([
-      { name: f.title, vendor: 'Example', autoRemove: true },
-      { name: 'Second Tool', autoRemove: true },
+      { name: f.title, vendor: 'Example', autoRemove: true, since: expect.any(String) },
+      { name: 'Second Tool', autoRemove: true, since: expect.any(String) },
     ]);
   });
 
@@ -329,7 +329,7 @@ describe('stop removing and Clear cancel queued automatic uninstalls (real route
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ policyId: f.policyId, cancelled: 1, titles: [{ outcome: 'changed' }] });
 
-    expect(rulesOf(await defaultList(f.orgId, 'Default Blocklist'))).toEqual([{ name: f.title, vendor: 'Example' }]);
+    expect(rulesOf(await defaultList(f.orgId, 'Default Blocklist'))).toEqual([{ name: f.title, vendor: 'Example', since: expect.any(String) }]);
     expect(await commandStatus(f.ids.automatic)).toBe('cancelled');
     expect(await commandStatus(f.ids.delivered)).toBe('sent');
     expect(await commandStatus(f.ids.person)).toBe('pending');
@@ -521,7 +521,7 @@ describe('POST /software-inventory/remove with keepRemoving (real routes)', () =
     expect(res.status, await res.clone().text()).toBe(200);
 
     const list = await defaultList(f.orgId, 'Default Blocklist');
-    expect(rulesOf(list)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true }]);
+    expect(rulesOf(list)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true, since: expect.any(String) }]);
     const commands = await getTestDb().select({ payload: deviceCommands.payload, createdBy: deviceCommands.createdBy })
       .from(deviceCommands)
       .where(and(eq(deviceCommands.deviceId, f.deviceId), eq(deviceCommands.type, 'software_uninstall')));

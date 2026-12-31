@@ -526,7 +526,7 @@ describe('deny on a Default Blocklist that uninstalls automatically', () => {
     const f = await seedArmed(EXECUTE);
     const res = await deny(f.env.token, 'Slack')[kind]();
     expect(res.status, await res.clone().text()).toBe(200);
-    expect((await f.stored()).rules).toEqual([{ name: 'Zoom' }, { name: 'Slack' }]);
+    expect((await f.stored()).rules).toEqual([{ name: 'Zoom' }, { name: 'Slack', since: expect.any(String) }]);
   });
 
   it.each(['row', 'bulk'] as const)('%s: a deny that would assign the list to the whole organization needs it too', async (kind) => {
@@ -555,7 +555,7 @@ describe('deny on a Default Blocklist that uninstalls automatically', () => {
     }
     const off = await seedArmed(READ_WRITE, { remediationOptions: { autoUninstall: false } });
     expect((await deny(off.env.token, 'Slack').row()).status).toBe(200);
-    expect((await off.stored()).rules).toEqual([{ name: 'Zoom' }, { name: 'Slack' }]);
+    expect((await off.stored()).rules).toEqual([{ name: 'Zoom' }, { name: 'Slack', since: expect.any(String) }]);
   });
 });
 
