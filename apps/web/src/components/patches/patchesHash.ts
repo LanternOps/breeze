@@ -355,16 +355,17 @@ export function withOpenJob(hash: string, jobId: string | null): string {
   return writeHashKeys(hash, { ...Object.fromEntries(view.map((key) => [key, null])), job: jobId ? [jobId] : null }, PATCHES_TABS);
 }
 
-const JOBS_PAGE_KEY = 'jobs.page';
+/** Prefix of the hash keys of the list of jobs (`jobs.filters`, `jobs.page`, …). */
+export const JOBS_LIST_HASH_PREFIX = 'jobs';
 
-/** The page of the job list, from 1. */
-export function jobsPageFromHash(hash: string): number {
-  const page = Number(parseHashGrammar(hash, PATCHES_TABS).params[JOBS_PAGE_KEY]?.[0]);
-  return Number.isSafeInteger(page) && page > 0 ? page : 1;
-}
-
-export function withJobsPage(hash: string, page: number): string {
-  return writeHashKeys(hash, { [JOBS_PAGE_KEY]: page > 1 ? [String(page)] : null }, PATCHES_TABS);
+/**
+ * The address of the list of jobs with its page size. The list writes the size
+ * itself, so a page without one is a link from when each page had 25 jobs.
+ */
+export function withJobsPageSize(hash: string): string {
+  const { params } = parseHashGrammar(hash, PATCHES_TABS);
+  if (params[`${JOBS_LIST_HASH_PREFIX}.page`] === undefined || params[`${JOBS_LIST_HASH_PREFIX}.size`] !== undefined) return hash;
+  return writeHashKeys(hash, { [`${JOBS_LIST_HASH_PREFIX}.size`]: ['25'] }, PATCHES_TABS);
 }
 
 /** The ring editor's subject in the address of a ring that does not exist yet. */

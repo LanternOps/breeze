@@ -526,6 +526,9 @@
   },
   "patchJobsList": {
     "empty": "Henüz yama işi yok. Politikalar, güncelleme halkaları veya Breeze AI tarafından oluşturulan işler burada görünecek.",
+    "object": "yama işleri",
+    "sortNotHere": "En yeni işler önce gelir. Bu liste henüz başka bir sıraya konulamaz.",
+    "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir.",
     "columns": {
       "name": "İş",
       "organization": "Kuruluş",
@@ -546,13 +549,7 @@
     "devicesSummary": "{{completed}}/{{total}} tamamlandı",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} tamamlandı, {{failed}} başarısız",
     "createdBySystem": "Sistem",
-    "unknownOrganization": "Bilinmeyen kuruluş",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Önceki",
-      "nextPage": "Sonraki"
-    },
-    "pagination": "Sayfa {{page}} / {{totalPages}}"
+    "unknownOrganization": "Bilinmeyen kuruluş"
   },
   "patchJobDetail": {
     "title": "Yama işi",

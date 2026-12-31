@@ -526,6 +526,9 @@
   },
   "patchJobsList": {
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
+    "object": "patch jobs",
+    "sortNotHere": "The newest jobs come first. This list cannot be put in another order yet.",
+    "filterNotHere": "This list can only be filtered by one status at a time.",
     "columns": {
       "name": "Job",
       "organization": "Organization",
@@ -546,13 +549,7 @@
     "devicesSummary": "{{completed}}/{{total}} completed",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completed, {{failed}} failed",
     "createdBySystem": "System",
-    "unknownOrganization": "Unknown organization",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Previous",
-      "nextPage": "Next"
-    },
-    "pagination": "Page {{page}} of {{totalPages}}"
+    "unknownOrganization": "Unknown organization"
   },
   "patchJobDetail": {
     "title": "Patch job",

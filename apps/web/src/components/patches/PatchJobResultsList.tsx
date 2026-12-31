@@ -69,7 +69,7 @@ function StateOfResult({ row }: { row: PatchJobResult }) {
 }
 
 const timeOf = (value: string | null) => (value === null ? null : Date.parse(value) || null);
-const timeCell = (value: string | null) => (value === null ? <MissingValue reason="notApplicable" /> : formatDateTime(value));
+const timeCell = (value: string | null) => (value === null ? <MissingValue reason="notReported" /> : formatDateTime(value));
 
 function columnsOf(t: T): ListColumn<PatchJobResult>[] {
   return [

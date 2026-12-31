@@ -526,6 +526,9 @@
   },
   "patchJobsList": {
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
+    "object": "Patch-Jobs",
+    "sortNotHere": "Die neuesten Jobs stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+    "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
     "columns": {
       "name": "Job",
       "organization": "Organisation",
@@ -546,13 +549,7 @@
     "devicesSummary": "{{completed}}/{{total}} abgeschlossen",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} abgeschlossen, {{failed}} fehlgeschlagen",
     "createdBySystem": "System",
-    "unknownOrganization": "Unbekannte Organisation",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Zurück",
-      "nextPage": "Weiter"
-    },
-    "pagination": "Seite {{page}} von {{totalPages}}"
+    "unknownOrganization": "Unbekannte Organisation"
   },
   "patchJobDetail": {
     "title": "Patch-Job",

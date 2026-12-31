@@ -526,6 +526,9 @@
   },
   "patchJobsList": {
     "empty": "Ainda não há trabalhos de patch. Trabalhos criados por políticas, anéis de atualização ou pelo Breeze AI aparecerão aqui.",
+    "object": "trabalhos de patches",
+    "sortNotHere": "Os trabalhos mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+    "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
     "columns": {
       "name": "Trabalho",
       "organization": "Organização",
@@ -546,13 +549,7 @@
     "devicesSummary": "{{completed}}/{{total}} concluídos",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} concluídos, {{failed}} falharam",
     "createdBySystem": "Sistema",
-    "unknownOrganization": "Organização desconhecida",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Anterior",
-      "nextPage": "Próximo"
-    },
-    "pagination": "Página {{page}} de {{totalPages}}"
+    "unknownOrganization": "Organização desconhecida"
   },
   "patchJobDetail": {
     "title": "Trabalho de patch",

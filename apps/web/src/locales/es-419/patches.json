@@ -526,6 +526,9 @@
   },
   "patchJobsList": {
     "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o Breeze AI aparecerán aquí.",
+    "object": "trabajos de parches",
+    "sortNotHere": "Los trabajos más recientes aparecen primero. Esta lista todavía no se puede ordenar de otra manera.",
+    "filterNotHere": "Esta lista solo se puede filtrar por un estado a la vez.",
     "columns": {
       "name": "Trabajo",
       "organization": "Organización",
@@ -546,13 +549,7 @@
     "devicesSummary": "{{completed}}/{{total}} completados",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completados, {{failed}} fallidos",
     "createdBySystem": "Sistema",
-    "unknownOrganization": "Organización desconocida",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Anterior",
-      "nextPage": "Siguiente"
-    },
-    "pagination": "Página {{page}} de {{totalPages}}"
+    "unknownOrganization": "Organización desconocida"
   },
   "patchJobDetail": {
     "title": "Trabajo de parche",

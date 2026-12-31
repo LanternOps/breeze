@@ -526,6 +526,9 @@
   },
   "patchJobsList": {
     "empty": "Nessun job di patch ancora. I job creati da criteri, anelli di aggiornamento o da Breeze AI appariranno qui.",
+    "object": "job di patch",
+    "sortNotHere": "I job più recenti sono i primi. Questo elenco non può ancora essere ordinato in altro modo.",
+    "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
     "columns": {
       "name": "Job",
       "organization": "Organizzazione",
@@ -546,13 +549,7 @@
     "devicesSummary": "{{completed}}/{{total}} completati",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completati, {{failed}} non riusciti",
     "createdBySystem": "Sistema",
-    "unknownOrganization": "Organizzazione sconosciuta",
-    "notScheduled": "—",
-    "actions": {
-      "previousPage": "Precedente",
-      "nextPage": "Successivo"
-    },
-    "pagination": "Pagina {{page}} di {{totalPages}}"
+    "unknownOrganization": "Organizzazione sconosciuta"
   },
   "patchJobDetail": {
     "title": "Job di patch",
