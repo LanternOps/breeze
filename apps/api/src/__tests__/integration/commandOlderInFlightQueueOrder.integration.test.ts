@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceCommands, devices } from '../../db/schema';
+import { registerCommandRevalidation } from '../../services/commandClaimEligibility';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { queueCommand } from '../../services/commandQueue';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -114,6 +115,23 @@ describe('queued in one transaction, into places that were freed', () => {
   });
 });
 
+describe('more commands of one transaction than the claim prepares', () => {
+  it('those it takes first are among the prepared ones', async () => {
+    const type = 'queue_order_test';
+    registerCommandRevalidation<ReadonlySet<string>>(
+      type,
+      async (_reader, row, prepared) => (prepared?.has(row.id) ? null : { hold: 'revalidation_unprepared' }),
+      async (_reader, rows) => new Set(rows.map(({ id }) => id)),
+    );
+    await client`VACUUM (INDEX_CLEANUP ON) device_commands`; // no free place from the test before
+    await withSystemDbAccessContext(() => db.insert(deviceCommands).values(numbers(130).map((n) => ({ deviceId, type, payload: { n } }))));
+    // An update writes the row anew, behind all the others.
+    await client`UPDATE device_commands SET progress_stage = 'moved' WHERE device_id = ${deviceId}::uuid AND (payload->>'n')::int < 10`;
+    expect((await inPlaceOrder()).slice(0, 100).filter((n) => n < 10)).toEqual([]);
+    expect(await heartbeat()).toEqual(numbers(10));
+  });
+});
+
 describe('queued in several transactions', () => {
   it('those of the transaction that began first go first, also when it wrote last, and each keeps its own order', async () => {
     const add = (tx: postgres.TransactionSql, n: number) => tx`
@@ -152,7 +170,7 @@ describe('written before the column was there', () => {
 });
 
 describe('the migration', () => {
-  const read = () => readFileSync(path.resolve(__dirname, '../../../migrations/2027-03-05-120000-device-commands-queue-seq.sql'), 'utf8');
+  const read = () => readFileSync(path.resolve(__dirname, '../../../migrations/2027-03-05-150000-device-commands-queue-seq.sql'), 'utf8');
 
   it('leaves the rows and their file as they are, numbers only what is written after it, and can run again', async () => {
     const file = read();

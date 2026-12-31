@@ -28,6 +28,7 @@ import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { ALL_PATCHES_LEFT_OUT_BY_DECISION } from './patchDecisionLeftOut';
+import { claimOrder } from './commandOlderInFlight';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
@@ -727,7 +728,7 @@ export async function prepareCommandRevalidations(
         inArray(deviceCommands.type, types),
       ),
     )
-    .orderBy(deviceCommands.createdAt)
+    .orderBy(...claimOrder()) // as the claim, so that both take the same rows first
     .limit(PREPARE_ROW_LIMIT));
   if (rows.length === 0) return NO_PREPARATION;
 

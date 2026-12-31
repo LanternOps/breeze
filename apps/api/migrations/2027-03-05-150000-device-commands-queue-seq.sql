@@ -17,8 +17,8 @@
 --
 -- No row is written, so no system-scope election is needed. device_commands is
 -- system-scoped (no org_id, no RLS): no policy, cascade or export change. The
--- sequence is not OWNED BY the column: that fails where the role that migrates
--- does not own the table.
+-- sequence is not OWNED BY the column: for that both must have the same owner,
+-- and a sequence made here belongs to the role that migrates.
 -- Idempotent.
 
 SET LOCAL lock_timeout = '5s';

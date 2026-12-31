@@ -41,6 +41,9 @@
  *   the newer one for as long, at most until the older one's delivery deadline.
  * - A stranded patch restart is not given back once a newer schedule was handed over
  *   (`releaseStrandedPatchRestart`). Was that one lost too, neither arrives.
+ * - While servers from before and after `queue_seq` run together, two commands of one
+ *   transaction can wait for each other: the older version goes by id. This ends when
+ *   that version is gone or the time of the hold is over.
  */
 import { and, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
