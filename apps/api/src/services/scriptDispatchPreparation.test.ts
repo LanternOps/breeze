@@ -85,6 +85,13 @@ describe('prepareScriptDispatches', () => {
     expect(preparedFactsFor(prepared.get('d2')!, device('d2'), actor)?.restorePoint).toBe(BLOCK);
   });
 
+  it('reads a single device once when its read fails', async () => {
+    const failure = new Error('db down');
+    vi.mocked(devicesOfTenantsRefusingCommand).mockRejectedValue(failure);
+    expect((await prepareScriptDispatches(run, [device('d1')])).get('d1')).toEqual({ ok: false, error: failure });
+    expect(devicesOfTenantsRefusingCommand).toHaveBeenCalledTimes(1);
+  });
+
   it.each([{ id: 'other' }, { orgId: 'org-b' }, { siteId: 'site-2' }, { osType: 'linux' as const }])(
     'refuses facts read for something else: %o', async (changed) => {
       const prepared = await prepareScriptDispatches(run, [device('d1')]);

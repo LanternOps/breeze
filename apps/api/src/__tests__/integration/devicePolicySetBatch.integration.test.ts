@@ -9,11 +9,11 @@ import { describe, expect, it } from 'vitest';
 import { loadDeviceHierarchies, loadDeviceHierarchy } from '../../services/deviceHierarchy';
 import { DevicePolicySetFeatureNotReadError, loadDevicePolicySet, requireFeatureRead } from '../../services/devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from '../../services/devicePolicySetBatch';
-import { checkDeviceMaintenanceWindow, checkDeviceMaintenanceWindows, resolveSystemProtectionForDevice } from '../../services/featureConfigResolver';
+import { resolveSystemProtectionForDevice } from '../../services/featureConfigResolver';
 import { resolveMonitorsForDevices } from '../../services/monitors/monitorBatchResolver';
 import { resolveMonitorsForDevice, type MonitorResolution } from '../../services/monitors/monitorResolver';
 import {
-  ALWAYS_OPEN, alertDevice, alertMonitor, alertPolicy, alertTenant, NEVER_OPEN, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
+  alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
 } from './alertEvaluationFixtures';
 import { createOrganization, createSite } from './db-utils';
 import { policyWinnerFleet } from './policyWinnerFleet';
@@ -186,29 +186,6 @@ describe('what a script run reads for its devices in one batch', () => {
     return { t, devices, levels };
   }
 
-  runDb('the maintenance windows equal the ones read device by device', async () => {
-    const { t, devices, levels } = await scriptFleet();
-    const open = { ...ALWAYS_OPEN, suppressScripts: true };
-    await alertPolicy(partnerOwned(t), { maintenance: NEVER_OPEN, assignments: [levels.partner!] });
-    for (const level of ['site', 'reviewed', 'group', 'linux', 'device']) {
-      await alertPolicy(orgOwned(t), { maintenance: open, assignments: [levels[level]!] });
-    }
-    // A link without settings is no window, and hides none.
-    await alertPolicy(orgOwned(t), { maintenance: 'no settings', assignments: [{ level: 'device', targetId: devices.grouped }] });
-    const parentPolicyId = await alertPolicy(orgOwned(t), { status: 'inactive', maintenance: open });
-    await alertPolicy(orgOwned(t), { parentPolicyId, assignments: [{ level: 'device', targetId: devices.inherits }] });
-
-    const ids = [...Object.values(devices), GONE];
-    const batch = await sys(() => checkDeviceMaintenanceWindows(ids));
-    // The end of an open window follows the clock.
-    const still = ({ windowEndsAt, ...status }: { windowEndsAt?: unknown }) => ({ ...status, ends: Boolean(windowEndsAt) });
-    for (const id of ids) {
-      expect(still(batch.get(id)!)).toEqual(still(await sys(() => checkDeviceMaintenanceWindow(id))));
-    }
-    expect(Object.entries(devices).filter(([, id]) => batch.get(id)!.suppressScripts).map(([name]) => name).sort())
-      .toEqual(['admitted', 'grouped', 'inherits', 'linux', 'own', 'site2']);
-  });
-
   runDb('the system protection settings equal the ones read device by device', async () => {
     const { t, devices, levels } = await scriptFleet();
     const link = (labelPrefix: string) => [{ featureType: 'system_protection' as const, inlineSettings: { beforeScripts: true, labelPrefix } }] satisfies SeedLink[];
@@ -229,5 +206,22 @@ describe('what a script run reads for its devices in one batch', () => {
     }
     // Not all the same answer: partner, site, reviewed, group, linux, device, parent.
     expect(found.size).toBeGreaterThanOrEqual(7);
+  });
+
+  runDb('system protection with equal level, priority and time: the lowest assignment id wins in both reads', async () => {
+    const t = await alertTenant();
+    const deviceId = await alertDevice(t);
+    const createdAt = new Date(Date.UTC(2026, 0, 1));
+    for (const id of ['ffffffff-0000-4000-8000-000000014572', '11111111-0000-4000-8000-000000014572']) {
+      await seedPolicy({
+        owner: orgOwned(t),
+        links: [{ featureType: 'system_protection', inlineSettings: { beforeScripts: true, labelPrefix: id.slice(0, 8) } }],
+        assignments: [{ id, level: 'device', targetId: deviceId, createdAt }],
+      });
+    }
+    const policySet = (await sys(() => loadDevicePolicySets([deviceId], ['system_protection']))).get(deviceId)!;
+    const fromSet = await sys(() => resolveSystemProtectionForDevice(deviceId, { policySet }));
+    expect(JSON.stringify(fromSet)).toContain('11111111');
+    expect(await sys(() => resolveSystemProtectionForDevice(deviceId))).toEqual(fromSet);
   });
 });

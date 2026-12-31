@@ -49,7 +49,7 @@ vi.mock('../db', () => ({
   }),
 }));
 
-vi.mock('./featureConfigResolver', () => ({
+vi.mock('./maintenanceWindowBatch', () => ({
   checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 

@@ -187,7 +187,9 @@ export async function prepareScriptDispatches(
     };
     try {
       await prepare(devices);
-    } catch {
+    } catch (error) {
+      if (devices.length === 1) return void prepared.set(devices[0]!.id, { ok: false, error });
+      console.error('[scriptDispatchPreparation] combined read failed, reading each device alone', error);
       for (const device of devices) {
         await prepare([device]).catch((error: unknown) => prepared.set(device.id, { ok: false, error }));
       }

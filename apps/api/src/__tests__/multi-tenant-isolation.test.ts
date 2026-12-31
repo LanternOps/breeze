@@ -126,8 +126,8 @@ const { checkDeviceMaintenanceWindowMock } = vi.hoisted(() => ({
 
 vi.mock('../services/featureConfigResolver', () => ({
   checkDeviceMaintenanceWindow: checkDeviceMaintenanceWindowMock,
-  checkDeviceMaintenanceWindows: async () => new Map(),
 }));
+vi.mock('../services/maintenanceWindowBatch', () => ({ checkDeviceMaintenanceWindows: async () => new Map() }));
 
 vi.mock('./agentWs', () => ({
   sendCommandToAgent: vi.fn().mockReturnValue(false),

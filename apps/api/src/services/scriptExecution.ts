@@ -12,7 +12,7 @@ import {
   scripts,
 } from '../db/schema';
 import { runWithConcurrency } from './aiToolsExportWriter';
-import { checkDeviceMaintenanceWindows } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
@@ -270,7 +270,7 @@ async function admitTargets(input: ExecuteScriptOnDevicesInput): Promise<Admissi
   // the batch counters balanced.
   const maintenanceEligibleDevices = [...executableDevices];
   executableDevices.length = 0;
-  const maintenance = await checkDeviceMaintenanceWindows(maintenanceEligibleDevices.map((device) => device.id));
+  const maintenance = await checkDeviceMaintenanceWindows(maintenanceEligibleDevices.map((device) => device.id), new Date());
   for (const device of maintenanceEligibleDevices) {
     const maintenanceStatus = maintenance.get(device.id);
     if (maintenanceStatus?.active && maintenanceStatus.suppressScripts) {
@@ -370,12 +370,8 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
   if (input.beforeDispatch && executableDevices.length > 0) {
     const loaded = new Map<string, SourcedParameterNameContext>();
     await run(async () => {
-      const bySite = new Map<string, SourcedParameterNameContext>();
       for (const device of executableDevices) {
-        const site = `${device.orgId}:${device.siteId}`;
-        const names = bySite.get(site) ?? await loadBuiltinNameContext(script.parameters, device);
-        bySite.set(site, names);
-        loaded.set(device.id, names);
+        loaded.set(device.id, await loadBuiltinNameContext(script.parameters, device));
       }
     });
     builtinNames = loaded;

@@ -77,7 +77,7 @@ import {
   storedGroupIdsForDevice,
   storedGroupIdsForDevices,
 } from './executionGroupMembers';
-import { executionCandidatesWithLink, primeExecutionGroups } from './executionGatedAssignments';
+import { executionCandidatesWithLink } from './executionGatedAssignments';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
@@ -3676,20 +3676,6 @@ export async function checkDeviceMaintenanceWindow(deviceId: string, now?: Date)
   return maintenanceWindowStatusOf(await resolveMaintenanceConfigForDevice(deviceId), now);
 }
 
-/** {@link checkDeviceMaintenanceWindow} for many devices, with a fixed number of reads per 500. */
-export async function checkDeviceMaintenanceWindows(deviceIds: readonly string[]): Promise<Map<string, MaintenanceWindowStatus>> {
-  const sets = await loadDevicePolicySets(deviceIds, ['maintenance']);
-  await primeExecutionGroups([...sets.values()]);
-  const statuses = new Map<string, MaintenanceWindowStatus>();
-  for (const deviceId of deviceIds) {
-    const policySet = sets.get(deviceId);
-    statuses.set(deviceId, maintenanceWindowStatusOf(
-      policySet ? await resolveMaintenanceConfigForDevice(deviceId, { policySet }) : null,
-    ));
-  }
-  return statuses;
-}
-
 /** The window status of a device's winning maintenance settings; inactive when it has none. */
 export function maintenanceWindowStatusOf(
   settings: Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>,
@@ -4006,6 +3992,7 @@ export async function resolveSystemProtectionForDevice(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
       configPolicyAssignments.createdAt,
+      configPolicyAssignments.id,
     );
 
   return systemProtectionOf(deviceId, hierarchy.orgId, rows);

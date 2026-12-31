@@ -18,7 +18,7 @@ vi.mock('../db', () => ({
   },
 }));
 
-vi.mock('./featureConfigResolver', () => ({
+vi.mock('./maintenanceWindowBatch', () => ({
   checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
@@ -42,7 +42,7 @@ vi.mock('./tenantVariableResolution', () => ({
 }));
 
 import { db } from '../db';
-import { checkDeviceMaintenanceWindows } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { loadBuiltinNameContext } from './sourcedParameterNames';
 import { executeScriptOnDevices } from './scriptExecution';
@@ -698,22 +698,13 @@ describe('executeScriptOnDevices beforeDispatch', () => {
     expect(loadBuiltinNameContext).toHaveBeenCalledTimes(1);
   });
 
-  it('reads the maintenance windows once for the run, and the names once per site', async () => {
+  it('reads the maintenance windows once for the run', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(scriptSelect([script()]) as never)
-      .mockReturnValueOnce(deviceSelect([device('A'), device('B'), device('C', { siteId: 'site-2' })]) as never);
-    vi.mocked(loadBuiltinNameContext).mockImplementation(async (_definitions, { siteId }) => ({ siteName: String(siteId) }));
-
-    const result = await executeScriptOnDevices({
-      scriptId: 'script-1', deviceIds: ['A', 'B', 'C'], auth, permissions: { ...permissions, allowedSiteIds: ['site-a', 'site-2'] }, beforeDispatch: () => null,
-    });
-
+      .mockReturnValueOnce(deviceSelect([device('A'), device('B'), device('C')]) as never);
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['A', 'B', 'C'], auth, permissions });
     expect(result.ok).toBe(true);
-    expect(vi.mocked(checkDeviceMaintenanceWindows).mock.calls).toEqual([[['A', 'B', 'C']]]);
-    expect(loadBuiltinNameContext).toHaveBeenCalledTimes(2);
-    const names = vi.mocked(dispatchScriptToDevice).mock.calls.map(([input]) => (input as { builtinNames?: { siteName?: string } }).builtinNames?.siteName);
-    expect(names[1]).toBe(names[0]);
-    expect(names[2]).toBe('site-2');
+    expect(vi.mocked(checkDeviceMaintenanceWindows).mock.calls).toEqual([[['A', 'B', 'C'], expect.any(Date)]]);
   });
 
   it('leaves the name lookup to dispatch when no check is given (other callers unchanged)', async () => {

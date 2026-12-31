@@ -19,7 +19,7 @@ vi.mock('../db', () => ({
 }));
 
 // Maintenance window check — keep devices executable by default.
-vi.mock('./featureConfigResolver', () => ({
+vi.mock('./maintenanceWindowBatch', () => ({
   checkDeviceMaintenanceWindows: vi.fn().mockResolvedValue(new Map()),
 }));
 
@@ -59,7 +59,7 @@ vi.mock('./tenantVariableResolution', () => ({
 // allowedSiteIds is set, which these tests don't exercise.
 
 import { db } from '../db';
-import { checkDeviceMaintenanceWindows } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { executeScriptOnDevices } from './scriptExecution';

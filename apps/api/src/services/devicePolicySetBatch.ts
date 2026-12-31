@@ -12,25 +12,25 @@
  *
  * Only for features whose settings are the link itself or are read elsewhere
  * (`monitors`: the attachments; `pam`, `security`, `system_protection`: the
- * inline settings), and for `maintenance`, the one settings table joined here.
+ * inline settings): no settings table is joined here, so a feature that needs
+ * one is not in the type.
  *
  * Runs in the caller's context (RLS applies). For ONE tick: nothing here is
  * kept, so a policy or membership change is seen by the next tick.
  */
 import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { configPolicyAssignments, configPolicyEffectiveFeatureLinks, configPolicyMaintenanceSettings, configurationPolicies } from '../db/schema';
+import { configPolicyAssignments, configPolicyEffectiveFeatureLinks, configurationPolicies } from '../db/schema';
 import { loadDeviceHierarchies, type DeviceHierarchy } from './deviceHierarchy';
 import {
   groupPolicySetRows,
-  present as presentRow,
   type DevicePolicySet,
   type PolicyAssignmentLevel,
   type PolicySetFeatureType,
   type PolicySetRow,
 } from './devicePolicySet';
 
-export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'maintenance' | 'monitors' | 'pam' | 'security' | 'system_protection'>;
+export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'pam' | 'security' | 'system_protection'>;
 
 export const POLICY_SET_BATCH_SIZE = 500;
 
@@ -125,7 +125,6 @@ async function candidateRows(
       inlineSettings: link.inlineSettings,
       sourcePolicyId: link.sourcePolicyId,
       linkUpdatedAt: link.updatedAt,
-      maintenance: configPolicyMaintenanceSettings,
     })
     .from(configPolicyAssignments)
     .innerJoin(configurationPolicies, and(
@@ -138,16 +137,11 @@ async function candidateRows(
       eq(link.configPolicyId, configurationPolicies.id),
       inArray(link.featureType, [...featureTypes]),
     ))
-    .leftJoin(configPolicyMaintenanceSettings, and(
-      eq(configPolicyMaintenanceSettings.featureLinkId, link.id),
-      eq(link.featureType, 'maintenance'),
-    ))
     .where(chunkScope(hierarchies))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id), asc(link.featureType));
   return rows.map((row) => ({
     ...row,
     featureType: row.featureType as BatchPolicySetFeatureType,
     eventLog: null, hardwareMonitoring: null, patch: null, timeSync: null, onedrive: null,
-    maintenance: presentRow(row.maintenance),
   }));
 }

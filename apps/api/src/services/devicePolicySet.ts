@@ -67,8 +67,9 @@ export const POLICY_SET_FEATURE_TYPES = [
   'pam', 'patch', 'security_agents', 'software_policy', 'time_sync', 'wake_on_lan', 'warranty',
 ] as const;
 /**
- * `maintenance` is read by the alert evaluation's set (`alertEvaluationPolicySet.ts`)
- * and, like `security` and `system_protection`, by the batch (`devicePolicySetBatch.ts`), never by the heartbeat's.
+ * Never read by the heartbeat's set: `maintenance` is read by the alert evaluation's
+ * (`alertEvaluationPolicySet.ts`) and by `maintenanceWindowBatch.ts`, `security` and
+ * `system_protection` by `devicePolicySetBatch.ts`.
  */
 export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance' | 'security' | 'system_protection';
 export type PolicyAssignmentLevel = (typeof configPolicyAssignments.$inferSelect)['level'];
