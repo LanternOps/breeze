@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
 import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -422,6 +423,107 @@ describe('BackupVerificationTab', () => {
       expect(fetchMock.mock.calls).toHaveLength(reads);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  describe('reads the history again', () => {
+    const running = (id: string) => ({ ...mockVerifications[0], id, status: 'running' });
+    const passed = (id: string) => ({ ...mockVerifications[0], id, status: 'passed' });
+    const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/verifications')).length;
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const hide = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const start = () => makeJsonResponse({ data: { verification: running('new') } }, true, 201);
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => {
+      vi.useRealTimers();
+      Reflect.deleteProperty(document, 'hidden');
+    });
+
+    it('until the started check has ended, also when the first read after the start failed', async () => {
+      let history: () => unknown[] = () => [passed('old')];
+      serveVerify(() => { history = () => { throw new TypeError('Failed to fetch'); }; return start(); }, () => history());
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      await pass(0);
+      fireEvent.click(screen.getByRole('button', { name: /Integrity Check/ }));
+      await pass(0);
+      expect(screen.getByTestId('verification-history-error')).toBeTruthy();
+      history = () => [running('new'), passed('old')];
+      await pass(3000);
+      expect(within(screen.getByRole('table')).getByText('Running')).toBeTruthy();
+      history = () => [passed('new'), passed('old')];
+      await pass(3000);
+      expect(within(screen.getByRole('table')).queryByText('Running')).toBeNull();
+      const before = reads();
+      await pass(600_000);
+      expect(reads()).toBe(before);
+    });
+
+    it('not while the tab is hidden, and never twice at once', async () => {
+      serveVerify(start, () => [running('new')]);
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      await pass(0);
+      hide(true);
+      await pass(600_000);
+      expect(reads()).toBe(1);
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => (String(input).includes('/verifications') ? new Promise(() => {}) : served(input, init)));
+      hide(false);
+      await pass(60_000);
+      expect(reads()).toBe(2);
+    });
+
+    it('more slowly after a while, then says that it stopped, and reads on when asked', async () => {
+      serveVerify(start, () => [running('new')]);
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      await pass(0);
+      await pass(120_000);
+      const fast = reads();
+      await pass(60_000);
+      expect(reads() - fast).toBe(4);
+      expect(screen.queryByTestId('verification-reading-stopped')).toBeNull();
+      await pass(3_600_000);
+      expect(screen.getByTestId('verification-reading-stopped')).toHaveTextContent('A check has not ended yet, but this page stopped reading the history.');
+      const stopped = reads();
+      await pass(3_600_000);
+      expect(reads()).toBe(stopped);
+      fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+      await pass(3000);
+      expect(reads()).toBe(stopped + 2);
+      expect(screen.queryByTestId('verification-reading-stopped')).toBeNull();
+    });
+
+    it('not for a running check that the list does not show', async () => {
+      serveVerify(start, () => [...Array.from({ length: 50 }, (_, i) => passed(`c-${i}`)), running('hidden')]);
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      await pass(0);
+      await pass(60_000);
+      expect(reads()).toBe(1);
+    });
+  });
+
+  it.each([
+    ['its start', () => makeJsonResponse({ data: { verification: mockVerifications[0] } }, true, 201)],
+    ['its end at once', () => makeJsonResponse({ data: { verification: { ...mockVerifications[0], status: 'failed' } } }, true, 201)],
+    ['its refusal', () => makeJsonResponse({ error: 'No' }, false, 400)],
+    ['its unknown outcome', () => makeJsonResponse(null, false, 504)],
+  ])('says nothing of %s once the header stands on another organization', async (_name, answer) => {
+    let end: ((response: Response) => void) | undefined;
+    serveVerify(() => new Promise((resolve) => { end = resolve; }));
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+    try {
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      await press(/Integrity Check/);
+      await waitFor(() => expect(end).toBeTypeOf('function'));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+      const before = fetchMock.mock.calls.length;
+      await act(async () => end!(answer()));
+      await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+      expect(showToast).not.toHaveBeenCalled();
+    } finally {
+      useOrgStore.setState({ currentOrgId: null });
     }
   });
 

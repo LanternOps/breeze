@@ -28,6 +28,7 @@ import {
   parseUsageHistory,
   statIconMap
 } from './backupDashboardHelpers';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
@@ -114,12 +115,27 @@ function useMayReadTab(): (tab: BackupTab) => boolean {
   return (tab) => !permissions || mayReadTab(tab, can);
 }
 
+/** The tab that a hash opens; the same reading as the tab strip's. */
+const tabOfHash = (hash: string): string => {
+  const base = hash.split(/[?&]/)[0]!;
+  return (ALL_TABS as readonly string[]).includes(base) ? base : 'overview';
+};
+
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const stableT = useStableT(t);
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
-  const { activeTab, ...tabs } = useBackupTab();
+  const { activeTab, selectTab, visibleTabs } = useBackupTab();
+  // A form with unsaved text asks before another tab, Back or a reload drops it.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: tabOfHash });
+  const tabs = {
+    visibleTabs,
+    selectTab: (tab: BackupTab) => {
+      if (tab === activeTab) selectTab(tab);
+      else leaveView(() => selectTab(tab));
+    },
+  };
   const [restoreHashParams] = useHashState<RestoreHashParams | null>(
     null,
     (h) => parseRestoreHash(h)
@@ -436,6 +452,7 @@ function BackupDashboardInner() {
   }
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
@@ -559,6 +576,8 @@ function BackupDashboardInner() {
       )}
       </BackupTabPanel>
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }
 

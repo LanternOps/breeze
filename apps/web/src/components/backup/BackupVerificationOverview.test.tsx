@@ -104,6 +104,7 @@ describe('BackupVerificationOverview', () => {
               details: { simulated: true },
             },
           ],
+          total: 1,
         });
       }
       return makeJsonResponse({}, false, 404);
@@ -137,7 +138,7 @@ describe('BackupVerificationOverview', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/backup/recovery-readiness')) return makeJsonResponse({ data: { devices: [low('B', 50), low('A', 60), low('C', 40)] } });
-      return makeJsonResponse({ data: url.includes('currentFailures') ? [check('X', 9), check('Y', 2), check('Z', 5)] : [] });
+      return makeJsonResponse(url.includes('currentFailures') ? { data: [check('X', 9), check('Y', 2), check('Z', 5)], total: 3 } : { data: [] });
     });
     const names = async (list: typeof lowTable) => (await list()).getAllByRole('link').map((link) => link.textContent);
     const { unmount } = render(<BackupVerificationOverview />);
@@ -194,7 +195,7 @@ describe('BackupVerificationOverview', () => {
         return makeJsonResponse({ data: { verification: { total: 2, failedLast24h: 0 }, readiness: { averageScore: 68, lowReadinessCount: 1 } } });
       }
       if (String(input).includes('/backup/verifications')) {
-        return makeJsonResponse({ data: [] });
+        return makeJsonResponse({ data: [], total: 0 });
       }
       return base(input, init);
     });
@@ -303,6 +304,22 @@ describe('BackupVerificationOverview verification state (F5)', () => {
     expect(screen.getByTestId('verification-high-readiness')).toHaveTextContent('--');
   });
 
+  it('does not take the rows of a read that failed in part for all of them', async () => {
+    serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 1 } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).includes('currentFailures=true')
+      ? makeJsonResponse({ data: [failed], readFailed: true })
+      : base(input, init)));
+    render(<BackupVerificationOverview />);
+    const tile = await screen.findByTestId('verification-recent-failures');
+    expect(tile).toHaveTextContent(/^--$/);
+    expect(within(tile).queryByRole('button')).toBeNull();
+    expect((await failureTable()).getByText('Started')).toBeTruthy();
+    expect(screen.queryByTestId('verification-failures-table-sort-started')).toBeNull();
+    expect(screen.getByTestId('verification-failures-shown')).toHaveTextContent('Not all failed checks could be read, so the list cannot be sorted.');
+    expect(screen.getByTestId('verification-unknown')).toBeTruthy();
+  });
+
   it('claims no state when the API could not work it out', async () => {
     serve({ status: 'unknown', readFailed: true, verification: { total: 0 }, escalations: { verificationFailures: 0 } });
     render(<BackupVerificationOverview />);
@@ -335,6 +352,7 @@ describe('BackupVerificationOverview device cells', () => {
       if (url.includes('/backup/verifications')) {
         return makeJsonResponse({
           data: [{ id: 'v-1', deviceId: 'abcdef1234567890', deviceName, deviceHostname, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} }],
+          total: 1,
         });
       }
       return makeJsonResponse({});

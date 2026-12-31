@@ -31,7 +31,7 @@ export type MssqlInstance = {
 export type MssqlNotice = {
   tone: 'success' | 'info' | 'warning' | 'error';
   text: string;
-  /** The outcome is not known here; the backup jobs say what became of it. `id` when the server named the job. */
+  /** The way to the backup jobs, which say what becomes of it. `id` when the server named the job. */
   jobs?: { id: string | null };
 };
 

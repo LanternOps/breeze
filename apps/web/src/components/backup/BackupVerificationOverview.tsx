@@ -154,10 +154,11 @@ function readinessColumnsOf(t: TFunction<'backup'>): ListColumn<DeviceReadiness>
 
 /** A tile's number leads to the list below, but only when that list shows exactly the rows it counts. */
 function CountToList({ count, rows, list, children }: {
-  count: number; rows: number; list: RefObject<HTMLDivElement | null>; children: ReactNode;
+  /** Null when it is not known. */
+  count: number | null; rows: number; list: RefObject<HTMLDivElement | null>; children: ReactNode;
 }) {
   const { t } = useTranslation('backup');
-  if (count === 0 || count !== rows) return <>{children}</>;
+  if (count === null || count === 0 || count !== rows) return <>{children}</>;
   return (
     <button
       type="button"
@@ -180,7 +181,8 @@ export default function BackupVerificationOverview() {
   const [devices, setDevices] = useState<DeviceReadiness[]>([]);
   // Failed and partial checks that no later passed check replaced; the API decides which.
   const [failures, setFailures] = useState<Verification[]>([]);
-  const [failureTotal, setFailureTotal] = useState(0);
+  /** Null when the server did not count them: what it sent may be a part. */
+  const [failureTotal, setFailureTotal] = useState<number | null>(null);
   const [hasPassed, setHasPassed] = useState(false);
   const [listReadFailed, setListReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -194,14 +196,14 @@ export default function BackupVerificationOverview() {
       setError(undefined);
 
       let incomplete = false;
-      const readChecks = async (query: string): Promise<{ rows: Verification[]; total: number }> => {
+      const readChecks = async (query: string): Promise<{ rows: Verification[]; total: number | null }> => {
         const response = await fetchWithAuth(`/backup/verifications?${query}&limit=50`);
         if (!response.ok) throw new Error('Failed to load verification history');
         const payload = await response.json();
         if (payload?.readFailed === true) incomplete = true;
         const rows: Verification[] = (Array.isArray(payload?.data) ? payload.data : [])
           .filter((v: Verification) => v.details?.simulated !== true);
-        return { rows, total: typeof payload?.total === 'number' ? payload.total : rows.length };
+        return { rows, total: typeof payload?.total === 'number' ? payload.total : null };
       };
 
       const [healthRes, readinessRes, current, passed] = await Promise.all([
@@ -232,7 +234,7 @@ export default function BackupVerificationOverview() {
       setFailures(current.rows);
       setFailureTotal(current.total);
       setHasPassed(passed.rows.length > 0);
-      setListReadFailed(incomplete || readinessPayload?.data?.readFailed === true);
+      setListReadFailed(incomplete || current.total === null || readinessPayload?.data?.readFailed === true);
     } catch (err) {
       console.error('[BackupVerificationOverview] fetchData:', err);
       setError(friendlyFetchError(err));
@@ -245,8 +247,10 @@ export default function BackupVerificationOverview() {
     fetchData();
   }, [fetchData]);
 
-  const limitText = failureTotal > failures.length
-    ? t('backupVerificationOverview.failuresLimit', { count: failures.length, total: formatNumber(failureTotal) }) : null;
+  const limitText = failureTotal === null
+    ? t('backupVerificationOverview.failuresIncomplete')
+    : failureTotal > failures.length
+      ? t('backupVerificationOverview.failuresLimit', { count: failures.length, total: formatNumber(failureTotal) }) : null;
   const failureColumns = useMemo(() => failureColumnsOf(t, limitText), [t, limitText]);
   const readinessColumns = useMemo(() => readinessColumnsOf(t), [t]);
 
@@ -333,7 +337,7 @@ export default function BackupVerificationOverview() {
             {t('backupVerificationOverview.recentFailures')} </div>
           <div className="mt-2">
             <span className="text-2xl font-semibold text-destructive" data-testid="verification-recent-failures">
-              <CountToList count={failureTotal} rows={failures.length} list={failureList}>{countOrUnknown(failureTotal)}</CountToList>
+              <CountToList count={failureTotal} rows={failures.length} list={failureList}>{failureTotal === null ? '--' : countOrUnknown(failureTotal)}</CountToList>
             </span>
           </div>
         </div>

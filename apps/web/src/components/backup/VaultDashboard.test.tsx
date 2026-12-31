@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VaultDashboard from './VaultDashboard';
 import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
 import { i18n, loadLocale } from '../../lib/i18n';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -204,6 +205,84 @@ describe('VaultDashboard', () => {
         expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: msg })),
       );
     });
+  });
+});
+
+describe('VaultDashboard and what happens meanwhile', () => {
+  const rows = [
+    { id: 'v1', deviceId: 'd1', deviceName: 'FILES-01', vaultPath: 'D:', vaultType: 'local', isActive: true, lastSyncStatus: 'completed' },
+    { id: 'v2', deviceId: 'd2', deviceName: 'FILES-02', vaultPath: 'E:', vaultType: 'usb', isActive: false },
+  ];
+  let list: () => Response;
+  let end: (response: Response) => void;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.location.hash = '#vault';
+    signIn({ resource: '*', action: '*' });
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
+    list = () => makeJsonResponse({ data: rows });
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method && init.method !== 'GET') return new Promise<Response>((resolve) => { end = resolve; });
+      return String(url).includes('/devices/options')
+        ? makeJsonResponse({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } })
+        : list();
+    });
+  });
+  afterEach(() => useOrgStore.setState({ currentOrgId: null }));
+
+  const actions: [string, () => Promise<void>][] = [
+    ['a sync', async () => { fireEvent.click((await table()).getByRole('button', { name: 'Sync: FILES-01' })); }],
+    ['an activation', async () => { fireEvent.click(await inMenu('v2', 'activate')); }],
+    ['a deactivation', async () => {
+      fireEvent.click(await inMenu('v1', 'deactivate'));
+      fireEvent.click(await screen.findByTestId('vault-deactivate-confirm'));
+    }],
+    ['a saved form', async () => {
+      fireEvent.click(await inMenu('v1', 'edit'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Update Vault' }));
+    }],
+  ];
+  const answers: [string, () => Response][] = [
+    ['success', () => makeJsonResponse({ id: 'v1', deviceConfig: { status: 'queued' } })],
+    ['warning', () => makeJsonResponse({ id: 'v1', deviceConfig: { status: 'failed', error: 'offline' } })],
+    ['refusal', () => makeJsonResponse({ error: 'No' }, false, 400)],
+  ];
+  it.each(actions.flatMap(([action, start]) => answers.map(([kind, answer]) => ({ action, start, kind, answer }))))(
+    'says the $kind of $action while the organization stays, and nothing of it over another one',
+    async ({ start, answer }) => {
+      const { unmount } = render(<VaultDashboard />);
+      await start();
+      await waitFor(() => expect(end).toBeTypeOf('function'));
+      await act(async () => end(answer()));
+      expect(showToastMock).toHaveBeenCalledTimes(1);
+      unmount();
+      showToastMock.mockClear();
+      render(<VaultDashboard />);
+      end = undefined as never;
+      await start();
+      await waitFor(() => expect(end).toBeTypeOf('function'));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+      await act(async () => end(answer()));
+      expect(showToastMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['could not be read', () => makeJsonResponse({}, false, 500)],
+    ['is refused', () => makeJsonResponse({}, false, 403)],
+  ])('keeps the form and its text when the list that is read again %s', async (_name, again) => {
+    list = () => makeJsonResponse({ data: rows });
+    render(<VaultDashboard />);
+    fireEvent.click(await inMenu('v1', 'edit'));
+    fireEvent.change(await screen.findByLabelText('Vault Path'), { target: { value: 'F:\\typed' } });
+    list = again;
+    fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
+    await waitFor(() => expect(end).toBeTypeOf('function'));
+    await act(async () => end(makeJsonResponse(null)));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('is not known');
+    await waitFor(() => expect(screen.getAllByTestId(/vaults-load-error|vault-access-denied/).length).toBeGreaterThan(0));
+    expect(screen.getByLabelText('Vault Path')).toHaveValue('F:\\typed');
   });
 });
 
