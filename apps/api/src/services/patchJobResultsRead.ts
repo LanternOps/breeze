@@ -4,9 +4,10 @@ import { deviceBootMetrics, deviceCommands, devices, patches, patchJobResults, s
 import { shownDeviceStatusSql } from './deviceMaintenanceStatus';
 import { powerReportedAtField } from './oemUpdates/bootReading';
 import {
-  RESTART_CLOCK_TOLERANCE_MS, countPatchJobResults, lastDeviceStart, listedPatchJobResults, matchesPatchJobResult, restartAfter, sortPatchJobResults,
+  countPatchJobResults, listedPatchJobResults, matchesPatchJobResult, sortPatchJobResults,
   type PatchJobResultSortKey, type PatchJobResultState,
 } from './patchJobResultRows';
+import { RESTART_CLOCK_TOLERANCE_MS, restartAfter } from './patchJobRestart';
 
 const DEFAULT_LIMIT = 50;
 
@@ -118,12 +119,11 @@ export async function readPatchJobResults(
 
   const rows = visible.map(({ deviceSiteId, uptimeSeconds, powerReportedAt, ...row }) => {
     const since = row.status === 'queued' ? atWorkSince.get(row.deviceId) : undefined;
-    const lastStart = lastDeviceStart({ lastSeenAt: row.deviceLastSeenAt, uptimeSeconds, powerReportedAt }, starts.get(row.deviceId) ?? null);
     return {
       ...row,
       siteId: deviceSiteId,
       /** When the device last started, if that was after this result; null when it was not, or is not known. */
-      restartedAt: restartAfter(row.completedAt, lastStart),
+      restartedAt: restartAfter(row.completedAt, { lastSeenAt: row.deviceLastSeenAt, uptimeSeconds, powerReportedAt }, starts.get(row.deviceId) ?? null),
       ...(since ? { status: 'running' as const, startedAt: since } : {}),
     };
   });

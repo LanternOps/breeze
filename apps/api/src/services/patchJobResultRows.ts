@@ -9,9 +9,6 @@ export type PatchJobResultState = (typeof PATCH_JOB_RESULT_STATES)[number];
 export const PATCH_JOB_RESULT_SORT_KEYS = ['device', 'patch', 'status', 'started', 'completed'] as const;
 export type PatchJobResultSortKey = (typeof PATCH_JOB_RESULT_SORT_KEYS)[number];
 
-/** How far the clock of a device may be off: a start this soon after a result says nothing. */
-export const RESTART_CLOCK_TOLERANCE_MS = 5 * 60_000;
-
 export interface PatchJobResultFacts {
   id: string;
   deviceId: string;
@@ -114,31 +111,4 @@ export function sortPatchJobResults<R extends ListedPatchJobResult<PatchJobResul
       return sign * byText.compare(String(a.value), String(b.value));
     })
     .map(({ row }) => row);
-}
-
-/**
- * When the device last started. The uptime of a heartbeat whose time is known
- * says it best: a reported start can be missing for the last one, and has the
- * clock of the device. The agent's socket moves `lastSeenAt` without a new
- * uptime (`oemUpdates/bootReading.ts`), so the uptime is read at the time of its
- * heartbeat. Without that time it is the newest reported start, and without one
- * of those the uptime at the last contact.
- */
-export function lastDeviceStart(
-  device: { lastSeenAt: Date | null; uptimeSeconds: number | null; powerReportedAt: string | null },
-  reportedStart: Date | null,
-): Date | null {
-  if (!device.lastSeenAt || device.uptimeSeconds === null) return reportedStart;
-  const heartbeat = device.powerReportedAt ? Date.parse(device.powerReportedAt) : Number.NaN;
-  if (!Number.isFinite(heartbeat)) return reportedStart ?? new Date(device.lastSeenAt.getTime() - device.uptimeSeconds * 1000);
-  const start = Math.min(heartbeat, device.lastSeenAt.getTime()) - device.uptimeSeconds * 1000;
-  // The reported start of the same boot does not move with each heartbeat.
-  if (reportedStart !== null && Math.abs(reportedStart.getTime() - start) <= RESTART_CLOCK_TOLERANCE_MS) return reportedStart;
-  return new Date(start);
-}
-
-/** The device's last start when it was after the result, beyond what two clocks may differ; else null. */
-export function restartAfter(completedAt: Date | null, lastStart: Date | null): Date | null {
-  if (!completedAt || !lastStart) return null;
-  return lastStart.getTime() > completedAt.getTime() + RESTART_CLOCK_TOLERANCE_MS ? lastStart : null;
 }

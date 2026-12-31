@@ -134,6 +134,18 @@ describe('GET /patches/jobs', () => {
     expect(ids(await t.all('/jobs?search=ring_one'))).toEqual([under]);
   });
 
+  it.each([
+    ['%', 'Wave 50% done', '0% d', 'Wave 50 and done'],
+    ['_', 'ring_one', 'g_o', 'ringXone'],
+    ['a backslash', 'Share \\\\files\\new', 's\\n', 'Share filesnew'],
+  ])('finds only the names that contain %s', async (_character, name, search, other) => {
+    const wanted = await job(t, name, []);
+    await job(t, other, []);
+    const found = await t.all(`/jobs?search=${encodeURIComponent(search)}`);
+    expect(ids(found)).toEqual([wanted]);
+    expect(found.body.pagination.total).toBe(1);
+  });
+
   it.each(['sort=devices', 'order=up', 'search=%00'])('refuses %s', async (query) => {
     expect((await t.all(`/jobs?${query}`)).status).toBe(400);
   });
@@ -302,12 +314,28 @@ describe('whether a device restarted since its result', () => {
     expect(await read(d)).toEqual(WAITS);
   });
 
-  it('comes from the uptime at the last contact for a device without starts', async () => {
-    const seen = after(100);
-    const start = async (uptimeMinutes: number) => read(await device(t, t.siteA, 'a', { lastSeenAt: seen, uptime: uptimeMinutes * 60 }));
-    expect(await start(40)).toEqual(restarted(after(60)));
-    expect(await start(97)).toEqual(WAITS);
-    expect(await start(300)).toEqual(WAITS);
+  /** A device whose last heartbeat, 100 minutes after the result, says that it started that many minutes after it. */
+  const heard = (startedAfter: number) => device(t, t.siteA, 'a', { lastSeenAt: after(100), uptime: (100 - startedAfter) * 60, reportedAt: after(100) });
+
+  it('two minutes after it counts by the heartbeat, with and without a reported start, and 30 seconds after does not', async () => {
+    expect(await read(await heard(2))).toEqual(restarted(after(2)));
+    const both = await heard(2);
+    await boot(both, after(1.5));
+    expect(await read(both)).toEqual(restarted(after(1.5)));
+    expect(await read(await heard(0.5))).toEqual(WAITS);
+    expect(await read(await heard(-200))).toEqual(WAITS);
+  });
+
+  it('two minutes after it does not count by a reported start alone, and six minutes after does', async () => {
+    const [two, six] = [await device(t, t.siteA, 'two'), await device(t, t.siteA, 'six')];
+    await boot(two, after(2));
+    await boot(six, after(6));
+    expect(await read(two)).toEqual(WAITS);
+    expect(await read(six)).toEqual(restarted(after(6)));
+  });
+
+  it('is not known from an uptime without the time of its heartbeat', async () => {
+    expect(await read(await device(t, t.siteA, 'a', { lastSeenAt: after(100), uptime: 40 * 60 }))).toEqual(WAITS);
     expect(await read(await device(t, t.siteA, 'b'))).toEqual(WAITS);
   });
 

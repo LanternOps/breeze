@@ -390,7 +390,7 @@ The API equivalent is `POST /patches/install` with `{ "deviceIds": [...] }` (1�
 
 ### Monitoring Jobs
 
-In the dashboard, open **Fleet → Patches → Jobs**. With all organizations selected, each job names its organization. Search the jobs by name, filter them by status, and click a column heading to sort them; without a sort the newest jobs come first. Click a job to see its result on each device, with the device's state and site; the address then names the job, so you can send the link to a colleague. A device that needed a restart reads **Completed, waits for a restart** until it reports a start after its result, and then **Restarted on** with the time. A start within 5 minutes of the result is not counted, because the clock of the device can differ.
+In the dashboard, open **Fleet → Patches → Jobs**. With all organizations selected, each job names its organization. Search the jobs by name, filter them by status, and click a column heading to sort them; without a sort the newest jobs come first. Click a job to see its result on each device, with the device's state and site; the address then names the job, so you can send the link to a colleague. A device that needed a restart reads **Completed, waits for a restart** until it reports a start after its result, and then **Restarted on** with the time. The device's check-ins show the restart, from about a minute after the result. If only the device's own record of a start is known, a start within 5 minutes of the result is not counted, because the clock of the device can differ.
 
 ```bash
 GET /patches/jobs?status=running

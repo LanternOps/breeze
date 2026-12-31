@@ -30,7 +30,7 @@ export const powerReportedAtField = sql<string | null>`${devices.batteryStatus} 
  * The uptime is as old as the heartbeat request when it is stored, so the start it
  * implies reads that much too late.
  */
-const UPTIME_LAG_MS = 60_000;
+export const UPTIME_LAG_MS = 60_000;
 
 function heartbeatStamp(row: BootReadingRow): number | null {
   const at = row.powerReportedAt ? Date.parse(row.powerReportedAt) : Number.NaN;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  countPatchJobResults, lastDeviceStart, listedPatchJobResults, matchesPatchJobResult, restartAfter, sortPatchJobResults, type PatchJobResultFacts,
+  countPatchJobResults, listedPatchJobResults, matchesPatchJobResult, sortPatchJobResults, type PatchJobResultFacts,
 } from './patchJobResultRows';
 
 const DONE = new Date('2026-09-01T10:00:00.000Z');
@@ -56,33 +56,4 @@ describe('the order of the results', () => {
     expect(order('completed', 'asc')).toEqual(['9', 'x', '10']);
     expect(order('completed', 'desc')).toEqual(['x', '9', '10']);
   });
-});
-
-describe('when a device last started', () => {
-  const device = (over = {}) => ({ lastSeenAt: after(60), uptimeSeconds: 30 * 60, powerReportedAt: null, ...over });
-
-  it('without the time of a heartbeat is its newest reported start, else its uptime at the last contact', () => {
-    expect(lastDeviceStart(device(), after(-10))).toEqual(after(-10));
-    expect(lastDeviceStart(device(), null)).toEqual(after(30));
-    expect(lastDeviceStart(device({ uptimeSeconds: null }), null)).toBeNull();
-    expect(lastDeviceStart(device({ lastSeenAt: null }), null)).toBeNull();
-  });
-
-  it('reads an uptime at the heartbeat that brought it, not at a later contact without one', () => {
-    expect(lastDeviceStart(device({ powerReportedAt: after(-5).toISOString() }), null)).toEqual(after(-35));
-    // The stamp is written a moment after the contact.
-    expect(lastDeviceStart(device({ powerReportedAt: after(61).toISOString() }), null)).toEqual(after(30));
-  });
-
-  it('is what the heartbeat says, by the more exact reported start when both mean the same one', () => {
-    const heard = device({ powerReportedAt: after(60).toISOString() }); // up for 30 minutes
-    expect(lastDeviceStart(heard, after(-10))).toEqual(after(30));
-    expect(lastDeviceStart(heard, after(50))).toEqual(after(30));
-    expect(lastDeviceStart(heard, after(29))).toEqual(after(29));
-  });
-
-  it.each([[5, false], [5.1, true], [0, false], [-30, false]])('%s minutes after the result is a restart: %s', (minutes, is) => {
-    expect(restartAfter(DONE, after(minutes))).toEqual(is ? after(minutes) : null);
-  });
-  it('is no restart after a result that has not ended', () => expect(restartAfter(null, after(60))).toBeNull());
 });
