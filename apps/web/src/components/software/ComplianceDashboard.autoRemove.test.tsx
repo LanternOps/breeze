@@ -132,6 +132,7 @@ describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
     await openEditor();
     expect(screen.getByTestId("policy-rule-auto-remove-0")).toBeChecked();
     expect(screen.getByTestId("policy-rule-auto-remove-1")).not.toBeChecked();
+    fireEvent.change(screen.getAllByPlaceholderText("Reason")[0]!, { target: { value: "Checked" } });
     save();
     const rules = await savedRules();
     expect(rules[0].autoRemove).toBe(true);
@@ -215,7 +216,7 @@ describe("ComplianceDashboard: Uninstall when found (autoRemove)", () => {
     fireEvent.click(screen.getByTestId("policy-auto-uninstall"));
     expect(screen.getByTestId("policy-auto-uninstall")).toBeDisabled();
     save();
-    await savedRules();
+    await waitFor(() => expect(patchCall()).toBeTruthy());
     const body = JSON.parse((patchCall()![1] as RequestInit).body as string);
     expect(body.remediationOptions).toEqual({
       autoUninstall: false,

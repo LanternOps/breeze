@@ -220,4 +220,114 @@ describe("RemediateConfirmDialog (#3616)", () => {
       screen.getByTestId("software-remediate-dialog").textContent,
     ).toContain("Remediation is not available for audit-only policies");
   });
+
+  describe("the titles that the person saw", () => {
+    const targets = [
+      { deviceId: id(1), titles: [{ name: "Zoom", vendor: "Zoom Inc", version: "5.1" }, { name: "Slack", vendor: null, version: null }] },
+      { deviceId: id(2), titles: [{ name: "Zoom", vendor: "Zoom Inc", version: "5.0" }] },
+    ];
+    const everythingNote = () => screen.queryByTestId("software-remediate-everything");
+
+    async function confirmed(overrides: Record<string, unknown>, answer: Record<string, unknown> = { queued: 2 }) {
+      fetchMock.mockResolvedValueOnce(json(preview(2, overrides)));
+      renderDialog();
+      await screen.findByTestId("software-remediate-preview");
+      const note = everythingNote()?.textContent ?? null;
+      fetchMock.mockResolvedValueOnce(json(answer));
+      fireEvent.click(confirmButton());
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+      return {
+        note,
+        body: JSON.parse(String((remediateCalls()[0]![1] as RequestInit).body)),
+        toast: showToast.mock.calls[0]![0] as { type: string; message: string; detail?: string },
+      };
+    }
+
+    it("sends targets and deviceIds of the preview it showed", async () => {
+      const { body, note } = await confirmed({ targets, targetsCapped: false });
+      expect(body).toEqual({ targets, deviceIds: [id(1), id(2)] });
+      expect(note).toBeNull();
+    });
+
+    it("with an old server, only deviceIds, and the dialog says what that removes", async () => {
+      const { body, note } = await confirmed({});
+      expect(body).toEqual({ deviceIds: [id(1), id(2)] });
+      expect(note).toMatch(/removes everything that this policy finds on these devices/);
+    });
+
+    it("the same when there are more titles than one request may name", async () => {
+      const { body, note } = await confirmed({ targets: [], targetsCapped: true, titleCount: 20_001 });
+      expect(body).toEqual({ deviceIds: [id(1), id(2)] });
+      expect(note).toMatch(/removes everything that this policy finds on these devices/);
+    });
+
+    it("an empty list that is not marked as capped is not sent as an order for nothing", async () => {
+      const { body, note } = await confirmed({ targets: [], targetsCapped: false });
+      expect(body).toEqual({ deviceIds: [id(1), id(2)] });
+      expect(note).not.toBeNull();
+    });
+
+    it("says how many confirmed titles were gone and on how many devices nothing was left", async () => {
+      const { toast } = await confirmed({ targets }, { queued: 1, droppedTitles: 2, withoutTitles: 1 });
+      expect(toast.type).toBe("warning");
+      expect(toast.message).toContain("1 of 2");
+      expect(toast.detail).toBe(
+        "2 confirmed removals were left out, because the policy no longer finds that software in that version on the device. 1 device was left out, because nothing that was to be removed is found there now.",
+      );
+    });
+
+    it("a title that was gone does not turn a complete order into a warning", async () => {
+      const { toast } = await confirmed({ targets }, { queued: 2, droppedTitles: 1, withoutTitles: 0 });
+      expect(toast.type).toBe("success");
+      expect(toast.detail).toBe("1 confirmed removal was left out, because the policy no longer finds that software in that version on the device.");
+    });
+
+    it("says it too when nothing was queued", async () => {
+      const { toast } = await confirmed({ targets }, { queued: 0, droppedTitles: 3, withoutTitles: 2 });
+      expect(toast.type).toBe("warning");
+      expect(toast.detail).toContain("3 confirmed removals");
+      expect(toast.detail).toContain("2 devices were left out");
+    });
+
+    it.each([[{ queued: 2 }], [{ queued: 2, droppedTitles: 0, withoutTitles: 0 }]])(
+      "adds nothing when the answer has nothing to say: %j",
+      async (answer) => {
+        const { toast } = await confirmed({ targets }, answer);
+        expect(toast.detail).toBeUndefined();
+      },
+    );
+  });
+
+  describe("titles that Breeze manages", () => {
+    const managedTitles = [{ name: "Endpoint Guard", deviceCount: 2 }, { name: "Endpoint Guard Console", deviceCount: 1 }];
+    const MANAGED = "software-remediate-managed";
+
+    it("shows titles that Breeze manages as left out", async () => {
+      fetchMock.mockResolvedValueOnce(json(preview(2, { managedTitles })));
+      renderDialog();
+      const block = await screen.findByTestId(MANAGED);
+      expect(block).toHaveTextContent("Breeze manages this software on these devices, so Remediate leaves it there.");
+      expect(block).toHaveTextContent("Endpoint Guard2 devices");
+      expect(block).toHaveTextContent("Endpoint Guard Console1 device");
+      expect(confirmButton()).toHaveAttribute("aria-disabled", "false");
+    });
+
+    it("also when they are all that the policy finds", async () => {
+      fetchMock.mockResolvedValueOnce(json(preview(0, { managedTitles })));
+      renderDialog();
+      expect(await screen.findByTestId(MANAGED)).toBeInTheDocument();
+      expect(screen.getByTestId("software-remediate-empty")).toBeInTheDocument();
+      expect(confirmButton()).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it.each([[undefined], [[]], ["yes"], [[null, { deviceCount: 1 }]]])(
+      "when the field is missing or empty (%j) shows nothing new",
+      async (value) => {
+        fetchMock.mockResolvedValueOnce(json(preview(2, { managedTitles: value })));
+        renderDialog();
+        await screen.findByTestId("software-remediate-preview");
+        expect(screen.queryByTestId(MANAGED)).not.toBeInTheDocument();
+      },
+    );
+  });
 });

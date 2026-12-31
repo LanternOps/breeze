@@ -2610,6 +2610,11 @@
       "executableRulesKept_other": "This policy also has {{count}} executable rules. They stay as they are when you save.",
       "executableRulesKeptNewMode_one": "This policy also has {{count}} executable rule. It stays as it is when you save and follows the new mode.",
       "executableRulesKeptNewMode_other": "This policy also has {{count}} executable rules. They stay as they are when you save and follow the new mode.",
+      "approvedRulesKept_one": "This policy also has {{count}} approved title. It stays as it is when you save.",
+      "approvedRulesKept_other": "This policy also has {{count}} approved titles. They stay as they are when you save.",
+      "deniedRulesKept_one": "This policy also has {{count}} denied title. It stays as it is when you save.",
+      "deniedRulesKept_other": "This policy also has {{count}} denied titles. They stay as they are when you save.",
+      "modeFixedByAnswers": "This policy has approved or denied titles, so its mode cannot be changed here. For another mode, create a new policy.",
       "autoRemove": "Uninstall when found",
       "autoRemoveHelp": "Removes it from every device this list governs whenever it is found, while Enforce is on.",
       "scope": "Scope",
@@ -3009,7 +3014,13 @@
       "modeAllowlist": "Allowlist",
       "modeBlocklist": "Blocklist",
       "queuedNone": "Nothing was queued: the previewed devices no longer need remediation or already have it pending.",
-      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending."
+      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending.",
+      "everything": "Breeze removes everything that this policy finds on these devices when you confirm, including titles that are not listed here.",
+      "managed": "Breeze manages this software on these devices, so Remediate leaves it there.",
+      "droppedTitles_one": "{{count}} confirmed removal was left out, because the policy no longer finds that software in that version on the device.",
+      "droppedTitles_other": "{{count}} confirmed removals were left out, because the policy no longer finds that software in that version on the device.",
+      "withoutTitles_one": "{{count}} device was left out, because nothing that was to be removed is found there now.",
+      "withoutTitles_other": "{{count}} devices were left out, because nothing that was to be removed is found there now."
     },
     "builtinPackagesPanel": {
       "title": "Built-in packages",

@@ -114,8 +114,8 @@ describe("ComplianceDashboard: an allowlist without software rules", () => {
     expect(patches()[0]).toMatchObject({
       enforceMode: true,
       remediationOptions: { autoUninstall: true },
-      rules: { software: [], allowUnknown: false },
     });
+    expect(patches()[0]).not.toHaveProperty("rules");
     expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: "error", message: expect.stringMatching(TEXT) }),
     );
@@ -156,7 +156,8 @@ describe("ComplianceDashboard: an allowlist without software rules", () => {
     save();
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0]).toMatchObject({ name: "Renamed", rules: { software: [] } });
+    expect(patches()[0]).toMatchObject({ name: "Renamed" });
+    expect(patches()[0]).not.toHaveProperty("rules");
   });
 
   it("an empty rule added to it can be taken out again", async () => {
@@ -167,7 +168,7 @@ describe("ComplianceDashboard: an allowlist without software rules", () => {
     save();
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0].rules.software).toEqual([]);
+    expect(patches()[0]).not.toHaveProperty("rules");
   });
 
   it("a policy without executable rules still needs a software rule", async () => {
