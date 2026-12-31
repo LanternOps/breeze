@@ -178,6 +178,46 @@ describe('pollImapMailbox', () => {
     }
   });
 
+  it('rethrows the timeout when the search outlasts the sweep with nothing fetched', async () => {
+    vi.useFakeTimers();
+    try {
+      client.search.mockImplementation(() => new Promise(() => {}));
+      const pending = settled(pollImapMailbox(destination, pollOptions));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const failure = await pending;
+      // An empty batch would read as a healthy idle sweep: the worker rewrites
+      // the old cursor and resets the failure count, so a stuck mailbox would
+      // never surface. The timeout must count as a transient failure instead.
+      expect(failure).toBeInstanceOf(ImapPollError);
+      if (!(failure instanceof ImapPollError)) return;
+      expect(failure.kind).toBe('transient');
+      expect(failure.message).toBe('The IMAP poll timed out.');
+      expect(client.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rethrows the timeout when the first message outlasts the sweep', async () => {
+    vi.useFakeTimers();
+    try {
+      // The folder is open and the search answered, but the first message never
+      // lands: a mailbox stuck on one large message must fail the sweep, not
+      // return an empty success that resets the failure count.
+      client.fetchOne.mockImplementation(() => new Promise(() => {}));
+      const pending = settled(pollImapMailbox(destination, pollOptions));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const failure = await pending;
+      expect(failure).toBeInstanceOf(ImapPollError);
+      if (!(failure instanceof ImapPollError)) return;
+      expect(failure.kind).toBe('transient');
+      expect(failure.message).toBe('The IMAP poll timed out.');
+      expect(client.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns the messages fetched so far when the timeout lands mid-batch', async () => {
     vi.useFakeTimers();
     try {

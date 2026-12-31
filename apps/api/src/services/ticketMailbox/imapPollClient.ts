@@ -135,11 +135,14 @@ export async function pollImapMailbox(
       // A timeout after the folder opened returns the messages fetched so far:
       // the sweep persists them and advances the cursor past them, and the next
       // sweep resumes above. The dangling poll() can still append to `fetched`,
-      // so the returned batch is a copy. A timeout before the mailbox state is
-      // known has nothing to persist the cursor against, so it rethrows.
+      // so the returned batch is a copy. A timeout with no progress — before
+      // the mailbox state is known, or before a single message landed — has
+      // nothing to persist and rethrows: an empty batch would read as a healthy
+      // idle sweep (the worker rewrites the old cursor and resets the failure
+      // count), so a mailbox stuck on one large message would never surface.
       if (error !== timedOut) throw error;
       const meta = mailboxState.meta;
-      if (meta === null) throw error;
+      if (meta === null || fetched.length === 0) throw error;
       return { ...meta, messages: [...fetched] };
     }
   } finally {

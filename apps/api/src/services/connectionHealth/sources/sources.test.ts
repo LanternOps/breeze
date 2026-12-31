@@ -195,6 +195,8 @@ describe('accounting and mailbox', () => {
       displayName: 'Ticket mailbox support@example.com',
     });
     expect(ticketMailboxObservation({ ...box, status: 'connected', consecutiveTransientFailures: 7 }, NOW).condition).toBe('poll_failing');
+    expect(ticketMailboxObservation({ ...box, status: 'rebaseline_required' }, NOW))
+      .toMatchObject({ state: 'broken', severity: 'permanent', condition: 'rebaseline_required', detail: null });
   });
 });
 
