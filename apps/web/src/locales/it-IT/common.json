@@ -894,12 +894,16 @@
       "searching": "Ricerca…",
       "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, ticket, script, avvisi e impostazioni.",
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
+      "searchingIdentifiers": "Ricerca nei numeri di serie e negli indirizzi…",
+      "identifiersFailed": "Impossibile cercare nei numeri di serie e negli indirizzi.",
+      "flowsFailed": "Impossibile cercare nei flussi.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
       "sections": {
         "quick-actions": "Azioni rapide",
         "recent": "Recente",
         "devices": "Dispositivi",
+        "devices-by-identifier": "Dispositivi per indirizzo o numero di serie",
         "scripts": "Script",
         "alerts": "Avvisi",
         "pages": "Pagine",
@@ -907,6 +911,11 @@
         "settings": "Impostazioni",
         "recent-devices": "Dispositivi recenti",
         "recent-pages": "Visitati di recente"
+      },
+      "match": {
+        "serialNumber": "Numero di serie: {{value}}",
+        "macAddress": "Indirizzo MAC: {{value}}",
+        "ipAddress": "Indirizzo IP: {{value}}"
       },
       "actions": {
         "newDevice": "Nuovo dispositivo",
@@ -2138,6 +2147,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
+          "approvalCheckFailed": "Non è stato possibile rileggere le voci scelte, quindi non è stato approvato nulla. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
           "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
           "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
@@ -2147,6 +2157,9 @@
           "bulkSkipped": "{{updated}} aggiornato, {{skipped}} saltato ({{reasons}})",
           "bulkApproved": "{{count}} approvato",
           "bulkUnapproved": "{{count}} non approvato",
+          "leftOut_one": "{{count}} voce è stata esclusa perché nel frattempo è stata modificata, approvata o eliminata: {{entries}}",
+          "leftOut_other": "{{count}} voci sono state escluse perché nel frattempo sono state modificate, approvate o eliminate: {{entries}}",
+          "andMore": "{{entries}} e altre {{count}}",
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
@@ -2163,6 +2176,24 @@
           "other_other": "{{count}} non è stato possibile modificarle"
         },
         "title": "Scheda attività",
+        "views": {
+          "label": "Viste del foglio ore",
+          "week": "Settimana",
+          "unapproved": "Non approvate"
+        },
+        "unapproved": {
+          "intro": "Voci concluse di tutte le settimane non ancora approvate.",
+          "introOwn": "Le tue voci concluse di tutte le settimane non ancora approvate.",
+          "allTechnicians": "Tutti i tecnici",
+          "oneTechnician": "Un tecnico",
+          "count_one": "{{shown}} voce non approvata",
+          "count_other": "{{shown}} voci non approvate",
+          "selectPage": "Seleziona tutte le voci di questa pagina",
+          "open": "Apri nella settimana",
+          "openEntry": "Apri nella settimana: {{entry}}",
+          "empty": "Nessuna voce in attesa di approvazione",
+          "loadFailed": "Impossibile caricare le voci."
+        },
         "selectTechnician": "Seleziona tecnico",
         "techniciansFailed": "Impossibile caricare i tecnici.",
         "myTimesheet": "La mia scheda attività",
@@ -2586,6 +2617,7 @@
         },
         "errors": {
           "loadFailed": "Impossibile caricare la rilevazione",
+          "runsFailed": "Impossibile leggere le esecuzioni di correzione più recenti.",
           "lifecycleFailed": "Impossibile aggiornare la rilevazione"
         },
         "resolutionReasons": {
@@ -2596,6 +2628,20 @@
           "log_correlation": "Correlazione dei log",
           "device_reliability": "Affidabilità del dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivi",
+        "metric": "Metrica",
+        "pattern": "Schema",
+        "highestScore": "Punteggio più alto",
+        "occurrences": "Occorrenze",
+        "belowScore": "Elencati sotto un punteggio di",
+        "sampleOccurrences_one": "{{formatted}} occorrenza",
+        "sampleOccurrences_other": "{{formatted}} occorrenze",
+        "sampleScore": "punteggio {{score}}",
+        "sampleObserved": "{{observed}} (di solito {{usual}})",
+        "examples": "{{shown}} dispositivi su {{total}} come esempio",
+        "showRaw": "Mostra le prove non elaborate"
       },
       "FixPicker": {
         "title": "Correggi il rilievo",
@@ -2652,6 +2698,7 @@
         "counts": "{{succeeded}} riuscite, {{failed}} fallite, {{skipped}} saltate su {{targets}} destinazioni",
         "polling": "Aggiornamento in corso mentre l'esecuzione è attiva…",
         "targetsEmpty": "Nessun dispositivo di questa esecuzione è visibile per te.",
+        "wholeResult": "Mostra il risultato completo",
         "targetStatuses": {
           "pending": "In attesa",
           "queued": "In coda",

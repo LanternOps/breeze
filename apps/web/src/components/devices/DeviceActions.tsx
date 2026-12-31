@@ -35,7 +35,7 @@ import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
 import { isInMaintenance } from "../../lib/maintenanceResource";
 import { useCanMoveDeviceOrg } from "@/lib/moveOrgCapability";
-import { useMediaQuery } from "@/lib/useMediaQuery";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { deviceLabelWithHostname } from "@/lib/deviceDisplayLabel";
 import { watchForNextStep, type NextStepWatch } from "./nextStep";

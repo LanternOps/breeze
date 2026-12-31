@@ -8662,6 +8662,7 @@
     "unknownSite": "Site kullanılamıyor",
     "objectPlural": "kişiler",
     "empty": "Henüz kişi yok. Bir tane ekleyin ya da önceki aracınızdan bir CSV içe aktarın.",
+    "searchTooMany": "{{total}} kişi burada aranamayacak kadar çok: sınır {{max}}. Listeyi siteye ve role göre daraltın.",
     "loading": "Kişiler yükleniyor…",
     "deleteTitle": "Kişi silinsin mi?",
     "confirmDelete": "{{name}} silinsin mi? Bu geri alınamaz.",
@@ -8678,6 +8679,7 @@
       "more": "Diğer işlemler"
     },
     "filters": {
+      "search": "Ada, e-postaya veya telefona göre ara",
       "site": "Siteye göre süz",
       "role": "Role göre süz",
       "allSites": "Tüm siteler",

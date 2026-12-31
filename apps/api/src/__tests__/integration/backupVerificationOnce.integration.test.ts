@@ -73,16 +73,17 @@ describe('a backup is checked once', () => {
   dbCase('a pass over many backups holds the lock of one at a time and sends one after the other', async () => {
     for (let i = 0; i < 5; i += 1) await completedBackup();
     let sending = 0;
-    const advisoryLocks = async () => {
+    // Only locks with one 64-bit key, as the pass takes them (objsubid 1). The test run and the audit
+    // entry of each command, which is written in the background, hold locks with two keys.
+    const passLocks = async () => {
       const [held] = await getTestDb().execute<{ locks: number }>(sql`SELECT count(*)::int AS locks FROM pg_locks
-        WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+        WHERE locktype = 'advisory' AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
       return held!.locks;
     };
-    const others = await advisoryLocks(); // the test run holds one of its own
     const seen: Array<{ sending: number; locks: number }> = [];
     wire.send.mockImplementation(async () => {
       sending += 1;
-      seen.push({ sending, locks: await advisoryLocks() - others });
+      seen.push({ sending, locks: await passLocks() });
       await new Promise((resolve) => setTimeout(resolve, 20));
       sending -= 1;
       return { status: 'delivered' };

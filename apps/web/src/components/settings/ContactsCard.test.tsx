@@ -976,3 +976,110 @@ describe('ContactsCard — Onboard a person launcher', () => {
     expect(record).toMatch(/case 'contacts':\s*return <ContactsCard orgId=\{orgId\}/);
   });
 });
+
+describe('ContactsCard search', () => {
+  /** A list the server pages: 25 or 100 to a page, as asked. */
+  function serve(count: number, change: (i: number) => object = () => ({})) {
+    const all = Array.from({ length: count }, (_, i) => ({
+      ...CONTACTS[0], id: `c-${i}`, name: `Person ${String(i).padStart(3, '0')}`, email: `p${i}@acme.test`, phone: null, ...change(i),
+    }));
+    mockApi();
+    const other = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.startsWith(LIST_PREFIX)) return other(url, init);
+      const query = new URLSearchParams(url.split('?')[1]);
+      const page = Number(query.get('page'));
+      const limit = Number(query.get('limit'));
+      return jsonResponse({ data: all.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: all.length } });
+    });
+  }
+  function searchFor(text: string) {
+    const box = screen.getByTestId('org-contacts-search');
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  }
+
+  it('finds a contact that stands on a later page, by name, e-mail and phone', async () => {
+    serve(130, (i) => (i === 127 ? { phone: '+1 (555) 010-7788' } : {}));
+    await renderCard();
+    expect(screen.queryByTestId('org-contacts-row-c-127')).toBeNull();
+
+    for (const text of ['person 127', 'p127@acme', '555 0107788']) {
+      searchFor(text);
+      expect(await screen.findByTestId('org-contacts-row-c-127')).toBeInTheDocument();
+      expect(screen.getAllByTestId(/^org-contacts-row-/)).toHaveLength(1);
+      searchFor('');
+      await waitFor(() => expect(screen.queryByTestId('org-contacts-row-c-127')).toBeNull());
+    }
+  });
+
+  it('counts and pages what the search found, and reads the list once for more letters', async () => {
+    serve(130, (i) => (i % 2 ? { name: `Odd ${i}` } : {}));
+    await renderCard();
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    await screen.findByTestId('org-contacts-row-c-25');
+    searchFor('odd');
+    expect(await screen.findByText('Showing 1 to 25 of 65')).toBeInTheDocument();
+    const reads = listCalls().length;
+    fireEvent.click(screen.getByTestId('org-contacts-next'));
+    expect(screen.getByText('Showing 26 to 50 of 65')).toBeInTheDocument();
+    searchFor('odd 129');
+    expect(screen.getByTestId('org-contacts-row-c-129')).toBeInTheDocument();
+    expect(listCalls()).toHaveLength(reads);
+  });
+
+  it('searches again after a reload, and says when nothing matches', async () => {
+    serve(130);
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.q=nobody');
+    render(<ContactsCard orgId={ORG_ID} />);
+    fireEvent.click(await screen.findByTestId('org-contacts-no-match-clear-filters'));
+    expect(await screen.findByTestId('org-contacts-row-c-0')).toBeInTheDocument();
+    expect(screen.getByTestId('org-contacts-search')).toHaveValue('');
+    expect(window.location.hash).toBe('#contacts');
+  });
+
+  it('does not search a part of a list that is too long, and says so', async () => {
+    serve(501);
+    await renderCard();
+    searchFor('person 001');
+    expect(await screen.findByTestId('org-contacts-search-too-many')).toHaveTextContent('501');
+    expect(screen.queryByTestId('org-contacts-table')).toBeNull();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+    // One answer is enough to know.
+    expect(listCalls().filter((url) => url.includes('limit=100'))).toHaveLength(1);
+
+    // Taking the search off shows the list again.
+    searchFor('');
+    expect(await screen.findByTestId('org-contacts-row-c-0')).toBeInTheDocument();
+  });
+
+  it('searches inside the chosen role, and says when a later page could not be read', async () => {
+    serve(130);
+    await renderCard();
+    fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: 'billing' } });
+    searchFor('person 127');
+    await screen.findByTestId('org-contacts-row-c-127');
+    expect(listCalls().filter((url) => url.includes('limit=100')).every((url) => url.includes('role=billing'))).toBe(true);
+
+    searchFor('');
+    await screen.findByTestId('org-contacts-row-c-0');
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes('page=2') ? jsonResponse({}, 500) : served(url, init));
+    searchFor('person 127');
+    expect(await screen.findByTestId('org-contacts-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+  });
+
+  it('never shows the open page as the result while the whole list is still being read', async () => {
+    serve(130);
+    await renderCard();
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes('limit=100') ? new Promise(() => undefined) : served(url, init));
+    searchFor('person');
+    expect(await screen.findByTestId('org-contacts-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-table')).toBeNull();
+    expect(screen.queryByTestId('org-contacts-no-match')).toBeNull();
+  });
+});

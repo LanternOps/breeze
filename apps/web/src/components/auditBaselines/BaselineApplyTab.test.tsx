@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { screen } from './desktopTestUtils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineApplyTab from './BaselineApplyTab';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -408,6 +409,20 @@ describe('BaselineApplyTab: who and what a request is for', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/users/'))).toBe(false);
   });
 
+  it('does not offer to approve a request of one\'s own, and says who can; Reject stays', async () => {
+    signIn('user-2', { resource: 'devices', action: 'write' });
+    serve([row('pending'), row('pending', { id: 'approval-2', requestedBy: 'user-7' })]);
+    render(<BaselineApplyTab mode="approvals-only" />);
+    const note = await screen.findByTestId('apply-request-own-approval-1');
+    expect(note).toHaveTextContent('Somebody else has to approve your request.');
+    const own = within(note.closest('tr')!);
+    expect(own.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(own.getByRole('button', { name: 'Reject' })).toBeEnabled();
+    // The one of another person has both.
+    expect(screen.queryByTestId('apply-request-own-approval-2')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
+  });
+
   it('calls the own request that', async () => {
     signIn('user-2', { resource: 'users', action: 'read' });
     serve([row('pending')]);
@@ -467,10 +482,10 @@ describe('BaselineApplyTab list of all requests', () => {
 
   it('sorts by the number of devices and by baseline', async () => {
     render(<BaselineApplyTab mode="approvals-only" />);
-    fireEvent.click(await screen.findByTestId('baseline-sort-baseline'));
+    fireEvent.click(await screen.findByTestId('baseline-approvals-table-sort-baseline'));
     expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c', 'Baseline d', 'Baseline e']);
-    fireEvent.click(screen.getByTestId('baseline-sort-devices'));
-    fireEvent.click(screen.getByTestId('baseline-sort-devices'));
+    fireEvent.click(screen.getByTestId('baseline-approvals-table-sort-devices'));
+    fireEvent.click(screen.getByTestId('baseline-approvals-table-sort-devices'));
     expect(names()[0]).toBe('Baseline b');
   });
 
@@ -490,9 +505,9 @@ describe('BaselineApplyTab list of all requests', () => {
       request('a', { createdAt: '2026-08-01T00:00:00.000Z' }),
     );
     render(<BaselineApplyTab mode="approvals-only" />);
-    fireEvent.click(await screen.findByTestId('baseline-sort-created'));
+    fireEvent.click(await screen.findByTestId('baseline-approvals-table-sort-created'));
     expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c']);
-    fireEvent.click(screen.getByTestId('baseline-sort-created'));
+    fireEvent.click(screen.getByTestId('baseline-approvals-table-sort-created'));
     expect(names()).toEqual(['Baseline c', 'Baseline b', 'Baseline a']);
   });
 
