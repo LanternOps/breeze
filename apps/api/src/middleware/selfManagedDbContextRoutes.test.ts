@@ -11,6 +11,9 @@ describe('isSelfManagedDbContextRoute', () => {
     ['GET', '/api/v1/sso/step-up/device-move/options'],
     ['POST', '/api/v1/sso/step-up/device-move/start'],
     ['GET', `/api/v1/sso/step-up/device-move/result/${'a'.repeat(64)}`],
+    // Asset "Check now" (#14322): the pending stamp commits before the wait.
+    ['POST', '/api/v1/discovery/assets/3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f/probe'],
+    ['POST', '/api/v1/discovery/assets/3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f/probe/'],
     ['POST', '/api/v1/devices/bulk/commands'],
     ['POST', '/api/v1/devices/bulk/commands/'],
     ['POST', '/api/v1/devices/abc-123/commands'],
@@ -287,6 +290,9 @@ describe('isSelfManagedDbContextRoute', () => {
     // connection idle-in-transaction for up to 200 jobs.
     ['POST', '/api/v1/backup/jobs/bulk'],
     ['POST', '/api/v1/backup/jobs/bulk/'],
+    // #14784 — the stop leaves for the device after the cancel has committed.
+    ['POST', '/api/v1/backup/jobs/job-1/cancel'],
+    ['POST', '/api/v1/backup/jobs/job-1/cancel/'],
     // On-demand MSSQL / Hyper-V backups create a backup_jobs row and dispatch
     // a backup write whose write session is minted at delivery, on another
     // connection, only for a job that connection can see — so the row must
@@ -317,7 +323,6 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/patches/scan', 'scan keeps the ambient tx'],
     ['POST', '/api/v1/devices/device-1/patches/install', 'the device install keeps the ambient tx'],
     ['GET', '/api/v1/backup/jobs/run-all/preview', 'read-only preview keeps the ambient tx'],
-    ['POST', '/api/v1/backup/jobs/job-1/cancel', 'cancel enqueues nothing'],
     ['GET', '/api/v1/backup/jobs/bulk', 'only the POST is the bulk cancel'],
     ['POST', '/api/v1/backup/jobs/bulk/extra', 'deeper path is not the bulk route'],
     ['POST', '/api/v1/backup/jobs/run/device-1/extra', 'deeper path is not the run route'],

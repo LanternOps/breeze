@@ -25,7 +25,7 @@ export interface S1ActiveIntegration {
 
 export interface S1ActionErrorResult {
   ok: false;
-  status: 400 | 403 | 404 | 500;
+  status: 400 | 403 | 404 | 502;
   error: string;
   details?: Record<string, unknown>;
 }
@@ -166,6 +166,14 @@ export async function getActiveS1IntegrationForOrg(orgId: string): Promise<S1Act
   };
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * An internal id in the spelling PostgreSQL gives back, small letters (#16023).
+ * An id of SentinelOne is not ours to respell, so only what reads as a uuid is.
+ */
+const storedSpelling = (threatId: string): string => (UUID_PATTERN.test(threatId) ? threatId.toLowerCase() : threatId);
+
 export async function executeS1IsolationForOrg(params: {
   orgId: string;
   integrationId: string;
@@ -173,7 +181,7 @@ export async function executeS1IsolationForOrg(params: {
   deviceIds: string[];
   isolate: boolean;
 }): Promise<S1ActionErrorResult | S1ActionSuccessResult<S1IsolateActionData>> {
-  const requestedDeviceIds = Array.from(new Set(params.deviceIds));
+  const requestedDeviceIds = Array.from(new Set(params.deviceIds.map((id) => id.toLowerCase())));
   const accessibleDevices = await db
     .select({ id: devices.id })
     .from(devices)
@@ -293,11 +301,11 @@ export async function executeS1IsolationForOrg(params: {
       ? `Action dispatched (providerActionId: ${providerActionId}) but tracking records could not be saved: ${truncateError(dbError)}`
       : `Failed to persist action records: ${truncateError(dbError)}`;
 
-    // If dispatch itself also failed, propagate as error
+    // A refused dispatch stays a 502, with both messages (#16023).
     if (httpStatus === 502) {
       return {
         ok: false,
-        status: 500,
+        status: 502,
         error: warning ? `${warning}; ${dbWarning}` : dbWarning
       };
     }
@@ -409,8 +417,9 @@ export async function executeS1ThreatActionForOrg(params: {
    */
   auth?: AuthContext;
 }): Promise<S1ActionErrorResult | S1ActionSuccessResult<S1ThreatActionData>> {
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const internalIds = params.threatIds.filter((id) => uuidPattern.test(id));
+  const requestedThreatIds = Array.from(new Set(params.threatIds.map(storedSpelling)));
+  const internalIds = requestedThreatIds.filter((id) => UUID_PATTERN.test(id));
+  // As they came: an id of SentinelOne may read as a uuid, and is compared as text.
   const externalIds = params.threatIds;
   const matchCondition: SQL = internalIds.length > 0
     ? (or(inArray(s1Threats.id, internalIds), inArray(s1Threats.s1ThreatId, externalIds)) as SQL)
@@ -442,9 +451,9 @@ export async function executeS1ThreatActionForOrg(params: {
   const matchedRequestedIds = new Set<string>();
   for (const threat of matchedThreats) {
     matchedRequestedIds.add(threat.id);
-    matchedRequestedIds.add(threat.s1ThreatId);
+    matchedRequestedIds.add(storedSpelling(threat.s1ThreatId));
   }
-  const unmatchedThreatIds = params.threatIds.filter((id) => !matchedRequestedIds.has(id));
+  const unmatchedThreatIds = requestedThreatIds.filter((id) => !matchedRequestedIds.has(id));
   const matchedThreatIds = Array.from(new Set(matchedThreats.map((threat) => threat.s1ThreatId)));
 
   // Device axis. A partial dispatch to a machine the caller may not reach is
@@ -535,10 +544,11 @@ export async function executeS1ThreatActionForOrg(params: {
       ? `Action dispatched (providerActionId: ${providerActionId}) but tracking records could not be saved: ${truncateError(dbError)}`
       : `Failed to persist action records: ${truncateError(dbError)}`;
 
+    // A refused dispatch stays a 502, with both messages (#16023).
     if (httpStatus === 502) {
       return {
         ok: false,
-        status: 500,
+        status: 502,
         error: warning ? `${warning}; ${dbWarning}` : dbWarning
       };
     }
@@ -548,7 +558,7 @@ export async function executeS1ThreatActionForOrg(params: {
       status: httpStatus,
       data: {
         action: params.action,
-        requestedThreats: params.threatIds.length,
+        requestedThreats: requestedThreatIds.length,
         matchedThreats: matchedThreatIds.length,
         matchedThreatIds,
         unmatchedThreatIds,
@@ -564,7 +574,7 @@ export async function executeS1ThreatActionForOrg(params: {
     status: httpStatus,
     data: {
       action: params.action,
-      requestedThreats: params.threatIds.length,
+      requestedThreats: requestedThreatIds.length,
       matchedThreats: matchedThreatIds.length,
       matchedThreatIds,
       unmatchedThreatIds,

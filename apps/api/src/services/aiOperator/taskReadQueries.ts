@@ -8,13 +8,14 @@
  * Runs on the CALLER's db context (RLS applies) with the explicit org
  * predicate (`auth.orgCondition`) beside it.
  */
-import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   AiOperatorPlanApprovalDto,
   AiOperatorPlanEffectDto,
   AiOperatorTaskState,
   AiOperatorTaskDto,
   AiOperatorTaskListItemDto,
+  AiOperatorWaitReason,
   CreatedAccountView,
 } from '@breeze/shared';
 import { db } from '../../db';
@@ -33,7 +34,9 @@ import {
   wispGrants,
 } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
+import { escapeLike } from '../../utils/sql';
 import { runSiteScopeCondition } from '../aiAgentRunSiteScope';
+import { normalizeSiteAllowlist } from '../siteAllowlist';
 import { listCreatedAccountsForTask } from './credentialHandover';
 import { IDENTITY_ONBOARDING_WORKFLOW_KEY } from './recipes/identityOnboarding';
 import { planEffectOperationKey } from './planApproval';
@@ -54,6 +57,7 @@ import {
   encodeOperatorTasksCursor,
   operatorTasksCursorFromRow,
 } from './operatorTasksListCursor';
+import { TERMINAL_TASK_STATES } from './taskTransitions';
 
 const TASK_ROW_COLUMNS = {
   id: aiOperatorTasks.id,
@@ -100,20 +104,19 @@ const TASK_ROW_COLUMNS = {
 } as const;
 
 /**
- * Site-restriction predicate shared by list and detail: a task with no
- * device target is never site-gated (there is nothing to check); a task with
- * a device target is visible only when that device's site is in the caller's
- * allowlist. `undefined` allowlist means unrestricted (org/partner/system
- * scope, or an organization-scope caller with no site restriction) — mirrors
- * `auth.canAccessSite`'s own `if (!allowedSiteIds) return true` contract
- * (`middleware/auth.ts`'s `siteAccessCheck`).
+ * Site-restriction predicate shared by the list, the detail and
+ * `findVisibleTask`: a caller with a site limit sees a task only while its
+ * device is in one of the allowed sites. A task without a device (onboarding
+ * and offboarding, or one whose device was deleted or moved to another
+ * organization) belongs to no site, so only a caller without a site limit sees
+ * it — the rule `runSiteScopeCondition` applies to agent runs. Needs `devices`
+ * joined on the task's device. An `undefined` allowlist is the only
+ * "unrestricted"; anything malformed allows no site (`normalizeSiteAllowlist`).
  */
 function siteVisibilityCondition(allowedSiteIds: string[] | undefined): SQL | undefined {
-  if (!allowedSiteIds) return undefined;
-  return or(
-    isNull(aiOperatorTasks.deviceId),
-    allowedSiteIds.length > 0 ? inArray(devices.siteId, allowedSiteIds) : sql`false`,
-  );
+  const allowed = normalizeSiteAllowlist(allowedSiteIds);
+  if (allowed === undefined) return undefined;
+  return allowed.length > 0 ? inArray(devices.siteId, [...allowed]) : sql`false`;
 }
 
 export interface OperatorTaskListQuery {
@@ -126,6 +129,18 @@ export interface OperatorTaskListQuery {
    * the caller's own `orgCondition` still applies, so this can only narrow.
    */
   orgId?: string;
+  /**
+   * Tasks that wait for one of these. A finished task can still carry the
+   * reason it last waited for; it waits for nothing, so it never matches.
+   */
+  waitReasons?: readonly AiOperatorWaitReason[];
+  /**
+   * Tasks a person must act on: an approval, or information. While its own
+   * agent run works, a task waits for `information` too; that one is left out.
+   */
+  needsPerson?: boolean;
+  /** Text in the objective or the name of the target, in either case; `%`, `_` and `\` are plain characters. */
+  search?: string;
 }
 
 export type OperatorTaskListResult =
@@ -134,7 +149,7 @@ export type OperatorTaskListResult =
 
 /** `GET /ai/operator/tasks`: the org-wide keyset-paginated list (newest-created first). */
 export async function listOperatorTasks(auth: AuthContext, params: OperatorTaskListQuery): Promise<OperatorTaskListResult> {
-  const { cursorToken, limit, deviceId, state, orgId } = params;
+  const { cursorToken, limit, deviceId, state, orgId, waitReasons, needsPerson, search } = params;
 
   const cursor = decodeOperatorTasksCursor(cursorToken);
   if (cursorToken && !cursor) {
@@ -148,6 +163,21 @@ export async function listOperatorTasks(auth: AuthContext, params: OperatorTaskL
   if (orgId) conditions.push(eq(aiOperatorTasks.orgId, orgId));
   if (deviceId) conditions.push(eq(aiOperatorTasks.deviceId, deviceId));
   if (state) conditions.push(eq(aiOperatorTasks.state, state));
+  if (waitReasons) conditions.push(inArray(aiOperatorTasks.waitReason, [...waitReasons]));
+  if (needsPerson) {
+    conditions.push(or(
+      eq(aiOperatorTasks.waitReason, 'approval'),
+      and(
+        eq(aiOperatorTasks.waitReason, 'information'),
+        or(isNull(aiOperatorTasks.waitDependencyKind), ne(aiOperatorTasks.waitDependencyKind, 'run')),
+      ),
+    ));
+  }
+  if (waitReasons || needsPerson) conditions.push(notInArray(aiOperatorTasks.state, [...TERMINAL_TASK_STATES]));
+  if (search) {
+    const pattern = `%${escapeLike(search)}%`;
+    conditions.push(or(ilike(aiOperatorTasks.objective, pattern), ilike(aiOperatorTasks.targetLabel, pattern)));
+  }
   if (cursor) conditions.push(buildOperatorTasksKeysetPredicate(cursor));
 
   // Peek one extra row past `limit` to detect "is there a next page" —
@@ -273,11 +303,10 @@ export async function loadOperatorTaskDetail(auth: AuthContext, taskId: string):
         resolvedModel: aiAgentRuns.resolvedModel,
       })
       .from(aiAgentRuns)
-      // A device-less task IS visible to a site-restricted caller (see
-      // `siteVisibilityCondition`), but its linked runs carry their OWN
-      // device target, which the task's null site says nothing about. Reuse
-      // the run-scope predicate from `routes/aiAgents.ts` so this projection
-      // can never disclose a run against a device outside the caller's sites.
+      // A linked run carries its OWN device target, which the task's site says
+      // nothing about. Reuse the run-scope predicate from `routes/aiAgents.ts`
+      // so this projection can never disclose a run against a device outside
+      // the caller's sites.
       .where(and(
         eq(aiAgentRuns.taskId, task.id),
         eq(aiAgentRuns.orgId, task.orgId),

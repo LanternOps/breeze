@@ -9,7 +9,6 @@ import {
   RETIRED_LABOUR_PRICING_FIELDS,
   ticketCategoryInputSchema,
 } from '@breeze/shared';
-import { browserSecurityRoutes } from '../routes/browserSecurity';
 import { integrationRoutes } from '../routes/integrations';
 import { patchPolicyRoutes } from '../routes/patchPolicies';
 import { pluginRoutes } from '../routes/plugins';
@@ -164,7 +163,6 @@ describe('announced endpoint retirements (#13306)', () => {
     ['script-library-endpoints', scriptLibraryRoutes, '/script-library'],
     ['patch-policies-endpoints', patchPolicyRoutes, '/patch-policies'],
     ['plugins-endpoints', pluginRoutes, '/plugins'],
-    ['browser-security-endpoints', browserSecurityRoutes, '/browser-security'],
   ] as const;
 
   const SYNC = 'POST /api/v1/psa/connections/:id/sync';
@@ -197,6 +195,13 @@ describe('announced endpoint retirements (#13306)', () => {
   it('psa-connection-sync-endpoint lists only the sync route, which is still registered', () => {
     expect(registrations(psaRoutes, '/psa')).toContain(SYNC);
     expect(find('psa-connection-sync-endpoint').surfaces.map((s) => s.endpoint)).toEqual([SYNC]);
+  });
+
+  it('browser-security-endpoints is removed: the route file and its mount are gone', () => {
+    expect(find('browser-security-endpoints')).toMatchObject({ deprecatedIn: '0.132.0', removedIn: '0.135.0' });
+    expect(find('browser-security-endpoints').title).toMatch(/retired/);
+    expect(existsSync(join(__dirname, '..', 'routes', 'browserSecurity.ts'))).toBe(false);
+    expect(readFileSync(join(__dirname, '..', 'index.ts'), 'utf8')).not.toMatch(/['"]\/browser-security['"]/);
   });
 
   it('sso-provider-saml-type retires the type field on create and update', () => {

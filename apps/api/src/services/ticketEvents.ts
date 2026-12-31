@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { Queue } from 'bullmq';
+import type Redis from 'ioredis';
 import { getBullMQConnection } from './redis';
+import { withinRedisWait } from './redisWait';
 import { captureException } from './sentry';
 import { ticketStatusEnum, ticketSourceEnum, ticketLinkTypeEnum } from '../db/schema';
 
@@ -109,10 +111,14 @@ export function getTicketEventsQueue(): Queue {
  * owns a retry of its own — ticketOutboxPublisher leaves its outbox row
  * unpublished on a throw, so the next pass queues it again (#7963).
  * Request-path emitters use emitTicketEvent instead.
+ *
+ * Waits a bounded time while Redis is away (services/redisWait.ts), then throws.
+ * The job stays with the connection and is still queued when Redis returns, so
+ * a caller that repeats it must pass its own `eventId`.
  */
 export async function enqueueTicketEvent(input: TicketEventInput): Promise<void> {
   const event = { ...input, eventId: input.eventId ?? randomUUID() } as TicketEvent;
-  await getTicketEventsQueue().add(event.type, event, {
+  await withinRedisWait(getBullMQConnection() as unknown as Redis, `queueing ${event.type}`, getTicketEventsQueue().add(event.type, event, {
     removeOnComplete: { count: 100 },
     removeOnFail: { count: 500 },
     // Retry with back-off: request-path emitters (emitTicketEvent) queue while
@@ -120,11 +126,14 @@ export async function enqueueTicketEvent(input: TicketEventInput): Promise<void>
     // the ticket row is visible.
     attempts: 3,
     backoff: { type: 'exponential', delay: 2000 }
-  });
+  }));
 }
 
 // Fire-and-forget by design: a Redis outage must never fail the user-facing
-// mutation that emitted the event. Consumers (notifications) are best-effort.
+// mutation that emitted the event, nor hold its transaction open. While Redis is
+// away the caller goes on after a few seconds; the job is still queued when Redis
+// returns, unless this process ends first. Consumers (notifications) are
+// best-effort.
 //
 // Not for `ticket.assigned` (#7963): an emit from inside the request
 // transaction can reach the worker before the assignment commits, and the
