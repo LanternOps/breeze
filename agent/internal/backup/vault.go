@@ -115,6 +115,9 @@ func (v *VaultManager) SyncSnapshot(snapshotID string) (*VaultSyncResult, error)
 //     or in the vault (checkSnapshotDirectories).
 //  3. Copy each object the vault lacks, at the same key.
 //  4. Only when every object is in the vault, upload the manifest.
+//  5. Replace the copies the vault already held that an earlier version cut
+//     (replaceCutCopies). Last, because they need room for a second, larger
+//     copy that must not be taken from this snapshot.
 //
 // Any object that cannot be copied fails the sync and the manifest is not
 // uploaded, so the vault never presents a snapshot it cannot restore. The
@@ -251,6 +254,14 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 		v.removeCopied(snapshotID, copied)
 		return nil, fmt.Errorf("vault sync failed at manifest upload: %w", err)
 	}
+
+	// 5. Only copies from before this run can be cut.
+	for key := range manifest.large {
+		if _, held := inVault.exact[key]; !held {
+			delete(manifest.large, key)
+		}
+	}
+	v.replaceCutCopies(primary, snapshotID, sortedKeys(manifest.large))
 
 	// The result counts each object once: on a case-insensitive primary the
 	// listing and the manifest can spell one object two ways.
@@ -499,8 +510,8 @@ func (v *VaultManager) enforceRetention() error {
 	keep := vaultKeepSet{keys: map[string]struct{}{}, ids: map[string]struct{}{}}
 	for _, snap := range kept {
 		keep.ids[vaultKeyFold(snap.id)] = struct{}{}
-		ts, err := v.scanVaultManifest(snap.manifestKey, snap.id, func(key string, _ objectkey.Parsed) {
-			keep.keys[vaultKeyFold(key)] = struct{}{}
+		ts, err := v.scanVaultManifest(snap.manifestKey, snap.id, func(f *SnapshotFile, _ objectkey.Parsed) {
+			keep.keys[vaultKeyFold(f.BackupPath)] = struct{}{}
 		})
 		if err != nil {
 			return fmt.Errorf("vault retention deleted nothing: kept snapshot %s could not be read again: %w", snap.id, err)
