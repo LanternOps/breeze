@@ -52,6 +52,8 @@ function cancelMessage(command: { executedAt: Date | null; result: unknown } | u
   if (command?.executedAt) {
     return `Cancelled after the device received it${reason ? ` (${reason})` : ''}. The change may have been applied; run a scan to check.`;
   }
+  // Also the sentence of an action that was cancelled before its command was written (jobs/cisJobs.ts).
+  if (reason === 'device_moved_org') return 'The device moved to another organization before the change was sent.';
   const generic = cancelledMessage();
   if (!reason) return generic;
   const named = cancelledMessage(reason as ClaimCancelReason);

@@ -8,7 +8,8 @@ const { getConfigMock } = vi.hoisted(() => ({
 
 vi.mock('../../config/validate', () => ({ getConfig: getConfigMock }));
 
-import { MailgunInboundProvider } from './mailgun';
+import { inboundAttachmentNote } from './inboundAttachments';
+import { MailgunInboundProvider, normalizeMailgunForm } from './mailgun';
 import { senderAuthNamesSender } from './requesterVerification';
 
 const SIGNING_KEY = 'test-signing-key';
@@ -376,6 +377,37 @@ describe('MailgunInboundProvider.parse', () => {
 // The DMARC verdict is computed over the RFC 5322 From header's domain, so the
 // pipeline's sender identity must be that From mailbox. The envelope sender
 // (MAIL FROM, Mailgun's `sender` field) is kept separately for loop handling only.
+describe('MailgunInboundProvider.parse — files (#15400)', () => {
+  const provider = new MailgunInboundProvider();
+  const parseForm = async (fields: Record<string, string | File>) => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(fields)) form.append(name, value);
+    const { HonoRequest } = await import('hono/request');
+    return provider.parse(new HonoRequest(new Request('http://localhost/', { method: 'POST', body: form })));
+  };
+
+  it('names the files it leaves out, but not a picture inside the text', async () => {
+    const n = await parseForm({
+      recipient: 'help@tickets.example.com', sender: 'a@acme.example', from: 'a@acme.example', 'body-plain': 'see photo',
+      'attachment-count': '2',
+      'attachment-1': new File(['12345'], 'photo.jpg', { type: 'image/jpeg' }),
+      'attachment-2': new File(['1'], 'logo.png', { type: 'image/png' }),
+      'content-id-map': JSON.stringify({ '<logo@acme>': 'attachment-2' }),
+    });
+    expect(n.attachments).toEqual([
+      { filename: 'photo.jpg', contentType: 'image/jpeg', size: 5, skipReason: 'provider_unsupported' },
+    ]);
+    expect(inboundAttachmentNote(n)).toContain('photo.jpg');
+  });
+
+  it('names every file when the list of pictures cannot be read, and none in a stored form', async () => {
+    const file = new File(['1'], 'logo.png', { type: 'image/png' });
+    expect((await parseForm({ from: 'a@acme.example', 'attachment-1': file, 'content-id-map': '{' })).attachments).toHaveLength(1);
+    const stored = JSON.parse(JSON.stringify({ from: 'a@acme.example', 'attachment-1': file })) as Record<string, string>;
+    expect(normalizeMailgunForm(stored).attachments).toEqual([]);
+  });
+});
+
 describe('MailgunInboundProvider.parse — sender identity', () => {
   const provider = new MailgunInboundProvider();
   const headers = (...ar: string[]) => JSON.stringify(ar.map((v) => ['Authentication-Results', v]));

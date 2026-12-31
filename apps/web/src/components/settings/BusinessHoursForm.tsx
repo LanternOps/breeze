@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
+import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 import { runAction, ActionError } from '@/lib/runAction';
 import BusinessHoursWeekEditor from './BusinessHoursWeekEditor';
 import { defaultWeek, weekFromCalendar, weekToIntervals, type WeekDraft } from './businessHoursModel';
@@ -26,7 +27,9 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
   const { t } = useTranslation('settings');
   const editing = calendar !== null;
   const [name, setName] = useState(calendar?.name ?? '');
-  const [timezone, setTimezone] = useState(calendar?.currentRevision?.timezone ?? 'UTC');
+  const [chosenTimezone, setTimezone] = useState<string | null>(calendar ? calendar.currentRevision?.timezone ?? 'UTC' : null);
+  const defaultTimezone = useDefaultTimezone(!editing);
+  const timezone = chosenTimezone ?? defaultTimezone;
   const [week, setWeek] = useState<WeekDraft>(() => (calendar ? weekFromCalendar(calendar) : defaultWeek()));
   // Owner scope is chosen once, at creation — never editable afterwards.
   const [ownerScope, setOwnerScope] = useState<'partner' | 'organization'>(forcedOrgId ? 'organization' : 'partner');

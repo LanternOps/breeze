@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEVICE_BULK_ACTIONS, isKnownWindowsZone } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
@@ -16,6 +16,8 @@ import '@/lib/i18n';
 export interface TimeSyncTarget {
   deviceId: string;
   name: string;
+  /** The organization it was ticked in. */
+  orgId?: string;
 }
 type TimeCommand = 'time_resync' | 'time_set_timezone' | 'time_apply_policy';
 /** The limit that the device list has for a command on its ticked devices. */
@@ -29,12 +31,21 @@ type Outcome = {
 export default function TimeSyncActions({
   targets,
   bulk = false,
+  checking = false,
+  mayReceive,
 }: {
   targets: TimeSyncTarget[];
   /** The commands of a list: `targets` are its ticked devices, none until one is ticked. */
   bulk?: boolean;
+  /** The page still asks whether ticked devices are in the list. */
+  checking?: boolean;
+  /** Asked for each device just before its command: false once it is in another organization than the report. */
+  mayReceive?: (target: TimeSyncTarget) => boolean;
 }) {
   const { t } = useTranslation('devices');
+  // The newest one, also for commands that are being sent already.
+  const receives = useRef(mayReceive);
+  receives.current = mayReceive;
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   // The devices that the question about their timezone was opened for.
@@ -44,6 +55,8 @@ export default function TimeSyncActions({
     ? undefined
     : busy
       ? t('timeSync.actions.sending')
+      : checking
+        ? t('timeFleet.loading')
       : targets.length === 0
         ? t('timeSync.actions.tickFirst')
         : targets.length > MAX_TARGETS
@@ -55,7 +68,13 @@ export default function TimeSyncActions({
     setBusy(true);
     setOutcomes([]);
     try {
+      const outside = (target: TimeSyncTarget) => {
+        if (receives.current?.(target) ?? true) return false;
+        setOutcomes((rows) => [...rows, { ...target, message: t('timeSync.actions.otherOrganization'), failed: true }]);
+        return true;
+      };
       for (const target of work) {
+        if (outside(target)) continue;
         try {
           let payload: Record<string, unknown> = {};
           if (type === 'time_set_timezone') {
@@ -88,6 +107,8 @@ export default function TimeSyncActions({
               continue;
             }
             payload = { windowsId };
+            // It can have moved while its timezone was read.
+            if (outside(target)) continue;
           }
           const command = await runAction<CommandResult>({
             request: () => requestDeviceCommand(target.deviceId, type, payload),

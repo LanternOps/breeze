@@ -130,6 +130,8 @@ vi.mock('../services/commandQueue', () => ({
 // transport (and, through it, the entire schema surface).
 vi.mock('../services/patchInstallRedelivery', () => ({
   findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
+  lockPatchJobDevice: vi.fn(async () => undefined),
+  lockPatchRun: vi.fn(async () => undefined),
 }));
 vi.mock('../services/dispatchDeviceCommand', () => ({
   dispatchDeviceCommand: vi.fn(),
@@ -211,7 +213,7 @@ function primeDeviceExecution(osType: string | null = 'windows', withPatchSelect
     .mockImplementationOnce(() => createSelectChain([{
       id: 'job-1',
       orgId: 'org-1',
-      status: 'running',
+      status: 'running', startedAt: new Date(),
       patches: { ringId: null, autoApprove: {} },
       targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required', offlineBehavior: 'queue' } },
     }]) as any)
@@ -416,7 +418,7 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {} },
         targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required', offlineBehavior: 'queue' } },
       }]) as any)
@@ -524,7 +526,7 @@ describe('install_patches version holds in the executor (#14133)', () => {
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1',
         orgId: 'org-1',
-        status: 'running',
+        status: 'running', startedAt: new Date(),
         patches: { ringId: null, autoApprove: {}, ...opts.patches },
         targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required', offlineBehavior: 'queue' } },
       }]) as any)

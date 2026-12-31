@@ -195,6 +195,8 @@ Roles and sites follow the same rules as an [invite into an organisation](#invit
 
 Authenticated users can view and update their own profile at `GET /users/me` and `PATCH /users/me` without any special permissions. Updatable fields are `name`, `email`, and `preferences`. Avatars are managed separately via `POST /users/me/avatar` (upload) and `DELETE /users/me/avatar` (remove) -- `PATCH /users/me` rejects an `avatarUrl` field with `400` rather than silently dropping it.
 
+`GET /users/me` also returns `siteRestricted`: `true` when the person is limited to a set of sites in the organization, also when that set is empty, otherwise `false`. The answer does not name the sites.
+
 Changing `email` does not move the address straight away: the new address is held as pending and a confirmation link is sent to it, and the change takes effect when that link is opened. A pending change is cancelled, and the link stops working, when any of the following happens before the link is opened. Request the change again afterwards.
 
 - the password is reset or changed

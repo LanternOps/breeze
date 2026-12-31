@@ -11,9 +11,10 @@ import { checkAndConsumeDeviceThenOrgIngestQuota } from '../../services/ingestQu
 import { eventLogRowSchema, submitEventLogsSchema } from './schemas';
 import { windowsSecurityNoiseEventId } from './eventLogNoiseFilter';
 import { getDeviceEventLogSettings, EVENT_LOG_DEFAULTS, sanitizeTimestamp, type EventLogSettings } from './helpers';
-import { enqueueLogForwarding } from '../../jobs/logForwardingWorker';
-import { getOrgForwardingConfig } from '../../services/logForwarding';
+import { includeInForwarding } from '../../services/logForwardingCursor';
+import { isForwardingOn } from '../../services/logForwarding';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { safeErrorMessage } from '../../services/aiModels/safeDbError';
 import { captureException } from '../../services/sentry';
 import { envInt } from '../../utils/envInt';
 
@@ -80,25 +81,19 @@ function mergeEventDetails(
   };
 }
 
-interface ForwardEvent {
-  category: string;
-  level: string;
-  source: string;
-  message: string;
-  timestamp: string;
-  details: unknown;
-}
-
 type EventLookupResult =
-  | { ok: true; deviceId: string; deviceOrgId: string; hostname: string; settings: EventLogSettings | null }
+  | { ok: true; deviceId: string; deviceOrgId: string; settings: EventLogSettings | null }
   | { ok: false };
+
+/** The events are stored, and can be missing at the log store of the organization. */
+function reportNotForwarded(deviceId: string, what: string, err: unknown): void {
+  console.error(`[EventLogs] Events of device ${deviceId} are stored but may not be forwarded: ${what}: ${safeErrorMessage(err)}`);
+  captureException(new Error(`event logs may not be forwarded: ${what}`));
+}
 
 interface InsertPhaseResult {
   inserted: number;
   insertError: unknown;
-  // null = nothing to forward (not configured, no rows inserted, or the
-  // config/compute step itself failed — see the catch below).
-  forwardEvents: ForwardEvent[] | null;
 }
 
 // For a rejected `level` / `category` (agent-defined enums, never free text),
@@ -191,10 +186,9 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
   // AsyncLocalStorage points at; the OUTER `baseDb.transaction` the middleware
   // opens is what pins the pooled connection, and only an opted-out route can
   // avoid ever opening it. So this route holds two SHORT org-scoped contexts
-  // of its own — one around the device/settings read, one around the insert +
-  // forwarding-config read — with the Redis-only rate-limit check and the
-  // BullMQ forwarding enqueue running in the gaps, genuinely outside any open
-  // transaction (not just outside the ALS store).
+  // of its own — one around the device/settings read, one around the insert and
+  // the forwarding of what it stores — with the Redis-only checks running in the
+  // gap, genuinely outside any open transaction (not just outside the ALS store).
   const dbContext = {
     scope: 'organization' as const,
     orgId,
@@ -203,8 +197,7 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
     accessiblePartnerIds: [],
     // #4673 W02 — self-managed context, so the partner id must be carried
     // from the agent context explicitly (see heartbeat.ts / reliability.ts).
-    // Read-only visibility of this device's own MSP partner-wide rows; feeds
-    // getOrgForwardingConfig's readWithPartnerAxisVisibility escape below.
+    // Read-only visibility of this device's own MSP partner-wide rows.
     currentPartnerId: agent.partnerId ?? null,
   };
 
@@ -239,7 +232,7 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
       settings = EVENT_LOG_DEFAULTS;
     }
 
-    return { ok: true, deviceId: device.id, deviceOrgId: device.orgId, hostname: device.hostname, settings };
+    return { ok: true, deviceId: device.id, deviceOrgId: device.orgId, settings };
   });
 
   if (!lookup.ok) {
@@ -250,7 +243,7 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
   // enqueue, audit) uses the agent-token `orgId` — mirrors reliability.ts's
   // discipline, which trusts the two to match (RLS made the lookup succeed
   // only because they did).
-  const { deviceId, deviceOrgId, hostname, settings } = lookup;
+  const { deviceId, deviceOrgId, settings } = lookup;
 
   if (invalidDropped > 0 || emptyMessageCoerced > 0) {
     console.warn(
@@ -346,41 +339,37 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
     }
   }
 
-  // Key matching the device_event_logs_dedup_idx axes (deviceId is constant
-  // per request) so forwarding can be gated on rows that actually inserted.
-  const eventLogRowKey = (source: string, eventId: string | null, ts: Date) =>
-    `${source}|${eventId ?? ''}|${ts.toISOString()}`;
+  // Breeze keeps its own copy whatever becomes of the forwarding (#11225): agents on
+  // Linux and macOS do not send an event again. So a forwarding statement that fails
+  // only leaves these events out of the forwarding. This one has a transaction of its
+  // own, before phase 2, which then does not hold its connection for it.
+  let toForward = false;
+  try {
+    toForward = await isForwardingOn(orgId);
+  } catch (err) {
+    reportNotForwarded(deviceId, 'the setting could not be read', err);
+  }
 
-  // Phase 2 (a fresh short org-scoped context): insert, then — only for rows
-  // that actually inserted — read the org's forwarding config. Both need DB
-  // access; the config read shares the request's RLS scope on purpose
-  // (getOrgForwardingConfig self-manages the partner-axis escape for the
-  // partner-owned destination override).
-  const { inserted, insertError, forwardEvents } = await withDbAccessContext(
+  // Phase 2 (a fresh short org-scoped context): insert, and take what was stored into
+  // the log forwarding (services/logForwardingCursor.ts).
+  const { inserted, insertError } = await withDbAccessContext(
     dbContext,
     async (): Promise<InsertPhaseResult> => {
       let inserted = 0;
       let insertError: unknown = null;
-      const insertedKeys = new Set<string>();
       try {
         for (let i = 0; i < rows.length; i += 100) {
-          const batch = rows.slice(i, i + 100);
+          const batch = rows.slice(i, i + 100).map((row) => ({ ...row, toForward }));
           // .returning() reveals which rows actually inserted vs. hit the
           // device_event_logs_dedup_idx conflict. Agents deliberately re-submit
           // a window after a sub-collector failure (#2390 retry semantics), so
-          // duplicates are expected — they must be absorbed here, not
-          // re-forwarded to the org's SIEM below.
+          // duplicates are expected and absorbed here.
           // A savepoint per batch: a failed batch must keep the batches before it,
           // which the partial-failure answer below reports (#11225).
           const insertedRows = await withDbTransaction(() => db.insert(deviceEventLogs).values(batch).onConflictDoNothing().returning({
-            source: deviceEventLogs.source,
-            eventId: deviceEventLogs.eventId,
-            timestamp: deviceEventLogs.timestamp,
+            id: deviceEventLogs.id,
           }));
           inserted += insertedRows.length;
-          for (const r of insertedRows) {
-            insertedKeys.add(eventLogRowKey(r.source, r.eventId, r.timestamp));
-          }
         }
       } catch (err) {
         insertError = err;
@@ -388,64 +377,20 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
         // bound parameters, which here are the customer's event messages.
         const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
         console.error(`[EventLogs] Error batch inserting events for device ${deviceId}: ${String(cause?.code ?? name ?? 'unknown')}`);
-        return { inserted, insertError, forwardEvents: null };
       }
 
-      // Only the events that actually inserted (duplicates from agent retry
-      // passes are skipped) — only if the org has forwarding configured.
-      if (insertedKeys.size === 0) {
-        return { inserted, insertError, forwardEvents: null };
-      }
-
-      try {
-        const fwdConfig = await withDbTransaction(() => getOrgForwardingConfig(orgId));
-        if (!fwdConfig) {
-          return { inserted, insertError, forwardEvents: null };
+      // Last statement of this transaction. The batches before a failed one are
+      // stored, and forwarded like any other.
+      if (toForward && inserted > 0) {
+        try {
+          await withDbTransaction(() => includeInForwarding(orgId));
+        } catch (err) {
+          reportNotForwarded(deviceId, 'the position could not be written', err);
         }
-        const forwardEvents = filteredEvents.flatMap((event, index) => {
-          const row = rows[index];
-          if (!row || !insertedKeys.has(eventLogRowKey(row.source, row.eventId, row.timestamp))) {
-            return [];
-          }
-          return [{
-            category: event.category,
-            level: event.level,
-            source: event.source,
-            message: event.message,
-            timestamp: row.timestamp.toISOString(),
-            // The agent's structured per-event context lives in `details`
-            // (see eventLogRowSchema). The forward payload historically
-            // read `event.rawData`, a field the schema strips — so it was
-            // always `undefined` and nothing reached the SIEM. Forward the
-            // persisted `row.details` so the SIEM matches what was stored
-            // (including any timestamp-clamp provenance); the worker re-caps
-            // it to 16KB before shipping. `null` (no details) is normalized
-            // to `undefined` so the field is omitted rather than sent empty.
-            details: row.details ?? undefined,
-          }];
-        });
-        return { inserted, insertError, forwardEvents };
-      } catch (fwdErr) {
-        console.warn(`[EventLogs] Failed to resolve forwarding config:`, fwdErr);
-        return { inserted, insertError, forwardEvents: null };
       }
+      return { inserted, insertError };
     },
   );
-
-  // Enqueue for log forwarding — outside phase 2's context, so the BullMQ
-  // round trip does not pin the connection phase 2 just released.
-  if (forwardEvents && forwardEvents.length > 0) {
-    try {
-      await enqueueLogForwarding({
-        orgId,
-        deviceId,
-        hostname,
-        events: forwardEvents,
-      });
-    } catch (fwdErr) {
-      console.warn(`[EventLogs] Failed to enqueue for forwarding:`, fwdErr);
-    }
-  }
 
   // #4340 — audit only an anomalous submit: an insert error or server-clamped
   // future timestamps. A routine submit (including one whose rows were all

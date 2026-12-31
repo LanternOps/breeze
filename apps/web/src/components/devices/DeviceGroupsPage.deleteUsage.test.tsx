@@ -1,6 +1,6 @@
 import { i18n } from '@/lib/i18n';
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -35,13 +35,16 @@ const SUPPORTING: Record<string, unknown> = {
 };
 
 /** `usage` answers `GET /device-groups/:id/report-usage`; a Response stands in for a failed read. */
-function serve(usage: unknown) {
+function serve(usage: unknown, groupUsage: unknown = {}) {
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = String(url).split('?')[0]!;
     const method = init?.method ?? 'GET';
     if (path === '/device-groups' && method === 'GET') return json({ data: [GROUP], total: 1 });
     if (path === '/device-groups/group-1/report-usage') {
       return usage && typeof usage === 'object' && 'ok' in usage ? usage as Response : json({ data: usage });
+    }
+    if (path === '/device-groups/group-1/usage') {
+      return groupUsage && typeof groupUsage === 'object' && 'ok' in groupUsage ? groupUsage as Response : json({ data: groupUsage });
     }
     if (path === '/device-groups' && method === 'POST') return json({ data: { id: 'new-group', name: 'Cluster Hosts' } }, 201);
     if (path === '/device-groups/group-1' && method === 'DELETE') return json({ data: GROUP });
@@ -117,6 +120,45 @@ describe('DeviceGroupsPage delete confirmation names the reports that use the gr
     const { dialog } = await openDelete();
     expect(await within(dialog).findByTestId('delete-group-report-usage-unavailable'))
       .toHaveTextContent(i18n.t('devices:deviceGroupsPage.reportUsageUnavailable'));
+    expect(screen.getByTestId('delete-group-confirm')).toBeEnabled();
+  });
+});
+
+describe('DeviceGroupsPage delete confirmation names what else uses the group (#14313)', () => {
+  const none = { count: 0, items: [] };
+
+  it('policies, automations and group rules, each with links and what happens to them', async () => {
+    serve({}, {
+      policies: { count: 1, items: [{ id: 'p1', name: 'Kiosk policy' }] },
+      automations: { count: 1, items: [{ id: 'a1', name: 'Reboot kiosks' }] },
+      groups: { count: 1, items: [{ id: 'g2', name: 'All but kiosks' }] },
+    });
+    const { dialog } = await openDelete();
+    const usage = await within(dialog).findByTestId('delete-group-usage');
+    expect(within(usage).getByRole('link', { name: 'Kiosk policy' })).toHaveAttribute('href', '/configuration-policies/p1');
+    expect(within(usage).getByRole('link', { name: 'Reboot kiosks' })).toHaveAttribute('href', '/jobs/a1');
+    expect(within(usage).getByRole('link', { name: 'All but kiosks' })).toHaveAttribute('href', '/devices/groups');
+    expect(usage).toHaveTextContent(i18n.t('devices:deviceGroupsPage.usagePolicyRemoved'));
+    expect(usage).toHaveTextContent(i18n.t('devices:deviceGroupsPage.usageKeepsGroup'));
+    expect(screen.getByTestId('delete-group-confirm')).toBeEnabled();
+  });
+
+  it('only a policy: nothing is said about automations', async () => {
+    serve({}, { policies: { count: 1, items: [{ id: 'p1', name: 'Kiosk policy' }] }, automations: none, groups: none });
+    const { dialog } = await openDelete();
+    const usage = await within(dialog).findByTestId('delete-group-usage');
+    expect(usage).not.toHaveTextContent(i18n.t('devices:deviceGroupsPage.usageKeepsGroup'));
+  });
+
+  it('a group that nothing uses shows no line; a failed read says so and the delete stays allowed', async () => {
+    serve({}, { policies: none, automations: none, groups: none });
+    const first = await openDelete();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups/group-1/usage'));
+    expect(within(first.dialog).queryByTestId('delete-group-usage')).not.toBeInTheDocument();
+    cleanup();
+    serve({}, json({ error: 'boom' }, 500));
+    const second = await openDelete();
+    expect(await within(second.dialog).findByTestId('delete-group-usage-unavailable')).toBeInTheDocument();
     expect(screen.getByTestId('delete-group-confirm')).toBeEnabled();
   });
 });

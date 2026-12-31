@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // service imports so the real shared `resolveEffectiveTimezone` precedence runs.
 
 let mockRows: Array<Record<string, unknown>> = [];
+const worker = vi.hoisted(() => ({ process: null as null | (() => Promise<unknown>) }));
+vi.mock('./patchRunRecovery', () => ({ recoverPatchRuns: vi.fn(async () => ({})) }));
+vi.mock('./patchRunTurns', () => ({ givePatchTurns: vi.fn(async () => ({})) }));
 
 // loadDeviceSchedulingContexts query shape:
 //   from(devices).innerJoin(organizations).leftJoin(partners).leftJoin(sites)
@@ -54,7 +57,8 @@ vi.mock('../db/schema', () => ({
 // Side-effect-heavy imports the module pulls in at load time — stub so importing
 // the worker doesn't spin up Redis/BullMQ or the full resolver graph.
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
-vi.mock('../services/featureConfigResolver', () => ({ checkDeviceMaintenanceWindow: vi.fn() }));
+vi.mock('../services/featureConfigResolver', () => ({ maintenanceWindowStatusOf: vi.fn() }));
+vi.mock('../services/maintenanceWindowBatch', () => ({ resolveMaintenanceSettingsForDevices: vi.fn() }));
 vi.mock('./patchJobExecutor', () => ({
   enqueuePatchJob: vi.fn(),
   selectStaleScheduledJobIds: vi.fn(),
@@ -80,6 +84,7 @@ vi.mock('bullmq', () => ({
     close = vi.fn();
   },
   Worker: class {
+    constructor(_name: string, process: () => Promise<unknown>) { worker.process = process; }
     on = vi.fn();
     close = vi.fn();
   },
@@ -90,6 +95,7 @@ vi.mock('../db/deferUntilWritable', () => ({ deferUntilDatabaseWritable: vi.fn()
 // The per-assignment device expansion lives in services/configPolicyAssignmentDevices
 // (covered by its own test); stub its gating dependency so importing the worker stays light.
 vi.mock('../services/executionTargetGating', () => ({
+  createExecutionTargetScan: vi.fn(() => ({})),
   resolveExecutionSafeGroupIds: vi.fn(),
   auditRefusedExecutionGroups: vi.fn(),
 }));
@@ -101,6 +107,10 @@ import {
   summarizePatchInventory,
 } from '../services/configPolicyPatching';
 import { deferUntilDatabaseWritable } from '../db/deferUntilWritable';
+import { db } from '../db';
+import { recoverPatchRuns } from './patchRunRecovery';
+import { givePatchTurns } from './patchRunTurns';
+import { filterOrphanedJobIds, selectStaleScheduledJobIds } from './patchJobExecutor';
 import { attachWorkerObservability } from './workerObservability';
 
 // #11741 item 2: the patch-settings repair writes when a feature link is
@@ -145,5 +155,26 @@ describe('initializePatchSchedulerWorker on a read-only database', () => {
     vi.mocked(backfillMissingPatchSettings).mockRejectedValueOnce(new Error('connection refused'));
     await expect(initializePatchSchedulerWorker()).rejects.toThrow('connection refused');
     expect(deferUntilDatabaseWritable).not.toHaveBeenCalled();
+  });
+});
+
+describe('the one-minute tick', () => {
+  afterEach(() => shutdownPatchSchedulerWorker());
+
+  it('looks for unfinished runs and gives the waiting devices their turn after the scan, also when the scan fails', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(selectStaleScheduledJobIds).mockResolvedValue([]);
+    vi.mocked(filterOrphanedJobIds).mockResolvedValue([]);
+    vi.mocked(listAllPatchInventory).mockResolvedValue([] as never);
+    vi.mocked(backfillMissingPatchSettings).mockResolvedValue({ repaired: 0, repairedFromInline: 0, repairedWithDefaults: 0 } as never);
+    vi.mocked(summarizePatchInventory).mockReturnValue({ total: 0, ok: 0, needsRepair: 0, invalidReference: 0 } as never);
+    await initializePatchSchedulerWorker();
+    await expect(worker.process!()).resolves.toEqual({ created: 0, scanned: 0, recovered: 0 });
+    expect(recoverPatchRuns).toHaveBeenCalledTimes(1);
+    expect(givePatchTurns).toHaveBeenCalledTimes(1);
+
+    vi.mocked(db.select).mockImplementationOnce(() => { throw new Error('the database was away'); });
+    await expect(worker.process!()).rejects.toThrow('the database was away');
+    expect(givePatchTurns).toHaveBeenCalledTimes(2);
   });
 });

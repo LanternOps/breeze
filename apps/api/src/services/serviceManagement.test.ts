@@ -1,10 +1,25 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const selectMock = vi.fn();
+/** The held database context, and one entry per system context that was opened. */
+const held: { scope?: 'system' | 'partner' | 'organization' } = {};
+const systemContexts: string[] = [];
 
 vi.mock('../db', () => ({
   db: {
     select: (...args: unknown[]) => selectMock(...args),
+  },
+  getCurrentDbAccessContext: () => (held.scope ? { scope: held.scope } : undefined),
+  runOutsideDbContext: (fn: () => unknown) => {
+    const left = held.scope;
+    held.scope = undefined;
+    return Promise.resolve(fn()).finally(() => { held.scope = left; });
+  },
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
+  withSystemDbAccessContext: async (fn: () => unknown) => {
+    systemContexts.push('opened');
+    held.scope = 'system';
+    return fn();
   },
 }));
 
@@ -32,8 +47,21 @@ function mockPartnerRows(rows: Array<{ serviceManagementMode: string | null }>) 
   });
 }
 
+/** The row as the given contexts see it; every other context sees none. */
+function mockPartnerRowVisibleTo(scopes: string[], mode: string) {
+  selectMock.mockImplementation(() => ({
+    from: () => ({
+      where: () => ({
+        limit: async () => (scopes.includes(held.scope ?? 'none') ? [{ serviceManagementMode: mode }] : []),
+      }),
+    }),
+  }));
+}
+
 beforeEach(() => {
   selectMock.mockReset();
+  held.scope = undefined;
+  systemContexts.length = 0;
 });
 
 describe('SERVICE_MANAGEMENT_MODES', () => {
@@ -69,6 +97,38 @@ describe('getServiceManagementMode', () => {
   it('falls back to native on an unrecognised stored value', async () => {
     mockPartnerRows([{ serviceManagementMode: 'bogus' }]);
     await expect(getServiceManagementMode(PARTNER)).resolves.toBe('native');
+  });
+
+  it('reads once more in system scope when the held context gives no row', async () => {
+    held.scope = 'organization';
+    mockPartnerRowVisibleTo(['system'], 'off');
+    await expect(getServiceManagementMode(PARTNER)).resolves.toBe('off');
+    expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(systemContexts).toHaveLength(1);
+    expect(held.scope).toBe('organization');
+  });
+
+  it.each(['partner', 'system'] as const)('answers a %s context from its own read, with no second read or connection', async (scope) => {
+    held.scope = scope;
+    mockPartnerRowVisibleTo([scope], 'external');
+    await expect(getServiceManagementMode(PARTNER)).resolves.toBe('external');
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(systemContexts).toHaveLength(0);
+  });
+
+  it('does not read again for a missing row when the context already is the system one', async () => {
+    held.scope = 'system';
+    mockPartnerRows([]);
+    await expect(getServiceManagementMode(PARTNER)).resolves.toBe('native');
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(systemContexts).toHaveLength(0);
+  });
+
+  it('does not read again for a row whose value is NULL', async () => {
+    held.scope = 'organization';
+    mockPartnerRows([{ serviceManagementMode: null }]);
+    await expect(getServiceManagementMode(PARTNER)).resolves.toBe('native');
+    expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to native when no partner id is known', async () => {
