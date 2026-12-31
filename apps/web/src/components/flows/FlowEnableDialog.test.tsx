@@ -554,6 +554,14 @@ describe('FlowEnableDialog step rows', () => {
     expect(title('a1_run_script')).toBe('Run a script on devices');
   });
 
+  it('reads no names when no listed step names a script', () => {
+    names(both);
+    const steps = [{ id: 'pick', tool: 'run_script', source: 'core', tier: 3, approval: 'default' }];
+    open({ validation: { valid: true, effectiveTier: 3, issues: [], steps } as never });
+    expect(title('pick')).toBe('Action 5: Run a script');
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
   it('reads no names while it is closed', () => {
     names(both);
     open({ open: false });

@@ -12,7 +12,7 @@ import { showToast } from '../../shared/Toast';
 import { Dialog } from '../../shared/Dialog';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from '../../flows/FleetMaxTargetsField';
 import { FlowStepTitle } from '../../flows/FlowStepTitle';
-import { SCRIPT_TOOLS, useFlowStepNames } from '../../flows/useFlowStepNames';
+import { namesOneScript, useFlowStepNames } from '../../flows/useFlowStepNames';
 import {
   conversionErrorMessage,
   conversionErrorToken,
@@ -107,7 +107,7 @@ export function SwitchDialog({
   // A generated script is not in the library yet: the preview itself has its name.
   const generatedName = (stepId: string) => scripts.find((s) => s.stepId === stepId)?.name;
   const names = useFlowStepNames(open
-    ? steps.filter((s) => SCRIPT_TOOLS.has(s.tool) && candidates.some((c) => c.stepId === s.id) && generatedName(s.id) === undefined)
+    ? steps.filter((s) => namesOneScript(s) && candidates.some((c) => c.stepId === s.id) && generatedName(s.id) === undefined)
     : []);
 
   const preApprovals = candidates
@@ -165,7 +165,7 @@ export function SwitchDialog({
         <h2 id={titleId} className="shrink-0 break-words text-lg font-semibold">{t('conversion.switch.title', { name: jobName })}</h2>
         {/* Focusable: a long list is scrolled with the keys too. */}
         <div
-          className="-mx-6 mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4 focus-visible:-outline-offset-2"
+          className="-mx-6 mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4 pt-2 focus-visible:-outline-offset-2"
           role="region"
           aria-labelledby={titleId}
           tabIndex={0}
@@ -313,7 +313,7 @@ export function SwitchDialog({
 
         {/* Outside the scroll region, so that a refusal is seen wherever the list stands. */}
         {error && (
-          <div role="alert" tabIndex={0} className="mb-4 max-h-[25vh] shrink-0 space-y-2 overflow-y-auto rounded border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="conversion-switch-error">
+          <div role="alert" tabIndex={0} className="my-4 max-h-[25vh] shrink-0 space-y-2 overflow-y-auto rounded border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="conversion-switch-error">
             <p data-testid={`conversion-switch-error-${errorCode ?? 'generic'}`}>{errorText ?? t('conversion.errors.switchFailed')}</p>
             {errorCode === 'unconvertible' && (error.findings ?? []).length > 0 && (
               <ul className="list-disc pl-5">

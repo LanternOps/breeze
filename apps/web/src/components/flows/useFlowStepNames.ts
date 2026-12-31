@@ -12,6 +12,12 @@ export interface FlowStepNames {
 /** The step kinds whose input names a library script by `scriptId`. */
 export const SCRIPT_TOOLS: ReadonlySet<string> = new Set(['run_script_on_targets', 'run_script']);
 
+/** A step that names one script beforehand: a value that the run fills in names none. */
+export const namesOneScript = (step: { tool: string; input?: Record<string, unknown> }): boolean => {
+  const id = step.input?.scriptId;
+  return SCRIPT_TOOLS.has(step.tool) && typeof id === 'string' && id !== '' && !id.includes('{{');
+};
+
 export type BuiltinDisplayTool =
   | 'notify' | 'http_request' | 'ai'
   // W06 (#5221): the legacy-conversion built-ins.

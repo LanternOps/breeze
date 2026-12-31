@@ -9,7 +9,7 @@ import { enableFlow, type EnableFlowResult } from './api';
 import { dropShadowedIssues, useDescribeFlowIssue } from './flowIssueMessage';
 import { FlowTargetCount } from './FlowTargetCount';
 import { FlowStepTitle } from './FlowStepTitle';
-import { SCRIPT_TOOLS, useFlowStepNames } from './useFlowStepNames';
+import { namesOneScript, useFlowStepNames } from './useFlowStepNames';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from './FleetMaxTargetsField';
 
 interface EnableErrorBody {
@@ -79,8 +79,9 @@ export function FlowEnableDialog({
   const [error, setError] = useState<EnableErrorBody | null>(null);
 
   const tier3 = validation.steps.filter((s) => s.tier === 3);
-  // Only the listed script steps need a name, and only while the dialog is open.
-  const names = useFlowStepNames(open ? tier3.filter((s) => SCRIPT_TOOLS.has(s.tool)) : []);
+  const steps = flow.definition.steps;
+  // Only a listed script step needs a name, and only while the dialog is open.
+  const names = useFlowStepNames(open ? steps.filter((s) => namesOneScript(s) && tier3.some((l) => l.id === s.id)) : []);
   const eligibility = flow.preApprovalEligibility ?? {};
   // A webhook run never honours a pre-approval (Flows spec §6.5), so a flow
   // that only a webhook starts offers none and sends none.
@@ -153,7 +154,7 @@ export function FlowEnableDialog({
         <h2 id={titleId} className="shrink-0 text-lg font-semibold">{t('enable.title')}</h2>
         {/* Focusable: a long list is scrolled with the keys too. */}
         <div
-          className="-mx-6 mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4 focus-visible:-outline-offset-2"
+          className="-mx-6 mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4 pt-2 focus-visible:-outline-offset-2"
           role="region"
           aria-labelledby={titleId}
           tabIndex={0}
@@ -180,7 +181,7 @@ export function FlowEnableDialog({
                 <ul className="space-y-2">
                   {tier3.map((step) => (
                     <li key={step.id} className="break-words rounded border p-2 text-sm" data-testid={`flow-enable-step-${step.id}`}>
-                      <FlowStepTitle steps={flow.definition.steps} stepId={step.id} tool={step.tool} names={names} />
+                      <FlowStepTitle steps={steps} stepId={step.id} tool={step.tool} names={names} />
                     </li>
                   ))}
                 </ul>
@@ -203,7 +204,7 @@ export function FlowEnableDialog({
                           onChange={() => toggle(step.id)}
                         />
                         <span className="min-w-0">
-                          <FlowStepTitle steps={flow.definition.steps} stepId={step.id} tool={step.tool} names={names} />
+                          <FlowStepTitle steps={steps} stepId={step.id} tool={step.tool} names={names} />
                           <span className="block text-xs">{t('enable.preApprove')}</span>
                         </span>
                       </label>
@@ -234,7 +235,7 @@ export function FlowEnableDialog({
 
         {/* Outside the scroll region, so that a refusal is seen wherever the list stands. */}
         {error && (
-          <div role="alert" tabIndex={0} className="mb-4 max-h-[25vh] shrink-0 space-y-2 overflow-y-auto rounded border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="flow-enable-error">
+          <div role="alert" tabIndex={0} className="my-4 max-h-[25vh] shrink-0 space-y-2 overflow-y-auto rounded border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="flow-enable-error">
             {errorCode === 'permission_missing' && (
               <div data-testid="flow-enable-missing">
                 <p>{t('enable.missingPermissions')}</p>
