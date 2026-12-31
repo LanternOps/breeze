@@ -57,7 +57,7 @@ func TestFailoverSelfStart_IgnoresRunningAndUnknown(t *testing.T) {
 	} {
 		var f failoverSelfStart
 		now := time.Date(2026, 12, 29, 20, 31, 0, 0, time.UTC)
-		for i := 0; i < 20; i++ {
+		for i := range 20 {
 			if f.due(now.Add(time.Duration(i)*time.Minute), serviceIn(state)) {
 				t.Fatalf("started a service in state %q", state)
 			}

@@ -50,7 +50,7 @@ func TestWaitForSettled_DozeIsNotATimeout(t *testing.T) {
 func TestDozeDeadline_RestartsAreLimited(t *testing.T) {
 	now := time.Unix(0, 0)
 	d := newDozeDeadline(now, windowsStopTimeout)
-	for i := 0; i < windowsMaxDozeRestarts; i++ {
+	for i := range windowsMaxDozeRestarts {
 		now = now.Add(time.Hour)
 		if !d.poll(now) || d.expired(now) {
 			t.Fatalf("doze %d counted against the timeout", i+1)
