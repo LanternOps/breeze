@@ -44,6 +44,20 @@ export async function getStoredToken(): Promise<string | null> {
   }
 }
 
+/** The signed binding that names this phone's session, or null. Never throws. */
+export async function readNativeAuthBinding(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(NATIVE_AUTH_BINDING_KEY);
+  } catch (error) {
+    // The server sign-out needs it, so a failed read is reported.
+    Sentry.captureException(error, {
+      tags: { area: 'auth-logout-api' },
+      extra: { stage: 'read-binding' },
+    });
+    return null;
+  }
+}
+
 /**
  * Store user data securely
  */

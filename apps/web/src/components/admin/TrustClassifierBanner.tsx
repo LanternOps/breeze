@@ -30,6 +30,7 @@ const BLOCKER_LABELS: Record<string, string> = {
   signup_ip_hosting: 'Signup IP is hosting, VPN or Tor',
   signup_ip_unclassified: 'Signup IP unclassified',
   device_on_tor: 'A device enrolled from Tor',
+  device_ip_unclassified: 'A device enrollment IP is unclassified',
   unresolved_alert: 'Unresolved abuse alert',
   billing_hold: 'Billing risk hold',
   billing_hold_unknown: 'Billing risk hold unknown',

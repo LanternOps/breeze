@@ -12,10 +12,11 @@
  * every 25 s over its command WebSocket, and every renew performs a LIVE
  * authorization recheck against Postgres. A definitive negative revokes the
  * session — the row goes `disconnected` with `errorMessage='revoked:<reason>'`
- * and the agent is told to stop the stream through the DURABLE relay. An
- * infrastructure failure (DB or Redis) is NOT a negative: it returns
- * `unavailable`, the caller answers 503 `lease_unavailable`, and the agent
- * rides its 90 s grace window before self-stopping.
+ * and the agent is told to stop the stream through the DURABLE relay. A
+ * database failure is NOT a negative: it returns `unavailable`, the caller
+ * answers 503 `lease_unavailable`, and the agent rides its 90 s grace window
+ * before self-stopping. Redis only caches the hard deadline, so without Redis
+ * the renewal is decided from Postgres and still granted.
  *
  * Naming: "revocation lease" throughout (`revocationLease*` / `RevocationLease`).
  * The agent already has an unrelated "desktop lease" (its helper-process
@@ -38,6 +39,7 @@ import {
   users,
 } from '../db/schema';
 import { getRedis } from './redis';
+import { SIGNED_OUT_ERROR_MESSAGE } from './remoteSessionSignIn';
 import { teardownDisconnectedSessions } from './remoteSessionTeardown';
 import { commitDesktopTerminalIntent, type TerminalSessionRow } from './remoteDesktopTerminalIntent';
 import { checkRemoteAccess, resolveDesktopSessionPolicy } from './remoteAccessPolicy';
@@ -98,6 +100,8 @@ export const REVOCATION_LEASE_SCRIPTS = {
 export type RevocationReason =
   | 'session_ended'
   | 'user_inactive'
+  | 'credential_changed'
+  | 'signed_out'
   | 'epoch_baseline_missing'
   | 'permissions_changed'
   | 'membership_removed'
@@ -194,7 +198,12 @@ export interface RevocationRecheckRow {
     orgId: string;
     startedAt: Date | null;
     createdAt: Date;
+    errorMessage: string | null;
     permissionsEpochSnapshot: number | null;
+    /** users.auth_epoch of the sign-in that opened the session; NULL = not recorded. */
+    authEpochSnapshot: number | null;
+    /** users.mfa_epoch of the sign-in that opened the session; NULL = not recorded. */
+    mfaEpochSnapshot: number | null;
     /** monotonic start/terminal generation, bumped by both intents. */
     desktopStartGeneration: bigint;
     /** The generation at which the session was declared terminal. */
@@ -214,6 +223,9 @@ export interface RevocationRecheckRow {
   user: {
     status: string;
     permissionsEpoch: number;
+    mfaEpoch: number;
+    /** The newest sign-in the person ended by signing out themselves; NULL = none recorded. */
+    signedOutAuthEpoch: number | null;
     orgId: string | null;
     partnerId: string;
     mfaProtected: boolean;
@@ -232,6 +244,8 @@ export interface RevocationRecheckRow {
    * not conditional on which axis authorized the session.
    */
   sessionOrgUsable: boolean;
+  /** The user's password was changed after the session was created. See passwordChangedAfterSession. */
+  passwordChangedSince: boolean;
   /**
    * The session's owning organization's partner, read live. Matches
    * `resolveRemoteWsLiveAuthority`'s owning-partner check: a suspended,
@@ -305,10 +319,31 @@ export function evaluateRevocationRecheck(
   const { session, device, user, orgMembership, partnerMembership } = row;
 
   if (!RENEWABLE_STATUSES.has(session.status)) {
-    return { ok: false, reason: 'session_ended' };
+    // The teardown after a sign-out may be ahead of this renewal; the viewer
+    // still gets the reason, not "ended from the dashboard".
+    return { ok: false, reason: session.errorMessage === SIGNED_OUT_ERROR_MESSAGE ? 'signed_out' : 'session_ended' };
   }
   if (user.status !== 'active') {
     return { ok: false, reason: 'user_inactive' };
+  }
+  // The password or a second factor changed since the session was opened. Both
+  // changes also tear the user's sessions down directly; this holds when that
+  // did not get through.
+  if (
+    (session.mfaEpochSnapshot !== null && session.mfaEpochSnapshot !== user.mfaEpoch)
+    || row.passwordChangedSince
+  ) {
+    return { ok: false, reason: 'credential_changed' };
+  }
+  // The person signed out themselves. auth_epoch alone does not end a desktop:
+  // it also advances when the console signs an idle technician out, who may be
+  // working in this one. Compared when both values are recorded.
+  if (
+    session.authEpochSnapshot !== null
+    && user.signedOutAuthEpoch !== null
+    && session.authEpochSnapshot <= user.signedOutAuthEpoch
+  ) {
+    return { ok: false, reason: 'signed_out' };
   }
   // A lease-bearing session ALWAYS captured a baseline at creation. A missing
   // one means we cannot prove the caller's authority is unchanged, which is a
@@ -388,6 +423,19 @@ export function evaluateRevocationRecheck(
 // The recheck query — ONE round trip
 // ---------------------------------------------------------------------------
 
+/**
+ * Compared in the database, because only it knows both sides: created_at holds
+ * the connection's local time (its default is now(), the column has no zone),
+ * password_changed_at the UTC time that the API wrote. Whole seconds, since two
+ * clocks are involved, and strictly earlier, as for an access token
+ * (isTokenIssuedBeforePasswordChange).
+ */
+export const passwordChangedAfterSession = () => sql<boolean>`COALESCE(
+  date_trunc('second', ${remoteSessions.createdAt} AT TIME ZONE current_setting('TimeZone'))
+    < date_trunc('second', ${users.passwordChangedAt} AT TIME ZONE 'UTC'),
+  false
+)`;
+
 export async function loadRevocationRecheckRow(
   sessionId: string,
 ): Promise<RevocationRecheckRow | null> {
@@ -403,7 +451,10 @@ export async function loadRevocationRecheckRow(
           sessionOrgId: remoteSessions.orgId,
           sessionStartedAt: remoteSessions.startedAt,
           sessionCreatedAt: remoteSessions.createdAt,
+          sessionErrorMessage: remoteSessions.errorMessage,
           permissionsEpochSnapshot: remoteSessions.permissionsEpochSnapshot,
+          authEpochSnapshot: remoteSessions.authEpochSnapshot,
+          mfaEpochSnapshot: remoteSessions.mfaEpochSnapshot,
           desktopStartGeneration: remoteSessions.desktopStartGeneration,
           terminalGeneration: remoteSessions.terminalGeneration,
           terminationPhase: remoteSessions.terminationPhase,
@@ -415,6 +466,9 @@ export async function loadRevocationRecheckRow(
           deviceFenceVersion: devices.desktopFenceProtocolVersion,
           userStatus: users.status,
           userPermissionsEpoch: users.permissionsEpoch,
+          userMfaEpoch: users.mfaEpoch,
+          userSignedOutAuthEpoch: users.signedOutAuthEpoch,
+          passwordChangedSince: passwordChangedAfterSession(),
           userOrgId: users.orgId,
           userPartnerId: users.partnerId,
           userMfaEnabled: users.mfaEnabled,
@@ -473,11 +527,14 @@ export async function loadRevocationRecheckRow(
           orgId: found.sessionOrgId,
           startedAt: found.sessionStartedAt ?? null,
           createdAt: found.sessionCreatedAt,
+          errorMessage: found.sessionErrorMessage ?? null,
           permissionsEpochSnapshot:
             found.permissionsEpochSnapshot === null ||
             found.permissionsEpochSnapshot === undefined
               ? null
               : Number(found.permissionsEpochSnapshot),
+          authEpochSnapshot: found.authEpochSnapshot ?? null,
+          mfaEpochSnapshot: found.mfaEpochSnapshot ?? null,
           // Generations stay bigint end to end — see the constraint:
           // they are produced, transported and compared as canonical decimal
           // strings and never as a JS number.
@@ -499,6 +556,8 @@ export async function loadRevocationRecheckRow(
         user: {
           status: found.userStatus,
           permissionsEpoch: Number(found.userPermissionsEpoch),
+          mfaEpoch: found.userMfaEpoch,
+          signedOutAuthEpoch: found.userSignedOutAuthEpoch ?? null,
           orgId: found.userOrgId ?? null,
           partnerId: found.userPartnerId,
           mfaProtected: found.userMfaEnabled === true || found.userHasPasskey === true,
@@ -519,6 +578,7 @@ export async function loadRevocationRecheckRow(
             }
           : null,
         sessionOrgUsable: found.sessionOrgUsable === true,
+        passwordChangedSince: found.passwordChangedSince === true,
         partner: {
           status: found.partnerStatus,
           deletedAt: found.partnerDeletedAt ?? null,
@@ -694,9 +754,10 @@ export interface RenewRevocationLeaseOptions {
  * round trip — no per-session polling loop anywhere on the API.
  *
  * Failure semantics (§6E of the contract): only a DEFINITIVE negative revokes.
- * A DB or Redis error returns `unavailable` and leaves the session row alone;
- * the caller answers 503 `lease_unavailable` and the agent rides its grace
- * window. Anything else would turn a Redis blip into a fleet-wide disconnect.
+ * A DB error returns `unavailable` and leaves the session row alone; the caller
+ * answers 503 `lease_unavailable` and the agent rides its grace window. A Redis
+ * error costs only the cached deadline. Anything else would turn a blip into a
+ * fleet-wide disconnect.
  */
 export async function renewRevocationLease(
   sessionId: string,
@@ -742,11 +803,12 @@ export async function renewRevocationLease(
         ),
       );
     } catch (err) {
+      // Not a reason to withhold the renewal: the row just read decides, and
+      // the hard deadline is derived from it below, as after a Redis flush.
       console.error(
-        `[RevocationLease] Redis renew failed for session ${sessionId} (returning lease_unavailable):`,
+        `[RevocationLease] Redis renew failed for session ${sessionId} (deciding from the session row):`,
         err instanceof Error ? err.message : err,
       );
-      return { status: 'unavailable' };
     }
   }
 
@@ -754,7 +816,7 @@ export async function renewRevocationLease(
   if (cached) {
     hardDeadline = cached.hardDeadline;
   } else if (row) {
-    // Redis lost the lease (flush, failover, eviction). Re-derive from the
+    // Redis lost the lease (flush, failover, eviction) or is away. Re-derive from the
     // durable row + the device's current policy — never from a default that
     // could EXTEND the session past what policy allows.
     try {
@@ -788,13 +850,13 @@ export async function renewRevocationLease(
     verdict = evaluateRevocationRecheck(row, now, hardDeadline, mfaRequired);
   }
   // Same reasoning: only re-check remote-access policy for a session that is
-  // still otherwise renewable. `checkRemoteAccess` itself fails closed on a
-  // resolution error (denies rather than throwing), matching a fresh session
-  // start's admission gate — a mid-session policy disable/lease-renew race
-  // must never be more permissive than starting a brand-new session.
+  // still otherwise renewable. `checkRemoteAccess` denies when the policy cannot
+  // be read, which is right for a fresh start; here it is a missing answer like
+  // any other database failure, bounded by the agent's grace window.
   if (verdict.ok && row) {
     const capability = row.session.type === 'desktop' ? 'webrtcDesktop' as const : 'remoteTools' as const;
     const policy = await checkRemoteAccess(row.device.id, capability, { bypassCache: true });
+    if (policy.unverified) return { status: 'unavailable' };
     verdict = evaluateRevocationRecheck(row, now, hardDeadline, mfaRequired, policy.allowed);
   }
   if (verdict.ok) {

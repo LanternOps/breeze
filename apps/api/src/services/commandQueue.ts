@@ -3,6 +3,7 @@ import {
   assertInTransaction,
   db,
   getCurrentDbAccessContext,
+  runAfterDbContextCommit,
   runOutsideDbContext,
   withDbAccessContext,
   withSystemDbAccessContext,
@@ -833,6 +834,11 @@ export async function queueCommand(
      */
     suppressAiCommandAudit?: boolean;
     /**
+     * The caller's transaction decides whether this command exists: write its
+     * audit rows once that has committed, and none when it has not.
+     */
+    auditAfterCommit?: boolean;
+    /**
      * #13202 — SERVER-ONLY. The restart decision (services/restartBitLocker.ts,
      * called by `prepareDeviceCommand`) asks this restart to suspend BitLocker:
      * the key is added to the payload here, after the fence below has checked
@@ -963,6 +969,10 @@ export async function queueCommand(
   // users row is not a human actor, so labelling it 'user' would misreport the
   // dispatch (and, below, write an audit row claiming a user acted).
   const dispatchActor: 'user' | 'system' = safeUserId ? 'user' : 'system';
+  const whenWritten = (audit: () => void): void => {
+    if (options.auditAfterCommit) runAfterDbContextCommit('commandQueue.audit', audit);
+    else audit();
+  };
   if (!AUDITED_COMMANDS.has(type)) {
     recordCommandDispatch(type, dispatchActor);
   }
@@ -983,7 +993,7 @@ export async function queueCommand(
     const aiOrigin = options.aiOrigin;
     const aiCommandId = command.id;
     const aiActorId = safeUserId ?? (userId ?? null);
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -1009,7 +1019,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   if (command && AUDITED_COMMANDS.has(type)) {
@@ -1017,7 +1027,7 @@ export async function queueCommand(
     // Claimed up front, like createAuditLogAsync: the write below is
     // fire-and-forget and may land after the request has returned.
     markRequestAuditWritten();
-    runOutsideDbContext(() =>
+    whenWritten(() => void runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [device] = await db
           .select({ orgId: devices.orgId, hostname: devices.hostname })
@@ -1062,7 +1072,7 @@ export async function queueCommand(
         error: err,
       });
       captureException(err);
-    });
+    }));
   }
 
   return command as QueuedCommand;
@@ -1327,6 +1337,8 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
+    /** See `DispatchDeviceCommandInput`. */
+    deliverWithinMs?: number;
     /** #5137 — see `DispatchDeviceCommandInput`. */
     requesterSession?: boolean;
     requesterScope?: 'partner';
@@ -1345,6 +1357,7 @@ export async function queueCommandForExecution(
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
+    ...(options.deliverWithinMs !== undefined ? { deliverWithinMs: options.deliverWithinMs } : {}),
     ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
     ...(options.requesterScope !== undefined ? { requesterScope: options.requesterScope } : {}),
   });

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -118,6 +119,12 @@ func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
 			return err
 		}
 		live := c.liveDirectory(item.Path)
+		if live == "" {
+			// The list is final, so an error here would come back in every
+			// later run. Name the selected folder that holds the entry.
+			label, _, _ := strings.Cut(item.Path, "/")
+			live = c.liveRoots[label]
+		}
 		if live == "" {
 			return fmt.Errorf("invalid skipped inventory path %q", item.Path)
 		}

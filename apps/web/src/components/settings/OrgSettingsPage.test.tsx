@@ -250,6 +250,21 @@ describe('OrgSettingsPage general tab — name editing', () => {
     settings: {}
   };
 
+  it('names the status in the language of the page', async () => {
+    const { applyLocale } = await import('@/lib/i18n');
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      Promise.resolve(makeJsonResponse(url.endsWith('/effective-settings') ? { locked: [] } : { ...orgDetails, status: 'churned' })));
+    await applyLocale('de-DE');
+    try {
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('org-name-input');
+      expect(screen.getByText('Abgewandert')).toBeInTheDocument();
+      expect(screen.queryByText('churned')).toBeNull();
+    } finally {
+      await applyLocale('en');
+    }
+  });
+
   it('renders the organization name in an editable input', async () => {
     fetchWithAuthMock.mockImplementation((url: string) => {
       if (url.endsWith('/effective-settings')) return Promise.resolve(makeJsonResponse({ locked: [] }));

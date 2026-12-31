@@ -1532,7 +1532,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // targeting, per-role contract lines) is agent-reported and
   // server-unverified, so it is not auto-applied: the stored role is left
   // as-is and the claim is recorded for review instead, once per change rather
-  // than once per beat. Re-enrollment applies
+  // than once per beat. A report of `unknown` keeps a real stored role and
+  // records nothing. Re-enrollment applies
   // the same rule (services/agentReportedDeviceRole.ts).
   const roleOutcome = resolveAgentReportedDeviceRole(device, data.deviceRole);
   if (roleOutcome.kind === 'apply') {
@@ -3835,6 +3836,10 @@ heartbeatRoutes.put('/:id/monitoring-results', requireAgentRole, bodyLimit({ max
     }
 
     if (counts) {
+      const notPublished = (error: unknown): void => {
+        console.error(`[monitoring] device ${device.id}: a check event was not published:`, error);
+        captureException(error);
+      };
       let published = 0;
       let suppressed = 0;
       let uncounted = 0;
@@ -3853,21 +3858,21 @@ heartbeatRoutes.put('/:id/monitoring-results', requireAgentRole, bodyLimit({ max
         published += 1;
         if (isFailure) {
           // Publish event for real-time UI updates
-          publishEvent(
+          void publishEvent(
             'monitoring.check_failed',
             device.orgId,
             { deviceId: device.id, name: result.name, watchType: result.watchType, status: result.status, consecutiveFailures: value },
             'agent-monitoring',
             { siteId: device.siteId }
-          );
+          ).catch(notPublished);
         } else {
-          publishEvent(
+          void publishEvent(
             'monitoring.check_recovered',
             device.orgId,
             { deviceId: device.id, name: result.name, watchType: result.watchType, previousFailures: value },
             'agent-monitoring',
             { siteId: device.siteId }
-          );
+          ).catch(notPublished);
         }
       });
       if (suppressed > 0 || uncounted > 0) {
