@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationOverview from './BackupVerificationOverview';
@@ -19,9 +19,15 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
 
+/** The lists as tables; the phone's cards say the same once more. */
+const failureTable = async () => within(await screen.findByRole('table', { name: 'Recent Failures' }));
+const lowTable = async () => within(await screen.findByRole('table', { name: 'Low Readiness Devices' }));
+
 describe('BackupVerificationOverview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
+    window.location.hash = '#verification';
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/backup/health')) {
@@ -123,6 +129,25 @@ describe('BackupVerificationOverview', () => {
     expect(within(screen.getByTestId('verification-high-readiness')).queryByRole('button')).toBeNull();
   });
 
+  it('sorts each list on its own, and brings both orders back after a reload', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const low = (deviceId: string, readinessScore: number) => ({ deviceId, deviceName: deviceId, readinessScore, riskFactors: [] });
+    fetchMock.mockImplementation(async (input, init) => (String(input).includes('/backup/recovery-readiness')
+      ? makeJsonResponse({ data: { devices: [low('B', 50), low('A', 60), low('C', 40)] } }) : base(input, init)));
+    const names = async (list: typeof lowTable) => (await list()).getAllByRole('link').map((link) => link.textContent);
+    const { unmount } = render(<BackupVerificationOverview />);
+    expect(await names(lowTable)).toEqual(['C', 'B', 'A']);
+    expect(await names(failureTable)).toEqual(['Low Device']);
+    fireEvent.click(screen.getByTestId('low-readiness-table-sort-device'));
+    await waitFor(async () => expect(await names(lowTable)).toEqual(['A', 'B', 'C']));
+    fireEvent.click(screen.getByTestId('verification-failures-table-sort-started'));
+    unmount();
+    render(<BackupVerificationOverview />);
+    expect(await names(lowTable)).toEqual(['A', 'B', 'C']);
+    expect(window.location.hash).toMatch(/^#verification&/);
+    expect(window.location.hash).toContain('failures');
+  });
+
   it('keeps a tile as text when the list shows only a part of its rows (F44)', async () => {
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
@@ -137,8 +162,8 @@ describe('BackupVerificationOverview', () => {
 
   it('shows why a verification failed (#7213)', async () => {
     render(<BackupVerificationOverview />);
-    expect(await screen.findByText('Snapshot manifest missing')).toBeTruthy();
-    expect(screen.getByText('Verification detail').closest('details')).toBeTruthy();
+    expect((await failureTable()).getByText('Snapshot manifest missing')).toBeTruthy();
+    expect((await failureTable()).getByText('Verification detail').closest('details')).toBeTruthy();
   });
 
   it('lists only devices under the API low-readiness threshold, matching the Low Readiness tile', async () => {
@@ -167,10 +192,10 @@ describe('BackupVerificationOverview', () => {
     });
     render(<BackupVerificationOverview />);
 
-    const table = await screen.findByTestId('low-readiness-devices');
-    expect(within(table).getByText('Win Server')).toBeTruthy();
-    expect(within(table).queryByText('Mac Mini')).toBeNull();
-    expect(within(table).getAllByRole('row')).toHaveLength(2); // header + one device
+    const table = await lowTable();
+    expect(table.getByText('Win Server')).toBeTruthy();
+    expect(screen.queryByText('Mac Mini')).toBeNull();
+    expect(table.getAllByRole('row')).toHaveLength(2); // header + one device
   });
 
   it('does not show "0 / 100" or "all devices meet the threshold" when no device has been scored (#7213)', async () => {
@@ -224,14 +249,14 @@ describe('BackupVerificationOverview verification state (F5)', () => {
   it('lists a partial check: files that could not be verified are not a pass', async () => {
     serve({ status: 'healthy', verification: { total: 2 }, escalations: { verificationFailures: 0 } }, [{ ...failed, status: 'partial' }]);
     render(<BackupVerificationOverview />);
-    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect((await failureTable()).getByText('Low Device')).toBeTruthy();
     expect(screen.queryByText(/All checks passing/)).toBeNull();
   });
 
   it('asks the API for the failures, so that later passing checks do not push them out', async () => {
     serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 1 } }, [failed]);
     render(<BackupVerificationOverview />);
-    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect((await failureTable()).getByText('Low Device')).toBeTruthy();
     expect(screen.queryByText(/All checks passing/)).toBeNull();
   });
 
@@ -246,9 +271,12 @@ describe('BackupVerificationOverview verification state (F5)', () => {
   it('counts every current failure in the tile and says that the list is cut', async () => {
     serve({ status: 'healthy', verification: { total: 80 }, escalations: { verificationFailures: 0 } }, [failed], 130);
     render(<BackupVerificationOverview />);
-    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect((await failureTable()).getByText('Low Device')).toBeTruthy();
     expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent(/^130$/);
-    expect(screen.getByTestId('verification-failures-shown')).toHaveTextContent('Showing 1 of 130 failed checks');
+    expect(screen.getByTestId('verification-failures-shown')).toHaveTextContent('These are the newest 1 of 130 failed checks.');
+    // An order over a part would put the wrong check first.
+    expect(screen.queryByTestId('verification-failures-table-sort-started')).toBeNull();
+    expect((await failureTable()).getByText('Started')).toBeTruthy();
   });
 
   it.each(['status=passed', 'currentFailures=true', '/backup/recovery-readiness'])('claims nothing about what could not be read: %s', async (part) => {
@@ -310,17 +338,14 @@ describe('BackupVerificationOverview device cells', () => {
   ])('links the device in both tables (name %s)', async (deviceName, text) => {
     serve(deviceName);
     render(<BackupVerificationOverview />);
-    const table = await screen.findByTestId('low-readiness-devices');
-    expect(within(table).getByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
-    const links = screen.getAllByRole('link', { name: text });
-    expect(links).toHaveLength(2);
-    for (const link of links) expect(link).toHaveAttribute('href', '/devices/abcdef1234567890');
+    for (const table of [await failureTable(), await lowTable()]) {
+      expect(table.getByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
+    }
   });
 
   it('shows the hostname under the device name in both tables (#14760)', async () => {
     serve('Lab Device', 'lab-01');
     render(<BackupVerificationOverview />);
-    await screen.findByTestId('low-readiness-devices');
-    expect(screen.getAllByText('lab-01')).toHaveLength(2);
+    for (const table of [await failureTable(), await lowTable()]) expect(table.getByText('lab-01')).toBeTruthy();
   });
 });

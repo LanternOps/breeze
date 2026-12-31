@@ -1,5 +1,5 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
 import { BACKUP_HIGH_READINESS_THRESHOLD, BACKUP_LOW_READINESS_THRESHOLD } from '@breeze/shared';
 import { cn } from '@/lib/utils';
@@ -7,10 +7,13 @@ import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/i18n/format';
 import '../../lib/i18n';
-import { DeviceCell } from '../shared/list';
+import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { ErrorState } from '../shared/states/ErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
 
 type RiskFactor = {
   code: string;
@@ -66,16 +69,87 @@ function readinessColor(score: number): string {
   return 'text-destructive';
 }
 
-function formatMinutes(minutes?: number | null): string {
-  if (minutes == null || !Number.isFinite(minutes)) return '--';
+function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${Math.round(minutes)}m`;
   const hours = Math.floor(minutes / 60);
   const remainder = Math.round(minutes % 60);
   return remainder > 0 ? `${hours}h ${remainder}m` : `${hours}h`;
 }
 
-function formatTime(iso?: string | null): string {
-  return formatUserDateTime(iso, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const isMinutes = (value?: number | null): value is number => value != null && Number.isFinite(value);
+
+const deviceNameOf = (row: Pick<DeviceReadiness, 'deviceId' | 'deviceName'>) => row.deviceName ?? row.deviceId.slice(0, 8);
+
+function RowDevice({ row }: { row: Pick<DeviceReadiness, 'deviceId' | 'deviceName' | 'deviceHostname'> }) {
+  return <DeviceCell device={{ id: row.deviceId, name: deviceNameOf(row), hostname: row.deviceHostname }} showOrg={false} />;
+}
+
+const FAILURE_COLUMN_IDS = ['device', 'type', 'started', 'filesOk', 'filesFailed', 'reason'];
+const reasonOf = (check: Verification) => (typeof check.details?.reason === 'string' ? check.details.reason.trim() : '') || null;
+
+/** `limitText` when the server cut the list: an order of a part would put the wrong check first. */
+function failureColumnsOf(t: TFunction<'backup'>, limitText: string | null): ListColumn<Verification>[] {
+  const sortable = (key: string) => (limitText ? { sortDisabledReason: limitText } : { sortKey: key });
+  const typeOf = (check: Verification) =>
+    t(/* i18n-dynamic */ `verificationTypes.${check.verificationType}`, { defaultValue: check.verificationType.replace(/_/g, ' ') });
+  return [
+    {
+      id: 'device', label: t('backupVerificationOverview.device'), ...sortable('device'), locked: true, card: 'title',
+      exportValue: deviceNameOf, cell: (check) => <RowDevice row={check} />,
+    },
+    { id: 'type', label: t('backupVerificationOverview.type'), ...sortable('type'), exportValue: typeOf, cell: typeOf },
+    {
+      id: 'started', label: t('backupVerificationOverview.started'), ...sortable('started'),
+      exportValue: (check) => Date.parse(check.startedAt) || null,
+      cell: (check) => formatUserDateTime(check.startedAt, { fallback: '--', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    },
+    {
+      id: 'filesOk', label: t('backupVerificationOverview.filesOk'), ...sortable('filesOk'), align: 'right',
+      exportValue: (check) => check.filesVerified, cell: (check) => <span className="text-success-ink">{formatNumber(check.filesVerified)}</span>,
+    },
+    {
+      id: 'filesFailed', label: t('backupVerificationOverview.filesFailed'), ...sortable('filesFailed'), align: 'right',
+      exportValue: (check) => check.filesFailed, cell: (check) => <span className="text-destructive">{formatNumber(check.filesFailed)}</span>,
+    },
+    {
+      id: 'reason', label: t('backupVerificationOverview.reason'), ...sortable('reason'), exportValue: reasonOf,
+      cell: (check) => (
+        <div className="max-w-md break-words text-muted-foreground">
+          {reasonOf(check) ?? <MissingValue reason="notReported" />}
+          <BackupErrorDetail detail={check.details?.errorDetail} />
+        </div>
+      ),
+    },
+  ];
+}
+
+const READINESS_COLUMN_IDS = ['device', 'score', 'rto', 'rpo', 'risks'];
+
+function readinessColumnsOf(t: TFunction<'backup'>): ListColumn<DeviceReadiness>[] {
+  const minutes = (value?: number | null) => (isMinutes(value) ? formatMinutes(value) : <MissingValue reason="notReported" />);
+  return [
+    {
+      id: 'device', label: t('backupVerificationOverview.device'), sortKey: 'device', locked: true, card: 'title',
+      exportValue: deviceNameOf, cell: (device) => <RowDevice row={device} />,
+    },
+    {
+      id: 'score', label: t('backupVerificationOverview.score'), sortKey: 'score', align: 'right',
+      exportValue: (device) => device.readinessScore,
+      cell: (device) => <span className={cn('font-semibold', readinessColor(device.readinessScore))}>{device.readinessScore}</span>,
+    },
+    {
+      id: 'rto', label: t('backupVerificationOverview.estRto'), sortKey: 'rto', align: 'right',
+      exportValue: (device) => (isMinutes(device.estimatedRtoMinutes) ? device.estimatedRtoMinutes : null), cell: (device) => minutes(device.estimatedRtoMinutes),
+    },
+    {
+      id: 'rpo', label: t('backupVerificationOverview.estRpo'), sortKey: 'rpo', align: 'right',
+      exportValue: (device) => (isMinutes(device.estimatedRpoMinutes) ? device.estimatedRpoMinutes : null), cell: (device) => minutes(device.estimatedRpoMinutes),
+    },
+    {
+      id: 'risks', label: t('backupVerificationOverview.riskFactors'), sortKey: 'risks', align: 'right',
+      exportValue: (device) => device.riskFactors.length, cell: (device) => formatNumber(device.riskFactors.length),
+    },
+  ];
 }
 
 /** A tile's number leads to the list below, but only when that list shows exactly the rows it counts. */
@@ -170,6 +244,11 @@ export default function BackupVerificationOverview() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const limitText = failureTotal > failures.length
+    ? t('backupVerificationOverview.failuresLimit', { count: failures.length, total: formatNumber(failureTotal) }) : null;
+  const failureColumns = useMemo(() => failureColumnsOf(t, limitText), [t, limitText]);
+  const readinessColumns = useMemo(() => readinessColumnsOf(t), [t]);
 
   if (loading) {
     return (
@@ -274,43 +353,22 @@ export default function BackupVerificationOverview() {
               : t('backupVerificationOverview.neverVerified')}
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.device')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.type')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.started')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.filesOk')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.filesFailed')}</th>
-                  <th className="pb-2">{t('backupVerificationOverview.reason')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {failures.map((v) => (
-                  <tr key={v.id} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-medium text-foreground">
-                      <DeviceCell device={{ id: v.deviceId, name: v.deviceName ?? v.deviceId.slice(0, 8), hostname: v.deviceHostname }} showOrg={false} />
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {t(/* i18n-dynamic */ `verificationTypes.${v.verificationType}`, { defaultValue: v.verificationType.replace(/_/g, ' ') })}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">{formatTime(v.startedAt)}</td>
-                    <td className="py-2 pr-4 text-success-ink">{v.filesVerified}</td>
-                    <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
-                    <td className="py-2 text-muted-foreground">
-                      {typeof v.details?.reason === 'string' && v.details.reason.trim() ? v.details.reason.trim() : '--'}
-                      <BackupErrorDetail detail={v.details?.errorDetail} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {failureTotal > failures.length && (
-              <p className="mt-3 text-xs text-muted-foreground" data-testid="verification-failures-shown">
-                {t('backupVerificationOverview.failuresShown', { shown: failures.length, total: failureTotal })}
-              </p>
-            )}
+          <div className="mt-4">
+            <ObjectList<Verification>
+              listId="backup-verification-failures"
+              hashPrefix="failures"
+              label={t('backupVerificationOverview.recentFailures')}
+              object={t('backupVerificationOverview.failedChecks')}
+              columns={failureColumns}
+              defaultColumns={FAILURE_COLUMN_IDS}
+              source={{ kind: 'static', rows: failures }}
+              getRowId={(check) => check.id}
+              getRowLabel={deviceNameOf}
+              rowSelection={false}
+              sortAllowed={() => limitText === null}
+              testId="verification-failures"
+            />
+            {limitText && <p className="mt-3 text-xs text-muted-foreground" data-testid="verification-failures-shown">{limitText}</p>}
           </div>
         )}
       </div>
@@ -325,37 +383,20 @@ export default function BackupVerificationOverview() {
               ? t('backupVerificationOverview.allDevicesMeetTheReadinessThreshold')
               : t('backupVerificationOverview.noDevicesScoredYet')} </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.device')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.score')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.estRto')}</th>
-                  <th className="pb-2 pr-4">{t('backupVerificationOverview.estRpo')}</th>
-                  <th className="pb-2">{t('backupVerificationOverview.riskFactors')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lowDevices.map((d) => (
-                  <tr key={d.deviceId} className="border-b last:border-0">
-                    <td className="py-2 pr-4 font-medium text-foreground">
-                      <DeviceCell device={{ id: d.deviceId, name: d.deviceName ?? d.deviceId.slice(0, 8), hostname: d.deviceHostname }} showOrg={false} />
-                    </td>
-                    <td className={cn('py-2 pr-4 font-semibold', readinessColor(d.readinessScore))}>
-                      {d.readinessScore}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatMinutes(d.estimatedRtoMinutes)}
-                    </td>
-                    <td className="py-2 pr-4 text-muted-foreground">
-                      {formatMinutes(d.estimatedRpoMinutes)}
-                    </td>
-                    <td className="py-2 text-muted-foreground">{d.riskFactors.length}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-4">
+            <ObjectList<DeviceReadiness>
+              listId="backup-low-readiness"
+              hashPrefix="readiness"
+              label={t('backupVerificationOverview.lowReadinessDevices')}
+              object={t('backupVerificationOverview.lowReadinessDevices')}
+              columns={readinessColumns}
+              defaultColumns={READINESS_COLUMN_IDS}
+              source={{ kind: 'static', rows: lowDevices }}
+              getRowId={(device) => device.deviceId}
+              getRowLabel={deviceNameOf}
+              rowSelection={false}
+              testId="low-readiness"
+            />
           </div>
         )}
       </div>
