@@ -540,12 +540,14 @@ describe('restore routes', () => {
   });
 
   describe('#12638 a volume-root target needs allowOverwriteOriginals', () => {
-    function primeRestore(targetPath: string) {
+    const primeLookups = (osType?: string) =>
       selectMock
         .mockReturnValueOnce(
           chainMock([{ id: 'snap-db-1', orgId: 'org-1', deviceId: 'device-1', snapshotId: 'provider-snap-1', configId: 'cfg-1' }])
         )
-        .mockReturnValueOnce(chainMock([{ id: 'device-1', status: 'online' }]))
+        .mockReturnValueOnce(chainMock([{ id: 'device-1', status: 'online', osType }]));
+    function primeRestore(targetPath: string, osType?: string) {
+      primeLookups(osType)
         .mockReturnValueOnce(chainMock([{ provider: 's3', providerConfig: { bucket: 'breeze-backups', region: 'us-east-1' } }]));
       const row = {
         id: 'restore-1', snapshotId: 'snap-db-1', deviceId: 'device-1', restoreType: 'full', selectedPaths: [],
@@ -606,12 +608,25 @@ describe('restore routes', () => {
       expect(folders.length).toBeGreaterThan(20);
     });
 
+    // A root for macOS alone is decided once the device is known (#12747).
     it.each(needsFlag)('refuses shared case %j without the flag', async (targetPath) => {
+      primeLookups('macos');
       const res = await post({ targetPath });
       expect(res.status).toBe(400);
       expect((await res.json()).code).toBe('restore_would_overwrite_originals');
       expect(insertMock).not.toHaveBeenCalled();
     });
+
+    it.each([['linux', 201], ['macos', 400], ['windows', 400], [undefined, 400]])(
+      '/Volumes/restore on %s answers %i (#12747)', async (osType, status) => {
+        if (status === 201) primeRestore('/Volumes/restore', osType);
+        else primeLookups(osType);
+        const res = await post({ targetPath: '/Volumes/restore' });
+        expect(res.status).toBe(status);
+        expect(insertMock).toHaveBeenCalledTimes(status === 201 ? 1 : 0);
+        expect(queueCommandForExecutionMock).toHaveBeenCalledTimes(status === 201 ? 1 : 0);
+      },
+    );
 
     it.each(folders)('accepts shared folder case %j without the flag', async (targetPath) => {
       primeRestore(targetPath);

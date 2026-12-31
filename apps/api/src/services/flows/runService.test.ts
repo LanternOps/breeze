@@ -1036,6 +1036,21 @@ describe('cancelFlowRun', () => {
     expect(setOf(callsOf('update')[0]!)).toHaveProperty('cancelRequestedAt');
   });
 
+  it.each([
+    ['one site', { allowedSiteIds: ['s1'] }],
+    ['no site at all', { allowedSiteIds: [] }],
+    ['exact devices', { allowedDeviceIds: ['d1'] }],
+  ])('a caller limited to %s cannot cancel a run, whatever its status', async (_label, limit) => {
+    for (const status of ['queued', 'running', 'awaiting_approval', 'completed']) {
+      queues.select.push([{ id: RUN_ID, orgId: ORG, flowId: FLOW_ID, status }]);
+      expect(await cancelFlowRun(auth(limit as Partial<AuthContext>), RUN_ID)).toEqual({ ok: false, error: 'delegation_scope_restricted' });
+    }
+    queues.select.push([]);
+    expect(await cancelFlowRun(auth(limit as Partial<AuthContext>), RUN_ID)).toEqual({ ok: false, error: 'run_not_found' });
+    expect(callsOf('update')).toHaveLength(0);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
   it('a terminal run is already_terminal; an invisible one run_not_found', async () => {
     queues.select.push([{ id: RUN_ID, orgId: ORG, flowId: FLOW_ID, status: 'completed' }]);
     expect(await cancelFlowRun(auth(), RUN_ID)).toEqual({ ok: false, error: 'already_terminal' });

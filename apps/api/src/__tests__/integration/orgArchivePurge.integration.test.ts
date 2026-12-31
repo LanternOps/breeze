@@ -288,6 +288,7 @@ describe('archive purge sweep + tenant-erasure guard against real Postgres/BullM
       const request = await createOrgJobRequest({
         kind: 'tenant_erasure',
         subjectOrgId: liveOrgId,
+        subjectPartnerId: partnerId,
         requestedBy: adminId,
         basis: 'platform_admin',
         confirmation: 'platform@x.test',

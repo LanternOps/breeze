@@ -2639,6 +2639,7 @@
           "decommissioned": "Gerät ist entfernt",
           "timeout": "Nach 30 Minuten abgelaufen",
           "dispatchEnqueueFailed": "Nie gesendet – Einreihen in die Warteschlange fehlgeschlagen",
+          "notSentInTime": "Nicht rechtzeitig gesendet – bei Bedarf erneut starten",
           "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster"
         },
         "viewProgress": "Fortschritt anzeigen",
@@ -2718,6 +2719,16 @@
         "backToIncidents": "Zurück zu den Vorfällen",
         "severity": "Schweregrad",
         "assignedTo": "Zugewiesen an",
+        "sourceFinding": {
+          "heading": "Ausgelöst durch",
+          "s1_threat": "SentinelOne-Bedrohung",
+          "huntress_incident": "Huntress-Vorfall",
+          "edr_detection": "EDR-Erkennung",
+          "elsewhere": "Der Fund gehört zu einer anderen Organisation als der ausgewählten. Wählen Sie diese oben auf der Seite, um ihn zu öffnen.",
+          "unsure": "Es ist nicht sicher, welcher Fund das ist: Keiner oder mehr als einer passt zu dem, was der Vorfall festhält.",
+          "showList": "Funde mit diesem Namen anzeigen",
+          "failed": "Der Fund konnte nicht nachgeschlagen werden"
+        },
         "dates": {
           "detected": "Erkannt",
           "contained": "Eingedämmt",
@@ -3640,7 +3651,8 @@
       "fixes": "Fixes",
       "applications": "Anwendungen",
       "alerts": "Warnungen",
-      "deviceGroups": "Gerätegruppen"
+      "deviceGroups": "Gerätegruppen",
+      "virtualMachines": "virtuelle Maschinen"
     }
   },
   "filterBar": {
