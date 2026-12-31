@@ -93,10 +93,10 @@ function callerOrgCondition(
  * device either; the two are the same devices
  * (deviceListPatchMissing.integration.test.ts).
  */
-const outstanding = () => and(
+export const outstandingDeviceRow = (): SQL => and(
   inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]),
   ne(devices.status, 'decommissioned'),
-);
+)!;
 
 /**
  * Outstanding device count per patch id, for one page of the list. One grouped
@@ -114,7 +114,7 @@ export async function loadOutstandingDeviceCounts(
     .select({ patchId: devicePatches.patchId, count: sql<number>`count(*)::int` })
     .from(devicePatches)
     .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
-    .where(and(inArray(devicePatches.patchId, [...patchIds]), outstanding(), ...scope))
+    .where(and(inArray(devicePatches.patchId, [...patchIds]), outstandingDeviceRow(), ...scope))
     .groupBy(devicePatches.patchId);
   return new Map(rows.map((row) => [row.patchId, Number(row.count)]));
 }
@@ -132,7 +132,7 @@ export async function listOutstandingDevices(
   scope: OutstandingDeviceScope,
   page: { limit: number; offset: number },
 ): Promise<{ visible: boolean; devices: OutstandingDevice[]; total: number }> {
-  const where = and(eq(devicePatches.patchId, patchId), outstanding(), ...scope);
+  const where = and(eq(devicePatches.patchId, patchId), outstandingDeviceRow(), ...scope);
 
   const [countRow] = await db
     .select({ count: sql<number>`count(*)::int` })
