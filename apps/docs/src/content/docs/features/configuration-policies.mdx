@@ -494,7 +494,7 @@ A policy can reach a device and still not decide a feature there: a policy assig
 - **Outranked on N devices:** the open feature shows how many of the devices this policy reaches get that feature from another policy. The same count follows the feature's state in the feature list on the left, for example **Set here · Outranked on 3 devices**.
 - **Nothing shown:** no other policy wins the feature on any device this policy reaches, or the count could not be read. The page never shows "outranked on 0 devices" for a count it does not have.
 - **Applies as a restriction on N devices:** a Remote Access or Containment policy assigned to a group that matches on details the device reports, or a Peripheral Control policy assigned to a group the device is a member of but does not run in (it waits for admission, was dismissed, or the group is skipped as an execution target), only makes the device stricter there. Those devices are counted here, not as outranked. For Peripheral Control the line also says how many of them are not admitted yet: the policy applies to them in full once they are (see [Peripheral Control](/features/peripheral-control/#device-groups-that-need-review)).
-- **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Configuration** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
+- **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Applied policies** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
 
 The count covers only devices you can see, and it counts a feature this policy inherits from its [parent](#parent-policies) as well as its own. It includes other policies you cannot open, such as one managed by your MSP, without naming them. An inactive policy is counted as if it were active, so you can see what activating it would change.
 
@@ -536,16 +536,16 @@ Examples of shipped defaults:
 
 Each row on the Defaults page includes a **Create override policy** shortcut that opens the policy editor pre-configured for that feature, so you can add a partner- or org-level override without navigating away.
 
-### Defaults in the Effective Configuration tab
+### Defaults in the Applied policies tab
 
-When a device has no policy assigned for a particular feature, the **Effective Configuration** tab on the device page attributes that value to **Breeze Defaults** and lists it under **Not enforced**, making it clear that the setting comes from the built-in layer rather than an explicit policy. **Remote Access** and **Privileged Access** apply their defaults to every device, so they are not in that list; they get a card once a policy sets them.
+When a device has no policy assigned for a particular feature, the **Applied policies** tab on the device page attributes that value to **Breeze Defaults** and lists it under **Not enforced**, making it clear that the setting comes from the built-in layer rather than an explicit policy. **Remote Access** and **Privileged Access** apply their defaults to every device, so they are not in that list; they get a card once a policy sets them.
 
 ## Viewing effective configuration
 
 To see the merged settings a specific device will receive:
 
 1. Navigate to the device's detail page.
-2. Open the **Effective Configuration** tab.
+2. Open the **Applied policies** tab.
 3. The page shows the resolved settings for each feature type. Each card reads **From &lt;policy&gt; · via &lt;level&gt;**: the policy that won the feature and the level it arrived through (Device, Device group, Site, Organization or All organizations). A feature that uses an item from elsewhere (an update ring, a software policy, a backup profile) names it. The policy name links to its page when you can open it; a technician in one organization sees an MSP-managed policy by name, marked **Managed by your MSP**, without a link. Features no assigned policy covers come from **Breeze Defaults**. When the assigned policy has no link for a feature and the value came from its [parent policy](#parent-policies) instead, the card also shows **"Based on &lt;parent name&gt;"**. Two kinds of inheritance can stack: precedence (which *policy* is assigned and wins) and the parent relationship (which *policy's own settings* apply).
 4. The **Precedence** table lists every assigned policy, led by the rule: *Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.* A feature a policy links but lost is struck through, and the row says in plain text which policy replaced it and why:
    - **set at a more specific level**: the winner is assigned closer to the device;
@@ -635,7 +635,7 @@ When calling the features endpoints, the `featureType` value must be one of: `pa
 
 **Policy not applying to a device**
 
-Check that the policy is assigned at some level in the hierarchy. Open the device's Effective Configuration tab — if the policy is not listed in the inheritance chain, it has not been assigned to any scope the device belongs to.
+Check that the policy is assigned at some level in the hierarchy. Open the device's Applied policies tab — if the policy is not listed in the inheritance chain, it has not been assigned to any scope the device belongs to.
 
 **Compliance check not running**
 
