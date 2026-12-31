@@ -151,6 +151,8 @@ export type RestoreSnapshot = {
   seedProtectedSince?: string | null;
   coverageKind?: string | null;
   id: string;
+  /** The backup job that made it. */
+  jobId?: string | null;
   label: string | null;
   deviceId?: string | null;
   deviceName?: string | null;
@@ -257,7 +259,7 @@ export default function RestoreSnapshotStep({
       ) : (
         <>
           <div className="space-y-2">
-            <label htmlFor="restore-device-select" className="text-xs font-medium text-muted-foreground">
+            <label htmlFor="restore-device-select" className="block text-xs font-medium text-muted-foreground">
               {t('restoreWizard.device')}
             </label>
             <select
