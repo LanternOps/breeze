@@ -165,6 +165,8 @@ export interface ObjectAction<Row, Q> {
   label: string;
   /** The name on the menu of this one row, where it differs from `label`. */
   rowLabel?: (row: Row) => string | undefined;
+  /** What a screen reader calls the inline button of this row, where the visible word alone does not say which row. Contains that word. */
+  accessibleName?: (row: Row) => string;
   permission?: string; // `resource:action`; absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
   /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */

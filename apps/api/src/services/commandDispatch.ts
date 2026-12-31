@@ -17,6 +17,7 @@ import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { agentRunsPamCleanup } from './pamAgentCapability';
 import {
   commandIncarnationAcceptedForCallerCondition,
   commandIncarnationIsCurrentCondition,
@@ -43,6 +44,9 @@ import './installPatchesRevalidation';
 // Side-effect import: registers the requester re-check for reboot, shutdown,
 // containment and software install.
 import './deviceActionCommandRevalidation';
+// Side-effect import: registers the `pam_apply_v2` window check.
+import './pamApplyRevalidation';
+import './pamCleanupHold';
 
 type DeviceCommandRow = typeof deviceCommands.$inferSelect;
 
@@ -501,7 +505,10 @@ export async function claimPendingCommandsForDevice(
       unsupportedProtocolTypes.push('agent_rollback_v1');
     }
     if (targetRole === 'agent' && capabilities?.pamLifetimeProtocolVersion !== 2) {
-      unsupportedProtocolTypes.push('pam_apply_v2', 'pam_cleanup_v2');
+      unsupportedProtocolTypes.push('pam_apply_v2');
+      // A cleanup only takes rights away: a build that knows it gets it while
+      // its elevation check is unavailable too.
+      if (!agentRunsPamCleanup(capabilities)) unsupportedProtocolTypes.push('pam_cleanup_v2');
     }
     // Recovery must remain deliverable while the normal PAM capability is 0,
     // but only builds implementing the evidence-preserving reset may claim it.

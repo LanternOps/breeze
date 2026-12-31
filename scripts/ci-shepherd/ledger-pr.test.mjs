@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -9,6 +8,7 @@ import { LEDGER_PATH } from '../../.github/scripts/flaky-ledger.mjs';
 import { createWorld } from './fake-world.mjs';
 import { createGitHub } from './github.mjs';
 import { LEDGER_BRANCH_PREFIX, ledgerPrTick, readMainLedger, renderLedgerPr } from './ledger-pr.mjs';
+import { tempDir } from './test-temp.mjs';
 import { createWriter, gitCli, readOnlyGitHub } from './writer.mjs';
 
 // The rolling ledger PR (W06c C3, #10750): a temp git repo stands in for the
@@ -36,7 +36,7 @@ const proposal = (over = {}) => ({
 // origin (bare) with main holding an empty ledger; `checkout` = the
 // shepherd's clone, detached at origin/main as run.sh leaves it.
 function repos() {
-  const root = mkdtempSync(join(tmpdir(), 'ci-shepherd-ledger-pr-'));
+  const root = tempDir('ledger-pr');
   const origin = join(root, 'origin.git');
   const seed = join(root, 'seed');
   const checkout = join(root, 'checkout');

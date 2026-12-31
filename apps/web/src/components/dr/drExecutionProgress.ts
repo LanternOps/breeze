@@ -66,10 +66,11 @@ type Dispatch = { groupId?: unknown; deviceId?: unknown; error?: unknown };
 
 /**
  * What an ended run came to for a device whose stored result is still
- * `pending`. The results are worked out before a group is sent and again some
- * seconds later; a run that ends in between has only the record of the sending.
- * The server names the group it sends (`activeGroupId`) before it does, so
- * without a record of its own a device of that group may have got its work too.
+ * `pending`. The server stores what it sends and the results together, so this
+ * is a run of an earlier version. That one stored the results before it sent a
+ * group and again some seconds later: a run that ended in between has only the
+ * record of the sending. It named the group (`activeGroupId`) before it sent it,
+ * so a device of that group without a record may have got its work too.
  */
 function unsettledDevice(results: RecordBag | null | undefined, groupId: string, deviceId: string): Pick<DeviceProgress, 'status' | 'error'> {
   const recorded = (key: string) => (Array.isArray(results?.[key]) ? (results[key] as Array<Dispatch | null>) : [])

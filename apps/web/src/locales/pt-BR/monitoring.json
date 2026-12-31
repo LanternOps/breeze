@@ -785,6 +785,7 @@
     "title": "Monitores efetivos",
     "empty": "Nenhum monitor se aplica a este dispositivo.",
     "error": "Não foi possível carregar os monitores efetivos.",
+    "resetConfirm": "Redefinir o escalonamento do monitor “{{monitor}}” em {{device}}? Isso zera o contador de recorrência e retoma as respostas automáticas. Não fecha o episódio aberto nem resolve o alerta.",
     "monitor": "Nome do monitor",
     "kind": "Tipo",
     "policy": "Política de origem",
