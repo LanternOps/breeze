@@ -13,6 +13,8 @@ import {
   stampDenialsSince,
   type StoredRule,
 } from './softwarePolicyRuleLists';
+import { matchesSoftwareRule } from './softwarePolicyService';
+import { matchesRuleName } from './softwareRuleNameMatch';
 
 const OLD = '2027-01-01T00:00:00.000Z';
 const NOW = new Date('2027-02-01T00:00:00.000Z');
@@ -40,6 +42,19 @@ describe('softwareRuleIdentity', () => {
 
   it('reads name and vendor without case and outer spaces', () => {
     expect(softwareRuleIdentity({ ...rule, name: ' EXAMPLE reader ', vendor: 'example ' })).toBe(softwareRuleIdentity(rule));
+  });
+
+  // The Kelvin sign and the long s lower or upper to an ASCII letter, but the matcher keeps them apart from it.
+  it.each([
+    ['Kit', 'kIT'], ['Kit', '\u212Ait'], ['Set', '\u017Fet'], ['\u00C4pp', '\u00E4pp'], ['\u03A3', '\u03C2'], ['Stra\u00DFe', 'STRASSE'], ['\u0130x', 'i\u0307x'],
+  ])('tells the names %s and %s apart exactly when the matcher does', (a, b) => {
+    expect(softwareRuleIdentity({ name: a }) === softwareRuleIdentity({ name: b })).toBe(matchesRuleName(a, b, { literal: true }));
+  });
+
+  it('compares vendors as the evaluator does, which is not how it compares names', () => {
+    const installed = { name: 'A', version: null, vendor: '\u212Ait', catalogId: null };
+    expect(matchesSoftwareRule(installed, { name: 'A', vendor: 'Kit' })).toBe(true);
+    expect(softwareRuleIdentity({ name: 'A', vendor: '\u212Ait' })).toBe(softwareRuleIdentity({ name: 'A', vendor: 'Kit' }));
   });
 
   it.each([
@@ -173,6 +188,19 @@ describe('addsListEntries', () => {
   });
 });
 
+describe('two names that only toLowerCase makes equal', () => {
+  const stored = { software: [], denied: [{ name: 'Kit', since: OLD }] };
+  const next = { software: [], denied: [{ name: 'Kit' }, { name: '\u212Ait' }] };
+
+  it('the second one is a new entry', () => {
+    expect(addsListEntries(stored, next)).toBe(true);
+  });
+
+  it('the second one does not inherit the since of the first', () => {
+    expect(stampDenialsSince(stored, next, 'allowlist', NOW).denied!.map((rule) => rule.since)).toEqual([OLD, NOW_ISO]);
+  });
+});
+
 describe('rulesCanMeet', () => {
   const cases: Array<[string, StoredRule, StoredRule, boolean]> = [
     ['equal names, whatever the case', { name: 'Example Reader' }, { name: ' example READER ' }, true],
@@ -230,6 +258,11 @@ describe('ruleListSaveRefusal', () => {
 
   it('refuses it when the mode under which it was stored changes: there it was no pair', () => {
     expect(ruleListSaveRefusal({ mode: 'blocklist', rules: pair }, pair, 'allowlist')?.body.code).toBe('SOFTWARE_TITLE_REQUIRED');
+  });
+
+  it.each(['blocklist', 'audit'] as const)('a leftover denied list on %s does not refuse a new software rule: nothing is required there', (mode) => {
+    const stored = { mode, rules: { software: [{ name: 'B' }], denied: pair.denied } };
+    expect(ruleListSaveRefusal(stored, { software: [{ name: 'B' }, { name: 'A' }], denied: pair.denied }, mode)).toBeNull();
   });
 
   it('refuses a permitted rule that becomes required beside its stored denial, and names both', () => {

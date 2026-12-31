@@ -527,7 +527,9 @@ registerTool({
       }
 
       if (nextRules) {
-        if (!hasSoftwareRule(normalizeSoftwarePolicyRules(nextRules))) {
+        // The stored executable rules stay, and a policy may hold only those (as the REST PATCH).
+        const resulting = normalizeSoftwarePolicyRules(nextRules);
+        if (!hasSoftwareRule(resulting) && (resulting.executable?.length ?? 0) === 0) {
           return JSON.stringify({ error: 'At least one software rule is required' });
         }
         updates.rules = nextRules;
