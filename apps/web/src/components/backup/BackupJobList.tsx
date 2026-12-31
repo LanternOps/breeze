@@ -19,7 +19,7 @@ import { asList, hasList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
 import UnfinishedBackupNotice, { type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
 import { checkPassBytes, derivePendingPhase, type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
@@ -281,7 +281,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     errorCount: raw.errorCount ?? 0,
     errorDetail: cleanedErrorLog,
     skipped,
-    errorSeverity: skipped ? 'neutral' : raw.warning || status === 'completed' ? 'warning'
+    errorSeverity: skipped || isInterruptedBackup({ status, failureCause: raw.failureCause }) ? 'neutral' : raw.warning || status === 'completed' ? 'warning'
       : status === 'checkpointed' ? 'neutral' : 'error',
     failureCategory: raw.failureCategory ?? null,
     failureCause: raw.failureCause ?? null,
@@ -601,14 +601,20 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       card: 'field',
       cell: (job) => {
         const status = statusConfig[job.status] ?? statusConfig.queued;
+        const interrupted = isInterruptedBackup(job);
         const statusLabel = (job.status === 'checkpointed' && laterPartLabel(job, t))
+          || (interrupted && t('backupJobList.interrupted'))
           || (statusLabels[job.status] ?? statusLabels.queued);
         const StatusIcon = status.icon;
         const { isStalled, stalledMinutes, waitLabel } = liveOf(job);
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             <span
-              className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium', status.className)}
+              data-testid="backup-job-status"
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium',
+                interrupted ? INTERRUPTED_STATUS_CLASS : status.className,
+              )}
             >
               <StatusIcon className={cn('h-3.5 w-3.5', job.status === 'running' && 'animate-spin')} />
               {job.status === 'checkpointed' ? <span data-testid="backup-job-checkpointed">{statusLabel}</span> : statusLabel}

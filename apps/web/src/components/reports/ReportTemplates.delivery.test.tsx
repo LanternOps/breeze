@@ -50,7 +50,7 @@ describe('ReportTemplates — template dialogs ask for recipients (#8796)', () =
     vi.clearAllMocks();
     recipientResponse = () => ok({ id: 'r-1' }, 201);
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
-      if (url === '/orgs/organizations/org-1/contacts') {
+      if (url === '/orgs/organizations/org-1/contacts?limit=100') {
         return ok({
           data: [
             { id: 'c-1', name: 'Pat Owner', email: 'pat@acme.test' },
@@ -135,13 +135,13 @@ describe('ReportTemplates — template dialogs ask for recipients (#8796)', () =
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/reports/rep-9/edit'));
     expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', message: expect.stringMatching(/recipients/i) }),
+      expect.objectContaining({ type: 'error', message: expect.stringContaining('Pat Owner') }),
     );
   });
 
   it('one refused contact does not stop the others from being attached', async () => {
     fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
-      if (url === '/orgs/organizations/org-1/contacts') {
+      if (url === '/orgs/organizations/org-1/contacts?limit=100') {
         return ok({
           data: [
             { id: 'c-1', name: 'Pat Owner', email: 'pat@acme.test' },

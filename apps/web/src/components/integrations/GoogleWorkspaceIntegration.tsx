@@ -96,7 +96,10 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
           return;
         }
         setLoadError(
-          `Failed to load connection (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
+          t("googleWorkspaceIntegration.loadConnectionFailedStatus", {
+            status: res.status,
+            reason: String((json as Record<string, unknown>).error ?? res.statusText),
+          }),
         );
         return;
       }
@@ -110,7 +113,9 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       }
     } catch (err) {
       setLoadError(
-        `Failed to load connection: ${err instanceof Error ? err.message : "Network error"}`,
+        t("googleWorkspaceIntegration.loadConnectionFailed", {
+          reason: err instanceof Error ? err.message : t("googleWorkspaceIntegration.networkError"),
+        }),
       );
     }
   }, [orgScope]);
@@ -515,7 +520,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
               <span className="text-foreground">
                 {connection?.lastVerifiedAt
                   ? formatDateTime(connection.lastVerifiedAt)
-                  : "Never"}
+                  : t("googleWorkspaceIntegration.never")}
               </span>
             </div>
           </div>

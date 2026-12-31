@@ -70,7 +70,7 @@ vi.mock('drizzle-orm', async () => {
 function chainMock(terminalValue: any) {
   const handler: ProxyHandler<any> = {
     get(_target, prop) {
-      if (prop === 'then') return undefined; // not a thenable
+      if (prop === 'then') return (resolve: any) => resolve(terminalValue);
       return (..._args: any[]) => new Proxy(
         () => Promise.resolve(terminalValue),
         {
@@ -115,6 +115,7 @@ vi.mock('../db/schema', () => ({
   softwareDeployments: { id: 'id', orgId: 'org_id', softwareVersionId: 'software_version_id', dependencyFingerprint: 'dependency_fingerprint', createdAt: 'created_at', dispatchedAt: 'dispatched_at' },
   deploymentResults: { id: 'dr_id', deploymentId: 'deployment_id', deviceId: 'device_id', status: 'status', startedAt: 'started_at', completedAt: 'completed_at', exitCode: 'exit_code', output: 'output', errorMessage: 'error_message', retryCount: 'retry_count', deviceCommandId: 'device_command_id' },
   softwareInventory: { deviceId: 'device_id', name: 'name' },
+  deviceSoftwareInventoryState: { deviceId: 'device_id', confirmedAt: 'confirmed_at' },
   devices: {
     id: 'id',
     orgId: 'org_id',

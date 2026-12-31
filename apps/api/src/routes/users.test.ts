@@ -2088,6 +2088,64 @@ describe('user routes', () => {
       expect(eq).not.toHaveBeenCalledWith({ __column: 'partners.id' }, 'other-partner');
     });
 
+    // The web learns the partner's Service Management mode from here for
+    // organization users: GET /orgs/partners/me is for partner users.
+    describe('serviceManagementMode', () => {
+      const selectAnswer = (rows: unknown[]) => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      }) as any;
+      const as = (shape: Record<string, unknown>) =>
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', { ...shape, user: { id: 'user-123', email: 'admin@example.com' } });
+          return next();
+        });
+      const readMe = async (partnerRow: Record<string, unknown> | null, query = '') => {
+        vi.mocked(db.select).mockReset()
+          .mockReturnValueOnce(selectAnswer([meRow()]))
+          .mockReturnValue(selectAnswer(partnerRow ? [partnerRow] : []));
+        const res = await app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(200);
+        return await res.json() as Record<string, unknown>;
+      };
+
+      it.each(['native', 'external', 'off'])('answers %s to an organization user', async (mode) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe({ serviceManagementMode: mode })).serviceManagementMode).toBe(mode);
+      });
+
+      it('answers it to a partner user too', async () => {
+        expect((await readMe({ serviceManagementMode: 'off' })).serviceManagementMode).toBe('off');
+      });
+
+      it.each([
+        ['a value it does not know', { serviceManagementMode: 'brand_new' }],
+        ['no partner row', null],
+      ])('answers native for %s', async (_case, row) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe(row)).serviceManagementMode).toBe('native');
+      });
+
+      it('takes the partner from the session, never from the request, and answers nothing else of it', async () => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        vi.mocked(eq).mockClear();
+        const body = await readMe(
+          { serviceManagementMode: 'off', serviceManagementPsaConnectionId: 'conn-1', name: 'Acme MSP' },
+          '?partnerId=other-partner',
+        );
+        expect(body.serviceManagementMode).toBe('off');
+        expect(vi.mocked(eq).mock.calls.flat()).toContain('partner-123');
+        expect(vi.mocked(eq).mock.calls.flat()).not.toContain('other-partner');
+        expect(JSON.stringify(body)).not.toMatch(/conn-1|Acme MSP/);
+      });
+
+      it('leaves the field out for a session without a partner', async () => {
+        as({ scope: 'system', partnerId: null, orgId: null });
+        expect(await readMe({ serviceManagementMode: 'off' })).not.toHaveProperty('serviceManagementMode');
+      });
+    });
+
     it.each([
       ['missing partner row', []],
       ['missing language', [{ settings: {} }]],
