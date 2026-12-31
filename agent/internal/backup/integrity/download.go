@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -169,6 +171,11 @@ func downloadAndCheck(ctx context.Context, dl Downloader, p providers.BackupProv
 		return res, nil, err
 	}
 	if dlErr := dl(ctx, primary, key, dest); dlErr != nil {
+		if ctx.Err() != nil || errors.Is(dlErr, providers.ErrStorageSessionUnavailable) || extsort.IsFull(dlErr) {
+			// Not about the object: the caller must not take the vault
+			// copy's result for a verdict on the backup.
+			return CheckResult{}, nil, fmt.Errorf("%w (vault copy: %v)", dlErr, err)
+		}
 		return CheckResult{}, nil, fmt.Errorf("%w; reading primary storage instead also failed: %v", err, dlErr)
 	}
 	res, err = check(dest)

@@ -116,29 +116,44 @@ func (r *driveRoom) take(ctx context.Context, dir, path string, size int64) (rel
 	}
 }
 
-// checkRoom is for files whose size is not known in advance: need bytes must
-// fit beside the reserve.
-func checkRoom(dir string, need int64) error {
+// reserve is what must stay free on a volume of the given size: before a file
+// is written, and while it is written.
+type reserve func(total uint64) (before, during uint64)
+
+// fileReserve leaves other programs half of keepFree while a file is written.
+var fileReserve reserve = func(total uint64) (uint64, uint64) { return keepFree(total), keepFree(total) / 2 }
+
+// listReserve is for the manifest and the list of files of an integrity check.
+// They are small, so a drive with little room does not prevent the check.
+var listReserve reserve = func(total uint64) (uint64, uint64) {
+	keep := min(keepFree(total), 2<<30)
+	return keep, keep
+}
+
+// check is for files whose size is not known in advance: need bytes must fit
+// beside the reserve.
+func (r reserve) check(dir string, need int64) error {
 	free, total, err := driveSpace(dir)
-	if least := uint64(max(need, 0)) + keepFree(total); err == nil && free < least {
+	before, _ := r(total)
+	if least := uint64(max(need, 0)) + before; err == nil && free < least {
 		return &noRoomError{dir, least, free}
 	}
 	return nil
 }
 
-// roomLeft fails once other programs, or a file larger than announced, have
-// used up half of the reserve.
-func roomLeft(dir string) error {
+// left fails once other programs, or a file larger than announced, have used
+// up more than a running write may.
+func (r reserve) left(dir string) error {
 	free, total, err := driveSpace(dir)
-	if least := keepFree(total) / 2; err == nil && free < least {
+	if _, least := r(total); err == nil && free < least {
 		return &noRoomError{dir, least, free}
 	}
 	return nil
 }
 
-// watchRoom returns a context for one download into dir that ends with
-// errNoRoom as its cause when roomLeft fails.
-func watchRoom(ctx context.Context, dir string) (context.Context, context.CancelFunc) {
+// watch returns a context for one download into dir that ends with errNoRoom
+// as its cause when left fails.
+func (r reserve) watch(ctx context.Context, dir string) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	var written atomic.Int64
 	report := func(n int64) {
@@ -146,7 +161,7 @@ func watchRoom(ctx context.Context, dir string) (context.Context, context.Cancel
 			return
 		}
 		written.Store(0)
-		if err := roomLeft(dir); err != nil {
+		if err := r.left(dir); err != nil {
 			cancel(err)
 		}
 	}

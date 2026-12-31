@@ -130,9 +130,9 @@ func verifyIntegrity(ctx context.Context, provider providers.BackupProvider, sna
 		return result, err
 	}
 	defer release()
-	entries := entrySpool{dir: scratch, room: roomLeft}
+	entries := entrySpool{dir: scratch, room: listReserve.left}
 	defer entries.close()
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, &entries)
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, listReserve, &entries)
 	if err != nil {
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result, err
@@ -336,7 +336,7 @@ func checkedFileOutcome(ctx context.Context, phase string, provider providers.Ba
 		dlErr = downloadWithDeadline(ctx, p, key, local, deadline)
 		return dlErr
 	}
-	fileCtx, stop := watchRoom(ctx, root)
+	fileCtx, stop := fileReserve.watch(ctx, root)
 	defer stop()
 	check, warnings, err := integrity.DownloadCheckedVia(fileCtx, dl, provider, file.BackupPath, dest, storedBytes(file), e)
 	if ctx.Err() == nil && err != nil {
@@ -344,7 +344,8 @@ func checkedFileOutcome(ctx context.Context, phase string, provider providers.Ba
 		if why == nil {
 			why = localCause(dlErr, root)
 		}
-		if isNoRoom(context.Cause(fileCtx)) {
+		// A complete object has its verdict, however full the drive is now.
+		if integrity.FailureCode(err) == "" && isNoRoom(context.Cause(fileCtx)) {
 			why = errNoRoom
 		}
 		if why != nil {
@@ -409,18 +410,18 @@ func unattestedVerifyWarnings(e *integrity.Expectation) []string {
 // verify or test restore into workDir ("" = the OS temp dir). A problem that
 // ends the run with a failed result is returned as failure (the result's
 // Error); err is set only when the caller's ctx ended or when the drive has
-// no room for the manifest (isNoRoom).
-func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions, sinks ...*entrySpool) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
+// no room for the manifest beside the reserve (isNoRoom).
+func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions, room reserve, sinks ...*entrySpool) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
 	if err := opts.Integrity.CheckSnapshot(snapshotID); err != nil {
 		return nil, nil, err.Error(), "", nil
 	}
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	if err := checkRoom(workDir, 0); err != nil {
+	if err := room.check(workDir, 0); err != nil {
 		return nil, nil, "", "", err
 	}
-	fetchCtx, stop := watchRoom(runCtx, workDir)
+	fetchCtx, stop := room.watch(runCtx, workDir)
 	defer stop()
-	src, warnings, dlErr := openVerifiedManifest(fetchCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity, checkRoom)
+	src, warnings, dlErr := openVerifiedManifest(fetchCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity, room.check)
 	if dlErr == nil {
 		defer src.Close()
 		_, dlErr = src.File()
@@ -432,7 +433,8 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 		if isNoRoom(dlErr) {
 			return nil, nil, "", "", dlErr
 		}
-		if cause := context.Cause(fetchCtx); runCtx.Err() == nil && isNoRoom(cause) {
+		damaged := integrity.FailureCode(dlErr) != "" || errors.Is(dlErr, manifestsource.ErrInvalid)
+		if cause := context.Cause(fetchCtx); runCtx.Err() == nil && !damaged && isNoRoom(cause) {
 			return nil, nil, "", "", cause
 		}
 		if endsVerifyRun(dlErr) {
@@ -454,7 +456,7 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 	var reset func()
 	if len(sinks) > 0 {
 		// The list of entries takes about as much room as the manifest.
-		if err := checkRoom(workDir, src.LogicalSize()); err != nil {
+		if err := room.check(workDir, src.LogicalSize()); err != nil {
 			return nil, nil, "", "", err
 		}
 		keep, reset = sinks[0].add, sinks[0].reset
@@ -551,9 +553,9 @@ func testRestore(ctx context.Context, provider providers.BackupProvider, snapsho
 		return result, err
 	}
 	defer release()
-	entries := entrySpool{dir: scratch, room: roomLeft}
+	entries := entrySpool{dir: scratch, room: fileReserve.left}
 	defer entries.close()
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, &entries)
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, fileReserve, &entries)
 	if err != nil {
 		return result, err
 	}
@@ -617,7 +619,7 @@ func testRestore(ctx context.Context, provider providers.BackupProvider, snapsho
 		var destPaths []string
 		var pathErrs []error
 		if claimErr == nil {
-			claimErr = roomLeft(scratch)
+			claimErr = fileReserve.left(scratch)
 		}
 		if claimErr == nil {
 			destPaths, pathErrs, claimErr = claimDestinations(restoreDir, files, offset, claims)

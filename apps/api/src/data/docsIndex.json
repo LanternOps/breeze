@@ -3240,7 +3240,7 @@
       {
         "heading": "Free space on the device",
         "anchor": "free-space-on-the-device",
-        "text": "Both checks keep space free on the drive that holds the Breeze data folder: 5% of the drive, but at least 10 GB and at most 50 GB, or 10% on a drive smaller than 100 GB. A test restore needs room for the files it is working on, not for the whole snapshot. An integrity check only writes the list of files.\n\nA file that does not fit is not checked. It does not count as failed. The verification ends as **Partial**, and the history says how many files were left out and why. Free up space on the drive, then run the verification again."
+        "text": "A test restore writes files to the drive that holds the Breeze data folder. It keeps 5% of that drive free, but at least 10 GB and at most 50 GB, or 10% on a drive smaller than 100 GB. It needs room for the files it is working on, not for the whole snapshot.\n\nAn integrity check only writes the list of files. It needs room for that list and up to 2 GB more, so it also runs on a drive with little free space.\n\nA file that does not fit is not checked. It does not count as failed. The verification ends as **Partial**, and the history says how many files were left out and why. Free up space on the drive, then run the verification again."
       },
       {
         "heading": "Running a Verification",

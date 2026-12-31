@@ -578,7 +578,7 @@ func TestLegacyManifestLocation(t *testing.T) {
 					t.Fatal("unexpected retained bytes, file or eager digest", err)
 				}
 			case "verify":
-				_, _, failure, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
+				_, _, failure, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{}, listReserve)
 				if err != nil || failure != "" {
 					t.Fatal(failure, err)
 				}
@@ -620,7 +620,7 @@ func TestManifestPartFailures(t *testing.T) {
 			case "disk":
 				p.partErr = providers.CheckManifestSpace(t.TempDir(), 1<<62)
 			}
-			_, _, msg, code, err := downloadVerifyManifest(t.Context(), ctx, p, "s1", t.TempDir(), opts)
+			_, _, msg, code, err := downloadVerifyManifest(t.Context(), ctx, p, "s1", t.TempDir(), opts, listReserve)
 			want := manifestDownloadError(ctx, opts, p.partErr)
 			if mode == "disk" { // this computer's problem: not a failed backup
 				want = ""
@@ -649,7 +649,7 @@ func TestLegacyWorkDirs(t *testing.T) {
 		dir := t.TempDir()
 		p := &manifestProbe{vectorStore: vectorStore{vectorKey: []byte(`{"files":[]}`)}}
 		if verify {
-			_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
+			_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{}, listReserve)
 			if err != nil || msg != "" {
 				t.Fatal(msg, err)
 			}
@@ -689,7 +689,7 @@ func TestSingleRootDiskFull(t *testing.T) {
 	if err == nil || err.Error() != "download manifest: download manifest: "+syscall.ENOSPC.Error() {
 		t.Errorf("restore: %v", err)
 	}
-	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
+	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{}, listReserve)
 	if !isNoRoom(err) || msg != "" {
 		t.Errorf("verify: %q %v", msg, err)
 	}
@@ -698,7 +698,7 @@ func TestSingleRootDiskFull(t *testing.T) {
 func TestSegmentDiskFullMessage(t *testing.T) {
 	v := committedVector(t, "one")
 	p := &manifestProbe{vectorStore: v.store(), partErr: syscall.ENOSPC}
-	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
+	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{}, listReserve)
 	if msg != "" || !isNoRoom(err) {
 		t.Fatalf("verify: %q %v", msg, err)
 	}
