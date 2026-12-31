@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 function source(path: string): string {
   return readFileSync(resolve(__dirname, '..', path), 'utf8');
@@ -52,20 +52,30 @@ describe('Redis connection timeout ownership', () => {
     `, 'ee/workspace/src/example.ts')).toEqual([3, 4, 5]);
   });
 
-  it('requires an explicit timeout on shared-client duplicates throughout the API and extensions', () => {
-    const repo = resolve(__dirname, '../../../..');
-    const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+  describe('throughout the API and extensions', () => {
+    const roots = ['apps/api/src', 'ee'];
+    const scanned = new Map<string, number>();
     const failures: string[] = [];
-    for (const root of ['apps/api/src', 'ee']) {
-      const files = ts.sys.readDirectory(resolve(repo, root), extensions, ['**/node_modules/**', '**/dist/**']);
-      expect(files.length, root).toBeGreaterThan(0);
-      for (const file of files) {
-        const path = relative(repo, file).split('\\').join('/');
-        const lines = missingTimeouts(readFileSync(file, 'utf8'), path);
-        for (const line of lines) failures.push(`${path}:${line}`);
+
+    // Reads every source file, which takes longer than one test may on a busy machine.
+    beforeAll(() => {
+      const repo = resolve(__dirname, '../../../..');
+      const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+      for (const root of roots) {
+        const files = ts.sys.readDirectory(resolve(repo, root), extensions, ['**/node_modules/**', '**/dist/**']);
+        scanned.set(root, files.length);
+        for (const file of files) {
+          const path = relative(repo, file).split('\\').join('/');
+          const lines = missingTimeouts(readFileSync(file, 'utf8'), path);
+          for (const line of lines) failures.push(`${path}:${line}`);
+        }
       }
-    }
-    expect(failures, 'Redis duplicates must declare their commandTimeout option').toEqual([]);
+    }, 120_000);
+
+    it('requires an explicit timeout on shared-client duplicates', () => {
+      for (const root of roots) expect(scanned.get(root), root).toBeGreaterThan(0);
+      expect(failures, 'Redis duplicates must declare their commandTimeout option').toEqual([]);
+    });
   });
 
   it('scopes the command deadline to the shared request client', () => {

@@ -2563,8 +2563,7 @@
       "os": "OS",
       "profile": "Profil",
       "active": "Active",
-      "updated": "Mise à jour",
-      "actions": "Actions"
+      "updated": "Mise à jour"
     },
     "emptyHint": "Créez une référence pour y comparer les appareils et l’appliquer.",
     "os": {
@@ -2751,7 +2750,6 @@
       "devices": "Dispositifs",
       "created": "Création",
       "expires": "Expiration",
-      "actions": "Actions",
       "requestedBy": "Demandé par"
     },
     "approvalFilters": {
@@ -2773,6 +2771,7 @@
       "you": "Vous",
       "requesterLoading": "Chargement du nom...",
       "requesterUnnamed": "Autre utilisateur (nom non disponible)",
+      "ownRequest": "Une autre personne doit approuver votre demande.",
       "namesLoading": "Chargement des noms des appareils...",
       "unnamedDevices_one": "{{count}} autre appareil dont le nom ne peut pas être affiché",
       "unnamedDevices_other": "{{count}} autres appareils dont les noms ne peuvent pas être affichés"

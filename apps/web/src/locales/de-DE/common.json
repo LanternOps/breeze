@@ -894,12 +894,16 @@
       "searching": "Wird gesucht…",
       "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen zu durchsuchen.",
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
+      "searchingIdentifiers": "Seriennummern und Adressen werden durchsucht…",
+      "identifiersFailed": "Seriennummern und Adressen konnten nicht durchsucht werden.",
+      "flowsFailed": "Abläufe konnten nicht durchsucht werden.",
       "navigationHint": "Mit den Pfeiltasten navigieren, mit Enter öffnen",
       "closeHint": "Mit Esc schließen",
       "sections": {
         "quick-actions": "Schnellaktionen",
         "recent": "Zuletzt verwendet",
         "devices": "Geräte",
+        "devices-by-identifier": "Geräte nach Adresse oder Seriennummer",
         "scripts": "Skripte",
         "alerts": "Warnmeldungen",
         "pages": "Seiten",
@@ -907,6 +911,11 @@
         "settings": "Einstellungen",
         "recent-devices": "Zuletzt geöffnete Geräte",
         "recent-pages": "Zuletzt besucht"
+      },
+      "match": {
+        "serialNumber": "Seriennummer: {{value}}",
+        "macAddress": "MAC-Adresse: {{value}}",
+        "ipAddress": "IP-Adresse: {{value}}"
       },
       "actions": {
         "newDevice": "Neues Gerät",
@@ -2138,6 +2147,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",
+          "approvalCheckFailed": "Die gewählten Einträge konnten nicht erneut gelesen werden, daher wurde nichts genehmigt. Wiederholen.",
           "saveEntryFailed": "Eintrag konnte nicht gespeichert werden. Wiederholen.",
           "loadTimesheetFailed": "Der Stundenzettel konnte nicht geladen werden.",
           "refreshTimesheetFailed": "Der Stundenzettel konnte nicht aktualisiert werden. Die Einträge unten sind möglicherweise veraltet.",
@@ -2147,6 +2157,9 @@
           "bulkSkipped": "{{updated}} aktualisiert, {{skipped}} übersprungen ({{reasons}})",
           "bulkApproved": "{{count}} genehmigt",
           "bulkUnapproved": "{{count}} nicht genehmigt",
+          "leftOut_one": "{{count}} Eintrag wurde ausgelassen, weil er inzwischen geändert, genehmigt oder gelöscht wurde: {{entries}}",
+          "leftOut_other": "{{count}} Einträge wurden ausgelassen, weil sie inzwischen geändert, genehmigt oder gelöscht wurden: {{entries}}",
+          "andMore": "{{entries}} und {{count}} weitere",
           "entryUpdated": "Eintrag aktualisiert",
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
@@ -2163,6 +2176,24 @@
           "other_other": "{{count}} konnten nicht geändert werden"
         },
         "title": "Stundenzettel",
+        "views": {
+          "label": "Ansichten der Zeiterfassung",
+          "week": "Woche",
+          "unapproved": "Nicht genehmigt"
+        },
+        "unapproved": {
+          "intro": "Abgeschlossene Einträge aus allen Wochen, die noch nicht genehmigt sind.",
+          "introOwn": "Ihre eigenen abgeschlossenen Einträge aus allen Wochen, die noch nicht genehmigt sind.",
+          "allTechnicians": "Alle Techniker",
+          "oneTechnician": "Ein Techniker",
+          "count_one": "{{shown}} Eintrag nicht genehmigt",
+          "count_other": "{{shown}} Einträge nicht genehmigt",
+          "selectPage": "Alle Einträge dieser Seite auswählen",
+          "open": "In der Woche öffnen",
+          "openEntry": "In der Woche öffnen: {{entry}}",
+          "empty": "Keine Einträge warten auf Genehmigung",
+          "loadFailed": "Die Einträge konnten nicht geladen werden."
+        },
         "selectTechnician": "Techniker auswählen",
         "techniciansFailed": "Die Techniker konnten nicht geladen werden.",
         "myTimesheet": "Mein Stundenzettel",

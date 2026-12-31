@@ -2563,8 +2563,7 @@
       "os": "SO",
       "profile": "Perfil",
       "active": "Ativa",
-      "updated": "Atualizado",
-      "actions": "Ações"
+      "updated": "Atualizado"
     },
     "emptyHint": "Crie uma linha de base para comparar os dispositivos com ela e aplicá-la.",
     "os": {
@@ -2751,7 +2750,6 @@
       "devices": "Dispositivos",
       "created": "Criado",
       "expires": "Expira",
-      "actions": "Ações",
       "requestedBy": "Solicitado por"
     },
     "approvalFilters": {
@@ -2773,6 +2771,7 @@
       "you": "Você",
       "requesterLoading": "Carregando o nome...",
       "requesterUnnamed": "Outro usuário (nome não disponível)",
+      "ownRequest": "Outra pessoa precisa aprovar sua solicitação.",
       "namesLoading": "Carregando os nomes dos dispositivos...",
       "unnamedDevices_one": "Mais {{count}} dispositivo cujo nome não pode ser exibido",
       "unnamedDevices_other": "Mais {{count}} dispositivos cujos nomes não podem ser exibidos"
