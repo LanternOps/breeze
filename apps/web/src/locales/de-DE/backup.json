@@ -148,6 +148,7 @@
     "partial": "Teilweise",
     "queued": "In der Warteschlange",
     "cancelled": "Abgebrochen",
+    "interrupted": "Unterbrochen",
     "device": "Gerät",
     "config": "Konfiguration",
     "type": "Typ",

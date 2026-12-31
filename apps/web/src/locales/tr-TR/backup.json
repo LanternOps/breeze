@@ -148,6 +148,7 @@
     "partial": "Kısmi",
     "queued": "Sıraya alındı",
     "cancelled": "İptal edildi",
+    "interrupted": "Kesildi",
     "device": "Cihaz",
     "config": "Yapılandırma",
     "type": "Tür",

@@ -148,6 +148,7 @@
     "partial": "Parcial",
     "queued": "En cola",
     "cancelled": "Cancelado",
+    "interrupted": "Interrumpido",
     "device": "Dispositivo",
     "config": "configuración",
     "type": "Tipo",
