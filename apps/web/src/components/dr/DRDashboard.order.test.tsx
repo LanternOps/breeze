@@ -154,3 +154,108 @@ describe('pages and columns of the plans', () => {
     expect(rowTexts('Plans')).toHaveLength(50);
   });
 });
+
+/** Executions `newest` down to 1, answered in parts of `size` rows with a cursor. */
+const inParts = (newest: number, size: number) => {
+  const all = Array.from({ length: newest }, (_, i) => execution(newest - i));
+  const part = (from: number) => () => json({
+    data: all.slice(from, from + size),
+    page: { hasMore: from + size < newest, nextCursor: from + size < newest ? `c-${from + size}` : null },
+  });
+  answers['/dr/executions?limit=100'] = part(0);
+  for (let from = size; from < newest; from += size) answers[`/dr/executions?limit=100&cursor=c-${from}`] = part(from);
+};
+
+describe('the order of the executions', () => {
+  it('sorts what was read completely, and keeps the order in the address behind an open execution', async () => {
+    answers['/dr/executions?limit=100'] = () => json({
+      data: [execution(3, { status: 'failed' }), execution(2, { status: 'aborted' }), execution(1)], page: { hasMore: false, nextCursor: null },
+    });
+    await open('#executions');
+    expect(rowTexts('Executions')).toEqual(['e-3', 'e-2', 'e-1']);
+    fireEvent.click(screen.getByTestId('dr-executions-table-sort-status'));
+    expect(rowTexts('Executions')).toEqual(['e-2', 'e-1', 'e-3']);
+    fireEvent.click(screen.getByTestId('dr-executions-inline-view-e-1'));
+    expect(await screen.findByText('Viewing e-1')).toBeInTheDocument();
+    expect(window.location.hash).toMatch(/^#executions\/e-1&.*runs\.sort=status\.asc/);
+    fireEvent.click(screen.getByRole('button', { name: 'Close view' }));
+    expect(rowTexts('Executions')).toEqual(['e-2', 'e-1', 'e-3']);
+  });
+
+  it('offers no order over a part, says why, and never counts the part as all', async () => {
+    inParts(4, 2);
+    await open('#executions&runs.sort=status.asc');
+    expect(rowTexts('Executions')).toEqual(['e-4', 'e-3']);
+    expect(screen.queryByTestId('dr-executions-table-sort-status')).toBeNull();
+    expect(screen.getByTestId('dr-executions-table-sort-disabled-status')).toHaveTextContent('Load all rows to sort them.');
+    expect(screen.getByText('Showing the newest 2 executions.')).toBeInTheDocument();
+    expect(screen.getByTestId('dr-executions-sort-hint')).toHaveTextContent('Load all rows to sort them.');
+    expect(screen.getByTestId('dr-executions-pager-range')).not.toHaveTextContent('of');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+    expect(rowTexts('Executions')).toEqual(['e-4', 'e-3', 'e-2', 'e-1']);
+    expect(screen.getByTestId('dr-executions-table-sort-status')).toBeInTheDocument();
+    expect(screen.queryByTestId('dr-executions-sort-hint')).toBeNull();
+  });
+});
+
+describe('the pages of the executions', () => {
+  it('goes on reading behind the last page that is loaded', async () => {
+    inParts(250, 100);
+    await open('#executions');
+    const next = () => act(async () => fireEvent.click(screen.getByTestId('dr-executions-pager-next')));
+    await next();
+    expect(rowTexts('Executions')[0]).toBe('e-200');
+    expect(calls('/dr/executions?limit=100&cursor=c-100')).toBe(0);
+    await next();
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-150'));
+    expect(calls('/dr/executions?limit=100&cursor=c-100')).toBe(1);
+    expect(calls('/dr/executions?limit=100&cursor=c-200')).toBe(0);
+  });
+
+  it('opens the page a link names, also one behind the first part', async () => {
+    inParts(250, 100);
+    await open('#executions&runs.page=5');
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-50'));
+    expect(window.location.hash).toContain('runs.page=5');
+  });
+
+  it('keeps the page when more is loaded, the list is refreshed and an execution is opened', async () => {
+    inParts(150, 100);
+    answers['/dr/executions?limit=150'] = () => json({
+      data: Array.from({ length: 150 }, (_, i) => execution(150 - i)), page: { hasMore: false, nextCursor: null },
+    });
+    await open('#executions&runs.page=2');
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-100'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+    expect(rowTexts('Executions')[0]).toBe('e-100');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+    expect(rowTexts('Executions')[0]).toBe('e-100');
+    expect(new Set(rowTexts('Executions')).size).toBe(50);
+    fireEvent.click(screen.getByTestId('dr-executions-inline-view-e-90'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close view' }));
+    expect(rowTexts('Executions')[0]).toBe('e-100');
+  });
+
+  it('starts at the first page when another filter is chosen', async () => {
+    inParts(150, 100);
+    answers['/dr/executions?limit=100&status=failed'] = () => json({ data: [execution(9, { status: 'failed' })], page: { hasMore: false, nextCursor: null } });
+    await open('#executions&runs.page=2');
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-100'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
+    await waitFor(() => expect(rowTexts('Executions')).toEqual(['e-9']));
+    expect(window.location.hash).not.toContain('runs.page');
+  });
+
+  it('stays on a page whose older part cannot be read, and says so', async () => {
+    inParts(250, 100);
+    answers['/dr/executions?limit=100&cursor=c-100'] = () => json({}, 500);
+    await open('#executions&runs.page=2');
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-200'));
+    await act(async () => fireEvent.click(screen.getByTestId('dr-executions-pager-next')));
+    const failed = await screen.findByTestId('dr-executions-more-failed');
+    expect(calls('/dr/executions?limit=100&cursor=c-100')).toBe(1);
+    inParts(250, 100);
+    await act(async () => fireEvent.click(within(failed).getByRole('button', { name: 'Retry' })));
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-150'));
+  });
+});

@@ -173,42 +173,49 @@ function DRDashboardInner() {
                 onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
               />
             )}
-            <div className="flex flex-wrap items-center gap-3">
-              <FilterSelect
-                label={t('dRExecutionView.plan')}
-                value={planId}
-                onChange={(event) => setFilter({ plan: event.target.value })}
-                className="max-w-full sm:max-w-80"
-              >
-                <option value="">{t('dRDashboard.allPlans')}</option>
-                {/* The address may name a plan that is not in the list, or not read yet. */}
-                {planId && !planNames[planId] && <option value={planId}>{planId.slice(0, 8)}</option>}
-                {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
-              </FilterSelect>
-              {statusFilter(EXECUTION_STATUSES)}
-            </div>
-            {!executions && !executionRead.error && (
-              <LoadingState testId="dr-executions-loading" layout="rows" columns={6} label={t('dRDashboard.loadingDisasterRecovery')} />
-            )}
-            {executions?.rows.length === 0 && (executions.hasMore ? (
-              <EmptyState title={t('dRDashboard.executionsSearchedInPart')} />
-            ) : planId || status ? (
-              <NoMatchState object={t('dRDashboard.executionsObject')} onClearFilters={() => setFilter({ plan: '', status: '' })} />
-            ) : (
-              <EmptyState title={t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} />
-            ))}
-            {!!executions?.rows.length && (
-              <DRExecutionsTable
-                executions={executions.rows}
-                hasMore={executions.hasMore}
-                planNames={planNames}
-                onView={(execution) => openExecution(execution.id)}
-              />
-            )}
+            <DRExecutionsTable
+              list={executions}
+              failed={!!executionRead.error}
+              more={more}
+              planNames={planNames}
+              filterKey={JSON.stringify([planId, status])}
+              toolbar={(
+                <>
+                  <FilterSelect
+                    label={t('dRExecutionView.plan')}
+                    value={planId}
+                    onChange={(event) => setFilter({ plan: event.target.value })}
+                    className="max-w-full sm:max-w-80"
+                  >
+                    <option value="">{t('dRDashboard.allPlans')}</option>
+                    {/* The address may name a plan that is not in the list, or not read yet. */}
+                    {planId && !planNames[planId] && <option value={planId}>{planId.slice(0, 8)}</option>}
+                    {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+                  </FilterSelect>
+                  {statusFilter(EXECUTION_STATUSES)}
+                </>
+              )}
+              empty={executions?.hasMore ? (
+                <EmptyState title={t('dRDashboard.executionsSearchedInPart')} />
+              ) : planId || status ? (
+                <NoMatchState object={t('dRDashboard.executionsObject')} onClearFilters={() => setFilter({ plan: '', status: '' })} />
+              ) : (
+                <EmptyState title={t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} />
+              )}
+              onView={(execution) => openExecution(execution.id)}
+              onLoadMore={loadMoreExecutions}
+            />
             {executions?.hasMore && (
               <div className="space-y-3 text-sm text-muted-foreground">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p>{executions.rows.length > 0 && t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
+                  <p>
+                    {executions.rows.length > 0 && (
+                      <>
+                        {t('dRDashboard.newestExecutions', { count: executions.rows.length })}{' '}
+                        <span data-testid="dr-executions-sort-hint">{t('backupHealth.sortNeedsAll')}</span>
+                      </>
+                    )}
+                  </p>
                   <button
                     type="button"
                     onClick={() => void loadMoreExecutions()}

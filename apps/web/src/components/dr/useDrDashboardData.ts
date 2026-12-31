@@ -36,6 +36,8 @@ export type DRExecution = {
  * takes a permission of its own to start.
  */
 export type DRPlanSize = { groups: number; devices: number; rehearsalBlockers: string[]; rebuilds: boolean };
+/** Reading older executions; `nothing`: the part that was searched last held none. */
+export type MoreState = 'idle' | 'loading' | 'failed' | 'nothing';
 export type DRExecutionFilter = { planId: string; status: string };
 
 /** `data` is null until a read succeeded; `error` tells about the last read. */
@@ -88,7 +90,7 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   /** Null for a plan whose groups could not be read, absent while they are read. */
   const [planSizes, setPlanSizes] = useState<Record<string, DRPlanSize | null>>({});
   const [executions, setExecutions] = useState<ReadState<ExecutionList<DRExecution>>>(UNREAD);
-  const [more, setMore] = useState<'idle' | 'loading' | 'failed' | 'nothing'>('idle');
+  const [more, setMore] = useState<MoreState>('idle');
 
   // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
   const planReads = useRef({ started: 0, applied: 0, listed: 0 });

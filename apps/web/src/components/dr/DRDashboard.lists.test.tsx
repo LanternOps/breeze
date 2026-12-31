@@ -108,7 +108,7 @@ describe('status and type in words (F19)', () => {
 });
 
 describe('who started an execution (F14)', () => {
-  const startedBy = (id: string) => within(executionsTable().getByTestId(`dr-executions-row-${id}`));
+  const startedBy = (id: string) => within(executionsTable().getByTestId(`dr-executions-table-row-${id}`));
   beforeEach(() => {
     answers[LIST] = list(
       execution('e-1', HQ, { initiatedBy: 'user-ann' }),
@@ -239,11 +239,11 @@ describe('finding a plan or an execution (F16)', () => {
     render(<DRDashboard />);
     await openTab('Executions');
     fireEvent.change(screen.getByRole('combobox', { name: 'Plan' }), { target: { value: HQ } });
-    await waitFor(() => expect(executionsTable().queryByTestId('dr-executions-row-e-2')).toBeNull());
+    await waitFor(() => expect(executionsTable().queryByTestId('dr-executions-table-row-e-2')).toBeNull());
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
     expect(await screen.findAllByText('Failed')).not.toHaveLength(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-    expect(await screen.findByTestId('dr-executions-row-e-7')).toBeInTheDocument();
+    expect(await screen.findByTestId('dr-executions-table-row-e-7')).toBeInTheDocument();
     expect(ownHash()).toBe(`#executions&plan=${HQ}&status=failed`);
     // A filter does not read every plan again.
     expect(calls('/dr/plans')).toBe(1);
@@ -260,9 +260,9 @@ describe('finding a plan or an execution (F16)', () => {
     answers[LIST] = () => new Promise<Response>((resolve) => { present = resolve; });
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: '' } });
     await act(async () => late(list(execution('e-9', HQ, { status: 'failed' }))()));
-    expect(screen.queryByTestId('dr-executions-row-e-9')).toBeNull();
+    expect(screen.queryByTestId('dr-executions-table-row-e-9')).toBeNull();
     await act(async () => present(list(execution('e-1', HQ))()));
-    expect(screen.getByTestId('dr-executions-row-e-1')).toBeInTheDocument();
+    expect(screen.getByTestId('dr-executions-table-row-e-1')).toBeInTheDocument();
   });
 
   it('says that no execution matches, not that none was ever launched', async () => {
@@ -271,7 +271,7 @@ describe('finding a plan or an execution (F16)', () => {
     await openTab('Executions');
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
     fireEvent.click(await screen.findByRole('button', { name: /Clear filters/ }));
-    expect(await screen.findByTestId('dr-executions-row-e-1')).toBeInTheDocument();
+    expect(await screen.findByTestId('dr-executions-table-row-e-1')).toBeInTheDocument();
   });
 
   it('opens the executions of a plan from its row', async () => {
@@ -279,9 +279,9 @@ describe('finding a plan or an execution (F16)', () => {
     render(<DRDashboard />);
     await screen.findByRole('table', { name: 'Plans' });
     fireEvent.click(menuOf('Head office').getByRole('menuitem', { name: 'Show executions' }));
-    expect(await screen.findByTestId('dr-executions-row-e-1')).toBeInTheDocument();
+    expect(await screen.findByTestId('dr-executions-table-row-e-1')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(HQ);
-    expect(screen.queryByTestId('dr-executions-row-e-2')).toBeNull();
+    expect(screen.queryByTestId('dr-executions-table-row-e-2')).toBeNull();
   });
 });
 
@@ -292,8 +292,8 @@ describe('on a phone', () => {
     expect(card.getByRole('button', { name: 'Execute' })).toBeInTheDocument();
     expect(card.getByRole('button', { name: /Head office/ })).toBeInTheDocument();
     await openTab('Executions');
-    fireEvent.click(within(await screen.findByTestId('dr-executions-cards-card-e-1')).getByRole('button', { name: 'View' }));
-    expect(screen.getByText('Viewing e-1')).toBeInTheDocument();
+    fireEvent.click(within(await screen.findByTestId('dr-executions-cards-card-e-1')).getByRole('button', { name: /^View/ }));
+    expect(await screen.findByText('Viewing e-1')).toBeInTheDocument();
   });
 });
 
@@ -306,7 +306,7 @@ describe('two reads of the same list', () => {
   it('never lets the older answer of the executions replace the newer one', async () => {
     render(<DRDashboard />);
     await openTab('Executions');
-    await screen.findByTestId('dr-executions-row-e-1');
+    await screen.findByTestId('dr-executions-table-row-e-1');
     const [older, newer] = [deferred(), deferred()];
     for (const read of [older, newer]) {
       answers[LIST] = () => read.response;
@@ -349,8 +349,8 @@ describe('the address', () => {
     answers[`${LIST}&planId=${HQ}`] = list(execution('e-1', HQ));
     window.history.replaceState(null, '', `/dr#executions&plan=${HQ}`);
     render(<DRDashboard />);
-    fireEvent.click(within(await screen.findByTestId('dr-executions-row-e-1')).getByRole('button', { name: 'View' }));
-    expect(ownHash()).toBe(`#executions/e-1&plan=${HQ}`);
+    fireEvent.click(within(await screen.findByTestId('dr-executions-table-row-e-1')).getByRole('button', { name: /^View/ }));
+    await waitFor(() => expect(ownHash()).toBe(`#executions/e-1&plan=${HQ}`));
     act(() => window.history.back());
     await waitFor(() => expect(screen.queryByText('Viewing e-1')).toBeNull());
     expect(ownHash()).toBe(`#executions&plan=${HQ}`);
@@ -365,8 +365,8 @@ describe('the address', () => {
     expect(screen.queryByText('Viewing e-1')).toBeNull();
     expect(ownHash()).toBe('#executions');
 
-    fireEvent.click(within(executionsTable().getByTestId('dr-executions-row-e-2')).getByRole('button', { name: 'View' }));
-    expect(screen.getByText('Viewing e-2')).toBeInTheDocument();
+    fireEvent.click(within(executionsTable().getByTestId('dr-executions-table-row-e-2')).getByRole('button', { name: /^View/ }));
+    expect(await screen.findByText('Viewing e-2')).toBeInTheDocument();
     expect(ownHash()).toBe('#executions/e-2');
     await go('executions');
     expect(screen.queryByText('Viewing e-2')).toBeNull();
@@ -376,7 +376,7 @@ describe('the address', () => {
     answers[`${LIST}&planId=${HQ}`] = list(execution('e-1', HQ));
     window.history.replaceState(null, '', `/dr#executions&plan=${HQ}`);
     render(<DRDashboard />);
-    await screen.findByTestId('dr-executions-row-e-1');
+    await screen.findByTestId('dr-executions-table-row-e-1');
     expect(calls(LIST)).toBe(0);
     expect(calls(`${LIST}&planId=${HQ}`)).toBe(1);
   });
@@ -384,7 +384,7 @@ describe('the address', () => {
   it('asks nothing of the server that it would refuse', async () => {
     window.history.replaceState(null, '', '/dr#executions/..%2Fplans%2Fx&plan=nonsense&status=nonsense');
     render(<DRDashboard />);
-    await screen.findByTestId('dr-executions-row-e-1');
+    await screen.findByTestId('dr-executions-table-row-e-1');
     expect(calls(LIST)).toBe(1);
     expect(screen.queryByText(/^Viewing/)).toBeNull();
   });
