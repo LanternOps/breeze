@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Filter the recovery token catalog by status, restore type, or search text.",
     "of": "of",
     "searchTokens": "Search tokens",
-    "searchTokenDeviceTarget": "Search token, device, snapshot, target...",
+    "searchTokenSnapshotDevice": "Search token, snapshot, device...",
     "targetLine": "Target: {{target}}",
     "filterByStatus": "Filter by status",
     "allStatuses": "All statuses",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Backup tab: {{device}}",
     "empty": "No devices match these filters.",
     "loadMore": "Load more",
-    "notAllLoaded": "Not everything is loaded yet (rows so far: {{shown}}). Sorting covers only these rows.",
+    "notAllLoaded": "Not everything is loaded yet (rows so far: {{shown}}). The rows can be sorted once all are loaded.",
+    "sortNeedsAll": "Load all rows to sort them.",
     "error": "Could not load backup health",
     "external": {
       "title": "External backup",

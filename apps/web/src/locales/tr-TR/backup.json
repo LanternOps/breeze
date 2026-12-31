@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Kurtarma belirteci kataloğunu duruma, geri yükleme türüne veya arama metnine göre filtreleyin.",
     "of": "arasında",
     "searchTokens": "Arama belirteçleri",
-    "searchTokenDeviceTarget": "Belirteç, cihaz, anlık görüntü veya hedef arayın...",
+    "searchTokenSnapshotDevice": "Belirteci, anlık görüntüyü, cihazı arayın...",
     "targetLine": "Hedef: {{target}}",
     "filterByStatus": "Duruma göre filtrele",
     "allStatuses": "Tüm durumlar",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Yedekleme sekmesi: {{device}}",
     "empty": "Bu filtrelere uyan cihaz yok.",
     "loadMore": "Daha fazla yükle",
-    "notAllLoaded": "Henüz her şey yüklenmedi (şu ana kadarki satır sayısı: {{shown}}). Sıralama yalnızca bu satırları kapsar.",
+    "notAllLoaded": "Henüz her şey yüklenmedi (şu ana kadarki satır sayısı: {{shown}}). Satırlar, tümü yüklendiğinde sıralanabilir.",
+    "sortNeedsAll": "Sıralamak için tüm satırları yükleyin.",
     "error": "Yedekleme durumu yüklenemedi",
     "external": {
       "title": "Dış yedekleme",

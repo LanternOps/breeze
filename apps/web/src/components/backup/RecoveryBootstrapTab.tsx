@@ -421,7 +421,10 @@ function formatStatusLabel(status?: string | null): string {
   return status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-/** The target of a token in words: where each path goes, and the note that came with it. The row shows it and the search reads it. */
+/**
+ * The target of a token in words: where each path goes, and the note that came with it. The row shows it and the
+ * search reads it. The server's list leaves the target out: it is known of a token made, loaded or refreshed here.
+ */
 function targetText(config?: Record<string, unknown> | null): string | null {
   if (!config || Object.keys(config).length === 0) return null;
   const { targetPaths, notes, ...rest } = config;
@@ -811,6 +814,7 @@ function RecoveryBootstrap() {
       const createdToken = toTokenRecord(payload, {
         restoreType: createRestoreType,
         snapshotId: createSnapshotId,
+        targetConfig: parsedTargetConfig ?? null,
         deviceName: snapshots.find((s) => s.id === createSnapshotId)?.deviceName ?? null,
       });
 
@@ -1738,7 +1742,7 @@ function RecoveryBootstrap() {
                   id="recovery-bootstrap-search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t('recoveryBootstrapTab.searchTokenDeviceTarget')}
+                  placeholder={t('recoveryBootstrapTab.searchTokenSnapshotDevice')}
                   aria-describedby={tokenPaging.more ? 'recovery-search-cut' : undefined}
                   className="w-full bg-transparent outline-hidden"
                 />
@@ -1839,7 +1843,7 @@ function RecoveryBootstrap() {
                                 <p className="text-xs text-muted-foreground">-</p>
                               )}
                               {target && (
-                                <p className="max-w-64 wrap-anywhere text-xs text-muted-foreground" data-testid={`recovery-token-target-${token.id}`}>
+                                <p className="line-clamp-3 max-w-64 wrap-anywhere text-xs text-muted-foreground" title={target} data-testid={`recovery-token-target-${token.id}`}>
                                   {t('recoveryBootstrapTab.targetLine', { target })}
                                 </p>
                               )}
@@ -1960,7 +1964,8 @@ function RecoveryBootstrap() {
 
       <ConfirmDialog
         open={revoking !== null}
-        onClose={() => setRevoking(null)}
+        // While the request runs the question stays, so its answer never closes the one for another token.
+        onClose={() => { if (!revokeBusy) setRevoking(null); }}
         onConfirm={() => revoking && void handleRevoke(revoking.id)}
         isLoading={revokeBusy}
         title={revoking ? t('recoveryBootstrapTab.revokeTokenTitle', {

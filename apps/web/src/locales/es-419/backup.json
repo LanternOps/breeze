@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Filtre el catálogo de tokens de recuperación por estado, tipo de restauración o texto de búsqueda.",
     "of": "de",
     "searchTokens": "Buscar tokens",
-    "searchTokenDeviceTarget": "Buscar token, dispositivo, instantánea o destino...",
+    "searchTokenSnapshotDevice": "Buscar token, instantánea o dispositivo...",
     "targetLine": "Destino: {{target}}",
     "filterByStatus": "Filtrar por estado",
     "allStatuses": "Todos los estados",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Pestaña Respaldo: {{device}}",
     "empty": "Ningún dispositivo coincide con estos filtros.",
     "loadMore": "Cargar más",
-    "notAllLoaded": "Aún no se ha cargado todo (filas hasta ahora: {{shown}}). La ordenación solo abarca estas filas.",
+    "notAllLoaded": "Aún no se ha cargado todo (filas hasta ahora: {{shown}}). Las filas se pueden ordenar cuando estén todas cargadas.",
+    "sortNeedsAll": "Cargue todas las filas para ordenarlas.",
     "error": "No se pudo cargar el estado de las copias de seguridad",
     "external": {
       "title": "Copia de seguridad externa",

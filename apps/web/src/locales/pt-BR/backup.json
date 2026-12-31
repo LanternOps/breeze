@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Filtre o catálogo de tokens de recuperação por status, tipo de restauração ou texto de pesquisa.",
     "of": "de",
     "searchTokens": "Pesquisar tokens",
-    "searchTokenDeviceTarget": "Pesquisar token, dispositivo, snapshot, destino...",
+    "searchTokenSnapshotDevice": "Pesquisar token, snapshot, dispositivo...",
     "targetLine": "Destino: {{target}}",
     "filterByStatus": "Filtrar por status",
     "allStatuses": "Todos os status",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Aba Backup: {{device}}",
     "empty": "Nenhum dispositivo corresponde a esses filtros.",
     "loadMore": "Carregar mais",
-    "notAllLoaded": "Nem tudo foi carregado ainda (linhas até agora: {{shown}}). A ordenação abrange apenas estas linhas.",
+    "notAllLoaded": "Nem tudo foi carregado ainda (linhas até agora: {{shown}}). As linhas podem ser ordenadas quando todas estiverem carregadas.",
+    "sortNeedsAll": "Carregue todas as linhas para ordená-las.",
     "error": "Não foi possível carregar a integridade dos backups",
     "external": {
       "title": "Backup externo",

@@ -274,7 +274,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       const result = outcome.value;
       followed.current += 1;
       setCreated(result);
-      setActive(result);
+      // The code stays in `created` alone, so that closing it leaves no copy.
+      const { code: _code, ...followedRecovery } = result;
+      setActive(followedRecovery);
       return true;
     } catch (err) {
       // The confirmation prompt handles a step-up request.

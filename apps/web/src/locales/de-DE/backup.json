@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Filtern Sie den Wiederherstellungs-Token-Katalog nach Status, Wiederherstellungstyp oder Suchtext.",
     "of": "von",
     "searchTokens": "Token suchen",
-    "searchTokenDeviceTarget": "Token, Gerät, Snapshot oder Ziel suchen...",
+    "searchTokenSnapshotDevice": "Token, Snapshot oder Gerät suchen...",
     "targetLine": "Ziel: {{target}}",
     "filterByStatus": "Nach Status filtern",
     "allStatuses": "Alle Status",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Registerkarte „Sicherung“: {{device}}",
     "empty": "Kein Gerät passt zu diesen Filtern.",
     "loadMore": "Mehr laden",
-    "notAllLoaded": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}). Die Sortierung erfasst nur diese Zeilen.",
+    "notAllLoaded": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}). Sortieren lassen sich die Zeilen, sobald alle geladen sind.",
+    "sortNeedsAll": "Laden Sie alle Zeilen, um sie zu sortieren.",
     "error": "Backup-Zustand konnte nicht geladen werden",
     "external": {
       "title": "Externe Sicherung",

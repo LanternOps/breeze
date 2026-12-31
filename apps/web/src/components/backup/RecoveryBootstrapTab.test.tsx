@@ -999,21 +999,54 @@ describe('RecoveryBootstrapTab token list', () => {
     expect(rowIds()).toEqual(['token-2']);
   });
 
-  it.each([
-    ['revoked', 'token-2'],
-    ['bare metal', 'token-2'],
-    ['d:\\restore', 'token-2'],
-    ['rack 4', 'token-2'],
-  ])('finds a token by what its row shows: %s (F35)', async (query, id) => {
-    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [
-      token(1),
-      { ...token(2), status: 'revoked', restoreType: 'bare_metal', targetConfig: { targetPaths: { 'C:\\Data': 'D:\\Restore' }, notes: 'Rack 4' } },
-    ] });
+  it.each(['revoked', 'bare metal'])('finds a token by what its row shows: %s (F35)', async (query) => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1), { ...token(2), status: 'revoked', restoreType: 'bare_metal' }] });
     render(<RecoveryBootstrapTab />);
     const row = (await screen.findByText('token-2', { selector: 'td p' })).closest('tr')!;
     expect(row.textContent!.toLowerCase()).toContain(query);
     fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
-    expect(rowIds()).toEqual([id]);
+    expect(rowIds()).toEqual(['token-2']);
+  });
+
+  it('shows the target of a token once it was read, and finds the token by it (F35)', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1), token(2)] });
+    // Only the answer for one token carries the target; the list does not.
+    pages['/backup/bmr/tokens/token-2'] = () => makeJsonResponse({ ...token(2), targetConfig: { targetPaths: { '/home': '/restore/home' }, notes: 'Rack 4' } });
+    render(<RecoveryBootstrapTab />);
+    const row = (await screen.findByText('token-2', { selector: 'td p' })).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('recovery-token-target-token-2')).toHaveTextContent('Target: /home \u2192 /restore/home, Rack 4');
+    for (const query of ['/restore/home', 'rack 4']) {
+      fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
+      expect(rowIds()).toEqual(['token-2']);
+    }
+  });
+
+  it('shows the target of a token made just now (F35)', async () => {
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T09:10:00Z' }] });
+    pages['/backup/bmr/tokens'] = () => makeJsonResponse({ id: 'token-7', token: 'brz_rec_x', deviceId: 'device-7', snapshotId: 'snapshot-1', restoreType: 'full', status: 'active' }, true, 201);
+    render(<RecoveryBootstrapTab />);
+    fireEvent.change(await screen.findByLabelText(/target config/i), { target: { value: '{"targetPaths":{"/home":"/restore/home"}}' } });
+    await createToken();
+    expect(await screen.findByTestId('recovery-token-target-token-7')).toHaveTextContent('/restore/home');
+  });
+
+  it('keeps the question about a token while its revoke runs, and leaves it open when that fails', async () => {
+    let answer!: (r: Response) => void;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (init?.method === 'DELETE'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : base(input, init)));
+    render(<RecoveryBootstrapTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fireEvent.click(screen.getByTestId('recovery-token-revoke-confirm'));
+    fireEvent.keyDown(screen.getByTestId('recovery-token-revoke-dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('recovery-token-revoke-dialog')).toBeInTheDocument();
+    await act(async () => answer(makeJsonResponse({ error: 'no' }, false)));
+    expect(screen.getByTestId('recovery-token-revoke-dialog')).toHaveTextContent('token-1');
+    expect(screen.getByText('token-1', { selector: 'td p' }).closest('tr')).toHaveTextContent('Active');
+    // Answered, the question can be closed.
+    fireEvent.keyDown(screen.getByTestId('recovery-token-revoke-dialog'), { key: 'Escape' });
+    expect(screen.queryByTestId('recovery-token-revoke-dialog')).toBeNull();
   });
 
   it('does not find a token by a word that its row does not show (F35)', async () => {

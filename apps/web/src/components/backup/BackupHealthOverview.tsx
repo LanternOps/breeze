@@ -19,6 +19,8 @@ type Filters = {
   withBackup: boolean;
 };
 
+/** The most rows that the server gives at once. */
+const PAGE_ROWS = 200;
 const NO_ROWS: BackupHealthRow[] = [];
 const EMPTY_FILTERS: Filters = { health: 'all', source: 'all', search: '', withBackup: true };
 
@@ -96,6 +98,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       if (filters.source !== 'all') params.set('source', filters.source);
       if (filters.search.trim()) params.set('search', filters.search.trim());
       params.set('withBackup', String(filters.withBackup));
+      params.set('limit', String(PAGE_ROWS));
       if (cursor) params.set('cursor', cursor);
       try {
         const read: BackupHealthRow[] = [];
@@ -282,6 +285,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
 
       <BackupHealthDeviceTable
         rows={shownRows}
+        complete={!(current && nextCursor)}
         loading={loading || !current}
         failed={shownFailed !== null && shownRows.length === 0}
         onRetry={retry}

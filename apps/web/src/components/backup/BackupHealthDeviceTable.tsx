@@ -190,7 +190,7 @@ function columnsOf(t: T): ListColumn<BackupHealthRow>[] {
       id: 'source', sortKey: 'source', label: t('backupHealth.table.source'),
       exportValue: (row) => sourceText(row, t) || null,
       cell: (row) => (
-        <span data-testid={`backup-health-source-${row.key}`} className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+        <span data-testid={`backup-health-source-${row.key}`} className="inline-block rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
           {sourceText(row, t)}
         </span>
       ),
@@ -212,12 +212,12 @@ function columnsOf(t: T): ListColumn<BackupHealthRow>[] {
     {
       id: 'selected', sortKey: 'selected', label: t('backupHealth.table.selected'), align: 'right',
       exportValue: (row) => row.selectedBytes,
-      cell: (row) => (row.selectedBytes == null ? <MissingValue reason="notReported" /> : formatBytes(row.selectedBytes)),
+      cell: (row) => (row.selectedBytes == null ? <MissingValue reason="notReported" /> : <span className="whitespace-nowrap">{formatBytes(row.selectedBytes)}</span>),
     },
     {
       id: 'used', sortKey: 'used', label: t('backupHealth.table.used'), align: 'right',
       exportValue: (row) => row.usedBytes,
-      cell: (row) => (row.usedBytes == null ? <MissingValue reason="notReported" /> : formatBytes(row.usedBytes)),
+      cell: (row) => (row.usedBytes == null ? <MissingValue reason="notReported" /> : <span className="whitespace-nowrap">{formatBytes(row.usedBytes)}</span>),
     },
     { id: 'history', label: t('backupHealth.table.history'), cell: (row) => <HistoryBar row={row} /> },
     {
@@ -272,9 +272,11 @@ const getRowId = (row: BackupHealthRow) => row.key;
  * accounts that are no Breeze device. So it is not a `DeviceListView`. Nothing
  * runs on several of these rows, so none can be ticked.
  */
-export default function BackupHealthDeviceTable({ rows, loading = false, failed = false, onRetry, narrowKey }: {
+export default function BackupHealthDeviceTable({ rows, complete = true, loading = false, failed = false, onRetry, narrowKey }: {
   /** Every row that is loaded; the list sorts and pages these. */
   rows: BackupHealthRow[];
+  /** False while the server has more rows: an order of a part would put the wrong row first, so none is offered. */
+  complete?: boolean;
   loading?: boolean;
   /** The read failed and there is no row to show. */
   failed?: boolean;
@@ -283,7 +285,12 @@ export default function BackupHealthDeviceTable({ rows, loading = false, failed 
   narrowKey?: string;
 }) {
   const { t } = useTranslation('backup');
-  const columns = useMemo(() => columnsOf(t), [t]);
+  const columns = useMemo(() => {
+    const all = columnsOf(t);
+    return complete ? all : all.map((column) => (
+      column.sortKey ? { ...column, sortKey: undefined, sortDisabledReason: t('backupHealth.sortNeedsAll') } : column
+    ));
+  }, [t, complete]);
   const defaultColumns = useMemo(() => columns.map((column) => column.id), [columns]);
 
   return (
@@ -298,6 +305,7 @@ export default function BackupHealthDeviceTable({ rows, loading = false, failed 
       getRowId={getRowId}
       getRowLabel={(row) => rowName(row, t)}
       rowSelection={false}
+      sortAllowed={() => complete}
       narrowKey={narrowKey}
       states={{
         empty: <EmptyState title={t('backupHealth.empty')} testId="backup-health-empty" />,

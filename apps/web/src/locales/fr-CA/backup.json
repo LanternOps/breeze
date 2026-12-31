@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Filtrez le catalogue de jetons de récupération par statut, type de restauration ou texte de recherche.",
     "of": "de",
     "searchTokens": "Rechercher des jetons",
-    "searchTokenDeviceTarget": "Rechercher un jeton, un appareil, un instantané ou une cible...",
+    "searchTokenSnapshotDevice": "Rechercher un jeton, un instantané ou un appareil...",
     "targetLine": "Cible : {{target}}",
     "filterByStatus": "Filtrer par statut",
     "allStatuses": "Tous les statuts",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Onglet Sauvegarde : {{device}}",
     "empty": "Aucun appareil ne correspond à ces filtres.",
     "loadMore": "Charger plus",
-    "notAllLoaded": "Tout n’est pas encore chargé (lignes jusqu’ici : {{shown}}). Le tri ne porte que sur ces lignes.",
+    "notAllLoaded": "Tout n’est pas encore chargé (lignes jusqu’ici : {{shown}}). Les lignes pourront être triées une fois toutes chargées.",
+    "sortNeedsAll": "Chargez toutes les lignes pour les trier.",
     "error": "Impossible de charger l'état des sauvegardes",
     "external": {
       "title": "Sauvegarde externe",

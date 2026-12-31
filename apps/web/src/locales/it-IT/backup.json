@@ -869,7 +869,7 @@
     "filterTheRecoveryTokenCatalogByStatusRestore": "Filtra il catalogo dei token di ripristino per stato, tipo di ripristino o testo di ricerca.",
     "of": "di",
     "searchTokens": "Cerca token",
-    "searchTokenDeviceTarget": "Cerca token, dispositivo, snapshot, destinazione...",
+    "searchTokenSnapshotDevice": "Cerca token, snapshot, dispositivo...",
     "targetLine": "Destinazione: {{target}}",
     "filterByStatus": "Filtra per stato",
     "allStatuses": "Tutti gli stati",
@@ -1749,7 +1749,8 @@
     "backupTabOf": "Scheda Backup: {{device}}",
     "empty": "Nessun dispositivo corrisponde a questi filtri.",
     "loadMore": "Carica altri",
-    "notAllLoaded": "Non è ancora stato caricato tutto (righe finora: {{shown}}). L’ordinamento riguarda solo queste righe.",
+    "notAllLoaded": "Non è ancora stato caricato tutto (righe finora: {{shown}}). Le righe si possono ordinare quando sono tutte caricate.",
+    "sortNeedsAll": "Carica tutte le righe per ordinarle.",
     "error": "Impossibile caricare lo stato dei backup",
     "external": {
       "title": "Backup esterno",

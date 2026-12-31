@@ -307,13 +307,17 @@ describe('BackupHealthOverview', () => {
     expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('cursor=c1');
   });
 
-  it('says how much is loaded, and that sorting covers only that', async () => {
+  it('offers sorting once all rows are loaded, and says so', async () => {
     fetchMock.mockImplementation(async (url) => (String(url).includes('cursor=c1') ? page(['SRV02'], null) : page(['SRV01'], 'c1')));
     render(<BackupHealthOverview orgId="org-1" />);
     const cut = await screen.findByTestId('backup-health-cut');
-    expect(cut).toHaveTextContent('Not everything is loaded yet (rows so far: 1). Sorting covers only these rows.');
+    expect(cut).toHaveTextContent('Not everything is loaded yet (rows so far: 1). The rows can be sorted once all are loaded.');
+    expect(screen.queryByTestId('backup-health-table-sort-status')).toBeNull();
+    expect(screen.getByTestId('backup-health-table-sort-disabled-status')).toHaveAttribute('title', 'Load all rows to sort them.');
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('limit=200');
     fireEvent.click(within(cut).getByRole('button', { name: 'Load more' }));
     await screen.findAllByText('SRV02');
     expect(screen.queryByTestId('backup-health-cut')).toBeNull();
+    expect(screen.getByTestId('backup-health-table-sort-status')).toBeInTheDocument();
   });
 });
