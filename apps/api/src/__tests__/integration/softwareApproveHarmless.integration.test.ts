@@ -64,7 +64,7 @@ async function insertList(
   owner: { orgId: string } | { partnerId: string },
   mode: Mode,
   rules: SoftwarePolicyRulesDefinition,
-  over: Partial<typeof softwarePolicies.$inferInsert> & { assigned?: { level: 'organization' | 'partner' | 'site'; targetId: string } } = {},
+  over: Partial<typeof softwarePolicies.$inferInsert> & { assigned?: { level: 'organization' | 'partner' | 'site' | 'device'; targetId: string } } = {},
 ): Promise<string> {
   const { assigned, ...values } = over;
   const testDb = getTestDb();
