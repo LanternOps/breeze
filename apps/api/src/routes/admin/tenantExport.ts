@@ -13,14 +13,16 @@
  * token. The fix is paired with the per-step-up flow on the roadmap;
  * until that ships, requireMfa() is the strongest signal we can enforce.
  *
- * Buffers the whole ZIP into memory; see note in tenantExport.ts.
+ * The ZIP is complete on disk before the response starts, so a failure is a
+ * JSON 500 and never a truncated download; see tenantExport.ts.
  */
 
+import { Readable } from 'node:stream';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { organizations } from '../../db/schema';
-import { buildOrgExportZip } from '../../services/tenantExport';
+import { spoolOrgExportZip } from '../../services/tenantExport';
 import { captureException } from '../../services/sentry';
 import { requireMfa } from '../../middleware/auth';
 
@@ -56,10 +58,11 @@ tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
   }
 
   try {
-    const { zipBuffer } = await buildOrgExportZip(
+    const { size, stream } = await spoolOrgExportZip(
       orgId,
       auth.user.id,
       auth.user.email,
+      c.req.raw.signal,
     );
 
     c.header('Content-Type', 'application/zip');
@@ -67,9 +70,9 @@ tenantExportRoutes.get('/:orgId', requireMfa(), async (c) => {
       'Content-Disposition',
       `attachment; filename="breeze-org-${orgId}-export.zip"`,
     );
-    c.header('Content-Length', String(zipBuffer.length));
+    c.header('Content-Length', String(size));
     c.header('Cache-Control', 'no-store');
-    return c.body(zipBuffer as unknown as ArrayBuffer);
+    return c.body(Readable.toWeb(stream) as ReadableStream);
   } catch (err) {
     captureException(err, c);
     // Raw err.message suppressed in production — even admin-gated endpoints

@@ -1,7 +1,8 @@
+import { Readable } from 'node:stream';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { buildOrgExportZipMock, orgLookup } = vi.hoisted(() => ({
-  buildOrgExportZipMock: vi.fn(async () => ({
+const { spoolOrgExportZipMock, orgLookup } = vi.hoisted(() => ({
+  spoolOrgExportZipMock: vi.fn(async () => ({
     manifest: {
       exportedAt: '2026-05-25T00:00:00.000Z',
       orgId: '11111111-1111-1111-1111-111111111111',
@@ -9,13 +10,14 @@ const { buildOrgExportZipMock, orgLookup } = vi.hoisted(() => ({
       actorEmail: 'admin@breeze.test',
       files: [{ name: 'devices.json', sha256: 'abc', rowCount: 0 }],
     },
-    zipBuffer: Buffer.from('PK\x03\x04mock zip content'),
+    size: 20,
+    stream: Readable.from([Buffer.from('PK\x03\x04mock zip content')]),
   })),
   orgLookup: { current: null as null | { id: string; name: string } },
 }));
 
 vi.mock('../../services/tenantExport', () => ({
-  buildOrgExportZip: buildOrgExportZipMock,
+  spoolOrgExportZip: spoolOrgExportZipMock,
 }));
 
 vi.mock('../../services/sentry', () => ({
@@ -98,14 +100,14 @@ describe('GET /admin/tenant-export/:orgId', () => {
     const app = buildApp(partnerAdminAuth);
     const res = await app.request(`/admin/tenant-export/${ORG_ID}`);
     expect(res.status).toBe(403);
-    expect(buildOrgExportZipMock).not.toHaveBeenCalled();
+    expect(spoolOrgExportZipMock).not.toHaveBeenCalled();
   });
 
   it('returns 400 for an invalid (non-UUID) orgId', async () => {
     const app = buildApp(platformAdminAuth);
     const res = await app.request('/admin/tenant-export/not-a-uuid');
     expect(res.status).toBe(400);
-    expect(buildOrgExportZipMock).not.toHaveBeenCalled();
+    expect(spoolOrgExportZipMock).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the org does not exist', async () => {
@@ -113,7 +115,7 @@ describe('GET /admin/tenant-export/:orgId', () => {
     const app = buildApp(platformAdminAuth);
     const res = await app.request(`/admin/tenant-export/${ORG_ID}`);
     expect(res.status).toBe(404);
-    expect(buildOrgExportZipMock).not.toHaveBeenCalled();
+    expect(spoolOrgExportZipMock).not.toHaveBeenCalled();
   });
 
   it('returns the ZIP body with the right headers on success', async () => {
@@ -124,18 +126,20 @@ describe('GET /admin/tenant-export/:orgId', () => {
     expect(res.headers.get('content-disposition')).toContain(
       `breeze-org-${ORG_ID}-export.zip`,
     );
+    expect(res.headers.get('content-length')).toBe('20');
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = await res.arrayBuffer();
     expect(new TextDecoder().decode(body)).toContain('PK');
-    expect(buildOrgExportZipMock).toHaveBeenCalledWith(
+    expect(spoolOrgExportZipMock).toHaveBeenCalledWith(
       ORG_ID,
       'admin-1',
       'admin@breeze.test',
+      expect.any(AbortSignal),
     );
   });
 
   it('returns 500 when the export builder throws', async () => {
-    buildOrgExportZipMock.mockRejectedValueOnce(new Error('boom'));
+    spoolOrgExportZipMock.mockRejectedValueOnce(new Error('boom'));
     const app = buildApp(platformAdminAuth);
     const res = await app.request(`/admin/tenant-export/${ORG_ID}`);
     expect(res.status).toBe(500);
