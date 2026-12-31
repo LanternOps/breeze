@@ -265,7 +265,11 @@ export const discoveredAssets = pgTable('discovered_assets', {
   lastNetworkIdx: index('discovered_assets_last_network_idx').on(table.lastNetworkId).where(sql`last_network_id IS NOT NULL`),
   // Device move and deletion: the assets that link a device, read under the
   // device lock (services/deviceAssetLockOrder.ts).
-  linkedDeviceIdx: index('discovered_assets_linked_device_idx').on(table.linkedDeviceId).where(sql`linked_device_id IS NOT NULL`)
+  linkedDeviceIdx: index('discovered_assets_linked_device_idx').on(table.linkedDeviceId).where(sql`linked_device_id IS NOT NULL`),
+  // Partner API: one site's approved network equipment in id order. The predicate
+  // must keep every type routes/partnerApi/{relationships,inventory}.ts ask for.
+  partnerExportIdx: index('discovered_assets_partner_export_idx').on(table.orgId, table.siteId, table.id)
+    .where(sql`approval_status = 'approved' AND asset_type IN ('printer', 'router', 'switch', 'firewall', 'access_point', 'nas', 'website', 'service')`)
 }));
 
 export interface KnownNetworkDevice {
