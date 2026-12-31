@@ -108,7 +108,7 @@ export async function spoolOrgExportZip(
   }
 }
 
-/** The export as one Buffer, for callers that know the org is small. */
+/** The export as one Buffer. Used by tests; the route streams from a file. */
 export async function buildOrgExportZip(
   orgId: string,
   performedBy: string,
