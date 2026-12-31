@@ -116,18 +116,21 @@ export const onedriveValuesRead = {
   name: 'onedrive',
   argsSchema: z.object({}).strict().default({}),
   lateral: (): SQL => stateRead(ONEDRIVE_PROJECTION_ALIAS),
-  select: {
-    reported: sql.raw(`coalesce(${ONEDRIVE_PROJECTION_ALIAS}.reported, false)`),
-    signedIn: ONEDRIVE_VALUES.signedIn(page),
-    filesOnDemandOn: ONEDRIVE_VALUES.filesOnDemandOn(page),
-    oneDriveVersion: ONEDRIVE_VALUES.oneDriveVersion(page),
-    kfmFolders: ONEDRIVE_VALUES.kfmFolders(page),
-    kfmRedirected: ONEDRIVE_VALUES.kfmRedirected(page),
-    kfmProtected: ONEDRIVE_VALUES.kfmProtected(page),
-    mountedCount: ONEDRIVE_VALUES.mountedCount(page),
-    entitledCount: ONEDRIVE_VALUES.entitledCount(page),
-    driftCount: ONEDRIVE_VALUES.driftCount(page),
-    lastReportedAt: sql`to_char(${ONEDRIVE_VALUES.lastReportedAt(page)}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+  // Built on use: the filter engine loads this file, also in tests that mock drizzle's `sql`.
+  get select() {
+    return {
+      reported: sql.raw(`coalesce(${ONEDRIVE_PROJECTION_ALIAS}.reported, false)`),
+      signedIn: ONEDRIVE_VALUES.signedIn(page),
+      filesOnDemandOn: ONEDRIVE_VALUES.filesOnDemandOn(page),
+      oneDriveVersion: ONEDRIVE_VALUES.oneDriveVersion(page),
+      kfmFolders: ONEDRIVE_VALUES.kfmFolders(page),
+      kfmRedirected: ONEDRIVE_VALUES.kfmRedirected(page),
+      kfmProtected: ONEDRIVE_VALUES.kfmProtected(page),
+      mountedCount: ONEDRIVE_VALUES.mountedCount(page),
+      entitledCount: ONEDRIVE_VALUES.entitledCount(page),
+      driftCount: ONEDRIVE_VALUES.driftCount(page),
+      lastReportedAt: sql`to_char(${ONEDRIVE_VALUES.lastReportedAt(page)}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+    };
   },
 };
 
