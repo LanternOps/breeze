@@ -314,7 +314,7 @@ describe('an open patch job in the address (#14905)', () => {
   beforeEach(() => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [] } });
+      if (url.split('?')[0] === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [] } });
       if (url.startsWith('/patches/jobs')) return json({ data: [{ id: JOB, name: 'Friday rollout', status: 'completed' }], pagination: { total: 30 } });
       return json({ data: [] });
     });
@@ -334,7 +334,7 @@ describe('an open patch job in the address (#14905)', () => {
 
   it('a patch in the job opens its details, and Back returns to the job with its search', async () => {
     const PATCH = '44444444-4444-4444-8444-444444444444';
-    fetchMock.mockImplementation(async (input) => (String(input) === `/patches/jobs/${JOB}`
+    fetchMock.mockImplementation(async (input) => (String(input).split('?')[0] === `/patches/jobs/${JOB}`
       ? json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } })
       : json({ data: [] })));
     window.history.replaceState({ index: 1 }, '', `/patches#jobs&job=${JOB}&job.q=host`);
@@ -354,7 +354,7 @@ describe('an open patch job in the address (#14905)', () => {
     const PATCH = '44444444-4444-4444-8444-444444444444';
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } });
+      if (url.split('?')[0] === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } });
       if (url === `/patches/${PATCH}`) return { ...json({}), ok: false, status: 404 } as Response;
       return json({ data: [] });
     });
@@ -400,7 +400,7 @@ describe('the chosen ring on the way through a job or the ring editor (#14905)',
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return json({ data: [{ id: RING, name: 'Pilot', enabled: true, ringOrder: 1, deferralDays: 0, gracePeriodHours: 4 }] });
-      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [] } });
+      if (url.split('?')[0] === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [] } });
       if (url.startsWith('/patches/jobs')) return json({ data: [{ id: JOB, name: 'Friday rollout', status: 'completed' }], pagination: { total: 1 } });
       return json({ data: [] });
     });

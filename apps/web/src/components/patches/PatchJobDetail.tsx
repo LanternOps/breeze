@@ -66,11 +66,15 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
   // The counts that came with the page on screen, until the job is read again.
   const [pageCounts, setPageCounts] = useState<ResultCounts | null>(null);
   const [pageStale, setPageStale] = useState(false);
+  const [pageBehind, setPageBehind] = useState(false);
   useEffect(() => setPageCounts(null), [job]);
-  useEffect(() => setPageStale(false), [jobId]);
+  useEffect(() => {
+    setPageStale(false);
+    setPageBehind(false);
+  }, [jobId]);
   const counts = job?.counts ? (pageCounts ?? job.counts) : null;
   // The page is read again after the job, so a job that has ended is not left with the rows from before its end.
-  useQuietPoll({ active: job !== null && (!jobEnded(job) || pageStale), busy: read.loading, everyMs: POLL_INTERVAL_MS, read: read.reload });
+  useQuietPoll({ active: job !== null && (!jobEnded(job) || pageStale || pageBehind), busy: read.loading, everyMs: POLL_INTERVAL_MS, read: read.reload });
 
   const results = useMemo(() => listedResults(job?.results ?? []), [job]);
   const total = counts?.total ?? results.length;
@@ -136,6 +140,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                   refreshToken={read.loadedAt?.getTime() ?? 0}
                   onCounts={setPageCounts}
                   onStale={setPageStale}
+                  onBehind={setPageBehind}
                 />
               ) : (
                 <>

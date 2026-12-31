@@ -640,6 +640,7 @@ describe('PatchJobDetail from a server that sends pages', () => {
       row('waits', { rebootRequired: true, state: 'restartNeeded' }),
       row('done', { rebootRequired: true, restartedAt: at }),
       row('free', { restartedAt: at }),
+      row('held', { restartHoldReason: 'bitlocker_suspend_failed', restartedAt: at }),
       row('broken', { status: 'failed', state: 'failed', rebootRequired: true, restartedAt: at }),
     ];
     show();
@@ -647,7 +648,9 @@ describe('PatchJobDetail from a server that sends pages', () => {
     expect(results.getByTestId('patch-job-result-state-waits')).toHaveTextContent('Completed, waits for a restart');
     expect(results.getByTestId('patch-job-result-state-done').textContent).toBe('Completed');
     expect(results.getByTestId('patch-job-result-restarted-done')).toHaveTextContent(`Restarted on ${formatDateTime(at)}`);
-    expect(results.getAllByTestId(/^patch-job-result-restarted-/)).toHaveLength(1);
+    expect(results.getByTestId('patch-job-result-restarted-held')).toBeInTheDocument();
+    expect(results.queryByTestId('patch-job-result-restart-hold-dev-held')).toBeNull();
+    expect(results.getAllByTestId(/^patch-job-result-restarted-/)).toHaveLength(2);
     expect(screen.getByRole('button', { name: /^Completed, waits for a restart.*1/ })).toBeInTheDocument();
     expect(screen.queryByTestId('patch-job-detail-restart-note')).toBeNull();
   });
@@ -689,6 +692,31 @@ describe('PatchJobDetail from a server that sends pages', () => {
       expect(screen.getByText('Results (119)')).toBeInTheDocument();
       await wait(120_000);
       expect(asked()).toEqual([query, query]);
+    });
+
+    it('a page that was asked for before the job ended is read again when it comes after that', async () => {
+      server.total = 60;
+      show();
+      await table();
+      const answer = fetchMock.getMockImplementation()!;
+      let arrive: (() => void) | undefined;
+      fetchMock.mockImplementation(async (url, init) => {
+        const answered = await answer(url, init);
+        if (String(url).includes('page=2&limit=50') && !arrive) await new Promise<void>((resolve) => { arrive = resolve; });
+        return answered;
+      });
+      fireEvent.click(screen.getByTestId('patch-job-detail-results-pager-next'));
+      await waitFor(() => expect(arrive).toBeDefined());
+      server.job = {};
+      server.rows = () => [row('a')];
+      await wait(30_000);
+      await act(async () => arrive!());
+      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Installing');
+      await wait(30_000);
+      await waitFor(async () => expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Completed'));
+      const reads = asked().length;
+      await wait(120_000);
+      expect(asked()).toHaveLength(reads);
     });
 
     it('says when the page could not be read again after the job ended, and goes on until it is', async () => {

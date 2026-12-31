@@ -1659,7 +1659,7 @@ describe('PatchesPage', () => {
             pagination: { page: 1, limit: 25, total: 1 },
           });
         }
-        if (url === '/patches/jobs/job-1') {
+        if (url.split('?')[0] === '/patches/jobs/job-1') {
           return makeJsonResponse({
             data: {
               id: 'job-1',
@@ -1681,7 +1681,7 @@ describe('PatchesPage', () => {
       fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'AI-initiated patch install' }));
 
       expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1?page=1&limit=1'));
     });
   });
 });
