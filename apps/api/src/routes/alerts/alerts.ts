@@ -1717,7 +1717,7 @@ alertsRoutes.post(
       );
       return c.json({ data: ticket }, 201);
     } catch (err) {
-      if (err instanceof TicketServiceError) return c.json({ error: err.message }, err.status);
+      if (err instanceof TicketServiceError) return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status);
       throw err;
     }
   }

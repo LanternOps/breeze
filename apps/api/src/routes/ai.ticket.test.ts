@@ -991,6 +991,13 @@ describe('POST /ai/sessions/:id/ticket', () => {
     expect((await postTicket('s1', partnerAuth, { ...body, status: 'resolved' })).status).toBe(400);
   });
 
+  it('answers 409 with the code when the service desk is off', async () => {
+    createTicketMock.mockRejectedValueOnce(Object.assign(new TicketServiceError('turned off', 409), { code: 'service_management_off' }));
+    const res = await postTicket('s1', partnerAuth, body);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'turned off', code: 'service_management_off' });
+  });
+
   it('maps TicketServiceError status codes', async () => {
     createTicketMock.mockRejectedValueOnce(new TicketServiceError('nope', 409));
 

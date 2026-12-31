@@ -33,6 +33,7 @@ import {
   useAuthStore,
   waitForPendingRefresh,
   validateCfTerminalNavigationUrl,
+  ensureServiceManagementMode,
   ensureSessionPermissions,
 } from './auth';
 
@@ -3210,6 +3211,39 @@ describe('ensureSessionPermissions (#9927)', () => {
 
     expect(useAuthStore.getState().user?.permissions).toBeUndefined();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('different user'));
+  });
+
+  it('drops a /users/me answer when the token went over to another user in the meantime', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const tokenOf = (sub: string) => ({ ...baseTokens, accessToken: `h.${btoa(JSON.stringify({ sub, scope: 'organization' }))}.s` });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      // Another tab signed in as someone else; a refresh hands this tab that session.
+      useAuthStore.getState().setTokens(tokenOf('someone-else'));
+      return makeResponse({ ...ME, id: baseUser.id, serviceManagementMode: 'off' });
+    }));
+    useAuthStore.getState().login(baseUser, tokenOf(baseUser.id));
+
+    await ensureSessionPermissions();
+
+    expect(useAuthStore.getState().user?.permissions).toBeUndefined();
+    expect(useAuthStore.getState().user?.serviceManagementMode).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('different user'));
+  });
+
+  it('leaves the user object alone when the service management mode did not change', async () => {
+    let answer: unknown = 'off';
+    vi.stubGlobal('fetch', vi.fn(async () => makeResponse({ id: baseUser.id, serviceManagementMode: answer })));
+    const read = async (stored: string | undefined) => {
+      useAuthStore.getState().login({ ...baseUser, ...(stored ? { serviceManagementMode: stored } : {}) }, baseTokens);
+      const before = useAuthStore.getState().user;
+      await ensureServiceManagementMode();
+      return { same: useAuthStore.getState().user === before, mode: useAuthStore.getState().user?.serviceManagementMode };
+    };
+    expect(await read('off')).toEqual({ same: true, mode: 'off' });
+    expect(await read('native')).toEqual({ same: false, mode: 'off' });
+    answer = undefined;
+    expect(await read(undefined)).toEqual({ same: true, mode: undefined });
+    expect(await read('off')).toEqual({ same: false, mode: undefined });
   });
 
   it('does nothing without a signed-in session', async () => {

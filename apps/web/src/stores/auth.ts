@@ -9,6 +9,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON
 } from '@simplewebauthn/browser';
+import { accessTokenUserId } from '@/lib/accessToken';
 import { extractApiError } from '@/lib/apiError';
 import { runLogoutHooks, runSignOutPressedHooks } from './logoutHooks';
 // #9427 W3: stores register through ./logoutHooks directly (see that module).
@@ -2515,8 +2516,11 @@ async function readSessionProfile(caller: string, skipped: string) {
   }
   // A refresh cookie for a different account than the persisted user (another
   // tab signed in elsewhere) must not graft that account's grants onto it.
-  const storedUserId = useAuthStore.getState().user?.id;
-  if (typeof data.id === 'string' && storedUserId && data.id !== storedUserId) {
+  // The token can also go over to that account while the answer is on its way.
+  const { user: storedUser, tokens } = useAuthStore.getState();
+  const tokenUserId = accessTokenUserId(tokens?.accessToken);
+  if (typeof data.id === 'string'
+    && ((storedUser && data.id !== storedUser.id) || (tokenUserId && data.id !== tokenUserId))) {
     console.warn(`[${caller}] /users/me answered for a different user; response dropped`);
     return null;
   }
@@ -2525,15 +2529,19 @@ async function readSessionProfile(caller: string, skipped: string) {
 
 function applyServiceManagementMode(mode: unknown): void {
   // An answer without the field (an older server) clears an earlier value.
-  useAuthStore.getState().updateUser({ serviceManagementMode: typeof mode === 'string' ? mode : undefined });
+  const next = typeof mode === 'string' ? mode : undefined;
+  const { user, updateUser } = useAuthStore.getState();
+  // Unchanged: keep the `user` object, effects elsewhere depend on its identity.
+  if (user && user.serviceManagementMode !== next) updateUser({ serviceManagementMode: next });
 }
 
 /**
- * The partner's Service Management mode for an organization user whose session
- * was already open when this document loaded. Such a load reads /users/me for
+ * The partner's Service Management mode for a user who cannot ask
+ * GET /orgs/partners/me (an organization user, or a partner user it refused)
+ * and whose session was already open when this document loaded. Such a load reads /users/me for
  * nothing else, so without this a mode the partner changed would reach the
  * person only at the next sign-in. Called from the dashboard shell
- * (AuthOverlay), which survives page changes: one read per document and
+ * (AuthOverlay, Sidebar), which survives page changes: one read per document and
  * session, none when a sign-in on this document has already asked. A failed
  * read keeps the last known mode.
  */
