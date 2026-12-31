@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Drawer } from '../shared/Drawer';
 import ReadFailed from '../shared/ReadFailed';
@@ -7,20 +7,24 @@ import '../../lib/i18n';
 import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
 import { jobEnded, jobTime, type PatchJobStatus } from './PatchJobsList';
 import { patchJobName } from './patchJobName';
-import { PatchJobResultsList } from './PatchJobResultsList';
-import { listedResults, normalizeResult, type PatchJobResultRow } from './patchJobResults';
+import { PatchJobResultPages, PatchJobResultsList } from './PatchJobResultsList';
+import { listedResults, normalizeResult, resultCountsOf, type PatchJobResultRow, type ResultCounts } from './patchJobResults';
 import { useQuietPoll } from './useQuietPoll';
 
 const POLL_INTERVAL_MS = 30000;
 
 type PatchJobDetailPayload = {
   id: string;
+  orgId: string | null;
   name: string;
   status: PatchJobStatus;
   scheduledAt: string | null;
   startedAt: string | null;
   completedAt: string | null;
   createdByName: string | null;
+  /** Of the whole job; null from a server that sends no pages. */
+  counts: ResultCounts | null;
+  /** Every result, when there are no pages; else the list reads them itself. */
   results: PatchJobResultRow[];
 };
 
@@ -28,15 +32,18 @@ function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
   // Without its list the job would read as "no results yet".
   if (!Array.isArray(row.results)) throw new Error('patch job: the answer has no results');
   const rawResults: unknown[] = row.results;
+  const counts = resultCountsOf(row.resultCounts);
   return {
     id: String(row.id ?? ''),
+    orgId: typeof row.orgId === 'string' ? row.orgId : null,
     name: typeof row.name === 'string' ? row.name : '',
     status: (typeof row.status === 'string' ? row.status : 'scheduled') as PatchJobStatus,
     scheduledAt: typeof row.scheduledAt === 'string' ? row.scheduledAt : null,
     startedAt: typeof row.startedAt === 'string' ? row.startedAt : null,
     completedAt: typeof row.completedAt === 'string' ? row.completedAt : null,
     createdByName: typeof row.createdByName === 'string' ? row.createdByName : null,
-    results: rawResults.map((r) => normalizeResult(r as Record<string, unknown>)),
+    counts,
+    results: counts ? [] : rawResults.map((r) => normalizeResult(r as Record<string, unknown>)),
   };
 }
 
@@ -53,11 +60,20 @@ type PatchJobDetailProps = {
 
 export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) {
   const { t } = useTranslation('patches');
-  const read = useRead(`/patches/jobs/${jobId}`, loadJob, { keepOnFailure: () => true });
+  // The job and its counts; the list reads the page of results that its address names. An older server sends all of them here.
+  const read = useRead(`/patches/jobs/${jobId}?page=1&limit=1`, loadJob, { keepOnFailure: () => true });
   const job = read.data;
-  useQuietPoll({ active: job !== null && !jobEnded(job), busy: read.loading, everyMs: POLL_INTERVAL_MS, read: read.reload });
+  // The counts that came with the page on screen, until the job is read again.
+  const [pageCounts, setPageCounts] = useState<ResultCounts | null>(null);
+  const [pageStale, setPageStale] = useState(false);
+  useEffect(() => setPageCounts(null), [job]);
+  useEffect(() => setPageStale(false), [jobId]);
+  const counts = job?.counts ? (pageCounts ?? job.counts) : null;
+  // The page is read again after the job, so a job that has ended is not left with the rows from before its end.
+  useQuietPoll({ active: job !== null && (!jobEnded(job) || pageStale), busy: read.loading, everyMs: POLL_INTERVAL_MS, read: read.reload });
 
   const results = useMemo(() => listedResults(job?.results ?? []), [job]);
+  const total = counts?.total ?? results.length;
 
   return (
     <Drawer open onClose={onClose} title={(job && patchJobName(job.name)) ?? t('patchJobDetail.title')} width="max-w-4xl" dataTestId="patch-job-detail-drawer">
@@ -82,7 +98,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
           <LoadingState layout="rows" label={t('patchJobDetail.loading')} testId="patch-job-detail-loading" />
         ) : (
           <>
-            {read.error && (
+            {(read.error || pageStale) && (
               <ReadFailed
                 variant="warning"
                 message={t('common:stateParts.error.refreshFailed')}
@@ -106,17 +122,27 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
             </dl>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">{t('patchJobDetail.resultsTitle', { count: results.length })}</h3>
-              {results.length === 0 ? (
+              <h3 className="text-sm font-semibold">{t('patchJobDetail.resultsTitle', { count: total })}</h3>
+              {total === 0 ? (
                 <p data-testid="patch-job-detail-results-empty" className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
                   {t('patchJobDetail.resultsEmpty')}
                 </p>
+              ) : counts ? (
+                <PatchJobResultPages
+                  key={jobId}
+                  jobId={jobId}
+                  orgId={job.orgId}
+                  counts={counts}
+                  refreshToken={read.loadedAt?.getTime() ?? 0}
+                  onCounts={setPageCounts}
+                  onStale={setPageStale}
+                />
               ) : (
                 <>
-                  {results.some((row) => row.state === 'restartNeeded') && (
+                  {results.some((row) => row.state === 'restartNeeded' && row.restartedAt === undefined) && (
                     <p data-testid="patch-job-detail-restart-note" className="text-xs text-muted-foreground">{t('patchJobDetail.restartNote')}</p>
                   )}
-                  <PatchJobResultsList key={jobId} jobId={jobId} rows={results} />
+                  <PatchJobResultsList key={jobId} jobId={jobId} orgId={job.orgId} rows={results} />
                 </>
               )}
             </section>

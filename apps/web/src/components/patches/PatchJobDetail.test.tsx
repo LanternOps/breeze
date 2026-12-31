@@ -4,7 +4,9 @@ import '@/lib/i18n';
 
 import { encodeListFilter } from '../shared/list/useListHashState';
 import PatchJobDetail from './PatchJobDetail';
-import { fetchWithAuth } from '../../stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -63,7 +65,7 @@ describe('PatchJobDetail', () => {
 
     render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs/job-1?page=1&limit=1'));
 
     expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
     const results = await table();
@@ -536,5 +538,179 @@ describe('PatchJobDetail while the job is still going on', () => {
     await wait(30_000);
     expect(screen.queryByTestId('patch-job-detail-stale')).toBeNull();
     expect(await stateText()).toBe('Completed');
+  });
+});
+
+describe('PatchJobDetail from a server that sends pages', () => {
+  const NO_COUNTS = { total: 0, failed: 0, restartHeld: 0, restartNeeded: 0, other: 0, running: 0, queued: 0, pending: 0, skipped: 0, completed: 0 };
+  const row = (id: string, over: Record<string, unknown> = {}) => ({
+    id, deviceId: `dev-${id}`, deviceHostname: `HOST-${id}`, deviceDisplayName: null, deviceStatus: 'online', siteId: 'site-1', siteName: 'Head office',
+    patchId: `patch-${id}`, patchTitle: `Update ${id}`, status: 'completed', state: 'completed', startedAt: null, completedAt: '2026-09-01T10:00:00.000Z',
+    rebootRequired: false, rebootedAt: null, restartedAt: null, errorMessage: null, restartHoldReason: null, deviceRestartHoldReason: null, ...over,
+  });
+  type Server = { job?: Record<string, unknown>; counts?: Record<string, number>; rows: (query: URLSearchParams) => unknown[]; total?: number; pageStatus?: number };
+  let server: Server;
+  const asked = () => fetchMock.mock.calls.map(([url]) => String(url).split('?')[1]!).filter((query) => query !== 'page=1&limit=1');
+  const show = () => render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme Corp' }] } as never);
+    server = { rows: () => [row('a')] };
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url) => {
+      const query = new URL(String(url), 'http://x').searchParams;
+      const header = query.get('limit') === '1';
+      if (!header && server.pageStatus) return makeJsonResponse({}, false, server.pageStatus);
+      const rows = server.rows(query);
+      return makeJsonResponse({ data: {
+        ...JOB_DETAIL, orgId: 'org-1', ...server.job, results: header ? rows.slice(0, 1) : rows,
+        resultsPagination: { page: Number(query.get('page')), limit: Number(query.get('limit')), total: server.total ?? rows.length },
+        resultCounts: { ...NO_COUNTS, total: 120, ...server.counts },
+      } });
+    });
+  });
+
+  it('reads one page, the failed ones first, and Next reads the next one', async () => {
+    server.total = 120;
+    server.rows = (query) => [row(`p${query.get('page')}`)];
+    show();
+    expect(await rowNames()).toEqual(['p1']);
+    expect(asked()).toEqual(['page=1&limit=50&sort=status&order=asc']);
+    expect(screen.getByText('Results (120)')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('patch-job-detail-results-pager-next'));
+    await waitFor(async () => expect(await rowNames()).toEqual(['p2']));
+    expect(asked().at(-1)).toBe('page=2&limit=50&sort=status&order=asc');
+    expect(window.location.hash).toContain('job.page=2');
+  });
+
+  it('a state and a search are asked of the server, from page one', async () => {
+    window.history.replaceState(null, '', '/patches#jobs&job=job-1&job.page=2&job.size=50');
+    server.counts = { failed: 7 };
+    server.total = 120;
+    show();
+    await table();
+    fireEvent.click(screen.getByRole('button', { name: /^Failed\b.*7/ }));
+    await waitFor(() => expect(asked().at(-1)).toBe('page=1&limit=50&status=failed&sort=status&order=asc'));
+    fireEvent.change(screen.getByTestId('patch-job-detail-results-filter-search'), { target: { value: '50% ' } });
+    await waitFor(() => expect(asked().at(-1)).toBe('page=1&limit=50&status=failed&search=50%25&sort=status&order=asc'));
+    expect(window.location.hash).toMatch(/^#jobs&job=job-1&/);
+    // The counts are of the whole job, so none stands on a filter that a search narrows.
+    expect(screen.getByRole('button', { name: /^Failed/ })).not.toHaveTextContent('7');
+  });
+
+  it('asks for several states at once, and holds a filter that the server cannot be asked for', async () => {
+    const link = (filter: Parameters<typeof encodeListFilter>[0]) => window.history.replaceState(null, '', `/patches#jobs&job=job-1&job.filters=${encodeListFilter(filter)}`);
+    link({ operator: 'AND', conditions: [{ field: 'state', operator: 'in', value: ['failed', 'skipped'] }] });
+    const first = show();
+    await table();
+    expect(asked().at(-1)).toContain('status=failed%2Cskipped');
+    first.unmount();
+    fetchMock.mockClear();
+    link({ operator: 'AND', conditions: [{ field: 'state', operator: 'equals', value: 'failed' }, { field: 'state', operator: 'equals', value: 'restartHeld' }] });
+    show();
+    expect(await screen.findByTestId('patch-job-detail-results-state-unreadable')).toBeInTheDocument();
+    expect(asked()).toEqual([]);
+  });
+
+  it('draws the device with its own name, its state and its site', async () => {
+    server.rows = () => [row('a', { deviceDisplayName: 'Front desk', deviceStatus: 'offline' })];
+    show();
+    const results = await table();
+    expect(results.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-a');
+    expect(results.getByText('HOST-a')).toBeInTheDocument();
+    expect(results.getByTestId('device-cell-status-dev-a')).toHaveAttribute('data-status', 'offline');
+    expect(results.getByRole('link', { name: 'Head office' })).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(results.queryByText('Acme Corp')).toBeNull();
+  });
+
+  it.each([
+    ['all organizations are in view', { currentOrgId: null, allOrgs: true }],
+    ['the job is of another organization than the selected one', { currentOrgId: 'org-2', allOrgs: false }],
+  ])('names the organization of the device when %s', async (_when, scope) => {
+    useOrgStore.setState(scope as never);
+    show();
+    expect((await table()).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('says whether a device that needed a restart waits for it or restarted, and does not say that it cannot tell', async () => {
+    const at = '2026-09-01T12:00:00.000Z';
+    server.counts = { restartNeeded: 1 };
+    server.rows = () => [
+      row('waits', { rebootRequired: true, state: 'restartNeeded' }),
+      row('done', { rebootRequired: true, restartedAt: at }),
+      row('free', { restartedAt: at }),
+      row('broken', { status: 'failed', state: 'failed', rebootRequired: true, restartedAt: at }),
+    ];
+    show();
+    const results = await table();
+    expect(results.getByTestId('patch-job-result-state-waits')).toHaveTextContent('Completed, waits for a restart');
+    expect(results.getByTestId('patch-job-result-state-done').textContent).toBe('Completed');
+    expect(results.getByTestId('patch-job-result-restarted-done')).toHaveTextContent(`Restarted on ${formatDateTime(at)}`);
+    expect(results.getAllByTestId(/^patch-job-result-restarted-/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Completed, waits for a restart.*1/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-job-detail-restart-note')).toBeNull();
+  });
+
+  it('a page that no longer exists shows the last one', async () => {
+    window.history.replaceState(null, '', '/patches#jobs&job=job-1&job.page=3&job.size=50');
+    server.total = 60;
+    server.rows = (query) => (Number(query.get('page')) > 2 ? [] : [row(`p${query.get('page')}`)]);
+    show();
+    expect(await rowNames()).toEqual(['p2']);
+    await waitFor(() => expect(window.location.hash).toContain('job.page=2'));
+  });
+
+  describe('while the job is still going on', () => {
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      server.job = { status: 'running', completedAt: null };
+      server.rows = () => [row('a', { status: 'running', state: 'running' })];
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('reads the page and the filter that are open again, once more after the job ended, and then no more', async () => {
+      window.history.replaceState(null, '', `/patches#jobs&job=job-1&job.q=host&job.page=2&job.size=50`);
+      server.total = 60;
+      show();
+      await table();
+      const query = asked()[0]!;
+      expect(query).toBe('page=2&limit=50&search=host&sort=status&order=asc');
+      server.job = {};
+      server.counts = { total: 119 };
+      server.rows = () => [row('a')];
+      await wait(30_000);
+      await waitFor(async () => expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Completed'));
+      expect(screen.getByText('Results (119)')).toBeInTheDocument();
+      await wait(120_000);
+      expect(asked()).toEqual([query, query]);
+    });
+
+    it('says when the page could not be read again after the job ended, and goes on until it is', async () => {
+      show();
+      await table();
+      server.job = {};
+      server.pageStatus = 500;
+      await wait(30_000);
+      expect(await screen.findByTestId('patch-job-detail-stale')).toHaveTextContent('could not be refreshed');
+      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Installing');
+      server.pageStatus = undefined;
+      server.rows = () => [row('a')];
+      await wait(30_000);
+      await waitFor(() => expect(screen.queryByTestId('patch-job-detail-stale')).toBeNull());
+      expect((await table()).getByTestId('patch-job-result-state-a').textContent).toBe('Completed');
+    });
+
+    it('a page that was never read says so in its place, not as rows that could not be refreshed', async () => {
+      server.pageStatus = 500;
+      show();
+      expect(await screen.findByTestId('patch-job-detail-results-state-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('patch-job-detail-stale')).toBeNull();
+    });
   });
 });
