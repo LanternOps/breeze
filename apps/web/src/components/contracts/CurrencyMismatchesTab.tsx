@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { EntityLink } from '../shared/EntityLink';
+import { usePermissions } from '../../lib/permissions';
+import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -38,6 +39,7 @@ const PAGE_SIZE = 50;
  */
 export default function CurrencyMismatchesTab() {
   const { t } = useTranslation('billing');
+  const mayReadInvoices = usePermissions().can('invoices', 'read');
 
   const [items, setItems] = useState<ContractCurrencyMismatch[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -150,6 +152,16 @@ export default function CurrencyMismatchesTab() {
                       <span className="ml-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
                         <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                         {t('contracts.currencyMismatches.blockingDrafts', { count: row.draftMonetaryInvoiceCount })}
+                      </span>
+                    )}
+                    {/* The report has only the ids of the drafts, so they are told apart by their place here. */}
+                    {mayReadInvoices && row.blockingDraftInvoiceIds.length > 0 && (
+                      <span className="flex flex-wrap gap-x-3 text-xs">
+                        {row.blockingDraftInvoiceIds.map((id, index) => (
+                          <a key={id} href={`/billing/invoices/${encodeURIComponent(id)}`} className={ENTITY_LINK_CLASS}>
+                            {`${t('invoicesPage.table.draftInvoice')} (${index + 1})`}
+                          </a>
+                        ))}
                       </span>
                     )}
                   </td>

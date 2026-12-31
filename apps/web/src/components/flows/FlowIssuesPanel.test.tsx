@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import type { FlowIssue } from '@breeze/shared';
 import { FlowIssuesPanel } from './FlowIssuesPanel';
+
+const scroll = vi.hoisted(() => ({ scrollWithinNearest: vi.fn() }));
+vi.mock('@/lib/scrollWithin', () => scroll);
 
 async function expectHashLinkClick(testId: string, expected: string) {
   const router = installAstroClientRouterStandIn();
@@ -31,6 +34,22 @@ describe('FlowIssuesPanel step link', () => {
     const link = screen.getByText('notify');
     link.setAttribute('data-testid', 'flow-issue-step-link');
     await expectHashLinkClick('flow-issue-step-link', '#step-notify');
+  });
+});
+
+describe('FlowIssuesPanel step link and the rest of the address', () => {
+  const issues = [{ code: 'X', severity: 'error', message: 'bad', stepId: 'notify' }] as unknown as FlowIssue[];
+
+  it('keeps the other keys, as they are at the click, and brings the step into view', async () => {
+    window.history.replaceState(null, '', '#document&from=@a1');
+    render(<><FlowIssuesPanel issues={issues} /><p id="step-notify" /></>);
+    const link = screen.getByRole('link', { name: 'notify' });
+    expect(link).toHaveAttribute('href', '#step-notify&from=@a1');
+    window.history.replaceState(null, '', '#document&from=@b2');
+    await userEvent.click(link);
+    expect(window.location.hash).toBe('#step-notify&from=@b2');
+    expect(scroll.scrollWithinNearest.mock.calls).toEqual([[document.getElementById('step-notify'), { block: 'start' }]]);
+    window.location.hash = '';
   });
 });
 

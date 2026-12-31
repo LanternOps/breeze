@@ -35,6 +35,7 @@ import { recordPatchRestartNotSent, setPatchRestartHoldReason } from './patchRes
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { cancelledCommandError } from './commandCancelMessage';
 import { registerTypeHold, type ClaimHoldReason, type TypeHoldRow } from './commandClaimEligibility';
+import { isQueuedBefore } from './commandOlderInFlight';
 import { followUpAfterCommit } from './commandResultFollowUp';
 import { captureException } from './sentry';
 import { emitPatchJobFailureAlert } from './patchAlerts';
@@ -450,7 +451,7 @@ export async function releaseStrandedPatchRestart(patchJobId: string, deviceId: 
         eq(newer.type, 'schedule_reboot'),
         eq(newer.targetRole, deviceCommands.targetRole),
         inArray(newer.status, ['sent', 'completed']),
-        sql`(${newer.createdAt}, ${newer.id}) > (${deviceCommands.createdAt}, ${deviceCommands.id})`,
+        isQueuedBefore(deviceCommands, newer),
       )}) = 0`,
     ))
     .returning({ id: deviceCommands.id });

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 )
 
 // WOF-compressed files and cloud placeholders (#7326).
@@ -108,10 +110,10 @@ func notStoredLocallyReason(attrs uint32) string {
 var rawWinAttrsFor = platformRawWinAttrs
 
 // openDataReparseFile proves a WOF or cloud file opens through its filter the
-// way the upload will open it (os.Open), without reading it. A package var so
+// way the upload will open it (literalpath.Open), without reading it. A package var so
 // tests can stand in for wof.sys and cldflt.sys.
 var openDataReparseFile = func(path string) error {
-	f, err := os.Open(path)
+	f, err := literalpath.Open(path)
 	if err != nil {
 		return err
 	}

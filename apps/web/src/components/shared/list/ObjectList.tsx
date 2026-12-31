@@ -298,6 +298,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     lockedColumns: columns.filter((c) => c.locked).map((c) => c.id),
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
+  // While React hydrates there is no user yet either; the render after it has both.
+  const settingsReady = hashReady && prefs.ready;
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
   const sortUsable = (s: ListSort | null): s is ListSort => s !== null && (!sortAllowed || sortAllowed(s.key));
   const keptSort: ListSort | null = prefs.preferences.sort ?? null;
@@ -320,30 +322,67 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12),
   // also after something took them out of the address (a reset, a link opened on the page).
   const hashNamesAll = hash.pageSize !== null && hash.sort !== null;
+  // Not before the person's own are known: the address wins over them from then on.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || prefs.owner === null) return;
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.sort && keptSort && !keptSortUsable) standIn.current = patch.sort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
+  }, [hashOptions, prefs.owner, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, hashNamesAll, update]);
 
   // A sort in the URL the host cannot use leaves it (or gives way to the own
   // sort, so a copied link still carries the order shown). The query already
   // leaves it out, so this sends no request of its own; preferences are kept.
   useIsomorphicLayoutEffect(() => {
-    if (hashSortUsable) return;
+    if (hashSortUsable || prefs.owner === null) return;
     if (ownSort && keptSort && !keptSortUsable) standIn.current = ownSort;
     update({ sort: ownSort });
-  }, [hashSortUsable, ownSort?.key, ownSort?.dir, update]);
+  }, [hashSortUsable, prefs.owner, ownSort?.key, ownSort?.dir, update]);
   useIsomorphicLayoutEffect(() => {
     if (!keptSortUsable || standIn.current === null) return;
     const stoodIn = sameSort(hash.sort, standIn.current);
     standIn.current = null;
     if (stoodIn) update({ sort: keptSort });
   }, [keptSortUsable, update]);
+
+  // The settings in use may give way while the list is open. Another person's: what the
+  // address says because it was the first one's setting goes with them, and so does an
+  // order they chose that was not saved yet. The person's own, after defaults that stood
+  // in for them or a change in another tab: a page of another size or order is another page. The render that brings
+  // the change loads nothing, so it sends one request.
+  const userId = useAuthStore((s) => s.user?.id);
+  const inUse = { userId, owner: prefs.owner, pageSize: prefs.preferences.pageSize, sort: ownSort };
+  const before = useRef<typeof inUse | null>(null);
+  const was = before.current;
+  const otherPerson =
+    was !== null &&
+    ((was.userId !== undefined && was.userId !== userId) || (was.owner !== null && inUse.owner !== null && was.owner !== inUse.owner));
+  const otherPages =
+    was !== null &&
+    inUse.owner !== null &&
+    hash.page > 1 &&
+    ((hash.pageSize === null && was.pageSize !== inUse.pageSize) || (hash.sort === null && !sameSort(was.sort, inUse.sort)));
+  const givesWay = otherPerson || otherPages;
+  useIsomorphicLayoutEffect(() => {
+    if (givesWay || settingsReady) before.current = inUse;
+    if (!givesWay) return;
+    if (!otherPerson) {
+      update({ page: 1 });
+      return;
+    }
+    const chosen = sortToSave.current;
+    sortToSave.current = undefined;
+    standIn.current = null;
+    const known = inUse.owner !== null;
+    update({
+      page: 1,
+      ...(hash.pageSize === was.pageSize ? { pageSize: known ? inUse.pageSize : null } : {}),
+      ...(sameSort(hash.sort, was.sort) || (chosen !== undefined && sameSort(hash.sort, chosen)) ? { sort: known ? inUse.sort : null } : {}),
+    });
+  }, [userId, prefs.owner, settingsReady, inUse.pageSize, ownSort?.key, ownSort?.dir, update]);
 
   // Another set of rows starts at page 1. A layout effect, so the request for
   // the new set (a passive effect) never carries the old page.
@@ -385,9 +424,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired && !held, refreshToken });
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: settingsReady && !givesWay && !orgRequired && !held, refreshToken });
   // Rows loaded before the hold (and a static source's) are of another filter.
-  const data: ListData<Row, Q> = held ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
+  // Nor is a row drawn before it is known in which columns.
+  const data: ListData<Row, Q> = held || !settingsReady ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
   const getRowIdRef = useRef(getRowId);
   getRowIdRef.current = getRowId;
@@ -724,7 +764,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             columnCount={shown.length + 1}
             object={object}
             overrides={states}
-            onRetry={data.retry}
+            onRetry={() => {
+              prefs.readAgain();
+              data.retry();
+            }}
             onClearFilters={userFiltered || held ? clearFilters : undefined}
             testId={`${testId}-state`}
           />

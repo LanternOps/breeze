@@ -94,10 +94,15 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+function cachedPartnerAllowlist(partnerId: string, now = Date.now()): string[] | undefined {
+  const hit = cache.get(partnerId);
+  return hit && hit.expiresAt > now ? hit.value : undefined;
+}
+
 export async function readPartnerAllowlist(partnerId: string): Promise<string[]> {
   const now = Date.now();
-  const hit = cache.get(partnerId);
-  if (hit && hit.expiresAt > now) return hit.value;
+  const cached = cachedPartnerAllowlist(partnerId, now);
+  if (cached) return cached;
   const generationAtStart = cacheGeneration;
 
   const [row] = await db
@@ -154,6 +159,7 @@ export async function enforceIpAllowlist(
 ): Promise<IpAllowlistDecision> {
   if (!params.partnerId) return { decision: 'skip', reason: 'no_partner' };
 
+  const partnerId = params.partnerId;
   const mode = ipAllowlistMode();
   // The partner-settings read must NOT run under the request's RLS context:
   // org-scoped callers have an empty accessible_partner_ids, so the partners
@@ -163,8 +169,10 @@ export async function enforceIpAllowlist(
   // context it is a no-op that inherits the caller's RLS scope, so the
   // AsyncLocalStorage context has to be exited first.
   const readList = () =>
-    runOutsideDbContext(() => withSystemDbAccessContext(() => readPartnerAllowlist(params.partnerId as string)));
-  const allowlist = mode === 'off' ? [] : await readList();
+    runOutsideDbContext(() => withSystemDbAccessContext(() => readPartnerAllowlist(partnerId)));
+  // Look in the cache first: opening the context costs a transaction even when
+  // there is nothing to read.
+  const allowlist = mode === 'off' ? [] : cachedPartnerAllowlist(partnerId) ?? await readList();
   const clientIp = getTrustedClientIpOrUndefined(c);
 
   const decision = evaluateIpAllowlist({

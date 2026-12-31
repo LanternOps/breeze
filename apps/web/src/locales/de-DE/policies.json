@@ -34,6 +34,7 @@
         "remoteTools": "Remote-Tools",
         "clipboardHostToViewer": "Zwischenablage vom Gerät zum Techniker",
         "clipboardViewerToHost": "Zwischenablage vom Techniker zum Gerät",
+        "blankWallpaper": "Hintergrundbild schwärzen",
         "enableProxy": "Netzwerk-Proxy",
         "defaultAllowedPorts": "Erlaubte Ports",
         "autoEnableProxy": "Proxy automatisch einschalten",
@@ -186,6 +187,7 @@
       "breezeDefaults": "Breeze-Standardeinstellungen",
       "newPolicy": "Neue Richtlinie",
       "totalPolicies": "Gesamtrichtlinien",
+      "siteLimited": "Ihr Zugriff ist auf einige Standorte beschränkt. Konfigurationsrichtlinien reichen darüber hinaus, daher können Sie sie ansehen, aber nicht ändern.",
       "deletePolicy": "Richtlinie löschen",
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
@@ -866,6 +868,9 @@
         "partial": "Hier sind die ersten {{shown}} von {{total}}. Die Suche durchsucht nur diese.",
         "shownOfAll": "Zeigt {{shown}} von {{total}}. Tippen Sie, um alle zu durchsuchen.",
         "shownOfMatches": "Zeigt {{shown}} von {{total}} Treffern.",
+        "caseAfterFirst": "Nach den ersten {{shown}} von {{total}} unterscheidet die Suche Groß- und Kleinschreibung.",
+        "caseNotLoaded": "Bei Einträgen, die noch nicht geladen sind, unterscheidet die Suche Groß- und Kleinschreibung.",
+        "notAllLoaded": "Noch sind nicht alle Einträge geladen.",
         "listMoved": "Die Liste hat sich beim Lesen geändert. Einige Einträge fehlen möglicherweise.",
         "showMore": "Mehr anzeigen"
       },
@@ -1161,6 +1166,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Zwischenablage: Betrachter → Remote-Gerät (auf Remote-Gerät einfügen)",
         "allowTheOperatorToPasteTheirLocal": "Ermöglichen Sie dem Bediener, seine lokale Zwischenablage in den Remote-Computer einzufügen. Vom Bediener initiiert und geringeres Risiko.",
+        "blackOutWallpaper": "Hintergrundbild schwärzen",
+        "blackOutWallpaperDescription": "Ersetzt das Hintergrundbild des Geräts während Remotedesktop-Sitzungen durch einen schwarzen Hintergrund.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "IdleTimeoutMinuten",
@@ -1964,7 +1971,7 @@
       "line_other": "Auf {{count}} Geräten übersteuert",
       "detail": "Dort setzt sich eine spezifischere oder höher priorisierte Richtlinie für diese Funktion durch. Von den Geräten, die Sie sehen können, erreicht diese Richtlinie {{reached}}.",
       "capped": "Zu viele Geräte, um zu zählen, wo sich eine andere Richtlinie für diese Funktion durchsetzt.",
-      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Konfiguration“, um zu sehen, welche Richtlinie dort gilt."
+      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Angewendete Richtlinien“, um zu sehen, welche Richtlinie dort gilt."
     },
     "restricting": {
       "line_one": "Gilt als Einschränkung auf {{count}} Gerät",

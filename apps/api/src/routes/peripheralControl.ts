@@ -26,8 +26,8 @@ import {
 import { canMutateOrgWideGovernance, hasSiteCeiling, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import {
   resolvePeripheralPolicyDeviceIds,
-  schedulePeripheralPolicyDevices,
 } from '../jobs/peripheralJobs';
+import { schedulePeripheralPolicyDevicesAfterCommit } from '../services/peripheralPolicyDelivery';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { publishEvent } from '../services/eventBus';
@@ -420,15 +420,7 @@ async function fanOutPolicyChange(
 ): Promise<string | undefined> {
   let warning: string | undefined;
 
-  try {
-    await schedulePeripheralPolicyDevices(affectedDeviceIds, reason);
-  } catch (error) {
-    console.error(`[peripheralControl] Failed to schedule policy reconciliation for policy ${policyId}:`, error);
-    warning = combineWarning(
-      warning,
-      `reconciliation scheduling failed for ${affectedDeviceIds.length} device(s)`
-    );
-  }
+  schedulePeripheralPolicyDevicesAfterCommit(affectedDeviceIds, reason);
 
   const eventFailures: string[] = [];
   for (const targetOrgId of targetOrgIds) {

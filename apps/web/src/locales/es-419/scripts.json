@@ -46,6 +46,12 @@
       "everyMinute": "cada minuto",
       "everyNMinutes": "Cada {{count}} minutos",
       "everyHourAtMinute": "Cada hora al minuto {{minute}}",
+      "everyDayAt": "Todos los días a las {{times}}",
+      "onWeekdays": "Cada {{days}} a las {{times}}",
+      "onMonthDay": "El día {{day}} de cada mes a las {{times}}",
+      "onMonthDays": "Los días {{days}} de cada mes a las {{times}}",
+      "exceptShortMonths": "{{schedule}}, salvo en los meses que no tienen ese día",
+      "skippingMissingDays": "{{schedule}}; se omiten los días que un mes no tiene",
       "timezone": "Zona horaria: {{timezone}}",
       "quickPresets": "Preajustes rápidos:",
       "presets": {
@@ -463,6 +469,7 @@
     },
     "run": {
       "started": "Se inició la ejecución de “{{name}}”.",
+      "noDevices": "“{{name}}” no se ejecutó en ningún dispositivo: su destino no tiene ninguno en este momento.",
       "starting": "Iniciando…",
       "view": "Ver ejecución",
       "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",
@@ -878,6 +885,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "En {{formatted}} dispositivo no se sabe si el script llegó y no se vuelve a enviar",
+      "deliveryUnknown_other": "En {{formatted}} dispositivos no se sabe si el script llegó y no se vuelve a enviar",
       "runsWhenOnline": "Se ejecutará cuando el dispositivo esté en línea",
       "someRunWhenOnline": "{{formatted}} de {{total}} dispositivos no están en línea: el script se ejecutará ahí cuando lo estén",
       "someRunWhenOnline_one": "{{formatted}} de {{total}} dispositivos no está en línea: el script se ejecutará ahí cuando lo esté",
@@ -901,6 +910,7 @@
       "tooManyGroups": "Una ejecución puede apuntar a un máximo de {{max}} grupos.",
       "countingMembers": "Contando miembros...",
       "countFailed": "No se pudieron contar los miembros de los grupos seleccionados. El servidor verifica el límite al ejecutar.",
+      "detailsFailed": "No se pudo leer cuáles de estos dispositivos coinciden con el sistema operativo del script y cuáles están sin conexión.",
       "summaryUnique": "{{count}} dispositivo(s) único(s) en los grupos seleccionados",
       "summaryCompatible": "{{count}} pueden ejecutar este script (sistema operativo compatible)",
       "summaryOffline": "{{count}} de ellos están sin conexión y se ejecutarán cuando el dispositivo esté en línea",
@@ -910,6 +920,7 @@
       "warningsTitle": "Notas del servidor",
       "confirmDescription": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola y comienzan a ejecutarse de inmediato.",
       "confirmDescriptionOffline": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión se ejecutan cuando vuelvan a estar en línea.",
+      "confirmDescriptionUnknown": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y los dispositivos sin conexión se ejecutan cuando vuelvan a estar en línea.",
       "confirmMembers": "Ahora mismo hay {{count}} dispositivo(s) único(s) en estos grupos; la pertenencia se vuelve a leer al confirmar.",
       "confirmMembersUnknown": "Aún no se conoce la cantidad de dispositivos; la pertenencia se lee al confirmar.",
       "errors": {

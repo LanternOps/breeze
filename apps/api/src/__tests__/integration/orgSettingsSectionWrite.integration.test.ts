@@ -97,6 +97,36 @@ describe('organization settings: one section, merged on the server', () => {
     expect(await storedSettings(orgId)).toEqual({ notifications: { fromAddress: 'it@example.com' } });
   });
 
+  runDb('a webhook list sent as an edit keeps the entry someone else added meanwhile (#15074)', async () => {
+    const { orgId, patch } = await seed({});
+    const markers = async (res: Response) => ((await res.json()) as Settings).settings.notifications.webhooks as string[];
+    const first = await patch('notifications', { webhooks: { add: ['https://hooks.example.com/a', 'https://hooks.example.com/b'] } });
+    expect(first.status).toBe(200);
+    const [a, b] = await markers(first);
+
+    // Two people who both loaded [a, b], at the same moment.
+    const answers = await Promise.all([
+      patch('notifications', { webhooks: { add: ['https://hooks.example.com/c'] } }),
+      patch('notifications', { webhooks: { add: ['https://hooks.example.com/d'], remove: [a] } }),
+    ]);
+    expect(answers.map((res) => res.status)).toEqual([200, 200]);
+    const stored = (await storedSettings(orgId)).notifications.webhooks as string[];
+    expect(stored).toHaveLength(3);
+    expect(JSON.stringify(stored)).not.toContain('hooks.example.com');
+
+    // Removing what is already gone is no error; a whole list still replaces.
+    const again = await patch('notifications', { webhooks: { remove: [a] } });
+    expect(again.status).toBe(200);
+    expect(await markers(again)).toHaveLength(3);
+    const whole = await patch('notifications', { webhooks: [b] });
+    expect(await markers(whole)).toEqual([b]);
+
+    for (const webhooks of [{ add: [b] }, { add: 'x' }, { remove: ['https://hooks.example.com/b'] }]) {
+      expect((await patch('notifications', { webhooks })).status).toBe(400);
+    }
+    expect((await storedSettings(orgId)).notifications.webhooks).toHaveLength(1);
+  });
+
   runDb('refuses an unknown section, an invalid value, a locked field and an empty change, and stores nothing', async () => {
     const before = { security: { minLength: 12, complexity: 'standard' } };
     const { orgId, partnerId, patch } = await seed(before);

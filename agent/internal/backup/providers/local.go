@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
@@ -246,7 +247,7 @@ func (p *LocalProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 		return UploadDigest{}, fmt.Errorf("backup object %s: %w", remotePath, err)
 	}
 
-	srcFile, err := os.Open(localPath)
+	srcFile, err := literalpath.Open(localPath)
 	if err != nil {
 		return UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}

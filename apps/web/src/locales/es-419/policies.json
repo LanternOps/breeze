@@ -34,6 +34,7 @@
         "remoteTools": "Herramientas remotas",
         "clipboardHostToViewer": "Portapapeles del dispositivo al técnico",
         "clipboardViewerToHost": "Portapapeles del técnico al dispositivo",
+        "blankWallpaper": "Oscurecer el fondo de pantalla",
         "enableProxy": "Proxy de red",
         "defaultAllowedPorts": "Puertos permitidos",
         "autoEnableProxy": "Activar el proxy automáticamente",
@@ -186,6 +187,7 @@
       "breezeDefaults": "Breeze Valores predeterminados",
       "newPolicy": "Nueva política",
       "totalPolicies": "Políticas totales",
+      "siteLimited": "Su acceso está limitado a algunos sitios. Las políticas de configuración van más allá de ellos, por lo que puede verlas, pero no modificarlas.",
       "deletePolicy": "Eliminar política",
       "deleteBlockedByChildren": "Elimine primero las políticas que heredan de esta:"
     },
@@ -866,6 +868,9 @@
         "partial": "Aquí están los primeros {{shown}} de {{total}}. La búsqueda solo revisa estos.",
         "shownOfAll": "Muestra {{shown}} de {{total}}. Escriba para buscar en todos.",
         "shownOfMatches": "Muestra {{shown}} de {{total}} coincidencias.",
+        "caseAfterFirst": "Después de los primeros {{shown}} de {{total}}, la búsqueda distingue mayúsculas de minúsculas.",
+        "caseNotLoaded": "En las entradas que aún no se cargaron, la búsqueda distingue mayúsculas de minúsculas.",
+        "notAllLoaded": "Todavía no se cargaron todas las entradas.",
         "listMoved": "La lista cambió mientras se leía. Es posible que falten algunas entradas.",
         "showMore": "Mostrar más"
       },
@@ -1161,6 +1166,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Portapapeles: visor → remoto (pegar en remoto)",
         "allowTheOperatorToPasteTheirLocal": "Permita que el operador pegue su portapapeles local en la máquina remota. Iniciado por el operador y de menor riesgo.",
+        "blackOutWallpaper": "Oscurecer el fondo de pantalla",
+        "blackOutWallpaperDescription": "Reemplaza el fondo de pantalla del dispositivo por un fondo negro durante las sesiones de escritorio remoto.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
@@ -1964,7 +1971,7 @@
       "line_other": "Superada en {{count}} dispositivos",
       "detail": "Allí prevalece una política más específica o de mayor prioridad para esta función. De los dispositivos que puede ver, esta política alcanza {{reached}}.",
       "capped": "Hay demasiados dispositivos para contar dónde prevalece otra política para esta función.",
-      "openDevice": "Abra la pestaña Configuración de un dispositivo para ver qué política se le aplica."
+      "openDevice": "Abra la pestaña Políticas aplicadas de un dispositivo para ver qué política se le aplica."
     },
     "restricting": {
       "line_one": "Se aplica como restricción en {{count}} dispositivo",

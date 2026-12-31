@@ -159,8 +159,10 @@ export function ValueInput({
       <input
         type="number"
         data-testid="value-number-input"
-        value={typeof value === 'number' ? value : ''}
-        onChange={(e) => onChange(e.target.valueAsNumber || 0)}
+        data-single-value=""
+        value={numberInputValue(value)}
+        // Empty is no number, not 0: the condition waits.
+        onChange={(e) => onChange(Number.isNaN(e.target.valueAsNumber) ? '' : e.target.valueAsNumber)}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
         placeholder={t('filters.value.enterNumber')}
       />
@@ -187,6 +189,7 @@ export function ValueInput({
     <input
       type="text"
       data-testid="value-text-input"
+      data-single-value=""
       value={typeof value === 'string' ? value : ''}
       onChange={(e) => onChange(e.target.value)}
       className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
@@ -409,6 +412,12 @@ function MultiValueInput({
 }
 
 // Helpers
+
+// A number held as text ("14" in an old link) filters like the number, so it is shown too.
+function numberInputValue(value: FilterValue): number | string {
+  if (typeof value === 'number') return Number.isNaN(value) ? '' : value;
+  return typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) ? value.trim() : '';
+}
 
 // Enum values whose Title-Cased raw value no longer matches the product's
 // preferred wording get an explicit locale-key override here instead of a
