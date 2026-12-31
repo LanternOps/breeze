@@ -133,7 +133,6 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'get_user_risk_detail', description: "One user's risk history", category: 'Security & Compliance' },
       { name: 'get_peripheral_activity', description: 'USB and peripheral device activity', category: 'Security & Compliance' },
       // W01 (#6755) follow-up
-      { name: 'get_browser_security', description: 'Browser extensions and browser policy compliance', category: 'Security & Compliance' },
       { name: 'get_sensitive_data_overview', description: 'Sensitive data scan findings (chat only, not agents)', category: 'Security & Compliance' },
       { name: 'get_incident_timeline', description: 'Incident details and timeline', category: 'Security & Compliance' },
       { name: 'generate_incident_report', description: 'Incident report', category: 'Security & Compliance' },
@@ -594,7 +593,6 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_groups (create/update/delete)', description: 'Create, update, or delete device groups', category: 'Fleet Operations' },
       // #10149: membership writes feed group-targeted policies and agent run scope.
       { name: 'manage_groups (add_devices/remove_devices)', description: 'Add devices to or remove devices from a static group', category: 'Fleet Operations' },
-      { name: 'manage_automations (run)', description: 'Run an automation on demand', category: 'Fleet Operations' },
       // Ticketing (P2-4, #4191)
       { name: 'manage_tickets (move_org)', description: 'Move a ticket to a different organization', category: 'Ticketing' },
       { name: 'manage_tickets (edit_comment/delete_comment)', description: 'Edit or delete a ticket comment (customer-visible text, no restore)', category: 'Ticketing' },
@@ -806,7 +804,6 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'sync_edr_data', tier: 2, permission: 'organizations.write', category: 'Security & Compliance' },
   { toolName: 'remediate_software_violation', tier: 3, permission: 'devices.execute', category: 'Security & Compliance' },
   // Full-control W04 (#6758, quorum QW11): device-touching tools that gained a rate limit.
-  { toolName: 'manage_browser_policy', tier: 3, permission: 'devices.write / devices.execute (apply)', category: 'Security & Compliance' },
   { toolName: 'manage_peripheral_policy', tier: 3, permission: 'organizations.write', category: 'Devices & Hardware' },
   { toolName: 'remediate_sensitive_data', tier: 3, permission: 'devices.execute', category: 'Security & Compliance' },
   { toolName: 'configure_network_baseline', tier: 3, permission: 'devices.write', category: 'Network & DNS' },

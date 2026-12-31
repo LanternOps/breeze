@@ -24,6 +24,7 @@ import HashLink from "../shared/HashLink";
 import { PageHeader } from "../shared/PageHeader";
 import DeletePolicyDialog from "./page/DeletePolicyDialog";
 import { resolveViewerAccess } from "./page/viewerAccess";
+import { useSiteLimit } from "./page/useSiteLimit";
 import { LoadErrorState, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -35,10 +36,18 @@ import { i18n } from "@/lib/i18n";
 // a dash. Neither is ever shown as 0.
 const formatCount = (count: number | null | undefined) =>
   count === undefined ? "\u2026" : count === null ? "\u2014" : count;
+/** The question without the page: what the total belongs to. */
+const withoutPage = (query: string) => {
+  const params = new URLSearchParams(query);
+  params.delete("page");
+  return params.toString();
+};
 export default function ConfigurationPoliciesPage() {
   useTranslation("policies");
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  // The rows, and the question that they answer: they are shown for no other one.
   const [policies, setPolicies] = useState<ConfigPolicy[]>([]);
+  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   // undefined = still reading, null = the count read failed (shown as a dash).
   const [activeCount, setActiveCount] = useState<number | null | undefined>();
@@ -56,8 +65,10 @@ export default function ConfigurationPoliciesPage() {
   const jwtClaims = useJwtClaims();
   const permissions = useAuthStore((s) => s.user?.permissions);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
+  const siteLimit = useSiteLimit(policies, answeredQuery !== null);
   // UX only; the create and copy routes re-check. An unknown permission list is left to the server.
-  const canWrite = !permissions || hasPermission(permissions, "devices", "write");
+  const mayWrite = !permissions || hasPermission(permissions, "devices", "write");
+  const canWrite = mayWrite && siteLimit === "none";
   // The policy the delete question is about, or null.
   const [toDelete, setToDelete] = useState<ConfigPolicy | null>(null);
 
@@ -167,6 +178,7 @@ export default function ConfigurationPoliciesPage() {
         setOrgFilterForbidden(true);
         setPolicies([]);
         setTotal(0);
+        setAnsweredQuery(listQuery);
         setLoading(false);
         return;
       }
@@ -175,6 +187,7 @@ export default function ConfigurationPoliciesPage() {
       if (!isNewest()) return;
       if (!parsed) throw new Error("configuration policies: malformed response");
       setPolicies(parsed.data);
+      setAnsweredQuery(listQuery);
       setTotal(parsed.total);
       setTotalUnknown(false);
       setLoading(false);
@@ -190,7 +203,10 @@ export default function ConfigurationPoliciesPage() {
       const failure = loadErrorFromThrown(err);
       setError(failure);
       // Null: the session ended and the auth redirect takes over.
-      if (failure) setLoading(false);
+      if (failure) {
+        setAnsweredQuery(listQuery);
+        setLoading(false);
+      }
     }
   }, [listQuery, totalCountQuery, activeCountQuery, inactiveCountQuery, readCount, updateState]);
   useEffect(() => {
@@ -225,13 +241,15 @@ export default function ConfigurationPoliciesPage() {
   const handleEdit = (policy: ConfigPolicy) => {
     void navigateTo(`/configuration-policies/${policy.id}`);
   };
+  const outdated = answeredQuery !== listQuery;
+  const turningPage = outdated && answeredQuery !== null && withoutPage(answeredQuery) === withoutPage(listQuery);
   // Each card opens the list its number counts.
   const cards = [
     {
       id: "total",
       status: "all" as const,
       label: i18n.t("policies:configurationPolicies.configurationPoliciesPage.totalPolicies"),
-      count: orgFilterForbidden ? "\u2014" : formatCount(totalCountQuery ? allStatusCount : loading ? undefined : totalUnknown ? null : total),
+      count: orgFilterForbidden ? "\u2014" : formatCount(totalCountQuery ? allStatusCount : loading || outdated ? undefined : totalUnknown ? null : total),
     },
     { id: "active", status: "active" as const, label: i18n.t("common:states.active"), count: formatCount(activeCount) },
     { id: "inactive", status: "inactive" as const, label: i18n.t("common:states.inactive"), count: formatCount(inactiveCount) },
@@ -288,6 +306,12 @@ export default function ConfigurationPoliciesPage() {
         </div>
       )}
 
+      {mayWrite && siteLimit === "limited" && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="config-policies-site-limited">
+          {i18n.t("policies:configurationPolicies.configurationPoliciesPage.siteLimited")}
+        </p>
+      )}
+
       <ConfigPolicyList
         policies={policies}
         total={total}
@@ -304,9 +328,10 @@ export default function ConfigurationPoliciesPage() {
         onPageChange={(next) => updateState({ page: next })}
         onPageSizeChange={(pageSize) => updateState({ pageSize })}
         onClearFilters={() => updateState({ search: "", status: "all", notApplied: false, org: undefined })}
-        loading={loading && policies.length === 0}
+        loading={outdated || (loading && policies.length === 0)}
+        turningPage={turningPage}
         failure={
-          orgFilterForbidden ? (
+          outdated ? null : orgFilterForbidden ? (
             <div
               role="alert"
               className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"

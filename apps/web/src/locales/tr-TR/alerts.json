@@ -152,6 +152,20 @@
     },
     "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
+  "alertStale": {
+    "badge": "Cihaz çevrimdışı",
+    "since": "{{date}} tarihinden beri çevrimdışı",
+    "explain": "Cihaz çevrimdışıyken yeni ölçüm gelmez, bu yüzden bu uyarı güncel olmayabilir.",
+    "filter": "Çevrimdışıyken denetlenmiyor",
+    "filterActive": "Yalnızca çevrimdışıyken denetlenmeyen uyarılar",
+    "yes": "evet",
+    "no": "hayır",
+    "summary_one": "{{count}} çevrimdışı cihazlarda",
+    "summary_other": "{{count}} çevrimdışı cihazlarda",
+    "notStaleCount_one": "{{count}} uyarı, cihaz artık çevrimdışı olmadığı için açık kaldı",
+    "notStaleCount_other": "{{count}} uyarı, cihazlar artık çevrimdışı olmadığı için açık kaldı",
+    "bulkResolve": "Bu sırada cihazı yeniden çevrimiçi olan bir uyarı açık kalır. Cihaz döndüğünde hâlâ geçerli olan bir koşul, bekleme süresinden sonra yeni bir uyarı oluşturur. Bir olayla ilgili uyarı yalnızca olay yeniden gerçekleşirse geri gelir."
+  },
   "alertFilters": {
     "category": "Uyarı",
     "ofDevice": "Cihaz: {{name}}",
@@ -803,26 +817,13 @@
     "close": "Kapat",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",
     "openTicketNoNumberWarning": "Bu uyarının zaten açık bir bileti var. Başka bir tane oluşturabilirsiniz, ancak iş tekrarlanabilir.",
-    "subject": "Konu",
-    "description": "Açıklama",
-    "priority": "Öncelik",
-    "category": "Kategori",
-    "none": "Hiçbiri",
-    "categoriesCouldnTBeLoaded": "Kategoriler yüklenemedi.",
-    "retry": "Tekrar dene",
     "cancel": "İptal",
     "failedToCreateTicket": "Bilet oluşturulamadı",
     "ticketCreatedWithNumber": "Bilet {{ticket}} oluşturuldu",
     "ticketCreated": "Bilet oluşturuldu",
     "openTicketWarning": "Bu uyarının zaten açık bileti var {{ticket}}. Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "creating": "Oluşturuluyor…",
-    "createTicket": "Bilet oluştur",
-    "priorityOption": {
-      "low": "Düşük",
-      "normal": "Normal",
-      "high": "Yüksek",
-      "urgent": "Acil"
-    }
+    "createTicket": "Bilet oluştur"
   },
   "notificationChannelForm": {
     "channelName": "Kanal adı",

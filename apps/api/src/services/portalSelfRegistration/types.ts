@@ -7,11 +7,11 @@
 export const PORTAL_SELF_REGISTRATION_QUEUE = 'portal-self-registration';
 
 /**
- * One public submit. `host` is the request's normalized Host
+ * One public submit, as it is stored. `host` is the request's normalized Host
  * (routes/portal/requestHost.ts `requestHost`), resolved to a custom-domain
  * org by the worker, never by the submit handler (D3, D6).
  */
-export interface PortalSelfRegistrationJobData {
+export interface PortalSelfRegistrationRequest {
   email: string;
   name: string;
   host: string | null;

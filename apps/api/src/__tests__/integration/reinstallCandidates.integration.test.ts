@@ -34,7 +34,6 @@ import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { enrollmentRoutes } from '../../routes/agents/enrollment';
 import { inventoryRoutes } from '../../routes/agents/inventory';
 import { hashEnrollmentKey } from '../../services/enrollmentKeySecurity';
-import { getRedis } from '../../services/redis';
 import { MAX_MATCHES_PER_EVIDENCE, detectReinstallCandidates } from '../../services/reinstallCandidates';
 import { buildOrgExportZip } from '../../services/tenantExport';
 import { createAccessToken } from '../../services/jwt';
@@ -63,6 +62,9 @@ import {
 } from './deviceReattachFixtures';
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
+import { recordPublishedEvents } from './helpers/publishedEvents';
+
+const published = recordPublishedEvents();
 
 const UUID = '4c4c4544-0042-3510-8051-b4c04f4d3132';
 /** The same board read with the SMBIOS < 2.6 byte order. */
@@ -109,11 +111,8 @@ async function flagOf(deviceId: string) {
   };
 }
 
-async function suspectedEvents(orgId: string) {
-  const stream = await getRedis()!.xrange(`breeze:events:${orgId}`, '-', '+');
-  return stream
-    .map(([, fields]) => JSON.parse(fields[1]!) as { type: string; orgId?: string; payload: Record<string, unknown> })
-    .filter((e) => e.type === 'device.reinstall_suspected');
+function suspectedEvents(orgId: string) {
+  return published.of(orgId).filter((e) => e.type === 'device.reinstall_suspected');
 }
 
 /** The built-in template (alert_templates is truncated between tests) and an org rule bound to it. */
@@ -163,7 +162,7 @@ describe('reinstall candidates — the search (§7.3)', () => {
     // Only the source is written.
     expect((await flagOf(target.id)).target).toBeNull();
 
-    const events = await suspectedEvents(tenant.orgA.orgId);
+    const events = suspectedEvents(tenant.orgA.orgId);
     expect(events).toHaveLength(1);
     // Cross-org source: the target's org learns nothing about it.
     expect(events[0]!.payload).toEqual({
@@ -172,7 +171,7 @@ describe('reinstall candidates — the search (§7.3)', () => {
       detectedAt: flag.detectedAt!.toISOString(),
       sourceParked: false,
     });
-    expect(await suspectedEvents(tenant.orgB.orgId)).toHaveLength(0);
+    expect(suspectedEvents(tenant.orgB.orgId)).toHaveLength(0);
 
     const raised = await alertsOn(target.id);
     expect(raised).toHaveLength(1);
@@ -253,7 +252,7 @@ describe('reinstall candidates — the search (§7.3)', () => {
     const first = await flagOf(source.id);
     expect(await detect(source.id, 'hardware_report')).toEqual({ written: false, why: 'identical' });
     expect(await flagOf(source.id)).toEqual(first);
-    expect(await suspectedEvents(tenant.orgA.orgId)).toHaveLength(1);
+    expect(suspectedEvents(tenant.orgA.orgId)).toHaveLength(1);
     expect(await alertsOn(target.id)).toHaveLength(1);
   });
 
@@ -266,7 +265,7 @@ describe('reinstall candidates — the search (§7.3)', () => {
     const source = await newSource(tenant.orgB, { systemUuid: UUID, serialNumber: 'SN-X', manufacturer: 'Dell' }, { hostname: 'SAME-NAME' });
     expect(await detect(source.id)).toEqual({ written: false, why: 'no_candidate' });
     expect((await flagOf(source.id)).target).toBeNull();
-    expect(await suspectedEvents(otherOrg.id)).toHaveLength(0);
+    expect(suspectedEvents(otherOrg.id)).toHaveLength(0);
     expect((await flagOf(foreign.id)).target).toBeNull();
   });
 
@@ -337,11 +336,11 @@ describe('reinstall candidates — the search (§7.3)', () => {
     expect(await detect(source.id)).toMatchObject({ written: true, targetDeviceId: target.id, reason: 'hardware' });
     expect(await flagOf(source.id)).toMatchObject({ target: target.id, reason: 'hardware' });
 
-    const [event] = await suspectedEvents(tenant.orgA.orgId);
+    const [event] = suspectedEvents(tenant.orgA.orgId);
     expect(event!.payload).toMatchObject({ targetDeviceId: target.id, sourceParked: true });
     expect(event!.payload).not.toHaveProperty('sourceDeviceId');
     expect(event!.payload).not.toHaveProperty('sourceHostname');
-    expect(await suspectedEvents(tenant.pool.orgId)).toHaveLength(0);
+    expect(suspectedEvents(tenant.pool.orgId)).toHaveLength(0);
 
     const [alert] = await alertsOn(target.id);
     expect(alert!.message).toContain(PARKED_SOURCE_LABEL);
@@ -360,7 +359,7 @@ describe('reinstall candidates — the search (§7.3)', () => {
     const target = await oldTarget(tenant.orgA, { systemUuid: UUID });
     const source = await newSource(tenant.orgA, { systemUuid: UUID }, { hostname: 'NEW-INSTALL' });
     await detect(source.id);
-    const [event] = await suspectedEvents(tenant.orgA.orgId);
+    const [event] = suspectedEvents(tenant.orgA.orgId);
     expect(event!.payload).toMatchObject({ sourceDeviceId: source.id, sourceHostname: 'NEW-INSTALL', sourceParked: false });
     const [alert] = await alertsOn(target.id);
     expect(alert!.message).toContain('NEW-INSTALL');
@@ -373,7 +372,7 @@ describe('reinstall candidates — the search (§7.3)', () => {
     const source = await newSource(tenant.orgB, { systemUuid: UUID });
     expect(await detect(source.id)).toMatchObject({ written: true });
     expect(await alertsOn(target.id)).toHaveLength(0);
-    expect(await suspectedEvents(tenant.orgA.orgId)).toHaveLength(1);
+    expect(suspectedEvents(tenant.orgA.orgId)).toHaveLength(1);
   });
 });
 

@@ -745,6 +745,8 @@ describe('AdminSessionManager idle warning modal (Task 4)', () => {
     await advance(2 * 60_000);
 
     expect(apiLogoutMock).toHaveBeenCalledTimes(1);
+    // Nobody asked for this one: a remote desktop they work in goes on.
+    expect(apiLogoutMock).toHaveBeenCalledWith('inactivity');
     expect(handleSessionExpiredMock).toHaveBeenCalledTimes(1);
     expect(handleSessionExpiredMock).toHaveBeenCalledWith('idle');
     // apiLogout revokes the refresh-token family and needs the Bearer state
