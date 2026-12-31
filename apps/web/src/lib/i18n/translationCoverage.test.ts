@@ -107,6 +107,8 @@ const namespaceDuplicateBaselines = {
     // RE_ENROLLMENT_REQUIRED, SOFTWARE_INVENTORY_LOCK_TIMEOUT) translated too — still
     // 0 cognates.
     'errors.json': 0,
+    'factsOnedrive.json': 1, // #15690: the product name OneDrive
+    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Firewall" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in pt-BR.
     'fleetDesign.json': 2,
@@ -159,6 +161,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 155, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, Adware); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: the it-IT locale's self-name is intentionally identical in every catalog.
     // +1: bulkOrgImport.preview.status — "Status" is the same cognate in pt-BR
     // (already accepted for billing.json).
@@ -314,6 +326,8 @@ const namespaceDuplicateBaselines = {
     // +1 (Part of #3859, Wave E4a): NO_UPDATES_PROVIDED added as an English placeholder too.
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
+    'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
+    'factsSecurity.json': 18, // #15690: 15 antivirus product names, "Antivirus" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in es-419.
     'fleetDesign.json': 2,
@@ -363,6 +377,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 64, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 125, // +5 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +1 (#9606): page title "CIS Benchmarks" is the product term, identical to nav; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: tenantVariablesPage.title — "Variables" is identical in Spanish.
     // +1: partnerAiProvider.endpointCardTitle (#3922 W4) — "Endpoint" is the
     // standard loanword in es-419 technical UI.
@@ -439,7 +463,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 77,
+    // +1 fr-FR: dRDashboard.plansTab, "Plans" is spelled as in English.
+    'backup.json': 78,
     // +7: contract-template format strings + French cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Description",
     // "Versions", "Documents" ×2) that are legitimately identical to English
@@ -516,6 +541,8 @@ const namespaceDuplicateBaselines = {
     // +1 (Part of #3859, Wave E4a): NO_UPDATES_PROVIDED added as an English placeholder too.
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
+    'factsOnedrive.json': 1, // #15690: the product name OneDrive
+    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Antivirus" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +2 W04 (#5654): legacy.columns.script — "Script" — and legacy.columns.notes —
     // "Notes" — both spell identically in fr-FR.
@@ -565,6 +592,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 66, // +2 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 150, // +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: orgDefaultsEditor.enrollment.capMinutes — "{{minutes}} minutes" is
     // spelled identically in French.
     // +2: bulkOrgImport.mapping.site + preview.site — "Site" is the same word
@@ -669,7 +706,8 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
-    'backup.json': 78,
+    // +1 fr-CA: dRDashboard.plansTab, "Plans" is spelled as in English.
+    'backup.json': 79,
     // Contract-template format strings, French cognates, and locale-invariant
     // quote composer fields are intentionally identical to English.
     // +2: liveTotals "Total" is the identical French cognate (already accepted
@@ -740,6 +778,8 @@ const namespaceDuplicateBaselines = {
     // +1 (Part of #3859, Wave E4a): NO_UPDATES_PROVIDED added as an English placeholder too.
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
+    'factsOnedrive.json': 1, // #15690: the product name OneDrive
+    'factsSecurity.json': 17, // #15690: 15 antivirus product names, "Antivirus" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +2 W04 (#5654): legacy.columns.script — "Script" — and legacy.columns.notes —
     // "Notes" — both spell identically in fr-CA.
@@ -786,6 +826,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 66, // +2 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 150, // +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: orgDefaultsEditor.enrollment.capMinutes — "{{minutes}} minutes" is
     // spelled identically in French.
     // +2: bulkOrgImport.mapping.site + preview.site — "Site" is the same word
@@ -894,8 +944,9 @@ const namespaceDuplicateBaselines = {
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
     // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
     // +1 #14905: "USB" (kind of a vault) is the same in every language.
+    // +1 de-DE: dRDashboard.initiatedBySystem, "System" is spelled as in English.
     // +1 #14986: "Host" (the machine a Hyper-V VM is on) is the word this locale uses, too.
-    'backup.json': 82,
+    'backup.json': 83,
     // +6: contract-template format strings + German cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Name", "Status")
     // that are legitimately identical to English in de-DE.
@@ -979,6 +1030,8 @@ const namespaceDuplicateBaselines = {
     // +1 (Part of #3859, Wave E4a): NO_UPDATES_PROVIDED added as an English placeholder too.
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
+    'factsOnedrive.json': 1, // #15690: the product name OneDrive
+    'factsSecurity.json': 19, // #15690: 15 antivirus product names, "Antivirus" and "Firewall" (column, filter)
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Name', 'Status', 'Webhook' and 'Version {{version}}' are spelled identically in German.
@@ -1025,6 +1078,16 @@ const namespaceDuplicateBaselines = {
     // German loanword in this locale, same root cause as "Status" above.
     // +4 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 185, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, Adware); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +2 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" and .targeted "{{devices}} in {{orgs}}" are placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: bulkOrgImport.preview.status — "Status" is the German word too.
     // +1: aiAgentsPage.fields.name — "Name" is the German word too.
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
@@ -1165,6 +1228,8 @@ const namespaceDuplicateBaselines = {
     // +1 (Part of #3859, Wave E4a): NO_UPDATES_PROVIDED added as an English placeholder too.
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
+    'factsOnedrive.json': 2, // #15690: the product name OneDrive and "No"
+    'factsSecurity.json': 20, // #15690: 15 antivirus product names, "Antivirus" and "Firewall" (column, filter) and "No"
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     // +1 W04 (#5654): legacy.columns.script — "Script" is the identical loanword in it-IT.
     'fleetDesign.json': 2,
@@ -1205,6 +1270,16 @@ const namespaceDuplicateBaselines = {
     'scripts.json': 62, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     // +3 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
     'security.json': 178, // +7 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); +2 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" and .targeted "{{devices}} in {{orgs}}" are placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: partnerAiProvider.endpointCardTitle (#3922 W4) — "Endpoint" is the
     // standard loanword in it-IT technical UI.
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
@@ -1326,6 +1401,8 @@ const namespaceDuplicateBaselines = {
     // +1 (Part of #3859, Wave E4a): NO_UPDATES_PROVIDED added as an English placeholder too.
     // #8977: every ERROR_CODES value is translated; no exact-English duplicates allowed.
     'errors.json': 0,
+    'factsOnedrive.json': 1, // #15690: the product name OneDrive
+    'factsSecurity.json': 15, // #15690: 15 antivirus product names
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Webhook' is the untranslated industry loanword.
@@ -1360,6 +1437,16 @@ const namespaceDuplicateBaselines = {
     'scriptSchedule.json': 0,
     'scripts.json': 41, // +3 W01 #10132: script-editor panel title, empty-state title, button "Breeze AI" brand name
     'security.json': 95, // +1 DNS categories of events are words of the trade (Malware, Phishing, Botnet, Ransomware, Spam, Adware, Streaming); threat categories are words of the trade (PUA, PUP); +1 #12699: dnsSecurityAddDnsIntegrationModal.providers.dnsfilter.label "DNSFilter" product name (was a corrupted string); +1 W01 #10132: sweeps.panel.origin.ai_chat "Breeze AI" brand name; +1 #10080: sweeps.dialog.preview.org "{{org}}: {{devices}}" is placeholders only; +2 #12421 W04: aiRiskToolDiscovery.searchesPerTurnValue "p50 {{p50}} · p90 {{p90}}" and .schemaInvalidValue "{{invalid}} ({{rate}})" are placeholders and percentile labels only
+    // First ceiling; W23 of #15677 lowers it to the real count.
+    'deviceThreats.json': 6,
+    'edrOverview.json': 6,
+    'incidentsPage.json': 6,
+    'threatActions.json': 6,
+    'threatDrawer.json': 6,
+    'threatFilters.json': 6,
+    'threatIncident.json': 6,
+    'threatSources.json': 6,
+    'threats.json': 6,
     // +1: pre-existing 1-duplicate baseline drift from before wave 6.1 Task 4
     // (see the pt-BR block's note above — same root cause, carried forward
     // rather than root-caused here). aiAgentsPage.runs (#3828 Task 4) itself

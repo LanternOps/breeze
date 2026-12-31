@@ -34,6 +34,7 @@
         "remoteTools": "Ferramentas remotas",
         "clipboardHostToViewer": "Área de transferência do dispositivo para o técnico",
         "clipboardViewerToHost": "Área de transferência do técnico para o dispositivo",
+        "blankWallpaper": "Escurecer o papel de parede",
         "enableProxy": "Proxy de rede",
         "defaultAllowedPorts": "Portas permitidas",
         "autoEnableProxy": "Ativar o proxy automaticamente",
@@ -186,6 +187,7 @@
       "breezeDefaults": "Padrões do Breeze",
       "newPolicy": "Nova política",
       "totalPolicies": "Total de políticas",
+      "siteLimited": "Seu acesso é limitado a alguns sites. As políticas de configuração vão além deles, portanto você pode vê-las, mas não alterá-las.",
       "deletePolicy": "Excluir política",
       "deleteBlockedByChildren": "Exclua primeiro as políticas que herdam desta:"
     },
@@ -866,6 +868,9 @@
         "partial": "Aqui estão os primeiros {{shown}} de {{total}}. A pesquisa abrange apenas estes.",
         "shownOfAll": "Mostra {{shown}} de {{total}}. Digite para pesquisar em todos.",
         "shownOfMatches": "Mostra {{shown}} de {{total}} correspondências.",
+        "caseAfterFirst": "Depois dos primeiros {{shown}} de {{total}}, a pesquisa diferencia maiúsculas de minúsculas.",
+        "caseNotLoaded": "Nas entradas ainda não carregadas, a pesquisa diferencia maiúsculas de minúsculas.",
+        "notAllLoaded": "Nem todas as entradas foram carregadas ainda.",
         "listMoved": "A lista mudou durante a leitura. Alguns itens podem estar faltando.",
         "showMore": "Mostrar mais"
       },
@@ -1161,6 +1166,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Área de transferência: visualizador → remoto (colar no remoto)",
         "allowTheOperatorToPasteTheirLocal": "Permitir que o operador cole o conteúdo da área de transferência local na máquina remota. Ação iniciada pelo operador e de menor risco.",
+        "blackOutWallpaper": "Escurecer o papel de parede",
+        "blackOutWallpaperDescription": "Substitui o papel de parede do dispositivo por um fundo preto durante as sessões de área de trabalho remota.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
@@ -1964,7 +1971,7 @@
       "line_other": "Superada em {{count}} dispositivos",
       "detail": "Lá, uma política mais específica ou de maior prioridade prevalece para este recurso. Dos dispositivos que você pode ver, esta política alcança {{reached}}.",
       "capped": "Dispositivos demais para contar onde outra política prevalece para este recurso.",
-      "openDevice": "Abra a aba Configuração de um dispositivo para ver qual política se aplica a ele."
+      "openDevice": "Abra a aba Políticas aplicadas de um dispositivo para ver qual política se aplica a ele."
     },
     "restricting": {
       "line_one": "Aplica-se como restrição em {{count}} dispositivo",

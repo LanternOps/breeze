@@ -35,6 +35,10 @@ export type SoftwarePolicyExecutableRule = {
 
 export type SoftwarePolicyRulesDefinition = {
   software: SoftwarePolicyRuleDefinition[];
+  /** On a blocklist: titles a person looked at and approved. */
+  approved?: SoftwarePolicyRuleDefinition[];
+  /** On an allowlist: titles that are denied, whatever else the list says. */
+  denied?: SoftwarePolicyRuleDefinition[];
   allowUnknown?: boolean;
   executable?: SoftwarePolicyExecutableRule[];
 };

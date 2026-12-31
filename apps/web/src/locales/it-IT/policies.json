@@ -34,6 +34,7 @@
         "remoteTools": "Strumenti remoti",
         "clipboardHostToViewer": "Appunti dal dispositivo al tecnico",
         "clipboardViewerToHost": "Appunti dal tecnico al dispositivo",
+        "blankWallpaper": "Oscura lo sfondo del desktop",
         "enableProxy": "Proxy di rete",
         "defaultAllowedPorts": "Porte consentite",
         "autoEnableProxy": "Attiva il proxy automaticamente",
@@ -186,6 +187,7 @@
       "breezeDefaults": "Predefiniti Breeze",
       "newPolicy": "Nuovo criterio",
       "totalPolicies": "Criteri totali",
+      "siteLimited": "Il tuo accesso è limitato ad alcune sedi. I criteri di configurazione vanno oltre, quindi puoi visualizzarli ma non modificarli.",
       "deletePolicy": "Elimina criterio",
       "deleteBlockedByChildren": "Elimina prima i criteri che ereditano da questo:"
     },
@@ -866,6 +868,9 @@
         "partial": "Qui ci sono i primi {{shown}} di {{total}}. La ricerca riguarda solo questi.",
         "shownOfAll": "Mostra {{shown}} di {{total}}. Digita per cercare tra tutti.",
         "shownOfMatches": "Mostra {{shown}} di {{total}} corrispondenze.",
+        "caseAfterFirst": "Dopo i primi {{shown}} elementi su {{total}}, la ricerca distingue tra maiuscole e minuscole.",
+        "caseNotLoaded": "Per le voci non ancora caricate, la ricerca distingue tra maiuscole e minuscole.",
+        "notAllLoaded": "Non tutte le voci sono ancora caricate.",
         "listMoved": "L’elenco è cambiato durante la lettura. Alcune voci potrebbero mancare.",
         "showMore": "Mostra altri"
       },
@@ -1161,6 +1166,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Appunti: visualizzatore → remoto (incolla sul remoto)",
         "allowTheOperatorToPasteTheirLocal": "Consenti all'operatore di incollare gli appunti locali nel computer remoto. Avviato dall'operatore e a rischio inferiore.",
+        "blackOutWallpaper": "Oscura lo sfondo del desktop",
+        "blackOutWallpaperDescription": "Sostituisce lo sfondo del dispositivo con uno sfondo nero durante le sessioni di desktop remoto.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
@@ -1964,7 +1971,7 @@
       "line_other": "Superato su {{count}} dispositivi",
       "detail": "Lì prevale un criterio più specifico o con priorità più alta per questa funzionalità. Dei dispositivi che puoi vedere, questo criterio ne raggiunge {{reached}}.",
       "capped": "Troppi dispositivi per contare dove un altro criterio prevale per questa funzionalità.",
-      "openDevice": "Apri la scheda Configurazione di un dispositivo per vedere quale criterio gli si applica."
+      "openDevice": "Apri la scheda Criteri applicati di un dispositivo per vedere quale criterio gli si applica."
     },
     "restricting": {
       "line_one": "Si applica come restrizione su {{count}} dispositivo",

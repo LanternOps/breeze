@@ -28,6 +28,10 @@ describe('softwarePolicyChangeInForce', () => {
       [{}, 'uninstall'], [{ mode: 'blocklist' }, 'uninstall'], [{ isActive: false }, null], [{ enforceMode: false }, null],
       [{ remediationOptions: null }, null], [{ rules: { software: [], allowUnknown: true } }, null],
       [{ mode: 'blocklist', remediationOptions: null, rules: { software: [{ name: 'Zoom', autoRemove: true }] } }, 'uninstall'],
+      // The denied titles of an allowlist, also of one that allows unknown software.
+      [{ rules: { software: [], denied: [{ name: 'Zoom' }], allowUnknown: true } }, 'uninstall'],
+      [{ remediationOptions: null, rules: { software: [], denied: [{ name: 'Zoom', autoRemove: true }], allowUnknown: true } }, 'uninstall'],
+      [{ remediationOptions: null, rules: { software: [], denied: [{ name: 'Zoom' }], allowUnknown: true } }, null],
     ] as const) {
       queue.push([{ ...ROW, ...over }]);
       expect(await softwarePolicyChangeInForce('sp-1'), JSON.stringify(over)).toBe(expected);

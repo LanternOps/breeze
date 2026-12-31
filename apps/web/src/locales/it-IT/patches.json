@@ -302,8 +302,14 @@
       "derivedNote": "Valutazione derivata",
       "derivedTooltip": "Il fornitore non ha pubblicato una valutazione per questo aggiornamento. Questa gravità è stata derivata dalla classificazione e dal titolo."
     },
+    "needed": {
+      "only": "Solo le patch necessarie a un dispositivo",
+      "emptyTitle": "Nessun dispositivo ha bisogno di una patch",
+      "emptyDescription": "Tutte le patch segnalate sono installate o non vengono più offerte.",
+      "showAll": "Mostra le patch non necessarie ad alcun dispositivo"
+    },
     "approval": {
-      "pending": "In sospeso",
+      "pending": "Non approvata",
       "approved": "Approvata",
       "declined": "Rifiutata",
       "deferred": "Rimandata",

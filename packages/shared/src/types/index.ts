@@ -432,6 +432,8 @@ export interface RemoteAccessPolicy {
   // Enforced agent-side. Mirrors the API's RemoteAccessSettings.
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Black out the desktop wallpaper while a remote desktop session is live.
+  blankWallpaper: boolean;
   enableProxy: boolean;
   policyName: string | null;
   policyId: string | null;
@@ -1140,3 +1142,6 @@ export type {
   BackupJobBulkCode,
   SoftwareTitleSkipReason,
 } from './bulkActions';
+
+// Open threats of every source in one list (#15677)
+export * from './securityFindings';

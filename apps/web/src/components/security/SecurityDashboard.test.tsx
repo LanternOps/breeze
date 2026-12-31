@@ -376,6 +376,54 @@ describe('SecurityDashboard', () => {
     expect(screen.queryByText('Security Score')).toBeNull();
   });
 
+  describe('the flagged devices say whose they are', () => {
+    const scope = (state: object) => act(() => useOrgStore.setState(state as never));
+    const queries = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/devices/query');
+    const serveRows = (rows: unknown) => {
+      routeSecurity({ ...overviewPayload, adminAccountAudit: { ...overviewPayload.adminAccountAudit, devices: [
+        { id: 'dev-1', name: 'FIN-WS-014', displayName: 'Front desk', issue: 'default_account' },
+        { id: 'dev-2', name: 'FIN-WS-015', issue: 'weak_password' },
+      ] } }, threatsPayload);
+      const served = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string) => (url !== '/devices/query' ? served(url)
+        : rows instanceof Error ? Promise.reject(rows) : Promise.resolve(ok({ data: rows, pagination: { page: 1, pageSize: 100, total: 2 } }))));
+    };
+    afterEach(() => scope({ currentOrgId: null, allOrgs: false, organizations: [] }));
+
+    it('names the organization with all in view, by the id of the device and not by its name alone', async () => {
+      scope({ currentOrgId: null, allOrgs: true, organizations: [{ id: 'org-a', name: 'Alpha Org' }] });
+      serveRows([
+        { id: 'dev-1', hostname: 'FIN-WS-014', orgId: 'org-a', orgName: 'Alpha Org' },
+        { id: 'dev-9', hostname: 'FIN-WS-015', orgId: 'org-b', orgName: 'Beta Org' },
+      ]);
+      render(<SecurityDashboard />);
+      expect(await screen.findByTestId('security-overview-admin-org-dev-1')).toHaveTextContent('Alpha Org');
+      // Another device of the same name is not this one.
+      expect(screen.getByTestId('security-overview-admin-org-dev-2')).not.toHaveTextContent('Beta Org');
+      expect(JSON.parse((queries()[0]![1] as { body: string }).body)).toMatchObject({
+        scope: {}, filter: { conditions: [{ field: 'hostname', operator: 'in', value: ['FIN-WS-014', 'FIN-WS-015'] }] },
+      });
+    });
+
+    it('keeps the devices when their organizations cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      scope({ currentOrgId: null, allOrgs: true, organizations: [] });
+      serveRows(new Error('network'));
+      render(<SecurityDashboard />);
+      expect(await screen.findByTestId('security-overview-admin-org-dev-1')).toHaveTextContent('Organization: Unknown');
+      expect(screen.getByRole('link', { name: /Front desk/ })).toBeInTheDocument();
+    });
+
+    it('asks and says nothing with one organization in view', async () => {
+      scope({ currentOrgId: 'org-a', allOrgs: false, organizations: [{ id: 'org-a', name: 'Alpha Org' }] });
+      serveRows([]);
+      render(<SecurityDashboard />);
+      expect(await screen.findByText('Front desk')).toBeInTheDocument();
+      expect(queries()).toHaveLength(0);
+      expect(screen.queryByTestId('security-overview-admin-org-dev-1')).toBeNull();
+    });
+  });
+
   describe('the admin card says only what was reported (F1, F2)', () => {
     type Summary = { totalDevices: number; devicesWithIssues: number; notReported: number };
     const CAPPED = Array.from({ length: 10 }, (_, i) => ({ id: `d-${i}`, name: `WS-${i}`, issue: 'weak_password' }));

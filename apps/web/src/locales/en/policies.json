@@ -34,6 +34,7 @@
         "remoteTools": "Remote tools",
         "clipboardHostToViewer": "Clipboard from the device to the technician",
         "clipboardViewerToHost": "Clipboard from the technician to the device",
+        "blankWallpaper": "Black out wallpaper",
         "enableProxy": "Network proxy",
         "defaultAllowedPorts": "Allowed ports",
         "autoEnableProxy": "Turn the proxy on automatically",
@@ -187,6 +188,7 @@
       "breezeDefaults": "Breeze Defaults",
       "newPolicy": "New Policy",
       "totalPolicies": "Total Policies",
+      "siteLimited": "Your access is limited to some sites. Configuration policies reach beyond them, so you can view them but not change them.",
       "deletePolicy": "Delete Policy"
     },
     "featureTabs": {
@@ -866,6 +868,9 @@
         "partial": "The first {{shown}} of {{total}} are here. The search looks only at these.",
         "shownOfAll": "Shows {{shown}} of {{total}}. Type to search all of them.",
         "shownOfMatches": "Shows {{shown}} of {{total}} matches.",
+        "caseAfterFirst": "After the first {{shown}} of {{total}}, the search tells upper from lower case.",
+        "caseNotLoaded": "Beyond what is loaded, the search tells upper from lower case.",
+        "notAllLoaded": "Not all entries are loaded yet.",
         "listMoved": "The list changed while it was read. Some entries may be missing.",
         "showMore": "Show more"
       },
@@ -1161,6 +1166,8 @@
         "clipboardHostToViewer": "clipboardHostToViewer",
         "clipboardViewerRemotePasteToRemote": "Clipboard: viewer → remote (paste to remote)",
         "allowTheOperatorToPasteTheirLocal": "Allow the operator to paste their local clipboard into the remote machine. Operator-initiated and lower risk.",
+        "blackOutWallpaper": "Black out wallpaper",
+        "blackOutWallpaperDescription": "Replace the device's wallpaper with a solid black background during remote desktop sessions.",
         "clipboardViewerToHost": "clipboardViewerToHost",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
@@ -1964,7 +1971,7 @@
       "line_other": "Outranked on {{count}} devices",
       "detail": "A more specific or higher-priority policy wins this feature there. Of the devices you can see, this policy reaches {{reached}}.",
       "capped": "Too many devices to count where another policy wins this feature.",
-      "openDevice": "Open a device's Configuration tab to see which policy applies to it."
+      "openDevice": "Open a device's Applied policies tab to see which policy applies to it."
     },
     "restricting": {
       "line_one": "Applies as a restriction on {{count}} device",

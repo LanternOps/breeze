@@ -42,8 +42,8 @@ const ADDED_TABLES = [
   { table: 'public.user_notifications', policies: 1 },
 ];
 const MIGRATIONS = path.join(__dirname, '../../../migrations');
-const PREVIOUS_LIST = '2027-03-05-110000-policy-predicate-canary-tables-5.sql';
-const THIS_LIST = '2027-03-05-120000-policy-predicate-canary-tables-6.sql';
+const PREVIOUS_LIST = '2027-03-05-150500-policy-predicate-canary-tables-5.sql';
+const THIS_LIST = '2027-03-05-160500-policy-predicate-canary-tables-6.sql';
 
 let scratch: ScratchDatabase;
 
