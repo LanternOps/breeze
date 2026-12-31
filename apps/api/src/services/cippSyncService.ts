@@ -287,6 +287,17 @@ export async function fetchFilteredUsers(
 }
 
 export async function syncCippIntegration(integrationId: string, onlyTenantId?: string): Promise<CippSyncResult> {
+  // System scope: the worker's interval path holds no request context, and
+  // every write below targets tenant-scoped tables, so a bare execute is
+  // rejected by RLS ("new row violates row-level security policy", #1375).
+  // The route path holds a request context; runOutsideDbContext steps out of
+  // it so the sync writes in system scope either way.
+  return runOutsideDbContext(() =>
+    withSystemDbAccessContext(() => syncCippIntegrationScoped(integrationId, onlyTenantId), 'cipp-sync'),
+  );
+}
+
+async function syncCippIntegrationScoped(integrationId: string, onlyTenantId?: string): Promise<CippSyncResult> {
   const integration = await loadIntegration(integrationId);
   const conn: CippConnection = {
     base_url: integration.base_url,
