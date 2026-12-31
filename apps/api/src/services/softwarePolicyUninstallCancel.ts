@@ -18,7 +18,7 @@ import { deviceCommands, devices, organizations, type SoftwarePolicyRuleDefiniti
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { CommandTypes } from './commandQueue';
 import { complianceRowIdsOfCommands, lockComplianceRows } from './softwareComplianceRowLock';
-import { matchesSoftwareRule } from './softwarePolicyService';
+import { matchesSoftwareRule, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import {
   disarmsRemoval, rulesArmedForRemoval, uninstallsUnnamedSoftware, type SoftwarePolicyRemovalState,
 } from './softwarePolicyRemovalArming';
@@ -97,13 +97,19 @@ function matcher(rules: ReadonlyArray<Record<string, unknown>>): RuleMatcher {
  * armed after it matches, and it is not left unnamed on an allowlist that
  * removes unnamed software and did not become an allowlist with this save. The
  * cancel is by name, so a name still removed for any of its queued versions is
- * kept.
+ * kept. A rule's vendor is not compared (matcher), so an allow rule for one
+ * vendor also cancels another vendor's title; the next pass decides it again.
  */
 export function disarmedUninstallNames(
-  before: SoftwarePolicyRemovalState,
-  after: SoftwarePolicyRemovalState,
+  stored: SoftwarePolicyRemovalState,
+  saved: SoftwarePolicyRemovalState,
   queued: ReadonlyArray<{ name: string; version: string | null }>,
 ): string[] {
+  // An allowlist's rules as the workers read them, without blanks around a name.
+  const [before, after] = [stored, saved].map((state) =>
+    (stored.mode === 'allowlist' ? { ...state, rules: normalizeSoftwarePolicyRules(state.rules) } : state)) as [
+    SoftwarePolicyRemovalState, SoftwarePolicyRemovalState,
+  ];
   const armedBefore = matcher(rulesArmedForRemoval(before));
   const armedAfter = matcher(rulesArmedForRemoval(after));
   const allowedAfter = before.mode === 'allowlist' && uninstallsUnnamedSoftware(after)

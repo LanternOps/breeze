@@ -130,6 +130,14 @@ describe('disarmedUninstallNames and the denied titles of an allowlist', () => {
     expect(disarmedUninstallNames(list([denial, { name: 'Example*' }]), list([{ name: 'Example*' }]), [queued('Example Toolbar')])).toEqual([]);
   });
 
+  it('reads a name with blanks around it as the workers do', () => {
+    const padded = { name: ' Example Toolbar ' };
+    expect(disarmedUninstallNames(list([denial, { name: 'Example Game' }]), list([padded]), [queued('Example Toolbar'), queued('Example Game')]))
+      .toEqual(['Example Game']);
+    expect(disarmedUninstallNames(list([denial], { allowUnknown: false }), list([], { allowUnknown: false, software: [padded] }), [queued('Example Toolbar')]))
+      .toEqual(['Example Toolbar']);
+  });
+
   it('a list that becomes a strict allowlist disarms the titles of the blocklist it was', () => {
     const before = armed([{ name: 'Example Toolbar', autoRemove: true }]);
     expect(disarmedUninstallNames(before, list([], { allowUnknown: false }), [queued('Example Toolbar')])).toEqual(['Example Toolbar']);
