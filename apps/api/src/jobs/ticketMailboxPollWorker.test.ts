@@ -1442,6 +1442,49 @@ describe('sweepOneImap (#10952)', () => {
     expect(updateImapCursor).toHaveBeenCalledWith(IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), expect.any(Date));
   });
 
+  it('skips a message whose source will not parse and advances the cursor past it', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    // The once-fault applies to uid 101; uid 102 falls through to the suite's
+    // default parse mock.
+    vi.mocked(parseImapMessageSource).mockRejectedValueOnce(new Error('malformed source'));
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [imapMsg({ uid: 101 }), imapMsg({ uid: 102 })],
+    });
+
+    await runMailboxSweep();
+
+    // Parsing degrades instead of throwing: the poison message is skipped with
+    // the exception captured, and the next sweep starts above it.
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'malformed source' }));
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ providerMessageId: 'imap:im1:123:102' }), expect.anything(),
+    );
+    expect(updateImapCursor).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), expect.any(Date),
+    );
+  });
+
+  it('skips a message the normalizer throws on and advances the cursor past it', async () => {
+    vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
+    // The once-fault applies to uid 101; uid 102 falls through to the mock
+    // factory's default normalizer.
+    vi.mocked(normalizeImapMessage).mockRejectedValueOnce(new Error('normalizer fault'));
+    vi.mocked(pollImapMailbox).mockResolvedValue({
+      uidValidity: '123', uidNext: 103,
+      messages: [imapMsg({ uid: 101 }), imapMsg({ uid: 102 })],
+    });
+
+    await runMailboxSweep();
+
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'normalizer fault' }));
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
+    expect(updateImapCursor).toHaveBeenCalledWith(
+      IMAP_SNAPSHOT, '123', 100, 102, expect.any(Date), expect.any(Date),
+    );
+  });
+
   it('aborts before the store when the generation goes stale mid-ingest', async () => {
     vi.mocked(listConnectedImapMailboxes).mockResolvedValue([imapConn()]);
     vi.mocked(isConnectedImapMailboxCurrent).mockResolvedValueOnce(true).mockResolvedValueOnce(false);

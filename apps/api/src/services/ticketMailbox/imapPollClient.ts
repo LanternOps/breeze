@@ -76,10 +76,21 @@ export async function pollImapMailbox(
     socketTimeout: 15_000,
   });
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  // The mailbox state and the fetched messages live outside poll() so the
+  // timeout can hand back what the sweep already read: a batch that outlasts
+  // the budget window would otherwise be thrown away and repeated whole by
+  // the next sweep, and a slow folder could never make progress. The meta
+  // rides on a holder object rather than a `let` because poll() assigns it:
+  // TypeScript does not carry closure assignments into this scope's flow
+  // analysis, so a `let ... | null` narrows to null at the recovery spread
+  // below and does not type-check.
+  const fetched: ImapPolledMessage[] = [];
+  const mailboxState: { meta: Omit<ImapPollResult, 'messages'> | null } = { meta: null };
   try {
+    const timedOut = new ImapPollError('The IMAP poll timed out.', 'transient');
     const interrupted = new Promise<never>((_, reject) => {
       client.on('error', (error: Error) => reject(classifyConnectError(error)));
-      timeout = setTimeout(() => reject(new ImapPollError('The IMAP poll timed out.', 'transient')), IMAP_POLL_TIMEOUT_MS);
+      timeout = setTimeout(() => reject(timedOut), IMAP_POLL_TIMEOUT_MS);
     });
     const poll = async () => {
       try {
@@ -90,9 +101,16 @@ export async function pollImapMailbox(
       const mailbox = await client.mailboxOpen(folder, { readOnly: true }).catch((): never => {
         throw new ImapPollError('Could not open the IMAP folder. Check its name and permissions.', 'transient');
       });
+      const meta = { uidValidity: String(mailbox.uidValidity), uidNext: mailbox.uidNext };
+      mailboxState.meta = meta;
       const found = await client.search({ uid: `${afterUid + 1}:*` }, { uid: true });
-      const uids = (Array.isArray(found) ? [...found] : []).sort((a, b) => a - b).slice(0, limit);
-      const messages: ImapPolledMessage[] = [];
+      // `n:*` can answer with UIDs below n, so filter defensively: an idle
+      // mailbox must not re-download its last message every sweep, and after
+      // a re-baseline the folder's newest old message must not be imported.
+      const uids = (Array.isArray(found) ? [...found] : [])
+        .filter((uid) => uid > afterUid)
+        .sort((a, b) => a - b)
+        .slice(0, limit);
       // maxLength keeps an over-cap message readable at cap+1 bytes so the
       // sweep refuses it and moves the cursor past it, as before; the budget
       // stops the batch while it lasts and the cursor simply covers less of
@@ -107,11 +125,23 @@ export async function pollImapMailbox(
         );
         if (msg === false || !msg.source) continue;
         budget -= msg.source.length;
-        messages.push({ uid: msg.uid, internalDate: toMessageDate(msg.internalDate), source: msg.source });
+        fetched.push({ uid: msg.uid, internalDate: toMessageDate(msg.internalDate), source: msg.source });
       }
-      return { uidValidity: String(mailbox.uidValidity), uidNext: mailbox.uidNext, messages };
+      return { ...meta, messages: [...fetched] };
     };
-    return await Promise.race([poll(), interrupted]);
+    try {
+      return await Promise.race([poll(), interrupted]);
+    } catch (error) {
+      // A timeout after the folder opened returns the messages fetched so far:
+      // the sweep persists them and advances the cursor past them, and the next
+      // sweep resumes above. The dangling poll() can still append to `fetched`,
+      // so the returned batch is a copy. A timeout before the mailbox state is
+      // known has nothing to persist the cursor against, so it rethrows.
+      if (error !== timedOut) throw error;
+      const meta = mailboxState.meta;
+      if (meta === null) throw error;
+      return { ...meta, messages: [...fetched] };
+    }
   } finally {
     clearTimeout(timeout);
     client.close();

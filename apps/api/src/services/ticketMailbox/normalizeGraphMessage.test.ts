@@ -446,7 +446,7 @@ describe('normalizeGraphMessage', () => {
       });
 
       it('does not verify an Exchange stamp whose comment cannot be read unambiguously', () => {
-        const n = run([...external, stamp('mx.microsoft.com 1; spf=pass (sender IP is 192.0.2\\.7) smtp.mailfrom=x.com;dmarc=pass action=none header.from=x.com')]);
+        const n = run([...external, stamp('mx.microsoft.com 1; spf=pass (sender IP is "192.0.2.7") smtp.mailfrom=x.com;dmarc=pass action=none header.from=x.com')]);
         expect(n.senderAuth?.verified).toBe(false);
       });
 

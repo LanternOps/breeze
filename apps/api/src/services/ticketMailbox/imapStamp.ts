@@ -1,4 +1,16 @@
-import { leadingAuthservId } from '../inboundEmail/authenticationResults';
+import { leadingAuthservId, type AuthParseOptions } from '../inboundEmail/authenticationResults';
+
+/**
+ * The lexical relaxations the IMAP path opts into (#10952). A self-hosted
+ * operator MTA is not a Gmail/Graph/Mailgun writer: its verifiers quote the
+ * ARC seal info inside a comment, and an rspamd-based MTA (Mailerdaemon)
+ * still owes DMARC its spf clause. Gmail, Microsoft Graph and Mailgun keep
+ * the strict reading of the shared parser.
+ */
+export const IMAP_AUTH_PARSE_OPTIONS: AuthParseOptions = {
+  quoteInComments: true,
+  spfAfterDmarc: true,
+};
 
 /**
  * Which Authentication-Results stamps a self-hosted IMAP mailbox trusts as its
@@ -38,24 +50,28 @@ export type OperatorStamp =
  * its stamp, so anything below it is sender-supplied. The topmost must carry a
  * configured authserv-id, and no OTHER line may carry one too — two configured
  * stamps mean either a relay chain or a forged second header, and both go to
- * review. A line whose leading token cannot be read cannot carry a readable
- * configured id, so it neither verifies nor trips the ambiguity check; an
- * UNREADABLE TOPMOST does, because nothing above it can be trusted.
+ * review. A line whose leading token cannot be read may be a stamp we cannot
+ * read — a forged second operator stamp or a relay chain — so, as providerStamp
+ * does for Mailgun's line, ANY unreadable line refuses the verdict; none is
+ * skipped.
  */
 export function operatorStamp(authResults: readonly string[]): OperatorStamp {
   const trusted = trustedAuthservIds();
   if (trusted.length === 0) return { kind: 'no-config' };
   const top = authResults[0];
   if (top === undefined) return { kind: 'no-stamp' };
-  const topId = leadingAuthservId(top);
-  if (topId === null) return { kind: 'unreadable' };
-  if (!trusted.includes(topId)) return { kind: 'untrusted' };
-  let count = 1;
-  for (const value of authResults.slice(1)) {
-    const id = leadingAuthservId(value);
-    if (id !== null && trusted.includes(id)) count++;
+  const ids: string[] = [];
+  for (const value of authResults) {
+    const id = leadingAuthservId(value, IMAP_AUTH_PARSE_OPTIONS);
+    if (id === null) return { kind: 'unreadable' };
+    ids.push(id);
   }
-  return count === 1 ? { kind: 'stamp', authservId: topId, value: top } : { kind: 'ambiguous', count };
+  const topId = ids[0]!;
+  if (!trusted.includes(topId)) return { kind: 'untrusted' };
+  const configured = ids.filter((id) => trusted.includes(id)).length;
+  return configured === 1
+    ? { kind: 'stamp', authservId: topId, value: top }
+    : { kind: 'ambiguous', count: configured };
 }
 
 /**

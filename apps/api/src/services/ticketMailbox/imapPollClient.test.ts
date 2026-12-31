@@ -64,6 +64,16 @@ describe('pollImapMailbox', () => {
     expect(capped[49]).toBe('249');
   });
 
+  it('drops UIDs the server answers below the cursor', async () => {
+    // `n:*` can answer with UIDs below n; an idle mailbox must not re-download
+    // its last message every sweep, and a re-baseline must not re-import the
+    // newest old message.
+    client.search.mockResolvedValue([99, 101, 102]);
+    const result = await pollImapMailbox(destination, pollOptions);
+    expect(client.fetchOne.mock.calls.map((call) => call[0])).toEqual(['101', '102']);
+    expect(result.messages.map((msg) => msg.uid)).toEqual([101, 102]);
+  });
+
   it('treats a rejected search answer as an empty sweep without losing the mailbox state', async () => {
     client.search.mockResolvedValue(false);
     const result = await pollImapMailbox(destination, pollOptions);
@@ -163,6 +173,33 @@ describe('pollImapMailbox', () => {
       expect(failure.kind).toBe('transient');
       expect(failure.message).toBe('The IMAP poll timed out.');
       expect(client.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns the messages fetched so far when the timeout lands mid-batch', async () => {
+    vi.useFakeTimers();
+    try {
+      let releaseSecond: (() => void) | undefined;
+      const secondFetch = new Promise<void>((resolve) => { releaseSecond = resolve; });
+      client.fetchOne.mockImplementation(async (uid: string) => {
+        if (uid !== '101') await secondFetch;
+        return { uid: Number(uid), internalDate: new Date('2026-12-29T10:00:00Z'), source: Buffer.from(uid) };
+      });
+      const pending = settled(pollImapMailbox(destination, pollOptions));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const result = await pending;
+      // The batch already read is returned with the mailbox state so the sweep
+      // persists it and the cursor advances past it, instead of the next sweep
+      // repeating the whole batch.
+      expect(result).toEqual({
+        uidValidity: '42',
+        uidNext: 106,
+        messages: [{ uid: 101, internalDate: new Date('2026-12-29T10:00:00Z'), source: Buffer.from('101') }],
+      });
+      expect(client.close).toHaveBeenCalledOnce();
+      releaseSecond?.();
     } finally {
       vi.useRealTimers();
     }

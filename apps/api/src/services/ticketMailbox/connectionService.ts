@@ -307,8 +307,7 @@ export async function countConnectedMailboxes(partnerId: string): Promise<number
     .where(and(
       eq(ticketMailboxConnections.partnerId, partnerId),
       eq(ticketMailboxConnections.status, 'connected'),
-      // IMAP configuration does not activate inbound delivery until its poller ships.
-      inArray(ticketMailboxConnections.provider, ['m365', 'gmail']),
+      inArray(ticketMailboxConnections.provider, ['m365', 'gmail', 'imap']),
     ));
   return rows.length;
 }
@@ -1485,6 +1484,10 @@ export async function updateImapCursor(
         ...(lastMessageAt
           ? { lastMessageAt: sql`GREATEST(${ticketMailboxConnections.lastMessageAt}, ${lastMessageAt.toISOString()}::timestamptz)` }
           : {}),
+        // A poll that completed, or advanced a long round (#8400), ends any run
+        // of transient failures (#8308) -- same posture as updateDeltaCursor.
+        consecutiveTransientFailures: 0,
+        lastTransientFailureAt: null,
         updatedAt: new Date(),
       })
       .where(and(

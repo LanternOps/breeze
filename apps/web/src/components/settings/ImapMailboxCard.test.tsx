@@ -71,6 +71,20 @@ describe('IMAP mailbox settings', () => {
     expect(screen.getByRole('button', { name: 'Disable mailbox' })).toBeInTheDocument();
   });
 
+  // #10952 review: every non-connected, non-paused status has its own label —
+  // a failed sign-in must not read as "Mailbox disabled".
+  it.each([
+    ['error', 'Needs attention'],
+    ['reauth_required', 'Re-auth required'],
+    ['disabled', 'Disabled'],
+  ])('labels a %s mailbox with its own status text', async (status, label) => {
+    fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [{ ...row, status }] }));
+    render(<ImapMailboxCard />);
+    await screen.findByText('help@example.com');
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText('Mailbox disabled')).not.toBeInTheDocument();
+  });
+
   it('tests and saves the credentials, then refreshes without filling the password back in', async () => {
     fetchWithAuth.mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [] }))
       .mockResolvedValueOnce(Response.json({ connectionId: id, status: 'connected' }))
@@ -103,7 +117,7 @@ describe('IMAP mailbox settings', () => {
     expect(await screen.findByText('Polling paused')).toBeInTheDocument();
     expect(screen.getByText('The folder was re-indexed on the mail server, so the saved read position is no longer valid.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Re-baseline' }));
-    expect(await screen.findByText(/mail already in the folder stays un-imported/)).toBeInTheDocument();
+    expect(await screen.findByText(/mail already in the folder stays un-imported \(including mail that arrived during the pause\)/)).toBeInTheDocument();
     const confirms = screen.getAllByRole('button', { name: 'Re-baseline' });
     fireEvent.click(confirms[confirms.length - 1]);
     expect(await screen.findByText('Connection verified')).toBeInTheDocument();

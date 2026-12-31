@@ -173,7 +173,7 @@ export default function ImapMailboxCard() {
         <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
           <div>
             <p className="text-sm font-medium">{row.mailboxAddress}</p>
-            <p className="text-sm text-muted-foreground">{row.status === 'connected' ? t('imapMailbox.verified') : paused ? t('imapMailbox.paused') : t('imapMailbox.disabled')}</p>
+            <p className="text-sm text-muted-foreground">{row.status === 'connected' ? t('imapMailbox.verified') : paused ? t('imapMailbox.paused') : t(/* i18n-dynamic */ `imapMailbox.status.${row.status}`)}</p>
             {paused && <p className="text-sm text-muted-foreground">{t('imapMailbox.pausedNotice')}</p>}
           </div>
           {canAdmin && (

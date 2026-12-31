@@ -4,7 +4,7 @@ import { htmlToText } from '../inboundEmail/htmlToText';
 import { buildSenderAuth, stampsUnreadableReason, withVerdictSource } from '../inboundEmail/authenticationResults';
 import { BREEZE_OUTBOUND_HEADER } from '../emailDomains/outboundMarker';
 import { isAddressedToMailbox } from './normalizeGmailMessage';
-import { operatorStamp, operatorStampConsulted } from './imapStamp';
+import { IMAP_AUTH_PARSE_OPTIONS, operatorStamp, operatorStampConsulted } from './imapStamp';
 import type { ImapPolledMessage } from './imapPollClient';
 
 // A polled IMAP message is one RFC 822 source the poll worker already
@@ -148,7 +148,7 @@ export async function normalizeImapMessage(
   const senderAuth =
     unreadable === null
       ? withVerdictSource(
-        buildSenderAuth(stamp.kind === 'stamp' ? stamp.value : '', singleFrom ? fromAddress : null, fromValues),
+        buildSenderAuth(stamp.kind === 'stamp' ? stamp.value : '', singleFrom ? fromAddress : null, fromValues, IMAP_AUTH_PARSE_OPTIONS),
         'operator-mta-stamp',
       )
       : buildSenderAuth(undefined);

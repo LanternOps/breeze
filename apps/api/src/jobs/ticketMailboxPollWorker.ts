@@ -77,6 +77,7 @@ import { loadGoogleConnection, decryptConnectionKey } from '../services/googleHe
 import { runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { acceptInboundEmail } from '../services/inboundEmail/intake';
 import { runInboundIntakePass } from '../services/inboundEmail/intakeRun';
+import type { NormalizedInboundEmail } from '../services/inboundEmail/types';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'ticket-mailbox-poll';
@@ -805,13 +806,27 @@ async function sweepOneImap(c: ConnectedImapMailbox): Promise<void> {
     // Delivered-To gate (same rule as Gmail): a message addressed elsewhere is
     // left in the folder and the cursor advances past it. A self-hosted MTA may
     // stamp no Delivered-To at all, and then the message is accepted.
-    const parsed = await parseImapMessageSource(msg.source);
-    if (!isAddressedToImapMailbox(parsed.headerLines, c.mailboxAddress)) {
-      console.info('[mailboxPoll] imap message skipped: not delivered to the support mailbox', { id: c.id, uid: msg.uid });
+    // Parsing degrades instead of throwing (the normalizeGmailMessage posture):
+    // a source mailparser cannot read cannot pass the gate either, so it is
+    // skipped with the exception captured, and the cursor moves past it — a
+    // poison message must not wedge the whole mailbox. A STORE fault still
+    // propagates below: the cursor never advances past mail that was not
+    // recorded (the no-loss policy the Gmail path follows).
+    let normalized: NormalizedInboundEmail;
+    try {
+      const parsed = await parseImapMessageSource(msg.source);
+      if (!isAddressedToImapMailbox(parsed.headerLines, c.mailboxAddress)) {
+        console.info('[mailboxPoll] imap message skipped: not delivered to the support mailbox', { id: c.id, uid: msg.uid });
+        newLastUid = msg.uid;
+        continue;
+      }
+      normalized = await normalizeImapMessage(msg, c.partnerId, c.mailboxAddress, c.id, expectedUidValidity);
+    } catch (err) {
+      captureException(err instanceof Error ? err : new Error(String(err)));
+      console.error('[mailboxPoll] imap message skipped: source could not be parsed', { id: c.id, uid: msg.uid });
       newLastUid = msg.uid;
       continue;
     }
-    const normalized = await normalizeImapMessage(msg, c.partnerId, c.mailboxAddress, c.id, expectedUidValidity);
     // Revalidate the generation immediately before storing.
     if (!await isConnectedImapMailboxCurrent(snapshot)) return;
     await acceptInboundEmail(normalized, {

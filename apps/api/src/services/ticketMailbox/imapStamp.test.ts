@@ -58,9 +58,9 @@ describe('operatorStamp', () => {
     expect(operatorStamp([QUOTED_ARC])).toEqual({ kind: 'stamp', authservId: 'mail.swartzit.com', value: QUOTED_ARC });
   });
 
-  it('ignores an unreadable line below the trusted topmost', () => {
+  it('is unreadable when a line below the trusted topmost cannot be split, as providerStamp does', () => {
     vi.stubEnv(ENV, 'mx.example.org');
-    expect(operatorStamp([TOP, '(broken; dmarc=pass'])).toEqual({ kind: 'stamp', authservId: 'mx.example.org', value: TOP });
+    expect(operatorStamp([TOP, '(broken; dmarc=pass'])).toEqual({ kind: 'unreadable' });
   });
 
   it('matches the configured id case-insensitively', () => {
