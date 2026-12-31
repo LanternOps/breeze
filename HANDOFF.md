@@ -1,0 +1,179 @@
+# Wave W1 (#15440): the policy page keeps what it does not show
+
+PR: none, as the brief asks. Finished text below under "Pull request text".
+Branch: `feature/15430-software-approve-and-deny/wave-15440`, head `3a684b0c56`, from `e13142ef4d`.
+Compare with `e13142ef4d`: 19 files changed, 663 insertions(+), 50 deletions(-).
+
+## Contract: read this first
+
+- **The field for titles that Breeze manages has no name in "The contract"**, on `main` or on the start branch, and no branch of wave A8 existed to look at. The page reads **`managedTitles: Array<{ name: string; deviceCount: number }>`** in the answer of `GET /software-policies/:id/remediate/preview`, the shape of the existing `software`. If A8 used another name or shape, the page shows nothing new and does not fail. Then change `readManagedTitles` and the type in `RemediateConfirmDialog.tsx`, and the made-up answers in its test.
+- The page expects A8 to leave such titles out of `targets`, `software` and the counts. It takes nothing out itself.
+
+## What the plan asked for
+
+1. `PolicyForm`: done. A policy with only approvals or only denials can be saved; both numbers are named; the other modes are disabled with the reason under the field.
+2. `ComplianceDashboard`: done. A save sends no list that the person did not edit. That holds for `software` too.
+3. `RemediateConfirmDialog`: done. `targets` with `deviceIds`; `deviceIds` alone with an old server or `targetsCapped: true`, and the dialog says so; `droppedTitles` and `withoutTitles` in words; managed titles as left out.
+4. Eight locales: done, beside the related blocks.
+
+## What a save sends now
+
+| The person changed | Sent about the rules |
+|---|---|
+| name, description or enforcement | nothing: no `rules`, no `mode` |
+| a software rule | `software` and `mode`; on an allowlist also `allowUnknown` |
+| the mode (only offered without approved or denied titles) | the same, for the new mode |
+| only "Allow unknown software" | `allowUnknown` alone |
+
+`approved`, `denied` and `executable` are never sent, and neither is `since`. An edit that is taken back counts as no edit.
+
+**`allowUnknown` must go with `software`.** The route reads software rules without it as "off" (`mergeRulesUpdate`). The first version of this wave left it out, which would have turned the option off on every edit of a rule. The review found it; it is fixed and has a test.
+
+## Deviations
+
+- `mode` is no longer sent when no rule changed. The route checks the stored rules whenever it gets a mode, and would refuse a rename because of an old leftover option.
+- An empty `targets` that is not marked as capped, beside devices, is treated like a missing one: `deviceIds` alone, with the warning.
+- The dialog uses `scrollBody` of the shared `ConfirmDialog`. A long software name pushed the device counts out of the dialog; seen in the browser, and it was so before this wave.
+- Five existing test files changed. Eight of their cases expected an unedited list in the request. Those that test the mapping of a rule now edit a rule first.
+
+## For the next waves
+
+- **W4:** `PolicyForm` has the prop `keptRules` (`approved` and `denied` as stored). To edit the lists, send each one only when edited. A change of mode needs every list of the policy in one request (`SOFTWARE_LIST_REQUIRED_FOR_MODE`). `softwareRulesToSend` in `ComplianceDashboard.tsx` builds the rules of a request.
+- **W4:** the notes are `policy-approved-rules-note`, `policy-denied-rules-note`, `policy-mode-fixed-note`.
+- **A8:** see "Contract".
+- `droppedTitles` is counted for each device, and a changed version counts as dropped. The text says "confirmed removals", not "titles".
+
+## Review
+
+Review run: in-session reviewer subagent. Five findings.
+
+Fixed:
+
+1. Editing a rule turned "Allow unknown software" off (above).
+2. Rules could be saved under a mode that somebody else had changed meanwhile. The mode now goes with the rules.
+3. The text for dropped titles named the wrong unit and reason.
+4. The note under the mode claimed that the titles belong to the present mode, which is not so for a policy that an older server left inconsistent.
+
+Not changed:
+
+5. An allowlist with a leftover `autoRemove` on a rule: changing only "Allow unknown software" is refused by the server. Any edit of a rule cleans the list. Sending the list unasked would break the rule of this wave.
+
+The fixes were not reviewed a second time.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Final code: every `ComplianceDashboard` test | 16 of 16 files, 181 passed |
+| Final code: `PolicyForm`, `RemediateConfirmDialog`, `failedReads`, `DeviceEffectiveConfigTab.names`, `no-silent-mutations` | 9 of 9 files, 497 passed |
+| Web tests that read the source from disk | 190 of 190 files; 4141 passed, 1 todo |
+| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck, which ran out of memory. This wave changes no API file; left to CI. Web and shared typecheck and eslint passed |
+| `rulesToStore`, `ruleListSaveRefusal` and `carriedRuleListsRefusal` of the API with a request like the page's (a throwaway test, not committed) | after an edit of the visible list, `approved`, `denied` and `executable` equal what was stored; a change of mode is refused. It did not go through `mergeRulesUpdate`, so it could not show the `allowUnknown` finding |
+| Chromium with made-up answers, 390, 1024 and 1280 px, light and dark | form, dialog with and without titles, managed titles, result message: nothing cut off, no page error |
+
+Seen red before the change: 22 of 43 tests in the three files of the new cases. The other 21 are existing tests and guards. After the review, 8 more were red before their fixes. The switch to `scrollBody` has no test; it was checked in the browser.
+
+"Byte for byte" is tested in the web suite against a model of the server's merge, not through a real route and database.
+
+## Refused calls
+
+None.
+
+## Not verified
+
+- The whole web suite and the API suites: left to CI, which has not run on this branch.
+- The page against a running API, and against wave A8.
+- The translations were not read by a native speaker.
+
+## What a person should look at in a browser
+
+1. Release N fills no list, so put an entry into `rules.approved` of a blocklist in the database.
+2. Edit that policy. The note names one approved title, and the other modes are greyed out with a reason.
+3. Change the name and save. The PATCH in the network view has no `rules`. The row in the database has the same rules.
+4. Change the reason of a rule and save. `approved` is still the same.
+5. Edit an allowlist with "Allow unknown software" on, change a rule and save. The option is still on.
+6. Press Remediate and confirm. The POST has `targets` and `deviceIds`.
+7. Open the dialog, take one title off the devices or approve it, run a check, then confirm. The message says what was left out.
+
+## Decisions for the owner
+
+- **The name `managedTitles`.** Taken, because the contract has none.
+- **An editor that was open while somebody else changed the policy.** The form sends its enforcement settings with every save, as before, but no longer the mode and the rules beside them. If the other person changed the mode, the settings apply to that new mode. Taken: accepted, because sending unedited lists would write over newer answers. The full answer is a version in the PATCH, which is a change of the API.
+- **Another mode for a policy with approved or denied titles** needs a new policy until W4. Taken, because the server refuses it without every list.
+
+## Release note
+
+None of its own; the plan puts it in A6: "Remediate removes the applications that its dialog listed, and nothing that was found or denied afterwards."
+
+## Pull request text
+
+Title: `feat(web): the software policy page keeps rules it does not show, and Remediate sends its titles`
+
+````markdown
+## Summary
+
+- **Policy editor.** A save sends only the rules that the person changed. Approved and denied titles that a policy holds beside its software rules stay as they are stored. The form names their number, and a policy with only such titles can be saved.
+- **Mode.** The server refuses another mode while a policy has approved or denied titles, so the form does not offer one and says why.
+- **Remediate.** The dialog sends the titles that it showed, with vendor and version, beside the devices. An older server, or more titles than one order may name, gets the devices alone, and the dialog says that everything found at that moment is removed.
+- **Result.** The message says how many confirmed removals and devices were left out, and why.
+- **Managed software.** Titles that Breeze manages are shown as left out when the preview names them (`managedTitles`).
+
+The dialog also keeps the device counts in view beside a long software name.
+
+## Linked Issues
+
+Closes #15440
+
+Refs #15430
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast radius:** saving a software policy, and the Remediate dialog
+
+## Type of Change
+
+- [ ] Bug fix
+- [x] New feature
+- [ ] Refactor (no behavior change)
+- [ ] Documentation
+- [ ] CI / build / tooling
+- [ ] Other
+
+## Testing
+
+- [ ] Existing tests pass (`pnpm test` / `make test`): the suites below; the rest is left to CI
+- [x] Added new tests
+- [x] Manual testing: Chromium with made-up answers at 390, 1024 and 1280 px, light and dark
+
+| Check | Result |
+|---|---|
+| Every `ComplianceDashboard` test | 16 of 16 files, 181 passed |
+| `PolicyForm`, `RemediateConfirmDialog`, `failedReads`, `DeviceEffectiveConfigTab.names`, `no-silent-mutations` | 9 of 9 files, 497 passed |
+| Web tests that read the source from disk | 190 of 190 files; 4141 passed, 1 todo |
+| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck, which ran out of memory. This wave changes no API file; left to CI. Web and shared typecheck and eslint passed |
+
+The new cases were seen red before the change. Eight existing cases expected an unedited list in the request and were changed on purpose.
+
+### Not verified
+
+- The whole web suite and the API suites: left to CI.
+- The page against a running API.
+
+### UI coherence
+
+No new page, table, filter or tab strip. The policies table stays as it is, and the dialog is the shared `ConfirmDialog`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. No new noun.
+
+## Checklist
+
+- [x] My code follows the project's code style
+- [x] I have reviewed my own changes
+- [ ] I have tested on the relevant platforms
+- [x] No secrets, credentials, or personal data included
+- [x] If this PR adds or changes a page, list, table, filter, tab strip or overlay in `apps/web`: see "UI coherence"
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01PmtbuvBTNGE1RWV769UJrP
+````
