@@ -304,7 +304,7 @@ const DEVICE_TABS: readonly PaletteRecordTab[] = [
   device('system-restore', 'systemRestore', 'System Restore'),
   device('scripts', 'scripts', 'Scripts'),
   device('management', 'management', 'Management', ['agent settings', 'agent version']),
-  device('effective-config', 'config', 'Configuration', ['effective configuration', 'effective policy', 'resultant policy', 'rsop']),
+  device('effective-config', 'config', 'Applied policies', ['configuration', 'effective configuration', 'effective policy', 'resultant policy', 'rsop']),
   { hash: 'onedrive', name: 'OneDrive', labelKey: 'nav.oneDrive' },
   device('security', 'security', 'Security'),
   device('playbooks', 'playbooks', 'Playbooks', ['remediation playbooks'], { feature: 'playbooks' }),

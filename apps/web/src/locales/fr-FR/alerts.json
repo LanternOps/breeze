@@ -94,8 +94,7 @@
         "builtin": "valeur par défaut intégrée",
         "legacy": "règle d'alerte"
       }
-    },
-    "refreshFailed": "Impossible d’actualiser cette alerte. Les informations affichées ne sont peut-être plus à jour."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Ouvrir la page de l’alerte",
@@ -110,7 +109,6 @@
     "deviceInformation": "Informations sur l’appareil",
     "device": "Dispositif",
     "alertRule": "Règle d’alerte",
-    "managedInConfigurationPolicies": "Géré dans les politiques de configuration",
     "triggered": "Déclenché",
     "acknowledged": "Acquittée",
     "by": "par",
@@ -201,6 +199,8 @@
     "dismissPermanently": "Ignorer définitivement",
     "clearSelection": "Effacer la sélection",
     "selectAllAlerts": "Sélectionnez toutes les alertes",
+    "selectNewestMatching": "Sélectionner les {{max}} plus récentes sur {{total}} correspondantes",
+    "selectMatchingFailed": "Impossible de sélectionner les autres alertes. Seule cette page est sélectionnée.",
     "device": "Dispositif",
     "title": "Titre",
     "severity": "Gravité",
@@ -497,6 +497,9 @@
     "failedBulkAction": "Impossible de {{action}} alertes",
     "skippedCount": "{{count}} sauté",
     "failedCount": "{{count}} échoué",
+    "changedCount": "{{count}} hors de l’action : modification par quelqu’un d’autre",
+    "bulkNothingSent": "Rien n’a été envoyé : quelqu’un d’autre a modifié ces alertes entre-temps.",
+    "bulkCheckFailed": "Rien n’a été envoyé : Breeze n’a pas pu vérifier si les alertes ont changé. Réessayez.",
     "noAlertsBulkActioned": "Pas d’alertes {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} alerte {{action}}{{extras}}",
     "bulkAction": {
@@ -520,6 +523,9 @@
     "bulkLeftOut_one": "{{count}} alerte est laissée de côté : elle a changé ou quitté la liste depuis la question.",
     "bulkLeftOut_other": "{{count}} alertes sont laissées de côté : elles ont changé ou quitté la liste depuis la question.",
     "bulkNoneLeft": "Aucune de ces alertes n’est restée telle qu’au moment de la question. Il n’y a rien à confirmer.",
+    "bulkOtherPages": "{{count}} d’entre elles n’est pas sur cette page.",
+    "bulkOtherPages_one": "{{count}} d’entre elles n’est pas sur cette page.",
+    "bulkOtherPages_other": "{{count}} d’entre elles ne sont pas sur cette page.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerte ?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
     "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>.",
@@ -1110,6 +1116,8 @@
     "endSuppression": "Ne plus masquer",
     "endSuppressionFor": "Ne plus masquer : {{title}}",
     "endSuppressionHint": "Ne plus masquer ; l’alerte est de nouveau ouverte",
+    "changeSuppression": "Modifier le masquage",
+    "changeSuppressionHint": "Choisir une autre fin pour le masquage",
     "suppressionEnded": "« {{title}} » n’est plus masquée",
     "suppressionEndedStatus": "« {{title}} » n’est plus masquée. État : {{status}}",
     "suppressedUntil": "Masquée jusqu’au {{date}}",

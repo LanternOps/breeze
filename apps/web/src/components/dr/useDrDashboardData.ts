@@ -1,0 +1,211 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { drGroupsWithoutRehearsal, normalizeDrStepType } from '@breeze/shared';
+import { asList } from '@/lib/asList';
+import { fetchWithAuth } from '../../stores/auth';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import {
+  appendExecutions, EXECUTION_PAGE_SIZE, mergeRefreshed, refreshLimit, settleRows, type ExecutionList,
+} from './drExecutionList';
+import { isActiveExecution } from './drExecutionProgress';
+
+export type DRPlan = {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  rpoTargetMinutes: number | null;
+  rtoTargetMinutes: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DRExecution = {
+  id: string;
+  planId: string;
+  executionType: string;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  initiatedBy: string | null;
+  createdAt: string;
+};
+
+/**
+ * What the groups of a plan come to. `rehearsalBlockers`: the names of the groups
+ * a rehearsal cannot run. `rebuilds`: a group rebuilds devices bare-metal, which
+ * takes a permission of its own to start.
+ */
+export type DRPlanSize = { groups: number; devices: number; rehearsalBlockers: string[]; rebuilds: boolean };
+export type DRExecutionFilter = { planId: string; status: string };
+
+/** `data` is null until a read succeeded; `error` tells about the last read. */
+type ReadState<T> = { data: T | null; error: LoadError | null; readAt: string | null };
+const UNREAD = { data: null, error: null, readAt: null };
+
+async function readJson(url: string): Promise<any> {
+  const response = await fetchWithAuth(url);
+  if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+  return response.json();
+}
+
+async function readPlanSize(planId: string): Promise<DRPlanSize> {
+  const payload = await readJson(`/dr/plans/${planId}`);
+  const groups = (payload?.data ?? payload)?.groups;
+  if (!Array.isArray(groups)) throw new Error('plan without groups');
+  const rows = groups as Array<{ name: string; devices?: unknown; restoreConfig?: { commandType?: unknown } | null }>;
+  return {
+    groups: rows.length,
+    devices: new Set(rows.flatMap((group) => (Array.isArray(group.devices) ? group.devices : []))).size,
+    rehearsalBlockers: drGroupsWithoutRehearsal(rows).map((group) => group.name),
+    rebuilds: rows.some((group) => normalizeDrStepType(group.restoreConfig?.commandType) === 'BARE_METAL_REBUILD'),
+  };
+}
+
+function readExecutionList(payload: any): ExecutionList<DRExecution> {
+  const nextCursor = typeof payload?.page?.nextCursor === 'string' ? payload.page.nextCursor : null;
+  return { rows: asList(payload) as DRExecution[], hasMore: nextCursor !== null, nextCursor };
+}
+
+/** One execution as the list shows it now: null when it may no longer be seen, undefined when it could not be read. */
+async function readExecutionRow(id: string): Promise<DRExecution | null | undefined> {
+  try {
+    const payload = await readJson(`/dr/executions/${id}`);
+    const { planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt } = (payload?.data ?? payload) as DRExecution;
+    return { id, planId, executionType, status, startedAt, completedAt, initiatedBy, createdAt };
+  } catch (err) {
+    const kind = loadErrorFromThrown(err)?.kind;
+    return kind === 'forbidden' || kind === 'notFound' ? null : undefined;
+  }
+}
+
+/**
+ * The reads of the Disaster Recovery page. None of them throws: each keeps its
+ * last data and says when it failed. `filter` is of the executions, which the
+ * server filters; nothing is read until it is known (null).
+ */
+export function useDrDashboardData(filter: DRExecutionFilter | null) {
+  const [plans, setPlans] = useState<ReadState<DRPlan[]>>(UNREAD);
+  /** Null for a plan whose groups could not be read, absent while they are read. */
+  const [planSizes, setPlanSizes] = useState<Record<string, DRPlanSize | null>>({});
+  const [executions, setExecutions] = useState<ReadState<ExecutionList<DRExecution>>>(UNREAD);
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed' | 'nothing'>('idle');
+
+  // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
+  const planReads = useRef({ started: 0, applied: 0, listed: 0 });
+  const executionReads = useRef({ started: 0, applied: 0 });
+  const heldRows = useRef<DRExecution[]>([]);
+  heldRows.current = executions.data?.rows ?? [];
+
+  const query = filter && [
+    filter.planId && `&planId=${encodeURIComponent(filter.planId)}`,
+    filter.status && `&status=${encodeURIComponent(filter.status)}`,
+  ].join('');
+  // An answer to a filter that was left since says nothing about the present list.
+  const wantedQuery = useRef(query);
+  wantedQuery.current = query;
+  const wantedStatus = filter?.status ?? '';
+
+  const fetchPlans = useCallback(async () => {
+    const read = ++planReads.current.started;
+    const supersedes = () => read > planReads.current.applied;
+    let rows: DRPlan[];
+    try {
+      rows = asList(await readJson('/dr/plans')) as DRPlan[];
+    } catch (err) {
+      if (!supersedes()) return;
+      planReads.current.applied = read;
+      const error = loadErrorFromThrown(err);
+      setPlans((held) => ({ ...held, error }));
+      return;
+    }
+    if (!supersedes()) return;
+    planReads.current.applied = read;
+    planReads.current.listed = read;
+    setPlans({ data: rows, error: null, readAt: new Date().toISOString() });
+
+    // Not awaited: the plans are shown while their groups are counted.
+    void Promise.allSettled(rows.map((plan) => readPlanSize(plan.id))).then((sizes) => {
+      // Of the list on screen, also when a later read of it failed.
+      if (planReads.current.listed !== read) return;
+      setPlanSizes(Object.fromEntries(
+        sizes.map((size, index) => [rows[index]!.id, size.status === 'fulfilled' ? size.value : null])
+      ));
+    });
+  }, []);
+
+  const fetchExecutions = useCallback(async () => {
+    if (query === null) return;
+    const read = ++executionReads.current.started;
+    const supersedes = () => wantedQuery.current === query && read > executionReads.current.applied;
+    try {
+      const limit = refreshLimit(heldRows.current.length);
+      const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}${query}`));
+      if (!supersedes()) return;
+      executionReads.current.applied = read;
+      setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh, limit), error: null, readAt: new Date().toISOString() }));
+
+      // The refresh does not reach every row shown. One that was under way would
+      // stay so for ever, so it is read on its own.
+      const answered = new Set(fresh.rows.map((row) => row.id));
+      const unanswered = heldRows.current.filter((row) => isActiveExecution(row.status) && !answered.has(row.id));
+      if (unanswered.length === 0 || !fresh.hasMore) return;
+      const rows = await Promise.all(unanswered.map(async ({ id }) => [id, await readExecutionRow(id)] as const));
+      if (wantedQuery.current !== query || executionReads.current.applied !== read) return;
+      const settled = new Map(rows.flatMap(([id, row]) => {
+        if (row === undefined) return [];
+        return [[id, row && wantedStatus && row.status !== wantedStatus ? null : row] as const];
+      }));
+      setExecutions((held) => (held.data ? { ...held, data: settleRows(held.data, settled, fresh.nextCursor) } : held));
+    } catch (err) {
+      if (!supersedes()) return;
+      executionReads.current.applied = read;
+      const error = loadErrorFromThrown(err);
+      setExecutions((held) => ({ ...held, error }));
+    }
+  }, [query, wantedStatus]);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([fetchPlans(), fetchExecutions()]);
+  }, [fetchExecutions, fetchPlans]);
+
+  const ready = filter !== null;
+  useEffect(() => {
+    if (ready) void fetchPlans();
+  }, [fetchPlans, ready]);
+
+  // Other rows are asked for: the old ones do not stand in for them meanwhile.
+  useEffect(() => {
+    heldRows.current = [];
+    setExecutions(UNREAD);
+    setMore('idle');
+    void fetchExecutions();
+  }, [fetchExecutions]);
+
+  const cursor = executions.data?.nextCursor ?? null;
+  const loadMoreExecutions = useCallback(async () => {
+    if (!cursor) return;
+    setMore('loading');
+    try {
+      const older = readExecutionList(await readJson(
+        `/dr/executions?limit=${EXECUTION_PAGE_SIZE}${query}&cursor=${encodeURIComponent(cursor)}`
+      ));
+      if (wantedQuery.current !== query) return;
+      const known = new Set(heldRows.current.map((row) => row.id));
+      setExecutions((held) => (held.data ? { ...held, data: appendExecutions(held.data, cursor, older) } : held));
+      // The server searches a bounded stretch at a time, which may hold nothing new to show.
+      setMore(older.hasMore && older.rows.every((row) => known.has(row.id)) ? 'nothing' : 'idle');
+    } catch {
+      if (wantedQuery.current === query) setMore('failed');
+    }
+  }, [cursor, query]);
+
+  // Goes on after a failed read too: the run is still under way.
+  const hasRunningExecution = (executions.data?.rows ?? []).some((execution) => isActiveExecution(execution.status));
+  useEffect(() => {
+    if (!hasRunningExecution) return;
+    const timer = window.setInterval(() => void fetchExecutions(), 5000);
+    return () => window.clearInterval(timer);
+  }, [fetchExecutions, hasRunningExecution]);
+
+  return { plans, planSizes, executions, more, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions };
+}

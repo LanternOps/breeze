@@ -4117,7 +4117,7 @@ async function executeAutomationActionsInOrder(args: {
           // never publish uncommitted state), so reconcile now if this upgrade
           // did not already.
           const upgraded = await persistActionExecutionOutcome(args.runId, currentDevice.id, actionIndex, result);
-          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId));
+          if (!upgraded) await withAutomationRuntimeDb(() => reconcileAutomationRun(args.runId, { changedDeviceId: currentDevice.id }));
           const compensation = await cancelDispatchIfRunCancelled(args.runId, currentDevice.id, result);
           if (compensation !== 'not_needed') {
             cancelled = true;

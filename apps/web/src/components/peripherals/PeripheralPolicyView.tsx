@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Drawer } from "../shared/Drawer";
-import { targetSummary } from "./PeripheralPolicyForm";
+import { targetSummary } from "./PeripheralPolicyTargets";
 import type { PeripheralPolicy } from "./peripheralView";
 
 const EXCEPTION_WORDS = ["vendor", "product", "serialNumber", "reason"] as const;
