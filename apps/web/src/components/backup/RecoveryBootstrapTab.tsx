@@ -4,16 +4,12 @@ import {
   CheckCircle2,
   ClipboardCopy,
   Copy,
-  Filter,
   Loader2,
   LockKeyhole,
   Plus,
-  RefreshCw,
   Search,
-  Server,
   ShieldCheck,
   TerminalSquare,
-  Trash2,
 } from 'lucide-react';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -30,18 +26,19 @@ import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ErrorState } from '../shared/states/ErrorState';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTokenRequests } from './useTokenRequests';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
-import { i18n } from '@/lib/i18n';
-import { DeviceCell } from '../shared/list';
-
-type RecoveryTokenStatus = 'active' | 'revoked' | 'expired' | 'used' | 'completed' | string;
-type RecoveryTokenRestoreType = 'full' | 'selective' | 'bare_metal' | string;
+import '@/lib/i18n';
+import {
+  bundleBlockReason, formatStatusLabel, isRecord, previewBlockReason, renderJson, restoreTypeLabel, statusClassName, toText,
+  type BootstrapConfig, type BootstrapDownload, type BootstrapSnapshot, type LinkedRestoreJob, type PreviewBlockReason,
+  type RecoveryBootstrapPreview, type RecoveryTokenRecord, type RecoveryTokenRestoreType, type TokenBlockReason,
+} from './recoveryTokens';
+import { RecoveryTokenList } from './RecoveryTokenList';
 
 type SnapshotSummary = {
   coverageKind: string;
@@ -51,66 +48,6 @@ type SnapshotSummary = {
   label?: string | null;
   deviceName?: string | null;
   timestamp?: string | null;
-};
-
-type BootstrapSnapshot = {
-  id?: string | null;
-  orgId?: string | null;
-  jobId?: string | null;
-  deviceId?: string | null;
-  configId?: string | null;
-  snapshotId?: string | null;
-  label?: string | null;
-  location?: string | null;
-  timestamp?: string | null;
-  size?: number | null;
-  fileCount?: number | null;
-  backupType?: string | null;
-  isIncremental?: boolean | null;
-  metadata?: Record<string, unknown> | null;
-};
-
-type BootstrapConfig = {
-  id?: string | null;
-  orgId?: string | null;
-  name?: string | null;
-  type?: string | null;
-  provider?: string | null;
-  isActive?: boolean | null;
-};
-
-type BootstrapDownload = {
-  type?: string | null;
-  method?: string | null;
-  url?: string | null;
-  pathPrefix?: string | null;
-  expiresAt?: string | null;
-  requiresAuthentication?: boolean | null;
-};
-
-type RecoveryBootstrapPreview = {
-  version?: number | null;
-  minHelperVersion?: string | null;
-  serverUrl?: string | null;
-  releaseUrl?: string | null;
-  commandTemplate?: string | null;
-  prerequisites?: string[] | null;
-  providerType?: string | null;
-  backupConfig?: BootstrapConfig | null;
-  download?: BootstrapDownload | null;
-  snapshot?: BootstrapSnapshot | null;
-  targetConfig?: Record<string, unknown> | null;
-};
-
-type LinkedRestoreJob = {
-  id?: string | null;
-  status?: string | null;
-  createdAt?: string | null;
-  startedAt?: string | null;
-  completedAt?: string | null;
-  restoredFiles?: number | null;
-  restoredSize?: number | null;
-  result?: Record<string, unknown> | null;
 };
 
 type RecoveryMediaArtifact = {
@@ -147,69 +84,6 @@ type RecoveryMediaCatalogEntry = {
   sha256: string | null;
   size: number | null;
 };
-
-type RecoveryTokenRecord = {
-  id: string;
-  token?: string | null;
-  deviceId?: string | null;
-  deviceName?: string | null;
-  deviceHostname?: string | null;
-  snapshotId?: string | null;
-  restoreType?: RecoveryTokenRestoreType;
-  status?: RecoveryTokenStatus;
-  sessionStatus?: string | null;
-  createdAt?: string | null;
-  expiresAt?: string | null;
-  authenticatedAt?: string | null;
-  completedAt?: string | null;
-  usedAt?: string | null;
-  targetConfig?: Record<string, unknown> | null;
-  restoreJobId?: string | null;
-  restoreResult?: Record<string, unknown> | null;
-  linkedRestoreJob?: LinkedRestoreJob | null;
-  bootstrapPreview?: RecoveryBootstrapPreview | null;
-  // #12566: the snapshot references files from earlier snapshots, so only
-  // the recovery helper (which reports the file-membership capability) can
-  // sign in with this token. A browser Preview is always refused.
-  requiresRecoveryHelper?: boolean | null;
-  notes?: string | null;
-};
-
-// #12566: a Preview is a real sign-in with the token. It is not sent when it
-// is known to be refused or to compete with a running restore: the token
-// already has a recovery session (a helper signed in, or the restore
-// finished), or the snapshot needs the helper.
-type PreviewBlockReason = 'sessionActive' | 'needsRecoveryHelper' | 'revoked' | 'expired' | 'used';
-
-function previewBlockReason(token: RecoveryTokenRecord): PreviewBlockReason | null {
-  const dead = deadTokenReason(token);
-  if (dead) return dead;
-  const session = token.sessionStatus ?? null;
-  if (token.authenticatedAt || session === 'authenticated' || session === 'completed') return 'sessionActive';
-  if (token.requiresRecoveryHelper) return 'needsRecoveryHelper';
-  return null;
-}
-
-/** Why the server refuses to build a bundle for the token (it takes an active one only), or null. */
-type TokenBlockReason = 'revoked' | 'expired' | 'used' | 'inUse' | 'snapshotGone';
-
-function deadTokenReason(token: RecoveryTokenRecord): 'revoked' | 'expired' | 'used' | null {
-  if (token.status === 'revoked' || token.status === 'expired') return token.status;
-  if (token.status === 'used' || token.status === 'completed') return 'used';
-  // Its time can run out while the page is open: the server says so with the next request.
-  const ends = token.expiresAt ? Date.parse(token.expiresAt) : Number.NaN;
-  return ends <= Date.now() ? 'expired' : null;
-}
-
-function bundleBlockReason(token: RecoveryTokenRecord): TokenBlockReason | null {
-  const dead = deadTokenReason(token);
-  if (dead) return dead;
-  if (token.status !== 'active') return 'inUse';
-  return token.snapshotId ? null : 'snapshotGone';
-}
-
-type TokenStatusFilter = RecoveryTokenStatus | 'all';
-type RestoreTypeFilter = RecoveryTokenRestoreType | 'all';
 
 // Earlier versions kept the token list in the browser. It is removed on load.
 const LEGACY_STORAGE_KEY = 'breeze-backup-recovery-bootstrap-catalog';
@@ -248,14 +122,6 @@ async function readSnapshots(): Promise<SnapshotSummary[]> {
       timestamp: toText(item.createdAt ?? item.timestamp) || null,
     }];
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function toText(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : value == null ? fallback : String(value);
 }
 
 function toNumber(value: unknown): number | null {
@@ -443,67 +309,6 @@ function toMediaCatalogEntry(raw: Record<string, unknown>): RecoveryMediaCatalog
   };
 }
 
-function formatStatusLabel(status?: string | null): string {
-  if (!status) return 'Unknown';
-  return status.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-/**
- * The target of a token in words: where each path goes, and the note that came with it. The row shows it and the
- * search reads it. The server's list leaves the target out: it is known of a token made, loaded or refreshed here.
- */
-function targetText(config?: Record<string, unknown> | null): string | null {
-  if (!config || Object.keys(config).length === 0) return null;
-  const { targetPaths, notes, ...rest } = config;
-  const parts = isRecord(targetPaths)
-    ? Object.entries(targetPaths).map(([from, to]) => `${from} \u2192 ${toText(to)}`)
-    : targetPaths == null ? [] : [renderJson(targetPaths)];
-  if (typeof notes === 'string' && notes.trim()) parts.push(notes.trim());
-  if (Object.keys(rest).length > 0) parts.push(JSON.stringify(rest));
-  return parts.join(', ') || null;
-}
-
-function statusClassName(status?: string | null): string {
-  switch ((status ?? '').toLowerCase()) {
-    case 'active':
-      return 'bg-success/10 text-success-ink';
-    case 'revoked':
-      return 'bg-destructive/10 text-destructive-ink';
-    case 'expired':
-      return 'bg-warning/10 text-warning-ink';
-    case 'completed':
-      return 'bg-primary/10 text-primary-ink';
-    case 'used':
-      return 'bg-muted text-muted-foreground';
-    default:
-      return 'bg-muted text-muted-foreground';
-  }
-}
-
-function restoreTypeLabel(type?: string | null): string {
-  switch (type) {
-    case 'full':
-      return i18n.t('backup:recoveryBootstrapTab.restoreTypeLabelFull');
-    case 'selective':
-      return i18n.t('backup:recoveryBootstrapTab.restoreTypeLabelSelective');
-    case 'bare_metal':
-      return i18n.t('backup:recoveryBootstrapTab.restoreTypeLabelBareMetal');
-    default:
-      return type
-        ? type.replace(/_/g, ' ')
-        : i18n.t('backup:recoveryBootstrapTab.restoreTypeLabelUnknown');
-  }
-}
-
-function renderJson(value: unknown): string {
-  if (value == null) return '-';
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
-
 // restoreFailureReason pulls the human-readable failure reason out of a
 // recovery's restore result. The agent now sets a terminal `error` naming
 // the first thing that went wrong (agent/internal/backup/bmr/bmr.go), which
@@ -579,9 +384,6 @@ function RecoveryBootstrap() {
   const [bundlesFailed, setBundlesFailed] = useState(false);
   const [bootMediaFailed, setBootMediaFailed] = useState(false);
   const [selectedTokenId, setSelectedTokenId] = useState<string>('');
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<TokenStatusFilter>('all');
-  const [restoreTypeFilter, setRestoreTypeFilter] = useState<RestoreTypeFilter>('all');
   const [loadTokenId, setLoadTokenId] = useState('');
   const [creating, setCreating] = useState(false);
   const [loadingSnapshots, setLoadingSnapshots] = useState(true);
@@ -754,40 +556,6 @@ function RecoveryBootstrap() {
       setSelectedTokenId(catalog[0].id);
     }
   }, [catalog, selectedTokenId]);
-
-  const filteredTokens = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return [...catalog]
-      .filter((token) => {
-        const haystack = [
-          token.id,
-          token.deviceId,
-          token.deviceName,
-          token.deviceHostname,
-          token.snapshotId,
-          snapshotLabelFor(token.snapshotId),
-          restoreTypeLabel(token.restoreType),
-          formatStatusLabel(token.status),
-          targetText(token.targetConfig),
-        ]
-          .filter(Boolean)
-          .join('\n')
-          .toLowerCase();
-
-        const matchesQuery = normalizedQuery ? haystack.includes(normalizedQuery) : true;
-        const matchesStatus = statusFilter === 'all' ? true : token.status === statusFilter;
-        const matchesRestoreType =
-          restoreTypeFilter === 'all' ? true : token.restoreType === restoreTypeFilter;
-
-        return matchesQuery && matchesStatus && matchesRestoreType;
-      })
-      .sort((a, b) => {
-        const aTime = new Date(a.createdAt ?? 0).getTime();
-        const bTime = new Date(b.createdAt ?? 0).getTime();
-        return bTime - aTime;
-      });
-  }, [catalog, query, restoreTypeFilter, snapshotLabelFor, statusFilter]);
 
   const updateToken = useCallback((id: string, updater: (current: RecoveryTokenRecord) => RecoveryTokenRecord) => {
     changeCatalog((prev) => prev.map((token) => (token.id === id ? updater(token) : token)));
@@ -1061,27 +829,22 @@ function RecoveryBootstrap() {
     [catalog, updateToken, previewBlockMessage, requests.ask, requests.run, requests.takes]
   );
 
-  // The token the question is about, as it was when asked.
-  const [revoking, setRevoking] = useState<RecoveryTokenRecord | null>(null);
-  const [revokeBusy, setRevokeBusy] = useState(false);
-  const handleRevoke = async (tokenId: string) => {
-    setRevokeBusy(true);
+  const handleRevoke = async (tokenId: string): Promise<boolean> => {
     try {
       await requests.run('revoke', tokenId, () => runAction({
         request: () => fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
         errorFallback: t('recoveryBootstrapTab.failedToRevokeToken'),
         successMessage: t('recoveryBootstrapTab.tokenRevoked'),
       }));
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       requests.changed(tokenId);
       revokedHere.current.add(tokenId);
       updateToken(tokenId, (current) => ({ ...current, status: 'revoked' }));
       setMediaCatalog((prev) => prev.map(asRevoked));
-      setRevoking(null);
+      return true;
     } catch (err) {
       handleActionError(err, t('recoveryBootstrapTab.failedToRevokeToken'));
-    } finally {
-      if (mounted.current) setRevokeBusy(false);
+      return false;
     }
   };
 
@@ -1196,12 +959,6 @@ function RecoveryBootstrap() {
   useEffect(() => {
     if (!firstLoad) setOpened(true);
   }, [firstLoad]);
-
-  const tokenCount = catalog.length === 0
-    ? t('recoveryBootstrapTab.noRecoveryTokensFound')
-    : tokensMissing && tokenPaging.total !== null
-      ? t('recoveryBootstrapTab.tokensShownOfTotal', { shown: catalog.length, total: tokenPaging.total })
-      : t('recoveryBootstrapTab.tokensLoadedCount', { count: catalog.length });
 
   const selectedCommand = selectedToken?.token
     ? `breeze-backup bmr-recover --token ${selectedToken.token} --server ${selectedToken.bootstrapPreview?.serverUrl ?? getRecoveryServerBase()}`
@@ -1822,265 +1579,25 @@ function RecoveryBootstrap() {
             </div>
           </div>
 
-          <div className="rounded-lg border bg-card p-5 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.filterCatalog')}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {t('recoveryBootstrapTab.filterTheRecoveryTokenCatalogByStatusRestore')} </p>
-              </div>
-              <div data-testid="recovery-filter-count" className="text-sm text-muted-foreground">
-                {filteredTokens.length} {t('recoveryBootstrapTab.of')} {tokensMissing ? tokenPaging.total ?? catalog.length : catalog.length}
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-3">
-              <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-                <Search className="h-4 w-4 text-muted-foreground" />
-                <label htmlFor="recovery-bootstrap-search" className="sr-only">
-                  {t('recoveryBootstrapTab.searchTokens')} </label>
-                <input
-                  id="recovery-bootstrap-search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t('recoveryBootstrapTab.searchTokenSnapshotDevice')}
-                  aria-describedby={tokensMissing ? 'recovery-search-cut' : undefined}
-                  className="w-full bg-transparent outline-hidden"
-                />
-              </div>
-              {tokensMissing && (
-                <p id="recovery-search-cut" data-testid="recovery-search-cut" className="text-xs text-muted-foreground">
-                  {t('recoveryBootstrapTab.listIsCut')}
-                </p>
-              )}
-
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-                  <Filter className="h-4 w-4 text-muted-foreground" />
-                  <label htmlFor="recovery-bootstrap-status" className="sr-only">
-                    {t('recoveryBootstrapTab.filterByStatus')} </label>
-                  <select
-                    id="recovery-bootstrap-status"
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as TokenStatusFilter)}
-                    className="w-full bg-transparent outline-hidden"
-                  >
-                    <option value="all">{t('recoveryBootstrapTab.allStatuses')}</option>
-                    <option value="active">{t('recoveryBootstrapTab.active')}</option>
-                    <option value="revoked">{t('recoveryBootstrapTab.revoked')}</option>
-                    <option value="expired">{t('recoveryBootstrapTab.expired')}</option>
-                    <option value="used">{t('recoveryBootstrapTab.used')}</option>
-                    <option value="completed">{t('recoveryBootstrapTab.completed')}</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-                  <Filter className="h-4 w-4 text-muted-foreground" />
-                  <label htmlFor="recovery-bootstrap-type" className="sr-only">
-                    {t('recoveryBootstrapTab.filterByRestoreType')} </label>
-                  <select
-                    id="recovery-bootstrap-type"
-                    value={restoreTypeFilter}
-                    onChange={(e) => setRestoreTypeFilter(e.target.value as RestoreTypeFilter)}
-                    className="w-full bg-transparent outline-hidden"
-                  >
-                    <option value="all">{t('recoveryBootstrapTab.allRestoreTypes')}</option>
-                    <option value="bare_metal">{t('recoveryBootstrapTab.bareMetal')}</option>
-                    <option value="full">{t('recoveryBootstrapTab.full')}</option>
-                    <option value="selective">{t('recoveryBootstrapTab.selective')}</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-lg border bg-card p-5 shadow-xs">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-foreground">{t('recoveryBootstrapTab.tokenCatalog')}</h3>
-              <div data-testid="recovery-tokens-count" className="text-xs text-muted-foreground">
-                {tokensFailed === 'first' && catalog.length === 0 ? null : tokenCount}
-              </div>
-            </div>
-
-            {filteredTokens.length === 0 ? (tokensFailed === 'first' && catalog.length === 0 ? null : (
-              <div className="mt-4 rounded-md border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
-                {t('recoveryBootstrapTab.noRecoveryTokensMatchTheCurrentFilters')} </div>
-            )) : (
-              <div className="mt-4 overflow-x-auto">
-                {!mayWrite && (
-                  <p id="recovery-revoke-blocked" className="mb-3 text-xs text-muted-foreground">{t('recoveryBootstrapTab.blocked.revokeRole')}</p>
-                )}
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-xs text-muted-foreground">
-                      <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.token')}</th>
-                      <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.status')}</th>
-                      <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.type')}</th>
-                      <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.snapshot')}</th>
-                      <th className="pb-2 pr-4 font-medium">{t('recoveryBootstrapTab.expires')}</th>
-                      <th className="pb-2 font-medium">{t('recoveryBootstrapTab.actions')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredTokens.map((token) => {
-                      const active = token.id === selectedTokenId;
-                      const target = targetText(token.targetConfig);
-                      const previewBlock = previewBlockReason(token);
-                      const canPreview = Boolean(token.token) && previewBlock === null;
-                      return (
-                        <tr
-                          key={token.id}
-                          className={cn('border-b last:border-0 transition-colors', active && 'bg-primary/5')}
-                          onClick={() => setSelectedTokenId(token.id)}
-                        >
-                          <td className="py-3 pr-4">
-                            <div className="space-y-1">
-                              <p className="font-mono text-xs text-foreground">{token.id}</p>
-                              {token.deviceId ? (
-                                // Sized and toned like the id line it sits in.
-                                <DeviceCell
-                                  device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId, hostname: token.deviceHostname }}
-                                  showOrg={false}
-                                  className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
-                                />
-                              ) : (
-                                <p className="text-xs text-muted-foreground">-</p>
-                              )}
-                              {target && (
-                                <p className="line-clamp-3 max-w-64 wrap-anywhere text-xs text-muted-foreground" title={target} data-testid={`recovery-token-target-${token.id}`}>
-                                  {t('recoveryBootstrapTab.targetLine', { target })}
-                                </p>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-4">
-                            <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', statusClassName(token.status))}>
-                              {formatStatusLabel(token.status)}
-                            </span>
-                          </td>
-                          <td className="py-3 pr-4 text-muted-foreground">
-                            {restoreTypeLabel(token.restoreType)}
-                          </td>
-                          <td className="py-3 pr-4 text-muted-foreground">
-                            <div className="space-y-1">
-                              {snapshotLabelFor(token.snapshotId) ? (
-                                <p className="text-xs text-foreground">{snapshotLabelFor(token.snapshotId)}</p>
-                              ) : (
-                                <p className="font-mono text-xs text-foreground">{token.snapshotId ?? '-'}</p>
-                              )}
-                              <p className="chart-legend-xs">{token.createdAt ? formatTime(token.createdAt) : '-'}</p>
-                            </div>
-                          </td>
-                          <td className="py-3 pr-4 text-muted-foreground">
-                            {token.expiresAt ? formatTime(token.expiresAt) : '-'}
-                          </td>
-                          <td className="py-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setSelectedTokenId(token.id);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-                              >
-                                <Server className="h-3.5 w-3.5" />
-                                {t('recoveryBootstrapTab.view')} </button>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void handleRefreshToken(token.id);
-                                }}
-                                disabled={requests.isRunning('read', token.id) || requests.isRunning('preview', token.id)}
-                                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                              >
-                                {requests.isRunning('read', token.id) ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <RefreshCw className="h-3.5 w-3.5" />
-                                )}
-                                {t('recoveryBootstrapTab.refresh')} </button>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  void handlePreviewBootstrap(token.id);
-                                }}
-                                disabled={!canPreview || requests.isRunning('preview', token.id) || requests.isRunning('revoke', token.id)}
-                                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                                title={previewBlock
-                                  ? previewBlockMessage(previewBlock)
-                                  : token.token ? 'Preview bootstrap bundle' : 'Plaintext token unavailable'}
-                              >
-                                {requests.isRunning('preview', token.id) ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <ClipboardCopy className="h-3.5 w-3.5" />
-                                )}
-                                {t('recoveryBootstrapTab.preview')} </button>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setRevoking(token);
-                                }}
-                                disabled={!mayWrite || token.status === 'revoked' || requests.isRunning('revoke', token.id)}
-                                aria-describedby={mayWrite ? undefined : 'recovery-revoke-blocked'}
-                                className="inline-flex items-center gap-1 rounded-md border border-destructive/30 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-60"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                {t('recoveryBootstrapTab.revoke')} </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {tokensFailed ? (
-              <div className="mt-4">
-                <ErrorState
-                  testId="recovery-tokens-error"
-                  title={tokensFailed === 'first'
-                    ? t('recoveryBootstrapTab.failedToLoadRecoveryTokens')
-                    : t('recoveryBootstrapTab.failedToLoadMoreTokens')}
-                  onRetry={() => void loadTokens(tokenPaging.next)}
-                />
-              </div>
-            ) : tokensMissing ? (
-              <div data-testid="recovery-tokens-cut" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-                <p>{t('recoveryBootstrapTab.moreTokensExist')}</p>
-                <button
-                  type="button"
-                  onClick={() => void loadTokens(tokenPaging.next)}
-                  disabled={loadingTokens}
-                  className="rounded-md border px-3 py-1.5 font-medium text-foreground hover:bg-muted disabled:opacity-60"
-                >
-                  {t('recoveryBootstrapTab.loadMoreTokens')}
-                </button>
-              </div>
-            ) : null}
-          </div>
+          <RecoveryTokenList
+            tokens={catalog}
+            total={tokenPaging.total}
+            missing={tokensMissing}
+            loading={loadingTokens}
+            failed={tokensFailed}
+            onLoadMore={() => void loadTokens(tokenPaging.next)}
+            selectedId={selectedTokenId}
+            onSelect={setSelectedTokenId}
+            snapshotLabelFor={snapshotLabelFor}
+            requests={requests}
+            mayWrite={mayWrite}
+            onRefresh={handleRefreshToken}
+            onPreview={handlePreviewBootstrap}
+            previewBlockMessage={previewBlockMessage}
+            onRevoke={handleRevoke}
+          />
         </div>
       </div>
-
-      <ConfirmDialog
-        open={revoking !== null}
-        // While the request runs the question stays, so its answer never closes the one for another token.
-        onClose={() => { if (!revokeBusy) setRevoking(null); }}
-        onConfirm={() => revoking && void handleRevoke(revoking.id)}
-        isLoading={revokeBusy}
-        title={revoking ? t('recoveryBootstrapTab.revokeTokenTitle', {
-          device: revoking.deviceName ?? revoking.deviceId ?? t('bareMetalRecovery.subject.deviceUnknown'),
-        }) : ''}
-        message={revoking ? t('recoveryBootstrapTab.revokeTokenConfirm', { id: revoking.id }) : ''}
-        confirmLabel={t('recoveryBootstrapTab.revoke')}
-        confirmTestId="recovery-token-revoke-confirm"
-        dialogTestId="recovery-token-revoke-dialog"
-      />
 
       <div className="rounded-lg border border-border/70 bg-muted/10 p-4 text-sm text-muted-foreground">
         <div className="flex items-start gap-3">
