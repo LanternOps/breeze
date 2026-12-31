@@ -20,7 +20,7 @@ const DEVICES = 'a[href="/devices"]';
 
 const person = (id: string, extra: Partial<User> = {}): User =>
   ({ id, email: `${id}@example.com`, name: id, mfaEnabled: false, ...extra });
-const tokens = (scope: 'organization' | 'partner') => ({
+const tokens = (scope: 'organization' | 'partner' | 'system') => ({
   accessToken: `h.${btoa(JSON.stringify({ scope, orgId: scope === 'organization' ? 'org-1' : null, partnerId: 'p-1' }))}.s`,
   expiresInSeconds: 900,
 });
@@ -85,6 +85,19 @@ describe('Service Management mode for organization users', () => {
     await settle();
     expect(asked('/users/me')).toBe(1);
     expect(asked('/orgs/partners/me')).toBe(0);
+  });
+
+  it('does not ask again after the sign-in has asked, nor when the shell mounts again', async () => {
+    meAnswers('org-user', 'off');
+    useAuthStore.getState().login(person('org-user'), tokens('organization'));
+    await fetchAndApplyPreferences();
+    for (let i = 0; i < 2; i++) {
+      shell();
+      await settle();
+      expect(mode()).toBe('off');
+      cleanup();
+    }
+    expect(asked('/users/me')).toBe(1);
   });
 
   it('gives the pages back when the partner turned the service desk on again', async () => {
@@ -186,6 +199,16 @@ describe('Service Management mode for organization users', () => {
     expect(container.querySelector(TICKETS)).not.toBeNull();
   });
 
+  // A session that expires does not go through the sign-out: the browser keeps the value.
+  it.each(['organization', 'system'] as const)('an expired session leaves no mode behind for the next %s user', async (scope) => {
+    useOrgStore.setState({ serviceManagementMode: 'off' });
+    me = () => new Promise(() => {});
+    useAuthStore.getState().login(person('next-user', { permissions: GRANTS }), tokens(scope));
+    const { container } = shell();
+    await waitFor(() => expect(mode()).toBe('native'));
+    expect(container.querySelector(TICKETS)).not.toBeNull();
+  });
+
   it('partner users keep their own read: /users/me neither runs for the mode nor decides it', async () => {
     partnersMe = { ...partnersMe, serviceManagementMode: 'off' };
     meAnswers('msp-user', 'native', 'partner');
@@ -195,8 +218,13 @@ describe('Service Management mode for organization users', () => {
     await waitFor(() => expect(mode()).toBe('off'));
     await waitFor(() => expect(container.querySelector(TICKETS)).toBeNull());
     await settle();
-    expect(mode()).toBe('off');
     expect(asked('/users/me')).toBe(0);
     expect(asked('/orgs/partners/me')).toBe(1);
+
+    // Another feature reads /users/me later: its value is kept, not used.
+    meAnswers('msp-user', 'external', 'partner');
+    await act(async () => { await fetchAndApplyPreferences(); });
+    expect(useAuthStore.getState().user?.serviceManagementMode).toBe('external');
+    expect(mode()).toBe('off');
   });
 });

@@ -141,7 +141,8 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   const allOrgs = useOrgStore((s) => s.organizations);
 
   // The partner's stored Service Management mode (#5075 W04). Persisted and
-  // seeded by the Sidebar's /orgs/partners/me fetch; it defaults to 'native' and
+  // seeded by the Sidebar (partner users: /orgs/partners/me, organization users:
+  // /users/me); it defaults to 'native' and
   // a failed fetch leaves it alone, so the record fails OPEN — hiding a module a
   // partner actually runs is worse than showing a tab they have turned off.
   const mode = useOrgStore((s) => s.serviceManagementMode);

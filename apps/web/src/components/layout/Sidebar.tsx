@@ -932,10 +932,12 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // Organization users cannot ask partners/me: their mode comes with /users/me,
   // which the shell reads (stores/auth.ts). Same rule: anything but a known mode
   // is `native`. A layout effect, so the pages it takes away are gone before the
-  // paint that shows the permissions of the same answer.
+  // paint that shows the permissions of the same answer. A system session has no
+  // partner, so it ends at `native` and never keeps what an expired session of
+  // someone else left in this browser.
   const sessionServiceMode = useAuthStore((state) => state.user?.serviceManagementMode);
   useLayoutEffect(() => {
-    if (jwtScope !== 'organization') return;
+    if (jwtScope !== 'organization' && jwtScope !== 'system') return;
     useOrgStore.getState().setServiceManagementMode(
       SERVICE_MANAGEMENT_MODES.find((mode) => mode === sessionServiceMode) ?? 'native',
     );
