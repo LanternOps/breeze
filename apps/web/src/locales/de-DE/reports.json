@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Analysedaten konnten nicht geladen werden",
         "unableToLoad": "Laden nicht möglich: {{sources}}"
       },
+      "sources": {
+        "metrics": "Kennzahlen",
+        "analytics": "Trends",
+        "performance": "Leistungsverlauf",
+        "os": "Betriebssysteme",
+        "alerts": "Warnungen",
+        "compliance": "Compliance",
+        "sla": "Service-Level",
+        "devices": "Geräte"
+      },
       "lastUpdated": "Aktualisiert {{time}}",
       "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
       "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",

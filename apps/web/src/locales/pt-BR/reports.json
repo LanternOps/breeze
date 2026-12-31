@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Falha ao carregar dados de analytics",
         "unableToLoad": "Não foi possível carregar: {{sources}}"
       },
+      "sources": {
+        "metrics": "Números principais",
+        "analytics": "Tendências",
+        "performance": "Histórico de desempenho",
+        "os": "Sistemas operacionais",
+        "alerts": "Alertas",
+        "compliance": "Conformidade",
+        "sla": "Níveis de serviço",
+        "devices": "Dispositivos"
+      },
       "lastUpdated": "Atualizado {{time}}",
       "subtitle": "Insights sobre sua frota e seus serviços",
       "tilesAsOfNow": "Somente as sessões remotas seguem o período. Os outros números mostram a situação atual.",

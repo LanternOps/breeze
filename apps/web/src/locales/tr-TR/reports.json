@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Analiz verileri yüklenemedi",
         "unableToLoad": "Yüklenemiyor: {{sources}}"
       },
+      "sources": {
+        "metrics": "Temel değerler",
+        "analytics": "Eğilimler",
+        "performance": "Performans geçmişi",
+        "os": "İşletim sistemleri",
+        "alerts": "Uyarılar",
+        "compliance": "Uyumluluk",
+        "sla": "Hizmet düzeyleri",
+        "devices": "Cihazlar"
+      },
       "lastUpdated": "Güncellendi {{time}}",
       "subtitle": "Filonuz ve hizmetleriniz hakkında bilgiler",
       "tilesAsOfNow": "Yalnızca uzaktan oturumlar tarih aralığını izler. Diğer sayılar şu anki durumu gösterir.",

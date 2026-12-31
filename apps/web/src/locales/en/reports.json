@@ -29,6 +29,16 @@
         "failedToLoadAnalytics": "Failed to load analytics data",
         "unableToLoad": "Unable to load: {{sources}}"
       },
+      "sources": {
+        "metrics": "Key figures",
+        "analytics": "Trends",
+        "performance": "Performance history",
+        "os": "Operating systems",
+        "alerts": "Alerts",
+        "compliance": "Compliance",
+        "sla": "Service levels",
+        "devices": "Devices"
+      },
       "lastUpdated": "Updated {{time}}",
       "nothingToMeasure": "No enrolled device to measure",
       "subtitle": "Insights across your fleet and services",

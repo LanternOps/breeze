@@ -28,6 +28,16 @@
         "failedToLoadAnalytics": "Impossible de charger les données analytiques",
         "unableToLoad": "Impossible de charger : {{sources}}"
       },
+      "sources": {
+        "metrics": "Chiffres clés",
+        "analytics": "Tendances",
+        "performance": "Historique des performances",
+        "os": "Systèmes d'exploitation",
+        "alerts": "Alertes",
+        "compliance": "Conformité",
+        "sla": "Niveaux de service",
+        "devices": "Appareils"
+      },
       "lastUpdated": "Mise à jour {{time}}",
       "subtitle": "Analyses sur votre flotte et vos services",
       "tilesAsOfNow": "Seules les sessions à distance suivent la plage de dates. Les autres chiffres indiquent la situation actuelle.",
