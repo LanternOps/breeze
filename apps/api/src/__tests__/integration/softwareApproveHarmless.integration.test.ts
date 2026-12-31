@@ -325,6 +325,40 @@ describe('what an Approve says beside its answer', () => {
     }
   });
 
+  it('counts only the devices that another assignment reaches and wins, at every level', async () => {
+    const { world, orgId, deviceIds } = await seed();
+    await insertList({ orgId }, 'allowlist', { software: [] }, { assigned: { level: 'organization', targetId: orgId } });
+    const reach = async () => (await (await APPROVES.single(world.a)).json()).reach;
+    // Assigned to another organization or to nothing: no device of this one.
+    await insertList({ partnerId: world.a.partner.id }, 'blocklist', { software: [] }, { name: 'For B', assigned: { level: 'organization', targetId: world.orgB.id } });
+    await insertList({ orgId }, 'blocklist', { software: [] }, { name: 'Unassigned' });
+    expect(await reach()).toBeUndefined();
+    await insertList({ orgId }, 'blocklist', { software: [] }, { name: 'One device', assigned: { level: 'device', targetId: deviceIds[0]! } });
+    expect(await reach()).toEqual({ decidedElsewhere: 1, by: [{ name: 'One device', deviceCount: 1 }] });
+    await insertList({ orgId }, 'blocklist', { software: [] }, { name: 'One site', assigned: { level: 'site', targetId: world.siteA2.id } });
+    expect(await reach()).toEqual({ decidedElsewhere: 2, by: [{ name: 'One device', deviceCount: 1 }, { name: 'One site', deviceCount: 1 }] });
+  });
+
+  it('a partner policy that decides every device is counted for all of them', async () => {
+    const { world, orgId } = await seed();
+    const partnerId = world.a.partner.id;
+    await insertList({ orgId }, 'allowlist', { software: [] });
+    await insertList({ partnerId }, 'blocklist', { software: [] }, { name: 'Partner list', assigned: { level: 'partner', targetId: partnerId } });
+    expect((await (await APPROVES.single(world.a)).json()).reach).toMatchObject({ decidedElsewhere: 2, by: [{ deviceCount: 2 }] });
+  });
+
+  it('of many titles without a vendor, also names a match behind the first fifty', async () => {
+    const { world, orgId, deviceIds } = await seed();
+    await insertList({ orgId }, 'allowlist', { software: [] });
+    const titles = Array.from({ length: 55 }, (_, i) => ({ name: `Tool ${String(i).padStart(2, '0')}`, vendor: null }));
+    await getTestDb().insert(softwareInventory).values(titles.map((title) => ({ orgId, deviceId: deviceIds[0]!, version: '1.0', ...title })));
+    await install(orgId, deviceIds[1]!, [{ name: 'Tool 54', vendor: 'Another Corp' }]);
+
+    const body = await (await post(world.a, '/bulk', { action: 'approve', titles })).json();
+
+    expect(body).toMatchObject({ succeeded: 55, alsoAllows: [{ title: { name: 'Tool 54', vendor: null }, vendors: ['Another Corp'] }] });
+  });
+
   it('a rule without a vendor names the other vendors, in this organization only', async () => {
     const { world, orgId, deviceIds } = await seed();
     await insertList({ orgId }, 'allowlist', { software: [] });
@@ -376,6 +410,23 @@ describe('Approve and Deny at the same time', () => {
       expect([approved.status, denied.status]).toEqual([200, 200]);
       const { denied: onBlocklist, allowed } = await answers(blocklist, allowlist);
       expect([...onBlocklist, ...allowed]).toEqual([APP.name]);
+    }
+  });
+
+  it('of the same title where the Deny makes its list: it never ends on both', async () => {
+    const { world, orgId } = await seed();
+    const allowlist = await insertList({ orgId }, 'allowlist', { software: [] });
+    for (let round = 0; round < 4; round += 1) {
+      const deny = () => post(world.a, '/deny', { softwareName: APP.name, vendor: APP.vendor });
+      const [approved, denied] = await Promise.all(round % 2 === 0 ? [APPROVES.single(world.a), deny()] : [deny(), APPROVES.single(world.a)]);
+      expect([approved!.status, denied!.status].sort()).toEqual([200, 201]);
+      const [blocklist] = await getTestDb().select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.name, DEFAULT_NAME.blocklist));
+      const { denied: onBlocklist, allowed } = await answers(blocklist!.id, allowlist);
+      expect([...onBlocklist, ...allowed]).toEqual([APP.name]);
+      await getTestDb().delete(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.featurePolicyId, blocklist!.id));
+      await getTestDb().execute(sql`DELETE FROM software_policy_audit WHERE policy_id = ${blocklist!.id}::uuid`);
+      await getTestDb().delete(softwarePolicies).where(eq(softwarePolicies.id, blocklist!.id));
+      await getTestDb().update(softwarePolicies).set({ rules: { software: [] } }).where(eq(softwarePolicies.id, allowlist));
     }
   });
 

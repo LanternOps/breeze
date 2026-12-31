@@ -415,6 +415,17 @@ describe('applyDefaultListChange', () => {
       expect(updates).toEqual([]);
     });
 
+    it('names only a list that could take the answer', async () => {
+      const off = { isActive: false };
+      const lists = async (locked: DefaultListRow[]) => {
+        const result = await approve(fakeTx({ locked }).tx, ['Zoom']);
+        return 'refused' in result ? (result.refused.body as { lists?: string[] }).lists : null;
+      };
+      expect(await lists([allowlist([], off), blocklist([{ name: 'Other' }], off)])).toEqual(['Default Allowlist']);
+      expect(await lists([allowlist([], off), blocklist([{ name: 'Zoom' }], off)])).toEqual(['Default Allowlist']);
+      expect(await lists([blocklist([{ name: 'Zoom' }], off)])).toEqual(['Default Blocklist']);
+    });
+
     it('in a mixed batch the titles that cannot be stored are skipped with their own code', async () => {
       const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom' }])] });
       const result = await approve(tx, ['Zoom', 'Slack']);

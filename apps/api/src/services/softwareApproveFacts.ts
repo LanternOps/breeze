@@ -7,7 +7,7 @@
  * Reads only, after the write and in its transaction. Runs in the caller's DB
  * context, so a policy that the caller may not see is counted without a name.
  */
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type {
   SoftwareApproveFacts,
   SoftwareListReach,
@@ -36,11 +36,16 @@ const MAX_NAMED = 50;
 /** The organization's devices that a software policy can decide, as checkDefaultListPlacement counts them. */
 const orgDevices = (orgId: string) => and(eq(devices.orgId, orgId), eq(devices.isEphemeral, false), notParkedDeviceCondition());
 
-/** True when an assignment could bring a device of the organization another software policy than `activeListIds`. */
-async function anotherPolicyIsAssigned(orgId: string, activeListIds: readonly string[]): Promise<boolean> {
+/**
+ * The devices of the organization that an assignment could bring another
+ * software policy than `activeListIds`, as a condition on `devices`. Null when
+ * there is no such assignment. Every other device keeps one of the lists, or no
+ * policy, so only these are asked of the resolver.
+ */
+async function reachedByAnotherPolicy(orgId: string, activeListIds: readonly string[]): Promise<SQL | null> {
   const linked = configPolicyEffectiveFeatureLinks.featurePolicyId;
   const rows = await db
-    .select({ id: configPolicyAssignments.id })
+    .selectDistinct({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
     .from(configPolicyAssignments)
     .innerJoin(configurationPolicies, and(
       eq(configPolicyAssignments.configPolicyId, configurationPolicies.id),
@@ -53,9 +58,17 @@ async function anotherPolicyIsAssigned(orgId: string, activeListIds: readonly st
     ))
     .where(activeListIds.length > 0
       ? or(isNull(linked), sql`${linked} NOT IN (${sql.join(activeListIds.map((id) => sql`${id}`), sql`, `)})`)
-      : undefined)
-    .limit(1);
-  return rows.length > 0;
+      : undefined);
+  // Another organization's assignment of a partner policy reaches no device here.
+  const reaching = rows.filter((row) => row.level !== 'organization' || row.targetId === orgId);
+  if (reaching.length === 0) return null;
+  const targets = (level: 'site' | 'device') => reaching.filter((row) => row.level === level).map((row) => row.targetId);
+  const [sites, single] = [targets('site'), targets('device')];
+  if (sites.length + single.length < reaching.length) return sql`TRUE`;
+  return or(
+    sites.length > 0 ? inArray(devices.siteId, sites) : undefined,
+    single.length > 0 ? inArray(devices.id, single) : undefined,
+  )!;
 }
 
 /**
@@ -64,8 +77,9 @@ async function anotherPolicyIsAssigned(orgId: string, activeListIds: readonly st
  * decides is not counted. Undefined when there is none.
  */
 export async function readListReach(orgId: string, activeListIds: readonly string[]): Promise<SoftwareListReach | undefined> {
-  if (!await anotherPolicyIsAssigned(orgId, activeListIds)) return undefined;
-  const ids = (await db.select({ id: devices.id }).from(devices).where(orgDevices(orgId))).map((row) => row.id);
+  const reached = await reachedByAnotherPolicy(orgId, activeListIds);
+  if (!reached) return undefined;
+  const ids = (await db.select({ id: devices.id }).from(devices).where(and(orgDevices(orgId), reached))).map((row) => row.id);
   const ours = new Set(activeListIds);
   const counts = new Map<string | null, number>();
   for (const winner of (await resolveSoftwarePolicyWinnersForDevices(ids)).values()) {
@@ -105,7 +119,7 @@ export async function countWaitingRemovals(orgId: string, titles: readonly Softw
 
 /** For each title without a vendor, the vendors under which the organization's inventory also holds its name. */
 async function readAlsoAllowed(orgId: string, titles: readonly SoftwareTitleKey[]): Promise<SoftwareTitleAlsoAllowed[]> {
-  const byName = new Map(titles.filter((title) => !title.vendor?.trim()).slice(0, MAX_NAMED)
+  const byName = new Map(titles.filter((title) => !title.vendor?.trim())
     .map((title) => [titleKeyIdentity({ name: title.name, vendor: null }), title]));
   if (byName.size === 0) return [];
   const rows = await db
@@ -127,7 +141,7 @@ async function readAlsoAllowed(orgId: string, titles: readonly SoftwareTitleKey[
   return [...byName].flatMap(([key, title]) => {
     const found = vendors.get(key);
     return found ? [{ title, vendors: found.sort((a, b) => a.localeCompare(b)).slice(0, MAX_NAMED) }] : [];
-  });
+  }).slice(0, MAX_NAMED);
 }
 
 /** Everything an Approve says beside its answer; a field with nothing to say is absent. */

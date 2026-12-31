@@ -167,18 +167,29 @@ export async function findPolicySkips(candidates: readonly RemovalCandidate[]): 
   }
   const byId = new Map(policies.map((p) => [p.id, p]));
 
-  const winners = await resolveSoftwarePolicyWinnersForDevices(candidates.map((c) => c.deviceId));
-  for (const candidate of candidates) {
+  const skipOf = (governing: PolicyRow | undefined, candidate: RemovalCandidate): PolicySkipReason | null => {
+    const answer = governing ? policyAnswer(governing, candidate) : null;
+    if (answer === 'denied') return null;
+    if (governing && answer && (answer === 'installed_by_policy' || !isDefaultList(governing))) return answer;
+    const answers = (defaultsByOrg.get(candidate.orgId) ?? []).map((policy) => policyAnswer(policy, candidate));
+    return !answers.includes('denied') && answers.some((a) => a !== null) ? 'approved' : null;
+  };
+
+  // Each installed version on its own: a removal takes every version, so one that stays keeps the device out.
+  const versionsOf = (candidate: RemovalCandidate) => candidate.rows.map((row) => ({ ...candidate, rows: [row] }));
+  // The governing policy is read device by device, so only where a policy approves the title: nothing else is a skip.
+  const approvedSomewhere = candidates.filter((candidate) => versionsOf(candidate).some((version) => policies.some((policy) => {
+    const answer = policyAnswer(policy, version);
+    return answer !== null && answer !== 'denied';
+  })));
+  if (approvedSomewhere.length === 0) return skips;
+  const winners = await resolveSoftwarePolicyWinnersForDevices(approvedSomewhere.map((c) => c.deviceId));
+  for (const candidate of approvedSomewhere) {
     const winnerId = winners.get(candidate.deviceId)?.featurePolicyId ?? null;
     const governing = winnerId ? byId.get(winnerId) : undefined;
-    const answer = governing ? policyAnswer(governing, candidate) : null;
-    if (answer === 'denied') continue;
-    if (governing && answer && (answer === 'installed_by_policy' || !isDefaultList(governing))) {
-      skips.set(candidate.deviceId, answer);
-      continue;
-    }
-    const answers = (defaultsByOrg.get(candidate.orgId) ?? []).map((policy) => policyAnswer(policy, candidate));
-    if (!answers.includes('denied') && answers.some((a) => a !== null)) skips.set(candidate.deviceId, 'approved');
+    const reasons = versionsOf(candidate).map((version) => skipOf(governing, version));
+    const reason = reasons.includes('installed_by_policy') ? 'installed_by_policy' : reasons.find((r) => r !== null);
+    if (reason) skips.set(candidate.deviceId, reason);
   }
   return skips;
 }

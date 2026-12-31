@@ -253,11 +253,11 @@ describe('findPolicySkips reads every list', () => {
   const blocklist = (rules: Record<string, unknown>, over = {}) => policy('block', 'blocklist', rules, { name: 'Default Blocklist', ...over });
 
   /** The skip of the one device that `governing` decides. */
-  async function skip(policies: Row[], governing: string | null = null) {
+  async function skip(policies: Row[], governing: string | null = null, versions = ['1.0']) {
     const { findPolicySkips } = await vi.importActual<typeof import('./refusals')>('./refusals');
-    const device = candidate(1);
+    const device = candidate(1, { versions, rows: versions.map((version) => ({ name: 'Example App', vendor: 'Example', version, catalogId: null })) });
     mocks.dbRows = [[{ id: ORG_A, partnerId: null }], policies];
-    mocks.winners.mockResolvedValueOnce(new Map([[device.deviceId, governing ? { featurePolicyId: governing } : null]]));
+    mocks.winners.mockReset().mockResolvedValue(new Map([[device.deviceId, governing ? { featurePolicyId: governing } : null]]));
     return (await findPolicySkips([device])).get(device.deviceId) ?? null;
   }
 
@@ -283,6 +283,16 @@ describe('findPolicySkips reads every list', () => {
     expect(await skip([policy('msp', 'blocklist', { approved: [app] })])).toBeNull();
   });
 
+  it('a device that holds an approved version beside a denied one is left alone, on one list and across the two', async () => {
+    const old = [{ name: 'Example*', maxVersion: '1.9' }];
+    const across = [allowlist({ software: [app] }), blocklist({ software: old })];
+    for (const governing of ['allow', 'block', null]) {
+      expect(await skip(across, governing, ['1.0', '2.0'])).toBe('approved');
+      expect(await skip(across, governing, ['1.0'])).toBeNull();
+    }
+    expect(await skip([policy('msp', 'allowlist', { software: [app], denied: old })], 'msp', ['1.0', '2.0'])).toBe('approved');
+  });
+
   it('what the governing policy allows or installs stays, whatever a default list that does not govern denies', async () => {
     const denies = blocklist({ software: [app] });
     expect(await skip([policy('msp', 'allowlist', { software: [app] }), denies], 'msp')).toBe('approved');
@@ -290,6 +300,14 @@ describe('findPolicySkips reads every list', () => {
     const remediationOptions = { autoInstall: true };
     expect(await skip([policy('msp', 'allowlist', installs, { remediationOptions }), denies], 'msp')).toBe('installed_by_policy');
     expect(await skip([allowlist(installs, { remediationOptions }), denies], 'allow')).toBe('installed_by_policy');
+  });
+
+  it('a title that is only denied asks nothing about the governing policy', async () => {
+    mocks.winners.mockReset();
+    const { findPolicySkips } = await vi.importActual<typeof import('./refusals')>('./refusals');
+    mocks.dbRows = [[{ id: ORG_A, partnerId: null }], [blocklist({ software: [app] })]];
+    expect((await findPolicySkips([candidate(1)])).size).toBe(0);
+    expect(mocks.winners).not.toHaveBeenCalled();
   });
 
   it('a title that no list names is not skipped', async () => {

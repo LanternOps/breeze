@@ -481,7 +481,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
       ok: false,
       status: 409,
       body: {
-        error: 'This application is approved on the Default Allowlist. Clear it first, then turn on keep removing.',
+        error: 'This application is approved on a default software list of the organization. Clear it first, then turn on keep removing.',
         code: ERROR_CODES.KEEP_REMOVING_APPROVED,
         titles: approved,
       },

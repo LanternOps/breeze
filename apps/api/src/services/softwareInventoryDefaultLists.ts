@@ -358,7 +358,10 @@ function approveRefusal(rows: DefaultListRow[], results: DefaultListTitleResult[
   if (results.some((result) => result.code !== 'SOFTWARE_DEFAULT_LIST_OFF')) {
     return { status: 409, body: { error: SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE, code: ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE } };
   }
-  const lists = [...new Set(defaultLists(rows).filter(({ row }) => !row.isActive).map(({ row }) => row.name))];
+  // The list that could take the answer: a blocklist only where it is the one that denies the title.
+  const off = defaultLists(rows).filter(({ row }) => !row.isActive);
+  const allowlists = off.filter(({ mode }) => mode === 'allowlist');
+  const lists = [...new Set((allowlists.length > 0 ? allowlists : off).map(({ row }) => row.name))];
   return {
     status: 409,
     body: {
