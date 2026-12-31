@@ -433,6 +433,33 @@ describe('DeviceAlertHistory — a ticket from an alert', () => {
     for (const [, init] of sent) expect(init).toMatchObject({ orgIdOverride: 'org-device' });
   });
 
+  it('closes the dialog, for good, when Breeze stops keeping the tickets', async () => {
+    h.granted.add('tickets:write');
+    linked([]);
+    await renderIt();
+    fireEvent.click(btn('create-ticket', 'a1')!);
+    await screen.findByTestId('alert-ticket-dialog');
+    act(() => useOrgStore.setState({ serviceManagementMode: 'external' }));
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+    act(() => useOrgStore.setState({ serviceManagementMode: 'native' }));
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+  });
+
+  it('opens no dialog when that happened while it looked for an open ticket', async () => {
+    h.granted.add('tickets:write');
+    let answer!: () => void;
+    const list = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      (url === '/alerts/a1/tickets' ? new Promise((done) => { answer = () => done(json({ data: [] })); }) : list(url, init)));
+    await renderIt();
+    fireEvent.click(btn('create-ticket', 'a1')!);
+    act(() => useOrgStore.setState({ serviceManagementMode: 'external' }));
+    await act(async () => answer());
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+    act(() => useOrgStore.setState({ serviceManagementMode: 'native' }));
+    expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull();
+  });
+
   it('is not offered without that permission', async () => {
     h.granted.add('alerts:write');
     await renderIt();

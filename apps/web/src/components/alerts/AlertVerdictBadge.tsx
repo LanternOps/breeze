@@ -72,7 +72,8 @@ type AlertVerdictBadgeProps = {
 
 export default function AlertVerdictBadge({ verdict, onFeedback, compact = false }: AlertVerdictBadgeProps) {
   const { t } = useTranslation('alerts');
-  const [submitting, setSubmitting] = useState(false);
+  // The verdict a vote is on its way for.
+  const [submittingFor, setSubmittingFor] = useState<string | null>(null);
   // Seeded from the verdict's own persisted feedback — a page landing on an
   // already-decided verdict must render the SELECTED state immediately, not
   // just after a fresh click in this session.
@@ -83,8 +84,13 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
   // change their own vote, so both buttons stay enabled after a decision —
   // only an in-flight submission disables them. `decided` still drives the
   // selected (`aria-pressed`) visual.
-  const [decided, setDecided] = useState<'up' | 'down' | null>(verdict.feedback);
-  const locked = submitting;
+  const [vote, setVote] = useState({ id: verdict.id, stored: verdict.feedback, decided: verdict.feedback });
+  // Another verdict took the place of this one, or its stored vote changed.
+  if (vote.id !== verdict.id || vote.stored !== verdict.feedback) {
+    setVote({ id: verdict.id, stored: verdict.feedback, decided: verdict.feedback });
+  }
+  const { decided } = vote;
+  const locked = submittingFor === verdict.id;
 
   // #4445 — a decided verdict used to look identical whether the CURRENT
   // tech voted or a colleague did, so a same-alert-different-tech click
@@ -99,10 +105,11 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
 
   const handleFeedback = async (value: 'up' | 'down') => {
     if (locked || !onFeedback) return;
-    setSubmitting(true);
+    const { id } = verdict;
+    setSubmittingFor(id);
     try {
       await onFeedback(value);
-      setDecided(value);
+      setVote((now) => (now.id === id ? { ...now, decided: value } : now));
     } catch (err) {
       // CLAUDE.md "Web Mutation Handlers" catch pattern: a 401 was already
       // redirected (submitVerdictFeedback's onUnauthorized) with no toast on
@@ -112,7 +119,7 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
       // never silent. Buttons just re-enable either way so the user can retry.
       handleActionError(err, t('alertVerdict.feedbackFailed'));
     } finally {
-      setSubmitting(false);
+      setSubmittingFor((now) => (now === id ? null : now));
     }
   };
 
