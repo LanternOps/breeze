@@ -46,6 +46,7 @@ import {
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
+import { handleSoftwareRemediationCommandResult } from '../../routes/agents/helpers';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
@@ -53,8 +54,10 @@ import '../../services/deviceActionCommandRevalidation';
 import { closeRedis } from '../../services/redis';
 import { stampDenialsSince } from '../../services/softwarePolicyRuleLists';
 import { markInactivePoliciesOutOfForce, upsertSoftwareComplianceStatuses } from '../../services/softwarePolicyService';
+import { lastUninstallSentBeforeItsResult } from '../../services/softwareUninstallRecovery';
 import { createDevice, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
+import { besideRowsLockedById } from './helpers/complianceRowOrder';
 import {
   inToolContext, LIST_EDITOR, seedListAnswersWorld, toolAuth, type ListAnswersWorld,
 } from './softwareListAnswers.fixtures';
@@ -684,14 +687,60 @@ describe('a command that waited for its device', () => {
     expect(await deliver()).toEqual([]);
   });
 
-  it('without a stored finding or a row it is delivered as before', async () => {
+  /** What the device reports: the title in these versions. */
+  const report = async (...versions: string[]) => {
+    await getTestDb().delete(softwareInventory).where(eq(softwareInventory.deviceId, deviceId));
+    for (const version of versions) {
+      await install('Toolbar');
+      await getTestDb().update(softwareInventory).set({ version }).where(and(eq(softwareInventory.deviceId, deviceId), eq(softwareInventory.version, '1.0')));
+    }
+  };
+
+  it.each([
+    ['updated itself and no pass has run since', '2.0', async () => { await report('2.0'); }],
+    ['was gone at a pass and came back', '1.0', async (policyId: string) => { await report(); await pass(policyId); await report('1.0'); }],
+  ])('waits again when the title %s, and is removed after that wait', async (_what, version, change) => {
     const policyId = await queuedTitle();
-    await save(policyId, waitOf(GRACE * 3));
-    await getTestDb().update(softwareComplianceStatus).set({ violations: [] }).where(eq(softwareComplianceStatus.policyId, policyId));
+    await change(policyId);
+    expect(await deliver()).toEqual([]);
+    expect(await commandsNow()).toEqual(WAITS);
+
+    expect((await pass(policyId)).remediationQueued, 'the wait starts').toBe(0);
+    expect((await rowOf(policyId))!.violations).toMatchObject([{ software: { version } }]);
+    await age(policyId, GRACE + 1);
+    await getTestDb().update(softwareComplianceStatus).set({ lastRemediationAttempt: hoursAgo(5) });
+    expect((await pass(policyId)).remediationQueued).toBe(1);
+    expect((await job(policyId)).commandsQueued).toBe(1);
     expect(await deliver()).toEqual(['Toolbar']);
-    await getTestDb().update(deviceCommands).set({ status: 'pending', result: null, executedAt: null });
-    await getTestDb().delete(softwareComplianceStatus).where(eq(softwareComplianceStatus.policyId, policyId));
-    expect(await deliver()).toEqual(['Toolbar']);
+    expect((await commandsNow()).map(({ status }) => status).sort()).toEqual(['cancelled', 'sent']);
+  });
+
+  it('is judged on the version it names when a newer one is installed beside it', async () => {
+    await queuedTitle();
+    await report('2.0', '1.0');
+    expect(await deliver(), 'the found version, which the command names').toEqual(['Toolbar']);
+  });
+
+  it('without a stored finding or a row it waits, and with a waiting time of 0 it does not', async () => {
+    const policyId = await queuedTitle();
+    const again = () => getTestDb().update(deviceCommands).set({ status: 'pending', result: null, executedAt: null, completedAt: null });
+    const noFinding = () => getTestDb().update(softwareComplianceStatus).set({ violations: [] }).where(eq(softwareComplianceStatus.policyId, policyId));
+    const noRow = () => getTestDb().delete(softwareComplianceStatus).where(eq(softwareComplianceStatus.policyId, policyId));
+    await noFinding();
+    expect(await deliver()).toEqual([]);
+    expect(await commandsNow()).toEqual(WAITS);
+    await again();
+    await noRow();
+    expect(await deliver()).toEqual([]);
+    expect(await commandsNow()).toEqual(WAITS);
+
+    await pass(policyId);
+    await save(policyId, waitOf(0));
+    for (const gone of [noFinding, noRow]) {
+      await again();
+      await gone();
+      expect(await deliver()).toEqual(['Toolbar']);
+    }
   });
 
   it('that a person ordered does not wait', async () => {
@@ -700,6 +749,91 @@ describe('a command that waited for its device', () => {
     await save(policyId, waitOf(GRACE * 3));
     await getTestDb().update(softwareComplianceStatus).set({ outOfForceAt: new Date() });
     expect(await deliver()).toEqual(['Toolbar']);
+  });
+});
+
+describe('a title that comes due while the last attempt at another is on its way', () => {
+  /** That many hours go by: for the policy and its row, and for the commands and the stamp of the last attempt. */
+  async function goBy(policyId: string, hours: number) {
+    await age(policyId, hours);
+    const interval = sql.raw(`interval '${hours} hours'`);
+    await getTestDb().update(deviceCommands).set({
+      createdAt: sql`${deviceCommands.createdAt} - ${interval}`, completedAt: sql`${deviceCommands.completedAt} - ${interval}`,
+    });
+    await getTestDb().update(softwareComplianceStatus).set({ lastRemediationAttempt: sql`${softwareComplianceStatus.lastRemediationAttempt} - ${interval}` });
+  }
+  /** The device reports that its uninstalls failed, as both transports store it. */
+  async function fail() {
+    const open = await getTestDb().select().from(deviceCommands).where(inArray(deviceCommands.status, ['pending', 'sent']));
+    expect(open.length).toBeGreaterThan(0);
+    for (const command of open) {
+      await asSystem(async () => {
+        await db.update(deviceCommands).set({ status: 'failed', completedAt: new Date() }).where(eq(deviceCommands.id, command.id));
+        await handleSoftwareRemediationCommandResult(command, { status: 'failed', error: 'no' } as never);
+      });
+    }
+  }
+  /** Toolbar's fifth uninstall is sent; Game comes due two hours later. */
+  async function fifthOnItsWay() {
+    await install('Game');
+    await install('Toolbar');
+    const policyId = await policyFor({ software: [rule('Toolbar', 0), rule('Game', 0)] });
+    await pass(policyId);
+    await age(policyId, GRACE + 1);
+    const [policy] = await getTestDb().select({ rules: softwarePolicies.rules }).from(softwarePolicies).where(eq(softwarePolicies.id, policyId));
+    await getTestDb().update(softwarePolicies).set({
+      rules: { software: policy!.rules.software.map((entry) => (entry.name === 'Game' ? { ...entry, since: hoursAgo(GRACE - 2).toISOString() } : entry)) },
+    }).where(eq(softwarePolicies.id, policyId));
+    await getTestDb().update(softwareComplianceStatus).set({ uninstallRemediationAttempts: 4 }).where(eq(softwareComplianceStatus.policyId, policyId));
+    expect((await job(policyId)).commandsQueued).toBe(1);
+    expect(await removed()).toEqual(['Toolbar']);
+    expect((await rowOf(policyId))!.uninstallRemediationAttempts).toBe(5);
+    return policyId;
+  }
+
+  it.each([
+    ['a pass runs before the result comes', 3, true],
+    ['no pass runs before the result comes', 3, false],
+    ['the result comes days later', 80, true],
+  ])('has its own five attempts, and no more, when %s', async (_order, hours, passBetween) => {
+    const policyId = await fifthOnItsWay();
+    await goBy(policyId, hours);
+    if (passBetween) {
+      expect((await pass(policyId)).remediationQueued).toBe(0);
+      expect(await rowOf(policyId)).toMatchObject({ remediationStatus: 'pending', uninstallRemediationAttempts: 5 });
+    }
+    await fail();
+    expect((await pass(policyId)).remediationQueued, 'the cooldown stays').toBe(0);
+    expect((await rowOf(policyId))!.remediationStatus).not.toBe('gave_up');
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await goBy(policyId, 1);
+      expect((await pass(policyId)).remediationQueued, `attempt ${attempt}`).toBe(1);
+      expect((await job(policyId)).commandsQueued).toBe(2);
+      expect((await rowOf(policyId))!.uninstallRemediationAttempts).toBe(attempt);
+      await fail();
+    }
+    for (let n = 0; n < 2; n += 1) {
+      await goBy(policyId, 1);
+      expect((await pass(policyId)).remediationQueued).toBe(0);
+      expect((await rowOf(policyId))!.remediationStatus).toBe('gave_up');
+    }
+  });
+});
+
+describe('an attempt that left no command', () => {
+  it('counts from its own time, although an older command has a result', async () => {
+    const policyId = await dueTitle();
+    await job(policyId);
+    const { id } = (await rowOf(policyId))!;
+    await getTestDb().update(deviceCommands).set({ status: 'failed', createdAt: hoursAgo(9), completedAt: hoursAgo(8) });
+    const lastSent = () => asSystem(() => lastUninstallSentBeforeItsResult(policyId, [deviceId]));
+    const stamp = (at: Date) => getTestDb().update(softwareComplianceStatus).set({ lastRemediationAttempt: at }).where(eq(softwareComplianceStatus.id, id));
+    await stamp(new Date(hoursAgo(8).getTime() + 1_000));
+    expect((await lastSent()).get(deviceId)!.getTime()).toBeCloseTo(hoursAgo(9).getTime(), -4);
+    for (const at of [hoursAgo(9), new Date(hoursAgo(8).getTime() + 62_000), new Date()]) {
+      await stamp(at);
+      expect(await lastSent()).toEqual(new Map());
+    }
   });
 });
 
@@ -875,6 +1009,51 @@ describe('a writer of the list that waits for status rows', () => {
   it.each(['/clear', '/approve', '/stop-removing'] as const)('the inventory %s', async (path) => {
     const policyId = await queued({ name: 'Default Blocklist' });
     await besideAHeldRow(policyId, () => inventory(path, 'Toolbar'));
+  });
+});
+
+describe('a writer of many status rows beside a pass that locks them by id', () => {
+  async function threeDevices() {
+    const all = [deviceId, (await createDevice({ orgId, siteId: world.siteA1.id })).id, (await createDevice({ orgId, siteId: world.siteA1.id })).id];
+    for (const device of all) await install('Toolbar', device);
+    const policyId = await policyFor({ software: [rule('Toolbar', 0)] });
+    await pass(policyId);
+    return { policyId, all };
+  }
+
+  it('the delete of a policy', async () => {
+    const { policyId } = await threeDevices();
+    await besideRowsLockedById(policyId, () => save(policyId, {}, 'DELETE'));
+    expect(await rowOf(policyId)).toBeUndefined();
+  });
+
+  it('the delete of a policy that has an uninstall queued', async () => {
+    const { policyId } = await threeDevices();
+    for (const { id } of await getTestDb().select({ id: devices.id }).from(devices).where(eq(devices.orgId, orgId))) await age(policyId, GRACE + 1, id);
+    expect((await job(policyId)).commandsQueued).toBe(1);
+    await besideRowsLockedById(policyId, () => save(policyId, {}, 'DELETE'));
+    expect(await rowOf(policyId)).toBeUndefined();
+    expect(await commandsNow()).toMatchObject([{ status: 'cancelled' }]);
+  });
+
+  it("the assistant's delete", async () => {
+    const { policyId } = await threeDevices();
+    await besideRowsLockedById(policyId, async () => expect(await viaTool('manage_software_policy', { action: 'delete', policyId })).not.toHaveProperty('error'));
+    expect(await rowOf(policyId)).toBeUndefined();
+  });
+
+  it('"remediate now"', async () => {
+    const { policyId, all } = await threeDevices();
+    await besideRowsLockedById(policyId, async () => {
+      const app = new Hono();
+      app.route('/software-policies', softwarePoliciesRoutes);
+      const res = await app.request(`/software-policies/${policyId}/remediate`, {
+        method: 'POST', headers: { Authorization: `Bearer ${world.a.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ deviceIds: all }),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await res.json()).toMatchObject({ queued: 3 });
+    });
+    for (const device of all) expect((await rowOf(policyId, device))!.remediationStatus).toBe('pending');
   });
 });
 

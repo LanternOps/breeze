@@ -64,7 +64,7 @@ import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { detectionRulesSchema } from '@breeze/shared';
-import { findLostUninstalls, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
+import { findLostUninstalls, lastUninstallSentBeforeItsResult, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
 import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
 import { cameDueSince, dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
@@ -131,6 +131,8 @@ type ExistingComplianceState = {
   installRemediationAttempts: number;
   // #14640 W1: the uninstall verb's consecutive counter.
   uninstallRemediationAttempts: number;
+  /** It was given up because its uninstall was queued too long ago, not for its attempts. */
+  uninstallReportedLost: boolean;
   // #15435: when the policy came into force on the device, and went out of it.
   inForceSince: Date | null;
   outOfForceAt: Date | null;
@@ -196,6 +198,7 @@ async function readComplianceStateByDevice(
         lastInstallRemediationAttempt: softwareComplianceStatus.lastInstallRemediationAttempt,
         installRemediationAttempts: softwareComplianceStatus.installRemediationAttempts,
         uninstallRemediationAttempts: softwareComplianceStatus.uninstallRemediationAttempts,
+        remediationErrors: softwareComplianceStatus.remediationErrors,
         inForceSince: softwareComplianceStatus.inForceSince,
         outOfForceAt: softwareComplianceStatus.outOfForceAt,
       })
@@ -216,6 +219,8 @@ async function readComplianceStateByDevice(
         lastInstallRemediationAttempt: row.lastInstallRemediationAttempt,
         installRemediationAttempts: parseAttemptCount(row.installRemediationAttempts),
         uninstallRemediationAttempts: parseAttemptCount(row.uninstallRemediationAttempts),
+        uninstallReportedLost: row.remediationStatus === 'gave_up' && Array.isArray(row.remediationErrors)
+          && row.remediationErrors.some((entry) => entry?.message === LOST_UNINSTALL_MESSAGE),
         inForceSince: row.inForceSince ?? null,
         outOfForceAt: row.outOfForceAt ?? null,
       });
@@ -981,6 +986,12 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     (deviceId) => isSoftwareRemediationQueued(policy.id, deviceId),
   );
   const reportedLostUninstalls: string[] = [];
+  // #15435: which rows carry the time of a result, not of the attempt, for the
+  // devices whose attempt counter may start again below.
+  const countedDeviceIds = remediationOptions.gracePeriodHours === 0 ? [] : Array.from(existingByDevice.values())
+    .filter((state) => state.uninstallRemediationAttempts > 0 && state.lastRemediationAttempt && !isUninstallWaiting(state.remediationStatus))
+    .map((state) => state.deviceId);
+  const sentBeforeResult = await lastUninstallSentBeforeItsResult(policy.id, countedDeviceIds);
   const inventoryByDevice = await getSoftwareInventoryByDeviceIds(deviceIds);
   const now = new Date();
 
@@ -1309,10 +1320,14 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         // carries the last attempt's result and a late result cannot undo it.
         const inFlight = isUninstallWaiting(previous);
         // #15435: the counter is one for the device, and its titles come due one
-        // after another. One that came due after the last attempt starts it
-        // again, or it would never be tried once another title used the budget.
-        if (attempts > 0 && !inFlight && !lostTooLongAgo
-          && cameDueSince(due, wait, existing?.lastRemediationAttempt ?? null, LOST_UNINSTALL_MAX_AGE_HOURS, now)) {
+        // after another. One that came due after the last attempt was sent starts
+        // it again, or it would never be tried once another title used the budget.
+        // A device reported as lost has no such moment, and what it lost stays
+        // unsent: there only a title that came due within that same limit counts.
+        const lastSentAt = existing?.uninstallReportedLost
+          ? new Date(Math.max(existing.lastRemediationAttempt?.getTime() ?? 0, now.getTime() - LOST_UNINSTALL_MAX_AGE_HOURS * 3_600_000))
+          : sentBeforeResult.get(deviceId) ?? existing?.lastRemediationAttempt ?? null;
+        if (attempts > 0 && !inFlight && !lostTooLongAgo && cameDueSince(due, wait, lastSentAt, now)) {
           attempts = 0;
           uninstallRemediationAttempts = 0;
           if (previous === 'gave_up') remediationStatus = 'none';

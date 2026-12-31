@@ -9,6 +9,7 @@ vi.mock('../db', () => ({
     update: vi.fn(),
     delete: vi.fn(),
     transaction: vi.fn(),
+    execute: vi.fn(async () => []), // the status rows' lock
   },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -1015,6 +1016,7 @@ describe('partner-wide software policies (#2126)', () => {
     const whereResolved = { where: vi.fn().mockResolvedValue([]) };
     const tx = {
       update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue(whereResolved) }),
+      execute: vi.fn(async () => []),
       delete: vi.fn().mockReturnValue(whereResolved),
     };
     vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx));

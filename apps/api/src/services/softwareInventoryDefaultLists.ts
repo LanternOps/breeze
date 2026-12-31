@@ -294,7 +294,7 @@ function pick(rows: DefaultListRow[], working: Map<string, ListRules>, touched: 
 }
 
 /** Serializes every default-list write in one organization until the outermost transaction ends. */
-export async function takeDefaultListsLock(tx: DefaultListTx, orgId: string): Promise<void> {
+export async function takeDefaultListsLock(tx: Pick<DefaultListTx, 'execute'>, orgId: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`software-default-lists:${orgId}`}, 0))`);
 }
 

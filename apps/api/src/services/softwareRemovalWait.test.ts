@@ -142,14 +142,14 @@ describe('forceAfterPass', () => {
 describe('cameDueSince', () => {
   const app = finding('App', { since: hoursAgo(30).toISOString() }); // due 6 hours ago
   it('is true for a title that came due after the last attempt', () => {
-    expect(cameDueSince([app], wait(), hoursAgo(7), 100, NOW)).toBe(true);
-    expect(cameDueSince([finding('Old'), app], wait(), hoursAgo(7), 100, NOW)).toBe(true);
+    expect(cameDueSince([app], wait(), hoursAgo(7), NOW)).toBe(true);
+    expect(cameDueSince([finding('Old'), app], wait(), hoursAgo(7), NOW)).toBe(true);
+    expect(cameDueSince([app], wait(), hoursAgo(24 * 30), NOW), 'however long ago').toBe(true);
   });
-  it('is false for one that was due then, that came due too long ago, or without an attempt or a waiting time', () => {
-    expect(cameDueSince([app], wait(), hoursAgo(6), 100, NOW)).toBe(false);
-    expect(cameDueSince([app], wait(), hoursAgo(7), 5, NOW)).toBe(false);
-    expect(cameDueSince([app], wait(), null, 100, NOW)).toBe(false);
-    expect(cameDueSince([app], wait(null, 0), hoursAgo(31), 100, NOW)).toBe(false);
-    expect(cameDueSince([], wait(), hoursAgo(7), 100, NOW)).toBe(false);
+  it('is false for one that was due then, or without an attempt or a waiting time', () => {
+    expect(cameDueSince([app], wait(), hoursAgo(6), NOW)).toBe(false);
+    expect(cameDueSince([app], wait(), null, NOW)).toBe(false);
+    expect(cameDueSince([app], wait(null, 0), hoursAgo(31), NOW)).toBe(false);
+    expect(cameDueSince([], wait(), hoursAgo(7), NOW)).toBe(false);
   });
 });

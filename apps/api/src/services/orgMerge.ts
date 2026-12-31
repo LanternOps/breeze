@@ -93,6 +93,7 @@ import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { invalidateStatusGroupPresence } from './statusGroupPresence';
 import { lockFlowSlugsForPartner } from './flows/slugLock';
+import { takeDefaultListsLock } from './softwareInventoryDefaultLists';
 import { erasureHasBegun } from './orgJobRequests';
 
 // ---------------------------------------------------------------------------
@@ -913,8 +914,14 @@ export async function lockMergeJobAndFlowRows(loserOrgId: string, survivorOrgId:
     SELECT id FROM flows WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR UPDATE`);
 }
 
-/** Step 1d of the Phase B lock order: the loser's software policies, at the strength of the move that follows. */
+/**
+ * Step 1d of the Phase B lock order: the loser's software policies, at the
+ * strength of the move that follows. A writer of the two default lists takes
+ * them by name, not by id. The fence lets no new one in, but the drain is a time
+ * and not a lock, so one that outlasts it is waited for at its own lock.
+ */
 export async function lockMergeSoftwarePolicies(loserOrgId: string): Promise<void> {
+  await takeDefaultListsLock(dbModule.db, loserOrgId);
   await dbModule.db.execute(sql`SELECT id FROM software_policies WHERE org_id = ${uuid(loserOrgId)} ORDER BY id FOR NO KEY UPDATE`);
 }
 
@@ -1501,7 +1508,8 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    merge could not see that slug and would wait for it in the walk.
         //    With this lock no such slug is in flight, and none is added before
         //    the merge ends.
-        // 1d. The loser's software policies (lockMergeSoftwarePolicies, #15435).
+        // 1d. The lock of the loser's default software lists, then its software
+        //    policies (lockMergeSoftwarePolicies, #15435).
         //    The software remediation job holds its policy FOR SHARE and then
         //    locks the device; "keep removing" takes the two in that order too.
         //    The walk moves both, the devices (step 4) first.

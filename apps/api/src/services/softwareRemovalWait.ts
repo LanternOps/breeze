@@ -43,14 +43,13 @@ export function earliestWaitStart(violations: readonly SoftwarePolicyViolation[]
 }
 
 /**
- * Whether the wait of one of these due titles ended after the last attempt on
- * the device, and no longer ago than `withinHours`. No attempt was made at such
- * a title yet. Without a waiting time no title comes due after another.
+ * Whether the wait of one of these due titles ended after `lastAttemptAt`, the
+ * moment the last attempt on the device was sent. No attempt was made at such a
+ * title yet. Without a waiting time no title comes due after another.
  */
-export function cameDueSince(due: readonly SoftwarePolicyViolation[], wait: RemovalWait, lastAttemptAt: Date | null, withinHours: number, now: Date): boolean {
+export function cameDueSince(due: readonly SoftwarePolicyViolation[], wait: RemovalWait, lastAttemptAt: Date | null, now: Date): boolean {
   if (wait.gracePeriodHours === 0 || !lastAttemptAt) return false;
-  const after = Math.max(lastAttemptAt.getTime(), now.getTime() - withinHours * HOUR_MS);
-  return due.some((violation) => removalDueAt(violation, wait, now).getTime() > after);
+  return due.some((violation) => removalDueAt(violation, wait, now).getTime() > lastAttemptAt.getTime());
 }
 
 /**

@@ -24,7 +24,7 @@ const {
 } = vi.hoisted(() => ({
   dbSelectMock: vi.fn(() => {
     const joined: Record<string, unknown> = {
-      where: () => Object.assign(Promise.resolve([]), { limit: () => Promise.resolve([]) }),
+      where: () => Object.assign(Promise.resolve([]), { limit: () => Promise.resolve([]), groupBy: () => ({ having: () => Promise.resolve([]) }) }),
       limit: () => Promise.resolve([]),
     };
     joined.innerJoin = () => joined;
@@ -77,6 +77,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
 });
 
 import { SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from '@breeze/shared';
+import { LOST_UNINSTALL_MESSAGE } from '../services/softwareUninstallRecovery';
 import { processCheckPolicy } from './softwareComplianceWorker';
 
 const POLICY_ID = 'policy-1';
@@ -100,8 +101,8 @@ const UNWANTED = { name: 'Unwanted Game', version: '2.0', vendor: 'Acme', catalo
 
 function primeSelects(rows: unknown[][]) {
   for (const result of rows) {
-    const terminal = () => Object.assign(Promise.resolve(result), { limit: () => Promise.resolve(result) });
-    dbSelectMock.mockReturnValueOnce({ from: () => ({ where: terminal, limit: () => Promise.resolve(result) }) });
+    const terminal = () => Object.assign(Promise.resolve(result), { limit: () => Promise.resolve(result), groupBy: () => ({ having: () => Promise.resolve(result) }) });
+    dbSelectMock.mockReturnValueOnce({ from: () => ({ where: terminal, innerJoin: () => ({ where: terminal }), limit: () => Promise.resolve(result) }) });
   }
 }
 
@@ -109,13 +110,14 @@ type ExistingRow = {
   remediationStatus?: string | null;
   lastRemediationAttempt?: Date | null;
   uninstallRemediationAttempts?: number;
+  remediationErrors?: unknown;
   violations?: unknown;
   inForceSince?: Date | null;
   outOfForceAt?: Date | null;
 };
 
 /** One pass over one device, with `existing` as its stored compliance row (none when omitted). */
-function primePass(opts: { policy?: Record<string, unknown>; existing?: ExistingRow; inventory?: unknown[] } = {}) {
+function primePass(opts: { policy?: Record<string, unknown>; existing?: ExistingRow; inventory?: unknown[]; sentAt?: Date } = {}) {
   primeSelects([
     [opts.policy ?? ARMED_BLOCKLIST],
     [{ id: 'device-1', orgId: 'org-1', osType: 'windows', agentVersion: '2.0.0' }],
@@ -130,10 +132,13 @@ function primePass(opts: { policy?: Record<string, unknown>; existing?: Existing
           lastInstallRemediationAttempt: null,
           installRemediationAttempts: 0,
           uninstallRemediationAttempts: opts.existing.uninstallRemediationAttempts ?? 0,
+          remediationErrors: opts.existing.remediationErrors ?? null,
           inForceSince: opts.existing.inForceSince ?? null,
           outOfForceAt: opts.existing.outOfForceAt ?? null,
         }]
       : [],
+    // When the last command was sent, for a row whose stamp is the time of its result.
+    ...(opts.sentAt ? [[{ deviceId: 'device-1', sentAt: opts.sentAt }]] : []),
   ]);
   inventoryMock.mockResolvedValueOnce(new Map([['device-1', opts.inventory ?? [UNWANTED]]]));
 }
@@ -448,6 +453,34 @@ describe('processCheckPolicy: each title waits for itself (#15435)', () => {
     expect((await runPass()).remediationQueued).toBe(1);
     expect(upserted().uninstallRemediationAttempts).toBe(0);
     expect(upserted().remediationStatus).not.toBe('gave_up');
+  });
+
+  it('the last attempt is the moment it was sent, where the stamp is that of its result', async () => {
+    primePass({
+      policy: policy(ago(25)), inventory: [GAME, UNWANTED], sentAt: new Date(ago(10)),
+      existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus: 'failed', uninstallRemediationAttempts: 5, lastRemediationAttempt: new Date(ago(0.1)) },
+    });
+    expect((await runPass()).remediationQueued, 'the cooldown runs from the stamp').toBe(0);
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+    expect(upserted().remediationStatus).not.toBe('gave_up');
+  });
+
+  it('attempts that left no command count from their stamp, so they end too', async () => {
+    primePass({
+      policy: policy(ago(25)), inventory: [GAME],
+      existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus: 'failed', uninstallRemediationAttempts: 5, lastRemediationAttempt: new Date(ago(0.5)) },
+    });
+    expect((await runPass()).remediationQueued).toBe(0);
+    expect(upserted().remediationStatus).toBe('gave_up');
+  });
+
+  it.each([[60, 'gave_up', 0], [25, 'none', 1]])('on a device whose uninstall was reported as lost, a title denied %i hours ago leaves it %s', async (denied, status, queued) => {
+    primePass({
+      policy: policy(ago(denied)), inventory: [GAME],
+      existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus: 'gave_up', uninstallRemediationAttempts: 5, remediationErrors: [{ message: LOST_UNINSTALL_MESSAGE }] },
+    });
+    expect((await runPass()).remediationQueued).toBe(queued);
+    expect(upserted().remediationStatus).toBe(status);
   });
 
   it('a title that was due at the last attempt has no new ones', async () => {

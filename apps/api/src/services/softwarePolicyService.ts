@@ -998,13 +998,16 @@ export async function upsertSoftwareComplianceStatuses(
  * rows of the devices that the policy no longer decides as out of force. A pass
  * over some of the devices (`markOthers` false) cannot tell, and marks none.
  *
- * Every path that locks many rows of a policy takes them in id order in one
- * statement (services/softwareComplianceRowLock.ts), so a pass, a scan and a
- * save that switches the policy off wait for each other. A pass that holds rows
- * still writes audits and rows that refer to the policy. The writers that wait
- * for rows while they hold the policy (the saves, a delete, Approve and Clear
- * in the inventory, "stop removing") lock it FOR NO KEY UPDATE, which lets
- * those through. "Keep removing" locks it FOR UPDATE and waits for no row
+ * A pass, a scan, a save that switches the policy off, a delete, "remediate
+ * now" and the generator of managed policies each write many rows of one policy.
+ * They lock them in id order in one statement before the first write (here,
+ * markOutOfForce, services/softwareComplianceRowLock.ts), so they wait for each
+ * other. So does a cancel of a policy's or a removal's commands; any other
+ * cancel settles one row for each command. A pass that holds rows still writes
+ * audits and rows that refer to the policy. The writers that wait for rows
+ * while they hold the policy (the saves, a delete, the generator, Approve and
+ * Clear in the inventory, "stop removing") lock it FOR NO KEY UPDATE, which
+ * lets those through. "Keep removing" locks it FOR UPDATE and waits for no row
  * (restartGivenUpDevices). The job holds the policy FOR SHARE before its row.
  */
 export async function settlePolicyForce(input: {

@@ -36,6 +36,7 @@ import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } 
 import { carriedRuleListsRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
 import { givenRuleLists, readRuleList, ruleListChanges, ruleListSaveRefusal, rulesToStore } from '../services/softwarePolicyRuleLists';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
+import { lockComplianceRows, lockComplianceRowsOfPolicy } from '../services/softwareComplianceRowLock';
 import { cancelDisarmedPolicyUninstalls, type PolicySaveCancelReason } from '../services/softwarePolicyUninstallCancel';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
@@ -1010,6 +1011,7 @@ softwarePoliciesRoutes.delete(
             policy, before: policy, after: deleted, reason: 'policy_delete',
           }));
         }
+        await lockComplianceRowsOfPolicy(id, tx);
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, id));
@@ -1317,6 +1319,8 @@ softwarePoliciesRoutes.post(
 
     if (queued > 0) {
       const CHUNK = 500;
+      // All of them first, in the order in which a pass locks the same rows.
+      await lockComplianceRows([], sql`(policy_id = ${policy.id}::uuid AND device_id IN (${sql.join(targetDeviceIds.map((deviceId) => sql`${deviceId}::uuid`), sql`, `)}))`);
       for (let i = 0; i < targetDeviceIds.length; i += CHUNK) {
         const chunk = targetDeviceIds.slice(i, i + CHUNK);
         await db

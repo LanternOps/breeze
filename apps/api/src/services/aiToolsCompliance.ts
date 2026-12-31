@@ -30,6 +30,7 @@ import { cleanupSoftwarePolicyElevations, markPolicyOutOfForce, evaluateSoftware
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
 import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { lockComplianceRowsOfPolicy } from './softwareComplianceRowLock';
 import {
   auditSoftwarePolicyToolEvent,
   auditToolDisarmCancel,
@@ -658,6 +659,7 @@ registerTool({
           }));
         }
 
+        await lockComplianceRowsOfPolicy(existing.id, tx);
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, existing.id));

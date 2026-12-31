@@ -26,9 +26,11 @@
  *
  * Then it asks for the waiting time (#15435), as the remediation job does: the
  * grace period and the denials of now, the policy's time in force on the
- * device, and the title's stored finding. The finding of the evaluation here
- * starts at this moment, so it says nothing about the wait. A title without a
- * stored finding is delivered; one that has to wait again is cancelled.
+ * device, and the finding of the copy and version that is installed now, with
+ * what the stored findings know about it, exactly as a pass would write it. A
+ * title that no pass has found yet in this version (it came back, or updated
+ * itself) starts its wait at that pass, so its command is cancelled, as is that
+ * of any other title that has to wait again.
  *
  * The device's inventory may itself be old when it reconnects, so this is as
  * current as the last report.
@@ -52,7 +54,7 @@ import type {
 import { resolveSoftwarePolicyForDevice } from './featureConfigResolver';
 import {
   armedRemovalCheck, evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules,
-  readRemovalRule, titleHasVersionRule, withLiveDenialStart, type RemovalRule,
+  readRemovalRule, titleHasVersionRule, withLiveDenialStart, withStableViolationTimestamps, type RemovalRule,
 } from './softwarePolicyService';
 import { readRemovalGracePeriodHours } from './softwarePolicyRemovalArming';
 import { dueForRemoval } from './softwareRemovalWait';
@@ -113,9 +115,8 @@ async function readPolicyRemovals(
       .from(softwareComplianceStatus)
       .where(and(eq(softwareComplianceStatus.policyId, policyId), eq(softwareComplianceStatus.deviceId, row.deviceId)))
       .limit(1);
-    const stored = withLiveDenialStart(policy, rules, (Array.isArray(status?.violations) ? status.violations : [])
-      .filter((violation) => violation?.type === 'unauthorized'));
-    const due = new Set(dueForRemoval(stored, {
+    const findings = withLiveDenialStart(policy, rules, withStableViolationTimestamps(found, status?.violations));
+    const due = new Set(dueForRemoval(findings, {
       gracePeriodHours: readRemovalGracePeriodHours(policy.remediationOptions),
       inForceSince: status?.inForceSince ?? null,
     }, new Date()));
@@ -132,8 +133,8 @@ async function readPolicyRemovals(
     return {
       mustWait: (uninstall) => {
         if (status?.outOfForceAt) return true;
-        const copies = stored.filter(matcherOf(uninstall).isCopy);
-        // The finding of the command's own version, else each version of the copy that was found.
+        const copies = findings.filter(matcherOf(uninstall).isCopy);
+        // The command's own version where it is still installed, else each version that is there now.
         const own = copies.filter(({ software }) => text(software?.version) === uninstall.version);
         return (own.length > 0 ? own : copies).some((violation) => !due.has(violation));
       },

@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceCommands, softwareComplianceStatus, softwareRemediationRequests } from '../db/schema';
 import { CommandTypes } from './commandTypes';
@@ -60,6 +60,37 @@ export async function findLostUninstalls(
     clearTimeout(timer);
   }
   return new Set(await waitingForNothing(policyId, unqueued));
+}
+
+/**
+ * When the last uninstall of the policy was sent to each of these devices, for
+ * a device whose row stamp (`last_remediation_attempt`) is not that moment but
+ * the one its result came (routes/agents/helpers.ts writes both there). A
+ * result writes the stamp in the transaction that ends its command, and no job
+ * dispatches within a minute of a stamp, the shortest cooldown. A device that is
+ * not in the answer has the stamp of an attempt, also of one that failed before
+ * it left a command.
+ */
+export async function lastUninstallSentBeforeItsResult(policyId: string, deviceIds: string[]): Promise<Map<string, Date>> {
+  const sent = new Map<string, Date>();
+  for (let n = 0; n < deviceIds.length; n += CHUNK) {
+    const rows = await db
+      .select({ deviceId: deviceCommands.deviceId, sentAt: max(deviceCommands.createdAt) })
+      .from(deviceCommands)
+      .innerJoin(softwareComplianceStatus, and(
+        eq(softwareComplianceStatus.policyId, policyId),
+        eq(softwareComplianceStatus.deviceId, deviceCommands.deviceId),
+      ))
+      .where(and(
+        inArray(deviceCommands.deviceId, deviceIds.slice(n, n + CHUNK)),
+        eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
+        sql`${deviceCommands.payload}->>'complianceStatusId' = ${softwareComplianceStatus.id}::text`,
+      ))
+      .groupBy(deviceCommands.deviceId)
+      .having(sql`bool_or(${deviceCommands.completedAt} BETWEEN ${softwareComplianceStatus.lastRemediationAttempt} - interval '1 minute' AND ${softwareComplianceStatus.lastRemediationAttempt})`);
+    for (const row of rows) if (row.sentAt) sent.set(row.deviceId, row.sentAt);
+  }
+  return sent;
 }
 
 /** Devices whose row still waits, with no uninstall underway that settles the row and no request that is still good. */
