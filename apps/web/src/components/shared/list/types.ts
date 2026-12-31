@@ -43,6 +43,8 @@ export interface ListColumn<Row> {
    * the export says so.
    */
   exportProjection?: { projection: string; field: string };
+  /** The heading the column chooser lists this column under while it is hidden (#15690). Absent: under "Hidden". */
+  chooserGroup?: { id: string; label: string };
   testId?: string;
 }
 

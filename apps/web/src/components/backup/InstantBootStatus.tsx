@@ -3,6 +3,8 @@ import { AlertCircle, Loader2, Monitor, RefreshCw, Zap } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { EntityLink } from '../shared/EntityLink';
+import { useStableT } from '@/lib/i18n/useStableT';
 import FeatureGate from '../shared/FeatureGate';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
@@ -37,6 +39,7 @@ export default function InstantBootStatus() {
 
 function InstantBootStatusBody() {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
   const [boots, setBoots] = useState<InstantBootStatusRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -45,18 +48,19 @@ function InstantBootStatusBody() {
     try {
       const response = await fetchWithAuth('/backup/restore/instant-boot/active');
       if (!response.ok) {
-        throw new Error('Failed to fetch instant boot status');
+        throw new Error(`Instant boots: ${response.status}`);
       }
       const payload = await response.json();
       const data = asList(payload);
       setBoots(Array.isArray(data) ? data : []);
       setError(undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch instant boot status');
+      console.error('[InstantBootStatus] fetchBoots:', err);
+      setError(stableT('instantBootStatus.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     fetchBoots();
@@ -111,7 +115,7 @@ function InstantBootStatusBody() {
                 <div>
                   <p className="text-sm font-semibold text-foreground">{boot.vmName}</p>
                   <p className="text-xs text-muted-foreground">
-                    {t('instantBootStatus.host')} {boot.hostDeviceName ?? boot.hostDeviceId.slice(0, 8)}
+                    {t('instantBootStatus.host')} <EntityLink kind="device" id={boot.hostDeviceId} name={boot.hostDeviceName ?? boot.hostDeviceId.slice(0, 8)} tone="muted" />
                   </p>
                 </div>
               </div>
