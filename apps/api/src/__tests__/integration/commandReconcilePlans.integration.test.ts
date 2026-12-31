@@ -199,7 +199,7 @@ describe('the look for an older command that waits or is on its way', () => {
     await queueCommand(device.deviceId, 'refresh_inventory', {});
     const scan = await sentBy('select "id", "device_id"', beat);
     const [select, order] = scan.query.split(' order by ') as [string, string];
-    expect(order).toMatch(/^"device_commands"."created_at", CASE WHEN .* NULLS FIRST, "device_commands".ctid limit \$\d+ for update skip locked$/);
+    expect(order).toMatch(/^"device_commands"."created_at", "device_commands"."queue_seq" NULLS FIRST, CASE WHEN .* NULLS FIRST, "device_commands".ctid limit \$\d+ for update skip locked$/);
     // The types in the CASE are the last parameters but one.
     const params = [...scan.params.slice(0, -1 - ORDERED.length), scan.params.at(-1)];
     const byAge = { query: `${select} order by "device_commands"."created_at" limit $${params.length} for update skip locked`, params };
