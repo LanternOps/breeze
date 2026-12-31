@@ -14,7 +14,7 @@
 
 # Change the own email address
 
-No pull request was opened, as ordered. Work branch: `fix/change-own-email` (tip `a2bc8fb847`). `main` moved by 5 commits after the last merge; they merge without a conflict.
+No pull request was opened, as ordered. Work branch: `fix/change-own-email`, head `5f227c4d87` (round 2, see the end).
 
 ## Pull request text
 
@@ -24,7 +24,9 @@ Title: `feat(web): change your own email address on the profile page`
 ## Summary
 
 - "Change" beside the address on **Settings → Profile** opens a form: new address, current password, and the second factor where the account has one (passkey, authenticator app or text message).
-- After that the page says which address signs in until the link is opened, also after a reload, and offers "Send a new link". When the mail could not be sent, it says that instead.
+- After that the page says that the change takes effect when the link is opened and confirmed there, that this signs out everywhere, and which address signs in until then. The line stays after a reload, with "Send a new link". When the mail could not be sent, it says that instead.
+- The form belongs to the person it was opened for: when somebody else signs in meanwhile, nothing is sent or taken in and it closes.
+- Text messages are not offered where the organization does not allow them. If they are the only second factor, the form says what to do.
 - Every refusal has its own words in 8 locales. The form keeps what was typed, except the password and the code, and asks for the second factor again only when the confirmation was used up or has expired.
 - `GET /users/me` answers `pendingEmail` and `pendingEmailRequestedAt` of the caller while the link can be opened, otherwise null.
 - `verificationSent` of `PATCH /users/me` is true only when the mail to the new address was handed to the mail service.
@@ -56,17 +58,19 @@ Refs #15009, #14905
 
 | command | result |
 |---|---|
-| `users.test.ts` and every API unit file named `pendingEmail`, `emailChange`, `verifyEmail` | 4 files, 285 passed |
-| all API contract tests (`npx vitest run contract`) | 293 files, 9669 passed, 3 skipped |
-| integration with a test database: `changeOwnEmail` (the whole way), `emailEpoch`, `emailChangeCommit`, `usersMe*` | 6 files, 29 passed |
-| API typecheck, `tsconfig.src.json` | passed |
-| API typecheck, `tsconfig.tests.json` | NOT passed: it ran out of memory. The three test files changed here were checked by themselves: passed. The whole half is left to CI |
-| web `src/components/settings`, whole folder | 283 files, 4865 passed |
-| web `src/components/shared`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, and the form's and the profile page's tests | 239 files, 3902 passed, 1 todo |
-| every web test that reads the source from disk, after the last merge of `main` | 196 of 196 files, 4283 passed, 1 todo |
+| `users.test.ts` and every API unit file named `pendingEmail`, `emailChange`, `verifyEmail` | 4 files, 285 passed (a) |
+| all API contract tests (`npx vitest run contract`) | 293 files, 9669 passed, 3 skipped (a) |
+| integration with a test database: `changeOwnEmail` (the whole way), `emailEpoch`, `emailChangeCommit`, `usersMe*` | 6 files, 29 passed (a) |
+| API typecheck, `tsconfig.src.json` | passed (a) |
+| API typecheck, `tsconfig.tests.json` | NOT passed: it ran out of memory. The three test files changed here were checked by themselves: passed (a). The whole half is left to CI |
+| web `src/components/settings`, whole folder | 283 files, 4865 passed (a) |
+| the form's, the field's and the profile page's tests, `src/locales`, `src/lib/i18n`, `src/lib/__tests__` | 129 files, 2259 passed, 1 todo |
+| every web test that reads the source from disk | 196 of 196 files, 4303 passed, 1 todo |
 | `astro check` | 0 errors |
-| `pnpm pre-pr` | 63 passed, 1 failed: `typecheck @breeze/api`, stopped for lack of memory (see above). Lint, contracts, docs and web typecheck passed |
-| layout in a browser at 390, 1024 and 1280 px, with a faked API: form, line after sending, line after a reload | nothing pushes the page sideways |
+| `pnpm pre-pr` | 63 passed, 1 failed: `typecheck @breeze/api`, out of memory, see above (a) |
+| Chromium at 390, 1024 and 1280 px, with a faked API: form, line after sending and after a reload, focus after Escape, Cancel and a sent change | nothing pushes the page sideways; the focus is on the button that opened the form |
+
+(a) ran before the last changes of the form, which touch web and docs files only.
 
 Left to CI: the whole API unit suite, the whole web suite and the other integration suites.
 
@@ -179,7 +183,7 @@ None. The memory limit stopped the API test typecheck three times; that is a lim
 
 ## Release note
 
-You can now change your own email address under Settings → Profile. Breeze sends a link to the new address, and the old one stays the one to sign in with until that link is opened.
+You can now change your own email address under Settings → Profile. Breeze sends a link to the new address. The change takes effect when you open the link and confirm there, which signs you out everywhere. Until then you sign in with the old address.
 
 ## Decisions for the owner
 
@@ -189,3 +193,33 @@ You can now change your own email address under Settings → Profile. Breeze sen
 4. **The words of `/auth/verify-email`** are those of a sign-up. Should a change of address get its own?
 5. **The setup wizard** says that a confirmation was sent without looking whether it was. Should it read `verificationSent`?
 6. **`apps/api/src/openapi.ts`** does not list the two new fields of `GET /users/me`. It was outside this order.
+
+## Round 2
+
+New head of `fix/change-own-email`: `5f227c4d87`. `origin/main` was merged before the changes; 3 more commits came to `main` after the checks, they merge without a conflict. Still no pull request. The text of the pull request and the release note above are brought up to date.
+
+| point | result | how |
+|---|---|---|
+| 1. Focus | fixed | `autoFocus` is gone; `Dialog` gives the focus to the first field and gives it back to "Change" or "Send a new link" after Escape, Cancel, discarded text and a sent change. Seen in Chromium too |
+| 2. A 401 that cannot be read | fixed | no JSON, broken off or empty: one PATCH only, no renewal, no sign-out. The form says "That did not work. As far as we know, nothing has changed. Try again." |
+| 3. The form belongs to its person | fixed | the id of the signed-in user and the session generation of the opening are compared before a code or a confirmation is asked for, before each PATCH, and before any answer is taken in, a refusal and the account that is read again included. When they differ, the form closes without a word |
+| 4. Text messages not allowed | fixed | `smsAllowed === false`: not offered. As the only factor: a text in the form, and "Send link" is disabled. Unknown stays as it was |
+| 5. The words | fixed | form, all three lines and docs, 8 locales |
+
+**The words of point 4.** The text of the MFA part ("... so none can be sent to turn this off. Ask an administrator to reset your two-factor sign-in.") speaks of turning the factor off, so it did not fit whole. The form uses the same sentences with "to confirm the change", and adds "Then set up another second factor here." The way goes through an administrator, because another factor cannot be added without confirming the present one.
+
+**One test changed its meaning.** Round 1 said that a confirmation of an earlier sign-in is asked for again. Now the form closes in that case (point 3).
+
+**Seen red before the change:** 19 tests: 7 for the focus, 7 for another person, 2 for text messages, 3 for the 401 that cannot be read. The tests that read the three lines were changed with the words.
+
+**Checks of this round, on the new head:**
+
+| what | result |
+|---|---|
+| the form's, the field's and the profile page's tests, `src/locales`, `src/lib/i18n`, `src/lib/__tests__` | 129 files, 2259 passed, 1 todo |
+| every web test that reads the source from disk | 196 of 196 files, 4303 passed, 1 todo |
+| `astro check` | 0 errors |
+| eslint on the four changed files | clean |
+| Chromium with a faked API at 390, 1024 and 1280 px | focus and width as described above |
+
+**Not run again:** the API suites and typecheck, the whole settings folder and `pnpm pre-pr`. This round changed web and docs files only. No second review was made.
