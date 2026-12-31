@@ -1,7 +1,29 @@
 # Handoff: wave A4, a finding names its rule, and only that rule removes
 
+## Round 2
+
+An independent review read `d2feda06a1..5250cb22e3`. New tip of the work branch: `85ca521209`. No pull request.
+
+1. **Fixed: a loose required rule took the missing finding of a stricter one.** `applyServiceRules` now matches a finding by name, catalog item and both version limits, and asks the matched rules whether inventory matched this rule. With `App` and `App >= 9` required, version 1 installed and the service running, the finding of `App >= 9` stays and the install attempts are not reset. Tested in both orders, with the service running, stopped, not found and not observed, and through the worker. See "Deviations" for the expectation that changed.
+2. **Test added, no error shown:** two uninstalls wait, one is cancelled at delivery because its copy changed, the other succeeds. The next pass after the cooldown queues the first one again, for the copy of now (`softwareUninstallPathSettlement.integration.test.ts`).
+3. **Pull request text:** the sentence on the waiting time is in, and the text describes the new state.
+
+A policy with one required rule per catalog item answers as before: 30,000 generated devices gave the same result with the old and the new function. That comparison was run once and is not in the repository.
+
+| Check in round 2 | Result |
+|---|---|
+| New tests on the code of round 1 | 9 failed, for the reason above. The test of point 2 passed at once |
+| Unit: `jobs/software*` (with `softwareComplianceWorker*`), `services/softwarePolicy*`, `softwareApproveHarmless`, `softwareUninstall*`, `softwareRuleReaders` | 29 files, 827 passed |
+| Integration: `softwarePolicy*`, `softwareCompliance*`, `softwareUninstall*` | 14 files, 156 passed |
+| eslint on the changed files | no errors |
+| API typecheck, source half, and 127 test files (the changed ones and those that use the changed modules) | no errors |
+
+Only a comment changed after these runs. Not repeated in round 2: the contract tests, `pnpm pre-pr` and the wider integration run of round 1. No reviewer has read the changes of round 2.
+
+## Branch
+
 PR: none, by instruction. The title and text are under "Pull request text".
-Branch: `feature/15430-software-approve-and-deny/wave-15434`, tip `5250cb22e3`. It starts from wave A2 (`feature/15430-software-approve-and-deny/wave-15432`) and has its accepted head `d2feda06a1` merged in. Compare with that commit, not with `main`.
+Branch: `feature/15430-software-approve-and-deny/wave-15434`, tip `85ca521209`. It starts from wave A2 (`feature/15430-software-approve-and-deny/wave-15432`) and has its accepted head `d2feda06a1` merged in. Compare with that commit, not with `main`.
 
 ## Contract: what differs
 
@@ -39,10 +61,11 @@ Yes, read in the code, not run.
 - The payload field is a map: `agent/internal/heartbeat/heartbeat.go:502-505`, `agent/internal/websocket/client.go:82-85`. It is decoded without `DisallowUnknownFields`: `heartbeat.go:6658`, `client.go:1021`.
 - Oldest version: I found no minimum agent version that the server enforces. In the first tag that has the command, `v0.9.0`, it is the same: `software.go:83-87`, `types.go:509`, `heartbeat.go:72-75`, `client.go:41-44`, and `agent/` has no `DisallowUnknownFields`. `v0.98.0` and `v0.99.0` are the same too.
 
-## Other deviations
+## Deviations
 
 - The test "the count of install attempts is not reset by a permitted rule of the same name" is in `softwareComplianceWorker.serviceBridge.test.ts`, not in `.install.test.ts`. Only that suite has service observations.
-- Two required rules of one name and catalog item that differ by version are both held until each has matched or the service has been seen. Before, one match settled both. This also applies without an Approve.
+- **Changed expectation (round 2):** the test "two required rules for one catalog item settle as today", which the plan names, expected in its first half that a running service settles both rules. That was wrong for the stricter one. The test is now "two required rules for one catalog item", with both orders and all four service states, and expects that the stricter rule stays missing.
+- Because of this, required rules of one name and catalog item that differ by version or vendor each settle for themselves, also without an Approve. A device with an old version and a running service now has a violation, and an armed install policy tries the install within its attempt limit.
 - One uninstall per name and version is now chosen after the arming check, so an unarmed copy cannot hide an armed one.
 - The harmless test accepts a finding that gets milder: an Approve with a vendor can take a denial without a vendor off a strict list, and another vendor's copy then goes from critical to medium. It refuses new and worse findings.
 - The harmless test repeats the worker's condition for resetting install attempts. The worker itself is covered by the case in the serviceBridge suite.
@@ -52,11 +75,11 @@ Yes, read in the code, not run.
 
 Review run: in-session reviewer subagent. It ran before the merge of `d2feda06a1` and before the change in point 1 of "Contract", which no reviewer has read.
 
-Three findings fixed, each with a test: an uninstall is judged on its own copy (vendor, catalog item); an unnamed title is checked against the lists of now; all indistinguishable required rules must have matched. The rest is recorded under "Other deviations" and "For the next waves".
+Three findings fixed, each with a test: an uninstall is judged on its own copy (vendor, catalog item); an unnamed title is checked against the lists of now; all indistinguishable required rules must have matched. The rest is recorded under "Deviations" and "For the next waves".
 
 ## Checks
 
-On the merged state:
+Round 1, on the merged state (round 2 has its own table on top):
 
 | Check | Result |
 |---|---|
@@ -95,7 +118,6 @@ Nothing new is visible in this wave. To see that only the rule of the finding re
 
 - Should a finding from before this wave wait for the next pass on a strict allowlist too? Taken: yes.
 - Should a changed publisher's name cancel a waiting uninstall? Taken: yes, the next pass queues it again.
-- Should two required rules that differ only by version settle one by one? Taken: yes.
 
 ## Release note
 
@@ -119,7 +141,7 @@ A software finding now names the rule that made it, and an automatic uninstall g
 - **Finding:** stores the rule's list, vendor, version limits, catalog item and `since`, and the installed catalog item. If several denials match, it names the latest armed one.
 - **Uninstall command:** gains `vendor`, `catalogId` and `rule`. The agent reads only `name` and `version`.
 - **Delivery:** the command is not sent if its rule is gone, changed or disarmed, also when another armed rule covers the title. That rule makes its own finding.
-- **Required software:** a permitted rule no longer settles a required rule of the same name, and does not reset its install attempts.
+- **Required software:** a required rule is settled only by its own match. A permitted rule of the same name, or a looser required one with a running service, does not settle it and does not reset its install attempts.
 
 ## Upgrade
 
@@ -128,7 +150,8 @@ A finding stored before this change removes nothing until the next compliance pa
 ## Behaviour to know
 
 - A changed publisher's name in the inventory cancels a waiting uninstall. The next pass queues it again.
-- Two required rules of one name and catalog item that differ by version now settle one by one.
+- Of two required rules of one name and catalog item, the stricter one stays missing while an older version is installed, also when the service runs.
+- The waiting time still counts from the first finding of the title; a waiting time per denial is wave A5, and no list can hold a denial before that.
 
 ## Files beyond the plan
 
@@ -136,15 +159,26 @@ A finding stored before this change removes nothing until the next compliance pa
 
 ## Evidence
 
-- `npx vitest run src/services/software src/services/commandClaim src/services/deviceActionCommandRevalidation src/jobs/software src/routes/software src/services/aiToolsCompliance src/services/aiToolsPolicyPrereqs src/services/aiToolsSoftware`: 110 files, 2947 passed
-- `npx vitest run -c vitest.integration.config.ts` on `software*`, `securityAgent*`, `reviewedGroupSoftwarePolicy`, `executionRemainingReaders`, `executionUpgradeSnapshot`: 67 files, 725 passed
+On the final code:
+
+- `npx vitest run src/jobs/software src/services/softwarePolicy src/services/softwareApproveHarmless src/services/softwareUninstall src/services/softwareRuleReaders`: 29 files, 827 passed
+- `npx vitest run -c vitest.integration.config.ts` on `softwarePolicy*`, `softwareCompliance*`, `softwareUninstall*`: 14 files, 156 passed
+- eslint on the last changed files, API typecheck of the source half and of 127 test files around this change: no errors
+
+Before the last fix, not repeated:
+
+- Unit suites with `routes/software*`, `commandClaim*` and the AI tools: 110 files, 2947 passed
+- Integration with `software*`, `securityAgent*` and three more suites: 67 files, 725 passed
 - `npx vitest run contract`: 293 files, 9668 passed, 3 skipped
-- `pnpm pre-pr`: 62 passed, 1 failed (API typecheck, out of memory in its test half). The source half and 127 test files around this change have no type errors
-- New tests on the old code: 69 unit and 9 integration cases failed
+- `pnpm pre-pr`: 62 passed, 1 failed (API typecheck, out of memory in its test half)
+
+Tests:
+
+- New tests on the old code: 69 unit and 9 integration cases failed. For the last fix: 9 unit cases
 - The evaluator table was recorded on the old code (30 cases) and is unchanged
 - 4000 generated policies and inventories: an Approve never adds a finding or makes one worse
 
-Review run: in-session reviewer subagent. It ran before the last merge and before commands stored the rule's fields.
+Review run: in-session reviewer subagent. An independent review followed. The last fix came after both.
 
 ## Not verified
 
