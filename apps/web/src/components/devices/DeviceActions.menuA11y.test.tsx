@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ phone: false }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
 
 import DeviceActions from './DeviceActions';
 import type { Device } from './deviceTypes';
