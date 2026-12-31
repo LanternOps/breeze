@@ -16,10 +16,13 @@ import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
+import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { flowFilterFields } from '../flows/flowFilterCatalog';
+import { adminAuditFilterFields } from '../security/AdminAuditPage';
+import { recommendationFilterFields } from '../security/recommendationFilter';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
@@ -63,11 +66,14 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   hypervVmFilterFields: { factory: hypervVmFilterFields, ns: 'backup' },
+  monitorDeviceFilterFields: { factory: monitorDeviceFilterFields, ns: 'monitoring' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
+  adminAuditFilterFields: { factory: adminAuditFilterFields, ns: 'security' },
+  recommendationFilterFields: { factory: recommendationFilterFields, ns: 'security' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
@@ -287,7 +293,7 @@ describe('the filter controls show a page field by its own label', () => {
 // #13852: every security page offers "Not reported", a quick filter on the
 // projection's `reported` field; the chip and the field read as labels.
 describe('the Not reported filter reads as labels on every security page', () => {
-  const SECURITY = ['encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
+  const SECURITY = ['adminAuditFilterFields', 'encryptionFilterFields', 'firewallFilterFields', 'passwordPolicyFilterFields', 'antivirusFilterFields'];
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
   afterEach(() => warn.mockRestore());
