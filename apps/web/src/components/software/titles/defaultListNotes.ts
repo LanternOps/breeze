@@ -21,6 +21,8 @@ import { closeDrawerHash, inventorySiteHash, readSiteHash, SOFTWARE_APP_DEVICES_
 import { competitorList, firstNames, reachNote, type SoftwarePolicyCompetitor } from '../softwarePolicyCompetitors';
 import type { SoftwareTitleKey } from './types';
 
+type DefaultListName = 'Default Allowlist' | 'Default Blocklist';
+
 export interface DefaultListWriteNotes {
   /** The policies the default list now takes precedence over. */
   overrides?: SoftwarePolicyCompetitor[];
@@ -28,26 +30,29 @@ export interface DefaultListWriteNotes {
   defaultConfigPolicyLink?: { linked: boolean; error?: string };
 }
 
+/** The policies the list overrides, as a sentence, or null when there is none. */
+function overridesNote(policy: DefaultListName, result: DefaultListWriteNotes | null | undefined): string | null {
+  const overrides = result?.overrides ?? [];
+  return overrides.length > 0
+    ? i18n.t('policies:software.softwareInventory.nowOverridesPolicies', { policy, names: competitorList(overrides) })
+    : null;
+}
+
+/** That the list was not linked, and the server's reason, or null when it was. */
+function notLinkedNote(policy: DefaultListName, result: DefaultListWriteNotes | null | undefined): string | null {
+  const link = result?.defaultConfigPolicyLink;
+  return link && link.linked === false
+    ? i18n.t('policies:software.softwareInventory.defaultListNotLinked', { policy, reason: link.error ?? '' })
+    : null;
+}
+
 /** Warns of the policies the list overrides and of a list that was not linked. The entry is saved either way. */
 export function noteDefaultListWrite(
-  policy: 'Default Allowlist' | 'Default Blocklist',
+  policy: DefaultListName,
   result: DefaultListWriteNotes | null | undefined,
 ): void {
-  if (result?.overrides && result.overrides.length > 0) {
-    showToast({
-      type: 'warning',
-      message: i18n.t('policies:software.softwareInventory.nowOverridesPolicies', {
-        policy,
-        names: competitorList(result.overrides),
-      }),
-    });
-  }
-  const link = result?.defaultConfigPolicyLink;
-  if (link && link.linked === false) {
-    showToast({
-      type: 'warning',
-      message: i18n.t('policies:software.softwareInventory.defaultListNotLinked', { policy, reason: link.error ?? '' }),
-    });
+  for (const message of [overridesNote(policy, result), notLinkedNote(policy, result)]) {
+    if (message) showToast({ type: 'warning', message });
   }
 }
 
@@ -62,26 +67,38 @@ export interface WrittenIn {
 }
 
 /** The answer of an Approve, for one title and for many. Every field is absent when it has nothing to say, and from an older server. */
-export interface ApproveAnswer extends SoftwareApproveFacts {
+export interface ApproveAnswer extends SoftwareApproveFacts, DefaultListWriteNotes {
   /** The other denials that still cover each title. */
   covered: ReadonlyArray<readonly SoftwareTitleCoveringRule[]>;
   /** Many titles: why some were skipped. */
   skippedReasons?: Partial<Record<SoftwareTitleApproveSkipCode, number>>;
+  /** The titles that `waitingRemovals` counts: not the skipped ones. Undefined when the answer does not tell. */
+  answered?: readonly SoftwareTitleKey[];
   /** The devices on which the title's status line, for the site in view, counts a person's removal as queued. */
   queuedOn(title: SoftwareTitleKey): number;
 }
 
 interface ApproveNotes {
-  /** What the person has to act on, the most important first. Shown in the toast's message, which is never cut. */
+  /** What the person has to act on, the most important first. Shown in the toast's message. */
   act: string[];
   /** What is good to know. Shown in the toast's detail. */
   info: string[];
-  /** Something still speaks against the title: a rule that denies it, or an uninstall that waits. */
+  /** Something still speaks against the title (a rule that denies it, an uninstall that waits), or the list is not in effect. */
   warns: boolean;
 }
 
 /** `SoftwareApproveFacts.alsoAllows` names at most so many titles, and vendors of each: at this length there may be more. */
 const ALSO_ALLOWS_MAX = 50;
+
+/** `text` with a full stop; one that ends with an empty reason loses its colon. */
+function sentence(text: string): string {
+  const said = text.replace(/[\s:]+$/, '');
+  return /[.!?]$/.test(said) ? said : `${said}.`;
+}
+
+/** The parts of a toast's detail in one line; only the last one keeps its full stop. */
+const joinParts = (parts: readonly string[]) =>
+  parts.map((part, i) => (i < parts.length - 1 ? part.replace(/\.$/, '') : part)).join(' · ');
 
 const ruleLabel = (rule: SoftwareTitleCoveringRule) => (rule.vendor ? `${rule.name} (${rule.vendor})` : rule.name);
 
@@ -133,22 +150,31 @@ function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer
   const one = titles.length === 1 ? titles[0]!.name : null;
   const removing = denials(answer.covered, true);
   const denying = denials(answer.covered, false);
-  const { waitingRemovals: waiting = 0, alreadyRequired: required = 0, alsoAllows: also = [], switchedOffLists = [], reach } = answer;
+  // An absent field and a null one both have nothing to say.
+  const waiting = answer.waitingRemovals ?? 0;
+  const required = answer.alreadyRequired ?? 0;
+  const also = answer.alsoAllows ?? [];
+  const switchedOffLists = answer.switchedOffLists ?? [];
+  const { reach } = answer;
+  const notLinked = notLinkedNote('Default Allowlist', answer);
+  const overrides = overridesNote('Default Allowlist', answer);
 
   const act: string[] = [];
   if (removing.count > 0) act.push(deniedNote(one, removing, true));
   if (waiting > 0) act.push(waitingNote(one, waiting));
   if (denying.count > 0) act.push(deniedNote(one, denying, false));
-  act.push(...notSaved.map((line) => `${line}.`));
+  act.push(...notSaved.map(sentence));
+  if (notLinked) act.push(sentence(notLinked));
   act.push(...switchedOffLists.map((list) => switchedOffNote(one, list)));
 
   const info: string[] = [];
   if (reach && reach.decidedElsewhere > 0) info.push(reachNote(reach));
+  if (overrides) info.push(overrides);
   if (also.length > 0) info.push(otherVendorsNote(one, also));
   if (required > 0) {
     info.push(i18n.t('policies:software.softwareInventory.approved.requiredMany', { count: required, formatted: formatNumber(required) }));
   }
-  return { act, info, warns: removing.count + denying.count + waiting > 0 };
+  return { act, info, warns: removing.count + denying.count + waiting > 0 || notLinked !== null };
 }
 
 const organizationName = (orgId: string) => useOrgStore.getState().organizations.find((org) => org.id === orgId)?.name;
@@ -206,10 +232,10 @@ function waitingRemovalsHref(title: SoftwareTitleKey, { orgId, siteId }: Written
  * another vendor's title of the name or outside the site in view, and the drawer
  * lists none of those.
  */
-function approveLink(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer, where: WrittenIn) {
+function approveLink(answer: ApproveAnswer, where: WrittenIn) {
   const waiting = answer.waitingRemovals ?? 0;
   if (waiting > 0) {
-    const queued = titles
+    const queued = (answer.answered ?? [])
       .map((title) => ({ title, count: answer.queuedOn(title) }))
       .filter(({ count }) => count > 0);
     if (queued.length === 1 && queued[0]!.count === waiting) {
@@ -243,15 +269,15 @@ export function showApproveAnswer(
   where: WrittenIn,
 ): void {
   const { act, info, warns } = approveNotes(titles, answer, toast.notSaved ?? []);
-  const action = approveLink(titles, answer, where);
+  const action = approveLink(answer, where);
   const stays = act.length > 0;
-  const said = stays && !/[.!?]$/.test(toast.message) ? `${toast.message}.` : toast.message;
-  const detail = [
+  const said = stays ? sentence(toast.message) : toast.message;
+  const detail = joinParts([
     ...(stays ? organizationLine(where.orgId) : movedOrganizationLine(where.orgId)),
     ...(toast.lead ?? []),
     ...info,
     ...toast.details,
-  ].join(' · ');
+  ]);
   showToast({
     type: warns ? 'warning' : toast.type,
     message: [said, ...act].join(' '),

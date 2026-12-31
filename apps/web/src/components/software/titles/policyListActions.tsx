@@ -27,7 +27,7 @@ import { movedOrganizationLine, noteDefaultListWrite, showApproveAnswer, type De
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
 import { useTitlesChange } from './useTitlesChange';
-import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
+import { titleKeyFromRowId, titleRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
 
 type ListWrite = 'approve' | 'deny' | 'clear';
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
@@ -55,9 +55,9 @@ function failedText(action: ListWrite, t: Translate): string {
   return t('software.softwareInventory.failedToClearStatus');
 }
 
-/** Approve and Deny put the title on a list; Clear has nothing to note. */
+/** Approve says it in its one toast, and Clear has nothing to note. */
 function noteListWrite(action: ListWrite, result: ListWriteResult | undefined): void {
-  if (action !== 'clear') noteDefaultListWrite(action === 'approve' ? 'Default Allowlist' : 'Default Blocklist', result);
+  if (action === 'deny') noteDefaultListWrite('Default Blocklist', result);
 }
 
 /** An Approve that only a switched-off list could take; undefined when the answer does not name it. */
@@ -123,14 +123,17 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
     // The success is toasted below: its words depend on the answer.
     friendly: friendlyFor(action, orgId, t),
   });
-  const required = action === 'approve' && result?.approval !== 'taken_off_blocklist' && (result?.alreadyRequired ?? 0) > 0;
+  const stillDenied = (result?.stillCoveredBy ?? []).length > 0;
+  const required = action === 'approve' && result?.approval !== 'taken_off_blocklist' && !stillDenied && (result?.alreadyRequired ?? 0) > 0;
   const message =
     action === 'approve'
       ? result?.approval === 'taken_off_blocklist'
         ? t('software.softwareInventory.takenOffBlocklist', { name: title.name })
-        : required
-          ? t('software.softwareInventory.approved.required', { name: title.name })
-          : t('software.softwareInventory.addedToAllowlist', { name: title.name })
+        : stillDenied
+          ? t('software.softwareInventory.approved.recorded', { name: title.name })
+          : required
+            ? t('software.softwareInventory.approved.required', { name: title.name })
+            : t('software.softwareInventory.addedToAllowlist', { name: title.name })
       : action === 'deny'
         ? t('software.softwareInventory.addedToBlocklist', { name: title.name })
         : t('software.softwareInventory.statusCleared', { name: title.name });
@@ -143,12 +146,20 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
         // Said in `message`.
         ...(required ? { alreadyRequired: 0 } : {}),
         covered: [result?.stillCoveredBy ?? []],
+        answered: [title],
         queuedOn: queuedOn(where),
       }, where));
   } else {
     showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
   }
   noteListWrite(action, result);
+}
+
+/** The titles the server recorded an answer for, or undefined when `results` does not tell for every title. */
+function answeredTitles(titles: SoftwareTitleKey[], results: BulkWriteResult['results']): SoftwareTitleKey[] | undefined {
+  const outcomes = new Map(results.flatMap(({ id, outcome }) => (id ? [[titleRowId(id), outcome] as const] : [])));
+  if (!titles.every((title) => outcomes.has(titleRowId(title)))) return undefined;
+  return titles.filter((title) => outcomes.get(titleRowId(title)) !== 'skipped');
 }
 
 /** The bulk answer as one toast: counts, each skip reason, and the titles another policy still governs. */
@@ -169,9 +180,13 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
   const results = Array.isArray(result.results) ? result.results : [];
   const changedWith = (code: SoftwareTitleBulkCode) =>
     results.filter((r) => r.code === code && (r.outcome === 'succeeded' || r.outcome === 'unchanged')).length;
+  const covered = (result.stillCovered ?? []).map((title) => title.rules);
   const { allowed = 0, takenOffBlocklist = 0 } = result.approval ?? {};
   if (allowed > 0) {
-    details.push(t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
+    // With a title that a rule still denies among them, they are not all allowed.
+    details.push(covered.some((rules) => rules.length > 0)
+      ? t('software.softwareInventory.approved.recordedMany', { count: allowed, formatted: formatNumber(allowed) })
+      : t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
   }
   if (takenOffBlocklist > 0) {
     details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', { formatted: formatNumber(takenOffBlocklist) }));
@@ -192,12 +207,11 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
     );
   }
   if (action === 'approve') {
-    const covered = (result.stillCovered ?? []).map((title) => title.rules);
     const listMissing = [labels.SOFTWARE_ANSWER_NOT_STORABLE, labels.SOFTWARE_DEFAULT_LIST_OFF];
     const isNotSaved = (line: string) => listMissing.some((label) => line.includes(label));
     const notSaved = counts.filter(isNotSaved);
     const lead = counts.filter((line) => !isNotSaved(line));
-    showApproveAnswer({ type, message, notSaved, lead, details }, titles, { ...result, covered, queuedOn: queuedOn(where) }, where);
+    showApproveAnswer({ type, message, notSaved, lead, details }, titles, { ...result, covered, answered: answeredTitles(titles, results), queuedOn: queuedOn(where) }, where);
     return;
   }
   showToast(details.length > 0 ? { type, message, detail: details.join(' · ') } : { type, message });
