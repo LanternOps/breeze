@@ -65,14 +65,21 @@ const pendingDestroy = (orgId: string) => sql`
  * the `(creating)` placeholder ref, so a destroy could not reach its sandbox.
  * It stays in the pending count, so the erasure stops before deleting it.
  */
-export async function destroyOrgLiveSandboxes(orgId: string): Promise<{ destroyed: number; failed: number }> {
-  const rows = rowsOf<LiveWorkspaceRow>(await inSystemContext('orgSandboxTeardown.select', () => db.execute(sql`
+export async function destroyOrgLiveSandboxes(
+  orgId: string,
+  /** Throws, in the transaction that lists the sandboxes, when the erasure may not go on. */
+  mayDestroy?: (tx: Pick<typeof db, 'execute'>) => Promise<void>,
+): Promise<{ destroyed: number; failed: number }> {
+  const rows = rowsOf<LiveWorkspaceRow>(await inSystemContext('orgSandboxTeardown.select', async () => {
+    await mayDestroy?.(db);
+    return db.execute(sql`
     SELECT id, backend, provider_ref, region, status, created_at
     FROM ai_run_workspaces
     WHERE org_id = ${orgId}::uuid
       AND status <> 'destroyed'
       AND status <> 'creating'
-  `)));
+  `);
+  }));
 
   let destroyed = 0;
   let failed = 0;
