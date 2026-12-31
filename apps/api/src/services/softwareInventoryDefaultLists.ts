@@ -27,8 +27,10 @@
  * Approve and Deny calls could both pass it and tie). The lock is taken before
  * the placement check and held until the outermost transaction ends, so a
  * caller that re-links after this function (inside the same request
- * transaction) is still covered. Both list rows are then locked FOR UPDATE in
- * one statement ordered by name (Allowlist before Blocklist).
+ * transaction) is still covered. Both list rows are then locked in one
+ * statement ordered by name (Allowlist before Blocklist), FOR NO KEY UPDATE:
+ * Approve and Clear go on to wait for the status rows of the uninstalls they
+ * cancel, and who holds such a row may write an audit that refers to the list.
  */
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleCoveringRule, SoftwareTitleKey } from '@breeze/shared/types';
@@ -38,6 +40,7 @@ import { organizations, softwarePolicies, type SoftwarePolicyRulesDefinition } f
 import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
+import { stampDenialsSince } from './softwarePolicyRuleLists';
 import { evaluateRuleArming, matchesSoftwareRule } from './softwarePolicyService';
 
 export type DefaultListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -315,8 +318,13 @@ async function lockDefaultListRows(tx: DefaultListTx, orgId: string): Promise<De
       isNull(softwarePolicies.managedByLinkId),
     ))
     .orderBy(asc(softwarePolicies.name), asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
-    .for('update');
+    .for('no key update');
   return rows as DefaultListRow[];
+}
+
+/** The rules as they are written: a title that is denied anew starts its waiting time now (#15435). */
+function withDenialStarts(stored: { mode: string; rules: unknown }, next: ListRules): SoftwarePolicyRulesDefinition {
+  return stampDenialsSince(stored.rules, next, stored.mode as DefaultListRow['mode'], new Date()) as unknown as SoftwarePolicyRulesDefinition;
 }
 
 /**
@@ -457,7 +465,7 @@ export async function applyDefaultListChange(
       .update(softwarePolicies)
       .set({
         // Stored rules keep any key a newer writer added; the shape is the column's.
-        rules: rules as unknown as SoftwarePolicyRulesDefinition,
+        rules: withDenialStarts(rows.find((row) => row.id === rowId)!, rules),
         updatedAt: new Date(),
         // Site-ceiling gate contract §3: editing the default allowlist/
         // blocklist rules is a governing edit a queued compliance job needs
@@ -477,7 +485,7 @@ export async function applyDefaultListChange(
         name: TARGET[action].name,
         description: action === 'approve' ? 'Auto-created allowlist for approved software' : 'Auto-created blocklist for denied software',
         mode: TARGET[action].mode,
-        rules: plan.create as unknown as SoftwarePolicyRulesDefinition,
+        rules: withDenialStarts({ mode: TARGET[action].mode, rules: null }, plan.create),
         isActive: true,
         enforceMode: false,
         createdBy: actorUserId,

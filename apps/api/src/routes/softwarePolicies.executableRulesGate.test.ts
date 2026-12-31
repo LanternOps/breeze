@@ -54,6 +54,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => ({
   // The real normalizer.
   normalizeSoftwarePolicyRules: (await importOriginal<typeof import('../services/softwarePolicyService')>()).normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
+  markPolicyOutOfForce: vi.fn(async () => undefined),
   readSoftwarePolicyAutoInstall: () => false,
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));

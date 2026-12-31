@@ -215,7 +215,7 @@ describe('softwareInventoryPolicy writes', () => {
     emptyReadsByDefault();
   });
 
-  it('approve locks the default allowlist row FOR UPDATE inside a transaction', async () => {
+  it('approve locks the default allowlist row inside a transaction', async () => {
     const forSpy = vi.fn();
     mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], forSpy);
     const set = vi.fn().mockReturnValue({ where: () => Promise.resolve() });
@@ -231,7 +231,7 @@ describe('softwareInventoryPolicy writes', () => {
 
     expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(db.transaction).toHaveBeenCalledTimes(1);
-    expect(forSpy).toHaveBeenCalledWith('update');
+    expect(forSpy).toHaveBeenCalledWith('no key update');
     expect(set).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledTimes(1);
   });
@@ -541,7 +541,7 @@ describe('softwareInventoryPolicy writes', () => {
     expect(db.update).toHaveBeenCalledTimes(2);
   });
 
-  it('clear locks both default rows FOR UPDATE and reports cleared', async () => {
+  it('clear locks both default rows and reports cleared', async () => {
     const forSpy = vi.fn();
     mockLockedSelect([
       { id: 'a', name: 'Default Allowlist', mode: 'allowlist', rules: { software: [{ name: 'Acme' }] } },
@@ -555,7 +555,7 @@ describe('softwareInventoryPolicy writes', () => {
     });
 
     expect(result).toEqual({ status: 200, body: { success: true, cleared: true, uninstallsCancelled: 0 } });
-    expect(forSpy).toHaveBeenCalledWith('update');
+    expect(forSpy).toHaveBeenCalledWith('no key update');
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledTimes(1);
     expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({ actor: 'user', actorId: USER }));

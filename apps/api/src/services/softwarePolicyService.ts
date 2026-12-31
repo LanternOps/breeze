@@ -1000,9 +1000,12 @@ export async function upsertSoftwareComplianceStatuses(
  *
  * Every path that locks many rows of a policy takes them in id order in one
  * statement (services/softwareComplianceRowLock.ts), so a pass, a scan and a
- * save that switches the policy off wait for each other. A job or a pass that
- * holds rows still writes audits and rows that refer to the policy: the saves
- * lock the policy FOR NO KEY UPDATE, which lets those through.
+ * save that switches the policy off wait for each other. A pass that holds rows
+ * still writes audits and rows that refer to the policy: every writer that
+ * waits for rows while it holds the policy (the saves, a delete, Approve and
+ * Clear in the inventory, "stop removing") locks it FOR NO KEY UPDATE, which
+ * lets those through. "Keep removing" locks it FOR UPDATE and waits for no row
+ * (restartGivenUpDevices). The job holds the policy FOR SHARE before its row.
  */
 export async function settlePolicyForce(input: {
   policyId: string;
@@ -1038,32 +1041,43 @@ export async function settlePolicyForce(input: {
   }
 }
 
-/** Locks the rows that match and are in force, in id order, and marks them. */
-async function markOutOfForce(executor: Pick<SoftwarePolicyTx, 'select' | 'update'>, where: SQL): Promise<void> {
-  const inForce = and(where, isNull(softwareComplianceStatus.outOfForceAt));
+/** Locks the rows that match, in id order, and marks them as of now. */
+async function markOutOfForce(executor: Pick<SoftwarePolicyTx, 'select' | 'update'>, where: SQL | undefined): Promise<void> {
   await executor
     .select({ id: softwareComplianceStatus.id })
     .from(softwareComplianceStatus)
-    .where(inForce)
+    .where(where)
     .orderBy(asc(softwareComplianceStatus.id))
     .for('update');
-  await executor.update(softwareComplianceStatus).set({ outOfForceAt: new Date() }).where(inForce);
+  await executor.update(softwareComplianceStatus).set({ outOfForceAt: new Date() }).where(where);
 }
 
 /**
- * A save switched the policy off: it is out of force on every device. Call it
- * in the save's transaction, after the uninstalls are cancelled. It waits for
- * rows, so the save must not hold the policy FOR UPDATE (settlePolicyForce).
+ * A save switched the policy off or on: it is out of force on every device, and
+ * comes into force with the next pass. A row that has a mark gets the new time
+ * too: a delayed pass that read its devices after the old mark would clear that
+ * one. Switching on marks again, so the time in between counts for nothing also
+ * when no mark was made or a pass has cleared it.
+ *
+ * Call it in the save's transaction, after the uninstalls are cancelled. It
+ * waits for rows, so the save must not hold the policy FOR UPDATE
+ * (settlePolicyForce).
  */
 export async function markPolicyOutOfForce(tx: Pick<SoftwarePolicyTx, 'select' | 'update'>, policyId: string): Promise<void> {
   await markOutOfForce(tx, eq(softwareComplianceStatus.policyId, policyId));
 }
 
-/** The same for each policy that is off, whoever switched it off. The scan asks this. */
+/**
+ * The scan asks this: marks the rows without a mark of each policy that is off,
+ * whoever switched it off.
+ */
 export async function markInactivePoliciesOutOfForce(): Promise<void> {
-  await markOutOfForce(db, inArray(
-    softwareComplianceStatus.policyId,
-    db.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.isActive, false)),
+  await markOutOfForce(db, and(
+    isNull(softwareComplianceStatus.outOfForceAt),
+    inArray(
+      softwareComplianceStatus.policyId,
+      db.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.isActive, false)),
+    ),
   ));
 }
 

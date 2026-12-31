@@ -220,9 +220,9 @@ const RESTART_WAIT_MS = 100;
  *
  * Lock order. The caller holds the policy row FOR UPDATE. The compliance pass
  * writes its audits (a key-share lock on the policy) before its rows, so it and
- * this function are apart from each other from the policy row on. The
- * remediation worker takes the two the other way round: the compliance row,
- * then its audit. No order suits both, so this never WAITS for a row: a held one
+ * this function are apart from each other from the policy row on, and so is the
+ * remediation worker, which holds the policy FOR SHARE. Other writers hold a row
+ * first and refer to the policy later, so this never WAITS for a row: a held one
  * is skipped, and looked at again for a moment, since most writers (a result
  * that settles) are done at once. A row still held then belongs to a worker
  * that is on an attempt, which must not be overwritten anyway.
@@ -560,7 +560,8 @@ export async function stopRemovingTitles(params: KeepRemovingParams): Promise<Ke
       ))
       .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
       .limit(1)
-      .for('update');
+      // Not FOR UPDATE: the cancel below waits for status rows (settlePolicyForce).
+      .for('no key update');
     if (!row) return null;
     const plan = planRuleFlags(row.rules, titles, false);
     let generation = row.approvalGeneration;

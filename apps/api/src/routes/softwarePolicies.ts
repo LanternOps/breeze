@@ -913,7 +913,7 @@ softwarePoliciesRoutes.patch(
         }
         // #15435: off, it is in force nowhere. Switched on again, each title waits
         // from then. After the cancel, which locks its commands first.
-        if (policy.isActive && payload.isActive === false) await markPolicyOutOfForce(tx, policy.id);
+        if (payload.isActive !== undefined && payload.isActive !== policy.isActive) await markPolicyOutOfForce(tx, policy.id);
         return next;
       });
     } catch (error) {

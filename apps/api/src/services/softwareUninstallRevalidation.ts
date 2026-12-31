@@ -24,6 +24,12 @@
  * no, the command is cancelled, which settles the compliance row, and the next
  * pass queues whatever still has to go.
  *
+ * Then it asks for the waiting time (#15435), as the remediation job does: the
+ * grace period and the denials of now, the policy's time in force on the
+ * device, and the title's stored finding. The finding of the evaluation here
+ * starts at this moment, so it says nothing about the wait. A title without a
+ * stored finding is delivered; one that has to wait again is cancelled.
+ *
  * The device's inventory may itself be old when it reconnects, so this is as
  * current as the last report.
  *
@@ -37,17 +43,19 @@
  * Any other context would read a partner-wide policy as absent, so it holds the
  * row (throws) instead of cancelling it, as does a failed read.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, withDbTransaction } from '../db';
-import { devices, organizations, softwarePolicies } from '../db/schema';
+import { devices, organizations, softwareComplianceStatus, softwarePolicies } from '../db/schema';
 import type {
   CommandRevalidationCancel, CommandRevalidationReader, CommandRevalidationResult, CommandRevalidationRow, PolicyRemovals,
 } from './commandClaimEligibility';
 import { resolveSoftwarePolicyForDevice } from './featureConfigResolver';
 import {
   armedRemovalCheck, evaluateSoftwarePolicyForDevice, matchArmedUninstallViolations, normalizeSoftwarePolicyRules,
-  readRemovalRule, titleHasVersionRule, type RemovalRule,
+  readRemovalRule, titleHasVersionRule, withLiveDenialStart, type RemovalRule,
 } from './softwarePolicyService';
+import { readRemovalGracePeriodHours } from './softwarePolicyRemovalArming';
+import { dueForRemoval } from './softwareRemovalWait';
 import { foldRuleName } from './softwareRuleNameMatch';
 import { isAutomaticPolicyUninstall } from './softwareUninstallClaimHold';
 
@@ -59,6 +67,11 @@ const NO_LONGER_APPLIES = {
   cancel: 'removal_no_longer_applies',
   detail: {},
   error: 'Uninstall cancelled: when the device was ready to receive it, its software policy no longer removed this application from the device, so nothing was sent.',
+} as const satisfies CommandRevalidationCancel;
+
+const WAITS_AGAIN = {
+  ...NO_LONGER_APPLIES,
+  error: 'Uninstall cancelled: when the device was ready to receive it, the waiting time of this application under its software policy was not over, so nothing was sent. It is uninstalled later if the policy still removes it then.',
 } as const satisfies CommandRevalidationCancel;
 
 /** What the policy removes from the device now; null when it does not decide on the device, is inactive or is gone. */
@@ -90,14 +103,44 @@ async function readPolicyRemovals(
     const found = violations.filter((violation) => violation.type === 'unauthorized');
     const armed = matchArmedUninstallViolations(policy, rules, found);
     const ruleRemoves = armedRemovalCheck(policy, rules);
+
+    const [status] = await db
+      .select({
+        violations: softwareComplianceStatus.violations,
+        inForceSince: softwareComplianceStatus.inForceSince,
+        outOfForceAt: softwareComplianceStatus.outOfForceAt,
+      })
+      .from(softwareComplianceStatus)
+      .where(and(eq(softwareComplianceStatus.policyId, policyId), eq(softwareComplianceStatus.deviceId, row.deviceId)))
+      .limit(1);
+    const stored = withLiveDenialStart(policy, rules, (Array.isArray(status?.violations) ? status.violations : [])
+      .filter((violation) => violation?.type === 'unauthorized'));
+    const due = new Set(dueForRemoval(stored, {
+      gracePeriodHours: readRemovalGracePeriodHours(policy.remediationOptions),
+      inForceSince: status?.inForceSince ?? null,
+    }, new Date()));
+
+    type Uninstall = Parameters<PolicyRemovals['stillRemoves']>[0];
+    const matcherOf = ({ name, version, vendor, catalogId, rule }: Uninstall) => {
+      const anyVersion = !titleHasVersionRule(rules, { name });
+      const isTitle = ({ software }: (typeof found)[number]) =>
+        titleName(software?.name) === name && (anyVersion || text(software?.version) === version);
+      const isCopy = (violation: (typeof found)[number]) => isTitle(violation)
+        && (rule === undefined || (text(violation.software?.vendor) === vendor && text(violation.software?.catalogId) === catalogId));
+      return { isTitle, isCopy };
+    };
     return {
-      stillRemoves: ({ name, version, vendor, catalogId, rule }) => {
-        const anyVersion = !titleHasVersionRule(rules, { name });
-        const isTitle = ({ software }: (typeof found)[number]) =>
-          titleName(software?.name) === name && (anyVersion || text(software?.version) === version);
+      mustWait: (uninstall) => {
+        if (status?.outOfForceAt) return true;
+        const copies = stored.filter(matcherOf(uninstall).isCopy);
+        // The finding of the command's own version, else each version of the copy that was found.
+        const own = copies.filter(({ software }) => text(software?.version) === uninstall.version);
+        return (own.length > 0 ? own : copies).some((violation) => !due.has(violation));
+      },
+      stillRemoves: (uninstall) => {
+        const { rule } = uninstall;
+        const { isTitle, isCopy } = matcherOf(uninstall);
         if (rule === undefined) return armed.some(isTitle);
-        const isCopy = (violation: (typeof found)[number]) => isTitle(violation)
-          && text(violation.software?.vendor) === vendor && text(violation.software?.catalogId) === catalogId;
         if (rule === null) return armed.some((violation) => !violation.rule && isCopy(violation));
         // Not the rule that the finding of now names: a newer one may cover the title too.
         return found.some((violation) => isCopy(violation) && ruleRemoves(rule, violation.software));
@@ -133,5 +176,6 @@ export async function automaticUninstallRefusal(
   const removals = await reading;
   if (!removals) return NO_LONGER_APPLIES;
   const uninstall = { name, version: text(payload.version), vendor: text(payload.vendor), catalogId: text(payload.catalogId), rule };
-  return removals.stillRemoves(uninstall) ? null : NO_LONGER_APPLIES;
+  if (!removals.stillRemoves(uninstall)) return NO_LONGER_APPLIES;
+  return removals.mustWait(uninstall) ? WAITS_AGAIN : null;
 }

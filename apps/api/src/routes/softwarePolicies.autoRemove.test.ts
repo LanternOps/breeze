@@ -437,7 +437,7 @@ describe('each title waits for itself (#15435)', () => {
     expect(res.status, await res.clone().text()).toBe(200);
   });
 
-  it('switching the policy off marks it out of force after the cancel, and no other save does', async () => {
+  it('switching the policy off, or on again, marks it out of force after the cancel, and no other save does', async () => {
     mockStoredPolicy(STORED);
     expect((await patch({ isActive: false })).status).toBe(200);
     expect(markPolicyOutOfForce).toHaveBeenCalledExactlyOnceWith(expect.anything(), POLICY_ID);
@@ -449,6 +449,11 @@ describe('each title waits for itself (#15435)', () => {
     mockStoredPolicy({ ...STORED, isActive: false });
     expect((await patch({ isActive: false })).status).toBe(200);
     expect(markPolicyOutOfForce).not.toHaveBeenCalled();
+
+    // On again: the time in between counts for nothing, also when no mark was made.
+    executeRef.current = true;
+    expect((await patch({ isActive: true })).status).toBe(200);
+    expect(markPolicyOutOfForce).toHaveBeenCalledExactlyOnceWith(expect.anything(), POLICY_ID);
   });
 });
 

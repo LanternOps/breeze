@@ -323,6 +323,11 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
   commandsQueued: number;
   errors: number;
 }> {
+  // #15435: the policy, then (below) the compliance row are read under a lock
+  // that lasts until the commands are written, so a save or a mark lands before
+  // this job decides or after its commands exist. The order is that of the
+  // saves, the passes and the cancel: policy, commands, compliance rows. First
+  // of all, so that nothing else is held while a save is awaited.
   const [policy] = await db
     .select({
       id: softwarePolicies.id,
@@ -337,7 +342,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     })
     .from(softwarePolicies)
     .where(eq(softwarePolicies.id, data.policyId))
-    .limit(1);
+    .limit(1)
+    .for('share');
 
   if (!policy || !policy.isActive) {
     console.warn('[SoftwareRemediationWorker] Policy not found or inactive, skipping remediation', {
@@ -397,7 +403,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       eq(softwareComplianceStatus.policyId, data.policyId),
       eq(softwareComplianceStatus.deviceId, data.deviceId),
     ))
-    .limit(1);
+    .limit(1)
+    .for('update');
 
   if (!compliance) {
     console.warn('[SoftwareRemediationWorker] Compliance record not found', {

@@ -814,8 +814,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
           });
         }
-        // #15435: as the REST PATCH, a policy that is off is in force nowhere.
-        if (existing.isActive && input.isActive === false) {
+        // #15435: as the REST PATCH, off or on again, its wait starts anew.
+        if (typeof input.isActive === 'boolean' && input.isActive !== existing.isActive) {
           const { markPolicyOutOfForce } = await import('./softwarePolicyService');
           await db.transaction((tx) => markPolicyOutOfForce(tx, existing.id));
         }

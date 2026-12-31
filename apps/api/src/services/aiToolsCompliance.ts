@@ -564,8 +564,8 @@ registerTool({
             policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
           }));
         }
-        // #15435: as the REST PATCH, a policy that is off is in force nowhere.
-        if (existing.isActive && input.isActive === false) await markPolicyOutOfForce(tx, existing.id);
+        // #15435: as the REST PATCH, off or on again, its wait starts anew.
+        if (typeof input.isActive === 'boolean' && input.isActive !== existing.isActive) await markPolicyOutOfForce(tx, existing.id);
         return rows;
       });
       if (!updated) {
@@ -620,8 +620,9 @@ registerTool({
         );
       }
 
-      // Locked: the uninstalls cancelled below are judged on this row.
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+      // Locked: the uninstalls cancelled below are judged on this row. As the
+      // saves, not FOR UPDATE: the cancel waits for status rows (settlePolicyForce).
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Same partner-wide administration gate as update.

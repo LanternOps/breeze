@@ -9,11 +9,16 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+vi.mock('../../services/softwarePolicyService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../services/softwarePolicyService')>();
+  return { ...original, markInactivePoliciesOutOfForce: vi.fn(original.markInactivePoliciesOutOfForce) };
+});
+
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
@@ -38,13 +43,17 @@ import {
   processRemediateDevice,
   shutdownSoftwareRemediationWorker,
 } from '../../jobs/softwareRemediationWorker';
+import { softwareInventoryRoutes } from '../../routes/softwareInventory';
+import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
+import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import '../../services/deviceActionCommandRevalidation';
 import { closeRedis } from '../../services/redis';
 import { stampDenialsSince } from '../../services/softwarePolicyRuleLists';
-import { upsertSoftwareComplianceStatuses } from '../../services/softwarePolicyService';
-import { createDevice } from './db-utils';
+import { markInactivePoliciesOutOfForce, upsertSoftwareComplianceStatuses } from '../../services/softwarePolicyService';
+import { createDevice, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
 import {
   inToolContext, LIST_EDITOR, seedListAnswersWorld, toolAuth, type ListAnswersWorld,
@@ -160,6 +169,41 @@ async function dueTitle(over: Partial<typeof softwarePolicies.$inferInsert> = {}
   await age(policyId, GRACE + 1);
   return policyId;
 }
+/** A row action of the inventory. */
+async function inventory(path: '/deny' | '/clear' | '/approve' | '/stop-removing' | '/keep-removing', name: string) {
+  const app = new Hono();
+  app.route('/software-inventory', softwareInventoryRemovalRoutes);
+  app.route('/software-inventory', softwareInventoryRoutes);
+  const body = path.endsWith('-removing') ? { orgId, titles: [{ name, vendor: 'Example' }] } : { softwareName: name, vendor: 'Example' };
+  const res = await app.request(`/software-inventory${path}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${world.a.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  expect(res.status, await res.clone().text()).toBeLessThan(300);
+  await getSoftwareComplianceQueue().obliterate({ force: true });
+}
+const pause = (ms = 400) => new Promise((resolve) => setTimeout(resolve, ms));
+/** What the device gets when it reports, in the context that its heartbeat builds. */
+async function deliver(device = deviceId) {
+  const agentId = await deviceAgentId(device);
+  const claimed = await runOutsideDbContext(() => withDbAccessContext(
+    { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: world.a.partner.id },
+    () => claimPendingCommandsForDevice({ deviceId: device, agentId, installIncarnation: 1 }, 10, 'agent', undefined,
+      { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 } as never),
+  ));
+  return claimed.map((command) => (command.payload as { name: string }).name).sort();
+}
+const commandsNow = async () => (await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.type, 'software_uninstall')))
+  .map((command) => ({ status: command.status, ...(command.result as { reason?: string; error?: string } | null) }));
+const waitOf = (gracePeriod: number) => ({ remediationOptions: { autoUninstall: true, gracePeriod, cooldownMinutes: 1 } });
+type Tool = { handler: (input: Record<string, unknown>, auth: ReturnType<typeof toolAuth>) => Promise<string> };
+async function viaTool(name: string, input: Record<string, unknown>) {
+  const tools = new Map<string, Tool>();
+  const map = { set: (key: string, tool: unknown) => tools.set(key, tool as Tool) } as never;
+  registerComplianceTools(map);
+  registerPolicyPrereqTools(map);
+  return JSON.parse(await inToolContext(world.a, () => tools.get(name)!.handler(input, toolAuth(world.a)))) as Record<string, unknown>;
+}
+
 const assign = () => getTestDb().insert(configPolicyAssignments).values({ configPolicyId: configId, level: 'organization', targetId: orgId });
 const unassign = () => getTestDb().delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, configId));
 
@@ -550,5 +594,323 @@ describe('nothing is removed sooner, in any order', () => {
     expect((await asSystem(() => processRemediateDevice(old))).commandsQueued).toBe(0);
     await age(policyId, 2);
     expect((await asSystem(() => processRemediateDevice(old))).commandsQueued).toBe(1);
+  });
+});
+
+describe('a command that waited for its device', () => {
+  /** A due title whose uninstall is queued. */
+  async function queuedTitle() {
+    const policyId = await dueTitle();
+    expect((await job(policyId)).commandsQueued).toBe(1);
+    return policyId;
+  }
+  const WAITS = [expect.objectContaining({ status: 'cancelled', reason: 'removal_no_longer_applies', error: expect.stringMatching(/waiting time/) })];
+
+  it('is delivered when the wait is over', async () => {
+    await queuedTitle();
+    expect(await deliver()).toEqual(['Toolbar']);
+  });
+
+  it('is cancelled when the waiting time was made longer, and the next pass decides again', async () => {
+    const policyId = await queuedTitle();
+    await save(policyId, waitOf(GRACE * 3));
+    expect(await deliver()).toEqual([]);
+    expect(await commandsNow()).toEqual(WAITS);
+    expect((await rowOf(policyId))!.remediationStatus).not.toBe('pending');
+    expect((await pass(policyId)).remediationQueued).toBe(0);
+    await age(policyId, GRACE * 2);
+    await getTestDb().update(softwareComplianceStatus).set({ lastRemediationAttempt: hoursAgo(5) });
+    expect((await pass(policyId)).remediationQueued).toBe(1);
+    expect((await job(policyId)).commandsQueued).toBe(1);
+    expect(await deliver()).toEqual(['Toolbar']);
+  });
+
+  it('is cancelled when the title was denied again since, before and after a pass', async () => {
+    for (const between of [async () => {}, (policyId: string) => pass(policyId)]) {
+      await getTestDb().delete(softwareInventory).where(eq(softwareInventory.deviceId, deviceId));
+      await getTestDb().delete(deviceCommands);
+      const policyId = await queuedTitle();
+      const { rules } = (await getTestDb().select({ rules: softwarePolicies.rules }).from(softwarePolicies).where(eq(softwarePolicies.id, policyId)))[0]!;
+      await getTestDb().update(softwarePolicies).set({ rules: { software: rules.software.map((entry) => ({ ...entry, since: hoursAgo(1).toISOString() })) } })
+        .where(eq(softwarePolicies.id, policyId));
+      await between(policyId);
+      expect(await deliver()).toEqual([]);
+      expect(await commandsNow()).toEqual(WAITS);
+      await getTestDb().delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, configId));
+    }
+  });
+
+  it('is cancelled when the policy was out of force on the device since, also while the mark stands', async () => {
+    const policyId = await queuedTitle();
+    await unassign();
+    await pass(policyId);
+    await assign();
+    expect((await rowOf(policyId))!.outOfForceAt).toEqual(expect.any(Date));
+    expect(await deliver(), 'marked').toEqual([]);
+    expect(await commandsNow()).toEqual(WAITS);
+
+    await getTestDb().update(deviceCommands).set({ status: 'pending', result: null, completedAt: null });
+    await pass(policyId);
+    expect((await rowOf(policyId))!.outOfForceAt).toBeNull();
+    expect(await deliver(), 'in force again since a moment').toEqual([]);
+    expect(await commandsNow()).toEqual(WAITS);
+  });
+
+  it('is judged on the newer denial that was taken away', async () => {
+    const policyId = await queuedTitle();
+    const row = (await rowOf(policyId))!;
+    await getTestDb().update(softwareComplianceStatus).set({ violations: row.violations!.map((finding) => ({ ...finding, waitsSince: hoursAgo(1).toISOString() })) })
+      .where(eq(softwareComplianceStatus.id, row.id));
+    expect(await deliver()).toEqual([]);
+  });
+
+  it('is judged on the finding of its own copy, not on that of another vendor', async () => {
+    const policyId = await queuedTitle();
+    const row = (await rowOf(policyId))!;
+    const [finding] = row.violations!;
+    const other = { ...finding!, detectedAt: new Date().toISOString(), software: { ...finding!.software!, vendor: 'Other' } };
+    await getTestDb().update(softwareComplianceStatus).set({ violations: [other, finding!] }).where(eq(softwareComplianceStatus.id, row.id));
+    expect(await deliver()).toEqual(['Toolbar']);
+  });
+
+  it('is judged on the finding of the version that is there now, when the title updated itself', async () => {
+    const policyId = await queuedTitle();
+    await getTestDb().update(softwareInventory).set({ version: '2.0' }).where(eq(softwareInventory.deviceId, deviceId));
+    expect((await pass(policyId)).remediationQueued).toBe(0);
+    const row = (await rowOf(policyId))!;
+    expect(row.violations).toHaveLength(1);
+    expect(row.violations![0]!.software!.version).toBe('2.0');
+    // The pass counts a new version as a new finding, and so does the delivery.
+    expect(await deliver()).toEqual([]);
+  });
+
+  it('without a stored finding or a row it is delivered as before', async () => {
+    const policyId = await queuedTitle();
+    await save(policyId, waitOf(GRACE * 3));
+    await getTestDb().update(softwareComplianceStatus).set({ violations: [] }).where(eq(softwareComplianceStatus.policyId, policyId));
+    expect(await deliver()).toEqual(['Toolbar']);
+    await getTestDb().update(deviceCommands).set({ status: 'pending', result: null, executedAt: null });
+    await getTestDb().delete(softwareComplianceStatus).where(eq(softwareComplianceStatus.policyId, policyId));
+    expect(await deliver()).toEqual(['Toolbar']);
+  });
+
+  it('that a person ordered does not wait', async () => {
+    const policyId = await queuedTitle();
+    await getTestDb().update(deviceCommands).set({ createdBy: world.a.user.id });
+    await save(policyId, waitOf(GRACE * 3));
+    await getTestDb().update(softwareComplianceStatus).set({ outOfForceAt: new Date() });
+    expect(await deliver()).toEqual(['Toolbar']);
+  });
+});
+
+describe('a job beside a save', () => {
+  /** Runs the job while another transaction has written `change` and not committed yet. */
+  async function jobBeside(policyId: string, change: () => Promise<unknown>) {
+    let running: ReturnType<typeof job> | undefined;
+    let done = false;
+    await asSystem(async () => {
+      await change();
+      running = runOutsideDbContext(() => job(policyId));
+      void running.then(() => { done = true; }, () => { done = true; });
+      await pause();
+      expect(done, 'the job waits for the save').toBe(false);
+    });
+    return running!;
+  }
+
+  it('sees a longer wait that lands while it starts', async () => {
+    const policyId = await dueTitle();
+    const answer = await jobBeside(policyId, () => db.update(softwarePolicies).set(waitOf(GRACE * 3)).where(eq(softwarePolicies.id, policyId)));
+    expect(answer.commandsQueued).toBe(0);
+    expect(await removed()).toEqual([]);
+  });
+
+  it('sees a mark "out of force" that lands while it starts', async () => {
+    const policyId = await dueTitle();
+    const answer = await jobBeside(policyId, () => db.update(softwareComplianceStatus).set({ outOfForceAt: new Date() }).where(eq(softwareComplianceStatus.policyId, policyId)));
+    expect(answer.commandsQueued).toBe(0);
+    expect(await removed()).toEqual([]);
+    expect((await rowOf(policyId))!.remediationStatus).toBe('none');
+  });
+
+  it('holds the policy and the row until its commands are written', async () => {
+    const policyId = await dueTitle();
+    const landed: string[] = [];
+    let others: Promise<unknown> | undefined;
+    await asSystem(async () => {
+      expect((await processRemediateDevice({ type: 'remediate-device', policyId, deviceId, trigger: 'auto' })).commandsQueued).toBe(1);
+      others = runOutsideDbContext(() => save(policyId, { isActive: false })).then(() => { landed.push('save'); });
+      await pause();
+      expect(landed).toEqual([]);
+    });
+    await others;
+    // The save came after the job, so it met the command and cancelled it.
+    expect(await commandsNow()).toMatchObject([{ status: 'cancelled' }]);
+  });
+
+  it('jobs, passes, a cancel and a switch-off at the same time all finish', async () => {
+    const extra: string[] = [];
+    for (let n = 0; n < 6; n += 1) {
+      const id = (await createDevice({ orgId, siteId: world.siteA1.id })).id;
+      await install('Toolbar', id);
+      extra.push(id);
+    }
+    const policyId = await dueTitle();
+    for (const id of extra) await age(policyId, GRACE + 1, id);
+    const [first] = await getTestDb().select({ generation: softwarePolicies.approvalGeneration }).from(softwarePolicies).where(eq(softwarePolicies.id, policyId));
+    const check = () => asSystem(() => processCheckPolicy({ type: 'check-policy', policyId, generation: first!.generation }));
+    await Promise.all([
+      ...[deviceId, ...extra.slice(0, 3)].map((id) => job(policyId, id)),
+      check(),
+      save(policyId, { rules: { software: [{ name: 'Else' }] } }),
+      ...extra.slice(3).map((id) => job(policyId, id)),
+      check(),
+      save(policyId, { isActive: false }),
+    ]);
+    // Whatever a job queued before the save, the save cancelled; nothing was queued after it.
+    expect((await commandsNow()).filter((command) => command.status === 'pending')).toEqual([]);
+  });
+});
+
+describe('the inventory writes the start of a denial', () => {
+  const list = async () => (await getTestDb().select().from(softwarePolicies)
+    .where(and(eq(softwarePolicies.orgId, orgId), eq(softwarePolicies.name, 'Default Blocklist'))))[0]!;
+
+  it('a title that is cleared and denied again before the next pass waits its full time', async () => {
+    await install('Toolbar');
+    await inventory('/deny', 'Toolbar');
+    const { id } = await list();
+    expect((await list()).rules.software, 'a list that the Deny creates').toEqual([expect.objectContaining({ name: 'Toolbar', since: expect.any(String) })]);
+    await getTestDb().update(softwarePolicies).set({ enforceMode: true, ...waitOf(GRACE) }).where(eq(softwarePolicies.id, id));
+    await pass(id);
+    await age(id, GRACE + 1);
+    const { since } = (await list()).rules.software[0]!;
+    await inventory('/deny', 'Game');
+    expect((await list()).rules.software.find((entry) => entry.name === 'Toolbar')!.since, 'another title leaves it').toBe(since);
+    await inventory('/clear', 'Toolbar');
+    await inventory('/deny', 'Toolbar');
+    expect((await job(id)).commandsQueued).toBe(0);
+    expect((await pass(id)).remediationQueued).toBe(0);
+    await age(id, GRACE);
+    expect((await pass(id)).remediationQueued).toBe(1);
+  });
+
+  it('"keep removing" stamps a title that it denies, and keeps the start of one that was denied', async () => {
+    await install('Toolbar');
+    await inventory('/deny', 'Toolbar');
+    const [first] = (await list()).rules.software;
+    await pause(5);
+    await inventory('/keep-removing', 'Toolbar');
+    await inventory('/keep-removing', 'Game');
+    expect((await list()).rules.software).toEqual([
+      expect.objectContaining({ name: 'Toolbar', since: first!.since, autoRemove: true }),
+      expect.objectContaining({ name: 'Game', since: expect.any(String), autoRemove: true }),
+    ]);
+  });
+});
+
+describe('a policy that is switched off', () => {
+  it('stays out of force when a delayed pass read its devices before, also with a mark from earlier', async () => {
+    const policyId = await dueTitle();
+    await getTestDb().update(softwareComplianceStatus).set({ outOfForceAt: hoursAgo(5) }).where(eq(softwareComplianceStatus.policyId, policyId));
+    const decidedAt = new Date();
+    await pause(5);
+    await save(policyId, { isActive: false });
+    expect((await rowOf(policyId))!.outOfForceAt!.getTime()).toBeGreaterThan(decidedAt.getTime());
+    await asSystem(() => upsertSoftwareComplianceStatuses([{ deviceId, policyId, status: 'compliant', violations: [], checkedAt: new Date(), decidedAt }]));
+    expect((await rowOf(policyId))!.outOfForceAt).toEqual(expect.any(Date));
+  });
+
+  it('starts again when it is switched on, although the mark of the scan failed', async () => {
+    const policyId = await dueTitle();
+    // Switched off by a writer that marks nothing; the scan would.
+    await getTestDb().update(softwarePolicies).set({ isActive: false }).where(eq(softwarePolicies.id, policyId));
+    vi.mocked(markInactivePoliciesOutOfForce).mockImplementationOnce(async () => { await db.execute(sql`SELECT 1 / 0`); });
+    await asSystem(() => processScanPolicies());
+    expect((await rowOf(policyId))!.outOfForceAt).toBeNull();
+    await save(policyId, { isActive: true });
+    expect((await job(policyId)).commandsQueued).toBe(0);
+    expect((await pass(policyId)).remediationQueued).toBe(0);
+    await age(policyId, GRACE);
+    expect((await pass(policyId)).remediationQueued).toBe(1);
+  });
+
+  it.each(['manage_software_policy', 'manage_software_policies'])('and so does a switch-on through %s', async (tool) => {
+    const policyId = await dueTitle();
+    await getTestDb().update(softwarePolicies).set({ isActive: false }).where(eq(softwarePolicies.id, policyId));
+    expect(await viaTool(tool, { action: 'update', policyId, isActive: true })).not.toHaveProperty('error');
+    expect((await job(policyId)).commandsQueued).toBe(0);
+    expect((await pass(policyId)).remediationQueued).toBe(0);
+  });
+});
+
+describe('a writer of the list that waits for status rows', () => {
+  /** Another transaction holds the title's row and then writes an audit that refers to the policy. */
+  async function besideAHeldRow(policyId: string, write: () => Promise<unknown>) {
+    let writing: Promise<unknown> | undefined;
+    await asSystem(async () => {
+      await db.update(softwareComplianceStatus).set({ lastChecked: new Date() }).where(eq(softwareComplianceStatus.policyId, policyId));
+      writing = runOutsideDbContext(write);
+      writing.catch(() => {});
+      await pause(600);
+      await db.insert(softwarePolicyAudit).values({ orgId, policyId, deviceId, action: 'test', actor: 'system' });
+    });
+    await writing;
+    expect(await commandsNow()).toMatchObject([{ status: 'cancelled' }]);
+  }
+  const queued = async (over: Partial<typeof softwarePolicies.$inferInsert> = {}) => {
+    await install('Toolbar');
+    const policyId = await policyFor({ software: [rule('Toolbar', 0, { vendor: 'Example', autoRemove: true })] }, over);
+    await pass(policyId);
+    await age(policyId, GRACE + 1);
+    expect((await job(policyId)).commandsQueued).toBe(1);
+    return policyId;
+  };
+
+  it("the assistant's delete", async () => {
+    const policyId = await queued();
+    await besideAHeldRow(policyId, async () => expect(await viaTool('manage_software_policy', { action: 'delete', policyId })).not.toHaveProperty('error'));
+  });
+
+  it.each(['/clear', '/approve', '/stop-removing'] as const)('the inventory %s', async (path) => {
+    const policyId = await queued({ name: 'Default Blocklist' });
+    await besideAHeldRow(policyId, () => inventory(path, 'Toolbar'));
+  });
+});
+
+describe('seven titles of one policy', () => {
+  it('each keep their own wait when their denials change together between two passes', async () => {
+    const titles = ['Untouched', 'Flagged', 'Again', 'Newer Beside', 'Newer Gone', 'Added', 'Installed Later'];
+    for (const name of titles.slice(0, 6)) await install(name);
+    const wild = rule('Newer*', 0);
+    const policyId = await policyFor({ software: [rule('Untouched', 0), rule('Flagged', 0, { autoRemove: true }), rule('Again', 0), rule('Installed Later', 0), wild] });
+    await pass(policyId);
+    await age(policyId, GRACE + 1);
+    const stored = async () => (await getTestDb().select({ rules: softwarePolicies.rules }).from(softwarePolicies).where(eq(softwarePolicies.id, policyId)))[0]!.rules.software;
+    const byName = (list: Rules['software'], name: string) => list.find((entry) => entry.name === name)!;
+    const saveList = (software: unknown[]) => save(policyId, { rules: { software } });
+
+    await saveList([...await stored(), { name: 'Newer Gone' }]);
+    await pass(policyId);
+    // Between two passes: one denial is added, one is taken away, one goes and comes back, a flag goes and comes back.
+    const list = await stored();
+    const keep = ['Untouched', 'Installed Later', 'Newer*'].map((name) => byName(list, name));
+    await saveList([...keep, { name: 'Flagged' }]);
+    await saveList([...keep, { name: 'Flagged', autoRemove: true }, { name: 'Again' }, { name: 'Added' }, { name: 'Newer Beside' }]);
+    await install('Installed Later');
+
+    expect((await job(policyId)).commandsQueued, 'the job of before').toBe(2);
+    expect(await removed()).toEqual(['Flagged', 'Untouched']);
+    await getTestDb().delete(softwareInventory).where(inArray(softwareInventory.name, ['Flagged', 'Untouched']));
+    await getTestDb().update(deviceCommands).set({ status: 'completed' });
+    await getTestDb().update(softwareComplianceStatus).set({ remediationStatus: 'completed', lastRemediationAttempt: hoursAgo(1) });
+    expect((await pass(policyId)).remediationQueued).toBe(0);
+    await age(policyId, GRACE - 1);
+    expect((await pass(policyId)).remediationQueued).toBe(0);
+    expect((await job(policyId)).commandsQueued).toBe(0);
+    await age(policyId, 1);
+    expect((await pass(policyId)).remediationQueued).toBe(1);
+    expect((await job(policyId)).commandsQueued).toBe(5);
+    expect(await removed()).toEqual([...titles].sort());
   });
 });

@@ -166,7 +166,7 @@ describe('ruleMatchesTitle', () => {
 
 /**
  * A fake transaction: records every call in `order` and answers queued rows.
- * select() chains end in `.for('update')` (the locked read) or are awaited
+ * select() chains end in `.for('no key update')` (the locked read) or are awaited
  * directly (the read of other policies).
  */
 function fakeTx(opts: { locked: DefaultListRow[]; others?: Array<{ id: string; rules: unknown }>; created?: { id: string; name: string } }) {
@@ -222,7 +222,7 @@ describe('applyDefaultListChange', () => {
       return { ok: true, overrides: [] };
     });
     await applyDefaultListChange(tx, { orgId: ORG, action: 'approve', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER });
-    expect(order.slice(0, 3)).toEqual(['advisoryLock', 'placement', 'lockRows:update']);
+    expect(order.slice(0, 3)).toEqual(['advisoryLock', 'placement', 'lockRows:no key update']);
     // One lock per organization, keyed by its id.
     expect(JSON.stringify(tx.lastExecute)).toContain(`software-default-lists:${ORG}`);
   });
@@ -234,7 +234,7 @@ describe('applyDefaultListChange', () => {
     expect(tx.orderByArgs?.length).toBeGreaterThan(0);
     // The first ORDER BY term is the policy name, ascending: 'Default Allowlist' < 'Default Blocklist'.
     expect(new PgDialect().sqlToQuery(tx.orderByArgs[0]).sql).toBe('"software_policies"."name" asc');
-    expect(tx.lastForMode).toBe('update');
+    expect(tx.lastForMode).toBe('no key update');
   });
 
   it('a refused placement of a Deny writes nothing and takes no row lock', async () => {
@@ -268,7 +268,7 @@ describe('applyDefaultListChange', () => {
       expect(updates).toHaveLength(1);
       expect(softwareOf(updates[0]!.set.rules)).toEqual([{ name: 'Other' }]);
       expect(updates[0]!.set).toHaveProperty('approvalGeneration');
-      expect(order).toEqual(['advisoryLock', 'lockRows:update', 'update']);
+      expect(order).toEqual(['advisoryLock', 'lockRows:no key update', 'update']);
     });
 
     it('leaves an existing allowlist alone', async () => {
@@ -328,6 +328,20 @@ describe('applyDefaultListChange', () => {
     for (const u of updates) expect(u.set).toHaveProperty('approvalGeneration');
   });
 
+  it('a new denial starts its waiting time now, on a list that is there and on one it creates; a stored one keeps its start', async () => {
+    const deny = async (locked: DefaultListRow[]) => {
+      const { tx, updates, inserts } = fakeTx({ locked });
+      await applyDefaultListChange(tx, { orgId: ORG, action: 'deny', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER });
+      return softwareOf((updates[0]?.set ?? inserts[0]!).rules);
+    };
+    const since = '2026-01-01T00:00:00.000Z';
+    const before = Date.now();
+    const onExisting = await deny([blocklist([{ name: 'Old', since }, { name: 'Older' }])]);
+    expect(onExisting).toEqual([{ name: 'Old', since }, { name: 'Older' }, { name: 'Zoom', since: expect.any(String) }]);
+    expect(Date.parse((onExisting[2] as { since: string }).since)).toBeGreaterThanOrEqual(before);
+    expect(await deny([])).toEqual([{ name: 'Zoom', since: expect.any(String) }]);
+  });
+
   it('creates the target list once for many titles', async () => {
     const { tx, inserts, updates } = fakeTx({ locked: [], created: { id: 'allow-new', name: 'Default Allowlist' } });
     const result = await applyDefaultListChange(tx, {
@@ -359,7 +373,7 @@ describe('applyDefaultListChange', () => {
     });
     expect(result).toEqual({ refused: { status: 403, body: { error: 'no' } } });
     expect(onLocked).toHaveBeenCalledWith(expect.objectContaining({ id: 'allow-1' }));
-    expect(order).toEqual(['advisoryLock', 'lockRows:update', 'onLocked']);
+    expect(order).toEqual(['advisoryLock', 'lockRows:no key update', 'onLocked']);
     expect(order).not.toContain('update');
     expect(order).not.toContain('insert');
   });
