@@ -76,8 +76,8 @@ import { useRecentsStore, selectRecentEntries } from '../../stores/recentsStore'
 import { RECENT_ENTRY_ICONS } from './recentEntryIcons';
 import { SIDEBAR_CYCLE_MODE_EVENT } from '../../lib/keyboard/useGlobalShortcuts';
 import type { PermissionGrant } from '@breeze/shared';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
-import { getPartnersMe } from '../../lib/api/partnersMe';
+import { ensureServiceManagementMode, fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { getPartnersMe, invalidatePartnersMe } from '../../lib/api/partnersMe';
 import { SERVICE_MANAGEMENT_MODES, useOrgStore, type ServiceManagementMode } from '../../stores/orgStore';
 import { navItemHref } from '../../lib/navGates';
 import { useToolSourcesGate, useFlowsGate, usePreAssignmentGate, useAiOperatorTasksGate } from '../../stores/featuresStore';
@@ -91,6 +91,7 @@ import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/sha
 import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
+import { accessTokenUserId } from '../../lib/accessToken';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
@@ -787,7 +788,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const permissions = hydrated ? storedPermissions : undefined;
   const canManagePartnerWide = hydrated ? storedCanManagePartnerWide : undefined;
   // accessToken is the cache key for the decode (getJwtClaims reads the store, not React state).
-  const jwtScope = useMemo(() => (hydrated ? getJwtClaims().scope : null), [hydrated, accessToken]);
+  const jwtClaims = useMemo(() => (hydrated ? getJwtClaims() : null), [hydrated, accessToken]);
+  const jwtScope = jwtClaims?.scope ?? null;
+  const jwtPartnerId = jwtClaims?.partnerId ?? null;
 
   // Runtime-extension navigation (see the comment above `navSections`).
   // `useExtensionNavigation` never throws — an empty list here (registry
@@ -881,6 +884,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // Fetch partner branding for the top-left header. Skipped when the JWT identifies
   // a non-partner scope; falls through to the server (which will 403) when the scope
   // cannot be decoded.
+  // The partner whose GET /orgs/partners/me was refused with 403, once /users/me
+  // has answered: only then does the mode of a partner user come from there.
+  const [refusedFor, setRefusedFor] = useState<{ partnerId: string | null } | null>(null);
+  const partnerReadFor = useRef<string | null>(null);
   useEffect(() => {
     // Partner-only endpoint. Wait until the scope is actually known (#7498): an
     // org-scoped user would otherwise fire it before the token lands and take a
@@ -888,10 +895,18 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     if (jwtScope !== 'partner') return;
 
     let cancelled = false;
+    // A read still under way for the token of another partner must not be shared.
+    if (partnerReadFor.current !== null && partnerReadFor.current !== jwtPartnerId) invalidatePartnersMe();
+    partnerReadFor.current = jwtPartnerId;
     // Shared with the other islands reading partners/me at load (#9172).
     getPartnersMe()
       .then((r) => {
         if (!r.ok) {
+          if (r.status === 403 && !cancelled) {
+            void ensureServiceManagementMode().then((answered) => {
+              if (answered && !cancelled) setRefusedFor({ partnerId: jwtPartnerId });
+            });
+          }
           if (r.status !== 403 && r.status !== 404) {
             console.warn('[Sidebar] Partner branding fetch returned unexpected status', r.status);
           }
@@ -920,28 +935,47 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           SERVICE_MANAGEMENT_MODES.includes(data.serviceManagementMode as ServiceManagementMode)
             ? (data.serviceManagementMode as ServiceManagementMode)
             : 'native',
+          jwtPartnerId ?? undefined,
         );
       })
       .catch((err) => {
         console.warn('[Sidebar] Failed to fetch partner branding:', err);
       })
       .finally(() => { if (!cancelled) setBrandAnswered(true); });
-    return () => { cancelled = true; };
-  }, [jwtScope]);
+    return () => { cancelled = true; setRefusedFor(null); };
+  }, [jwtScope, jwtPartnerId]);
+
+  // The browser can still hold the mode of another partner (an expired session,
+  // or another tab that signed in as someone else): start again at `native`.
+  // Declared before the effect below, which then writes this session's own mode.
+  useLayoutEffect(() => {
+    if (jwtPartnerId) useOrgStore.getState().adoptServiceManagementPartner(jwtPartnerId);
+  }, [jwtPartnerId]);
 
   // Organization users cannot ask partners/me: their mode comes with /users/me,
-  // which the shell reads (stores/auth.ts). Same rule: anything but a known mode
-  // is `native`. A layout effect, so the pages it takes away are gone before the
-  // paint that shows the permissions of the same answer. A system session has no
-  // partner, so it ends at `native` and never keeps what an expired session of
-  // someone else left in this browser.
+  // which the shell reads (stores/auth.ts). So does the mode of a partner user
+  // whom partners/me refused. Same rule: anything but a known mode is `native`.
+  // A layout effect, so the pages it takes away are gone before the paint that
+  // shows the permissions of the same answer. A system session has no partner,
+  // so it ends at `native` and never keeps what an expired session of someone
+  // else left in this browser.
   const sessionServiceMode = useAuthStore((state) => state.user?.serviceManagementMode);
+  const sessionUserId = useAuthStore((state) => state.user?.id);
+  const tokenUserId = useMemo(() => accessTokenUserId(accessToken), [accessToken]);
+  const refused = refusedFor !== null && refusedFor.partnerId === jwtPartnerId;
   useLayoutEffect(() => {
-    if (jwtScope !== 'organization' && jwtScope !== 'system') return;
+    if (jwtScope === 'system') {
+      useOrgStore.getState().setServiceManagementMode('native', null);
+      return;
+    }
+    if (jwtScope !== 'organization' && !(jwtScope === 'partner' && refused)) return;
+    // The stored user is another person than the token's: that mode is not theirs.
+    if (tokenUserId && sessionUserId && tokenUserId !== sessionUserId) return;
     useOrgStore.getState().setServiceManagementMode(
       SERVICE_MANAGEMENT_MODES.find((mode) => mode === sessionServiceMode) ?? 'native',
+      jwtPartnerId ?? undefined,
     );
-  }, [jwtScope, sessionServiceMode]);
+  }, [jwtScope, jwtPartnerId, refused, sessionServiceMode, sessionUserId, tokenUserId]);
 
   useEffect(() => {
     const mqTablet = window.matchMedia('(max-width: 1023px)');

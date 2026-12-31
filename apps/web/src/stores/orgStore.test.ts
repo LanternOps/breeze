@@ -41,6 +41,7 @@ describe('org store', () => {
       isLoading: false,
       error: null,
       serviceManagementMode: 'native',
+      serviceManagementPartnerId: null,
       recentOrgIds: []
     });
   });
@@ -422,6 +423,39 @@ describe('org store', () => {
       );
       useOrgStore.persist.rehydrate();
       expect(useOrgStore.getState().serviceManagementMode).toBe('off');
+    });
+
+    it('keeps the partner the mode was learned for next to it, and starts again at native for another partner', () => {
+      useOrgStore.getState().setServiceManagementMode('off', 'p-1');
+      expect(JSON.parse(localStorage.getItem('breeze-org')!).state)
+        .toMatchObject({ serviceManagementMode: 'off', serviceManagementPartnerId: 'p-1' });
+
+      useOrgStore.getState().adoptServiceManagementPartner('p-1');
+      expect(useOrgStore.getState().serviceManagementMode).toBe('off');
+
+      useOrgStore.getState().adoptServiceManagementPartner('p-2');
+      expect(useOrgStore.getState()).toMatchObject({ serviceManagementMode: 'native', serviceManagementPartnerId: 'p-2' });
+    });
+
+    it('takes a value stored before the partner was kept as the present partner\'s', () => {
+      localStorage.setItem('breeze-org', JSON.stringify({ state: { serviceManagementMode: 'off' }, version: 0 }));
+      useOrgStore.persist.rehydrate();
+      useOrgStore.getState().adoptServiceManagementPartner('p-1');
+      expect(useOrgStore.getState()).toMatchObject({ serviceManagementMode: 'off', serviceManagementPartnerId: 'p-1' });
+      useOrgStore.getState().adoptServiceManagementPartner('p-2');
+      expect(useOrgStore.getState().serviceManagementMode).toBe('native');
+    });
+
+    it('a mode saved without naming a partner stays with the known one', () => {
+      useOrgStore.getState().setServiceManagementMode('native', 'p-1');
+      useOrgStore.getState().setServiceManagementMode('off');
+      expect(useOrgStore.getState()).toMatchObject({ serviceManagementMode: 'off', serviceManagementPartnerId: 'p-1' });
+    });
+
+    it('clearOrgContext forgets the partner of the mode too', () => {
+      useOrgStore.getState().setServiceManagementMode('off', 'p-1');
+      useOrgStore.getState().clearOrgContext();
+      expect(useOrgStore.getState().serviceManagementPartnerId).toBeNull();
     });
   });
 

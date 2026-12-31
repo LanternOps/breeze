@@ -9,6 +9,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON
 } from '@simplewebauthn/browser';
+import { accessTokenUserId } from '@/lib/accessToken';
 import { extractApiError } from '@/lib/apiError';
 import { runLogoutHooks, runSignOutPressedHooks } from './logoutHooks';
 // #9427 W3: stores register through ./logoutHooks directly (see that module).
@@ -2492,16 +2493,25 @@ export function ensureSessionPermissions(): Promise<void> {
   return fetchAndApplyPreferences();
 }
 
-/** Session generation /users/me was last asked for, by any of the callers of `readSessionProfile`. */
-let profileReadGeneration: number | null = null;
+/** The last read of /users/me by `readSessionProfile`: the session generation it was for, and whether it was answered. */
+let profileRead: { generation: number; answered: Promise<boolean> } | null = null;
 
-/** GET /users/me for the session of this moment; null when there is no answer that belongs to it. */
-async function readSessionProfile(caller: string, skipped: string) {
+/** GET /users/me for the session of this moment; null when there is no answer that belongs to it.
+ *  The Service Management mode of the answer is applied here, so it is known once `answered` resolves. */
+function readSessionProfile(caller: string, skipped: string) {
+  const read = requestSessionProfile(caller, skipped);
+  profileRead = {
+    generation: useAuthStore.getState().sessionGeneration,
+    answered: read.then((data) => data !== null, () => false),
+  };
+  return read;
+}
+
+async function requestSessionProfile(caller: string, skipped: string) {
   // Fence on the session: a same-document sign-out followed by another
   // account's sign-in must never receive the previous account's /users/me
   // (permissions, platform-admin flag, preferences, locale).
   const generation = useAuthStore.getState().sessionGeneration;
-  profileReadGeneration = generation;
   const response = await fetchWithAuth('/users/me');
   if (!response.ok) {
     console.warn(`[${caller}] GET /users/me returned ${response.status}; ${skipped}`);
@@ -2515,37 +2525,48 @@ async function readSessionProfile(caller: string, skipped: string) {
   }
   // A refresh cookie for a different account than the persisted user (another
   // tab signed in elsewhere) must not graft that account's grants onto it.
-  const storedUserId = useAuthStore.getState().user?.id;
-  if (typeof data.id === 'string' && storedUserId && data.id !== storedUserId) {
+  // The token can also go over to that account while the answer is on its way.
+  const { user: storedUser, tokens } = useAuthStore.getState();
+  const tokenUserId = accessTokenUserId(tokens?.accessToken);
+  if (typeof data.id === 'string'
+    && ((storedUser && data.id !== storedUser.id) || (tokenUserId && data.id !== tokenUserId))) {
     console.warn(`[${caller}] /users/me answered for a different user; response dropped`);
     return null;
   }
+  // Before the permissions, which the caller applies: until those are known the
+  // menu shows none of the pages the mode takes away, so a sign-in never flashes them.
+  applyServiceManagementMode(data.serviceManagementMode);
   return data;
 }
 
 function applyServiceManagementMode(mode: unknown): void {
   // An answer without the field (an older server) clears an earlier value.
-  useAuthStore.getState().updateUser({ serviceManagementMode: typeof mode === 'string' ? mode : undefined });
+  const next = typeof mode === 'string' ? mode : undefined;
+  const { user, updateUser } = useAuthStore.getState();
+  // Unchanged: keep the `user` object, effects elsewhere depend on its identity.
+  if (user && user.serviceManagementMode !== next) updateUser({ serviceManagementMode: next });
 }
 
 /**
- * The partner's Service Management mode for an organization user whose session
- * was already open when this document loaded. Such a load reads /users/me for
+ * The partner's Service Management mode for a user who cannot ask
+ * GET /orgs/partners/me (an organization user, or a partner user it refused)
+ * and whose session was already open when this document loaded. Such a load reads /users/me for
  * nothing else, so without this a mode the partner changed would reach the
  * person only at the next sign-in. Called from the dashboard shell
- * (AuthOverlay), which survives page changes: one read per document and
+ * (AuthOverlay, Sidebar), which survives page changes: one read per document and
  * session, none when a sign-in on this document has already asked. A failed
- * read keeps the last known mode.
+ * read keeps the last known mode. Resolves once this session's read is over,
+ * whoever started it: true when it was answered.
  */
-export async function ensureServiceManagementMode(): Promise<void> {
+export async function ensureServiceManagementMode(): Promise<boolean> {
   const { user, isAuthenticated, tokens, sessionGeneration } = useAuthStore.getState();
-  if (!isAuthenticated || !user || !tokens?.accessToken) return;
-  if (profileReadGeneration === sessionGeneration) return;
+  if (!isAuthenticated || !user || !tokens?.accessToken) return false;
+  if (profileRead?.generation === sessionGeneration) return profileRead.answered;
   try {
-    const data = await readSessionProfile('ensureServiceManagementMode', 'last known mode kept');
-    if (data) applyServiceManagementMode(data.serviceManagementMode);
+    return (await readSessionProfile('ensureServiceManagementMode', 'last known mode kept')) !== null;
   } catch (err) {
     console.warn('[ensureServiceManagementMode] failed to fetch /users/me; last known mode kept:', err);
+    return false;
   }
 }
 
@@ -2553,9 +2574,6 @@ export async function fetchAndApplyPreferences(): Promise<void> {
   try {
     const data = await readSessionProfile('fetchAndApplyPreferences', 'locale resolution skipped');
     if (!data) return;
-    // Before the permissions: until those are known the menu shows none of the
-    // pages the mode takes away, so a sign-in never flashes them.
-    applyServiceManagementMode(data.serviceManagementMode);
     // isPlatformAdmin rides along with this refresh: fresh logins carry it in
     // the login payload, but sessions persisted before the field existed only
     // learn it here — without the merge, the platform-admin nav stays hidden

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useAuthStore } from '../stores/auth';
+import { decodeAccessToken } from './accessToken';
 import { loginPathWithNext } from './authNext';
 
 export { loginPathWithNext };
@@ -47,20 +48,16 @@ const NO_CLAIMS: Readonly<JwtClaims> = Object.freeze({ scope: null, orgId: null,
 const UNRESOLVED: Readonly<JwtClaimsState> = Object.freeze({ status: 'unresolved' as const });
 
 function decodeClaims(token: string | null | undefined): JwtClaims {
-  if (!token) return NO_CLAIMS;
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    return {
-      scope:
-        payload.scope === 'system' || payload.scope === 'partner' || payload.scope === 'organization'
-          ? payload.scope
-          : null,
-      orgId: typeof payload.orgId === 'string' ? payload.orgId : null,
-      partnerId: typeof payload.partnerId === 'string' ? payload.partnerId : null,
-    };
-  } catch {
-    return NO_CLAIMS;
-  }
+  const payload = decodeAccessToken(token);
+  if (!payload) return NO_CLAIMS;
+  return {
+    scope:
+      payload.scope === 'system' || payload.scope === 'partner' || payload.scope === 'organization'
+        ? payload.scope
+        : null,
+    orgId: typeof payload.orgId === 'string' ? payload.orgId : null,
+    partnerId: typeof payload.partnerId === 'string' ? payload.partnerId : null,
+  };
 }
 
 /**

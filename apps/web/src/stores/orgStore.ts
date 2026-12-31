@@ -131,6 +131,13 @@ interface OrgState {
    * product module switch, not authorization — the API re-checks everything.
    */
   serviceManagementMode: ServiceManagementMode;
+  /**
+   * The partner `serviceManagementMode` was learned for, persisted with it: a
+   * session can end without a sign-out, and another tab can sign in as someone
+   * else, so the value alone does not say whose it is. Null when unknown (a
+   * state from before this field, or after a sign-out).
+   */
+  serviceManagementPartnerId: string | null;
 
   // Actions
   setPartner: (partnerId: string) => void;
@@ -155,8 +162,12 @@ interface OrgState {
   fetchOrganizations: () => Promise<void>;
   fetchSites: () => Promise<void>;
   clearOrgContext: () => void;
-  /** Adopt the partner's stored Service Management mode (the Sidebar, from the read for the user's scope). */
-  setServiceManagementMode: (mode: ServiceManagementMode) => void;
+  /** Adopt the partner's stored Service Management mode (the Sidebar, from the read for the user's scope).
+   *  Without `partnerId` the partner it belongs to stays the known one. */
+  setServiceManagementMode: (mode: ServiceManagementMode, partnerId?: string | null) => void;
+  /** The session's partner is known: a mode learned for another partner starts again at `native`.
+   *  A mode with no known partner is taken as this partner's. */
+  adoptServiceManagementPartner: (partnerId: string) => void;
   /** Last switched-to orgs, newest first (max MAX_RECENT_ORGS). Written only by `applyOrgSwitch`. */
   recentOrgIds: string[];
   recordRecentOrg: (orgId: string) => void;
@@ -178,6 +189,7 @@ export const useOrgStore = create<OrgState>()(
       organizationsFailure: null,
       organizationsLoaded: false,
       serviceManagementMode: 'native',
+      serviceManagementPartnerId: null,
       recentOrgIds: [],
 
       setPartner: (partnerId) => {
@@ -419,12 +431,19 @@ export const useOrgStore = create<OrgState>()(
           // inherit the prior partner's module choice until the Sidebar's
           // /orgs/partners/me fetch resolves.
           serviceManagementMode: 'native',
+          serviceManagementPartnerId: null,
           recentOrgIds: []
         });
       },
 
-      setServiceManagementMode: (mode) => {
-        set({ serviceManagementMode: mode });
+      setServiceManagementMode: (mode, partnerId) => {
+        set({ serviceManagementMode: mode, ...(partnerId === undefined ? {} : { serviceManagementPartnerId: partnerId }) });
+      },
+
+      adoptServiceManagementPartner: (partnerId) => {
+        const known = get().serviceManagementPartnerId;
+        if (known === partnerId) return;
+        set({ serviceManagementPartnerId: partnerId, ...(known === null ? {} : { serviceManagementMode: 'native' as const }) });
       },
 
       recordRecentOrg: (orgId) => {
@@ -446,6 +465,7 @@ export const useOrgStore = create<OrgState>()(
         allOrgs: state.allOrgs,
         lastOrgId: state.lastOrgId,
         serviceManagementMode: state.serviceManagementMode,
+        serviceManagementPartnerId: state.serviceManagementPartnerId,
         recentOrgIds: state.recentOrgIds
       }),
       // Normalize a contradictory persisted pair on rehydrate. A concrete org
@@ -462,6 +482,7 @@ export const useOrgStore = create<OrgState>()(
         if (!SERVICE_MANAGEMENT_MODES.includes(merged.serviceManagementMode)) {
           merged.serviceManagementMode = 'native';
         }
+        if (typeof merged.serviceManagementPartnerId !== 'string') merged.serviceManagementPartnerId = null;
         // Tampered / legacy value: coerce to a clean, capped array of strings.
         merged.recentOrgIds = Array.isArray(merged.recentOrgIds)
           ? [...new Set(merged.recentOrgIds.filter((x): x is string => typeof x === 'string' && x !== ''))].slice(0, MAX_RECENT_ORGS)
@@ -488,7 +509,7 @@ useOrgStore.subscribe((now, before) => {
 
 // Sign-out does not reload the page, so the mode would stay in memory (and be
 // written back) for the next person, who may belong to another partner.
-registerLogoutHook(() => useOrgStore.getState().setServiceManagementMode('native'));
+registerLogoutHook(() => useOrgStore.getState().setServiceManagementMode('native', null));
 
 // Helper to get current organization details
 export function getCurrentOrganization(): Organization | null {

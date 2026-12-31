@@ -790,7 +790,7 @@ aiRoutes.post(
         actor,
       );
     } catch (err) {
-      if (err instanceof TicketServiceError) return c.json({ error: err.message }, err.status ?? 400);
+      if (err instanceof TicketServiceError) return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status ?? 400);
       throw err;
     }
 

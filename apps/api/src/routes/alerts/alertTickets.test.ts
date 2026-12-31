@@ -190,7 +190,7 @@ describe('POST /alerts/:id/create-ticket', () => {
     const err = new TicketServiceError('Service Management is turned off for this partner');
     // The mocked TicketServiceError class (vi.mock above) hardcodes status = 400;
     // set the real status this test needs to distinguish it from the default.
-    (err as unknown as { status: number }).status = 409;
+    Object.assign(err, { status: 409, code: 'service_management_off' });
     vi.mocked(createTicketFromAlert).mockRejectedValue(err);
 
     const res = await makeApp().request(`/alerts/${ALERT_ID}/create-ticket`, {
@@ -201,6 +201,6 @@ describe('POST /alerts/:id/create-ticket', () => {
 
     expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body).toHaveProperty('error', 'Service Management is turned off for this partner');
+    expect(body).toEqual({ error: 'Service Management is turned off for this partner', code: 'service_management_off' });
   });
 });
