@@ -20,6 +20,8 @@ Verdict of the independent review, as it was given: "merge after fixes".
 
 No point was left unchanged.
 
+Size: with round 2 the branch has 2,779 changed lines without locale files, above the brief's limit of about 2,500. The new test file of round 2 is about 430 of them. No new page was added.
+
 **What `main` does today when a provider is opened and saved without a change** (measured by running main's page in a test): it sends every field. Empty names for first name, last name and groups are added to the stored mapping, empty scopes become `openid profile email`, and the stored role is sent again. The server then notes the person who saved as the administrator behind the role. A role that the server does not accept is sent too, which `routes/sso.ts` answers with 400, so nothing of that save is stored.
 
 ## Findings
