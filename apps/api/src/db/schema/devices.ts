@@ -1010,6 +1010,12 @@ export const deviceCommands = pgTable('device_commands', {
   // All of a device's commands, whatever their type or status: the command list
   // and patch history pages. See 2027-03-05-103000 (built CONCURRENTLY).
   deviceIdx: index('idx_device_commands_device').on(table.deviceId),
+  // #15467: the disk scans of a device, by scanned volume
+  // (services/filesystemAutomaticScan.ts loadAutomaticScanFacts). See
+  // 2027-03-05-110000 (built CONCURRENTLY).
+  filesystemScanIdx: index('idx_device_commands_filesystem_scan')
+    .on(table.deviceId, sql`(left(coalesce(${table.payload} ->> 'path', ''), 200))`, sql`${table.createdAt} DESC`)
+    .where(sql`${table.type} = 'filesystem_analysis'`),
 }));
 
 export const connectionProtocolEnum = pgEnum('connection_protocol', ['tcp', 'tcp6', 'udp', 'udp6']);
