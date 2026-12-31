@@ -84,7 +84,7 @@ const MANAGE_POLICY = 'pam:manage_policy';
 const SETUP = { name: 'setup.exe', publisher: 'Example Corp', pathGlob: 'C:\\Tools\\*' };
 const UPDATER = { name: 'updater.exe', signer: 'Example Corp' };
 
-type Rules = { software?: unknown[]; allowUnknown?: boolean; executable?: unknown[] };
+type Rules = { software?: unknown[]; approved?: unknown[]; denied?: unknown[]; allowUnknown?: boolean; executable?: unknown[] };
 
 function policyRow(over: Record<string, unknown> & { rules: Rules }): Record<string, unknown> {
   return {
