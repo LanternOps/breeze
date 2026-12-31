@@ -13,7 +13,7 @@ import {
   type SoftwarePolicyRuleMode,
   type SoftwareRuleList,
 } from '@breeze/shared';
-import { matchesRuleName } from './softwareRuleNameMatch';
+import { foldRuleName, matchesRuleName } from './softwareRuleNameMatch';
 import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 
 export type StoredRule = Record<string, unknown>;
@@ -40,10 +40,14 @@ export function readRuleList(rules: unknown, list: SoftwareRuleList): StoredRule
     : [];
 }
 
-/** Everything that decides what a rule matches: name, vendor, both versions, catalog item, literalName. */
+/**
+ * Everything that decides what a rule matches: name, vendor, both versions,
+ * catalog item, literalName. Name and vendor are each folded as
+ * matchesSoftwareRule compares them, and it compares the two in different ways.
+ */
 export function softwareRuleIdentity(rule: StoredRule): string {
   return JSON.stringify([
-    lowerText(rule.name),
+    foldRuleName(text(rule.name)),
     lowerText(rule.vendor),
     text(rule.minVersion),
     text(rule.maxVersion),
@@ -240,8 +244,8 @@ export type RuleListRefusal = {
 /**
  * What the three policy saves refuse about the rules they would store
  * (`stored` is null on create): a rule option (#7947) or a list that the mode
- * does not have, a new entry in `approved` or `denied`, and a title that would
- * be required and denied at once.
+ * does not have, a new entry in `approved` or `denied`, and a title that an
+ * allowlist would require and deny at once.
  */
 export function ruleListSaveRefusal(
   stored: { mode: string; rules: unknown } | null,
@@ -278,8 +282,9 @@ export function ruleListSaveRefusal(
     return { status: 409, body: { error: SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE, code: ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE } };
   }
 
-  // Under another mode the stored lists said something else, so no pair is an old one.
-  const pair = newRequiredAndDenied(stored?.mode === mode ? stored.rules : null, next);
+  // Only an allowlist requires software. Under another mode the stored lists
+  // said something else, so no pair is an old one.
+  const pair = mode === 'allowlist' ? newRequiredAndDenied(stored?.mode === mode ? stored.rules : null, next) : null;
   if (pair) {
     return {
       status: 409,

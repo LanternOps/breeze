@@ -438,4 +438,9 @@ describe('the approved and denied lists through manage_software_policies', () =>
     await accepted(allowlist(), { denied: [TOOLBAR] });
     expect(auditDetails()).toMatchObject({ ruleLists: { denied: { before: 2, after: 1 } } });
   });
+
+  it('the audit entry has no ruleLists when the save names no list', async () => {
+    await accepted(allowlist(), { allowUnknown: true });
+    expect(auditDetails()).not.toHaveProperty('ruleLists');
+  });
 });
