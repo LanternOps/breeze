@@ -129,21 +129,29 @@ END $$;
 -- Elects system scope first: the INSERT reads RLS-scoped cipp_connections and
 -- writes partner-scoped cipp_integrations, so on a connection that does not
 -- bypass RLS the write would otherwise abort with 42501.
+-- The promotion is guarded on the legacy table existing: a fresh install never
+-- ran the ee/cipp extension, so cipp_connections is absent and the SELECT
+-- would fail with 42P01 before a single row could be promoted.
 SELECT set_config('breeze.scope', 'system', true);
-INSERT INTO cipp_integrations (
-  partner_id, name, base_url, client_id, client_secret_encrypted,
-  tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active
-)
-SELECT DISTINCT ON (o.partner_id)
-  o.partner_id, 'CIPP (migrated)', cc.base_url, cc.client_id, cc.client_secret_encrypted,
-  cc.tenant_id, cc.api_scope, cc.sync_interval_minutes,
-  COALESCE(cc.import_filter, '{"preset":"active-enabled-licensed"}'::jsonb), true
-FROM cipp_connections cc
-JOIN organizations o ON o.id = cc.org_id
-WHERE NOT EXISTS (
-  SELECT 1 FROM cipp_integrations ci WHERE ci.partner_id = o.partner_id
-)
-ORDER BY o.partner_id, cc.updated_at DESC;
+DO $$
+BEGIN
+  IF to_regclass('public.cipp_connections') IS NOT NULL THEN
+    INSERT INTO cipp_integrations (
+      partner_id, name, base_url, client_id, client_secret_encrypted,
+      tenant_id, api_scope, sync_interval_minutes, user_import_filter, is_active
+    )
+    SELECT DISTINCT ON (o.partner_id)
+      o.partner_id, 'CIPP (migrated)', cc.base_url, cc.client_id, cc.client_secret_encrypted,
+      cc.tenant_id, cc.api_scope, cc.sync_interval_minutes,
+      COALESCE(cc.import_filter, '{"preset":"active-enabled-licensed"}'::jsonb), true
+    FROM cipp_connections cc
+    JOIN organizations o ON o.id = cc.org_id
+    WHERE NOT EXISTS (
+      SELECT 1 FROM cipp_integrations ci WHERE ci.partner_id = o.partner_id
+    )
+    ORDER BY o.partner_id, cc.updated_at DESC;
+  END IF;
+END $$;
 
 DROP TABLE IF EXISTS cipp_client_mappings;
 DROP TABLE IF EXISTS cipp_connections;

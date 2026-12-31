@@ -233,10 +233,10 @@ export const CHECKSUM_RECONCILIATIONS: Record<
       'v0.122.1: SET CONSTRAINTS ALL IMMEDIATE after the grandfathering UPDATE. The UPDATE queues events on the deferred backup-settings parity trigger, so the ALTER TABLEs after it fail with "pending trigger events" on any DB with security feature links (v0.122.0 crash-looped there). The original only completed on DBs where the UPDATE matched no row, where firing zero pending events changes nothing; the hosted EU DB had the fixed file applied by hand under the original checksum. Heal the recorded checksum rather than crashing the upgrade.',
   },
   '2027-03-03-120000-cipp-native.sql': {
-    from: '43198ad7088af9380f63fd7809299085a0bda18d90dd00cbee7caf8ca97b9f52',
-    to: 'c45e232ef0975a60cd51cd7400a0e1688bba18ccfb1bc0a23ac0a9b1964f4907',
+    from: 'c45e232ef0975a60cd51cd7400a0e1688bba18ccfb1bc0a23ac0a9b1964f4907',
+    to: 'b1dd4e98ef8ccdccea4b51765ed0d40c164880643bf795656f1aafbf3ed46722',
     reason:
-      'cipp-hudu: elect system scope before the legacy cipp_connections -> cipp_integrations promotion INSERT. Under forced RLS that INSERT reads RLS-scoped cipp_connections and writes partner-scoped cipp_integrations, so on a connection that does not bypass RLS the write aborts with 42501. DBs that already applied the original never re-run it (the promotion is idempotent and already ran), so the added set_config line changes nothing for them; heal the recorded checksum rather than crashing the upgrade.',
+      'cipp-hudu: guard the legacy cipp_connections -> cipp_integrations promotion on to_regclass so a fresh install survives it. A fresh DB never ran the ee/cipp extension, so cipp_connections is absent and the unguarded SELECT failed with 42P01 before the first cipp migration could finish; the DO block skips the promotion when the table is missing and runs it unchanged when present. DBs that already applied the set_config version never re-run the promotion (it is idempotent and already ran), so the guard changes nothing for them; heal the recorded checksum rather than crashing the upgrade.',
   },
 };
 
