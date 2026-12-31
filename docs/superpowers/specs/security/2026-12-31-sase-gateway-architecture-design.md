@@ -46,7 +46,7 @@ This is added value for a later stage of growth. It must not become a service th
 
 Choices inside A:
 - **One gateway per customer, not shared gateways.** Costs slightly more and means more servers. In return, customers are separated by the virtual machine, an outage affects one customer, and sizing is per customer.
-- **Hub and spoke, not a mesh.** The 2026-06-20 feasibility study proposed a device mesh with our own coordinator and relays. Small customers need an exit and a few office resources, so a mesh adds NAT traversal and relay work they would not benefit from. That study's patch and file distribution ideas are unaffected.
+- **Hub and spoke, not a mesh.** The 2026-06-20 feasibility study proposed a device mesh with our own coordinator and relays. Small customers need an exit and a few office resources, so a mesh adds NAT traversal and relay work they would not benefit from. That study's patch and file distribution ideas are not decided here, but they assumed the mesh and would need another transport.
 - **Linux only.** A Windows connector was considered and dropped. Offices without Linux run the gateway as a virtual machine.
 
 ## 3. System overview
@@ -96,10 +96,10 @@ Two signatures, with different powers. Gateways and laptops check both.
 
 | Signed by | Covers | Cannot |
 |---|---|---|
-| **Breeze** | Customer state: device keys, grants, policy, with a version and an expiry | |
-| **Fleet controller** | Assignment: this customer is served by this gateway key at this address, with a number that only goes up | Add a device, change a grant, or extend an expiry |
+| **Breeze** | Customer state: device keys, office gateway keys, grants, policy, with a version and an expiry | |
+| **Fleet controller** | Assignment: this customer is served by this cloud gateway key at this address, with a number that only goes up | Add a device, change a grant, extend an expiry, or name an office gateway key |
 
-The controller passes customer state along but cannot change it. A gateway refuses state older than the newest version it has seen.
+The controller passes customer state along but cannot change it. A gateway refuses state older than the newest version it has seen. Where there is no controller, Breeze signs the assignment too.
 
 ### Installing it
 
@@ -167,7 +167,7 @@ Target: traffic flows again within 60 seconds **(call; unmeasured)**.
 | The network blocks the tunnel | The user is warned and must choose to continue unprotected, if the policy allows it **(call)** |
 | Another VPN is running | Stays off and reports the conflict **(call)** |
 | User pauses | Allowed for a set time if the policy permits |
-| Device isolated (#4618) | The tunnel is removed and normal DNS is restored before isolation is applied. It cannot reconnect until isolation is released and access is granted again |
+| Device isolated (`agent/internal/isolation`, #4618) | The tunnel is removed and normal DNS is restored before isolation is applied. It cannot reconnect until isolation is released and access is granted again |
 
 These states are enforced by the laptop's firewall, so there is no unprotected gap at startup, on wake or while reconnecting.
 
@@ -193,7 +193,7 @@ The exit needs a limit too, because the static IP may itself be trusted by Micro
 - **Only listed resources are reachable.** Each is a name, a target at a site, and ports. Everything else is invisible.
 - **Encrypted from laptop to office.** The cloud gateway carries this traffic but cannot read it or pretend to be a laptop. This keeps each laptop's identity intact up to the office.
 - **Checked twice.** The cloud gateway checks that a laptop may reach that office at all. The office gateway checks each resource.
-- **Grants go to devices or device groups in phase 2.** Device groups can span customers, so a group grant applies only to members in the resource's own organization, using the reviewed membership in `services/executionGroupMembers.ts`. Leaving the group removes access.
+- **Grants go to devices or device groups in phase 2.** Device groups can span customers, so a group grant applies only to members in the resource's own organization, using the reviewed membership in `apps/api/src/services/executionGroupMembers.ts`. Leaving the group removes access.
 - **Sign-in can be added later.** The grant model has a place for "and this person has signed in" from the start.
 - **Health is continuous.** An isolated, removed or unhealthy laptop loses access during a session.
 - **No address clashes.** Phase 1 reserves separate address ranges for laptops, resources and site routing, even though only the first is used yet. Laptops reach resources by name, and each name maps to a reserved address.
@@ -204,7 +204,7 @@ The exit needs a limit too, because the static IP may itself be trusted by Micro
 | Gate | Test | Pass | If it fails |
 |---|---|---|---|
 | 1. Speed | Full path through a gateway to the internet, both directions, one and several connections, at least 10 minutes, each candidate size | About 900 Mbps with several connections, on a size the owner finds affordable for a five-person customer | Revisit shared gateways, or a provider that allows them |
-| 2. Failover | A real laptop recovers over UDP and over TCP 443 with the Breeze API turned off. A recently revoked laptop does not | 60 seconds | Over 5 minutes: a standby per customer instead of shared spares |
+| 2. Failover | A real laptop recovers over UDP and over TCP 443 with the Breeze API turned off. A recently revoked laptop does not | 60 seconds | Up to 5 minutes: tune and test again. Over 5 minutes: a standby per customer instead of shared spares |
 | 3. IP reputation | Real provider IPs against a Microsoft 365 location rule and a list of banks and common sites agreed beforehand | The Microsoft 365 rule works, and at least 9 of 10 sites work normally **(call)** | Try the next provider, then an own IP block |
 | 4. Support | The owner judges that there is enough support staff for this to add value and not worry | Owner's decision | Wait |
 
@@ -228,9 +228,9 @@ Every tenant table follows `docs/agents/tenancy-rls.md`. Laptop keys and grants 
 
 | Broken into | Can | Cannot |
 |---|---|---|
-| Cloud gateway | See and alter that customer's internet traffic as it passes | Read office traffic, or reach other customers |
+| Cloud gateway | See and alter that customer's internet traffic as it passes, and send its own from the customer's static IP | Read office traffic, or reach other customers |
 | Office gateway | Reach what that machine can reach on the office network | Reach other customers |
-| Fleet controller | Disrupt service, or put a false gateway in the path of internet traffic. Read the cached customer state | Add devices or grants, or read office traffic |
+| Fleet controller | Disrupt service, or put a false gateway in the path of internet traffic, and send its own from a customer's static IP. Read the cached customer state, or give a new spare an older version that has not expired | Add devices or grants, or read office traffic |
 | Breeze API | Grant access inside customers' offices | Use provider credentials directly |
 
 The API row is the most serious. MFA and audit on grant changes protect against a stolen login, not a compromised API. The normal agent can already run commands as root on managed machines, so this adds no new class of risk, but it does add another way in. Office gateways run that agent too, so they carry the same risk.
@@ -244,7 +244,7 @@ An office gateway must not be isolated like an ordinary device. Linux isolation 
 | Phase | Delivers |
 |---|---|
 | 0 | The gates in §9 |
-| 1. Internet protection | Hosted only. Cloud gateway with exit role, controller with DigitalOcean, failover, static IP, Windows laptop tunnel, policy, tray status. Then macOS |
+| 1. Internet protection | Hosted only. Cloud gateway with exit role, controller with DigitalOcean, failover, static IP, Windows laptop tunnel, marked always-on devices as site witnesses, policy, tray status. Then macOS |
 | 2. Office access | Office gateway with connector and exit roles, resources, grants, install images. The one-command install also opens this to self-hosters |
 | 3. Whole office and filtering | Site router role, DNS and web filtering built on the existing DNS integrations |
 | Later | Sign-in per resource, phones, nearest exit, inspection through a partner or our own |
