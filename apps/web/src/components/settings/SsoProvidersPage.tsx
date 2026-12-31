@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
-import SsoProviderForm, { offeredDefaultRoles, type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
+import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
+import { changedSsoFields, storedFormValues } from './ssoProviderValues';
 import SsoLockoutDialog, { type EnforcementPreflight } from './SsoLockoutDialog';
 import SsoTestResult, { type SsoConnectionTest, type SsoTestAnswer } from './SsoTestResult';
 import { useDiscardGuard } from './useDiscardGuard';
@@ -20,6 +21,7 @@ import { getJwtClaims } from '../../lib/authScope';
 import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { showToast } from '../shared/Toast';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { extractApiError } from '../../lib/apiError';
 import { replaceUrl } from '../../lib/replaceUrl';
@@ -60,6 +62,16 @@ export default function SsoProvidersPage() {
   const [editLoadError, setEditLoadError] = useState<{ provider: SsoProvider; message?: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
+  // The organization of the open form is gone. The ref is for answers that arrive later.
+  const [formOrgGone, setFormOrgGone] = useState(false);
+  const formOrgGoneRef = useRef(false);
+  const markFormOrgGone = (gone: boolean) => {
+    formOrgGoneRef.current = gone;
+    setFormOrgGone(gone);
+  };
+  // One activation or deactivation at a time: the answer of a second one could
+  // take the place of a question that is being read.
+  const [statusBusy, setStatusBusy] = useState(false);
   // Shown in the open form, or in a window of its own from the list.
   const [connectionTest, setConnectionTest] = useState<SsoConnectionTest | null>(null);
   // #4068: the lockout confirm renders as an OVERLAY on top of whatever is
@@ -67,7 +79,9 @@ export default function SsoProvidersPage() {
   // has no modal at all), so it's independent of modalMode.
   const [enforcePreflight, setEnforcePreflight] = useState<EnforcementPreflight | null>(null);
   const [pendingEnforceAction, setPendingEnforceAction] = useState<PendingEnforceAction | null>(null);
-  // An edit that changes the issuer or type of a provider still on the shared
+  // Counts the lockout questions: the tick belongs to one of them.
+  const [lockoutQuestion, setLockoutQuestion] = useState(0);
+  // An edit that changes the issuer of a provider still on the shared
   // redirect URI moves it to its own redirect URI on save (the API does this in
   // the same write). Hold the values until the administrator confirms.
   const [pendingRepoint, setPendingRepoint] = useState<SsoProviderFormValues | null>(null);
@@ -185,7 +199,9 @@ export default function SsoProvidersPage() {
       if (!response.ok) return;
       const data = await response.json();
       if (seq !== rolesSeq.current) return;
-      setRoles(data.roles ?? data.data ?? []);
+      const read = data.roles ?? data.data;
+      if (!Array.isArray(read)) return;
+      setRoles(read);
       setRolesRead(true);
     } catch {
       // The form works without them: a stored role stays, and says its name was not read.
@@ -211,14 +227,21 @@ export default function SsoProvidersPage() {
   // org-scoped roles load without a manual reload.
   const orgScope = useOrgScope();
   const shownScope = useRef<string | null>(null);
+  const shownOrg = useRef<string | null>(null);
   useEffect(() => {
     const scope = orgScope.ready ? `${orgScope.scope}:${orgScope.orgId}` : null;
     if (shownScope.current !== null && scope !== shownScope.current) {
-      // Nothing of the former organization stays: a form left open would write to the new one.
-      closeEverything.current();
+      // A refresh of the list can choose another organization by itself, without the
+      // question that a switch by the person asks.
+      const gone = shownOrg.current !== null
+        && !useOrgStore.getState().organizations.some(({ id }) => id === shownOrg.current);
+      leaveOrganization.current(gone);
       setProviders([]);
     }
-    if (scope !== null) shownScope.current = scope;
+    if (scope !== null) {
+      shownScope.current = scope;
+      shownOrg.current = orgScope.orgId;
+    }
     reload();
     fetchPresets();
     fetchRoles();
@@ -229,6 +252,40 @@ export default function SsoProvidersPage() {
   const openSeq = useRef(0);
   // Counts the switches of the organization, for answers that belong to no window.
   const switchSeq = useRef(0);
+  // Whoever leaves the page has no window any more either.
+  useEffect(() => () => {
+    openSeq.current++;
+    switchSeq.current++;
+  }, []);
+
+  // An answer that comes after its window is gone names the provider it is about.
+  // `special` asks for a next step in that window: then only the failure is told.
+  const outcomeOf = (name: string, failed: string, isGone: () => boolean, special?: (code: string) => string | undefined) =>
+    (code: string, message: string) => {
+      const text = special?.(code);
+      if (!isGone()) return text;
+      return text ? failed : t('ssoProvidersPage.outcomeOf', { name, message });
+    };
+
+  // Only the latest request may end the busy state: after a switch of the
+  // organization the former one can still be on its way.
+  const submitSeq = useRef(0);
+  const startSubmit = () => {
+    const run = ++submitSeq.current;
+    setSubmitting(true);
+    return () => { if (run === submitSeq.current) setSubmitting(false); };
+  };
+  const statusSeq = useRef(0);
+  const statusRunning = useRef(false);
+  const startStatusChange = () => {
+    const run = ++statusSeq.current;
+    const set = (busy: boolean) => {
+      statusRunning.current = busy;
+      setStatusBusy(busy);
+    };
+    set(true);
+    return () => { if (run === statusSeq.current) set(false); };
+  };
 
   const handleAdd = () => {
     openSeq.current++;
@@ -254,9 +311,14 @@ export default function SsoProvidersPage() {
     setModalMode('edit');
   };
 
-  const testConnection = async (provider: SsoProvider, issuer: string | null) => {
+  const testConnection = async (provider: SsoProvider) => {
     const seq = openSeq.current;
-    setConnectionTest({ issuer, answer: null });
+    setConnectionTest({ issuer: null, answer: null });
+    // The server tests the issuer that is saved now, and somebody else may have
+    // saved another one since the page read it.
+    const read = await fetchProviderDetails(provider.id);
+    if (seq !== openSeq.current) return;
+    const issuer: string | null = ('details' in read && read.details.issuer) || null;
     let answer: SsoTestAnswer;
     try {
       // runaction-exempt: read-only connection test — the outcome is drawn in
@@ -275,7 +337,7 @@ export default function SsoProvidersPage() {
     openSeq.current++;
     setSelectedProvider(provider);
     setModalMode('test');
-    void testConnection(provider, provider.issuer || null);
+    void testConnection(provider);
   };
 
   // #4068: who loses sign-in if enforcement goes live for this change.
@@ -314,6 +376,7 @@ export default function SsoProvidersPage() {
   const openLockoutConfirm = (preflight: EnforcementPreflight, action: PendingEnforceAction) => {
     setEnforcePreflight(preflight);
     setPendingEnforceAction(action);
+    setLockoutQuestion((count) => count + 1);
   };
 
   const closeLockoutConfirm = () => {
@@ -323,21 +386,24 @@ export default function SsoProvidersPage() {
 
   const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
     const seq = switchSeq.current;
+    const done = startStatusChange();
+    const failed = t('ssoProvidersPage.failedToUpdateProviderStatus', { name: provider.name });
     try {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${provider.id}/status`, {
           method: 'POST',
           body: JSON.stringify({ status: newStatus, ...(acknowledgeLockout ? { acknowledgeLockout: true } : {}) })
         }),
-        errorFallback: t('ssoProvidersPage.failedToUpdateProviderStatus'),
+        errorFallback: failed,
         successMessage: newStatus === 'active'
-          ? t('ssoProvidersPage.providerEnabled')
-          : t('ssoProvidersPage.providerDisabled'),
+          ? t('ssoProvidersPage.providerEnabled', { name: provider.name })
+          : t('ssoProvidersPage.providerDisabled', { name: provider.name }),
         // Same softening as the save path: the raw 409 message is written for
         // API callers, the web user gets the confirm dialog instead (below).
-        friendly: (code) => code === 'sso_enforcement_lockout_confirmation_required'
-          ? t('ssoProvidersPage.enforceLockoutConfirmationNeeded')
-          : undefined,
+        friendly: outcomeOf(provider.name, failed, () => seq !== switchSeq.current, (code) =>
+          code === 'sso_enforcement_lockout_confirmation_required'
+            ? t('ssoProvidersPage.enforceLockoutConfirmationNeeded')
+            : undefined),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
@@ -355,14 +421,19 @@ export default function SsoProvidersPage() {
         }
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
+    } finally {
+      done();
     }
   };
 
   const handleToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive') => {
+    if (statusRunning.current) return;
     // Activating an enforcing provider is a lockout moment — preflight it.
     if (newStatus === 'active' && provider.enforceSSO) {
       const seq = switchSeq.current;
+      const done = startStatusChange();
       const preflight = await fetchEnforcementPreflight({ providerId: provider.id });
+      done();
       if (preflight === 'aborted' || seq !== switchSeq.current) return;
       if (preflight !== 'unavailable' && preflight.unlinkedCount > 0) {
         openLockoutConfirm(preflight, { kind: 'activate', provider });
@@ -385,22 +456,35 @@ export default function SsoProvidersPage() {
     setSelectedProviderDetails(null);
     setConnectionTest(null);
     setFormDirty(false);
+    markFormOrgGone(false);
   };
 
-  const closeEverything = useRef(() => {});
-  closeEverything.current = () => {
+  // Nothing of the former organization stays: a form left open would write to the
+  // new one. Only what was typed is kept when nobody was asked, so it can be copied.
+  const leaveOrganization = useRef((_gone: boolean) => {});
+  leaveOrganization.current = (gone) => {
     switchSeq.current++;
-    handleCloseModal();
+    statusSeq.current++;
+    statusRunning.current = false;
+    setStatusBusy(false);
     closeLockoutConfirm();
     setPendingRepoint(null);
     setEditLoadError(null);
+    if (gone && formDirty && (modalMode === 'add' || modalMode === 'edit')) {
+      // A partner-wide provider does not hang on the organization: its form goes on.
+      if (!editsPartnerWide) markFormOrgGone(true);
+      return;
+    }
+    submitSeq.current++;
+    setSubmitting(false);
+    handleCloseModal();
   };
 
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
   useUnsavedForms({ dirty: formDirty });
 
   const handleTestFromForm = () => {
-    if (selectedProvider) void testConnection(selectedProvider, selectedProviderDetails?.issuer || null);
+    if (selectedProvider) void testConnection(selectedProvider);
   };
 
   // A provider's owner is fixed; a new one has the owner chosen in the form.
@@ -409,10 +493,7 @@ export default function SsoProvidersPage() {
   const handleSubmit = async (values: SsoProviderFormValues) => {
     const repointsSharedProvider = modalMode === 'edit'
       && selectedProviderDetails?.callback?.redirectUriMode === 'shared'
-      && (
-        (values.issuer || '') !== (selectedProviderDetails?.issuer || '')
-        || values.type !== selectedProviderDetails?.type
-      );
+      && (values.issuer || '') !== (selectedProviderDetails?.issuer || '');
     if (repointsSharedProvider) {
       setPendingRepoint(values);
       return;
@@ -442,10 +523,10 @@ export default function SsoProvidersPage() {
       && (selectedProviderDetails?.status ?? selectedProvider?.status) === 'active';
     if (newlyEnforcing && selectedProvider) {
       const seq = openSeq.current;
-      setSubmitting(true);
+      const done = startSubmit();
       const preflight = await fetchEnforcementPreflight({ providerId: selectedProvider.id });
-      setSubmitting(false);
-      if (preflight === 'aborted' || seq !== openSeq.current) return;
+      done();
+      if (preflight === 'aborted' || seq !== openSeq.current || formOrgGoneRef.current) return;
       if (preflight !== 'unavailable' && preflight.unlinkedCount > 0) {
         openLockoutConfirm(preflight, { kind: 'save', values });
         return;
@@ -456,46 +537,32 @@ export default function SsoProvidersPage() {
 
   const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean) => {
     const seq = openSeq.current;
-    setSubmitting(true);
-    try {
-      const url = modalMode === 'edit' && selectedProvider
-        ? `/sso/providers/${selectedProvider.id}`
-        : '/sso/providers';
-      const method = modalMode === 'edit' ? 'PATCH' : 'POST';
-
-      // Don't send empty client secret on edit
-      const payload: Record<string, unknown> = { ...values };
-      payload.stepUpAcr = values.stepUpAcr?.trim() || null;
-      if (modalMode === 'edit') {
-        if (!payload.clientSecret) delete payload.clientSecret;
-        // A stored role that is not offered is refused, or was not read: left
-        // out, the server keeps it and saves the rest. An offered one is sent
-        // again, which renews the administrator who stands behind it.
-        const stored = selectedProviderDetails?.defaultRoleId;
-        if (stored && values.defaultRoleId === stored
-          && (editsPartnerWide || !offeredDefaultRoles(roles).some((role) => role.id === stored))) {
-          delete payload.defaultRoleId;
-        }
-        // ownerScope is create-only (the update schema omits it); never PATCH it.
-        delete payload.ownerScope;
-        // New providers are always created as OIDC, and a provider's type is
-        // immutable, so it is never PATCHed. The form's value is always 'oidc',
-        // which would be refused for a provider stored as SAML before SAML
-        // setup was removed; omitting it keeps those providers editable.
-        delete payload.type;
-        // #4068: confirm-through for the API's lockout guard. Only PATCH (and
-        // the status route) accept it — a create can't lock anyone out because
-        // providers are born inactive.
-        if (acknowledgeLockout) payload.acknowledgeLockout = true;
+    const editing = modalMode === 'edit' && selectedProvider !== null;
+    let payload: Record<string, unknown>;
+    if (editing) {
+      payload = changedSsoFields(values, selectedProviderDetails);
+      if (Object.keys(payload).length === 0) {
+        showToast({ type: 'info', message: t('ssoProvidersPage.nothingToSave') });
+        handleCloseModal();
+        return;
       }
-
-      // A partner-wide provider creates no accounts, so it stores no choice
-      // about them. Only a role stored earlier can be removed.
-      if (editsPartnerWide || (modalMode === 'add' && values.ownerScope === 'partner')) {
+      // #4068: confirm-through for the API's lockout guard. Only PATCH (and
+      // the status route) accept it — a create can't lock anyone out because
+      // providers are born inactive.
+      if (acknowledgeLockout) payload.acknowledgeLockout = true;
+    } else {
+      payload = { ...values, stepUpAcr: values.stepUpAcr?.trim() || null };
+      delete payload.renewDefaultRole;
+      // A partner-wide provider creates no accounts, so no choice about them is sent.
+      if (values.ownerScope === 'partner') {
         delete payload.autoProvision;
-        if (!(editsPartnerWide && selectedProviderDetails?.defaultRoleId)) delete payload.defaultRoleId;
+        delete payload.defaultRoleId;
       }
+    }
 
+    const done = startSubmit();
+    const failed = t('ssoProvidersPage.failedToSaveProvider', { name: values.name });
+    try {
       // A blank optional field (e.g. defaultRoleId reset to "Select a role",
       // issuer backspaced out) is posted as '' here. The API normalizes ''
       // to an explicit NULL — clearing the column — rather than leaving it
@@ -503,15 +570,18 @@ export default function SsoProvidersPage() {
       // default role. Mutation outcome (success or failure) must always
       // reach the user — runAction is the repo convention for that.
       await runAction({
-        request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
-        errorFallback: t('ssoProvidersPage.failedToSaveProvider'),
-        successMessage: modalMode === 'edit'
-          ? t('ssoProvidersPage.providerUpdated')
-          : t('ssoProvidersPage.providerCreated'),
+        request: () => fetchWithAuth(
+          editing ? `/sso/providers/${selectedProvider.id}` : '/sso/providers',
+          { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(payload) }
+        ),
+        errorFallback: failed,
+        successMessage: editing
+          ? t('ssoProvidersPage.providerUpdated', { name: values.name })
+          : t('ssoProvidersPage.providerCreated', { name: values.name }),
         // The raw 409 message is written for API callers ("resend with
         // acknowledgeLockout: true") — the web user gets the confirm dialog
         // instead (below), so soften the toast to match.
-        friendly: (code) => {
+        friendly: outcomeOf(values.name, failed, () => seq !== openSeq.current || formOrgGoneRef.current, (code) => {
           if (code === 'sso_enforcement_lockout_confirmation_required') {
             return t('ssoProvidersPage.enforceLockoutConfirmationNeeded');
           }
@@ -521,10 +591,12 @@ export default function SsoProvidersPage() {
             return t('ssoProvidersPage.providerNeedsOrganization');
           }
           return undefined;
-        },
+        }),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      // Reads the organization that is selected now. After a switch too: a
+      // partner-wide provider stands in every organization's list.
       await fetchProviders();
       if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
@@ -534,7 +606,7 @@ export default function SsoProvidersPage() {
       // can actually proceed — never leave them looping on a toast.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
-        if (seq !== openSeq.current) return;
+        if (seq !== openSeq.current || formOrgGoneRef.current) return;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'save', values });
           return;
@@ -542,7 +614,7 @@ export default function SsoProvidersPage() {
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {
-      setSubmitting(false);
+      done();
     }
   };
 
@@ -560,21 +632,26 @@ export default function SsoProvidersPage() {
   const handleConfirmDelete = async () => {
     if (!selectedProvider) return;
     const seq = openSeq.current;
-    setSubmitting(true);
+    const { name } = selectedProvider;
+    const done = startSubmit();
+    const failed = t('ssoProvidersPage.failedToDeleteProvider', { name });
     try {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${selectedProvider.id}`, { method: 'DELETE' }),
-        errorFallback: t('ssoProvidersPage.failedToDeleteProvider'),
-        successMessage: t('ssoProvidersPage.providerDeleted'),
+        errorFallback: failed,
+        successMessage: t('ssoProvidersPage.providerDeleted', { name }),
+        friendly: outcomeOf(name, failed, () => seq !== openSeq.current),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      // Reads the organization that is selected now. After a switch too: a
+      // partner-wide provider stands in every organization's list.
       await fetchProviders();
       if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {
-      setSubmitting(false);
+      done();
     }
   };
 
@@ -652,6 +729,7 @@ export default function SsoProvidersPage() {
                 onTest={handleTest}
                 onToggleStatus={handleToggleStatus}
                 onDelete={handleDelete}
+                statusBusy={statusBusy}
               />
             )}
           </>
@@ -681,7 +759,7 @@ export default function SsoProvidersPage() {
             {t('ssoCallbackAddress.newProviderNote')}
           </p>
         )}
-        {modalMode === 'edit' && selectedProvider && selectedProviderDetails?.callback && (
+        {modalMode === 'edit' && selectedProvider && selectedProviderDetails?.callback && !formOrgGone && (
           <SsoCallbackAddressPanel
             providerId={selectedProvider.id}
             callback={selectedProviderDetails.callback}
@@ -698,31 +776,7 @@ export default function SsoProvidersPage() {
           onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}
           presets={presets}
           roles={roles}
-          defaultValues={
-            selectedProviderDetails
-              ? {
-                  name: selectedProviderDetails.name,
-                  preset: selectedProviderDetails.preset || '',
-                  issuer: selectedProviderDetails.issuer || '',
-                  clientId: selectedProviderDetails.clientId || '',
-                  clientSecret: '',
-                  scopes: selectedProviderDetails.scopes || 'openid profile email',
-                  // Every field of the form has a value, or a change that is taken back would stay a change.
-                  attributeMapping: {
-                    firstName: '',
-                    lastName: '',
-                    groups: '',
-                    ...(selectedProviderDetails.attributeMapping || { email: 'email', name: 'name' })
-                  },
-                  autoProvision: selectedProviderDetails.autoProvision ?? true,
-                  defaultRoleId: selectedProviderDetails.defaultRoleId || '',
-                  allowedDomains: selectedProviderDetails.allowedDomains || '',
-                  enforceSSO: selectedProviderDetails.enforceSSO ?? false,
-                  trustsIdpMfa: selectedProviderDetails.trustsIdpMfa ?? false,
-                  stepUpAcr: selectedProviderDetails.stepUpAcr ?? ''
-                }
-              : undefined
-          }
+          defaultValues={selectedProviderDetails ? storedFormValues(selectedProviderDetails) : undefined}
           submitLabel={modalMode === 'add'
             ? t('ssoProvidersPage.createProvider')
             : t('ssoProvidersPage.saveChanges')}
@@ -731,6 +785,7 @@ export default function SsoProvidersPage() {
           onDirtyChange={setFormDirty}
           partnerWide={editsPartnerWide}
           rolesRead={rolesRead}
+          organizationGone={formOrgGone}
           isEditing={modalMode === 'edit'}
           hasClientSecret={selectedProviderDetails?.hasClientSecret}
           showOwnerScope={isPartnerScope}
@@ -801,6 +856,7 @@ export default function SsoProvidersPage() {
 
       {enforcePreflight && pendingEnforceAction && (
         <SsoLockoutDialog
+          key={lockoutQuestion}
           preflight={enforcePreflight}
           onClose={closeLockoutConfirm}
           onConfirm={() => void handleConfirmEnforceLockout()}

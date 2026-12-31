@@ -3641,7 +3641,8 @@
       "fixes": "correções",
       "applications": "aplicativos",
       "alerts": "alertas",
-      "deviceGroups": "grupos de dispositivos"
+      "deviceGroups": "grupos de dispositivos",
+      "virtualMachines": "máquinas virtuais"
     }
   },
   "filterBar": {

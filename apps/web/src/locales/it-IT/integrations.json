@@ -1540,7 +1540,7 @@
       "moveMessage": "Gli endpoint sincronizzati di questo tenant vengono rimossi da {{from}} e i suoi rilevamenti restano lì come cronologia scollegata. Endpoint e rilevamenti vengono sincronizzati di nuovo in {{to}}.",
       "moveConfirm": "Sposta tenant",
       "unmapTitle": "Rimuovere l'associazione di {{tenant}}?",
-      "unmapMessage": "Gli endpoint sincronizzati di questo tenant vengono rimossi da {{from}} e i suoi rilevamenti restano lì come cronologia scollegata. Nulla viene assegnato a un cliente finché il tenant non viene associato di nuovo.",
+      "unmapMessage": "Gli endpoint sincronizzati di questo tenant vengono rimossi da {{from}} e i suoi rilevamenti restano lì come cronologia scollegata. I dati di installazione che Breeze ha salvato per questo tenant vengono eliminati. Nulla viene assegnato a un cliente finché il tenant non viene associato di nuovo. Una nuova sincronizzazione ripristina allora solo ciò che questo provider offre.",
       "unmapConfirm": "Rimuovi associazione"
     },
     "createdToast": "Connessione aggiunta",

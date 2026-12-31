@@ -15,7 +15,7 @@ export type SsoTestAnswer = {
   };
 };
 
-/** `null` while the test runs. `issuer` is the saved URL: the server tests nothing else. */
+/** `null` while the test runs. `issuer` is the URL that was saved when the test started, or null when that is unknown. */
 export type SsoConnectionTest = { issuer: string | null; answer: SsoTestAnswer | null };
 
 const BOX = 'flex items-start gap-3 rounded-md border p-4 text-sm';
@@ -44,7 +44,8 @@ export default function SsoTestResult({ test, unsaved = false }: { test: SsoConn
               : <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden="true" />}
             <div className="min-w-0">
               <p className="font-medium">{t('ssoTestResult.reached')}</p>
-              <p className="mt-1 break-words">{t('ssoTestResult.reachedDetail', { issuer: issuer ?? discovery.issuer })}</p>
+              <p className="mt-1 break-words">{t('ssoTestResult.reachedDetail')}</p>
+              {usedIssuer}
               {otherIssuer && (
                 <p className="mt-1 break-words font-medium" data-testid="sso-test-other-issuer">
                   {t('ssoTestResult.otherIssuer', { issuer: otherIssuer })}</p>

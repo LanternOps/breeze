@@ -29,6 +29,8 @@ type SsoProviderListProps = {
   onTest?: (provider: SsoProvider) => void;
   onToggleStatus?: (provider: SsoProvider, newStatus: 'active' | 'inactive') => void;
   onDelete?: (provider: SsoProvider) => void;
+  /** One activation or deactivation is under way. */
+  statusBusy?: boolean;
 };
 
 const typeLabels: Record<SsoProvider['type'], string> = {
@@ -57,7 +59,8 @@ export default function SsoProviderList({
   onEdit,
   onTest,
   onToggleStatus,
-  onDelete
+  onDelete,
+  statusBusy = false
 }: SsoProviderListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
@@ -230,7 +233,8 @@ export default function SsoProviderList({
                             provider,
                             provider.status === 'active' ? 'inactive' : 'active'
                           )}
-                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
+                          disabled={statusBusy}
+                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {provider.status === 'active' ? t('ssoProviderList.deactivate') : t('ssoProviderList.activate')}
                         </button>

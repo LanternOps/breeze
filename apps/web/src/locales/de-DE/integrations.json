@@ -1540,7 +1540,7 @@
       "moveMessage": "Die synchronisierten Endpoints dieses Mandanten werden aus {{from}} entfernt, seine Erkennungen bleiben dort als getrennter Verlauf. Endpoints und Erkennungen werden unter {{to}} erneut synchronisiert.",
       "moveConfirm": "Mandanten verschieben",
       "unmapTitle": "Zuordnung von {{tenant}} aufheben?",
-      "unmapMessage": "Die synchronisierten Endpoints dieses Mandanten werden aus {{from}} entfernt, seine Erkennungen bleiben dort als getrennter Verlauf. Bis der Mandant wieder zugeordnet ist, wird nichts einem Kunden zugewiesen.",
+      "unmapMessage": "Die synchronisierten Endpoints dieses Mandanten werden aus {{from}} entfernt, seine Erkennungen bleiben dort als getrennter Verlauf. Die Installationsdaten, die Breeze für diesen Mandanten gespeichert hat, werden gelöscht. Bis der Mandant wieder zugeordnet ist, wird nichts einem Kunden zugewiesen. Eine neue Synchronisierung bringt dann nur zurück, was dieser Anbieter bereitstellt.",
       "unmapConfirm": "Zuordnung aufheben"
     },
     "createdToast": "Verbindung hinzugefügt",

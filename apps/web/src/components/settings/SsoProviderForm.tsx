@@ -34,6 +34,8 @@ const createSsoProviderSchema = (t: TFunction) => z.object({
   }),
   autoProvision: z.boolean(),
   defaultRoleId: z.string().optional(),
+  // Not a setting: the person's choice to save an unchanged role again.
+  renewDefaultRole: z.boolean().optional(),
   allowedDomains: z.string().optional(),
   enforceSSO: z.boolean(),
   // #4018: whether Breeze accepts the IdP's own MFA assertion (`amr: mfa` or
@@ -100,6 +102,8 @@ type SsoProviderFormProps = {
   partnerWide?: boolean;
   /** `roles` is the server's answer, not the empty start or a failed read. */
   rolesRead?: boolean;
+  /** The organization of this form is gone: what was typed stays readable, and nothing is saved. */
+  organizationGone?: boolean;
   isEditing?: boolean;
   hasClientSecret?: boolean;
   /** Show the ownership-scope selector (create-only, partner-scope users). */
@@ -185,6 +189,7 @@ export default function SsoProviderForm({
   onDirtyChange,
   partnerWide = false,
   rolesRead = false,
+  organizationGone = false,
   isEditing,
   hasClientSecret,
   showOwnerScope = false,
@@ -231,6 +236,7 @@ export default function SsoProviderForm({
       },
       autoProvision: true,
       defaultRoleId: '',
+      renewDefaultRole: false,
       allowedDomains: '',
       enforceSSO: false,
       trustsIdpMfa: false,
@@ -242,6 +248,7 @@ export default function SsoProviderForm({
 
   const enforceSSO = useWatch({ control, name: 'enforceSSO' });
   const ownerScope = useWatch({ control, name: 'ownerScope' });
+  const chosenRoleId = useWatch({ control, name: 'defaultRoleId' });
 
   useEffect(() => onDirtyChange?.(isDirty), [onDirtyChange, isDirty]);
   const testing = connectionTest !== null && connectionTest.answer === null;
@@ -254,11 +261,12 @@ export default function SsoProviderForm({
   const storedRoleId = (isEditing && defaultValues?.defaultRoleId) || '';
   const storedRole = roles.find((role) => role.id === storedRoleId);
   const storedRoleIsOffered = offeredRoles.some((role) => role.id === storedRoleId);
-  // With a refused role every sign-in with the provider ends in an error. A partner's
-  // role that is not in the list is not judged: its name alone is unknown.
+  // The server looks the role up at every sign-in, also of people who have an account, and
+  // ends it with an error when the role is gone or not one that this provider may use.
   const storedRoleRefused = rolesRead && storedRoleId !== '' && (createsNoAccounts
-    ? storedRole !== undefined && (storedRole.scope !== 'partner' || Boolean(storedRole.isSystem))
+    ? storedRole?.scope !== 'partner' || Boolean(storedRole.isSystem)
     : !storedRoleIsOffered);
+  const canRenewRole = storedRoleIsOffered && chosenRoleId === storedRoleId;
   const showsDefaultRole = !createsNoAccounts || storedRoleId !== '';
 
   // `initialOwnerScope` only seeds the form at mount. If availability changes
@@ -343,7 +351,7 @@ export default function SsoProviderForm({
     <form
       onSubmit={handleSubmit(async values => {
         // Enter in a field submits even while the Save button is disabled.
-        if (noOwnerAvailable) return;
+        if (noOwnerAvailable || organizationGone) return;
         await onSubmit?.(values);
       })}
       className="space-y-6"
@@ -598,7 +606,12 @@ export default function SsoProviderForm({
         <div className="space-y-4">
           {createsNoAccounts ? (
             <p className="text-sm" data-testid="sso-partner-invite-note">
-              {t('ssoProviderForm.partnerCreatesNoAccounts')}</p>
+              {t('ssoProviderForm.partnerCreatesNoAccounts')}
+              {isEditing && defaultValues?.autoProvision && (
+                <span className="mt-1 block text-muted-foreground" data-testid="sso-stored-auto-provision">
+                  {t('ssoProviderForm.storedAutoProvisionHasNoEffect', { setting: t('ssoProviderForm.autoProvisionUsers') })}</span>
+              )}
+            </p>
           ) : (
             <label className="flex items-start gap-3">
               <input
@@ -627,7 +640,8 @@ export default function SsoProviderForm({
                   {createsNoAccounts ? t('ssoProviderForm.noDefaultRole') : t('ssoProviderForm.selectARole')}</option>
                 {/* One element before and after the roles are read, or the browser would drop the choice. */}
                 {storedRoleId !== '' && (
-                  <option value={storedRoleId}>{storedRole?.name ?? t('ssoProviderForm.storedRoleUnknown')}</option>
+                  <option value={storedRoleId}>{storedRole?.name
+                    ?? (rolesRead ? t('ssoProviderForm.storedRoleNotFound') : t('ssoProviderForm.storedRoleUnknown'))}</option>
                 )}
                 {offeredRoles.filter((role) => role.id !== storedRoleId).map(role => (
                   <option key={role.id} value={role.id}>
@@ -637,6 +651,7 @@ export default function SsoProviderForm({
               </select>
               {storedRoleRefused ? (
                 <p className="text-sm text-warning-ink" data-testid="sso-stored-role-refused">
+                  {!storedRole && <span className="block">{t('ssoProviderForm.storedRoleGone')}</span>}
                   {createsNoAccounts
                     ? t('ssoProviderForm.storedPartnerRoleRefused', { none: t('ssoProviderForm.noDefaultRole') })
                     : t('ssoProviderForm.storedRoleRefused')}</p>
@@ -645,6 +660,19 @@ export default function SsoProviderForm({
                   {createsNoAccounts
                     ? t('ssoProviderForm.partnerRoleIsNotGiven')
                     : t('ssoProviderForm.roleAssignedToAutoProvisionedUsers')}</p>
+              )}
+              {canRenewRole && (
+                <div className="space-y-1" data-testid="sso-renew-role">
+                  <p className="text-xs text-muted-foreground">{t('ssoProviderForm.roleNeedsItsAdministrator')}</p>
+                  <label className="flex items-start gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                      {...register('renewDefaultRole')}
+                    />
+                    {t('ssoProviderForm.renewDefaultRole')}
+                  </label>
+                </div>
               )}
             </div>
           )}
@@ -744,6 +772,11 @@ export default function SsoProviderForm({
         </div>
       )}
 
+      {organizationGone && (
+        <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="sso-form-organization-gone">
+          {t('ssoProviderForm.organizationGone')}</p>
+      )}
+
       {/* Form Actions */}
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
         {onTestConnection && (
@@ -777,7 +810,7 @@ export default function SsoProviderForm({
           <button
             type="submit"
             data-testid="provider-save"
-            disabled={isLoading || noOwnerAvailable}
+            disabled={isLoading || noOwnerAvailable || organizationGone}
             className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {isLoading ? t('ssoProviderForm.saving') : submitLabel ?? t('ssoProviderForm.saveProvider')}

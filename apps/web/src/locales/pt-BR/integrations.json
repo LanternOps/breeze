@@ -1540,7 +1540,7 @@
       "moveMessage": "Os endpoints sincronizados deste locatário são removidos de {{from}}, e as detecções permanecem lá como histórico desvinculado. Endpoints e detecções são sincronizados novamente em {{to}}.",
       "moveConfirm": "Mover locatário",
       "unmapTitle": "Remover o mapeamento de {{tenant}}?",
-      "unmapMessage": "Os endpoints sincronizados deste locatário são removidos de {{from}}, e as detecções permanecem lá como histórico desvinculado. Nada é atribuído a um cliente até que o locatário seja mapeado novamente.",
+      "unmapMessage": "Os endpoints sincronizados deste locatário são removidos de {{from}}, e as detecções permanecem lá como histórico desvinculado. Os dados do instalador que o Breeze armazenou para este locatário são excluídos. Nada é atribuído a um cliente até que o locatário seja mapeado novamente. Uma nova sincronização então traz de volta somente o que este provedor oferece.",
       "unmapConfirm": "Remover mapeamento"
     },
     "createdToast": "Conexão adicionada",

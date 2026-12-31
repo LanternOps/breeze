@@ -23,7 +23,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast }));
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => claims.current }));
 
-import { useOrgStore } from '../../stores/orgStore';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import SsoProvidersPage from './SsoProvidersPage';
 
 type Init = { method?: string; body?: string };
@@ -63,6 +63,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   showToast.mockClear();
   scopeRef.current = org('org-1');
+  useOrgStore.setState({ organizations: ['org-1', 'org-2'].map((id) => ({ id, name: id })) as unknown as Organization[] });
   claims.current = { scope: 'partner', partnerId: 'p-1', orgId: null };
   answers = {
     'GET /sso/providers': () => json({ data: [row({})] }),
@@ -192,6 +193,7 @@ describe('an answer that arrives after another organization was selected', () =>
     const answer = pending('PATCH /sso/providers/org-p');
     const { rerender } = render(<SsoProvidersPage />);
     await openEdit();
+    typeName('Typed');
     fireEvent.click(screen.getByTestId('provider-save'));
     await waitFor(() => expect(calls('PATCH', '/sso/providers/org-p')).toHaveLength(1));
     switchOrg(rerender);
@@ -277,19 +279,14 @@ describe('a stored role that the server refuses', () => {
 });
 
 describe('the default role of a customer provider', () => {
-  it('offers only custom roles of the customer, with the stored one chosen, and sends it again', async () => {
+  it('offers only custom roles of the customer, with the stored one chosen', async () => {
     answers['GET /sso/providers/org-p'] = () => json({ data: details({ defaultRoleId: 'r-org' }) });
-    answers['PATCH /sso/providers/org-p'] = () => json({ data: {} });
     render(<SsoProvidersPage />);
     await openEdit();
     const select = screen.getByLabelText('Default role for new users') as HTMLSelectElement;
     expect(select).toHaveValue('r-org');
     await waitFor(() => expect([...select.options].map((o) => o.text)).toEqual(['Select a role...', 'Customer Helpdesk']));
     expect(select).toHaveValue('r-org');
-    fireEvent.click(screen.getByTestId('provider-save'));
-    await waitFor(() => expect(calls('PATCH', '/sso/providers/org-p')).toHaveLength(1));
-    // Saving it again as today's administrator renews who stands behind the role.
-    expect(sentBody('PATCH', '/sso/providers/org-p').defaultRoleId).toBe('r-org');
   });
 
   it('keeps the stored role chosen when the roles arrive after the form was opened', async () => {
@@ -362,7 +359,7 @@ describe('Test Connection', () => {
     render(<SsoProvidersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
     const result = await screen.findByTestId('sso-test-result');
-    expect(result).toHaveTextContent('of the saved issuer URL https://saved.example.com.');
+    expect(result).toHaveTextContent('Saved issuer URL when the test started: https://saved.example.com');
     expect(within(result).getByTestId('sso-test-other-issuer')).toHaveTextContent('https://saved.example.com/');
     expect(within(result).getByTestId('sso-test-other-issuer')).toHaveTextContent(/exactly the same/i);
   });
