@@ -29,7 +29,7 @@ import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { executionProgress, isActiveExecution, type ExecutionGroup, type ProgressStatus } from './drExecutionProgress';
 import { isAnswerLost, suppressLostAnswerToast } from './drAnswer';
-import { DrStatusChip, drTypeLabel, formatDrDate, formatDrDuration } from './drLabels';
+import { DrDate, DrMinutes, drMinutesTaken, DrStatusChip, drTypeLabel } from './drLabels';
 import { useInitiators } from './useInitiators';
 import '../../lib/i18n';
 
@@ -493,15 +493,15 @@ export default function DRExecutionView({
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.duration')}</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">
-                    {formatDrDuration(execution.startedAt, execution.completedAt)}
+                    <DrMinutes value={drMinutesTaken(execution.startedAt, execution.completedAt)} />
                   </p>
                 </div>
               </section>
 
               <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
                 <div className="space-y-1 text-sm">
-                  <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground">{formatDrDate(execution.startedAt)}</span></p>
-                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground">{formatDrDate(execution.completedAt)}</span></p>
+                  <p className="text-muted-foreground">{t('dRExecutionView.started')} <span className="text-foreground"><DrDate value={execution.startedAt} /></span></p>
+                  <p className="text-muted-foreground">{t('dRExecutionView.completed')} <span className="text-foreground"><DrDate value={execution.completedAt} /></span></p>
                   <p className="text-muted-foreground">
                     {t('dRExecutionView.initiatedBy')}{' '}
                     <span className="text-foreground">

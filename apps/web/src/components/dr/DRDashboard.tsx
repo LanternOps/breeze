@@ -137,28 +137,26 @@ function DRDashboardInner() {
               <EmptyState title={t('dRDashboard.noPlansTitle')} description={canWrite ? t('dRDashboard.noPlansHint') : undefined} />
             )}
             {!!plans?.length && (
-              <>
-                <div className="flex flex-wrap items-center gap-3">
-                  <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
-                  {statusFilter(PLAN_STATUSES)}
-                </div>
-                {shownPlans.length === 0 ? (
-                  <NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '' })} />
-                ) : (
-                  <DRPlansTable
-                    plans={shownPlans}
-                    sizes={planSizes}
-                    onExecute={(plan) => {
-                      setExecutionPlan(plan);
-                      // The question states the devices of the plan as they are now.
-                      void fetchPlans();
-                    }}
-                    onEdit={(plan) => editPlan(plan.id)}
-                    onArchive={setArchivingPlan}
-                    onShowExecutions={(plan) => openPlanExecutions(plan.id)}
-                  />
+              <DRPlansTable
+                plans={shownPlans}
+                sizes={planSizes}
+                toolbar={(
+                  <>
+                    <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
+                    {statusFilter(PLAN_STATUSES)}
+                  </>
                 )}
-              </>
+                empty={<NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '' })} />}
+                narrowKey={JSON.stringify([search, status])}
+                onExecute={(plan) => {
+                  setExecutionPlan(plan);
+                  // The question states the devices of the plan as they are now.
+                  void fetchPlans();
+                }}
+                onEdit={(plan) => editPlan(plan.id)}
+                onArchive={setArchivingPlan}
+                onShowExecutions={(plan) => openPlanExecutions(plan.id)}
+              />
             )}
           </StateRegion>
         ) : (

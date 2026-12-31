@@ -16,7 +16,9 @@ vi.mock('@/hooks/useOrgScope', () => {
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: state.permissions } }),
+  useAuthStore: Object.assign((select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: state.permissions } }), {
+    getState: () => ({ user: { id: 'user-me', permissions: state.permissions }, updateUser: () => {} }),
+  }),
 }));
 vi.mock('./DRPlanEditor', () => ({
   default: ({ open, planId }: { open: boolean; planId: string | null }) => (open ? <div>Editing {planId}</div> : null),
@@ -60,6 +62,11 @@ const openTab = async (name: string) => fireEvent.click(await screen.findByRole(
 const menuOf = (name: string) => {
   fireEvent.click(planRow(name).getByRole('button', { name: new RegExp(`${name}`) }));
   return within(screen.getByRole('menu'));
+};
+/** The address without the order, page and size that the lists keep beside the keys of the page. */
+const ownHash = () => {
+  const rest = window.location.hash.slice(1).split('&').filter((part) => !/^(plans|runs)\./.test(part)).join('&');
+  return rest && `#${rest}`;
 };
 /** An address as a link or a bookmark opens it. */
 const go = (hash: string) => act(async () => {
@@ -217,11 +224,11 @@ describe('finding a plan or an execution (F16)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'archived' } });
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/No recovery plans yet/)).toBeNull();
-    expect(window.location.hash).toBe('#q=MAIN%20site&status=archived');
+    expect(ownHash()).toBe('#q=MAIN%20site&status=archived');
     fireEvent.click(screen.getByRole('button', { name: /Clear filters/ }));
     expect(plansTable().getByText('Lab')).toBeInTheDocument();
     expect(plansTable().getByText('Head office')).toBeInTheDocument();
-    expect(window.location.hash).toBe('');
+    expect(ownHash()).toBe('');
   });
 
   it('asks the server for the executions of one plan and one status, also for older ones', async () => {
@@ -237,7 +244,7 @@ describe('finding a plan or an execution (F16)', () => {
     expect(await screen.findAllByText('Failed')).not.toHaveLength(0);
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     expect(await screen.findByTestId('dr-executions-row-e-7')).toBeInTheDocument();
-    expect(window.location.hash).toBe(`#executions&plan=${HQ}&status=failed`);
+    expect(ownHash()).toBe(`#executions&plan=${HQ}&status=failed`);
     // A filter does not read every plan again.
     expect(calls('/dr/plans')).toBe(1);
   });
@@ -343,10 +350,10 @@ describe('the address', () => {
     window.history.replaceState(null, '', `/dr#executions&plan=${HQ}`);
     render(<DRDashboard />);
     fireEvent.click(within(await screen.findByTestId('dr-executions-row-e-1')).getByRole('button', { name: 'View' }));
-    expect(window.location.hash).toBe(`#executions/e-1&plan=${HQ}`);
+    expect(ownHash()).toBe(`#executions/e-1&plan=${HQ}`);
     act(() => window.history.back());
     await waitFor(() => expect(screen.queryByText('Viewing e-1')).toBeNull());
-    expect(window.location.hash).toBe(`#executions&plan=${HQ}`);
+    expect(ownHash()).toBe(`#executions&plan=${HQ}`);
     expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(HQ);
   });
 
@@ -356,11 +363,11 @@ describe('the address', () => {
     expect(await screen.findByText('Viewing e-1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close view' }));
     expect(screen.queryByText('Viewing e-1')).toBeNull();
-    expect(window.location.hash).toBe('#executions');
+    expect(ownHash()).toBe('#executions');
 
     fireEvent.click(within(executionsTable().getByTestId('dr-executions-row-e-2')).getByRole('button', { name: 'View' }));
     expect(screen.getByText('Viewing e-2')).toBeInTheDocument();
-    expect(window.location.hash).toBe('#executions/e-2');
+    expect(ownHash()).toBe('#executions/e-2');
     await go('executions');
     expect(screen.queryByText('Viewing e-2')).toBeNull();
   });
@@ -397,7 +404,7 @@ describe('another organization', () => {
     answers[LIST] = list();
     state.orgId = 'org-2';
     view.rerender(<DRDashboard />);
-    await waitFor(() => expect(window.location.hash).toBe('#executions'));
+    await waitFor(() => expect(ownHash()).toBe('#executions'));
     await act(async () => late(json({ data: [plan(HQ, 'Head office')] })));
     await openTab('Plans');
     expect(plansTable().getByText('Other customer')).toBeInTheDocument();

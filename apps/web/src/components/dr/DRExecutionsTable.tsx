@@ -3,7 +3,7 @@ import { Eye } from 'lucide-react';
 import { ListCards } from '../shared/list/ListCards';
 import { ListTable } from '../shared/list/ListTable';
 import type { ListColumn } from '../shared/list/types';
-import { DrStatusChip, drTypeLabel, formatDrDate, formatDrDuration } from './drLabels';
+import { DrDate, DrMinutes, drMinutesTaken, DrStatusChip, drTypeLabel } from './drLabels';
 import { useInitiators } from './useInitiators';
 import type { DRExecution } from './useDrDashboardData';
 
@@ -33,11 +33,11 @@ export function DRExecutionsTable({ executions, hasMore, planNames, onView }: DR
       ),
     },
     { id: 'status', label: t('dRDashboard.status'), cell: (execution) => <DrStatusChip status={execution.status} /> },
-    { id: 'duration', label: t('dRDashboard.duration'), cell: (execution) => formatDrDuration(execution.startedAt, execution.completedAt) },
+    { id: 'duration', label: t('dRDashboard.duration'), cell: (execution) => <DrMinutes value={drMinutesTaken(execution.startedAt, execution.completedAt)} /> },
     { id: 'initiator', label: t('dRDashboard.initiatedBy'), cell: (execution) => initiator(execution.initiatedBy) },
     {
       id: 'started', label: t('dRDashboard.started'),
-      cell: (execution) => <span className="whitespace-nowrap">{formatDrDate(execution.startedAt)}</span>,
+      cell: (execution) => <DrDate value={execution.startedAt} />,
     },
   ];
 

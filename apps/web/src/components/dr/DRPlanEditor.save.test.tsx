@@ -13,7 +13,9 @@ vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: [{ resource: '*', action: '*' }] } }),
+  useAuthStore: Object.assign((select: (s: unknown) => unknown) => select({ user: { id: 'user-me', permissions: [{ resource: '*', action: '*' }] } }), {
+    getState: () => ({ user: { id: 'user-me', permissions: [{ resource: '*', action: '*' }] }, updateUser: () => {} }),
+  }),
 }));
 vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 const fetchMock = vi.mocked(fetchWithAuth);

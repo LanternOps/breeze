@@ -8,6 +8,9 @@ import { EXECUTION_STATUSES, PLAN_STATUSES } from './drLabels';
 export type DrTab = 'plans' | 'executions';
 const TABS: readonly DrTab[] = ['plans', 'executions'];
 const SEARCH_MAX = 200;
+/** Of the keys the lists write beside those of the page: order, page and page size. */
+export const PLANS_HASH_PREFIX = 'plans';
+export const EXECUTIONS_HASH_PREFIX = 'runs';
 
 /** `#executions/<id>&plan=<id>&status=<status>`, or `#q=<text>&status=<status>` on the plans. */
 export type DrAddress = {
