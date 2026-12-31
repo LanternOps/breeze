@@ -48,6 +48,10 @@ type WindowsUpdateProvider struct {
 	// because scans run on their own goroutine. Starts as block
 	// (DefaultFeatureUpdatePolicy) until the server has said otherwise.
 	featurePolicy atomic.Pointer[FeatureUpdatePolicy]
+	// autoAcceptTerms is the patch policy's decision, pushed by the heartbeat
+	// (SetAutoAcceptLicenseTerms) and read by every install. False until the
+	// server has said otherwise.
+	autoAcceptTerms atomic.Bool
 }
 
 // NewWindowsUpdateProvider creates a new WindowsUpdateProvider.
@@ -59,6 +63,7 @@ func NewWindowsUpdateProvider(cfg *config.Config) *WindowsUpdateProvider {
 }
 
 var _ FeatureUpdatePolicySetter = (*WindowsUpdateProvider)(nil)
+var _ LicenseTermsSetter = (*WindowsUpdateProvider)(nil)
 
 // SetFeatureUpdatePolicy replaces the feature-release filter for later scans.
 func (w *WindowsUpdateProvider) SetFeatureUpdatePolicy(policy FeatureUpdatePolicy) {
@@ -72,6 +77,19 @@ func (w *WindowsUpdateProvider) currentFeatureUpdatePolicy() FeatureUpdatePolicy
 		return *p
 	}
 	return DefaultFeatureUpdatePolicy()
+}
+
+// SetAutoAcceptLicenseTerms replaces the policy's decision for later installs
+// and downloads.
+func (w *WindowsUpdateProvider) SetAutoAcceptLicenseTerms(accept bool) {
+	w.autoAcceptTerms.Store(accept)
+}
+
+// autoAcceptsLicenseTerms: the policy or the local patch_auto_accept_eula says
+// so. The file stays an "on" of its own, because the policy is off by default
+// and must not stop the updates of a device that already relies on the file.
+func (w *WindowsUpdateProvider) autoAcceptsLicenseTerms() bool {
+	return w.autoAcceptTerms.Load() || (w.cfg != nil && w.cfg.PatchAutoAcceptEula)
 }
 
 // ID returns the provider identifier.
@@ -141,9 +159,9 @@ func (w *WindowsUpdateProvider) InstallWithHook(patchID string, before BeforeIns
 		}
 		defer update.Release()
 
-		// Auto-accept EULA if configured
-		if err := w.acceptEulaIfNeeded(update); err != nil {
-			log.Warn("EULA acceptance failed", "patchId", patchID, "error", err)
+		// Before the download: Windows would refuse the install anyway.
+		if err := w.ensureLicenseTerms(update); err != nil {
+			return err
 		}
 
 		// Retrieve title early for logging
@@ -1172,9 +1190,14 @@ func (w *WindowsUpdateProvider) Download(patchIDs []string, progress ProgressCal
 				continue
 			}
 
-			// Auto-accept EULA before download
-			if eulaErr := w.acceptEulaIfNeeded(update); eulaErr != nil {
-				log.Warn("EULA acceptance failed for download", "patchId", patchID, "error", eulaErr)
+			if termsErr := w.ensureLicenseTerms(update); termsErr != nil {
+				update.Release()
+				results = append(results, DownloadResult{
+					PatchID: patchID,
+					Success: false,
+					Message: termsErr.Error(),
+				})
+				continue
 			}
 
 			title, _ := w.getStringProperty(update, "Title")
@@ -1370,23 +1393,16 @@ func isOperationInProgressError(errStr string) bool {
 	return strings.Contains(errStr, "8024000E") || strings.Contains(errStr, "80240016")
 }
 
-// acceptEulaIfNeeded accepts the EULA for an update if auto-accept is configured.
-func (w *WindowsUpdateProvider) acceptEulaIfNeeded(update *ole.IDispatch) error {
-	if w.cfg == nil || !w.cfg.PatchAutoAcceptEula {
-		return nil
-	}
-
-	accepted, _ := w.getBoolProperty(update, "EulaAccepted")
-	if accepted {
-		return nil
-	}
-
-	_, err := oleutil.CallMethod(update, "AcceptEula")
-	if err != nil {
-		return fmt.Errorf("AcceptEula call failed: %w", err)
-	}
-
-	return nil
+// ensureLicenseTerms applies the rule of the same name to one update.
+func (w *WindowsUpdateProvider) ensureLicenseTerms(update *ole.IDispatch) error {
+	return ensureLicenseTerms(
+		func() (bool, error) { return w.getBoolProperty(update, "EulaAccepted") },
+		w.autoAcceptsLicenseTerms(),
+		func() error {
+			_, err := oleutil.CallMethod(update, "AcceptEula")
+			return err
+		},
+	)
 }
 
 // shouldExcludePatch returns true if the patch should be filtered out based on config.

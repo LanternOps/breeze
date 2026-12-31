@@ -12,9 +12,8 @@ import (
 var applyWinUpdate = winupdate.Apply
 
 // applyPatchSourceConfig handles the patch_source_settings block from the
-// heartbeat config update (#1872). When exclusiveWindowsUpdate is true the
-// Windows agent suppresses the native Windows Update automatic-install channel;
-// false reverts any enforcement Breeze previously applied. No-op on non-Windows.
+// heartbeat config update. Its two settings do not depend on each other: a
+// missing or malformed one changes nothing, and does not hold back the other.
 func (h *Heartbeat) applyPatchSourceConfig(raw any) {
 	m, ok := raw.(map[string]any)
 	if !ok {
@@ -22,21 +21,43 @@ func (h *Heartbeat) applyPatchSourceConfig(raw any) {
 		return
 	}
 
-	// The API may send either snake_case or camelCase.
-	v, present := m["exclusiveWindowsUpdate"]
-	if !present {
-		v, present = m["exclusive_windows_update"]
-	}
-	if !present {
-		log.Warn("patch_source_settings received without exclusiveWindowsUpdate field")
-		return
-	}
-	enforce, ok := v.(bool)
-	if !ok {
-		log.Warn("ignoring patch_source_settings: exclusiveWindowsUpdate is not a boolean")
-		return
+	accept, acceptPresent := patchSourceBool(m, "autoAcceptLicenseTerms", "auto_accept_license_terms")
+	if accept != nil && h.patchMgr != nil {
+		h.patchMgr.SetAutoAcceptLicenseTerms(*accept)
 	}
 
+	enforce, enforcePresent := patchSourceBool(m, "exclusiveWindowsUpdate", "exclusive_windows_update")
+	if enforce != nil {
+		applyExclusiveWindowsUpdate(*enforce)
+	}
+
+	if !acceptPresent && !enforcePresent {
+		log.Warn("patch_source_settings received without a known field")
+	}
+}
+
+// patchSourceBool reads one setting, which the API may send in camelCase or
+// snake_case. The value is nil when the key is missing or is not a boolean.
+func patchSourceBool(m map[string]any, camel, snake string) (value *bool, present bool) {
+	v, present := m[camel]
+	if !present {
+		v, present = m[snake]
+	}
+	if !present {
+		return nil, false
+	}
+	b, ok := v.(bool)
+	if !ok {
+		log.Warn("ignoring a patch_source_settings field that is not a boolean", "field", camel)
+		return nil, true
+	}
+	return &b, true
+}
+
+// applyExclusiveWindowsUpdate suppresses the native Windows Update
+// automatic-install channel (#1872); false reverts any enforcement Breeze
+// previously applied. No-op on non-Windows.
+func applyExclusiveWindowsUpdate(enforce bool) {
 	res, err := applyWinUpdate(enforce)
 	if err != nil {
 		log.Error("failed to apply Windows Update source enforcement",
