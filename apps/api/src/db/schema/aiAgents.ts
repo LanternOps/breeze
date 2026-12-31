@@ -277,6 +277,10 @@ export const aiAgentRuns = pgTable('ai_agent_runs', {
   // orgQueuedIdx above lacks the id tiebreaker a keyset needs and is kept
   // (not dropped) — see the migration header for why.
   orgQueuedIdIdx: index('ai_agent_runs_org_queued_id_idx').on(table.orgId, table.queuedAt.desc(), table.id.desc()),
+  // jobs/aiAgentRunRecovery.ts: the runs that have not ended.
+  openQueuedIdx: index('ai_agent_runs_open_queued_idx')
+    .on(table.queuedAt, table.id)
+    .where(sql`${table.status} IN ('queued', 'running')`),
   deviceIdx: index('ai_agent_runs_device_id_idx').on(table.deviceId),
   ticketIdx: index('ai_agent_runs_ticket_id_idx').on(table.ticketId),
   anomalyIncidentIdx: index('ai_agent_runs_anomaly_incident_id_idx').on(table.anomalyIncidentId),

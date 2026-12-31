@@ -17,7 +17,8 @@ import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { S1_THREAT_ACTIONS, SentinelOneClient, SentinelOneHttpError, type S1Threat, type S1ThreatAction, type S1ThreatStatus, type S1ActionStatus } from '../services/sentinelOne/client';
 import { captureException } from '../services/sentry';
 import { redactLogMessage } from '../services/logRedaction';
-import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
+import { stageEvents } from '../services/eventOutbox';
 import {
   recordS1ActionDispatch,
   recordS1ActionPollTransition,
@@ -50,8 +51,6 @@ export const S1_AGENT_STATUS_ABSENT = 'absent';
 const S1_THREAT_NEWS_MS = 24 * 60 * 60 * 1000;
 // Subtracted from the start of a complete read: the vendor's clock may differ from ours.
 const S1_CLOCK_MARGIN_MS = 5 * 60 * 1000;
-// A run that stopped while sending events loses its claim on them after this time.
-const S1_ANNOUNCE_CLAIM_MS = 10 * 60 * 1000;
 // Key in s1_org_mappings.metadata: the organization for which this site's threats are
 // covered by the reading position. updated_at cannot tell when a site was mapped,
 // because every agent sync writes it.
@@ -834,15 +833,6 @@ async function prepareThreatRead(integration: IntegrationForSync): Promise<{ fro
   return { from: null };
 }
 
-interface WaitingThreat {
-  id: string;
-  s1ThreatId: string;
-  orgId: string;
-  severity: string | null;
-  deviceId: string | null;
-  detectedAt: Date | null;
-}
-
 /**
  * Threats reported from here on are news: those of the last day, or since the last
  * complete read when that is longer ago (the sync was down). Not the reading
@@ -853,50 +843,11 @@ function newsCutoff(lastCompleteRead: Date | null): Date {
   return lastCompleteRead && lastCompleteRead < lastDay ? lastCompleteRead : lastDay;
 }
 
-/**
- * Claim the active threats whose detection still has to be announced, from this run
- * or from one that could not send it. Those that are no longer news are settled.
- */
-async function claimWaitingThreats(integrationId: string, newsFrom: Date): Promise<WaitingThreat[]> {
-  const now = new Date();
-  const waiting = await db
-    .select({
-      id: s1Threats.id,
-      s1ThreatId: s1Threats.s1ThreatId,
-      orgId: s1Threats.orgId,
-      severity: s1Threats.severity,
-      deviceId: s1Threats.deviceId,
-      detectedAt: s1Threats.detectedAt,
-      status: s1Threats.status,
-      claimedAt: s1Threats.detectionClaimedAt,
-      reportedAt: sql<string | null>`${s1Threats.details}->>'reportedAt'`
-    })
-    .from(s1Threats)
-    .where(and(eq(s1Threats.integrationId, integrationId), isNull(s1Threats.detectionAnnouncedAt)));
-
-  const news = waiting.filter((row) => {
-    const reportedAt = toDateOrNull(row.reportedAt) ?? row.detectedAt;
-    return reportedAt !== null && reportedAt >= newsFrom;
-  });
-  const newsIds = new Set(news.map((row) => row.id));
-  const settled = waiting.filter((row) => !newsIds.has(row.id)).map((row) => row.id);
-  if (settled.length > 0) {
-    await db.update(s1Threats).set({ detectionAnnouncedAt: now }).where(inArray(s1Threats.id, settled));
-  }
-
-  const claimed = news.filter((row) => row.status === 'active'
-    && (!row.claimedAt || now.getTime() - row.claimedAt.getTime() > S1_ANNOUNCE_CLAIM_MS));
-  if (claimed.length > 0) {
-    await db.update(s1Threats).set({ detectionClaimedAt: now }).where(inArray(s1Threats.id, claimed.map((row) => row.id)));
-  }
-  return claimed;
-}
-
 async function syncThreatsForIntegration(
   integration: IntegrationForSync,
   client: SentinelOneClient
-): Promise<{ fetched: number; upserted: number; skipped: number; emitted: number; emitFailures: number; truncated: boolean }> {
-  const nothing = { fetched: 0, upserted: 0, skipped: 0, emitted: 0, emitFailures: 0, truncated: false };
+): Promise<{ fetched: number; upserted: number; skipped: number; emitted: number; truncated: boolean }> {
+  const nothing = { fetched: 0, upserted: 0, skipped: 0, emitted: 0, truncated: false };
   const position = await runWithSystemDbAccess(() => prepareThreatRead(integration));
   if (!position) return nothing;
 
@@ -907,8 +858,9 @@ async function syncThreatsForIntegration(
   );
   const fetchedThreats = newestRecordPerThreat(threatResult.results);
 
-  // Phase 2 — load contexts + upsert threats in ONE short context; the event-bus
-  // publishes (Phase 3) run OUTSIDE it.
+  // Phase 2 — load contexts, upsert threats and store the detections to announce
+  // in ONE short context. They are published after it (#1896): the event bus
+  // must not hold a pooled connection.
   const stored = await runWithSystemDbAccess(async () => {
   // One threat run at a time from here on. Integration row first, as the agent sync
   // and a disconnect (#12691). The answer is void when the integration was
@@ -944,22 +896,28 @@ async function syncThreatsForIntegration(
   }
 
   const newsFrom = newsCutoff(current.threatsNewsSince);
+  const detections: Array<typeof s1Threats.$inferInsert> = [];
   let upserted = 0;
   let skipped = 0;
   for (let i = 0; i < fetchedThreats.length; i += 300) {
     const batch = fetchedThreats.slice(i, i + 300);
     // A run that read the vendor earlier can get here later.
-    const storedChange = new Map((await db
-      .select({ s1ThreatId: s1Threats.s1ThreatId, changedAt: sql<string | null>`${s1Threats.details}->>'updatedAt'` })
+    const storedThreats = new Map((await db
+      .select({
+        s1ThreatId: s1Threats.s1ThreatId,
+        status: s1Threats.status,
+        changedAt: sql<string | null>`${s1Threats.details}->>'updatedAt'`
+      })
       .from(s1Threats)
       .where(and(
         eq(s1Threats.integrationId, integration.id),
         inArray(s1Threats.s1ThreatId, batch.map((threat) => threat.id))
-      ))).map((row) => [row.s1ThreatId, row.changedAt]));
+      ))).map((row) => [row.s1ThreatId, row]));
     const values: Array<typeof s1Threats.$inferInsert> = [];
 
     for (const threat of batch) {
-      if (isOlderChange(threat.updatedAt, storedChange.get(threat.id))) continue;
+      const before = storedThreats.get(threat.id);
+      if (isOlderChange(threat.updatedAt, before?.changedAt)) continue;
 
       const detectedAt = toDateOrNull(threat.detectedAt);
       const reportedAt = toDateOrNull(threat.reportedAt) ?? detectedAt;
@@ -976,7 +934,7 @@ async function syncThreatsForIntegration(
         continue;
       }
 
-      values.push({
+      const value: typeof s1Threats.$inferInsert = {
         orgId,
         integrationId: integration.id,
         // The agent may not be stored yet, or not moved to the new organization yet:
@@ -993,10 +951,12 @@ async function syncThreatsForIntegration(
         detectedAt,
         resolvedAt,
         details: threat,
-        // Insert only: decided once, when the threat is first seen.
-        detectionAnnouncedAt: reportedAt && reportedAt >= newsFrom ? null : new Date(),
         updatedAt: new Date()
-      });
+      };
+      values.push(value);
+      if (status === 'active' && before?.status !== 'active' && reportedAt && reportedAt >= newsFrom) {
+        detections.push(value);
+      }
     }
 
     if (values.length === 0) continue;
@@ -1059,20 +1019,39 @@ async function syncThreatsForIntegration(
   // [from, readUntil], which only extends a position that is not before `from`.
   const extendsPosition = current.threatsReadConsole === integration.managementUrl
     && (position.from === null || (current.threatsReadUntil !== null && current.threatsReadUntil >= position.from));
-  const movesOn = readUntil && (!current.threatsReadUntil || readUntil > current.threatsReadUntil);
-  if (extendsPosition && (movesOn || !threatResult.truncated)) {
+  const isLater = (date: Date | null, than: Date | null) => date !== null && (!than || date > than);
+  const movesOn = isLater(readUntil, current.threatsReadUntil);
+  const completed = !threatResult.truncated && isLater(readUntil, current.threatsNewsSince);
+  if (extendsPosition && (movesOn || completed)) {
     await db
       .update(s1Integrations)
       .set({
         ...(movesOn ? { threatsReadUntil: readUntil } : {}),
-        ...(threatResult.truncated ? {} : { threatsNewsSince: readUntil })
+        ...(completed ? { threatsNewsSince: readUntil } : {})
       })
       .where(eq(s1Integrations.id, integration.id));
-  } else if (extendsPosition) {
+  } else if (extendsPosition && threatResult.truncated) {
     console.warn(`[S1SyncJob] Threat read of integration ${integration.id} was cut off without getting further; raise S1_SYNC_MAX_PAGES`);
   }
 
-    return { upserted, skipped, toAnnounce: await claimWaitingThreats(integration.id, newsFrom) };
+    // Stored with the threats and published after the commit (services/eventOutbox.ts):
+    // a run that dies announces what it stored, and nothing it did not store. The id
+    // names this detection: a threat that is closed and reopened is not a second one.
+    await stageEvents(detections.map((threat) => ({
+      type: 's1.threat_detected',
+      orgId: threat.orgId,
+      payload: {
+        integrationId: integration.id,
+        s1ThreatId: threat.s1ThreatId,
+        severity: threat.severity,
+        deviceId: threat.deviceId,
+        detectedAt: threat.detectedAt?.toISOString() ?? null
+      },
+      source: 's1-sync-worker',
+      options: { eventId: stableEventId('s1.threat_detected', integration.id, threat.orgId, threat.s1ThreatId, threat.detectedAt) }
+    })));
+
+    return { upserted, skipped, emitted: detections.length };
   });
 
   if (!stored) {
@@ -1080,48 +1059,11 @@ async function syncThreatsForIntegration(
     return nothing;
   }
 
-  // Phase 3 — publish threat-detected events OUTSIDE any DB context (#1896): the
-  // event-bus (Redis) round-trips must not hold a pooled connection. Each is noted
-  // after it went out. When the process stops between the two, a later run sends the
-  // event a second time; that is accepted, because the other order would lose it.
-  let emitted = 0;
-  let emitFailures = 0;
-  for (const threat of stored.toAnnounce) {
-    let sent = false;
-    try {
-      await publishEvent(
-        's1.threat_detected',
-        threat.orgId,
-        {
-          integrationId: integration.id,
-          s1ThreatId: threat.s1ThreatId,
-          severity: threat.severity,
-          deviceId: threat.deviceId,
-          detectedAt: threat.detectedAt?.toISOString() ?? null
-        },
-        's1-sync-worker'
-      );
-      sent = true;
-      emitted += 1;
-    } catch (error) {
-      emitFailures += 1;
-      console.error('[S1SyncJob] Failed to publish s1.threat_detected; the next run sends it:', error);
-      captureException(error);
-    }
-    await runWithSystemDbAccess(() =>
-      db
-        .update(s1Threats)
-        .set(sent ? { detectionAnnouncedAt: new Date(), detectionClaimedAt: null } : { detectionClaimedAt: null })
-        .where(eq(s1Threats.id, threat.id))
-    );
-  }
-
   return {
     fetched: fetchedThreats.length,
     upserted: stored.upserted,
     skipped: stored.skipped,
-    emitted,
-    emitFailures,
+    emitted: stored.emitted,
     truncated: threatResult.truncated
   };
 }
@@ -1196,7 +1138,7 @@ export async function processSyncIntegration(data: SyncIntegrationJobData) {
       : { fetched: 0, upserted: 0, truncated: false };
     const threatResult = data.syncThreats
       ? await syncThreatsForIntegration(integration, client)
-      : { fetched: 0, upserted: 0, emitted: 0, emitFailures: 0, truncated: false };
+      : { fetched: 0, upserted: 0, emitted: 0, truncated: false };
 
     const wasTruncated = agentResult.truncated || threatResult.truncated;
     // Final status write in its own SHORT context (#1896). Only onto an active
@@ -1436,8 +1378,8 @@ export async function processPollActions() {
       nextPayload.lastPollAt = new Date().toISOString();
 
       try {
-        await runWithSystemDbAccess(() =>
-          db
+        await runWithSystemDbAccess(async () => {
+          await db
           .update(s1Actions)
           .set({
             status: nextStatus,
@@ -1445,8 +1387,24 @@ export async function processPollActions() {
             error: nextStatus === 'failed' ? truncateError(activity.details) : null,
             payload: nextPayload
           })
-          .where(eq(s1Actions.id, action.id))
-        );
+          .where(eq(s1Actions.id, action.id));
+          if (nextStatus !== 'completed') return;
+          // An action completes once and is not polled again, so its event is
+          // stored with that write and published after the commit.
+          const isolated = action.action === 'isolate';
+          await stageEvents([{
+            type: isolated ? 's1.device_isolated' : 's1.threat_action_completed',
+            orgId: action.orgId,
+            payload: {
+              actionId: action.id,
+              ...(isolated ? {} : { action: action.action }),
+              deviceId: action.deviceId,
+              providerActionId: action.providerActionId
+            },
+            source: 's1-sync-worker',
+            options: { eventId: stableEventId('s1.action_completed', action.id) }
+          }]);
+        });
       } catch (dbError) {
         console.error(`[S1SyncJob] Failed to persist poll result for action ${action.id}:`, dbError);
         captureException(dbError);
@@ -1458,39 +1416,6 @@ export async function processPollActions() {
 
       recordS1ActionPollTransition(nextStatus);
       updated += 1;
-
-      if (nextStatus === 'completed') {
-        if (action.action === 'isolate') {
-          await publishEvent(
-            's1.device_isolated',
-            action.orgId,
-            {
-              actionId: action.id,
-              deviceId: action.deviceId,
-              providerActionId: action.providerActionId
-            },
-            's1-sync-worker'
-          ).catch((error) => {
-            console.error('[S1SyncJob] Failed to publish s1.device_isolated:', error);
-            captureException(error);
-          });
-        } else {
-          await publishEvent(
-            's1.threat_action_completed',
-            action.orgId,
-            {
-              actionId: action.id,
-              action: action.action,
-              deviceId: action.deviceId,
-              providerActionId: action.providerActionId
-            },
-            's1-sync-worker'
-          ).catch((error) => {
-            console.error('[S1SyncJob] Failed to publish s1.threat_action_completed:', error);
-            captureException(error);
-          });
-        }
-      }
     } catch (error) {
       // Full detail (incl. redacted upstream body) → server-side log only. The
       // tenant-visible s1_actions.error is set via applyPollFailure →
@@ -1658,17 +1583,21 @@ export async function scheduleS1ActionPoll(): Promise<string> {
   );
 }
 
+/**
+ * SentinelOne refused the customer's API token. Not 403: a token that may read
+ * only agents or only threats fails one sync, and the other sync then clears
+ * the error from the integration, so it is not recorded for the customer.
+ */
+function isS1CredentialFailure(error: unknown): boolean {
+  return error instanceof SentinelOneHttpError && error.status === 401;
+}
+
 export async function initializeS1SyncJob(): Promise<void> {
   s1SyncWorker = createS1SyncWorker();
-  attachWorkerObservability(s1SyncWorker, 's1SyncWorker');
+  attachWorkerObservability(s1SyncWorker, 's1SyncWorker', { isRecordedElsewhere: isS1CredentialFailure });
 
   s1SyncWorker.on('error', (error) => {
     console.error('[S1SyncJob] Worker error:', error);
-    captureException(error);
-  });
-
-  s1SyncWorker.on('failed', (job, error) => {
-    console.error(`[S1SyncJob] Job ${job?.id} failed:`, error);
     captureException(error);
   });
 

@@ -1,7 +1,7 @@
 import { backupHelperStopped, HELPER_STOPPED } from '../../services/backupFailureSummary';
 import { releaseVerificationProgress } from '../../services/backupVerificationThrottle';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
+import { db, hasDbAccessContext, runAfterDbContextCommit, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
   backupJobs as backupJobsTable,
@@ -146,7 +146,10 @@ async function listCompletedJobsFromDb(orgId?: string, forIntegrity = false): Pr
           eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id),
           eq(backupSnapshotAttestations.orgId, backupSnapshots.orgId),
         ))
-        .where(and(...conditions))
+        .where(and(...conditions, sql`NOT EXISTS (SELECT 1 FROM ${backupVerificationsTable}
+          WHERE ${backupVerificationsTable.backupJobId} = ${backupJobsTable.id}
+            AND ${backupVerificationsTable.orgId} = ${backupJobsTable.orgId}
+            AND ${backupVerificationsTable.verificationType} = 'integrity')`))
         .orderBy(...order, desc(backupSnapshots.timestamp));
       const seen = new Set<string>();
       const cutoff = Date.now() - ATTESTATION_WAIT_MS;
@@ -728,10 +731,70 @@ export async function timeoutStaleVerifications(): Promise<number> {
 
 // ---- Scheduled job entry points ----
 
+/**
+ * The lock behind "one check per backup and type", held until the caller's
+ * transaction ends. Two workers can run the same pass; each reads "no check
+ * yet" before the other has committed. Without a transaction (the in-memory
+ * store of a process without a database) there is nothing to hold.
+ */
+const verificationLockKey = (type: 'integrity' | 'test_restore', id: string) =>
+  sql`hashtextextended(${`backup-verification:${type}:${id}`}, 0)`;
+
+/** False when another worker has this backup in hand. Never waits. */
+async function tryVerificationLock(id: string): Promise<boolean> {
+  if (!hasDbAccessContext()) return true;
+  const rows = await db.execute<{ locked: boolean }>(sql`SELECT pg_try_advisory_xact_lock(${verificationLockKey('integrity', id)}) AS locked`);
+  return rows[0]?.locked === true;
+}
+
+/** Sends a scheduled check: now, or after the commit of the transaction that is held. */
+async function sendCommitted(send: (() => Promise<void>) | undefined): Promise<void> {
+  if (!send) return;
+  if (hasDbAccessContext()) runAfterDbContextCommit('backupVerification.send', send);
+  else await send();
+}
+
+/** Starts the check of one backup unless it has one. Returns what sends its command, or why it was not started. */
+async function startIntegrityCheck(orgId: string, job: BackupJob): Promise<
+  { started: boolean; send?: () => Promise<void> } | { refused: BackupVerificationDispatchError }
+> {
+  if (!(await tryVerificationLock(job.id))) return { started: false };
+  let readFailed = false;
+  const existing = await listBackupVerifications(orgId, {
+    backupJobId: job.id, verificationType: 'integrity', limit: 1,
+    onDbReadFailure: () => { readFailed = true; },
+  });
+  if (readFailed) return { started: false };
+  if (existing.length > 0) {
+    reportedIntegrityFailures.delete(job.id);
+    return { started: false };
+  }
+  try {
+    const { send } = await runScheduledBackupVerification({
+      orgId,
+      deviceId: job.deviceId,
+      verificationType: 'integrity',
+      backupJobId: job.id,
+      source: 'post-backup-integrity-check'
+    });
+    return { started: true, send };
+  } catch (error) {
+    // Not thrown on: the refusal can have written a failed check, which must commit.
+    if (error instanceof BackupVerificationDispatchError) return { refused: error };
+    throw error;
+  }
+}
+
 // Suppress repeated warnings across ticks while still retrying each job.
 // Bound the process-local cache when a failure affects many devices.
 const reportedIntegrityFailures = new Set<string>();
 
+/**
+ * Each backup has its own short transaction, and its command goes out before
+ * the next one begins. One transaction for the whole pass would hold a lock per
+ * backup until the end, in a table that all of Postgres shares. The worker
+ * therefore calls this with no DB context held; a caller that holds one keeps it.
+ */
 export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<number> {
   const dbCandidates = await listCompletedJobsFromDb(orgId, true);
   const candidates = dbCandidates ?? backupJobs
@@ -743,25 +806,13 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
     const effectiveOrgId = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id) ?? null;
     if (!effectiveOrgId) continue;
     try {
-      let readFailed = false;
-      const existing = await listBackupVerifications(effectiveOrgId, {
-        backupJobId: job.id, verificationType: 'integrity', limit: 1,
-        onDbReadFailure: () => { readFailed = true; },
-      });
-      if (readFailed) continue;
-      if (existing.length > 0) {
-        reportedIntegrityFailures.delete(job.id);
-        continue;
-      }
-      await runScheduledBackupVerification({
-        orgId: effectiveOrgId,
-        deviceId: job.deviceId,
-        verificationType: 'integrity',
-        backupJobId: job.id,
-        source: 'post-backup-integrity-check'
-      });
+      const start = () => startIntegrityCheck(effectiveOrgId, job);
+      const outcome = await (hasDbAccessContext() ? start() : withSystemDbAccessContext(start));
+      if ('refused' in outcome) throw outcome.refused;
+      if (!outcome.started) continue;
       reportedIntegrityFailures.delete(job.id);
       created += 1;
+      await sendCommitted(outcome.send);
     } catch (error) {
       if (error instanceof BackupVerificationSnapshotUnavailable) continue;
       if (error instanceof BackupVerificationTenantInactiveError) {
@@ -936,6 +987,10 @@ export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreT
     excludeSimulated: true,
   };
   try {
+    // One target, one lock: a second copy of this job waits, and then finds the test restore of the first.
+    if (hasDbAccessContext()) {
+      await db.execute(sql`SELECT pg_advisory_xact_lock(${verificationLockKey('test_restore', target.deviceId)})`);
+    }
     const since = await listBackupVerifications(target.orgId, { ...filters, limit: 1 });
     const checkpoints = await checkpointJobIds(target.orgId, [target.backupJobId, ...since.map(row => row.backupJobId)]);
     if (checkpoints.has(target.backupJobId)) return false;
@@ -947,13 +1002,14 @@ export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreT
       if (history.some(row => !partial.has(row.backupJobId))) return false;
     }
 
-    await runScheduledBackupVerification({
+    const { send } = await runScheduledBackupVerification({
       orgId: target.orgId,
       deviceId: target.deviceId,
       verificationType: 'test_restore',
       backupJobId: target.backupJobId,
       source: 'weekly-test-restore',
     });
+    await sendCommitted(send);
     return true;
   } catch (error) {
     if (error instanceof BackupVerificationTenantInactiveError) {

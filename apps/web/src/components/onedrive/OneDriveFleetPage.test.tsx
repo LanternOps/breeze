@@ -151,7 +151,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
   it.each([
     ['Sign-in', 'onedrive.signedIn'],
     ['Files On-Demand', 'onedrive.filesOnDemandOn'],
-    ['Known Folder Move', 'onedrive.kfmRedirected'],
+    ['Known Folder Move', 'onedrive.kfmShare'],
     ['Mounted', 'onedrive.mountedCount'],
     ['Entitled', 'onedrive.entitledCount'],
     ['Drift', 'onedrive.driftCount'],
@@ -162,6 +162,14 @@ describe('OneDriveFleetPage on the shared device list', () => {
     const header = within(await table()).getByRole('columnheader', { name: new RegExp(`^${name}`) });
     fireEvent.click(within(header).getByRole('button'));
     await waitFor(() => expect(lastQuery(server).sort?.key).toBe(key));
+  });
+
+  it('a link that sorts by the number of folders still sorts by it', async () => {
+    window.location.hash = '#sort=onedrive.kfmRedirected.desc';
+    const server = serve();
+    render(<OneDriveFleetPage />);
+    await table();
+    expect(lastQuery(server).sort).toEqual({ key: 'onedrive.kfmRedirected', dir: 'desc' });
   });
 
   it.each([

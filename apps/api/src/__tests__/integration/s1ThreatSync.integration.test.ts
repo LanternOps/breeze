@@ -1,12 +1,12 @@
 /**
  * #14971: the threat sync on real Postgres, through the real SentinelOne
- * client. Only the HTTP call and the event bus are replaced; the records have
- * the v2.1 form with invented values.
+ * client and the real event store. Only the HTTP call is replaced; the records
+ * have the v2.1 form with invented values.
  *
  * `threats_read_until` = how far the threats have been read (empty = from the
  * beginning, which each integration does once after the upgrade), for the console in
  * `threats_read_console`. `threats_news_since` = start of the last complete read.
- * `s1_threats.detection_announced_at` empty = the event has yet to go out.
+ * A detection is stored in the transaction that stores its threat (`stageEvents`).
  *
  * Run (needs `pnpm test-stack up`):
  *   cd apps/api && npx vitest run --config vitest.integration.config.ts \
@@ -14,24 +14,43 @@
  */
 import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 
-const { safeFetchMock, publishEventMock } = vi.hoisted(() => ({
+const { safeFetchMock, die } = vi.hoisted(() => ({
   safeFetchMock: vi.fn(),
-  publishEventMock: vi.fn().mockResolvedValue(undefined),
+  /** Where the next runs stop, as a process that ends there would. */
+  die: { beforeCommit: false, afterCommit: false },
 }));
 vi.mock('../../services/urlSafety', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/urlSafety')>()),
   safeFetch: safeFetchMock,
 }));
-vi.mock('../../services/eventBus', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../services/eventBus')>()),
-  publishEvent: publishEventMock,
-}));
+// Nothing that waits for the commit runs any more.
+vi.mock('../../db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../db')>();
+  return {
+    ...actual,
+    runAfterDbContextCommit: (...args: Parameters<typeof actual.runAfterDbContextCommit>) =>
+      die.afterCommit ? undefined : actual.runAfterDbContextCommit(...args),
+  };
+});
+// The last statement of the transaction that stores the threats.
+vi.mock('../../services/eventOutbox', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/eventOutbox')>();
+  return {
+    ...actual,
+    stageEvents: async (...args: Parameters<typeof actual.stageEvents>) => {
+      await actual.stageEvents(...args);
+      if (die.beforeCommit) throw new Error('the run died before the commit');
+    },
+  };
+});
 
 import { processSyncIntegration } from '../../jobs/s1Sync';
-import { s1Agents, s1Integrations, s1OrgMappings, s1Threats } from '../../db/schema';
+import { eventDeliveryReceipts, s1Agents, s1Integrations, s1OrgMappings, s1Threats } from '../../db/schema';
+import type { BreezeEvent } from '../../services/eventBus';
+import { runOwedDeliveries } from '../../services/eventOutbox';
+import { _resetEventSubscriberRegistryForTests, registerEventSubscriber } from '../../services/eventSubscriberRegistry';
 import { encryptSecret } from '../../services/secretCrypto';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -101,7 +120,15 @@ const threatsOf = (integrationId: string) =>
   getTestDb().select().from(s1Threats).where(eq(s1Threats.integrationId, integrationId));
 const integrationRow = async (integrationId: string) =>
   (await getTestDb().select().from(s1Integrations).where(eq(s1Integrations.id, integrationId)))[0]!;
-const announced = () => publishEventMock.mock.calls.map((call) => call[2].s1ThreatId);
+/** What a subscriber of the event bus got, once every stored event was published. */
+const received = vi.fn<(event: BreezeEvent) => Promise<void>>();
+async function announced() {
+  await vi.waitFor(async () => {
+    const open = await getTestDb().select({ status: eventDeliveryReceipts.status }).from(eventDeliveryReceipts);
+    expect(open.filter((row) => row.status !== 'delivered')).toEqual([]);
+  }, { timeout: 5_000 });
+  return received.mock.calls.map(([event]) => event.payload.s1ThreatId);
+}
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 const newRecord = (id: string, at = minutesAgo(1).toISOString()) =>
   record(id, { createdAt: at, identifiedAt: at, updatedAt: at });
@@ -122,12 +149,19 @@ async function whileReading(integrationId: string, records: unknown[], during: (
   await slow;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
+  await getTestDb().delete(eventDeliveryReceipts);
+  received.mockResolvedValue(undefined);
+  _resetEventSubscriberRegistryForTests();
+  registerEventSubscriber({ id: 'webhook-delivery', eventTypes: ['s1.threat_detected'], handler: (event) => received(event) });
   safeFetchMock.mockReset();
   vendorAnswers([]);
 });
 afterEach(() => {
+  die.beforeCommit = false;
+  die.afterCommit = false;
+  _resetEventSubscriberRegistryForTests();
   delete process.env.S1_SYNC_MAX_PAGES;
   vi.restoreAllMocks();
 });
@@ -141,11 +175,11 @@ describe('the first threat sync after the upgrade', () => {
     await syncThreats(a.integrationId);
     await syncThreats(a.integrationId);
     expect(askedSince()).toEqual([null, expect.any(String)]);
-    expect(announced()).toEqual(['new']);
+    expect(await announced()).toEqual(['new']);
 
     await syncThreats(b.integrationId);
     expect(askedSince()[2]).toBeNull();
-    expect(announced()).toEqual(['new', 'new']); // the same id in another integration is another threat
+    expect(await announced()).toEqual(['new', 'new']); // the same id in another integration is another threat
     for (const { orgId, integrationId } of [a, b]) {
       const rows = (await threatsOf(integrationId)).sort((x, y) => x.s1ThreatId.localeCompare(y.s1ThreatId));
       expect(rows.map((r) => [r.orgId, r.s1ThreatId, r.threatName, r.severity, r.status])).toEqual([
@@ -171,7 +205,7 @@ describe('the start time of the threat sync', () => {
     vendorAnswers([newRecord('between', minutesAgo(3).toISOString())]);
     await syncThreats(integrationId);
     expect(askedSince()).toEqual([start.toISOString()]);
-    expect(announced()).toEqual(['between']);
+    expect(await announced()).toEqual(['between']);
   });
 
   it('is the moment the request started, not the moment it ended', async () => {
@@ -208,7 +242,7 @@ describe('the start time of the threat sync', () => {
     await expect(syncThreats(integrationId)).rejects.toThrow();
     expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(start);
     expect(await threatsOf(integrationId)).toEqual([]);
-    expect(announced()).toEqual([]);
+    expect(await announced()).toEqual([]);
   });
 });
 
@@ -218,12 +252,12 @@ describe('a threat that was stored but not active', () => {
     const createdAt = minutesAgo(60).toISOString();
     vendorAnswers([record('t', { createdAt, updatedAt: minutesAgo(4).toISOString(), incidentStatus: 'in_progress' })]);
     await syncThreats(integrationId);
-    expect(announced()).toEqual([]);
+    expect(await announced()).toEqual([]);
 
     vendorAnswers([record('t', { createdAt, updatedAt: minutesAgo(1).toISOString() })]);
     await syncThreats(integrationId);
     await syncThreats(integrationId);
-    expect(announced()).toEqual(['t']);
+    expect(await announced()).toEqual(['t']);
   });
 
   it('is active again but not announced when an old one is reopened', async () => {
@@ -234,12 +268,37 @@ describe('a threat that was stored but not active', () => {
     vendorAnswers([record('t', { updatedAt: minutesAgo(1).toISOString() })]);
     await syncThreats(integrationId);
     expect((await threatsOf(integrationId))[0]!.status).toBe('active');
-    expect(announced()).toEqual([]);
+    expect(await announced()).toEqual([]);
   });
 });
 
 describe('two threat runs at the same time', () => {
-  it('store and announce a threat once: the later one waits and sees what the first stored', async () => {
+  it('store and announce a threat once', async () => {
+    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
+    const at = minutesAgo(1).toISOString();
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    safeFetchMock.mockImplementation(async () => {
+      await gate;
+      return { ok: true, json: async () => ({ data: [newRecord('t', at)], pagination: {} }) };
+    });
+    const runs = Promise.all([syncThreats(integrationId), syncThreats(integrationId)]);
+    await vi.waitFor(() => expect(safeFetchMock).toHaveBeenCalledTimes(2));
+
+    // Both have read the threat and wait for the integration row at the same moment.
+    await getTestDb().transaction(async (tx) => {
+      await tx.select({ id: s1Integrations.id }).from(s1Integrations)
+        .where(eq(s1Integrations.id, integrationId)).for('no key update');
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    await runs;
+
+    expect(await threatsOf(integrationId)).toHaveLength(1);
+    expect(await announced()).toEqual(['t']);
+  });
+
+  it('the later one waits for the first, also when that has not committed yet', async () => {
     const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
     let firstRun: Promise<unknown> | undefined;
     let locked!: () => void;
@@ -252,10 +311,7 @@ describe('two threat runs at the same time', () => {
           .where(eq(s1Integrations.id, integrationId)).for('no key update');
         locked();
         await new Promise((resolve) => setTimeout(resolve, 300));
-        await tx.insert(s1Threats).values({
-          orgId, integrationId, s1ThreatId: 't', status: 'active', detectedAt: minutesAgo(1),
-          detectionClaimedAt: new Date(),
-        });
+        await tx.insert(s1Threats).values({ orgId, integrationId, s1ThreatId: 't', status: 'active', detectedAt: minutesAgo(1) });
       });
       await isLocked;
     });
@@ -263,7 +319,7 @@ describe('two threat runs at the same time', () => {
     await second;
 
     expect(await threatsOf(integrationId)).toHaveLength(1);
-    expect(announced()).toEqual([]);
+    expect(await announced()).toEqual([]); // the first run announces it
   });
 });
 
@@ -302,7 +358,7 @@ describe('an answer that is older than what is stored', () => {
     });
 
     expect((await threatsOf(integrationId))[0]!.status).toBe('resolved');
-    expect(announced()).toEqual([]);
+    expect(await announced()).toEqual([]);
     expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(afterNewer.threatsReadUntil);
   });
 });
@@ -317,7 +373,7 @@ describe('an integration that changes while its threats are read', () => {
     await whileReading(integrationId, [newRecord('t')], () => setIntegration(integrationId, change));
 
     expect(await threatsOf(integrationId)).toEqual([]);
-    expect(announced()).toEqual([]);
+    expect(await announced()).toEqual([]);
     expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(start);
   });
 
@@ -439,69 +495,81 @@ describe('a console with more threats than one run may read', () => {
 
     expect(seen).toEqual([3, 5, 7, 8]);
     expect(status).toEqual(['partial', 'partial', 'partial', 'success']);
-    expect(announced()).toEqual(['new']);
+    expect(await announced()).toEqual(['new']);
     expect((await integrationRow(integrationId)).threatsNewsSince).not.toBeNull();
   });
 });
 
 describe('the event of a threat', () => {
-  it('goes out with the next run when it could not be sent, and then not again', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
-    vendorAnswers([newRecord('t')]);
-    publishEventMock.mockRejectedValueOnce(new Error('no redis'));
-    await syncThreats(integrationId);
-    expect((await threatsOf(integrationId))[0]!.detectionAnnouncedAt).toBeNull();
+  const receipts = () => getTestDb().select().from(eventDeliveryReceipts);
 
-    vendorAnswers([]);
+  it('goes out when the run dies after it stored the threat, and names it', async () => {
+    const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
+    vendorAnswers([newRecord('t')]);
+    die.afterCommit = true;
     await syncThreats(integrationId);
+    die.afterCommit = false;
+    expect(await threatsOf(integrationId)).toHaveLength(1);
+    expect(received).not.toHaveBeenCalled();
+    expect(await receipts()).toHaveLength(1);
+
+    // The threat itself is not new to the next run; the regular pass has the event.
     await syncThreats(integrationId);
-    expect(announced()).toEqual(['t', 't']); // the failed attempt and the one that went out
-    expect((await threatsOf(integrationId))[0]!.detectionAnnouncedAt).not.toBeNull();
+    await getTestDb().update(eventDeliveryReceipts).set({ nextAttemptAt: sql`now()` });
+    await runOwedDeliveries();
+    expect(await announced()).toEqual(['t']);
+    expect(received.mock.calls[0]![0]).toMatchObject({
+      type: 's1.threat_detected', orgId, payload: { integrationId, s1ThreatId: 't', severity: 'high' },
+    });
   });
 
-  it('still waits after a stopped run, and is dropped after a day or when the threat is resolved', async () => {
-    const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
-    await getTestDb().insert(s1Threats).values([
-      { s1ThreatId: 'stopped', status: 'active', detectedAt: minutesAgo(60), detectionClaimedAt: minutesAgo(20) },
-      { s1ThreatId: 'being-sent', status: 'active', detectedAt: minutesAgo(60), detectionClaimedAt: minutesAgo(1) },
-      { s1ThreatId: 'too-old', status: 'active', detectedAt: minutesAgo(25 * 60) },
-      { s1ThreatId: 'resolved', status: 'resolved', detectedAt: minutesAgo(60) },
-    ].map((threat) => ({ orgId, integrationId, ...threat })));
+  it('does not go out when the run dies before the commit; the next run announces it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const start = minutesAgo(5);
+    const { integrationId } = await seed({ startedAt: start });
+    vendorAnswers([newRecord('t')]);
+    die.beforeCommit = true;
+    await expect(syncThreats(integrationId)).rejects.toThrow('died before the commit');
+    die.beforeCommit = false;
+    expect(await threatsOf(integrationId)).toEqual([]);
+    expect(await receipts()).toEqual([]);
+    expect(await announced()).toEqual([]);
+    expect((await integrationRow(integrationId)).threatsReadUntil).toEqual(start);
+
     await syncThreats(integrationId);
-    expect(announced()).toEqual(['stopped']);
-    const settled = (await threatsOf(integrationId)).filter((t) => t.detectionAnnouncedAt !== null);
-    expect(settled.map((t) => t.s1ThreatId).sort()).toEqual(['stopped', 'too-old']);
+    expect(await announced()).toEqual(['t']);
+  });
+
+  it('does not go out again for a threat that comes again, also when its detection date was corrected', async () => {
+    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
+    const at = minutesAgo(3).toISOString();
+    vendorAnswers([newRecord('t', at)]);
+    await syncThreats(integrationId);
+    await syncThreats(integrationId);
+    vendorAnswers([record('t', { createdAt: at, updatedAt: at, identifiedAt: minutesAgo(4).toISOString() })]);
+    await syncThreats(integrationId);
+    expect(await announced()).toEqual(['t']);
+  });
+
+  it('does not go out again for a threat that is closed and reopened on the day it was reported', async () => {
+    const { integrationId } = await seed({ startedAt: minutesAgo(5) });
+    const at = minutesAgo(4).toISOString();
+    const changed = (n: number, incidentStatus: string) =>
+      vendorAnswers([record('t', { createdAt: at, identifiedAt: at, updatedAt: minutesAgo(n).toISOString(), incidentStatus })]);
+    changed(4, 'unresolved');
+    await syncThreats(integrationId);
+    changed(3, 'resolved');
+    await syncThreats(integrationId);
+    changed(2, 'unresolved');
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId))[0]!.status).toBe('active');
+    expect(await announced()).toEqual(['t']);
   });
 
   it('is sent for a threat reported while the sync was down for longer than a day', async () => {
     const { integrationId } = await seed({ startedAt: minutesAgo(3 * 24 * 60) });
     vendorAnswers([newRecord('during', minutesAgo(2 * 24 * 60).toISOString())]);
     await syncThreats(integrationId);
-    expect(announced()).toEqual(['during']);
-  });
-});
-
-describe('the migration', () => {
-  it('counts existing threats as announced, and a replay leaves waiting ones alone', async () => {
-    const { orgId, integrationId } = await seed({ startedAt: minutesAgo(5) });
-    const migration = readFileSync(
-      new URL('../../../migrations/2027-03-02-144000-s1-threat-sync-start.sql', import.meta.url), 'utf8');
-    const db = getTestDb();
-    const threat = { orgId, integrationId, status: 'active', detectedAt: minutesAgo(10) };
-    const announcedAt = async () => Object.fromEntries(
-      (await threatsOf(integrationId)).map((t) => [t.s1ThreatId, t.detectionAnnouncedAt !== null]));
-
-    // As before the migration: the columns do not exist.
-    await db.execute(sql`ALTER TABLE s1_threats DROP COLUMN detection_announced_at, DROP COLUMN detection_claimed_at`);
-    await db.execute(sql`INSERT INTO s1_threats (org_id, integration_id, s1_threat_id, status, detected_at)
-      VALUES (${orgId}, ${integrationId}, 'existing', 'active', now())`);
-    await db.execute(sql.raw(migration));
-    await db.insert(s1Threats).values({ ...threat, s1ThreatId: 'waiting' });
-    await db.execute(sql.raw(migration));
-    expect(await announcedAt()).toEqual({ existing: true, waiting: false });
-
-    await syncThreats(integrationId);
-    expect(announced()).toEqual(['waiting']);
+    expect(await announced()).toEqual(['during']);
   });
 });

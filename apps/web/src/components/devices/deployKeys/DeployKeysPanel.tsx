@@ -21,7 +21,9 @@ import {
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
-import { DEPLOY_KEY_NAME_HASH } from './deployKeyHash';
+import HashLink from '../../shared/HashLink';
+import { ENTITY_LINK_CLASS } from '../../shared/EntityLink';
+import { DEPLOY_KEY_NAME_HASH, PARKED_KEY_NAME_HASH } from './deployKeyHash';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
 import TechnicianTriageSwitch from './TechnicianTriageSwitch';
 import { deployKeyIneligibleMessage, deployKeyRefusalMessage } from './deployKeyCopy';
@@ -201,6 +203,10 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
   // A name that no key has any more narrows nothing.
   const named = keys.filter((key) => key.name === onlyName);
   const shownKeys = named.length > 0 ? named : keys;
+  // A waiting device names its key, not the key's id, and a rotated key keeps its
+  // name: the list shows this key's devices only when none wait under a namesake.
+  const canListParked = (key: DeployKeyRow) => key.parkedCount > 0
+    && !keys.some((other) => other.id !== key.id && other.name === key.name && other.parkedCount > 0);
   const activeCount = useMemo(() => keys.filter((k) => deployKeyState(k) === 'active').length, [keys]);
 
   if (denial) return <PreAssignmentDenied denial={denial} testId="deploy-keys-denied" />;
@@ -360,7 +366,16 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
                           {`${formatNumber(key.usageCount)} / ${formatNumber(key.maxUsage)}`}
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums" data-testid={`deploy-key-parked-${key.id}`}>
-                          {`${formatNumber(key.parkedCount)} / ${formatNumber(key.maxParked)}`}
+                          {canListParked(key) ? (
+                            <HashLink
+                              hash={`${PARKED_KEY_NAME_HASH}=${encodeURIComponent(key.name)}`}
+                              className={ENTITY_LINK_CLASS}
+                              aria-label={t('deployKeys.showParked', { count: key.parkedCount, name: key.name })}
+                            >
+                              {formatNumber(key.parkedCount)}
+                            </HashLink>
+                          ) : formatNumber(key.parkedCount)}
+                          {` / ${formatNumber(key.maxParked)}`}
                         </td>
                         <td className="px-3 py-2">
                           {key.lastUsedAt ? (

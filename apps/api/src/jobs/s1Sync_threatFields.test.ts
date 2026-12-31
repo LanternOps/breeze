@@ -6,12 +6,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { safeFetchMock, publishEventMock } = vi.hoisted(() => ({
+const { safeFetchMock, stageEventsMock } = vi.hoisted(() => ({
   safeFetchMock: vi.fn(),
-  publishEventMock: vi.fn().mockResolvedValue(undefined),
+  stageEventsMock: vi.fn().mockResolvedValue(undefined),
 }));
 
-let selectResults: Array<unknown[] | (() => unknown[])> = [];
+let selectResults: unknown[][] = [];
 const insertedThreats: Array<Record<string, unknown>> = [];
 
 function chain(result: unknown, onValues?: (rows: Array<Record<string, unknown>>) => void) {
@@ -30,10 +30,7 @@ function chain(result: unknown, onValues?: (rows: Array<Record<string, unknown>>
 
 vi.mock('../db', () => ({
   db: {
-    select: vi.fn(() => {
-      const next = selectResults.shift() ?? [];
-      return chain(typeof next === 'function' ? next() : next);
-    }),
+    select: vi.fn(() => chain(selectResults.shift() ?? [])),
     insert: vi.fn(() => chain([{ id: 'row' }], (rows) => insertedThreats.push(...rows))),
     update: vi.fn(() => chain(undefined)),
   },
@@ -44,7 +41,7 @@ vi.mock('../services/urlSafety', () => ({ safeFetch: safeFetchMock }));
 vi.mock('../services/secretCrypto', () => ({ decryptForColumn: () => 'token', encryptSecret: (v: string) => v }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../services/eventBus', () => ({ publishEvent: publishEventMock }));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: stageEventsMock }));
 vi.mock('../services/sentinelOne/metrics', () => ({
   recordS1ActionDispatch: vi.fn(),
   recordS1ActionPollTransition: vi.fn(),
@@ -92,11 +89,7 @@ async function sync(records: unknown[], position: Date | null = LAST_THREAT_SYNC
     locked, sites, // before the read
     locked, sites, // after it
     [{ s1AgentId: 'agent-1', orgId: 'org-1', deviceId: 'device-1' }],
-    // No threat is stored yet, whatever the number of batches; then the waiting ones.
-    ...Array.from({ length: Math.ceil(records.length / 300) }, () => []),
-    () => insertedThreats
-      .filter((t) => t.detectionAnnouncedAt === null)
-      .map((t) => ({ ...t, id: t.s1ThreatId, claimedAt: null, reportedAt: (t.details as { reportedAt: string }).reportedAt })),
+    [], // no threat is stored yet
   ];
   safeFetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: records, pagination: {} }) });
   return processSyncIntegration({
@@ -159,25 +152,28 @@ describe('threat sync with SentinelOne v2.1 records', () => {
 });
 
 describe('s1.threat_detected', () => {
+  const staged = () => stageEventsMock.mock.calls.flatMap(([events]) => events);
+
   it('announces a new active threat', async () => {
     await sync([v21Threat()]);
-    expect(publishEventMock).toHaveBeenCalledTimes(1);
-    expect(publishEventMock).toHaveBeenCalledWith(
-      's1.threat_detected', 'org-1',
-      expect.objectContaining({ s1ThreatId: 'threat-1', severity: 'high', deviceId: 'device-1', detectedAt: RECENT }),
-      's1-sync-worker',
-    );
+    expect(staged()).toEqual([{
+      type: 's1.threat_detected',
+      orgId: 'org-1',
+      payload: { integrationId: 'int-1', s1ThreatId: 'threat-1', severity: 'high', deviceId: 'device-1', detectedAt: RECENT },
+      source: 's1-sync-worker',
+      options: { eventId: expect.any(String) },
+    }]);
   });
 
   it('announces a threat that reached the console after the last sync though the agent saw it before', async () => {
     await sync([v21Threat({ identifiedAt: OLD, createdAt: RECENT })]);
-    expect(publishEventMock).toHaveBeenCalledTimes(1);
+    expect(staged()).toHaveLength(1);
   });
 
   it('announces a threat once when it changed while the pages were read, with its newest state', async () => {
     await sync([v21Threat({ threatName: 'first' }), v21Threat({ threatName: 'second', updatedAt: new Date().toISOString() })]);
     expect(insertedThreats.map((t) => t.threatName)).toEqual(['second']);
-    expect(publishEventMock).toHaveBeenCalledTimes(1);
+    expect(staged()).toHaveLength(1);
   });
 
   it('stays silent when hundreds of old active threats are read again, and announces only the new one', async () => {
@@ -187,7 +183,7 @@ describe('s1.threat_detected', () => {
     await sync([...old, v21Threat({}, 'new')], null);
 
     expect(insertedThreats).toHaveLength(401);
-    expect(publishEventMock.mock.calls.map((call) => call[2].s1ThreatId)).toEqual(['new']);
+    expect(staged().map((event) => event.payload.s1ThreatId)).toEqual(['new']);
   });
 });
 

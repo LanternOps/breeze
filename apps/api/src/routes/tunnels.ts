@@ -49,6 +49,7 @@ import { isViewerJtiRevoked, isViewerSessionRevoked, revokeViewerSession } from 
 import type { AuthContext } from '../middleware/auth';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { createRemoteSession, RemoteSessionDeniedError } from '../services/remoteSessionCreate';
+import { inheritedSignInSnapshot, signInSnapshotOfToken } from '../services/remoteSessionSignIn';
 import { evaluateCapability, partnerIdForDevice, trustDenyBody, unresolvedPartnerDecision } from '../services/partnerTrust';
 import { cancelPendingAgentCommandsByPrefix } from '../services/agentCommandAwait';
 import { TUNNEL_CLOSED_ERROR, tunnelHttpCommandPrefix } from './tunnelHttpCore';
@@ -499,6 +500,7 @@ tunnelRoutes.post(
         scheme,
         skipTlsVerify,
         sourceIp: sourceIp,
+        ...signInSnapshotOfToken(auth.token),
       });
     } catch (e) {
       if (e instanceof RemoteSessionDeniedError) {
@@ -727,6 +729,7 @@ tunnelRoutes.post(
         scheme: body.scheme,
         skipTlsVerify,
         sourceIp,
+        ...signInSnapshotOfToken(auth.token),
       });
     } catch (e) {
       if (e instanceof RemoteSessionDeniedError) {
@@ -1730,6 +1733,8 @@ vncViewerRoutes.post('/upgrade-to-webrtc', async (c) => {
         deviceId: tunnelSessions.deviceId,
         tunnelType: tunnelSessions.type,
         tunnelStatus: tunnelSessions.status,
+        authEpochSnapshot: tunnelSessions.authEpochSnapshot,
+        mfaEpochSnapshot: tunnelSessions.mfaEpochSnapshot,
         deviceStatus: devices.status,
         agentId: devices.agentId,
         userEmail: users.email,
@@ -1793,6 +1798,7 @@ vncViewerRoutes.post('/upgrade-to-webrtc', async (c) => {
         orgId: bound.tunnelOrgId,
         userId: bound.tunnelUserId,
         type: 'desktop',
+        ...inheritedSignInSnapshot(bound),
       });
       return { session: created as typeof remoteSessions.$inferSelect, stragglers: swept };
     }));
@@ -1866,6 +1872,8 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
         userId: remoteSessions.userId,
         orgId: remoteSessions.orgId,
         deviceId: remoteSessions.deviceId,
+        authEpochSnapshot: remoteSessions.authEpochSnapshot,
+        mfaEpochSnapshot: remoteSessions.mfaEpochSnapshot,
         deviceStatus: devices.status,
         agentId: devices.agentId,
         userEmail: users.email,
@@ -1919,6 +1927,7 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
     targetHost: '127.0.0.1',
     targetPort: 5900,
     sourceIp: getClientIp(c),
+    ...inheritedSignInSnapshot(bound),
   })).catch((e: unknown) => {
     if (e instanceof RemoteSessionDeniedError) return e;
     throw e;

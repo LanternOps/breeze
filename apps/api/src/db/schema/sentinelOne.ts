@@ -86,11 +86,6 @@ export const s1Threats = pgTable('s1_threats', {
   detectedAt: timestamp('detected_at'),
   resolvedAt: timestamp('resolved_at'),
   details: jsonb('details'),
-  // When s1.threat_detected went out, or when it was settled that this threat needs
-  // none (too old to be news). NULL = still waiting.
-  detectionAnnouncedAt: timestamp('detection_announced_at'),
-  // A sync run is sending the event right now; void after S1_ANNOUNCE_CLAIM_MS.
-  detectionClaimedAt: timestamp('detection_claimed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -100,9 +95,6 @@ export const s1Threats = pgTable('s1_threats', {
   integrationIdx: index('s1_threats_integration_idx').on(table.integrationId),
   integrationDetectedIdx: index('s1_threats_integration_detected_idx').on(table.integrationId, table.detectedAt),
   deviceIdx: index('s1_threats_device_idx').on(table.deviceId),
-  unannouncedIdx: index('s1_threats_unannounced_idx')
-    .on(table.integrationId)
-    .where(sql`${table.detectionAnnouncedAt} IS NULL`),
   orgDetectedAtIdx: index('s1_threats_org_detected_at_idx')
     .on(table.orgId, table.detectedAt)
     .where(sql`${table.detectedAt} IS NOT NULL`),

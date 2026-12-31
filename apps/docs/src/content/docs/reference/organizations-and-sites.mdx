@@ -348,7 +348,7 @@ Restoring is the undo, available any time before the purge runs.
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/orgs/organizations/:id/archive` | Archive the organisation. Accepts the retention choice. |
-| `POST` | `/orgs/organizations/:id/restore` | Restore an archived organisation to `active`. |
+| `POST` | `/orgs/organizations/:id/restore` | Restore an archived organisation to `active`. Also withdraws an erasure of it that has not begun; refused once one has (`409`, `ERASURE_BEGUN` or `PARTLY_ERASED`). |
 
 Both require partner scope, `organizations:write`, **and a satisfied MFA challenge** — an API key or session without MFA is rejected.
 

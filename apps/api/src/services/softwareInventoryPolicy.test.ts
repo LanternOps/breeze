@@ -81,20 +81,20 @@ vi.mock('./configPolicyExecutableRules', () => ({
   defaultListLinkBringsExecutableRules: execRules.brings,
   softwarePolicyExecutableRulesInForce: execRules.inForce,
 }));
-// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
-const { uninstalls } = vi.hoisted(() => ({
-  uninstalls: {
-    inForce: vi.fn(async (_id: string) => false),
-    policyLinks: vi.fn(async (_id: string) => false),
-    parentBrings: vi.fn(async (_id: string) => false),
-    listBrings: vi.fn(async (..._args: unknown[]) => false),
+// What a linked software policy does by itself (configPolicyAutomaticSoftwareChange.test.ts reads the rows).
+const { changes } = vi.hoisted(() => ({
+  changes: {
+    inForce: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    policyLinks: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    parentBrings: vi.fn(async (_id: string): Promise<'uninstall' | 'install' | null> => null),
+    listBrings: vi.fn(async (..._args: unknown[]): Promise<'uninstall' | 'install' | null> => null),
   },
 }));
-vi.mock('./configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: uninstalls.inForce,
-  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
-  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
-  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+vi.mock('./configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: changes.inForce,
+  policyEffectiveSoftwareChange: changes.policyLinks,
+  parentPolicySoftwareChange: changes.parentBrings,
+  defaultListLinkSoftwareChange: changes.listBrings,
 }));
 vi.mock('./softwarePolicyExecutableRulesAuthorization', () => ({
   aiCallerPamManagePolicyRefusal: execRules.refusal,
@@ -844,13 +844,13 @@ describe('approve / deny and a default list that uninstalls by itself', () => {
     execRules.brings.mockReset().mockResolvedValue(false);
     execRules.refusal.mockReset().mockResolvedValue(null);
     execRules.inForce.mockReset().mockResolvedValue(false);
-    uninstalls.listBrings.mockReset().mockResolvedValue(true);
-    uninstalls.inForce.mockReset().mockResolvedValue(false);
+    changes.listBrings.mockReset().mockResolvedValue('uninstall');
+    changes.inForce.mockReset().mockResolvedValue(null);
   });
   afterEach(() => {
     caller.permissions = undefined;
-    uninstalls.listBrings.mockReset().mockResolvedValue(false);
-    uninstalls.inForce.mockReset().mockResolvedValue(false);
+    changes.listBrings.mockReset().mockResolvedValue(null);
+    changes.inForce.mockReset().mockResolvedValue(null);
     pamLink.authority.value = { scriptsExecute: false, pamManagePolicy: false, mfaSatisfied: true, canAccessOrg: () => true };
     for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
   });
@@ -866,7 +866,17 @@ describe('approve / deny and a default list that uninstalls by itself', () => {
     caller.permissions = { permissions: EXECUTE };
     expect(await write(params({ ...person(true), principal: { kind: 'ai_agent' } })))
       .toMatchObject({ status: 403, body: { code: 'ARM_REMOVE_EXECUTE_DENIED' } });
-    expect(uninstalls.listBrings).toHaveBeenCalledWith(ORG, mode, name, `${name} Config`);
+    expect(changes.listBrings).toHaveBeenCalledWith(ORG, mode, name, `${name} Config`);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('a list that installs software by itself is refused the same way, with a refusal of its own', async () => {
+    changes.listBrings.mockResolvedValue('install');
+    for (const [permissions, mfa, code] of [[WRITE, true, 'DEVICES_EXECUTE_REQUIRED'], [EXECUTE, false, 'MFA_REQUIRED']] as const) {
+      caller.permissions = { permissions };
+      expect(await approveInventorySoftware(params(person(mfa)))).toMatchObject({ status: 403, body: { code } });
+    }
     expect(db.transaction).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
   });
@@ -874,14 +884,15 @@ describe('approve / deny and a default list that uninstalls by itself', () => {
   it('the re-link is judged again on what it wrote, and rolled back without the right', async () => {
     const savepoint = (dbModule as unknown as { savepoint: { rolledBack: number } }).savepoint;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    uninstalls.listBrings.mockResolvedValue(false);
-    uninstalls.inForce.mockResolvedValue(true);
+    changes.listBrings.mockResolvedValue(null);
     try {
-      for (const [authority, code] of [
-        [{ devicesExecute: false, mfaSatisfied: true }, 'ARM_REMOVE_EXECUTE_DENIED'],
-        [{ devicesExecute: true, mfaSatisfied: false }, 'MFA_REQUIRED'],
-        [{ devicesExecute: true, mfaSatisfied: true }, null],
+      for (const [change, authority, code] of [
+        ['uninstall', { devicesExecute: false, mfaSatisfied: true }, 'ARM_REMOVE_EXECUTE_DENIED'],
+        ['install', { devicesExecute: false, mfaSatisfied: true }, 'DEVICES_EXECUTE_REQUIRED'],
+        ['uninstall', { devicesExecute: true, mfaSatisfied: false }, 'MFA_REQUIRED'],
+        ['install', { devicesExecute: true, mfaSatisfied: true }, null],
       ] as const) {
+        changes.inForce.mockResolvedValue(change);
         savepoint.rolledBack = 0;
         pamLink.authority.value = { scriptsExecute: false, pamManagePolicy: false, canAccessOrg: () => true, ...authority } as any;
         mockLockedSelect([{ id: 'p1', name: 'Default List', rules: { software: [] } }], vi.fn());
@@ -893,7 +904,7 @@ describe('approve / deny and a default list that uninstalls by itself', () => {
         else expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
         expect(savepoint.rolledBack).toBe(code ? 1 : 0);
       }
-      expect(uninstalls.inForce).toHaveBeenCalledWith('p1');
+      expect(changes.inForce).toHaveBeenCalledWith('p1');
     } finally {
       warn.mockRestore();
     }
