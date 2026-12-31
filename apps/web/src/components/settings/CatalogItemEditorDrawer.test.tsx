@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPartnerCurrencyCache } from '../../lib/usePartnerCurrency';
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import CatalogItemEditorDrawer from './CatalogItemEditorDrawer';
 import type { CatalogItem } from '../../lib/api/catalog';
 import * as catalogApi from '../../lib/api/catalog';
@@ -687,6 +688,23 @@ describe('CatalogItemEditorDrawer — taxable', () => {
     fireEvent.click(screen.getByTestId('catalog-form-save'));
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
     expect(updateMock.mock.calls[1]![1]).toHaveProperty('taxable', true);
+  });
+
+  it('says in the language of the reader why the components were refused', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      vi.mocked(catalogApi.setBundleComponents).mockResolvedValue(json({ error: 'nested', code: 'BUNDLE_NESTED' }, false));
+      getMock.mockResolvedValue(stands(item({ isBundle: true, taxable: true })));
+      const box = await open(item({ isBundle: true, taxable: true }));
+      fireEvent.click(box);
+      await save(updateMock);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: 'Eine Bundle-Komponente kann nicht selbst ein Bundle sein.' }),
+      ));
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('opens with the stored value when the row of the list is older', async () => {

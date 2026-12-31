@@ -9,12 +9,13 @@ import { runAction, handleActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
+import type { ListColumn } from '../shared/list';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
-import { BASELINE_FILTERS, BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
+import { BASELINE_FILTERS, BaselineListTools, BaselineTable, useBaselineListView } from './baselineListView';
 import { loadBaselines, switchedOffBy, useBaselineLimit } from './baselineShared';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -132,6 +133,94 @@ export default function BaselineList() {
     </button>
   );
 
+  const columns: ListColumn<Baseline>[] = [
+    {
+      id: 'name',
+      label: t('auditBaselinesBaselineList.table.name'),
+      sortKey: 'name',
+      card: 'title',
+      cell: (bl) => (
+        <a href={`/audit-baselines/${bl.id}`} className="font-medium text-primary hover:underline">
+          {bl.name}
+        </a>
+      ),
+    },
+    ...(currentOrgId ? [] : [{
+      id: 'org',
+      label: t('common:labels.organization'),
+      sortKey: 'org',
+      cell: (bl: Baseline) => <EntityLink kind="org" id={bl.orgId} name={orgName(bl.orgId)} tone="muted" />,
+    }]),
+    {
+      id: 'os',
+      label: t('auditBaselinesBaselineList.table.os'),
+      sortKey: 'os',
+      cell: (bl) => (
+        <span className={cn('inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium', osBadge[bl.osType] ?? '')}>
+          {osName(bl.osType)}
+        </span>
+      ),
+    },
+    {
+      id: 'profile',
+      label: t('auditBaselinesBaselineList.table.profile'),
+      sortKey: 'profile',
+      cell: (bl) => (
+        <span className="inline-flex rounded-full border bg-muted/30 px-2.5 py-0.5 text-xs font-medium">
+          {profileName(bl.profile)}
+        </span>
+      ),
+    },
+    {
+      id: 'active',
+      label: t('auditBaselinesBaselineList.table.active'),
+      sortKey: 'active',
+      cell: (bl) => (
+        <button
+          type="button"
+          onClick={() => askOrToggle(bl)}
+          disabled={!canManage}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
+            bl.isActive
+              ? 'bg-success/15 text-success-ink border-success/30'
+              : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
+          )}
+        >
+          <span
+            className={cn(
+              'h-1.5 w-1.5 rounded-full',
+              bl.isActive ? 'bg-green-500' : 'bg-gray-400'
+            )}
+          />
+          {bl.isActive
+            ? t('auditBaselinesBaselineList.status.active')
+            : t('auditBaselinesBaselineList.status.inactive')}
+        </button>
+      ),
+    },
+    {
+      id: 'updated',
+      label: t('auditBaselinesBaselineList.table.updated'),
+      sortKey: 'updated',
+      cell: (bl) => <span className="text-muted-foreground">{formatDate(bl.updatedAt)}</span>,
+    },
+  ];
+  const rowActions = (bl: Baseline) =>
+    canManage ? (
+      <div className="flex items-center justify-end">
+        <button
+          type="button"
+          onClick={() => setModalBaseline(bl)}
+          className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          title={t('auditBaselinesBaselineList.actions.edit')}
+          aria-label={`${t('auditBaselinesBaselineList.actions.edit')}: ${bl.name}`}
+        >
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    ) : null;
+
   return (
     <StateRegion label={t('auditBaselinesAuditBaselinesPage.tabs.baselines')} className="space-y-4">
       {read.error && (
@@ -200,95 +289,15 @@ export default function BaselineList() {
       {view.shown.length === 0 ? (
         <NoMatchState object={t('common:stateParts.objects.baselines')} onClearFilters={view.clear} testId="audit-baselines-no-match" />
       ) : (
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <BaselineTh view={view} sortKey="name" label={t('auditBaselinesBaselineList.table.name')} />
-              {!currentOrgId && <BaselineTh view={view} sortKey="org" label={t('common:labels.organization')} />}
-              <BaselineTh view={view} sortKey="os" label={t('auditBaselinesBaselineList.table.os')} />
-              <BaselineTh view={view} sortKey="profile" label={t('auditBaselinesBaselineList.table.profile')} />
-              <BaselineTh view={view} sortKey="active" label={t('auditBaselinesBaselineList.table.active')} />
-              <BaselineTh view={view} sortKey="updated" label={t('auditBaselinesBaselineList.table.updated')} />
-              <th className="sticky right-0 bg-muted px-3 py-3 text-right">{t('auditBaselinesBaselineList.table.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.shown.map((bl) => (
-                <tr key={bl.id} className="border-b last:border-0 hover:bg-muted/20">
-                  <td className="px-3 py-3">
-                    <a
-                      href={`/audit-baselines/${bl.id}`}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      {bl.name}
-                    </a>
-                  </td>
-                  {!currentOrgId && (
-                    <td className="px-3 py-3">
-                      <EntityLink kind="org" id={bl.orgId} name={orgName(bl.orgId)} tone="muted" />
-                    </td>
-                  )}
-                  <td className="px-3 py-3">
-                    <span
-                      className={cn(
-                        'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
-                        osBadge[bl.osType] ?? ''
-                      )}
-                    >
-                      {osName(bl.osType)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="inline-flex rounded-full border bg-muted/30 px-2.5 py-0.5 text-xs font-medium">
-                      {profileName(bl.profile)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <button
-                      type="button"
-                      onClick={() => askOrToggle(bl)}
-                      disabled={!canManage}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
-                        bl.isActive
-                          ? 'bg-success/15 text-success-ink border-success/30'
-                          : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'h-1.5 w-1.5 rounded-full',
-                          bl.isActive ? 'bg-green-500' : 'bg-gray-400'
-                        )}
-                      />
-                      {bl.isActive
-                        ? t('auditBaselinesBaselineList.status.active')
-                        : t('auditBaselinesBaselineList.status.inactive')}
-                    </button>
-                  </td>
-                  <td className="px-3 py-3 text-muted-foreground">
-                    {formatDate(bl.updatedAt)}
-                  </td>
-                  <td className="sticky right-0 bg-card px-3 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      {canManage && (
-                        <button
-                          type="button"
-                          onClick={() => setModalBaseline(bl)}
-                          className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                          title={t('auditBaselinesBaselineList.actions.edit')}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+        <BaselineTable
+          view={view}
+          label={t('auditBaselinesAuditBaselinesPage.tabs.baselines')}
+          columns={columns}
+          rows={view.shown}
+          getRowId={(bl) => bl.id}
+          renderRowActions={rowActions}
+          testId="audit-baselines"
+        />
       )}
       </>
       )}

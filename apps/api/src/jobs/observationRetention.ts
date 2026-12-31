@@ -27,7 +27,8 @@
  *    CASCADE, so deleting the row it points at would delete the projection.
  *  - Software: ingest (`softwareInventoryObservations.ts`) reads the rows
  *    `device_software_inventory_state` points at (latest, latest accepted,
- *    visible) to order reports and carry expected sources; vulnerability
+ *    visible) to order reports and carry expected sources (an unchanged report
+ *    stores no row; it is confirmed on the state row); vulnerability
  *    correlation reads latest accepted. `software_inventory.observation_id` and
  *    `device_vulnerabilities.resolved_observation_id` keep lineage. All of these
  *    FKs are ON DELETE SET NULL.

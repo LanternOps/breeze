@@ -8,9 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
-	"os"
 	"strings"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -129,7 +129,7 @@ func (p *WriteProvider) recoverUpload(ctx context.Context, local, key, tier stri
 	if !h.usable(tier) {
 		return p.existingMatchesSource(ctx, local, key, tier != "")
 	}
-	f, err := os.Open(local)
+	f, err := literalpath.Open(local)
 	if err != nil {
 		return providers.UploadDigest{}, false, err
 	}

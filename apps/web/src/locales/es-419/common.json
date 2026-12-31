@@ -709,23 +709,23 @@
     "reason": "Razón (opcional)",
     "revoke": "Revocar",
     "revoked": "Revocado",
-    "revoking": "Revocando…",
+    "never": "Nunca",
     "errors": {
-      "network": "Error de red. Inténtelo de nuevo.",
-      "revokeNetwork": "Error de red durante la revocación"
+      "revoke": "No se pudo revocar el acceso. Inténtelo de nuevo."
     },
     "approval": {
       "title": "Probar el flujo de aprobación",
-      "description": "Envíe una aprobación de prueba a sus propios dispositivos móviles Breeze. Al tocar el botón, la pantalla de aprobación ocupará el teléfono durante 60 segundos. Aprobar o rechazar no ejecuta ninguna acción real; es solo una prueba.",
+      "description": "Envíe una aprobación de prueba a sus propios teléfonos con Breeze Mobile. Al tocar la notificación se abre la pantalla de aprobación. Aprobar o rechazar no ejecuta ninguna acción real; es solo una prueba.",
       "sendTitle": "Envíe una aprobación de prueba a su teléfono",
-      "sendDescription": "Le daremos un empujón en unos segundos. La aprobación caduca automáticamente después de 60 segundos si no actúa en consecuencia.",
+      "sendDescription": "Entregamos una notificación al servicio push. Si no responde, la aprobación caduca automáticamente al poco tiempo.",
       "sending": "Enviando…",
       "send": "Enviar aprobación de prueba a mi teléfono",
-      "sent": "Enviado. Revise su teléfono en unos segundos.",
-      "delivered": "Push entregado a {{sent}} de los dispositivos registrados {{count}}. La aprobación caduca en 60 segundos.",
-      "delivered_one": "Push entregado a {{sent}} del dispositivo registrado {{count}}. La aprobación caduca en 60 segundos.",
-      "delivered_other": "Push entregado a {{sent}} de los dispositivos registrados {{count}}. La aprobación caduca en 60 segundos.",
-      "noDevices": "No vemos ningún dispositivo móvil Breeze registrado en su cuenta. Inicie sesión en la aplicación al menos una vez y vuelva a intentarlo.",
+      "sent": "Entregado al servicio push. Revise su teléfono.",
+      "accepted": "El servicio push aceptó {{sent}} de {{count}} notificaciones a sus teléfonos. La aprobación caduca a las {{time}}.",
+      "accepted_one": "El servicio push aceptó la notificación a su teléfono. La aprobación caduca a las {{time}}.",
+      "accepted_other": "El servicio push aceptó {{sent}} de {{count}} notificaciones a sus teléfonos. La aprobación caduca a las {{time}}.",
+      "noDevices": "No encontramos ningún teléfono que pueda recibir notificaciones: no hay ninguno con sesión iniciada en Breeze Mobile o las notificaciones están desactivadas. La aprobación de prueba está en espera: abra la aplicación antes de las {{time}} para verla.",
+      "notPushed": "No se pudo enviar ninguna notificación push a sus teléfonos. Abra la aplicación Breeze Mobile antes de las {{time}} para ver la aprobación de prueba.",
       "tip": "Consejo: esta página es segura para compartir con los revisores de la App Store. Pueden iniciar sesión con la cuenta de prueba proporcionada, hacer clic en el botón y verificar la aprobación de principio a fin.",
       "errors": {
         "send": "No pudimos enviar una aprobación de prueba. Inténtelo de nuevo."
@@ -744,14 +744,17 @@
       "submitting": "Enviando…",
       "submit": "Solicitar eliminación de cuenta",
       "received": "Solicitud de eliminación recibida",
+      "approved": "Solicitud de eliminación aprobada",
+      "approvedDescription": "La administración aprobó su solicitud. Ya no se puede cancelar y su cuenta se está eliminando.",
       "processedByPrefix": "Notificamos a una persona administradora de su organización. Su cuenta se procesará antes del",
       "reference": "Referencia",
       "submitted": "Enviada",
       "processesBy": "Se procesa antes del",
       "cancelling": "Cancelando…",
       "cancelRequest": "Cancelar solicitud de eliminación",
+      "cancelled": "Su solicitud de eliminación fue cancelada.",
       "errors": {
-        "load": "No se puede cargar el estado de su cuenta. Por favor actualice.",
+        "load": "No se puede cargar el estado de su cuenta.",
         "submit": "No pudimos enviar su solicitud. Inténtelo de nuevo.",
         "cancel": "No pudimos cancelar su solicitud. Inténtelo de nuevo."
       }
@@ -761,12 +764,15 @@
       "description": "Teléfonos y tabletas que haya vinculado con la aplicación móvil Breeze. Estos dispositivos pueden aprobar solicitudes MCP de alto riesgo en su nombre. Revoque cualquier dispositivo que ya no utilice.",
       "empty": "No hay dispositivos emparejados",
       "emptyDescription": "Instale la aplicación móvil Breeze e inicie sesión para vincular un dispositivo. Las aprobaciones aparecerán en su teléfono.",
-      "thisDevice": "este dispositivo",
+      "loadFailed": "No se pudieron cargar sus dispositivos confiables",
+      "thisDevice": "Este dispositivo",
+      "unknownDevice": "Dispositivo desconocido",
       "blocked": "Bloqueado",
       "platform": "Plataforma",
+      "appVersion": "versión de la app {{version}}",
       "lastActive": "Último activo",
       "revokeElsewhere": "Revocar desde otro dispositivo",
-      "revokedToast": "Dispositivo revocado.",
+      "revokedToast": "{{device}}: acceso revocado.",
       "revokeTitle": "¿Revocar {{device}}?",
       "revokeDescription": "Los tokens de inserción del dispositivo se borran inmediatamente y cualquier aprobación en vuelo fallará. Para volver a utilizar la aplicación, deberá volver a vincularla desde un inicio de sesión.",
       "onlyDeviceTitle": "Este es su único dispositivo confiable.",
@@ -779,6 +785,7 @@
       "description": "Clientes de IA (Claude.ai, ChatGPT, Cursor, …) que autorizaste para actuar en tu nombre. Revoca el acceso en cualquier momento: los tokens dejan de funcionar en un plazo de 10 minutos.",
       "empty": "No hay aplicaciones conectadas",
       "emptyDescription": "Cuando autorizas un chat Claude.ai, ChatGPT, Cursor o cualquier otro cliente MCP, aparecerá aquí para que puedas revocarlo más tarde.",
+      "loadFailed": "No se pudieron cargar sus aplicaciones conectadas",
       "authorized": "Autorizado",
       "lastUsed": "último usado",
       "lastDecision": "Última decisión",
@@ -894,12 +901,16 @@
       "searching": "Buscando…",
       "startTyping": "Empiece a escribir para buscar en dispositivos, tickets, scripts, alertas y configuraciones.",
       "noResults": "No se encontraron resultados. Pruebe una consulta diferente.",
+      "searchingIdentifiers": "Buscando números de serie y direcciones…",
+      "identifiersFailed": "No se pudieron buscar los números de serie ni las direcciones.",
+      "flowsFailed": "No se pudieron buscar los flujos.",
       "navigationHint": "Utilice las flechas para navegar, Intro para abrir",
       "closeHint": "Esc para cerrar",
       "sections": {
         "quick-actions": "Acciones rápidas",
         "recent": "Reciente",
         "devices": "Dispositivos",
+        "devices-by-identifier": "Dispositivos por dirección o número de serie",
         "scripts": "Scripts",
         "alerts": "Alertas",
         "pages": "Páginas",
@@ -907,6 +918,11 @@
         "settings": "Configuración",
         "recent-devices": "Dispositivos recientes",
         "recent-pages": "Visitados recientemente"
+      },
+      "match": {
+        "serialNumber": "Número de serie: {{value}}",
+        "macAddress": "Dirección MAC: {{value}}",
+        "ipAddress": "Dirección IP: {{value}}"
       },
       "actions": {
         "newDevice": "Nuevo dispositivo",
@@ -2138,6 +2154,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "La aprobación masiva falló. Reintentar.",
+          "approvalCheckFailed": "No se pudieron volver a leer las entradas elegidas, así que no se aprobó nada. Reintentar.",
           "saveEntryFailed": "No se pudo guardar la entrada. Reintentar.",
           "loadTimesheetFailed": "No se pudo cargar la hoja de horas.",
           "refreshTimesheetFailed": "No se pudo actualizar la hoja de horas. Es posible que las entradas de abajo estén desactualizadas.",
@@ -2147,6 +2164,9 @@
           "bulkSkipped": "{{updated}} actualizado, {{skipped}} omitido ({{reasons}})",
           "bulkApproved": "{{count}} aprobado",
           "bulkUnapproved": "{{count}} no aprobado",
+          "leftOut_one": "Se omitió {{count}} entrada porque entretanto se modificó, se aprobó o se eliminó: {{entries}}",
+          "leftOut_other": "Se omitieron {{count}} entradas porque entretanto se modificaron, se aprobaron o se eliminaron: {{entries}}",
+          "andMore": "{{entries}} y {{count}} más",
           "entryUpdated": "Entrada actualizada",
           "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
           "entryMovedNotKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Si se guardó, la entrada figura ahora en el día {{day}}, en la semana del {{week}}. Revise allí antes de volver a intentarlo.",
@@ -2163,6 +2183,24 @@
           "other_other": "{{count}} no se pudieron cambiar"
         },
         "title": "Hoja de horas",
+        "views": {
+          "label": "Vistas de la hoja de horas",
+          "week": "Semana",
+          "unapproved": "Sin aprobar"
+        },
+        "unapproved": {
+          "intro": "Entradas terminadas de todas las semanas que aún no están aprobadas.",
+          "introOwn": "Sus propias entradas terminadas de todas las semanas que aún no están aprobadas.",
+          "allTechnicians": "Todos los técnicos",
+          "oneTechnician": "Un técnico",
+          "count_one": "{{shown}} entrada sin aprobar",
+          "count_other": "{{shown}} entradas sin aprobar",
+          "selectPage": "Seleccionar todas las entradas de esta página",
+          "open": "Abrir en la semana",
+          "openEntry": "Abrir en la semana: {{entry}}",
+          "empty": "No hay entradas pendientes de aprobación",
+          "loadFailed": "No se pudieron cargar las entradas."
+        },
         "selectTechnician": "Seleccionar técnico",
         "techniciansFailed": "No se pudieron cargar los técnicos.",
         "myTimesheet": "mi hoja de horas",
@@ -2586,6 +2624,7 @@
         },
         "errors": {
           "loadFailed": "No se pudo cargar el hallazgo",
+          "runsFailed": "No se pudieron leer las ejecuciones de remediación más recientes.",
           "lifecycleFailed": "No se pudo actualizar el hallazgo"
         },
         "resolutionReasons": {
@@ -2596,6 +2635,20 @@
           "log_correlation": "Correlación de registros",
           "device_reliability": "Confiabilidad del dispositivo"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Dispositivos",
+        "metric": "Métrica",
+        "pattern": "Patrón",
+        "highestScore": "Puntuación más alta",
+        "occurrences": "Apariciones",
+        "belowScore": "Se incluyen con puntuación menor que",
+        "sampleOccurrences_one": "{{formatted}} aparición",
+        "sampleOccurrences_other": "{{formatted}} apariciones",
+        "sampleScore": "puntuación {{score}}",
+        "sampleObserved": "{{observed}} (habitual {{usual}})",
+        "examples": "{{shown}} de {{total}} dispositivos como ejemplo",
+        "showRaw": "Mostrar la evidencia sin procesar"
       },
       "FixPicker": {
         "title": "Remediar hallazgo",
@@ -2652,6 +2705,7 @@
         "counts": "{{succeeded}} con éxito, {{failed}} con error, {{skipped}} omitidos de {{targets}} objetivos",
         "polling": "Actualizando mientras la ejecución está activa…",
         "targetsEmpty": "Ningún dispositivo de esta ejecución es visible para ti.",
+        "wholeResult": "Mostrar el resultado completo",
         "targetStatuses": {
           "pending": "Pendiente",
           "queued": "En cola",
@@ -2719,6 +2773,16 @@
         "backToIncidents": "Volver a incidentes",
         "severity": "Gravedad",
         "assignedTo": "Asignado a",
+        "sourceFinding": {
+          "heading": "Originado por",
+          "s1_threat": "Amenaza de SentinelOne",
+          "huntress_incident": "Incidente de Huntress",
+          "edr_detection": "Detección de EDR",
+          "elsewhere": "Pertenece a una organización distinta de la elegida. Elija esa organización en la parte superior de la página para abrirlo.",
+          "unsure": "No es seguro de qué hallazgo se trata: ninguno, o más de uno, coincide con lo que registró el incidente.",
+          "showList": "Mostrar los hallazgos con este nombre",
+          "failed": "No se pudo buscar el hallazgo"
+        },
         "dates": {
           "detected": "Detectado",
           "contained": "Contenido",
@@ -3538,7 +3602,8 @@
       "locked": "Este filtro es parte de la lista y no se puede quitar."
     },
     "preferences": {
-      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
+      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador.",
+      "accountUnread": "No se pudieron leer los ajustes guardados de tu lista. Este cambio solo se aplica hasta que salgas de la página."
     },
     "actionFailed": "No se pudo completar la acción.",
     "bulkResult": {
@@ -3641,7 +3706,8 @@
       "fixes": "correcciones",
       "applications": "aplicaciones",
       "alerts": "alertas",
-      "deviceGroups": "grupos de dispositivos"
+      "deviceGroups": "grupos de dispositivos",
+      "virtualMachines": "máquinas virtuales"
     }
   },
   "filterBar": {

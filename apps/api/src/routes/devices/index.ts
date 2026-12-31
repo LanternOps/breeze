@@ -65,6 +65,7 @@ import { deviceQueryRoutes } from './query';
 import { deviceQueryTargetsRoutes } from './queryTargets';
 import { deviceQueryExportRoutes } from './queryExport';
 import { deviceQueryCountsRoutes } from './queryCounts';
+import { deviceQueryFieldsRoutes } from './queryFields';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -177,6 +178,8 @@ deviceRoutes.route('/', deviceQueryTargetsRoutes);
 deviceRoutes.route('/', deviceQueryExportRoutes);
 // POST /devices/query/counts (#13852): counts over the list's matching set, for a page's tiles.
 deviceRoutes.route('/', deviceQueryCountsRoutes);
+// GET /devices/query/fields (#15690): the device facts the caller may use in lists and groups.
+deviceRoutes.route('/', deviceQueryFieldsRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
 // Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").

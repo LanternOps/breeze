@@ -367,12 +367,14 @@ func (p *windowsProcess) Wait(ctx context.Context, timeout time.Duration) error 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	deadline := time.Now().Add(timeout)
+	deadline := newDozeDeadline(time.Now(), timeout)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		remaining := time.Until(deadline)
+		// Time spent dozing is not time the process had to exit.
+		deadline.poll(time.Now())
+		remaining := time.Until(deadline.at)
 		if remaining <= 0 {
 			return fmt.Errorf("timed out after %s waiting for process %d to exit", timeout, p.pid)
 		}
