@@ -99,6 +99,7 @@
     "slug": "Kurzname"
   },
   "step": {
+    "numbered": "Aktion {{n}}: {{what}}",
     "tool": "Werkzeug",
     "tier": "Stufe {{tier}}",
     "approval": "Freigabe",

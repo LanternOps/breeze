@@ -6,11 +6,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ enableFlow: vi.fn() }));
+const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => api);
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
 
 import { ActionError } from '@/lib/runAction';
 import { FlowEnableDialog } from './FlowEnableDialog';
+import { resetFlowLookups } from './flowLookups';
 
 function flow(
   triggerType: 'schedule' | 'event' | 'webhook' = 'schedule',
@@ -90,6 +92,7 @@ function lastEnableBody(): Record<string, unknown> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetFlowLookups();
 });
 
 describe('FlowEnableDialog', () => {
@@ -467,5 +470,117 @@ describe('FlowEnableDialog — a document with several triggers (#13824)', () =>
   it('offers none when the webhook is the only trigger', () => {
     render(<FlowEnableDialog open flow={withTriggers('webhook')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
     expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
+  });
+});
+
+describe('FlowEnableDialog step rows', () => {
+  const RECALL = '11111111-1111-4111-8111-111111111111';
+  const FLUSH = '22222222-2222-4222-8222-222222222222';
+  // `find` needs no approval, so it is not listed; it still counts in the flow's numbering.
+  const STEPS = [
+    { id: 'find', tool: 'resolve_targets', input: {} },
+    { id: 'a1_run_script', tool: 'run_script_on_targets', input: { scriptId: RECALL } },
+    { id: 'a2_run_script', tool: 'run_script', input: { scriptId: FLUSH } },
+    { id: 'call', tool: 'http_request', input: {} },
+    { id: 'pick', tool: 'run_script', input: { scriptId: '{{inputs.script}}' } },
+    { id: 'custom', tool: 'acme_reboot', input: {} },
+  ];
+  const stepFlow = (type: 'schedule' | 'webhook' = 'schedule') => {
+    const base = flow(type, { eligibility: { a1_run_script: { eligible: true } } }) as unknown as { definition: object };
+    return { ...base, definition: { ...base.definition, steps: STEPS } } as never;
+  };
+  const stepValidation = {
+    valid: true, effectiveTier: 3, issues: [],
+    steps: STEPS.map(({ id, tool }) => ({ id, tool, source: 'core', tier: id === 'find' ? 1 : 3, approval: 'default' })),
+  } as never;
+  const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+  const names = (rows: Array<{ id: string; name: string }>) => fetchWithAuth.mockResolvedValue(answer({ data: rows }));
+  const both = [{ id: RECALL, name: 'Disable Windows Recall' }, { id: FLUSH, name: 'Flush DNS' }];
+  const open = (props: Partial<Parameters<typeof FlowEnableDialog>[0]> = {}) =>
+    render(<FlowEnableDialog open flow={stepFlow()} validation={stepValidation} onClose={vi.fn()} onEnabled={vi.fn()} {...props} />);
+  const title = (id: string) => screen.getByTestId(`flow-step-title-${id}`).textContent;
+
+  it.each(['schedule', 'webhook'] as const)('a script step of a %s flow leads with its number in the flow and its script', async (type) => {
+    names(both);
+    open({ flow: stepFlow(type) });
+    await waitFor(() => expect(title('a1_run_script')).toBe('Action 2: Disable Windows Recall'));
+    expect(title('a2_run_script')).toBe('Action 3: Flush DNS');
+    // Error messages name the id, so the row keeps it.
+    expect(within(screen.getByTestId('flow-enable-step-a1_run_script')).getByText('a1_run_script')).toBeInTheDocument();
+  });
+
+  it('names the checkbox by what it pre-approves', async () => {
+    names(both);
+    open();
+    expect(await screen.findByRole('checkbox', { name: /Action 2: Disable Windows Recall.*a1_run_script/ })).toBeInTheDocument();
+  });
+
+  it('says the kind of any other step, and the tool where there is no word for it', () => {
+    names(both);
+    open();
+    expect(title('call')).toBe('Action 4: Call an outside API');
+    expect(title('custom')).toBe('Action 6: acme_reboot');
+  });
+
+  it('says the kind while the names load', () => {
+    fetchWithAuth.mockReturnValue(new Promise(() => {}));
+    open();
+    expect(title('a1_run_script')).toBe('Action 2: Run a script on devices');
+    expect(title('a2_run_script')).toBe('Action 3: Run a script');
+  });
+
+  it('keeps the kind for a script that is not listed, has a blank name, or is chosen by the run', async () => {
+    names([{ id: FLUSH, name: '  ' }, { id: 'other', name: 'Another script' }]);
+    open();
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await fetchWithAuth.mock.results[0]!.value;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(title('a1_run_script')).toBe('Action 2: Run a script on devices');
+    expect(title('a2_run_script')).toBe('Action 3: Run a script');
+    expect(title('pick')).toBe('Action 5: Run a script');
+  });
+
+  it('keeps the kind when the viewer may not read scripts', async () => {
+    fetchWithAuth.mockResolvedValue(answer({}, 403));
+    open();
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(title('a1_run_script')).toBe('Action 2: Run a script on devices');
+  });
+
+  it('gives no number to a step that the definition does not hold', () => {
+    names(both);
+    open({ flow: flow() });
+    expect(title('a1_run_script')).toBe('Run a script on devices');
+  });
+
+  it('reads no names while it is closed', () => {
+    names(both);
+    open({ open: false });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('scrolls only the middle: the title, the error and the buttons stay outside it', async () => {
+    names(both);
+    api.enableFlow.mockRejectedValue(new ActionError('x', 422, undefined, { error: 'webhook_secret_missing' }));
+    open();
+    const panel = screen.getByRole('dialog', { name: 'Enable flow' });
+    expect(panel).toHaveClass('flex', 'flex-col', 'max-h-[90vh]');
+    const region = screen.getByRole('region', { name: 'Enable flow' });
+    expect(region).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toContainElement(screen.getByTestId('flow-enable-step-custom'));
+    await userEvent.setup().click(confirmButton());
+    for (const outside of [screen.getByRole('heading', { level: 2 }), await screen.findByTestId('flow-enable-error'), screen.getByTestId('flow-enable-footer')]) {
+      expect(region).not.toContainElement(outside);
+      expect(outside).toHaveClass('shrink-0');
+    }
+    expect(screen.getByTestId('flow-enable-footer')).toContainElement(confirmButton());
+  });
+
+  it('gives the keyboard the scroll region first', async () => {
+    names(both);
+    open();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Enable flow' })).toHaveFocus());
   });
 });

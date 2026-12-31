@@ -7,7 +7,7 @@
  * is 10 minutes old.
  */
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlowConversionDto, FlowConversionPreviewDto } from '@breeze/shared';
 
@@ -17,9 +17,12 @@ vi.mock('./conversionApi', async (importOriginal) => ({
   switchConversion: api.switchConversion,
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<object>()), fetchWithAuth }));
 
 import { ActionError } from '@/lib/runAction';
 import { SwitchDialog } from './SwitchDialog';
+import { resetFlowLookups } from '../../flows/flowLookups';
 
 const NOW = Date.parse('2027-01-20T12:00:00Z');
 const DAY = 86_400_000;
@@ -271,5 +274,70 @@ describe('SwitchDialog', () => {
     const err = await screen.findByTestId('conversion-switch-error-automation_disabled');
     expect(err.textContent).toMatch(/turn the job on/i);
     expect(onStale).toHaveBeenCalled();
+  });
+});
+
+describe('SwitchDialog layout and step names', () => {
+  const RECALL = '11111111-1111-4111-8111-111111111111';
+  const withSteps = () => preview({
+    document: {
+      version: 1, name: 'n', trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, inputs: [],
+      steps: [
+        { id: 'targets', tool: 'resolve_targets', input: {} },
+        { id: 'a0_run_script', tool: 'run_script_on_targets', input: { scriptId: RECALL } },
+        { id: 'a1_command', tool: 'run_script_on_targets', input: { scriptId: '33333333-3333-4333-8333-333333333333' } },
+      ],
+    } as never,
+    preApprovalCandidates: [{ stepId: 'a0_run_script', currentTargetCount: 12 }, { stepId: 'a1_command', currentTargetCount: 12 }],
+    generatedScripts: [{ stepId: 'a1_command', name: 'Moved from Job "Nightly" - command 1', language: 'bash', body: 'true' }],
+  });
+  const title = (id: string) => screen.getByTestId(`flow-step-title-${id}`).textContent;
+
+  beforeEach(() => {
+    fetchWithAuth.mockReset();
+    resetFlowLookups();
+  });
+
+  it('leads each pre-approval with its number in the flow and its script, a generated one included', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [{ id: RECALL, name: 'Disable Windows Recall' }] }) });
+    renderDialog({ preview: withSteps() });
+    await waitFor(() => expect(title('a0_run_script')).toBe('Action 2: Disable Windows Recall'));
+    expect(title('a1_command')).toBe('Action 3: Moved from Job "Nightly" - command 1');
+    expect(screen.getByTestId('conversion-switch-step-a0_run_script')).toHaveTextContent('a0_run_script');
+  });
+
+  it('says the kind when the name cannot be read or the preview has no document', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
+    renderDialog({ preview: withSteps() });
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(title('a0_run_script')).toBe('Action 2: Run a script on devices');
+    cleanup();
+    fetchWithAuth.mockClear();
+    renderDialog();
+    expect(title('a0_run_script')).toBe('Run a script on devices');
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('reads no names while it is closed', () => {
+    renderDialog({ open: false, preview: withSteps() });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('scrolls only the middle: the title, the error and the buttons stay outside it', async () => {
+    api.switchConversion.mockRejectedValue(new ActionError('x', 422, undefined, { error: 'permission_missing', missing: [] }));
+    renderDialog();
+    expect(screen.getByRole('dialog', { name: /Nightly cleanup/ })).toHaveClass('flex', 'flex-col', 'max-h-[90vh]');
+    const region = screen.getByRole('region', { name: /Nightly cleanup/ });
+    expect(region).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(region).toHaveAttribute('tabindex', '0');
+    await waitFor(() => expect(region).toHaveFocus());
+    tick('conversion-switch-accept-delegator');
+    fireEvent.click(confirm());
+    for (const outside of [screen.getByRole('heading', { level: 2 }), await screen.findByTestId('conversion-switch-error'), screen.getByTestId('conversion-switch-footer')]) {
+      expect(region).not.toContainElement(outside);
+      expect(outside).toHaveClass('shrink-0');
+    }
+    expect(screen.getByTestId('conversion-switch-footer')).toContainElement(confirm());
   });
 });

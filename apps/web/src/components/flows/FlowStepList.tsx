@@ -6,25 +6,12 @@ import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { formatSeconds } from './flowRunFormat';
-import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
+import { isBuiltinDisplayTool, useFlowStepNames, type BuiltinDisplayTool, type FlowStepNames } from './useFlowStepNames';
 
 const STEP_HASH_PREFIX = 'step-';
 
 function parseStepHash(hash: string): string | null | undefined {
   return hash.startsWith(STEP_HASH_PREFIX) ? hash.slice(STEP_HASH_PREFIX.length) : undefined;
-}
-
-type BuiltinDisplayTool =
-  | 'notify' | 'http_request' | 'ai'
-  // W06 (#5221): the legacy-conversion built-ins.
-  | 'run_script_on_targets' | 'resolve_targets' | 'create_alert';
-
-const BUILTIN_DISPLAY_TOOLS: ReadonlySet<string> = new Set<BuiltinDisplayTool>([
-  'notify', 'http_request', 'ai', 'run_script_on_targets', 'resolve_targets', 'create_alert',
-]);
-
-function isBuiltinDisplayTool(tool: string): tool is BuiltinDisplayTool {
-  return BUILTIN_DISPLAY_TOOLS.has(tool);
 }
 
 type FleetSelector =
