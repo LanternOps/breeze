@@ -8,6 +8,7 @@ const noneFileIndex = { status: 'none' as const, manifestSha256: null, externalC
 
 function base(overrides: Partial<Parameters<typeof negotiateRecoveryCapabilities>[0]> = {}) {
   return {
+    manifestFormatVersion: null,
     clientCapabilities: undefined,
     previouslyNegotiated: null,
     referencedFiles: null,
@@ -19,6 +20,28 @@ function base(overrides: Partial<Parameters<typeof negotiateRecoveryCapabilities
 }
 
 describe('negotiateRecoveryCapabilities', () => {
+  it.each([{ previous: null }, { previous: [CAP] }])('requires v4 support before index or identity decisions (previous $previous)', ({ previous }) => {
+    const input = base({
+      manifestFormatVersion: 4, previouslyNegotiated: previous, clientCapabilities: [CAP],
+      referencedFiles: 3, resolvedProviderIdentity: null,
+    });
+    expect(negotiateRecoveryCapabilities(input)).toMatchObject({
+      ok: false, status: 409, error: 'client_manifest_segments_required', enqueueHydration: false,
+    });
+    const capable = { ...input, clientCapabilities: [CAP, 'snapshot-manifest-segments-v1'] };
+    expect(negotiateRecoveryCapabilities(capable)).toEqual(
+      negotiateRecoveryCapabilities({ ...capable, manifestFormatVersion: null }),
+    );
+  });
+
+  it('requires v4 support even for self-contained recovery', () => {
+    expect(negotiateRecoveryCapabilities(base({ manifestFormatVersion: 4 })))
+      .toMatchObject({ ok: false, error: 'client_manifest_segments_required' });
+    expect(negotiateRecoveryCapabilities(base({
+      manifestFormatVersion: 4, clientCapabilities: ['snapshot-manifest-segments-v1'],
+    }))).toEqual(negotiateRecoveryCapabilities(base()));
+  });
+
   it('R1: self-contained snapshot grants regardless of client capabilities, no fileIndex', () => {
     const result = negotiateRecoveryCapabilities(base({ referencedFiles: null }));
     expect(result).toMatchObject({ ok: true, granted: [], fileIndex: null, enqueueHydration: false });

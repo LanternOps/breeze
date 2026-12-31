@@ -212,6 +212,29 @@ describe('Stripe financial reversal state (real PostgreSQL)', () => {
     expect(payment!.amount).toBe('60.00');
   });
 
+  runDb('a payment restored after a dispute is not dated before its invoice', async () => {
+    const f = await seed();
+    await ingestStripeFinancialEvent(financialEvent(f, {
+      stripeEventId: 'evt_day_out', eventType: 'charge.dispute.funds_withdrawn',
+      providerCreated: 300, refundedAmountMinor: null, disputeId: 'dp_day',
+      disputeAmountMinor: 10_000, disputeFundsWithdrawn: true,
+    }));
+    // A mapping without a stored payment day falls back to its UTC creation day;
+    // ahead of UTC the invoice can already carry the next one.
+    const [mapping] = await withSystemDbAccessContext(() => db.update(invoiceStripePayments).set({ paymentReceivedAt: null })
+      .where(eq(invoiceStripePayments.stripePaymentIntentId, f.paymentIntentId)).returning());
+    const issueDate = new Date(mapping!.createdAt.getTime() + 86_400_000).toISOString().slice(0, 10);
+    await withSystemDbAccessContext(() => db.update(invoices).set({ issueDate }).where(eq(invoices.id, f.invoiceId)));
+    await ingestStripeFinancialEvent(financialEvent(f, {
+      stripeEventId: 'evt_day_in', eventType: 'charge.dispute.funds_reinstated',
+      providerCreated: 301, refundedAmountMinor: null, disputeId: 'dp_day',
+      disputeAmountMinor: 10_000, disputeFundsWithdrawn: false,
+    }));
+    const restored = await withSystemDbAccessContext(() => db.select({ receivedAt: invoicePayments.receivedAt })
+      .from(invoicePayments).where(eq(invoicePayments.invoiceId, f.invoiceId)));
+    expect(restored).toEqual([{ receivedAt: issueDate }]);
+  });
+
   runDb('dispute withdrawal reopens the invoice and reinstatement restores the payment', async () => {
     const f = await seed();
     await ingestStripeFinancialEvent(financialEvent(f, {

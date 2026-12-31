@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { and, eq, isNull } from 'drizzle-orm';
-import { MCP_UNATTENDED_PROPOSAL_CEILINGS, TOUCH_CLASSES, riskTierRank, retiredAiModelField, type McpUnattendedProposalCeiling } from '@breeze/shared';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { MCP_UNATTENDED_PROPOSAL_CEILINGS, TOUCH_CLASSES, protectedResourcesNarrowed, riskTierRank, retiredAiModelField, type McpUnattendedProposalCeiling } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { auditLogs } from '../db/schema/audit';
 import { aiScriptPolicies, type AiScriptPolicyRow } from '../db/schema/aiScriptPolicies';
@@ -9,7 +9,7 @@ import { zValidator } from '../lib/validation';
 import { authMiddleware, hasSatisfiedMfa, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { getUserEpochs } from '../services/authEpochs';
 import { createAuditLogAsync, markRequestAuditWritten } from '../services/auditService';
-import { consumeStepUpGrant, partnerMcpProposalCeilingResourceDigest, partnerScriptCeilingResourceDigest, type ScriptLaneWideningDelta, type StepUpGrantBinding } from '../services/mfaStepUpGrant';
+import { consumeStepUpGrant, partnerMcpProposalCeilingResourceDigest, partnerScriptCeilingResourceDigest, wideningProtectedResources, type ScriptLaneWideningDelta, type StepUpGrantBinding } from '../services/mfaStepUpGrant';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { PERMISSIONS, userCanDecideApprovals } from '../services/permissions';
 import { ENABLE_2FA } from './auth/schemas';
@@ -31,7 +31,7 @@ import { toScriptPolicyDto } from './ai/scriptPolicy';
  * `ai_agents:write` (`requirePermission`), and on `requireMfa()` — a
  * read-only or non-MFA partner user must not be able to raise this ceiling.
  * Setting `unattendedAllowed` true, and any WIDENING save while it is
- * already true (tier/classes/rate/emptied protectedResources/proposingEnabled),
+ * already true (tier/classes/rate/any removed protectedResources entry/proposingEnabled),
  * is the same privileged transition as the org-scope grant
  * (`routes/ai/scriptPolicy.ts`'s `requireLaneGrant`) and needs
  * `approvals:decide` plus a fresh, resource-bound step-up grant.
@@ -101,6 +101,7 @@ function effectiveCeilingValues(
     unattendedAllowedClasses: body.unattendedAllowedClasses ?? base.unattendedAllowedClasses,
     maxUnattendedPerHour: body.maxUnattendedPerHour ?? base.maxUnattendedPerHour,
     protectedResourcesEmptied: protectedResourcesEmpty(body.protectedResources ?? base.protectedResources),
+    protectedResources: wideningProtectedResources(body.protectedResources ?? base.protectedResources),
     proposingEnabled: body.proposingEnabled ?? base.proposingEnabled,
   };
 }
@@ -108,8 +109,8 @@ function effectiveCeilingValues(
 /**
  * True when `body`, applied on top of `existing`, WIDENS the partner ceiling
  * while it is (or remains) allowed: raises the tier/classes/rate above the
- * ceiling's own prior value, empties a previously non-empty
- * protectedResources, or turns proposingEnabled on.
+ * ceiling's own prior value, removes any entry from protectedResources
+ * (`protectedResourcesNarrowed`), or turns proposingEnabled on.
  * Mirrors `routes/ai/scriptPolicy.ts`'s org-scope widening check exactly.
  */
 function computeWidening(
@@ -124,9 +125,13 @@ function computeWidening(
   const protectedResourcesEmptied = body.protectedResources !== undefined
     && !protectedResourcesEmpty(existing.protectedResources)
     && protectedResourcesEmpty(body.protectedResources);
+  // Removing ANY protected entry loosens the lane, not only emptying the set.
+  // The grant digest binds the transition bit and the entries that remain.
+  const protectedWidened = body.protectedResources !== undefined
+    && protectedResourcesNarrowed(existing.protectedResources, body.protectedResources);
   const proposingWidened = body.proposingEnabled === true && existing.proposingEnabled !== true;
 
-  if (!tierWidened && !classesWidened && !rateWidened && !protectedResourcesEmptied && !proposingWidened) {
+  if (!tierWidened && !classesWidened && !rateWidened && !protectedWidened && !proposingWidened) {
     return null;
   }
   return {
@@ -134,6 +139,7 @@ function computeWidening(
     unattendedAllowedClasses: body.unattendedAllowedClasses ?? existing.unattendedAllowedClasses,
     maxUnattendedPerHour: body.maxUnattendedPerHour ?? existing.maxUnattendedPerHour,
     protectedResourcesEmptied,
+    protectedResources: wideningProtectedResources(body.protectedResources ?? existing.protectedResources),
     proposingEnabled: body.proposingEnabled ?? existing.proposingEnabled,
   };
 }
@@ -210,6 +216,14 @@ partnerAiScriptPolicyRoutes.put(
     if (!auth.partnerId) return c.json({ error: 'Partner context required' }, 400);
     const body = c.req.valid('json');
     const { stepUpGrant, ...columns } = body;
+
+    // The gates below judge this change against the row read here, and the
+    // upsert then writes unconditionally. Two saves for the same partner are
+    // serialized by a lock held to the end of the request transaction, so the
+    // second one reads (and is judged against) the first one's result. A
+    // transaction lock rather than a row lock, so a first save (no row yet)
+    // is covered too.
+    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`ai-script-policy:partner:${auth.partnerId}`}, 0))`);
 
     const [existing] = await db
       .select()

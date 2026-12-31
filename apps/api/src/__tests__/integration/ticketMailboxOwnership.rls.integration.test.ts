@@ -27,8 +27,9 @@ const MIGRATION_FILE = join(
 // This suite rewinds ticket_mailbox_connections to its pre-hardening shape and
 // replays MIGRATION_FILE, which leaves the shared test database on the
 // 2026-07-15 definition of the table's constraints. Re-apply every later
-// migration that touches the table so suites running after this one see the
-// current schema (e.g. the Gmail inbound constraints). Migrations are
+// migration that touches any table it rebuilds so suites running after this one
+// see the current schema (e.g. the Gmail inbound constraints, or the ON DELETE
+// SET NULL user FKs on the two dropped tables, #13920). Migrations are
 // idempotent by contract, so the replay is a no-op wherever nothing changed.
 afterAll(async () => {
   if (!process.env.DATABASE_URL) return;
@@ -40,7 +41,7 @@ afterAll(async () => {
   const adminDb = getTestDb();
   for (const file of later) {
     const text = readFileSync(join(dir, file), 'utf8');
-    if (!text.includes('ticket_mailbox_connections')) continue;
+    if (!/ticket_mailbox_(connections|consent_sessions|tenant_ownerships)/u.test(text)) continue;
     await adminDb.execute(sql.raw(text));
   }
 });

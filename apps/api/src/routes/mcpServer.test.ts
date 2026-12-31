@@ -1791,6 +1791,27 @@ describe('MCP transport integration', () => {
         );
       });
 
+      it.each([
+        ['orgId names it, and its own org_id argument stands beside it', { orgId: 'org-b', org_id: 'org-a' }, null, 'org-b', 'org-b'],
+        ['orgId names it, and another id stands beside it', { orgId: 'org-b', asset_id: 'a-1' }, null, 'org-b', 'org-b'],
+        ['the tool belongs to it', { org_id: 'org-b' }, 'org-a', 'org-a', 'org-a'],
+        ['nothing names it, so the partner keeps the record', { org_id: 'org-b' }, null, 'org-a', null],
+        ['orgId is outside the reach of the caller, so the partner keeps the record', { orgId: 'org-foreign' }, null, 'org-a', null],
+      ])('tools/call records an external tool in the organization it ran in: %s', async (_label, args, toolOrgId, ranIn, recordedIn) => {
+        delete process.env.IS_HOSTED;
+        setPartnerKeyWithOrgs(['org-a', 'org-b']);
+        const ownerRef = toolOrgId ? { orgId: toolOrgId, partnerId: null } : { orgId: null, partnerId: 'partner-9' };
+        routeMocks.resolveTenantToolByName.mockResolvedValue(makeTenantToolDescriptor({ qualifiedName: 'hudu__get_asset', tier: 1, ownerRef }));
+        routeMocks.executeTenantToolDetailed.mockResolvedValue({ isError: false, text: JSON.stringify({ ok: true }) });
+
+        const body = await callTenantTool('hudu__get_asset', args);
+
+        expect(body.error).toBeUndefined();
+        expect(routeMocks.executeTenantToolDetailed.mock.lastCall?.[3]).toMatchObject({ surface: 'mcp', orgId: ranIn });
+        expect(routeMocks.writeAuditEvent.mock.calls.map(([, event]) => event).filter((event) => event.action === 'mcp.tool.hudu__get_asset'))
+          .toEqual([expect.objectContaining({ orgId: recordedIn, ...(recordedIn ? {} : { partnerId: 'partner-9' }) })]);
+      });
+
       it('tools/call never hands the resolver a caller-supplied orgId outside the caller\'s accessible set (cross-tenant)', async () => {
         delete process.env.IS_HOSTED;
         setPartnerKeyWithOrgs(['org-a', 'org-b']);

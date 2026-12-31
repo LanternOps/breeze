@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 
 	"github.com/breeze-rmm/agent/internal/remote/clipboard"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // SessionPolicy is the server-resolved, agent-enforced policy for a desktop
@@ -186,7 +188,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// intentionally not in session.wg, so the StopSession call below cannot
 	// deadlock on wg.Wait.
 	session.recordInputActivity()
-	go m.watchSessionLifetime(sessionID, session, policy, watchdogTickInterval)
+	go rtcguard.Func("session lifetime watcher", func() {
+		m.watchSessionLifetime(sessionID, session, policy, watchdogTickInterval)
+	})()
 
 	// Create H264 video track
 	videoTrack, err := webrtc.NewTrackLocalStaticSample(
@@ -212,11 +216,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 
 	// Drain RTCP so we don't block on backpressure.
-	go func() {
+	go rtcguard.Func("RTCP reader", func() {
 		rtcpBuf := make([]byte, 1500)
-		var lastKF time.Time
-		firstKF := true
-		var lastEnc *VideoEncoder
+		var pli pliLimiter
 		for {
 			n, _, readErr := sender.Read(rtcpBuf)
 			if readErr != nil {
@@ -226,31 +228,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			if perr != nil {
 				continue
 			}
-			for _, p := range pkts {
-				switch p.(type) {
-				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-					enc := session.encoder.Load()
-					// Reset PLI rate-limit when the encoder pointer changes
-					// (e.g. after swapToSoftwareEncoder) so the new encoder
-					// gets an immediate keyframe.
-					if enc != lastEnc {
-						firstKF = true
-						lastEnc = enc
-					}
-					// Allow the first PLI immediately for fast startup,
-					// then rate-limit subsequent ones to 500ms apart.
-					if !firstKF && time.Since(lastKF) < 500*time.Millisecond {
-						continue
-					}
-					firstKF = false
-					lastKF = time.Now()
-					if enc != nil {
-						_ = enc.ForceKeyframe()
-					}
-				}
-			}
+			session.answerPictureLoss(pkts, &pli)
 		}
-	}()
+	})()
 
 	// Create screen capturer (optionally targeting a specific display)
 	capturerStart := time.Now()
@@ -262,6 +242,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 	slog.Info("StartSession: capturer created", "session", sessionID, "elapsed", time.Since(capturerStart))
 	session.capturer = capturer
+	session.cursorSource = capturer
 	session.displayIndex = capConfig.DisplayIndex
 	session.captureConfig = capConfig
 	session.gpuVendor = m.gpuVendor
@@ -269,13 +250,19 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		// The source can end on its own (the user stops sharing); that ends
 		// the session with share_stopped or capture_ended. Exits on
 		// session.done, like watchSessionLifetime, so not in session.wg.
-		go m.watchSessionBackend(sessionID, session, session.backend)
+		backend := session.backend
+		go rtcguard.Func("capture session watcher", func() {
+			m.watchSessionBackend(sessionID, session, backend)
+		})()
 	}
 
 	// Set display offset so input handler translates viewer-relative coords
 	// to virtual screen coords (required for multi-monitor setups). A session
 	// that starts on a secure desktop keeps the origin: no desktop switch
 	// follows to correct a monitor origin (#12194).
+	// Recorded before the offset and the probe, so a monitor that moves during
+	// startup still counts as an origin change (#13052).
+	session.captureOrigin = captureOrigin(capturer)
 	session.applyInputOffset(capturer, displayIndex)
 
 	// Get screen bounds first — needed for bitrate scaling and encoder init.
@@ -491,9 +478,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			session.clipboardNotifier = session.clipboardSync
 			session.mu.Unlock()
 			hostToViewer := policy.ClipboardHostToViewer
-			clipboardDC.OnOpen(func() {
+			clipboardDC.OnOpen(rtcguard.Func("clipboard channel open", func() {
 				onClipboardChannelOpen(session.clipboardSync, hostToViewer)
-			})
+			}))
 		}
 	} else {
 		slog.Info("Clipboard sync disabled by policy", "session", sessionID)
@@ -542,8 +529,12 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		}
 	}
 
+	// pion runs every callback below on a goroutine of its own. rtcguard makes a
+	// panic there end a helper process as a crash, not as a rejected helper; a
+	// callback registered without it fails TestEveryPionCallbackIsGuarded.
+
 	// Handle incoming data channels (input + control from viewer)
-	peerConn.OnDataChannel(func(dc *webrtc.DataChannel) {
+	peerConn.OnDataChannel(rtcguard.Func1("data channel", func(dc *webrtc.DataChannel) {
 		label := dc.Label()
 		switch label {
 		case "input", "input-r":
@@ -557,28 +548,28 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 				session.dataChannel = dc
 				session.mu.Unlock()
 			}
-			dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+			dc.OnMessage(rtcguard.Func1("input channel message", func(msg webrtc.DataChannelMessage) {
 				session.viewerChannelMessage(label, dc, msg.Data)
-			})
-			dc.OnClose(func() { session.onViewerChannelClosed(label, dc) })
+			}))
+			dc.OnClose(rtcguard.Func("input channel close", func() { session.onViewerChannelClosed(label, dc) }))
 		case "control":
 			session.mu.Lock()
 			session.controlDC = dc
 			session.mu.Unlock()
 			session.onViewerChannelAttached("control", dc)
-			dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+			dc.OnMessage(rtcguard.Func1("control channel message", func(msg webrtc.DataChannelMessage) {
 				session.viewerChannelMessage("control", dc, msg.Data)
-			})
-			dc.OnClose(func() { session.onViewerChannelClosed("control", dc) })
-			dc.OnOpen(func() {
+			}))
+			dc.OnClose(rtcguard.Func("control channel close", func() { session.onViewerChannelClosed("control", dc) }))
+			dc.OnOpen(rtcguard.Func("control channel open", func() {
 				// Send the current cached desktop state to this viewer so it
 				// gets an initial state even if it connected after the watcher
 				// quiesced. Non-darwin platforms have no cached state and this
 				// is a no-op.
 				m.SendDesktopStateTo(sessionID)
-			})
+			}))
 		}
-	})
+	}))
 
 	// Handle connection state changes.
 	// On "disconnected", wait a grace period for ICE to recover (NAT rebinding,
@@ -634,16 +625,16 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// need them flip `desktop_debug: true` in agent.yaml to elevate the
 	// shipper's minimum level. Disconnect-timeout and real failures are
 	// still emitted at warn below — those always ship.
-	peerConn.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
+	peerConn.OnICEConnectionStateChange(rtcguard.Func1("ICE connection state", func(state webrtc.ICEConnectionState) {
 		slog.Info("Desktop WebRTC ICE state", "session", sessionID, "state", state.String())
 		switch state {
 		case webrtc.ICEConnectionStateConnected, webrtc.ICEConnectionStateCompleted:
 			logSelectedPair("ice-" + state.String())
 		}
-	})
+	}))
 
 	var disconnectTimer *time.Timer
-	peerConn.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+	peerConn.OnConnectionStateChange(rtcguard.Func1("connection state", func(state webrtc.PeerConnectionState) {
 		// Routine state transition — info level. `desktop_debug: true` in
 		// agent.yaml elevates the shipper to surface these. The real
 		// session-death event (disconnect grace timeout) and Failed /
@@ -661,14 +652,14 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			logSelectedPair("connected")
 			session.startStreaming()
 			if m.OnSessionStarted != nil {
-				go m.OnSessionStarted(sessionID)
+				go rtcguard.Func1("session started report", m.OnSessionStarted)(sessionID)
 			}
 
 		case webrtc.PeerConnectionStateDisconnected:
 			// Release now, not after the grace: a viewer that may never come
 			// back cannot send its key-ups. Off the pion callback goroutine,
 			// because the release waits on the input worker.
-			go session.onPeerDisconnected()
+			go rtcguard.Func("peer disconnect release", session.onPeerDisconnected)()
 			// Transient: a brief network blip enters this state. We deliberately
 			// do NOT fire OnSessionStopped (peer_disconnected) here — doing so
 			// would mark the server session disconnected+revoked on a hiccup.
@@ -689,7 +680,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			// without any agent<->viewer signaling. A true ICE restart would
 			// require the viewer to re-offer with ICERestart=true (agent is
 			// the answerer) — tracked as follow-up.
-			disconnectTimer = time.AfterFunc(20*time.Second, func() {
+			disconnectTimer = time.AfterFunc(20*time.Second, rtcguard.Func("disconnect timer", func() {
 				currentState := peerConn.ConnectionState()
 				if currentState != webrtc.PeerConnectionStateConnected {
 					slog.Warn("Desktop WebRTC did not recover from disconnected state, stopping",
@@ -700,10 +691,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 						// #5300: carries the no-video watchdog's swallowed
 						// capture error through, when StopWithReason already
 						// closed peerConn and landed the session here.
-						go m.OnSessionStopped(sessionID, session.LastStopReason())
+						go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
 					}
 				}
-			})
+			}))
 
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
 			// The report does not always end the server session at once: when
@@ -714,10 +705,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			m.StopSession(sessionID)
 			if m.OnSessionStopped != nil {
 				// #5300: same rationale as the disconnect-timeout branch above.
-				go m.OnSessionStopped(sessionID, session.LastStopReason())
+				go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
 			}
 		}
-	})
+	}))
 
 	// Candidate accounting + trickle (#9182). Installed BEFORE
 	// SetLocalDescription so no candidate's callback can be missed: anything
@@ -727,7 +718,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	firstCandidate := make(chan struct{}, 1)
 	var candMu sync.Mutex
 	candCounts := map[string]int{}
-	peerConn.OnICECandidate(func(c *webrtc.ICECandidate) {
+	peerConn.OnICECandidate(rtcguard.Func1("ICE candidate", func(c *webrtc.ICECandidate) {
 		session.trickle.observe(c)
 		if c == nil {
 			// pion signals end-of-gathering with a nil candidate. Summarize
@@ -769,7 +760,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		case firstCandidate <- struct{}{}:
 		default:
 		}
-	})
+	}))
 
 	// Set remote description (offer from viewer)
 	if err := peerConn.SetRemoteDescription(webrtc.SessionDescription{
@@ -836,6 +827,71 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 	slog.Info("StartSession: complete", "session", sessionID, "totalElapsed", time.Since(sessionStart))
 	return ld.SDP, nil
+}
+
+// pliInterval is the least time between two PLI/FIR that are passed on.
+const pliInterval = 500 * time.Millisecond
+
+// pliLimiter spaces the viewer's PLI/FIR. RTCP reader goroutine only.
+type pliLimiter struct {
+	last time.Time
+	enc  *VideoEncoder
+	// idleAt is when a PLI/FIR from the viewer's idle timer was last answered.
+	idleAt time.Time
+}
+
+const (
+	// A viewer that gets no frame for about 3 s sends a PLI by itself (Chrome,
+	// Firefox). A PLI/FIR this long after the last sample is taken for that.
+	idlePictureLoss = 2500 * time.Millisecond
+	// idleAnswerEvery is the least time between two answers to it.
+	idleAnswerEvery = 30 * time.Second
+)
+
+// answersIdle decides about a PLI/FIR from the viewer's idle timer. Each answer
+// starts that timer again, so answering all of them would send a keyframe every
+// few seconds for as long as the screen is still. Only the first one of a still
+// period is answered (the last frame before it may have been lost), and none
+// within idleAnswerEvery of the last such answer. Others are dropped: a viewer
+// that did miss something asks again as soon as it gets the next frame.
+func (l *pliLimiter) answersIdle(now time.Time, answered *atomic.Bool) bool {
+	if !l.idleAt.IsZero() && now.Sub(l.idleAt) < idleAnswerEvery {
+		return false
+	}
+	if !answered.CompareAndSwap(false, true) {
+		return false
+	}
+	l.idleAt = now
+	return true
+}
+
+// due returns when a PLI/FIR that arrived at now may be answered: at once for
+// the first one, for the first one after an encoder swap (so the new encoder
+// gets a keyframe quickly) and after pliInterval; else when the interval is
+// over. It is delayed, not dropped: on a still screen nothing else would bring
+// the viewer a picture.
+func (l *pliLimiter) due(now time.Time, enc *VideoEncoder) time.Time {
+	if !l.last.IsZero() && enc == l.enc && now.Sub(l.last) < pliInterval {
+		return l.last.Add(pliInterval)
+	}
+	l.last, l.enc = now, enc
+	return now
+}
+
+// answerPictureLoss asks for a fresh picture for each PLI/FIR in pkts, except
+// those that only tell that the screen is still.
+func (s *Session) answerPictureLoss(pkts []rtcp.Packet, pli *pliLimiter) {
+	for _, p := range pkts {
+		switch p.(type) {
+		case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+			now := time.Now()
+			if last := s.lastSampleNanos.Load(); last != 0 && now.Sub(time.Unix(0, last)) >= idlePictureLoss &&
+				!pli.answersIdle(now, &s.idleAnswered) {
+				continue
+			}
+			s.requestFreshFrame(pli.due(now, s.encoder.Load()))
+		}
+	}
 }
 
 // buildICEConfiguration preserves the normal ICE defaults and confines isolated

@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/flashguard"
-	"github.com/breeze-rmm/agent/internal/logging"
 	rollbackstate "github.com/breeze-rmm/agent/internal/rollback"
 	"github.com/breeze-rmm/agent/internal/updater"
 )
@@ -37,9 +35,7 @@ func enterTestSection(t *testing.T, g *flashguard.Guard) func() error {
 func TestDoUpgradeSkipsDuringSection(t *testing.T) {
 	g := useTestGuard(t)
 	enterTestSection(t, g)
-	var buf bytes.Buffer
-	logging.Init("text", "debug", &buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	h := &Heartbeat{}
 	for i := 0; i < 5; i++ {
@@ -57,9 +53,7 @@ func TestDoUpgradeSkipsDuringSection(t *testing.T) {
 
 func TestUpgradeHoldLogsAgainForALaterSection(t *testing.T) {
 	g := useTestGuard(t)
-	var buf bytes.Buffer
-	logging.Init("text", "debug", &buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	h := &Heartbeat{}
 
 	if h.flashSectionBlocksUpgrade("9.9.9") {

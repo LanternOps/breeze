@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, type UseFormRegisterReturn } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,7 +8,11 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import RingAppRulesSection, { type RingAppRule } from './RingAppRulesSection';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import type { RingFeatureUpdates } from './UpdateRingList';
+import { Switch } from '../shared/Switch';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, type LoadError } from '../shared/states';
+import type { RingFeatureUpdates, RingHeldCount } from './UpdateRingList';
+import { PATCH_SEVERITY_CHIP } from './patchChips';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
 const RELEASE_TOKEN = /^\d{2}H[12]$/i;
@@ -81,6 +85,10 @@ function makeRingSchema(t: TFunction<'patches'>) {
     // Ring-owned approval gate (#1317): the default rule of the approval policy.
     autoApprove: ringAutoApproveFormSchema,
     categoryRules: z.array(categoryRuleSchema).optional(),
+    // Outcome switches (#14129 §8.5): hold a version that keeps failing, and put the
+    // previous version back when an update removes the app. Both default on.
+    holdFailingVersions: z.boolean(),
+    restorePreviousOnMissing: z.boolean(),
     // Per-app block / pin rules (#8187): the ring owns them now. The API
     // (ringAppRulesSchema) rejects duplicates by canonical key and surfaces
     // that as a save error; the editor itself dedupes on add.
@@ -153,7 +161,39 @@ type UpdateRingFormProps = {
   existingRingOrders?: number[];
   /** Called with whether the form differs from its starting values (#12305). */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Counts the pending patches with no release date that these unsaved settings
+   * would hold forever (#13079); null when the count is not known. Only for a
+   * ring that exists: a new one has no devices yet.
+   */
+  previewHeld?: (values: UpdateRingFormValues) => Promise<RingHeldCount>;
 };
+
+const HELD_PREVIEW_DEBOUNCE_MS = 500;
+
+/** What a submit sends: the parsed form values in the API's shape. */
+function toRingValues(values: z.output<RingSchema>): UpdateRingFormValues {
+  // The default rule's hold doubles as the ring's legacy fallback
+  // `deferralDays` (the orphaned top-level field is gone from the UI). A
+  // disabled default rule is "manual", so it must not persist a stale hold.
+  const hold = values.autoApprove.enabled ? values.autoApprove.deferralDays : 0;
+  return {
+    ...values,
+    deferralDays: hold,
+    autoApprove: { ...values.autoApprove, deferralDays: hold },
+    featureUpdates: featureUpdatesToApi(values.featureUpdates),
+  };
+}
+
+/** The settings the held count depends on, or null when no rule holds a patch after its release. */
+function heldPreviewSettings(values: UpdateRingFormValues): string | null {
+  const holds =
+    values.deferralDays > 0 ||
+    (values.categoryRules ?? []).some((rule) => rule.autoApprove && (rule.deferralDaysOverride ?? 0) > 0);
+  if (!holds) return null;
+  const { deferralDays, autoApprove, categoryRules, appRules, featureUpdates } = values;
+  return JSON.stringify({ deferralDays, autoApprove, categoryRules, appRules, featureUpdates });
+}
 
 /** max(existing order) + 1, clamped to the schema range; 0 with no rings. */
 function nextRingOrder(existingRingOrders: readonly number[] | undefined): number {
@@ -178,16 +218,11 @@ const categoryOptions = [
   { value: 'definitions', labelKey: 'updateRingForm.categories.definitions' },
 ];
 
-// Severity is a domain-ordered scale (Critical > Important > Moderate > Low),
-// distinct from the success/warning/error *status* tokens. Each step uses a
-// tinted fill with a -700/-800 foreground that clears 4.5:1 in light mode, plus
-// a -300 dark-mode foreground — the previous `text-yellow-700 on yellow/10`
-// chip failed contrast and had no dark variant.
 const severityOptions: { value: Severity; labelKey: string; active: string }[] = [
-  { value: 'critical', labelKey: 'updateRingForm.severities.critical', active: 'border-red-500/40 bg-red-500/15 text-red-700 dark:text-red-300' },
-  { value: 'important', labelKey: 'updateRingForm.severities.important', active: 'border-orange-500/40 bg-orange-500/15 text-orange-700 dark:text-orange-300' },
-  { value: 'moderate', labelKey: 'updateRingForm.severities.moderate', active: 'border-yellow-500/50 bg-yellow-500/15 text-yellow-800 dark:text-yellow-300' },
-  { value: 'low', labelKey: 'updateRingForm.severities.low', active: 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300' },
+  { value: 'critical', labelKey: 'updateRingForm.severities.critical', active: PATCH_SEVERITY_CHIP.critical },
+  { value: 'important', labelKey: 'updateRingForm.severities.important', active: PATCH_SEVERITY_CHIP.important },
+  { value: 'moderate', labelKey: 'updateRingForm.severities.moderate', active: PATCH_SEVERITY_CHIP.moderate },
+  { value: 'low', labelKey: 'updateRingForm.severities.low', active: PATCH_SEVERITY_CHIP.low },
 ];
 
 const inputClass =
@@ -224,6 +259,31 @@ function ApproveToggle({
         {checked ? t('updateRingForm.approveToggle.autoApprove') : t('updateRingForm.approveToggle.manual')}
       </span>
     </label>
+  );
+}
+
+/** A plain labelled switch (ApproveToggle's label is fixed to Auto-approve / Manual). */
+function OutcomeSwitch({
+  label,
+  description,
+  checked,
+  onToggle,
+  testId,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onToggle: () => void;
+  testId: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-md border bg-muted/30 p-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch checked={checked} onToggle={onToggle} testId={testId} ariaLabel={label} />
+    </div>
   );
 }
 
@@ -318,6 +378,7 @@ export default function UpdateRingForm({
   usage,
   existingRingOrders,
   onDirtyChange,
+  previewHeld,
 }: UpdateRingFormProps) {
   const { t } = useTranslation('patches');
   const ringSchema = useMemo(() => makeRingSchema(t), [t]);
@@ -337,6 +398,8 @@ export default function UpdateRingForm({
       autoApprove: { enabled: false, severities: [], deferralDays: 0, thirdPartyApps: false, thirdPartyDeferralDays: 0, autoApproveUnrated: false },
       categoryRules: [],
       appRules: [],
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       featureUpdates: undefined as RingFeatureUpdates | undefined,
       ...defaultValues,
     } satisfies UpdateRingFormDefaults;
@@ -364,6 +427,9 @@ export default function UpdateRingForm({
         deferralDaysOverride: r.deferralDaysOverride ?? inheritedHold,
       })),
       appRules: merged.appRules ?? [],
+      // A ring read before the switches existed (or a partial default) is on, like a new ring.
+      holdFailingVersions: merged.holdFailingVersions ?? true,
+      restorePreviousOnMissing: merged.restorePreviousOnMissing ?? true,
       featureUpdates: featureUpdatesToForm(merged.featureUpdates),
     };
     // defaultValues is only read on mount by react-hook-form, so the empty
@@ -394,7 +460,42 @@ export default function UpdateRingForm({
 
   const autoApprove = watch('autoApprove');
   const featureUpdatesMode = watch('featureUpdates.mode');
+  const holdFailingVersions = watch('holdFailingVersions');
+  const restorePreviousOnMissing = watch('restorePreviousOnMissing');
   const isLoading = loading ?? isSubmitting;
+
+  // Asked with the unsaved settings, so the warning follows the hold as it is
+  // typed. Invalid input shows no warning rather than the last valid answer.
+  const formValues = previewHeld ? watch() : undefined;
+  const parsedValues = previewHeld ? ringSchema.safeParse(formValues) : null;
+  const previewValues = parsedValues?.success ? toRingValues(parsedValues.data) : null;
+  const previewSettings = previewValues ? heldPreviewSettings(previewValues) : null;
+  const latestPreview = useRef({ previewHeld, previewValues });
+  latestPreview.current = { previewHeld, previewValues };
+  const [heldPreview, setHeldPreview] = useState<RingHeldCount | null>(null);
+  const [heldPreviewFailure, setHeldPreviewFailure] = useState<LoadError | null>(null);
+  // One question for the settings on screen; a newer one, or other settings, drops the answer.
+  const previewSeq = useRef(0);
+  const askHeldPreview = useCallback(async () => {
+    const { previewHeld: ask, previewValues: values } = latestPreview.current;
+    if (!ask || !values) return;
+    const seq = ++previewSeq.current;
+    try {
+      const held = await ask(values);
+      if (seq !== previewSeq.current) return;
+      setHeldPreview(held);
+      setHeldPreviewFailure(null);
+    } catch (err) {
+      if (seq === previewSeq.current) setHeldPreviewFailure(loadErrorFromThrown(err));
+    }
+  }, []);
+  useEffect(() => {
+    setHeldPreview(null);
+    setHeldPreviewFailure(null);
+    if (previewSettings === null) return;
+    const timer = setTimeout(() => void askHeldPreview(), HELD_PREVIEW_DEBOUNCE_MS);
+    return () => { previewSeq.current += 1; clearTimeout(timer); };
+  }, [previewSettings, askHeldPreview]);
 
   const toggleDefaultSeverity = (severity: Severity) => {
     const current = autoApprove?.severities ?? [];
@@ -427,18 +528,7 @@ export default function UpdateRingForm({
 
   return (
     <form
-      onSubmit={handleSubmit((values) => {
-        // The default rule's hold doubles as the ring's legacy fallback
-        // `deferralDays` (the orphaned top-level field is gone from the UI). A
-        // disabled default rule is "manual", so it must not persist a stale hold.
-        const hold = values.autoApprove.enabled ? values.autoApprove.deferralDays : 0;
-        return onSubmit?.({
-          ...values,
-          deferralDays: hold,
-          autoApprove: { ...values.autoApprove, deferralDays: hold },
-          featureUpdates: featureUpdatesToApi(values.featureUpdates),
-        });
-      })}
+      onSubmit={handleSubmit((values) => onSubmit?.(toRingValues(values)))}
       className="space-y-6"
     >
       {/* Zone A — Identity */}
@@ -490,6 +580,23 @@ export default function UpdateRingForm({
             <label htmlFor="ring-grace-period-hours" className={labelClass}>{t('updateRingForm.fields.rebootGraceHours')}</label>
             <input id="ring-grace-period-hours" type="number" min={0} max={168} {...register('gracePeriodHours')} className={cn(inputClass, 'mt-1.5')} />
           </div>
+        </div>
+
+        <div className="mt-4 space-y-3" data-testid="ring-outcome-switches">
+          <OutcomeSwitch
+            label={t('updateRingForm.outcomeSwitches.holdFailing.label')}
+            description={t('updateRingForm.outcomeSwitches.holdFailing.description')}
+            checked={!!holdFailingVersions}
+            onToggle={() => setValue('holdFailingVersions', !holdFailingVersions, { shouldDirty: true })}
+            testId="ring-hold-failing-versions"
+          />
+          <OutcomeSwitch
+            label={t('updateRingForm.outcomeSwitches.restorePrevious.label')}
+            description={t('updateRingForm.outcomeSwitches.restorePrevious.description')}
+            checked={!!restorePreviousOnMissing}
+            onToggle={() => setValue('restorePreviousOnMissing', !restorePreviousOnMissing, { shouldDirty: true })}
+            testId="ring-restore-previous-on-missing"
+          />
         </div>
 
         {/* Windows feature releases: block (default) | allow newest | pin to one release. */}
@@ -742,6 +849,40 @@ export default function UpdateRingForm({
             </p>
           )}
         </div>
+
+        <div role="status">
+          {heldPreview !== null && heldPreview.patchCount > 0 && (
+            <div
+              data-testid="ring-held-indefinitely-warning"
+              className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+            >
+              <p className="font-medium">
+                {t('updateRingForm.heldIndefinitely.count', {
+                  patches: heldPreview.patchCount,
+                  devices: heldPreview.deviceCount,
+                })}
+              </p>
+              <p className="mt-1">{t('updateRingForm.heldIndefinitely.explanation')}</p>
+            </div>
+          )}
+        </div>
+        {heldPreviewFailure && (
+          <div className="mt-3">
+            {heldPreviewFailure.retryable ? (
+              <ReadFailed
+                message={t('updateRingForm.heldIndefinitely.previewFailed')}
+                onRetry={askHeldPreview}
+                testId="ring-held-preview-failed"
+                retryTestId="ring-held-preview-retry"
+              />
+            ) : (
+              <p role="alert" className="text-xs text-muted-foreground" data-testid="ring-held-preview-denied">
+                {t('updateRingForm.heldIndefinitely.previewFailed')}
+                {heldPreviewFailure.kind === 'forbidden' && <> {t('common:shared.accessDenied.message')}</>}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Zone C — Application rules (#8187): per-app block / pin, owned by the ring. */}
@@ -782,6 +923,7 @@ export default function UpdateRingForm({
         )}
         <button
           type="submit"
+          data-testid="ring-form-submit"
           disabled={isLoading}
           className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
         >

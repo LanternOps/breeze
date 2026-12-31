@@ -20,6 +20,12 @@
  *     `policy-reconciliation-<deviceId>`. A device that flaps hostname three
  *     times in one second re-evaluates once, with the union of the changed
  *     fields — a burst can never fan out into a burst of evaluations.
+ *   - That merge is a read-then-write on the job, so requests from different
+ *     processes can overwrite or swallow each other. Each request therefore
+ *     first records its fields in Redis (`deviceGroupReevaluationPending.ts`),
+ *     and the fixed-id job evaluates that record together with its payload
+ *     (#14248). The fixed-id job is the record's only reader: whatever is
+ *     queued under any other id carries its whole request in its payload.
  *   - `requestDeviceGroupReevaluation` is FIRE-AND-FORGET on purpose: it
  *     returns a promise the caller must not await, so not even the enqueue's
  *     own Redis round trips happen while the request transaction is open, and
@@ -55,6 +61,19 @@ import {
   emitDeviceChange,
   initializeDeviceEventHandlers,
 } from '../events/deviceEvents';
+import {
+  clearPendingReevaluation,
+  readPendingReevaluation,
+  recordPendingReevaluation,
+  type PendingTokens,
+} from './deviceGroupReevaluationPending';
+import { referencingGroupBusy, waitForReferencingGroupKeys } from '../services/deviceMembershipReferences';
+import {
+  forgetStatusGroupsAbsent,
+  readStatusGroupPresence,
+  recordStatusGroupsAbsent,
+  statusGroupsKnownAbsent,
+} from '../services/statusGroupPresence';
 
 const { db } = dbModule;
 
@@ -90,8 +109,10 @@ const JOB_NAME = 'group-reevaluation';
  * device's org (enrolment, provisioning, and org moves); `device.updated`
  * evaluates only groups whose `filter_fields_used` overlap the changed fields.
  * Hardware and software producers send `device.updated` with dotted fields:
- * `hardware.health` and the `software.installed`, `software.notInstalled`,
- * `software.version`, and `software.vendor` inventory predicates.
+ * `hardware.health`, the `hardware.*` columns a hardware report changed
+ * (services/hardwareGroupFilterFields.ts), and the `software.installed`,
+ * `software.notInstalled`, `software.version`, and `software.vendor` inventory
+ * predicates.
  */
 export type DeviceGroupReevaluationEventType = 'device.created' | 'device.updated';
 
@@ -151,7 +172,30 @@ export interface DeviceGroupReevaluationRequest {
 }
 
 /**
+ * Queue a request as a job of its own, under a unique id no existing record
+ * can swallow. The payload carries the whole request, so its entries in the
+ * pending record (`recorded`) are released once the job exists: the fixed-id
+ * job need not evaluate them again.
+ */
+async function enqueueOwnJob(
+  targetQueue: Queue<DeviceGroupReevaluationJobData>,
+  payload: DeviceGroupReevaluationJobData,
+  recorded: PendingTokens | null,
+): Promise<string> {
+  const job = await targetQueue.add(JOB_NAME, payload, {
+    ...jobOptions(),
+    jobId: `${deviceGroupReevaluationJobId(payload.deviceId)}-follow-up-${randomUUID()}`,
+  });
+  if (recorded) await clearPendingReevaluation(targetQueue, payload.deviceId, recorded);
+  return String(job.id);
+}
+
+/**
  * Enqueue (or coalesce into) the re-evaluation job for one device.
+ *
+ * The request is recorded BEFORE the fixed-id job is looked up. So when the
+ * merge or the add below loses a race with another process, the job that won
+ * was not yet running at that look-up, and it reads the record when it starts.
  *
  * Throws on Redis failure — callers on a request path must use
  * `requestDeviceGroupReevaluation` instead, which swallows and logs.
@@ -172,6 +216,10 @@ export async function scheduleDeviceGroupReevaluation(
     queuedAt: new Date().toISOString(),
   };
 
+  const recorded = await recordPendingReevaluation(targetQueue, request.deviceId, payload);
+  // Not recorded: nothing would catch a lost merge, so do not merge.
+  if (!recorded) return enqueueOwnJob(targetQueue, payload, null);
+
   const existing = await targetQueue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
@@ -180,11 +228,7 @@ export async function scheduleDeviceGroupReevaluation(
         // Already running: its snapshot of the device predates this change, so
         // coalescing into it would drop the change entirely. Queue a distinct
         // follow-up instead (same shape as schedulePeripheralPolicyDevice).
-        const followUp = await targetQueue.add(JOB_NAME, payload, {
-          ...jobOptions(),
-          jobId: `${jobId}-follow-up-${randomUUID()}`,
-        });
-        return String(followUp.id);
+        return enqueueOwnJob(targetQueue, payload, recorded);
       }
       const merged = mergeReevaluationRequests(existing.data, payload);
       await (existing as Job<DeviceGroupReevaluationJobData>).updateData({
@@ -197,9 +241,12 @@ export async function scheduleDeviceGroupReevaluation(
     }
     // A `failed`/`completed` record under this jobId would silently swallow
     // every future add (see services/bullmqUtils.ts) — drop it and re-add.
-    await existing.remove().catch((error) => {
+    try {
+      await existing.remove();
+    } catch (error) {
       console.error(`[DeviceGroupJobs] Failed to remove stale re-evaluation job ${jobId}:`, error);
-    });
+      return enqueueOwnJob(targetQueue, payload, recorded);
+    }
   }
 
   const job = await targetQueue.add(JOB_NAME, payload, { ...jobOptions(), jobId });
@@ -284,7 +331,8 @@ const afterCommitEnqueueChains = new Map<string, Promise<unknown>>();
  * after commit makes the delay irrelevant. Producers: PATCH /devices/:id, the
  * `manage_tags` AI tool, `persistDeviceCustomFieldValues` (all application-level
  * custom-field value writers), device site moves, fleet-design role apply and
- * rollback, POST /devices/:id/move-org, and `ingestSoftwareInventoryReport`.
+ * rollback, POST /devices/:id/move-org, `ingestSoftwareInventoryReport`, and
+ * the agent hardware report (PUT /agents/:id/hardware).
  * With no DB context held the enqueue starts immediately.
  *
  * Enqueues for one device are SERIALIZED in-process. A single PATCH that
@@ -292,20 +340,34 @@ const afterCommitEnqueueChains = new Map<string, Promise<unknown>>();
  * same tick after commit. `scheduleDeviceGroupReevaluation` is a
  * read-then-write (getJob, then add or updateData), so racing it, both calls
  * see "no job", both `add` under the same jobId, and BullMQ keeps only the
- * first — dropping the second request's changed fields. Chained, the second
- * finds the first's job and merges into it. (Cross-process races were already
- * possible for the heartbeat path and are unchanged.)
+ * first. Chained, the second finds the first's job and merges into it. Requests
+ * that race anyway (other processes, the heartbeat path) are kept by the
+ * pending record (#14248); the chain only spares them the race.
  *
  * `runAfterDbContextCommit` is looked up on the module object at call time for
  * the same reason as `runWithSystemDbAccess`.
  */
 export function requestDeviceGroupReevaluationAfterCommit(
   request: DeviceGroupReevaluationRequest,
+  opts: { skipWhen?: () => Promise<boolean> } = {},
 ): void {
   dbModule.runAfterDbContextCommit(`deviceGroupReevaluation.${request.reason}`, () => {
     const previous = afterCommitEnqueueChains.get(request.deviceId) ?? Promise.resolve();
-    // `requestDeviceGroupReevaluation` never rejects, so neither does the chain.
-    const current = previous.then(() => requestDeviceGroupReevaluation(request));
+    // `requestDeviceGroupReevaluation` never rejects, and a failed `skipWhen`
+    // queues the request, so neither does the chain (a rejected tail would
+    // block every later enqueue for this device).
+    const current = previous.then(async () => {
+      try {
+        if (opts.skipWhen && await opts.skipWhen()) {
+          statusSkipCounter.inc({ stage: 'enqueue' });
+          return null;
+        }
+      } catch (error) {
+        // Never lose the request to a failed check: queue it.
+        console.warn(`[DeviceGroupJobs] skip check failed for device ${request.deviceId}; queueing the re-evaluation:`, error);
+      }
+      return requestDeviceGroupReevaluation(request);
+    });
     afterCommitEnqueueChains.set(request.deviceId, current);
     void current.then(() => {
       if (afterCommitEnqueueChains.get(request.deviceId) === current) {
@@ -341,6 +403,13 @@ export function previousDeviceStatus(): SQL<string | null> {
  * Otherwise requests a `device.updated` re-evaluation with `changedFields:
  * ['status']`, so only dynamic groups whose rule uses `status` are evaluated.
  *
+ * No job at all when the organization is known to have no dynamic group that
+ * can use status (#13956, `services/statusGroupPresence.ts`). Checked after the
+ * writer commits: a whole-group evaluation that began before the check has
+ * already ended what was known, and one that begins later reads this
+ * transition's committed status. With nothing known, or Redis unavailable,
+ * the request is queued as before.
+ *
  * The enqueue goes through `requestDeviceGroupReevaluationAfterCommit`: it waits
  * for the caller's outermost transaction to commit (and is dropped if it rolls
  * back), and starts at once when the caller holds no DB context. A device that
@@ -362,7 +431,60 @@ export function requestStatusTransitionReevaluation(args: {
     eventType: 'device.updated',
     changedFields: ['status'],
     reason: 'status_transition',
+  }, { skipWhen: () => statusGroupsKnownAbsent(args.orgId) });
+}
+
+export const DEVICE_GROUP_STATUS_REEVAL_SKIPPED_METRIC = 'breeze_device_group_status_reeval_skipped_total';
+
+/**
+ * Status re-evaluations not run because the organization was known to have no
+ * dynamic group that can use status (#13956): `enqueue` = no job was queued,
+ * `worker` = a queued job opened no transaction.
+ */
+const statusSkipCounter: Counter<'stage'> =
+  (metricsRegistry.getSingleMetric(DEVICE_GROUP_STATUS_REEVAL_SKIPPED_METRIC) as Counter<'stage'> | undefined)
+  ?? new Counter({
+    name: DEVICE_GROUP_STATUS_REEVAL_SKIPPED_METRIC,
+    help: 'Device status re-evaluations skipped because no dynamic group in the organization can use status (#13956)',
+    labelNames: ['stage'],
+    registers: [metricsRegistry],
   });
+
+/** A job that changes nothing but status: the only kind a known absence lets us skip. */
+function isStatusOnlyJob(data: DeviceGroupReevaluationJobData): boolean {
+  return data.eventType === 'device.updated'
+    && (data.changedFields ?? []).length > 0
+    && (data.changedFields ?? []).every((field) => field === 'status');
+}
+
+/** A job whose evaluation reads the status groups, so it can learn whether there are any. */
+function carriesStatus(data: DeviceGroupReevaluationJobData): boolean {
+  return data.eventType === 'device.updated' && (data.changedFields ?? []).includes('status');
+}
+
+/**
+ * Whether any dynamic group the device's organization can see might use
+ * status: an org group, or a group of the org's partner, whose stored field
+ * list contains `status` or is empty. A superset of the candidates
+ * `evaluateDeviceGroupMemberships` selects for a status change (it also
+ * requires a readable rule, and partner groups only for organizations that
+ * can join them), so `false` means that evaluation would find no group.
+ *
+ * The outer column is spelled `"devices"."org_id"`: an interpolated drizzle
+ * column renders unqualified in a single-table statement and would bind to
+ * the subquery's own `org_id` (#9692).
+ */
+function statusGroupsVisibleSql(): SQL<boolean> {
+  return sql<boolean>`EXISTS (
+    SELECT 1 FROM device_groups AS sg
+    WHERE sg.type = 'dynamic'
+      AND sg.filter_conditions IS NOT NULL
+      AND (sg.filter_fields_used && ARRAY['status']::text[]
+        OR cardinality(coalesce(sg.filter_fields_used, '{}'::text[])) = 0)
+      AND (sg.org_id = "devices"."org_id"
+        OR (sg.org_id IS NULL AND sg.partner_id = (
+          SELECT so.partner_id FROM organizations AS so WHERE so.id = "devices"."org_id")))
+  )`;
 }
 
 export const DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC = 'breeze_device_group_reeval_changed_field_total';
@@ -399,12 +521,16 @@ function countChangedFields(data: DeviceGroupReevaluationJobData): void {
  */
 export async function processDeviceGroupReevaluation(
   data: DeviceGroupReevaluationJobData,
-): Promise<{ evaluated: boolean; orgId: string | null }> {
+): Promise<DeviceGroupReevaluationOutcome> {
   // Re-read the device's own org rather than trusting the payload: the job
   // outlives the request that produced it, and a membership write stamped from
-  // a stale org id is a cross-tenant row.
+  // a stale org id is a cross-tenant row. A job carrying `status` also learns,
+  // in the same statement, whether any group there might use status (#13956).
   const [device] = await db
-    .select({ orgId: devices.orgId })
+    .select({
+      orgId: devices.orgId,
+      statusGroups: carriesStatus(data) ? statusGroupsVisibleSql() : sql<null>`NULL::boolean`,
+    })
     .from(devices)
     .where(eq(devices.id, data.deviceId))
     .limit(1);
@@ -441,12 +567,26 @@ export async function processDeviceGroupReevaluation(
   // every job would be a silent no-op. Idempotent.
   initializeDeviceEventHandlers();
   countChangedFields(data);
+  const statusGroups = typeof device.statusGroups === 'boolean' ? device.statusGroups : undefined;
+
+  // A status-only change with no group that could use status: the evaluation
+  // would select no candidate group and write nothing, so do not run it.
+  if (statusGroups === false && isStatusOnlyJob(data)) {
+    return { evaluated: false, orgId: device.orgId, statusGroups };
+  }
 
   await emitDeviceChange(
     createDeviceChangeEvent(data.eventType, data.deviceId, device.orgId, data.changedFields ?? []),
   );
 
-  return { evaluated: true, orgId: device.orgId };
+  return { evaluated: true, orgId: device.orgId, statusGroups };
+}
+
+export interface DeviceGroupReevaluationOutcome {
+  evaluated: boolean;
+  orgId: string | null;
+  /** Set for a job carrying `status`: whether a group there might use status. */
+  statusGroups?: boolean;
 }
 
 /**
@@ -457,7 +597,95 @@ export async function processDeviceGroupReevaluation(
 export async function runDeviceGroupReevaluationJob(
   data: DeviceGroupReevaluationJobData,
 ): Promise<{ evaluated: boolean; orgId: string | null }> {
-  return runWithSystemDbAccess(() => processDeviceGroupReevaluation(data));
+  // #13956: read the organization's status-group generation BEFORE the
+  // transaction, so an absence learned below is recorded under a generation
+  // no older than the query's snapshot (services/statusGroupPresence.ts).
+  const presence = carriesStatus(data) ? await readStatusGroupPresence(data.orgId) : null;
+  if (presence?.absent && isStatusOnlyJob(data)) {
+    // Queued before the absence was known: nothing to evaluate, no transaction.
+    // Keyed by the payload's org: a device moved since is evaluated in its new
+    // org by the move's own device.created job, which reads current status.
+    statusSkipCounter.inc({ stage: 'worker' });
+    return { evaluated: false, orgId: null };
+  }
+
+  const outcome = await evaluateWaitingForReferencingGroupSaves(data);
+
+  // Only for the organization the generation was read for.
+  if (presence && outcome.orgId === data.orgId && outcome.statusGroups !== undefined) {
+    if (!outcome.statusGroups) await recordStatusGroupsAbsent(data.orgId, presence.generation);
+    else if (presence.absent) await forgetStatusGroupsAbsent(data.orgId);
+  }
+  return { evaluated: outcome.evaluated, orgId: outcome.orgId };
+}
+
+/** Evaluations of one job, at most: the first and two after waiting for a save. */
+export const REFERENCING_GROUP_SAVE_ROUNDS = 3;
+
+/**
+ * One evaluation in its own transaction. When it rolled back because an org
+ * group save holds the key of a group the job reached through a reference
+ * (#13918, deviceMembershipReferences.ts), wait for that save in a separate
+ * transaction holding nothing else, then evaluate again from the start: the
+ * same thing a queue retry does, without spending an attempt or a backoff
+ * shorter than the save. Past REFERENCING_GROUP_SAVE_ROUNDS the error goes
+ * to the queue, which retries the job.
+ */
+async function evaluateWaitingForReferencingGroupSaves(
+  data: DeviceGroupReevaluationJobData,
+): Promise<DeviceGroupReevaluationOutcome> {
+  for (let round = 1; ; round += 1) {
+    try {
+      return await runWithSystemDbAccess(() => processDeviceGroupReevaluation(data));
+    } catch (error) {
+      const busy = referencingGroupBusy(error);
+      if (!busy || round >= REFERENCING_GROUP_SAVE_ROUNDS) throw error;
+      console.warn(`[DeviceGroupJobs] device ${data.deviceId}: waiting for a save of ${busy.groupIds.length} group(s) `
+        + `that reference a group this job changes (${busy.groupIds.join(', ')}), then evaluating again `
+        + `(round ${round + 1} of ${REFERENCING_GROUP_SAVE_ROUNDS})`);
+      await runWithSystemDbAccess(() => waitForReferencingGroupKeys(busy));
+    }
+  }
+}
+
+/**
+ * One queued job. The fixed-id job also evaluates everything recorded for the
+ * device when it starts, and removes from the record only that, only after the
+ * evaluation succeeded: a failed job finds the same entries on its retry.
+ *
+ * Entries that remain were recorded while this job ran, by a producer that has
+ * not queued a job for them (it may have died). They get a follow-up, under a
+ * unique id: this job still holds the fixed one, which would swallow it. If
+ * that add fails the job fails, and its retry evaluates them.
+ */
+async function processQueuedReevaluation(
+  job: Job<DeviceGroupReevaluationJobData>,
+): Promise<{ evaluated: boolean; orgId: string | null }> {
+  const { data } = job;
+  if (job.id !== deviceGroupReevaluationJobId(data.deviceId)) return runDeviceGroupReevaluationJob(data);
+
+  const targetQueue = getDeviceGroupReevaluationQueue();
+  const pending = await readPendingReevaluation(targetQueue, data.deviceId);
+  if (!pending) {
+    // Other requests' fields may be recorded and cannot be known: evaluate
+    // every group, which covers them all.
+    return runDeviceGroupReevaluationJob({ ...data, eventType: 'device.created' });
+  }
+
+  const result = await runDeviceGroupReevaluationJob({ ...data, ...mergeReevaluationRequests(data, pending) });
+
+  const remaining = await clearPendingReevaluation(targetQueue, data.deviceId, pending.tokens);
+  if (Object.keys(remaining.tokens).length > 0) {
+    await enqueueOwnJob(targetQueue, {
+      ...data,
+      orgId: result.orgId ?? data.orgId,
+      eventType: remaining.eventType,
+      changedFields: remaining.changedFields,
+      reason: 'recorded_during_evaluation',
+      queuedAt: new Date().toISOString(),
+    }, remaining.tokens);
+  }
+  return result;
 }
 
 /**
@@ -467,7 +695,7 @@ export async function runDeviceGroupReevaluationJob(
 export function createDeviceGroupReevaluationWorker(): Worker<DeviceGroupReevaluationJobData> {
   return new Worker<DeviceGroupReevaluationJobData>(
     DEVICE_GROUP_REEVALUATION_QUEUE,
-    async (job: Job<DeviceGroupReevaluationJobData>) => runDeviceGroupReevaluationJob(job.data),
+    processQueuedReevaluation,
     {
       connection: getBullMQConnection(),
       concurrency: 4,

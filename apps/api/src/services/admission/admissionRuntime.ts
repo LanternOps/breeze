@@ -77,6 +77,13 @@ export class AdmissionRuntime implements AdmissionGate {
   private readonly log: (line: string) => void;
   private bulkInFlight = 0;
   private offlineWritesInFlight = 0;
+  private healthySince: number | null = null;
+
+  /** Wall time for consumers comparing the current healthy interval with persisted timestamps. */
+  get healthySinceMs(): number | null {
+    return this.healthySince;
+  }
+
   private consecutiveTickFailures = 0;
   private lastTickFailureLogMs: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -96,6 +103,15 @@ export class AdmissionRuntime implements AdmissionGate {
 
   get level(): AdmissionLevel {
     return this.controller.level;
+  }
+
+  /**
+   * The level this process refuses work at: its level in `enforce` mode, and 0
+   * in `observe` and `off`, where every request is admitted whatever the level
+   * (#14773). It is what the drains of the other processes pace on.
+   */
+  get refusingLevel(): AdmissionLevel {
+    return this.mode === 'enforce' ? this.controller.level : 0;
   }
 
   start(tickMs: number = ADMISSION_TICK_MS): void {
@@ -118,6 +134,7 @@ export class AdmissionRuntime implements AdmissionGate {
    * after TICK_FAILURES_FAIL_OPEN consecutive failures the controller resets to 0.
    */
   private onTickFailure(err: unknown): void {
+    this.healthySince = null;
     recordAdmissionTickFailure();
     this.consecutiveTickFailures += 1;
     const nowMs = this.now();
@@ -130,6 +147,7 @@ export class AdmissionRuntime implements AdmissionGate {
       this.controller.reset();
       recordAdmissionFailOpen(from);
       this.log(`[admission] ${TICK_FAILURES_FAIL_OPEN} consecutive tick failures: failing open (level ${from} -> 0)`);
+      if (from !== 0) notifyLevel(0);
     }
   }
 
@@ -141,9 +159,11 @@ export class AdmissionRuntime implements AdmissionGate {
   tick(): ControllerStep {
     const signals = this.sampler.sample();
     const step = this.controller.step(signals, this.now());
+    this.healthySince = step.level === 0 ? this.healthySince ?? Date.now() : null;
     if (step.changed) {
       recordAdmissionTransition(step.previous, step.level, step.trigger);
       this.log(this.describeTransition(step, signals));
+      notifyLevel(step.level);
     }
     if (step.suppressed) recordAdmissionRiseSuppressed(step.suppressed.level, step.suppressed.trigger);
     publishAdmissionTick({
@@ -270,6 +290,31 @@ export class AdmissionRuntime implements AdmissionGate {
 }
 
 // ---------------------------------------------------------------------------
+// Level listener (#14773): with API slots, each process publishes its level
+// to the live-instance registry on every change, so a drain on another
+// process holds its closes while this one sheds (services/apiProcessDrainPacing.ts).
+// ---------------------------------------------------------------------------
+
+let levelListener: ((level: AdmissionLevel) => void) | null = null;
+
+/** Set only with API slots configured (routes/apiProcessDrain.ts mountApiProcessDrain). */
+export function setAdmissionLevelListener(listener: ((level: AdmissionLevel) => void) | null): void {
+  levelListener = listener;
+}
+
+export function hasAdmissionLevelListener(): boolean {
+  return levelListener !== null;
+}
+
+function notifyLevel(level: AdmissionLevel): void {
+  try {
+    levelListener?.(level);
+  } catch (err) {
+    console.warn('[admission] the level listener threw:', err instanceof Error ? err.message : err);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Process singleton (index.ts only — the worker role never serves agents)
 // ---------------------------------------------------------------------------
 
@@ -279,12 +324,21 @@ export function getAdmissionRuntime(): AdmissionRuntime | null {
   return runtime;
 }
 
+/**
+ * This process's {@link AdmissionRuntime.refusingLevel}; `null` before
+ * admission control starts. Published to the live-instance registry (#14773).
+ */
+export function currentRefusingLevel(): AdmissionLevel | null {
+  return runtime?.refusingLevel ?? null;
+}
+
 export function startAdmissionControl(env: NodeJS.ProcessEnv = process.env): AdmissionRuntime {
   if (runtime) return runtime;
   const { config, warnings } = resolveAdmissionConfig(env);
   for (const warning of warnings) console.warn(`[admission] ${warning}`);
   runtime = new AdmissionRuntime(config);
   runtime.start();
+  notifyLevel(runtime.level);
   console.log(
     `[admission] mode=${config.mode} lag=${config.lagMs.join('/')}ms dbWait=${config.dbWaitMs.join('/')}ms `
       + `emergency=${config.emergencyMs}ms riseTicks=${config.riseTicks} level1Hold=${config.level1HoldMs}ms `

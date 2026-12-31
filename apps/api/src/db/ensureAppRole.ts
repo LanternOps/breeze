@@ -234,6 +234,12 @@ export async function ensureAppRole(): Promise<boolean> {
         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='pam_epoch_transfer_config') THEN
           REVOKE ALL ON TABLE pam_epoch_transfer_config FROM breeze_app;
         END IF;
+        -- Ledger of policy text changes (migrations/2027-02-18-130000-org-access-statement-predicate.sql):
+        -- owner-only. The request role must hold NO privilege on it (it can
+        -- claim system scope, so RLS alone would not stop it).
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='breeze_policy_predicate_ledger') THEN
+          REVOKE ALL ON TABLE breeze_policy_predicate_ledger FROM breeze_app;
+        END IF;
         -- Backup snapshot id tombstones: ids that may never be issued again.
         -- Only ever appended (by triggers on backup_snapshot_id_reservations
         -- and by storage reclaim); nothing may rewrite or remove one, or an
@@ -256,6 +262,11 @@ export async function ensureAppRole(): Promise<boolean> {
         -- table is not the app's to prune.
         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='backup_erasure_fence_refs') THEN
           REVOKE DELETE, TRUNCATE ON TABLE backup_erasure_fence_refs FROM breeze_app;
+        END IF;
+        -- Erasure / merge request records: claimed and completed by UPDATE,
+        -- never removed by the app (services/orgJobRequests.ts).
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='org_job_requests') THEN
+          REVOKE DELETE, TRUNCATE ON TABLE org_job_requests FROM breeze_app;
         END IF;
         -- #4371 — WRITER-PATH MATRIX for the six tables re-revoked below.
         --

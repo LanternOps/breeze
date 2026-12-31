@@ -47,6 +47,8 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { DEVICE_INSTALL_LOOKBACK_DAYS } from '../services/patchInstallFailures';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   resolveRetentionDays,
   retentionEnforceFromEnv,
@@ -179,7 +181,7 @@ export async function runDeviceCommandRetention(
   job: DeviceCommandRetentionJobData = {},
 ): Promise<RetentionTargetResult> {
   const retentionDays = floorRetentionDays(
-    resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, LOG_PREFIX),
+    jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS),
     'Job payload',
   );
   try {
@@ -187,8 +189,8 @@ export async function runDeviceCommandRetention(
       DEVICE_COMMAND_RETENTION_TARGET,
       {
         retentionDays,
-        batchSize: Math.max(1, job.batchSize ?? BATCH_SIZE),
-        maxBatches: Math.max(1, job.maxBatches ?? MAX_BATCHES),
+        batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+        maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
         enforce: ENFORCE && !job.forceReport,
       },
       { logPrefix: LOG_PREFIX, label: 'deviceCommandRetention', enforceVar: ENFORCE_VAR },

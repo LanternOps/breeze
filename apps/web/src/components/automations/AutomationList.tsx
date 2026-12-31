@@ -14,29 +14,20 @@ import {
   Zap,
   Hand,
   Calendar,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
   MoreHorizontal,
   ArrowRightLeft,
-  Bot} from 'lucide-react';
+  Bot,
+  Loader2
+} from 'lucide-react';
 import type { FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { ErrorState } from '../shared/states';
+import { formatNumber } from '@/lib/i18n/format';
 import { FilterSelect } from '../shared/FilterSelect';
 import { FidelityBadge } from './conversion/FidelityBadge';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export type TriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
-export type AutomationStatus = 'idle' | 'running' | 'success' | 'failed';
-
-export type AutomationRun = {
-  id: string;
-  startedAt: string;
-  completedAt?: string;
-  status: 'running' | 'success' | 'failed' | 'partial';
-  devicesTotal: number;
-  devicesSuccess: number;
-  devicesFailed: number;
-};
 
 export type Automation = {
   id: string;
@@ -54,8 +45,6 @@ export type Automation = {
   actions?: { type: string; runAs?: string }[];
   enabled: boolean;
   lastRunAt?: string;
-  lastRunStatus?: AutomationStatus;
-  recentRuns?: AutomationRun[];
   createdAt: string;
   updatedAt: string;
   // Non-null when this automation is seeded and owned by an AI agent (#3824).
@@ -84,11 +73,24 @@ export type MoveToFlowsColumn = {
 
 export type TriggerFilter = 'all' | 'schedule' | 'event' | 'webhook' | 'manual';
 
+/** How much of the server's list the rows are. `read` and `total` count what the server sends, `hidden` the rows of it that are no jobs. */
+export type JobListRead = {
+  state: 'reading' | 'complete' | 'limit' | 'changed' | 'failed';
+  read: number;
+  total: number;
+  hidden: number;
+};
+
 type AutomationListProps = {
   automations: Automation[];
+  /** Absent: the rows are the whole list. */
+  read?: JobListRead;
+  onReadAgain?: () => void;
   onEdit?: (automation: Automation) => void;
   onDelete?: (automation: Automation) => void;
   onRun?: (automation: Automation) => void;
+  /** The jobs that are being started now, by id. */
+  running?: ReadonlySet<string>;
   onToggle?: (automation: Automation, enabled: boolean) => void;
   onViewHistory?: (automation: Automation) => void;
   pageSize?: number;
@@ -103,32 +105,23 @@ const triggerConfig: Record<TriggerType, { label: string; icon: typeof Clock; co
   schedule: {
     label: 'trigger.schedule',
     icon: Clock,
-    color: 'bg-blue-500/20 text-blue-700 border-blue-500/40'
+    color: CHIP_TONE.neutral
   },
   event: {
     label: 'trigger.event',
     icon: Zap,
-    color: 'bg-purple-500/20 text-purple-700 border-purple-500/40'
+    color: CHIP_TONE.neutral
   },
   webhook: {
     label: 'trigger.webhook',
     icon: Webhook,
-    color: 'bg-green-500/20 text-green-700 border-green-500/40'
+    color: CHIP_TONE.neutral
   },
   manual: {
     label: 'trigger.manual',
     icon: Hand,
-    color: 'bg-gray-500/20 text-gray-700 border-gray-500/40'
+    color: CHIP_TONE.neutral
   }
-};
-
-type StatusKey = 'idle' | 'running' | 'success' | 'failed' | 'partial';
-const statusConfig: Record<StatusKey, { label: string; color: string; icon: typeof CheckCircle }> = {
-  idle: { label: 'status.idle', color: 'text-gray-500', icon: Clock },
-  running: { label: 'status.running', color: 'text-blue-500', icon: Clock },
-  success: { label: 'status.success', color: 'text-green-500', icon: CheckCircle },
-  failed: { label: 'status.failed', color: 'text-red-500', icon: XCircle },
-  partial: { label: 'status.partial', color: 'text-yellow-500', icon: AlertTriangle }
 };
 
 type ScriptsT = TFunction<'scripts'>;
@@ -152,9 +145,12 @@ function formatDate(dateString: string, timezone: string, t: ScriptsT): string {
 
 export default function AutomationList({
   automations,
+  read,
+  onReadAgain,
   onEdit,
   onDelete,
   onRun,
+  running,
   onToggle,
   onViewHistory,
   pageSize = 10,
@@ -185,6 +181,9 @@ export default function AutomationList({
     setCurrentPage(1);
   }, [triggerFilter]);
 
+  const whole = !read || read.state === 'complete';
+  const counts = { read: formatNumber(read?.read ?? 0), total: formatNumber(read?.total ?? 0) };
+
   const filteredAutomations = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
 
@@ -207,7 +206,13 @@ export default function AutomationList({
   }, [automations, query, triggerFilter, statusFilter]);
 
   const totalPages = Math.ceil(filteredAutomations.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
+  // Fewer jobs than before (another read, a deleted one): the last page, not an empty one.
+  const page = Math.min(currentPage, Math.max(1, totalPages));
+  // As the number on the Jobs tab: a job that lives on as a flow, or that an AI agent keeps, is listed beside them.
+  const isOwn = (automation: Automation) => automation.conversion?.state !== 'switched' && typeof automation.managedByAgentId !== 'string';
+  const movedCount = automations.filter((automation) => automation.conversion?.state === 'switched').length;
+  const agentCount = automations.filter((automation) => !isOwn(automation)).length - movedCount;
+  const startIndex = (page - 1) * pageSize;
   const paginatedAutomations = filteredAutomations.slice(startIndex, startIndex + pageSize);
 
   return (
@@ -215,9 +220,27 @@ export default function AutomationList({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('automationList.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('automationList.summary', { shown: filteredAutomations.length, total: automations.length })}
-          </p>
+          {whole ? (
+            <p data-testid="automations-summary" className="text-sm text-muted-foreground">
+              {[
+                t('automationList.summary', {
+                  shown: formatNumber(filteredAutomations.filter(isOwn).length),
+                  total: formatNumber(automations.filter(isOwn).length),
+                }),
+                movedCount > 0 && t('automationList.movedToFlows', { count: movedCount, formatted: formatNumber(movedCount) }),
+                agentCount > 0 && t('automationList.managedByAgents', { count: agentCount, formatted: formatNumber(agentCount) }),
+              ].filter(Boolean).join(' · ')}
+            </p>
+          ) : read?.state === 'reading' ? (
+            <p role="status" data-testid="automations-reading" className="text-sm text-muted-foreground">
+              {t('automationList.read.reading', counts)}
+            </p>
+          ) : read?.state === 'limit' ? (
+            <p data-testid="automations-cut" className="text-sm font-medium text-foreground">
+              {t('automationList.read.limit', counts)}
+              {read.hidden > 0 && ` ${t('automationList.read.monitors', { count: read.hidden })}`}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
           <div className="relative">
@@ -264,13 +287,28 @@ export default function AutomationList({
         </div>
       </div>
 
+      {(read?.state === 'failed' || read?.state === 'changed') && (
+        <div className="mt-4">
+          <ErrorState
+            size="sm"
+            title={t(/* i18n-dynamic */ `automationList.read.${read.state}`, counts)}
+            onRetry={onReadAgain}
+            testId={`automations-read-${read.state}`}
+          />
+        </div>
+      )}
+
       {paginatedAutomations.length === 0 ? (
         // Rendered as a plain block outside the table (not a colSpan cell)
         // deliberately: a colSpan td matches the table's full (often
         // wider-than-viewport) width, so centered text inside it gets cut off
         // by the visible edge of the scroll container instead of wrapping (#7155).
-        <div className="mt-6 rounded-md border px-4 py-6 text-center text-sm text-muted-foreground">
-          {t('automationList.empty')}
+        <div data-testid="automations-empty" className="mt-6 rounded-md border px-4 py-6 text-center text-sm text-muted-foreground">
+          {whole
+            ? t('automationList.empty')
+            : read?.state === 'reading'
+              ? t('automationList.read.emptySoFar', counts)
+              : t('automationList.read.emptyPart', counts)}
         </div>
       ) : (
       <div className="mt-6 overflow-x-auto rounded-md border">
@@ -280,7 +318,6 @@ export default function AutomationList({
               <th className="px-4 py-3">{t('common:labels.name')}</th>
               <th className="px-4 py-3">{t('automationList.headers.trigger')}</th>
               <th className="px-4 py-3">{t('automationList.headers.lastRun')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
               <th className="px-4 py-3">{t('common:states.enabled')}</th>
               {moveToFlows && <th className="px-4 py-3">{tf('conversion.column.heading')}</th>}
               <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
@@ -289,8 +326,6 @@ export default function AutomationList({
           <tbody className="divide-y">
             {paginatedAutomations.map(automation => {
                 const TriggerIcon = triggerConfig[automation.triggerType].icon;
-                const lastStatus = (automation.lastRunStatus ?? 'idle') as StatusKey;
-                const StatusIcon = statusConfig[lastStatus].icon;
                 const isManaged = typeof automation.managedByAgentId === 'string';
                 const movedFlowId = automation.conversion?.state === 'switched' ? automation.conversion.flowId : null;
                 // A switched Job is frozen like a managed one; the hint says where it lives now.
@@ -308,7 +343,7 @@ export default function AutomationList({
                           <p className="text-sm font-medium">{automation.name}</p>
                           {automation.orgId === null && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
                               title={t('automationList.partnerWideTitle')}
                               data-testid="automation-partner-wide-badge"
                             >
@@ -318,7 +353,7 @@ export default function AutomationList({
                           )}
                           {automation.actions?.some(action => action.type === 'run_script' && action.runAs === 'elevated') && (
                             <span
-                              className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                              className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium bg-warning/15 text-warning-ink"
                               data-testid="automation-elevated-badge"
                             >
                               {t('automationList.elevated')}
@@ -364,29 +399,14 @@ export default function AutomationList({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <StatusIcon className={cn('h-4 w-4', statusConfig[lastStatus].color)} />
-                        <span className={cn('text-sm', statusConfig[lastStatus].color)}>
-                          {t(/* i18n-dynamic */ `automationList.${statusConfig[lastStatus].label}`)}
-                        </span>
-                      </div>
-                      {automation.recentRuns && automation.recentRuns.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onViewHistory?.(automation)}
-                          className="mt-1 text-xs text-primary hover:underline"
-                        >
-                          {t('automationList.actions.viewHistory')}
-                        </button>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
                       <label
                         className={cn('relative inline-flex items-center', locked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
                         title={locked ? lockedHint : undefined}
                       >
                         <input
                           type="checkbox"
+                          role="switch"
+                          aria-label={t('automationList.actions.enabledNamed', { name: automation.name })}
                           checked={automation.enabled}
                           onChange={e => onToggle?.(automation, e.target.checked)}
                           disabled={locked}
@@ -440,16 +460,19 @@ export default function AutomationList({
                         <button
                           type="button"
                           onClick={() => onRun?.(automation)}
-                          disabled={!automation.enabled || locked}
+                          disabled={!automation.enabled || locked || running?.has(automation.id)}
+                          aria-label={running?.has(automation.id) ? t('automationsPage.run.starting') : t('automationList.actions.runNowNamed', { name: automation.name })}
+                          aria-busy={running?.has(automation.id) || undefined}
                           className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-                          title={locked ? lockedHint : t('automationList.actions.runNow')}
+                          title={locked ? lockedHint : running?.has(automation.id) ? t('automationsPage.run.starting') : t('automationList.actions.runNow')}
                           data-testid={`automation-run-${automation.id}`}
                         >
-                          <Play className="h-4 w-4" />
+                          {running?.has(automation.id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                         </button>
                         <button
                           type="button"
                           onClick={() => onEdit?.(automation)}
+                          aria-label={t('automationList.actions.editNamed', { name: automation.name })}
                           disabled={locked}
                           className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                           title={locked ? lockedHint : t('common:actions.edit')}
@@ -461,6 +484,8 @@ export default function AutomationList({
                           <button
                             type="button"
                             onClick={() => setMenuOpenId(menuOpenId === automation.id ? null : automation.id)}
+                            aria-label={t('automationList.actions.moreNamed', { name: automation.name })}
+                            aria-expanded={menuOpenId === automation.id}
                             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                             data-testid={`automation-menu-${automation.id}`}
                           >
@@ -518,20 +543,20 @@ export default function AutomationList({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(Math.max(1, page - 1))}
+              disabled={page === 1}
               aria-label={t('common:actions.previousPage')}
               className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="text-sm">
-              {t('automationList.pagination.page', { page: currentPage, total: totalPages })}
+              {t('automationList.pagination.page', { page: page, total: totalPages })}
             </span>
             <button
               type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(Math.min(totalPages, page + 1))}
+              disabled={page === totalPages}
               aria-label={t('common:actions.nextPage')}
               className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >

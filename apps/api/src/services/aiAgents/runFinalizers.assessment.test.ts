@@ -38,6 +38,7 @@ const concerns = vi.hoisted(() => ({
   },
   upsertConcern: vi.fn(),
   updateConcern: vi.fn(),
+  stampConcernsAssessed: vi.fn(),
   resolveConcern: vi.fn(),
   recordNudge: vi.fn(),
   getConcernForCeiling: vi.fn(),
@@ -199,6 +200,7 @@ beforeEach(() => {
   resolveGrantCeiling.mockResolvedValue(ceiling());
   concerns.upsertConcern.mockResolvedValue({ id: C1, created: true });
   concerns.updateConcern.mockResolvedValue(undefined);
+  concerns.stampConcernsAssessed.mockResolvedValue(undefined);
   concerns.resolveConcern.mockResolvedValue(undefined);
   concerns.recordNudge.mockResolvedValue({ nudgeCount: 1, nextEligibleNudgeAt: new Date() });
   concerns.getConcernForCeiling.mockResolvedValue(concern());
@@ -1074,17 +1076,16 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       openConcerns: [concern({ id: C1 }), concern({ id: C2 }), concern({ id: '00000000-0000-4000-8000-0000000000c3', orgId: OTHER_ORG })],
     }));
     await finalizeAssessment(ctx, makeResult(calls({ concernsUpdated: [{ concernId: C1, severity: 'high' }] })));
-    expect(concerns.updateConcern.mock.calls.map((c) => c[0])).toEqual([C1, C2]);
-    expect(concerns.updateConcern).toHaveBeenNthCalledWith(1, C1, { severity: 'high', lastAssessedRunId: RUN_ID });
-    expect(concerns.updateConcern).toHaveBeenNthCalledWith(2, C2, { lastAssessedRunId: RUN_ID });
+    expect(concerns.updateConcern.mock.calls).toEqual([[C1, { severity: 'high', lastAssessedRunId: RUN_ID }]]);
+    expect(concerns.stampConcernsAssessed.mock.calls).toEqual([[[C2], RUN_ID]]);
   });
 
-  it('touches last_assessed_run_id on every open concern and calls the rollup best-effort', async () => {
+  it('stamps last_assessed_run_id on every open concern in one call, and calls the rollup best-effort', async () => {
     rollupPartnerPicture.mockRejectedValue(new Error('rollup failed'));
     const ctx = makeCtx(assessmentCtx({ openConcerns: [concern({ id: C1 }), concern({ id: C2 })] }));
     expect(await finalizeAssessment(ctx, makeResult())).toBeNull();
-    expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { lastAssessedRunId: RUN_ID });
-    expect(concerns.updateConcern).toHaveBeenCalledWith(C2, { lastAssessedRunId: RUN_ID });
+    expect(concerns.updateConcern).not.toHaveBeenCalled();
+    expect(concerns.stampConcernsAssessed.mock.calls).toEqual([[[C1, C2], RUN_ID]]);
     expect(rollupPartnerPicture).toHaveBeenCalledWith(GRANT_ID);
   });
 
@@ -1217,7 +1218,8 @@ describe('finalizeAssessment (Wisp W05b)', () => {
 
     it('a tick never writes the note when its gaps are unchanged (no updated_at bump), but still touches the others', async () => {
       await finalizeAssessment(run({ readiness: gaps, openConcerns: [concern({ id: C1 }), note()] }), makeResult());
-      expect(concerns.updateConcern.mock.calls).toEqual([[C1, { lastAssessedRunId: RUN_ID }]]);
+      expect(concerns.updateConcern).not.toHaveBeenCalled();
+      expect(concerns.stampConcernsAssessed.mock.calls).toEqual([[[C1], RUN_ID]]);
       expect(concerns.resolveConcern).not.toHaveBeenCalled();
       expect(concerns.upsertConcern).not.toHaveBeenCalled();
     });
@@ -1319,7 +1321,7 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       const result = makeResult();
       expect(await finalizeAssessment(run({ readiness: allServiceable, openConcerns: [note(), concern({ id: C1 })] }), result))
         .toBe('assessment_partially_applied');
-      expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { lastAssessedRunId: RUN_ID });
+      expect(concerns.stampConcernsAssessed).toHaveBeenCalledWith([C1], RUN_ID);
     });
   });
 });

@@ -1,5 +1,6 @@
 import { getSafeNext } from './authNext';
 import { seedRouterHistoryState } from './replaceUrl';
+import { confirmLeave, letLeaveExpire } from './unsavedWork';
 
 interface NavigateOptions {
   replace?: boolean;
@@ -15,8 +16,9 @@ interface NavigateOptions {
  * the `astro:after-swap` event. Outside a browser nothing navigates at all and
  * the result is `'hard'`. Callers that need to act AFTER a navigation (e.g.
  * show a toast from a persisted island) can only do so on the soft path.
+ * `'stayed'` when the page holds unsaved work and the person chose to stay.
  */
-export type NavigationMode = 'soft' | 'hard';
+export type NavigationMode = 'soft' | 'hard' | 'stayed';
 
 const MICROSOFT_LOGIN_ORIGIN = 'https://login.microsoftonline.com';
 
@@ -96,6 +98,10 @@ export async function navigateTo(path: string, options: NavigateOptions = {}): P
     return 'soft';
   }
 
+  // Asked here, not in the router: it answers a refusal with a full page load,
+  // and that raises the browser's own prompt as a second question.
+  if (!confirmLeave({ hold: true })) return 'stayed';
+
   let swapped = false;
   const onSwap = () => { swapped = true; };
   document.addEventListener('astro:after-swap', onSwap, { once: true });
@@ -121,5 +127,6 @@ export async function navigateTo(path: string, options: NavigateOptions = {}): P
     return 'hard';
   } finally {
     document.removeEventListener('astro:after-swap', onSwap);
+    letLeaveExpire();
   }
 }

@@ -30,7 +30,7 @@ For a person whose primary address is on a secondary or alias domain of the cust
 
 Google sign-in is a setting at two levels, like the rest of Sign-in & registration (**Google sign-in** on the card):
 
-- **Organization override** (**Settings → Organizations → [organization] → Customer Portal → Sign-in & registration**). Can be turned on only while the organization has at least one verified domain. Otherwise saving is refused and the Google row shows "Verify one of this organization's domains under Organization › Domains before turning on Google sign-in." Under the Google row the card lists the organization's verified domains, or links to **Domains** when there are none.
+- **Organization override** (**Organizations → [organization] → Settings → Customer Portal → Sign-in & registration**). Can be turned on only while the organization has at least one verified domain. Otherwise saving is refused and the Google row shows "Verify one of this organization's domains under Organization › Domains before turning on Google sign-in." Under the Google row the card lists the organization's verified domains, or links to **Domains** when there are none.
 - **Partner default** (**Settings → Partner → Customer portal**). Means "on wherever a domain is verified", and has no effect on organizations without one.
 
 <Aside>
@@ -85,7 +85,7 @@ Password sign-in coming back only helps accounts that still have a password. Acc
 
 ### When a customer leaves
 
-When a customer stops working with you, **Remove verification** on each of their domains (**Settings → Organizations → [organization] → Domains**), and ask the customer to delete the `_breeze-verify` TXT record from their DNS.
+When a customer stops working with you, **Remove verification** on each of their domains (**Organizations → [organization] → Settings → Domains**), and ask the customer to delete the `_breeze-verify` TXT record from their DNS.
 
 This matters because Breeze trusts the domain, not a particular Google Workspace. If the domain moves to a different Google Workspace while your old verification still passes (a TXT record left in place keeps passing its checks), that Workspace's users could reach your organization under its first-sign-in mode. Removing the verification closes this, and Needs approval mode means a person would land in your queue rather than get an account.
 

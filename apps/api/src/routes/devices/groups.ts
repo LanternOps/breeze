@@ -4,7 +4,7 @@ import { zValidator } from '../../lib/validation';
 import { and, eq, sql, asc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { devices, deviceGroups, deviceGroupMemberships, sites } from '../../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../../services/permissions';
 import { getPagination, ensureOrgAccess } from './helpers';
 import { PG_UUID_REGEX } from '../../utils/uuid';
@@ -12,7 +12,8 @@ import { createGroupSchema, updateGroupSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { applyOrgGroupUpdate, createOrgDeviceGroup, planOrgGroupUpdate } from '../../services/deviceGroupSave';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
-import { deleteDeviceGroup, DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from '../../services/deviceGroupDelete';
+import { codeAuthorityFor } from '../../services/configPolicyCodeAuthoring';
 
 export const groupsRoutes = new Hono();
 
@@ -196,7 +197,7 @@ groupsRoutes.patch(
   async (c) => {
     const auth = c.get('auth');
     const groupId = c.req.param('id')!;
-    const data = c.req.valid('json');
+    const { confirmReviewChange, ...data } = c.req.valid('json');
     const perms = c.get('permissions') as UserPermissions | undefined;
 
     if (Object.keys(data).length === 0) {
@@ -274,6 +275,13 @@ groupsRoutes.patch(
     if (!planned.ok) return c.json(planned.refusal.body, planned.refusal.status);
     const applied = await applyOrgGroupUpdate(orgGroup, planned.plan, {
       groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
+      // Review changes the save causes are confirmed per group (#13824 C7).
+      review: {
+        confirm: confirmReviewChange ?? [],
+        interactive: isInteractiveUserSession(auth),
+        actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+        consumerReader: { auth, permissions: async () => perms },
+      },
     });
     if (!applied.ok) return c.json(applied.refusal.body, applied.refusal.status);
     const updated = applied.group;
@@ -319,11 +327,16 @@ groupsRoutes.delete(
 
     let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
     try {
-      result = await deleteDeviceGroup(groupId, { orgId: group.orgId });
+      result = await deleteDeviceGroup(groupId, { orgId: group.orgId }, {
+        codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+      });
     } catch (err) {
+      const refusal = groupDeleteAuthorityRefusal(err);
+      if (refusal) return c.json(refusal.body, refusal.status);
       if (err instanceof DeviceGroupDeleteError) {
         if (err.code === 'NOT_FOUND') return c.json({ error: 'Group not found' }, 404);
         if (err.code === 'HAS_CHILDREN') return c.json({ error: 'Cannot delete group with child groups' }, 400);
+        if (err.code === 'HAS_OTHER_ASSIGNMENTS') return c.json({ error: err.message, code: 'GROUP_HAS_OTHER_ASSIGNMENTS' }, 409);
         // Contract and quote names/numbers are billing data — disclose each
         // list only to a caller with that domain's read permission.
         const perms = c.get('permissions') as UserPermissions | undefined;

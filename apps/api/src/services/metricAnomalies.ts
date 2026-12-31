@@ -87,7 +87,7 @@ export interface MetricAnomalyStageResult {
   sqlState?: string;
 }
 
-export type MetricAnomalySkipReason = 'ml-disabled' | 'locked' | 'timeout';
+export type MetricAnomalySkipReason = 'ml-disabled' | 'locked' | 'timeout' | 'tenant_inactive';
 
 const RAW_BUCKET_SECONDS = 300;
 const BASELINE_LOOKBACK_HOURS = 24;

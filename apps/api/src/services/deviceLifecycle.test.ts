@@ -47,6 +47,7 @@ vi.mock('./partnerDeviceCapacity', async (orig) => {
 import {
   restoreRemovedDevice,
   purgeRemovedDevice,
+  purgeEphemeralDevice,
   DeviceLifecycleError,
   DEVICE_LIFECYCLE_LOCK_TIMEOUT_MS,
 } from './deviceLifecycle';
@@ -674,5 +675,52 @@ describe('DeviceLifecycleError', () => {
     expect(new DeviceLifecycleError('NOT_REMOVED', 'x').status).toBe(409);
     expect(new DeviceLifecycleError('UNINSTALL_PENDING', 'x').status).toBe(409);
     expect(new DeviceLifecycleError('UNINSTALL_NOT_CONFIRMED', 'x').status).toBe(409);
+  });
+});
+
+// The unattended Quick Support purge: the same row lock purgeRemovedDevice
+// takes, before the ephemeral flag and the backup holds are read.
+describe('purgeEphemeralDevice', () => {
+  const EPHEMERAL_ROW = { ...REMOVED_ROW, is_ephemeral: true };
+
+  it('locks the device row before reading the holds, then cascades', async () => {
+    const { tx, calls } = makeTx({ lockRow: EPHEMERAL_ROW });
+
+    const outcome = await purgeEphemeralDevice(tx, DEV);
+
+    expect(outcome).toBe('purged');
+    const lockAt = calls.indexOf('lock');
+    expect(lockAt).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf('backup-hold-check')).toBeGreaterThan(lockAt);
+    expect(deleteDeviceCascade).toHaveBeenCalledWith(tx, DEV);
+  });
+
+  it('purges an ephemeral device whose session end never decommissioned it', async () => {
+    const { tx } = makeTx({ lockRow: { ...EPHEMERAL_ROW, status: 'online' } });
+
+    expect(await purgeEphemeralDevice(tx, DEV)).toBe('purged');
+    expect(deleteDeviceCascade).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a device that is not ephemeral under the lock, reading no holds', async () => {
+    const { tx, calls } = makeTx({ lockRow: REMOVED_ROW });
+
+    expect(await purgeEphemeralDevice(tx, DEV)).toBe('not_ephemeral');
+    expect(calls).not.toContain('backup-hold-check');
+    expect(deleteDeviceCascade).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a device row that is already gone', async () => {
+    const { tx } = makeTx({ lockRow: null });
+
+    expect(await purgeEphemeralDevice(tx, DEV)).toBe('gone');
+    expect(deleteDeviceCascade).not.toHaveBeenCalled();
+  });
+
+  it('refuses a device with a held backup snapshot', async () => {
+    const { tx } = makeTx({ lockRow: EPHEMERAL_ROW, protectedBackupSnapshot: true });
+
+    expect(await purgeEphemeralDevice(tx, DEV)).toBe('backup_protected');
+    expect(deleteDeviceCascade).not.toHaveBeenCalled();
   });
 });

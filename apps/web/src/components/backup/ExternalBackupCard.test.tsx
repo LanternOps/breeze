@@ -34,7 +34,6 @@ const providerRow = (o: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockResolvedValue(res({ data: [providerRow()] }));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 describe('ExternalBackupCard', () => {
@@ -91,6 +90,7 @@ describe('ExternalBackupCard', () => {
     const onUnlinked = vi.fn();
     render(<ExternalBackupCard deviceId="device-1" onUnlinked={onUnlinked} />);
     fireEvent.click(await screen.findByTestId('external-backup-unlink'));
+    fireEvent.click(await screen.findByTestId('external-backup-unlink-confirm'));
 
     await waitFor(() => expect(onUnlinked).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls.at(-1)!;
@@ -99,10 +99,13 @@ describe('ExternalBackupCard', () => {
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({ deviceId: null });
   });
 
-  it('does not unlink when the confirm is dismissed', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it('asks in the page, names the vendor device, and does not unlink on Cancel (SF8)', async () => {
     render(<ExternalBackupCard deviceId="device-1" />);
     fireEvent.click(await screen.findByTestId('external-backup-unlink'));
+    const question = await screen.findByTestId('external-backup-unlink-dialog');
+    expect(question).toHaveTextContent(`Unlink ${providerRow().vendorDeviceName}?`);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('external-backup-unlink-dialog')).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1); // the initial GET only
   });
 
@@ -115,6 +118,7 @@ describe('ExternalBackupCard', () => {
     const onUnlinked = vi.fn();
     render(<ExternalBackupCard deviceId="device-1" onUnlinked={onUnlinked} />);
     fireEvent.click(await screen.findByTestId('external-backup-unlink'));
+    fireEvent.click(await screen.findByTestId('external-backup-unlink-confirm'));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/backup/providers/devices/row-1/link', expect.objectContaining({ method: 'PUT' })));
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -123,6 +127,29 @@ describe('ExternalBackupCard', () => {
 
   it('surfaces a load failure instead of silently rendering nothing', async () => {
     fetchMock.mockResolvedValue(res({ error: 'nope' }, false, 500));
+    render(<ExternalBackupCard deviceId="device-1" />);
+    expect(await screen.findByTestId('external-backup-error')).toBeInTheDocument();
+  });
+
+  it('Retry after a failed read shows the backup, and tells the page that there is one', async () => {
+    fetchMock.mockResolvedValueOnce(res({ error: 'nope' }, false, 500));
+    const onPresenceChange = vi.fn();
+    render(<ExternalBackupCard deviceId="device-1" onPresenceChange={onPresenceChange} />);
+    fireEvent.click(await screen.findByTestId('external-backup-retry'));
+    expect(await screen.findByTestId('external-backup-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('external-backup-error')).toBeNull();
+    expect(onPresenceChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    fetchMock.mockResolvedValue(res({ error: 'Forbidden' }, false, 403));
+    render(<ExternalBackupCard deviceId="device-1" />);
+    expect(await screen.findByTestId('external-backup-denied')).toHaveTextContent(/permission/);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('an answer without its list is a failed read, not "no backup"', async () => {
+    fetchMock.mockResolvedValue(res({}));
     render(<ExternalBackupCard deviceId="device-1" />);
     expect(await screen.findByTestId('external-backup-error')).toBeInTheDocument();
   });

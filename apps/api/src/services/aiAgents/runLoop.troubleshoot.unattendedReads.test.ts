@@ -258,6 +258,33 @@ describe('device_troubleshooting run, switch on', () => {
   });
 });
 
+describe('device_troubleshooting run, the named event logs (a second consent)', () => {
+  const APPLICATION = { deviceId: DEVICE_ID, commandType: 'event_logs_query', payload: { logName: 'Application', level: 'error' } };
+
+  it('executes once confirmed, and dispatches the pinned call', async () => {
+    grantMocks.resolveGrantCeiling.mockResolvedValue(ceiling({ unattendedEventLogs: true }));
+    const outcome = makeOutcome();
+    const result = await makeHook({ outcome })('execute_command', APPLICATION, undefined, 'tu-1');
+    expect(result).toMatchObject({ allowed: true, context: { pinnedWispUnattendedRead: { kind: 'event_log_query', pinned: APPLICATION } } });
+    expect(intentMocks.createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it.each([['a level', { level: 'error' }], ['an event id', { eventId: 7031 }]])('a System search by %s runs too: a run has no other rule for it', async (_label, filter) => {
+    grantMocks.resolveGrantCeiling.mockResolvedValue(ceiling({ unattendedEventLogs: true }));
+    const system = { ...APPLICATION, payload: { logName: 'System', ...filter } };
+    expect(await makeHook({ outcome: makeOutcome() })('execute_command', system, undefined, 'tu-1')).toMatchObject({ allowed: true });
+  });
+
+  it('proposes when it went away inside the memo, while the first consent still runs its reads', async () => {
+    grantMocks.resolveGrantCeiling.mockResolvedValueOnce(ceiling({ unattendedEventLogs: true })).mockResolvedValue(ceiling());
+    const outcome = makeOutcome();
+    const hook = makeHook({ outcome });
+    expect(await hook('execute_command', APPLICATION, undefined, 'tu-1')).toMatchObject({ allowed: false });
+    expect(outcome.proposedActions).toHaveLength(1);
+    expect(await hook('execute_command', SECURITY, undefined, 'tu-2')).toMatchObject({ allowed: true });
+  });
+});
+
 describe('device_troubleshooting run, switch off', () => {
   it.each([
     ['registry get_value', 'registry_operations', REGISTRY],

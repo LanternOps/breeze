@@ -31,6 +31,8 @@ function buildApp() {
   app.post('/api/v1/quotes/:token/images', (c) => c.json({ reached: true }));
   app.post('/api/v1/devices', (c) => c.json({ reached: true }));
   app.post('/api/v1/webhooks/flows/:flowId', (c) => c.json({ reached: true }));
+  app.post('/api/v1/software-inventory/bulk', (c) => c.json({ reached: true }));
+  app.post('/api/v1/software-inventory/query/targets', (c) => c.json({ reached: true }));
   app.post('/oauth/token', (c) => c.json({ reached: true }));
   return { app, warnings, captures };
 }
@@ -255,6 +257,55 @@ describe('createGlobalBodyLimitMiddleware', () => {
     expect(response.status).toBe(200);
     expect(warnings).toEqual([]);
     expect(captures).toEqual([]);
+  });
+});
+
+// #7947 (OD-4): a bulk request carries up to 1,000 software titles, each at
+// the schema's longest name (500 UTF-16 units) and vendor (200). The worst
+// case for bytes is not 4-byte characters (2 units each, so 4 bytes per 2
+// units) but 3-byte ones (3 bytes per unit), and worse still a character
+// JSON.stringify writes as a \u escape (6 bytes per unit).
+describe('software inventory bulk body size (OD-4)', () => {
+  const titles = (name: string, vendor: string) => Array.from({ length: 1000 }, () => ({ name, vendor }));
+  const cases = [
+    ['4-byte characters', '\u{1D49C}'.repeat(250), '\u{1D49C}'.repeat(100)],
+    ['3-byte characters', '\u4E2D'.repeat(500), '\u4E2D'.repeat(200)],
+    ['characters JSON escapes as \\u', '\u0001'.repeat(500), '\u0001'.repeat(200)],
+  ] as const;
+
+  for (const [label, name, vendor] of cases) {
+    it(`a body of 1,000 titles at the longest name and vendor, in ${label}, is accepted`, async () => {
+      expect(name.length).toBe(500);
+      expect(vendor.length).toBe(200);
+      const { app } = buildApp();
+      const bulk = JSON.stringify({ action: 'approve', titles: titles(name, vendor) });
+      expect(Buffer.byteLength(bulk)).toBeGreaterThan(MB);
+      const res = await app.request('/api/v1/software-inventory/bulk', {
+        method: 'POST', headers: { 'Content-Length': String(Buffer.byteLength(bulk)) }, body: bulk,
+      });
+      expect(res.status).toBe(200);
+      // The "all matching" resolution carries as many unticked keys.
+      const targets = JSON.stringify({
+        query: { orgId: REQUEST_ID, search: name, vendor: vendor.slice(0, 200) }, excluded: titles(name, vendor), action: 'deny',
+      });
+      const resTargets = await app.request('/api/v1/software-inventory/query/targets', {
+        method: 'POST', headers: { 'Content-Length': String(Buffer.byteLength(targets)) }, body: targets,
+      });
+      expect(resTargets.status).toBe(200);
+    });
+  }
+
+  it('one byte over the software-inventory-bulk limit is 413', async () => {
+    const { app } = buildApp();
+    const limit = 4.5 * MB;
+    const at = await app.request('/api/v1/software-inventory/bulk', {
+      method: 'POST', headers: { 'Content-Length': String(limit) }, body: 'x'.repeat(limit),
+    });
+    expect(at.status).toBe(200);
+    const over = await app.request('/api/v1/software-inventory/bulk', {
+      method: 'POST', headers: { 'Content-Length': String(limit + 1) }, body: 'x'.repeat(limit + 1),
+    });
+    expect(over.status).toBe(413);
   });
 });
 

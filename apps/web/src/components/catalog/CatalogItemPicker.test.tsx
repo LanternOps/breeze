@@ -1,8 +1,29 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CatalogItemPicker from './CatalogItemPicker';
-import type { CatalogItem } from '../../lib/api/catalog';
+import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
+
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo }));
+vi.mock('../../lib/api/catalog', async (original) => ({
+  ...(await original<typeof import('../../lib/api/catalog')>()),
+  listCatalog: vi.fn(),
+}));
+
+/** What the server holds; `listCatalog` answers from it as the route does. */
+let serverItems: CatalogItem[] = [];
+const answer = (data: unknown, hasMore = false, status = 200) =>
+  ({ ok: status < 400, status, json: async () => ({ data, hasMore }) }) as unknown as Response;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  serverItems = [item()];
+  vi.mocked(listCatalog).mockImplementation(async (q = {}) => {
+    const needle = (q.search ?? '').toLowerCase();
+    return answer(serverItems.filter((i) => `${i.name} ${i.sku ?? ''}`.toLowerCase().includes(needle)));
+  });
+});
 
 function item(over: Partial<CatalogItem> = {}): CatalogItem {
   return {
@@ -35,6 +56,7 @@ describe('CatalogItemPicker (multi-currency #3775)', () => {
   });
 
   it('tolerates a list payload without a price book (treated as a gap)', async () => {
+    serverItems = [item({ prices: undefined as unknown as CatalogItem['prices'] })];
     render(<CatalogItemPicker items={[item({ prices: undefined as unknown as CatalogItem['prices'] })]} onSelect={vi.fn()} currencyCode="USD" />);
     fireEvent.change(screen.getByTestId('catalog-picker-input'), { target: { value: 'NV' } });
     expect(await screen.findByTestId('catalog-picker-noprice-cat-1')).toHaveTextContent('No USD price');
@@ -84,5 +106,108 @@ describe('CatalogItemPicker (dropdown escapes clipping ancestors)', () => {
     await screen.findByTestId('catalog-picker-list');
     fireEvent.mouseDown(document.body);
     expect(screen.queryByTestId('catalog-picker-list')).toBeNull();
+  });
+});
+
+describe('CatalogItemPicker (searches the whole catalog)', () => {
+  const type = (value: string) => fireEvent.change(screen.getByTestId('catalog-picker-input'), { target: { value } });
+
+  it('finds an item that is not among the loaded ones, and hands it over', async () => {
+    const onSelect = vi.fn();
+    serverItems = [item(), item({ id: 'cat-900', name: 'Zebra scanner', sku: 'ZB-9' })];
+    render(<CatalogItemPicker items={[item()]} onSelect={onSelect} currencyCode="EUR" />);
+    type('  ZB-9 ');
+    fireEvent.click(await screen.findByTestId('catalog-picker-option-cat-900'));
+    expect(listCatalog).toHaveBeenCalledWith(expect.objectContaining({ search: 'ZB-9', isActive: true }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'cat-900' }));
+  });
+
+  it('shows the loaded items before anything is typed, without a request', () => {
+    render(<CatalogItemPicker items={[item()]} onSelect={vi.fn()} currencyCode="EUR" />);
+    fireEvent.focus(screen.getByTestId('catalog-picker-input'));
+    expect(screen.getByTestId('catalog-picker-option-cat-1')).toBeInTheDocument();
+    expect(listCatalog).not.toHaveBeenCalled();
+  });
+
+  it('leaves bundles out of the request when the host takes none', async () => {
+    render(<CatalogItemPicker items={[]} includeBundles={false} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('NV');
+    await waitFor(() => expect(listCatalog).toHaveBeenCalledWith(expect.objectContaining({ isBundle: false })));
+  });
+
+  it('says that it searches, and "no match" only after an answer', async () => {
+    let settle: (r: Response) => void = () => {};
+    vi.mocked(listCatalog).mockImplementation(() => new Promise<Response>((resolve) => { settle = resolve; }));
+    render(<CatalogItemPicker items={[item()]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('zzz');
+    expect(screen.getByTestId('catalog-picker-searching')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-picker-noresults')).toBeNull();
+    await waitFor(() => expect(listCatalog).toHaveBeenCalled());
+    settle(answer([]));
+    expect(await screen.findByTestId('catalog-picker-noresults')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-picker-searching')).toBeNull();
+  });
+
+  it.each([
+    ['a refusal', async () => answer(null, false, 500)],
+    ['a lost connection', async () => { throw new Error('offline'); }],
+    ['an answer without a list', async () => answer(undefined)],
+  ])('does not call it "no match" after %s, and searches again on Retry', async (_name, failed) => {
+    vi.mocked(listCatalog).mockImplementationOnce(failed as () => Promise<Response>);
+    render(<CatalogItemPicker items={[item()]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('NV');
+    const error = await screen.findByTestId('catalog-picker-error');
+    expect(screen.queryByTestId('catalog-picker-noresults')).toBeNull();
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('catalog-picker-option-cat-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-picker-error')).toBeNull();
+  });
+
+  it('drops a late answer to an earlier search', async () => {
+    const pending: Record<string, (r: Response) => void> = {};
+    vi.mocked(listCatalog).mockImplementation((q = {}) => new Promise<Response>((resolve) => { pending[q.search!] = resolve; }));
+    render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('old');
+    await waitFor(() => expect(pending.old).toBeDefined());
+    type('new');
+    await waitFor(() => expect(pending.new).toBeDefined());
+    pending.new!(answer([item({ id: 'new', name: 'new' })]));
+    await screen.findByTestId('catalog-picker-option-new');
+    pending.old!(answer([item({ id: 'old', name: 'old' })]));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('catalog-picker-option-old')).toBeNull();
+    expect(screen.getByTestId('catalog-picker-option-new')).toBeInTheDocument();
+  });
+
+  it('sends one request for a burst of keys', async () => {
+    render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('N'); type('NV'); type('NVM');
+    await screen.findByTestId('catalog-picker-option-cat-1');
+    expect(listCatalog).toHaveBeenCalledTimes(1);
+    expect(listCatalog).toHaveBeenCalledWith(expect.objectContaining({ search: 'NVM' }));
+  });
+
+  it('says that there are more matches than it shows', async () => {
+    vi.mocked(listCatalog).mockResolvedValue(answer([item()], true));
+    render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('NV');
+    expect(await screen.findByTestId('catalog-picker-more')).toHaveTextContent('keep typing');
+  });
+
+  it('asks for the best matches first and keeps the order of the answer', async () => {
+    vi.mocked(listCatalog).mockResolvedValue(answer([item({ id: 'z', name: 'Dock' }), item({ id: 'a', name: 'Cable for dock' })]));
+    render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('dock');
+    const list = await screen.findByTestId('catalog-picker-list');
+    expect(listCatalog).toHaveBeenCalledWith(expect.objectContaining({ order: 'relevance' }));
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Dock'), expect.stringContaining('Cable for dock')]);
+  });
+
+  it('sends an expired session to the login page', async () => {
+    vi.mocked(listCatalog).mockResolvedValue(answer(null, false, 401));
+    render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
+    type('NV');
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(screen.queryByTestId('catalog-picker-error')).toBeNull();
   });
 });

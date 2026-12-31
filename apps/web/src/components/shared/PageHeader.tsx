@@ -5,7 +5,7 @@ export interface PageHeaderProps {
   icon?: ReactNode;
   title: string;
   /** Muted supporting copy under the title, clamped to a readable measure. */
-  description?: string;
+  description?: ReactNode;
   /** Right-aligned action slot (buttons, a window switcher, etc.). Wraps onto
    *  its own line below `md` rather than crowding the title. */
   actions?: ReactNode;

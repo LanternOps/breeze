@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError } from '@/lib/runAction';
+import { handleActionError } from '@/lib/runAction';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
+import { usePermissions } from '../../lib/permissions';
+import { useTicketAction } from './ticketActionContext';
 import { REQUESTER_TRUSTED_ORIGINS } from '@breeze/shared';
 import { CallerVerificationEntry } from '../callerVerification/CallerVerificationEntry';
 import { TicketVerificationBadge } from '../callerVerification/TicketVerificationBadge';
@@ -10,7 +13,10 @@ import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
 import TicketAssistConversation from './TicketAssistConversation';
 import type { TicketAssistInfo, TicketDetail } from './ticketConfig';
-import type { UserOption } from './ticketWorkbenchTypes';
+import { EntityLink } from '../shared/EntityLink';
+import { StateRegion } from '../shared/states/StateRegion';
+import { contactRequesterValue, useTicketRequesters } from '../../lib/ticketRequesters';
+import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
 
 // Sentinel for the "type a requester manually" choice in the requester editor.
 const MANUAL_REQUESTER = '__manual__';
@@ -18,6 +24,10 @@ const MANUAL_REQUESTER = '__manual__';
 interface Props {
   ticket: TicketDetail;
   merged: boolean;
+  /** tickets:write on a ticket that is not merged: change who asked. */
+  canEdit: boolean;
+  /** organizations:write: confirm the contact, verify the caller. */
+  canWriteOrg: boolean;
   /** Deep-link the caller-verification modal (only where the page does not own the hash). */
   verificationHash?: string;
   callerRevision: number;
@@ -44,15 +54,22 @@ function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Rec
 }
 
 /** Who asked: name, reply address, caller verification and the person recipes. */
-export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
+export default function TicketRequesterBlock({ ticket, merged, canEdit, canWriteOrg, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const { can } = usePermissions();
+  // The organization record takes no sign-in of one organization.
+  const mayOpenOrg = !useIsOrganizationScope() && can('organizations', 'read');
   const [confirming, setConfirming] = useState(false);
-  // Requester editor: picker options (portal users for the org) + edit state.
-  const [requesters, setRequesters] = useState<UserOption[]>([]);
+  // Requester editor: organization contacts, portal users and manual entry.
   const [editing, setEditing] = useState(false);
+  // Each source can fail independently without preventing manual entry.
+  const requesterRead = useTicketRequesters(editing ? ticket.orgId : null);
+  const requesters = requesterRead.options;
   const [reqSel, setReqSel] = useState('');
   const [reqName, setReqName] = useState('');
   const [reqEmail, setReqEmail] = useState('');
+  const [saveRequesterContact, setSaveRequesterContact] = useState(false);
   // The assistant conversation drawer (#13240 W07). Focus goes back to the
   // link on close even where a click does not focus a button (Safari).
   const [conversationOpen, setConversationOpen] = useState(false);
@@ -66,55 +83,45 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     }
   }, [conversationOpen]);
 
-  // Requester options track the ticket's org (a portal user is org-scoped).
-  // Failure degrades the editor to free-text only.
-  useEffect(() => {
-    const orgId = ticket.orgId;
-    if (!orgId) return;
-    let cancelled = false;
-    void fetchWithAuth(`/tickets/requesters?orgId=${orgId}`)
-      .then(async (r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (cancelled || !body) return;
-        const rows = (body as { data?: UserOption[] }).data;
-        if (Array.isArray(rows)) setRequesters(rows.filter((u) => u.id));
-      })
-      .catch(() => { /* free-text fallback */ });
-    return () => { cancelled = true; };
-  }, [ticket.orgId]);
-
+  const initialSelection = ticket.submittedBy ?? (ticket.requesterContactId
+    ? contactRequesterValue(ticket.requesterContactId)
+    : (ticket.submitterName || ticket.submitterEmail) ? MANUAL_REQUESTER : '');
   const openEditor = useCallback(() => {
-    setReqSel(ticket.submittedBy ?? ((ticket.submitterName || ticket.submitterEmail) ? MANUAL_REQUESTER : ''));
+    setReqSel(initialSelection);
     setReqName(ticket.submitterName ?? '');
     setReqEmail(ticket.submitterEmail ?? '');
+    setSaveRequesterContact(false);
     setEditing(true);
-  }, [ticket]);
+  }, [ticket, initialSelection]);
 
   const save = useCallback(() => {
+    // Opening and saving must not reattribute an unchanged, contact-backed ticket.
+    if (!(reqSel === MANUAL_REQUESTER && reqEmail.trim() && saveRequesterContact) &&
+      reqSel === initialSelection && (reqSel !== MANUAL_REQUESTER ||
+      (reqName.trim() === (ticket.submitterName ?? '') && reqEmail.trim() === (ticket.submitterEmail ?? '')))) {
+      setEditing(false);
+      return;
+    }
     let patch: Record<string, unknown>;
     if (reqSel && reqSel !== MANUAL_REQUESTER) {
-      // Picked a portal user — send its name/email too so the local optimistic
-      // patch shows the new requester immediately (the API backfills the same).
+      // Contact snapshots come from the API; portal choices also have local copy.
       const opt = requesters.find((r) => r.id === reqSel);
-      patch = { submittedBy: reqSel, submitterName: opt?.name ?? null, submitterEmail: opt?.email ?? null };
+      patch = opt?.contactId
+        ? { submittedBy: null, requesterContactId: opt.contactId }
+        : { submittedBy: reqSel, submitterName: opt?.name ?? null, submitterEmail: opt?.email ?? null };
     } else if (reqSel === MANUAL_REQUESTER) {
-      patch = { submittedBy: null, submitterName: reqName.trim() || null, submitterEmail: reqEmail.trim() || null };
+      patch = {
+        submittedBy: null, submitterName: reqName.trim() || null, submitterEmail: reqEmail.trim() || null,
+        ...(reqEmail.trim()
+          ? (saveRequesterContact ? { saveRequesterContact: true } : {})
+          : { requesterContactId: null }),
+      };
     } else {
-      patch = { submittedBy: null, submitterName: null, submitterEmail: null };
+      patch = { submittedBy: null, submitterName: null, submitterEmail: null, requesterContactId: null };
     }
-    // Dirty check (#3258 W03). An emailed ticket has no portal login, so the
-    // editor opens on "someone else" with the snapshot pre-filled — opening it
-    // and saving without touching anything sent a full requester PATCH. That
-    // is not a cosmetic no-op: the API treats a requester edit as a statement
-    // about WHO the requester is, and the customer's own ticket disappeared
-    // from their portal. Send nothing when nothing changed.
-    const unchanged =
-      patch.submittedBy === (ticket.submittedBy ?? null) &&
-      patch.submitterName === (ticket.submitterName ?? null) &&
-      patch.submitterEmail === (ticket.submitterEmail ?? null);
-    if (!unchanged) onSave(patch);
+    onSave(patch);
     setEditing(false);
-  }, [ticket, reqSel, reqName, reqEmail, requesters, onSave]);
+  }, [ticket, initialSelection, reqSel, reqName, reqEmail, saveRequesterContact, requesters, onSave]);
 
   const trust = ticket.requesterContactTrust;
   const needsConfirm = !!ticket.requesterContactId && !merged && !!trust && !trust.confirmed
@@ -135,26 +142,30 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     } finally {
       setConfirming(false);
     }
-  }, [confirming, ticket.requesterContactId, t, onContactConfirmed]);
+  }, [confirming, ticket.requesterContactId, runAction, t, onContactConfirmed]);
 
   return (
     <section aria-labelledby="ticket-requester-heading">
       <h3 id="ticket-requester-heading" className="text-xs text-muted-foreground">{t('ticketWorkbench.requester.label')}</h3>
-      {editing && !merged ? (
-        <div className="mt-1 space-y-2">
+      {editing && canEdit ? (
+        <StateRegion label={t('ticketWorkbench.requester.label')} className="mt-1 space-y-2">
           <select
             value={reqSel}
-            onChange={(e) => setReqSel(e.target.value)}
+            onChange={(e) => { setReqSel(e.target.value); setSaveRequesterContact(false); }}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             data-testid="ticket-workbench-requester-select"
             aria-label={t('ticketWorkbench.requester.label')}
           >
             <option value="">{t('common:states.unknown')}</option>
-            {requesters.map((r) => (
-              <option key={r.id} value={r.id}>{r.name ? `${r.name} (${r.email})` : r.email}</option>
-            ))}
+            {initialSelection && initialSelection !== MANUAL_REQUESTER &&
+              !requesters.some((option) => option.id === initialSelection) && (
+              <option value={initialSelection}>{ticket.submitterName || ticket.submitterEmail || initialSelection}</option>
+            )}
+            <TicketRequesterOptions options={requesters} />
             <option value={MANUAL_REQUESTER}>{t('ticketWorkbench.requester.someoneElse')}</option>
           </select>
+          <TicketRequesterFailures requesters={requesterRead} testId="ticket-workbench-requester" />
+          <p className="text-xs text-muted-foreground">{t('requesterPicker.limitHint')}</p>
           {reqSel === MANUAL_REQUESTER && (
             <div className="space-y-1">
               <input
@@ -169,13 +180,27 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
               <input
                 type="email"
                 value={reqEmail}
-                onChange={(e) => setReqEmail(e.target.value)}
+                onChange={(e) => { setReqEmail(e.target.value); setSaveRequesterContact(false); }}
                 maxLength={255}
                 placeholder={t('ticketWorkbench.requester.emailPlaceholder')}
                 aria-label={t('ticketWorkbench.requester.emailAria')}
                 className="w-full rounded-md border bg-background px-2 py-1 text-xs"
                 data-testid="ticket-workbench-requester-email"
               />
+              <label className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={saveRequesterContact}
+                  onChange={(e) => setSaveRequesterContact(e.target.checked)}
+                  disabled={!reqEmail.trim()}
+                  data-testid="ticket-workbench-save-requester-contact"
+                  className="mt-0.5"
+                />
+                <span>
+                  {t('requesterPicker.saveContact')}
+                  <span className="block text-muted-foreground">{t('requesterPicker.saveContactHint')}</span>
+                </span>
+              </label>
             </div>
           )}
           <div className="flex justify-end gap-2">
@@ -196,7 +221,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
               {t('common:actions.save')}
             </button>
           </div>
-        </div>
+        </StateRegion>
       ) : (
         <div className="group mt-0.5 flex items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -211,8 +236,13 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
             {!ticket.submitterEmail && (
               <p className="text-xs text-muted-foreground" data-testid="ticket-workbench-requester-no-email">{t('ticketFocus.requester.noEmail')}</p>
             )}
+            {/* A contact has no page of its own: the link names the list it opens. */}
+            {mayOpenOrg && ticket.requesterContactId && ticket.orgName && (
+              <EntityLink kind="org" id={ticket.orgId} hash="contacts" name={t('ticketWorkbench.requester.contactsOf', { org: ticket.orgName })}
+                tone="muted" className="text-xs" testId="ticket-workbench-requester-contacts" />
+            )}
           </div>
-          {!merged && <button
+          {canEdit && <button
             type="button"
             onClick={openEditor}
             className="shrink-0 rounded px-1 text-xs text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
@@ -266,7 +296,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           >
             {t('ticketFocus.requester.contactConfirm.badge')}
           </span>
-          <button
+          {canWriteOrg && <><button
             type="button"
             onClick={() => void confirmContact()}
             disabled={confirming}
@@ -275,7 +305,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           >
             {t('ticketFocus.requester.contactConfirm.confirm')}
           </button>
-          <span className="text-muted-foreground">{t('ticketFocus.requester.contactConfirm.hint')}</span>
+          <span className="text-muted-foreground">{t('ticketFocus.requester.contactConfirm.hint')}</span></>}
         </div>
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden">
@@ -284,14 +314,14 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           // caller-verification flag is on.
           <>
             <TicketVerificationBadge orgId={ticket.orgId} ticketId={ticket.id} revision={callerRevision} />
-            <CallerVerificationEntry
+            {canWriteOrg && <CallerVerificationEntry
               orgId={ticket.orgId}
               initialContactId={ticket.requesterContactId}
               lockContact
               ticketId={ticket.id}
               hash={verificationHash}
               onChanged={onCallerChanged}
-            />
+            />}
           </>
         )}
         {/* Renders nothing unless the Operator flag is on and the org can run offboarding. */}

@@ -83,7 +83,7 @@ describe('AutomationList managed automations', () => {
 
     expect(screen.getByTestId('automation-edit-automation-1')).toHaveAttribute(
       'title',
-      'This automation is maintained by its AI agent. Configure the agent instead.',
+      'This job is maintained by its AI agent. Configure the agent instead.',
     );
   });
 });
@@ -180,7 +180,18 @@ describe('AutomationList empty state (#7155)', () => {
       />
     );
 
-    const emptyMessage = screen.getByText('No automations found. Try adjusting your search or filters.');
+    const emptyMessage = screen.getByText('No jobs found. Try adjusting your search or filters.');
     expect(emptyMessage.closest('table')).toBeNull();
+  });
+});
+
+describe('AutomationList — the state of the last run', () => {
+  // The list read answers no state for the last run, so the list claims none.
+  it('has no Status column and no "Idle"', () => {
+    render(<AutomationList automations={[{ ...baseAutomation, lastRunAt: '2026-08-24T12:00:00.000Z' }]} />);
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers).toEqual(['Name', 'Trigger', 'Last Run', 'Enabled', 'Actions']);
+    expect(screen.queryByText('Idle')).toBeNull();
+    expect(screen.getAllByRole('cell')).toHaveLength(headers.length);
   });
 });

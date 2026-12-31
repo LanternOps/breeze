@@ -21,13 +21,12 @@ import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { registryFriendly } from './surfaceLabels';
+import { useUnsavedForm } from '../unsavedForms';
+import { useDiscardGuard } from '../useDiscardGuard';
+import { draftToRates, PRICE_ERROR_KEYS, ratesToDraft, sameRates, type PriceDraft, type PriceError, type RateKey } from './modelPrices';
 import OfferingToolsSection, { buildToolsPatch, toolsDraftFrom, type ToolGaps, type ToolsDraft } from './OfferingToolsSection';
 
 const PREMIUM_PERMISSION = AI_MODEL_REQUIRED_PERMISSION_CHOICES[0];
-
-const RATE_KEYS = ['inputCentsPerM', 'outputCentsPerM', 'cacheReadCentsPerM', 'cacheWriteCentsPerM'] as const;
-type RateKey = (typeof RATE_KEYS)[number];
-type RateDraft = Record<RateKey, string>;
 
 // Literal key maps: the i18n keyUsage test cannot check template keys.
 const EFFORT_KEYS = {
@@ -50,26 +49,6 @@ const PRICE_SOURCE_KEYS = {
   offering: 'aiModels.offering.priceSource.offering',
 } as const;
 
-const ratesToDraft = (rates: ModelRates | null): RateDraft => ({
-  inputCentsPerM: rates ? String(rates.inputCentsPerM) : '',
-  outputCentsPerM: rates ? String(rates.outputCentsPerM) : '',
-  cacheReadCentsPerM: rates ? String(rates.cacheReadCentsPerM) : '',
-  cacheWriteCentsPerM: rates ? String(rates.cacheWriteCentsPerM) : '',
-});
-
-/** All four blank → null (unpriced); all four valid → rates; anything else → 'invalid'. */
-function draftToRates(draft: RateDraft): ModelRates | null | 'invalid' {
-  const raw = RATE_KEYS.map((key) => draft[key].trim());
-  if (raw.every((value) => value === '')) return null;
-  const numbers = raw.map(Number);
-  if (raw.some((value) => value === '') || numbers.some((n) => !Number.isFinite(n) || n < 0)) return 'invalid';
-  const [inputCentsPerM, outputCentsPerM, cacheReadCentsPerM, cacheWriteCentsPerM] = numbers as [number, number, number, number];
-  return { inputCentsPerM, outputCentsPerM, cacheReadCentsPerM, cacheWriteCentsPerM };
-}
-
-const sameRates = (a: ModelRates | null, b: ModelRates | null) =>
-  a === b || (a !== null && b !== null && RATE_KEYS.every((k) => a[k] === b[k]));
-
 type Effort = (typeof EFFORT_LEVELS)[number];
 type Display = (typeof THINKING_DISPLAYS)[number];
 type Speed = (typeof MODEL_SPEEDS)[number];
@@ -77,7 +56,7 @@ type Allowed = NonNullable<AiOfferingDto['allowedOptions']>;
 
 interface Draft {
   displayName: string;
-  prices: RateDraft;
+  prices: PriceDraft;
   /** Checked efforts. Unrestricted (no stored list) starts as every supported level. */
   efforts: Effort[];
   allowFast: boolean;
@@ -122,14 +101,14 @@ const compact = <T extends object>(obj: T): T | null => {
  * edit must never drop a stored restriction such as speed: ['standard'] or
  * thinkingDisplay (Codex review finding 7).
  */
-function buildPatch(o: AiOfferingDto, d: Draft, initial: Draft): Record<string, unknown> | 'invalid_prices' {
+function buildPatch(o: AiOfferingDto, d: Draft, initial: Draft): Record<string, unknown> | PriceError {
   const patch: Record<string, unknown> = { expectedUpdatedAt: o.updatedAt };
   const name = d.displayName.trim() || null;
   if (name !== o.displayNameOverride) patch.displayName = name;
 
   if (o.pricesEditable) {
-    const prices = draftToRates(d.prices);
-    if (prices === 'invalid') return 'invalid_prices';
+    const prices = draftToRates(d.prices, o.ownPrices);
+    if (typeof prices === 'string') return prices;
     if (!sameRates(prices, o.ownPrices)) patch.prices = prices;
   }
 
@@ -145,12 +124,17 @@ function buildPatch(o: AiOfferingDto, d: Draft, initial: Draft): Record<string, 
   const allowed = compact(merged);
   if (JSON.stringify(allowed) !== JSON.stringify(o.allowedOptions ?? null)) patch.allowedOptions = allowed;
 
-  const defaults = compact<OfferingOptions>({
-    effort: d.defaultEffort || undefined,
-    thinkingDisplay: d.defaultDisplay || undefined,
-    speed: d.defaultSpeed || undefined,
-  });
-  if (JSON.stringify(defaults) !== JSON.stringify(o.defaultOptions ?? null)) patch.defaultOptions = defaults;
+  // Key by key: the database gives the keys back in its own order, and a stored
+  // value can hold options that this drawer does not show (budgetThinking).
+  // Those are no change, and they go along when one of the three does change.
+  if (d.defaultEffort !== initial.defaultEffort || d.defaultDisplay !== initial.defaultDisplay || d.defaultSpeed !== initial.defaultSpeed) {
+    patch.defaultOptions = compact<OfferingOptions>({
+      ...(o.defaultOptions ?? {}),
+      effort: d.defaultEffort || undefined,
+      thinkingDisplay: d.defaultDisplay || undefined,
+      speed: d.defaultSpeed || undefined,
+    });
+  }
 
   // Only when the admin changed premium/allowFast, compared with the drawer's
   // initial EFFECTIVE value. A legacy platform row (allowedOptions null,
@@ -212,10 +196,14 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
   const fallbackCandidates = offerings.filter((x) => x.id !== null && x.id !== offering.id && x.enabled && x.connectionId === offering.connectionId);
 
   const patchOrInvalid = buildPatch(offering, draft, initial);
+  const priceError = typeof patchOrInvalid === 'string' ? patchOrInvalid : null;
   // #11398: tool profile / allow-list / window override (only on a stored row).
   const toolsPatch = offering.id !== null ? buildToolsPatch(offering, tools) : {};
   const toolsDirty = typeof toolsPatch === 'string' || Object.keys(toolsPatch).length > 0;
-  const dirty = patchOrInvalid === 'invalid_prices' || Object.keys(patchOrInvalid).length > 1 || toolsDirty;
+  const dirty = priceError !== null || Object.keys(patchOrInvalid).length > 1 || toolsDirty;
+
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving || removing, onClose });
 
   const toggleEffort = (level: Effort, on: boolean) => {
     const efforts = EFFORT_LEVELS.filter((l) => (l === level ? on : draft.efforts.includes(l)));
@@ -284,8 +272,8 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
 
   const handleSave = async () => {
     if (saving || !dirty) return;
-    if (patchOrInvalid === 'invalid_prices') {
-      showToast({ type: 'error', message: t('aiModels.offering.invalidPrices') });
+    if (typeof patchOrInvalid === 'string') {
+      showToast({ type: 'error', message: t(/* i18n-dynamic */ PRICE_ERROR_KEYS[patchOrInvalid]) });
       return;
     }
     if (toolsPatch === 'invalid_custom') {
@@ -333,7 +321,8 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
   const sourceKey = offering.priceSource ? PRICE_SOURCE_KEYS[offering.priceSource] : null;
 
   return (
-    <Drawer open onClose={onClose} title={offering.displayName}
+    <>
+    <Drawer open onClose={requestClose} title={offering.displayName}
       width="max-w-lg" dataTestId="ai-offering-drawer" closeDisabled={saving}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4" data-testid="ai-offering-drawer-body">
         {envManaged && (
@@ -363,6 +352,7 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
                   </label>
                 ))}
               </div>
+              {priceError && <p role="alert" className="text-xs text-destructive">{t(/* i18n-dynamic */ PRICE_ERROR_KEYS[priceError])}</p>}
             </>
           ) : (
             <div data-testid="ai-offering-price-readonly" className="space-y-1 text-sm">
@@ -462,6 +452,10 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
             onChange={(patch) => { setToolGaps(null); setTools((d) => ({ ...d, ...patch })); }} />
         )}
 
+        {offering.verification?.state === 'failed' && offering.verification.summary && (
+          <VerifyFailureReason summary={offering.verification.summary} />
+        )}
+
         {canVerify && offering.verification !== null && (
           <p data-testid="ai-offering-verify-hint" className="text-xs text-muted-foreground">{t('aiModels.offering.verifyGatewayHint')}</p>
         )}
@@ -485,7 +479,7 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
           )}
         </div>
         <div className="flex gap-2">
-        <button type="button" data-testid="ai-offering-cancel" onClick={onClose} disabled={saving}
+        <button type="button" data-testid="ai-offering-cancel" onClick={requestClose} disabled={saving}
           className="rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
           {t('common:actions.cancel')}
         </button>
@@ -508,5 +502,26 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
         isLoading={removing}
       />
     </Drawer>
+    {discardDialog}
+    </>
+  );
+}
+
+/** Mirrors the API's marker for a model that refused function tools on Chat Completions (#14453). */
+const RESPONSES_API_REQUIRED_MARKER = '[responses_api_required]';
+
+/** The saved verification reason in full: the part of the provider's message that names the fix is usually the tail. */
+function VerifyFailureReason({ summary }: { summary: string }) {
+  const { t } = useTranslation('settings');
+  const needsResponsesApi = summary.includes(RESPONSES_API_REQUIRED_MARKER);
+  const reason = summary.replace(RESPONSES_API_REQUIRED_MARKER, '').replace(/ {2,}/g, ' ').trim();
+  return (
+    <div data-testid="ai-offering-verify-failure" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+      <p className="text-sm font-medium text-destructive">{t('aiModels.offering.verifyFailureTitle')}</p>
+      {needsResponsesApi && (
+        <p data-testid="ai-offering-verify-responses-hint" className="text-xs">{t('aiModels.offering.verifyNeedsResponsesApi')}</p>
+      )}
+      <p data-testid="ai-offering-verify-reason" className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{reason}</p>
+    </div>
   );
 }

@@ -18,8 +18,8 @@ import { getTestDb } from './setup';
 
 /**
  * #13624 — a script run requested by an account that the DELIVERY check
- * (`scriptCommandRevalidation.ts`, the `breeze_command_requester_authority`
- * resolver) would refuse is refused at ADMISSION, before any command or
+ * (`scriptCommandRevalidation.ts`, on the authority `loadRequesterScriptPermissions`
+ * reads) would refuse is refused at ADMISSION, before any command or
  * execution row exists. The motivating account is a platform admin with no
  * partner or organization membership: system scope admits the request, and
  * delivery cancels it as `scope_changed`.

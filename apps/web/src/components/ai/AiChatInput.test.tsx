@@ -178,3 +178,121 @@ it('focuses a requested composer after loading completes without sending', () =>
   expect(screen.getByTestId('ai-chat-input')).toHaveFocus();
   expect(send).not.toHaveBeenCalled();
 });
+
+describe('typing while a reply is on its way', () => {
+  const box = () => screen.getByTestId('ai-chat-input') as HTMLTextAreaElement;
+  const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
+  const enter = () => fireEvent.keyDown(box(), { key: 'Enter' });
+
+  it('keeps the box and its focus, so the next thought needs no click', () => {
+    const { rerender } = render(<AiChatInput onSend={vi.fn()} />);
+    box().focus();
+    rerender(<AiChatInput onSend={vi.fn()} isStreaming />);
+    expect(box()).toBeEnabled();
+    expect(box()).toHaveFocus();
+    type('and the printer?');
+    expect(box().value).toBe('and the printer?');
+  });
+
+  it('Enter arms the message, says so, and sends it once when the reply ends', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('and the printer?');
+    enter();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ai-chat-armed')).toHaveTextContent('Sends when this reply is done');
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('and the printer?');
+    expect(box().value).toBe('');
+    expect(screen.queryByTestId('ai-chat-armed')).toBeNull();
+    rerender(<AiChatInput onSend={onSend} isStreaming />);
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['editing it', () => type('and the printer at the front desk?')],
+    ['Escape', () => fireEvent.keyDown(box(), { key: 'Escape' })],
+  ])('%s disarms it and keeps the text', (_name, act) => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('and the printer?');
+    enter();
+    act();
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box().value).toContain('and the printer');
+  });
+
+  it('an armed message waits out a disabled box (another load is in flight)', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('hello');
+    enter();
+    rerender(<AiChatInput onSend={onSend} disabled />);
+    expect(onSend).not.toHaveBeenCalled();
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('hello');
+  });
+
+  it('an armed message never follows the technician into another conversation', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} conversationId="s-1" isStreaming />);
+    type('restart it');
+    enter();
+    rerender(<AiChatInput onSend={onSend} conversationId="s-2" />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box().value).toBe('restart it');
+  });
+
+  it('sends only the text that was armed: a refused message put back in the box stays there', () => {
+    const onSend = vi.fn();
+    const props = { onSend, onValueChange: vi.fn() };
+    const { rerender } = render(<AiChatInput {...props} value="second" isStreaming />);
+    enter();
+    rerender(<AiChatInput {...props} value={'first\nsecond'} />);
+    expect(onSend).not.toHaveBeenCalled();
+    rerender(<AiChatInput {...props} value="second" />);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('Stop disarms: the technician asked for quiet, not for the next message', () => {
+    const onSend = vi.fn();
+    const onInterrupt = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} onInterrupt={onInterrupt} isStreaming />);
+    type('and the printer?');
+    enter();
+    fireEvent.click(screen.getByTestId('ai-chat-stop'));
+    expect(onInterrupt).toHaveBeenCalledTimes(1);
+    rerender(<AiChatInput onSend={onSend} onInterrupt={onInterrupt} />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box().value).toBe('and the printer?');
+  });
+
+  it('a stop from elsewhere on the page disarms too', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('and the printer?');
+    enter();
+    rerender(<AiChatInput onSend={onSend} isStreaming isInterrupting />);
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('a failed turn disarms: the next message would meet the same refusal', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('and the printer?');
+    enter();
+    rerender(<AiChatInput onSend={onSend} turnFailed />);
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box().value).toBe('and the printer?');
+  });
+
+  it('Enter on an empty box arms nothing', () => {
+    render(<AiChatInput onSend={vi.fn()} isStreaming />);
+    enter();
+    expect(screen.queryByTestId('ai-chat-armed')).toBeNull();
+  });
+});

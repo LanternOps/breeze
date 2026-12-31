@@ -32,6 +32,7 @@ const SOURCE_PATH = resolve(import.meta.dirname, 'commandQueue.ts');
 
 const CHECKED_FUNCTIONS = [
   'dispatchPreparedCommand',
+  'claimAndPushCommand',
   'observeCommandResult',
   'executeCommand',
   'executeCommandWithSystemPrecheck',
@@ -112,9 +113,10 @@ describe('commandQueue — every CommandResult return carries provenance (#12956
   it('finds the returns it is meant to check (the scan is not vacuous)', () => {
     const sites = inventory();
     const byFn = (fn: string) => sites.filter((s) => s.fn === fn).length;
-    // dispatchPreparedCommand: no row, claim-time cancel, refresh refusal,
-    // undelivered interactive send, cancelled while waiting, the polled row.
-    expect(byFn('dispatchPreparedCommand')).toBeGreaterThanOrEqual(6);
+    // no row, what the push answered, cancelled while waiting, the polled row.
+    expect(byFn('dispatchPreparedCommand')).toBeGreaterThanOrEqual(4);
+    // claim-time cancel, refresh refusal, undelivered interactive send, null.
+    expect(byFn('claimAndPushCommand')).toBeGreaterThanOrEqual(4);
     // waitForCommandResult: the terminal row seen while polling, the row after the timeout write.
     expect(byFn('observeCommandResult')).toBeGreaterThanOrEqual(2);
     for (const fn of ['executeCommand', 'executeCommandWithSystemPrecheck', 'executeCommandWithCallerPrecheck']) {
@@ -127,7 +129,12 @@ describe('commandQueue — every CommandResult return carries provenance (#12956
     const sites = inventory();
     // An executeCommand* entry point's final `return dispatchPreparedCommand(...)`
     // hands back a result whose returns are all checked above.
-    const missing = sites.filter((s) => !s.ok && !/^return dispatchPreparedCommand\(/.test(s.text));
+    // The same holds for what the push answered; its `null` and
+    // `'behind_older'` mean "poll the row".
+    const missing = sites.filter((s) => !s.ok
+      && !/^return dispatchPreparedCommand\(/.test(s.text)
+      && !(s.fn === 'dispatchPreparedCommand' && s.text === 'return pushAnswer;')
+      && !(s.fn === 'claimAndPushCommand' && ["return null;", "return 'behind_older';"].includes(s.text)));
     expect(missing.map((s) => `${s.fn} (commandQueue.ts:${s.line}): ${s.text}`)).toEqual([]);
   });
 });

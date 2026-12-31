@@ -12,6 +12,8 @@ const authState = vi.hoisted(() => ({
   permissions: [{ resource: '*', action: '*' }],
 }));
 
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
@@ -96,6 +98,18 @@ describe('ContractEditor — inline line edit (#3205 W03)', () => {
     render(<ContractEditor detail={detailFor(lines, status)} onChanged={vi.fn()} />);
 
   const patchBody = () => (api.updateContractLine as any).mock.calls[0][2] as Record<string, unknown>;
+
+  it('on a phone the lines scroll in their own box, with Edit and Remove in view and an edit form as wide as the box', async () => {
+    renderEdit();
+    const box = await screen.findByTestId('contract-editor-lines-scroll');
+    expect(box).toHaveClass('@container', 'overflow-x-auto');
+    expect(within(box).getByTestId('contract-editor-lines')).toBeInTheDocument();
+    const actions = within(box).getByTestId('line-actions-0');
+    expect(actions).toHaveClass('sticky', 'right-0');
+    expect(within(actions).getByTestId('line-remove-0')).toBeInTheDocument();
+    fireEvent.click(within(actions).getByTestId('line-edit-0'));
+    expect(screen.getByTestId('line-edit-form-0')).toHaveClass('sticky', 'w-[calc(100cqw-1.5rem)]');
+  });
 
   // Decision 11: Remove was gated on permission alone and 409'd on click for a
   // cancelled or expired contract. Edit and Remove now share one predicate.

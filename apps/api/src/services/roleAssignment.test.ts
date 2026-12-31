@@ -40,6 +40,7 @@ vi.mock('./permissions', () => ({
 import {
   getScopeContext,
   getScopedRole,
+  getOrgRoleForPartnerCaller,
   getProviderAxisRole,
   checkRolePermissionCeiling,
   validateAssignableRole,
@@ -273,6 +274,40 @@ describe('getScopedRole (tenant isolation)', () => {
   it('allows a SYSTEM role whose scope axis matches, regardless of ownership columns', async () => {
     roleRowQueue.push([{ ...baseRole, scope: 'partner', isSystem: true, partnerId: null, orgId: null }]);
     expect(await getScopedRole('r1', { scope: 'partner', partnerId: 'p1' })).not.toBeNull();
+  });
+});
+
+// #12683 D3: the role a full-partner member may give someone in one org of the
+// partner. Unlike getScopedRole it checks a system row's own axis in code, so
+// the answer does not depend on RLS hiding foreign rows.
+describe('getOrgRoleForPartnerCaller (D3)', () => {
+  const baseRole = { id: 'r1', name: 'Role', description: null, parentRoleId: null };
+  const target = { orgId: 'o1' };
+
+  it('accepts a global organization template', async () => {
+    roleRowQueue.push([{ ...baseRole, scope: 'organization', isSystem: true, partnerId: null, orgId: null }]);
+    expect(await getOrgRoleForPartnerCaller('r1', target)).toMatchObject({ id: 'r1' });
+  });
+
+  it('accepts a custom role of the target org', async () => {
+    roleRowQueue.push([{ ...baseRole, scope: 'organization', isSystem: false, partnerId: null, orgId: 'o1' }]);
+    expect(await getOrgRoleForPartnerCaller('r1', target)).toMatchObject({ id: 'r1' });
+  });
+
+  it.each([
+    ['a partner-scope system role', { scope: 'partner', isSystem: true, partnerId: null, orgId: null }],
+    ['a partner-scope custom role', { scope: 'partner', isSystem: false, partnerId: 'p1', orgId: null }],
+    ["another org's custom role", { scope: 'organization', isSystem: false, partnerId: null, orgId: 'o-other' }],
+    ['an org-scope system row bound to a partner', { scope: 'organization', isSystem: true, partnerId: 'p1', orgId: null }],
+    ['an org-scope system row bound to an org', { scope: 'organization', isSystem: true, partnerId: null, orgId: 'o1' }],
+  ])('refuses %s', async (_name, row) => {
+    roleRowQueue.push([{ ...baseRole, ...row }]);
+    expect(await getOrgRoleForPartnerCaller('r1', target)).toBeNull();
+  });
+
+  it('refuses an unknown role', async () => {
+    roleRowQueue.push([]);
+    expect(await getOrgRoleForPartnerCaller('r1', target)).toBeNull();
   });
 });
 

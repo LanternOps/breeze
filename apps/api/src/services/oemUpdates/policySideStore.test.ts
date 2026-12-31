@@ -19,7 +19,7 @@ vi.mock('./toolManifest', async (importOriginal) => ({
 
 vi.mock('../sentry', () => ({ captureException: vi.fn() }));
 
-import { classifyOemDevice, oemOccurrenceMemo, oemOfferedLane } from './policySide';
+import { classifyOemDevice, oemOccurrenceMemo, oemOfferedLane, oemPolicySide } from './policySide';
 import { computeOemPolicySideRow, oemGatesFingerprint, oemPolicySideMemo, type OemPolicySideFacts } from './policySideStore';
 import { pickOemLink, type OemLinkCandidate } from './resolver';
 
@@ -159,6 +159,75 @@ describe('computeOemPolicySideRow', () => {
     expect(live.state).toBe('not_managed');
   });
 
+  // #14673: under `never` no Dell run is sent at all (every Dell category needs a restart
+  // Breeze controls), so the device is not managed rather than Overdue, and not paused:
+  // nothing is closed, the policy simply asks for nothing Dell can run.
+  it('Dell with reboot never → linkEnabled false, not paused, reads Not managed', () => {
+    h.open = ['bios', 'firmware', 'driver', 'application'];
+    const never = {
+      ...armedSettings,
+      reboot: 'never' as const,
+      vendors: { dell: { enabled: true, categories: { driver: true, application: true }, blockedUpdateIds: [] } },
+    };
+    expect(row(facts(), [candidate({ inlineSettings: never })])).toMatchObject({
+      offeredLane: 'dell',
+      linkEnabled: false,
+      rebootMode: 'never',
+      occurrenceKey: null,
+      refreshAfter: null,
+    });
+    const f = facts();
+    const resolved = pickOemLink([candidate({ inlineSettings: never })], { id: f.deviceId, orgId: f.orgId, siteId: f.siteId, deviceRole: f.deviceRole, osType: f.osType }, f.partnerId, []);
+    const live = classifyOemDevice({
+      facts: { ...f, statusLane: null, applicability: null, lastOutcome: null, occurrenceKey: null, attempts: null, lastSuccessAt: null, rebootPendingSince: null },
+      lane: 'dell',
+      link: resolved,
+      timezone: 'UTC',
+      now: NOW,
+      occurrenceOf: oemOccurrenceMemo(NOW),
+    });
+    expect(live.side).toMatchObject({ linkEnabled: false, paused: false });
+    expect(live.state).toBe('not_managed');
+  });
+
+  // #14713: a window that cannot hold a Dell run starts none, so nothing is missed.
+  it('Dell under a window shorter than 3 hours → linkEnabled false, not paused, reads Not managed', () => {
+    h.open = ['bios', 'firmware', 'driver', 'application'];
+    const short = { ...armedSettings, schedule: { ...armedSettings.schedule, windowHours: 2 } };
+    expect(row(facts(), [candidate({ inlineSettings: short })])).toMatchObject({
+      offeredLane: 'dell',
+      linkId: 'link-org',
+      linkEnabled: false,
+      rebootMode: 'overnight',
+      occurrenceKey: null,
+      refreshAfter: null,
+      managedSince: null,
+    });
+    const enough = { ...armedSettings, schedule: { ...armedSettings.schedule, windowHours: 3 } };
+    expect(row(facts(), [candidate({ inlineSettings: enough })])).toMatchObject({ linkEnabled: true, occurrenceKey: '2027-02' });
+  });
+
+  it('HP under a 1-hour window is managed as before', () => {
+    const short = {
+      ...armedSettings,
+      schedule: { ...armedSettings.schedule, windowHours: 1 },
+      vendors: { hp: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] } },
+    };
+    expect(row(facts({ manufacturer: 'HP', model: 'HP EliteBook 840 G8' }), [candidate({ inlineSettings: short })]))
+      .toMatchObject({ offeredLane: 'hp', linkEnabled: true });
+  });
+
+  it('HP with reboot never still sends its drivers → linkEnabled true', () => {
+    h.open = ['bios', 'driver'];
+    const never = {
+      ...armedSettings,
+      reboot: 'never' as const,
+      vendors: { hp: { enabled: true, categories: { bios: true, driver: true }, blockedUpdateIds: [] } },
+    };
+    expect(row(facts({ manufacturer: 'HP', model: 'HP EliteBook 840 G8' }), [candidate({ inlineSettings: never })]))
+      .toMatchObject({ offeredLane: 'hp', linkEnabled: true, rebootMode: 'never' });
+  });
+
   it('occurrence fields are null when the link is disabled', () => {
     const disabled = candidate({ inlineSettings: { ...armedSettings, enabled: false } });
     expect(row(facts(), [disabled])).toMatchObject({
@@ -264,5 +333,62 @@ describe('oemGatesFingerprint', () => {
     expect(canary).not.toBe(base);
     vi.stubEnv('BREEZE_VENDOR_CANARY_DISABLED', 'oem_updates:lenovo');
     expect(oemGatesFingerprint()).not.toBe(canary);
+  });
+});
+
+// #14713: why a policy that reaches the device sends it no run, for the device page.
+describe('oemPolicySide: notRunReason', () => {
+  const side = (settings: Record<string, unknown> = {}, vendor: Record<string, unknown> = {}, lane: 'dell' | 'hp' = 'dell') => {
+    const f = facts();
+    const link = pickOemLink(
+      [candidate({
+        inlineSettings: {
+          ...armedSettings,
+          ...settings,
+          vendors: { [lane]: { enabled: true, categories: { driver: true }, blockedUpdateIds: [], ...vendor } },
+        },
+      })],
+      { id: f.deviceId, orgId: f.orgId, siteId: f.siteId, deviceRole: f.deviceRole, osType: f.osType },
+      f.partnerId,
+      [],
+    );
+    return oemPolicySide({ deviceId: f.deviceId, lane, link, timezone: 'UTC', now: NOW });
+  };
+  const hours = (windowHours: number) => ({ schedule: { ...armedSettings.schedule, windowHours } });
+
+  it('Never restart, on Dell', () => {
+    expect(side({ reboot: 'never' })).toMatchObject({ linkEnabled: false, notRunReason: 'restart_never' });
+  });
+
+  it('a window too short, on Dell', () => {
+    expect(side(hours(2))).toMatchObject({ linkEnabled: false, paused: false, notRunReason: 'window_too_short' });
+  });
+
+  it('Never restart comes first: a longer window alone would change nothing', () => {
+    expect(side({ reboot: 'never', ...hours(1) })).toMatchObject({ notRunReason: 'restart_never' });
+  });
+
+  it('is given while the categories are still closed: opening one would not start a run', () => {
+    h.open = [];
+    expect(side({ reboot: 'never' })).toMatchObject({ linkEnabled: false, paused: true, notRunReason: 'restart_never' });
+    expect(side(hours(2))).toMatchObject({ linkEnabled: false, paused: true, notRunReason: 'window_too_short' });
+  });
+
+  it.each([
+    ['a policy that runs', {}, {}],
+    ['the policy off', { reboot: 'never', enabled: false }, {}],
+    ['the vendor off', { reboot: 'never' }, { enabled: false }],
+    ['no category chosen: that is the reason, not the restart choice', { reboot: 'never' }, { categories: {} }],
+  ])('none for %s', (_name, settings, vendor) => {
+    expect(side(settings, vendor).notRunReason ?? null).toBeNull();
+  });
+
+  it('Never restart on HP, when BIOS is all it is asked for: that needs a restart there too', () => {
+    expect(side({ reboot: 'never' }, { categories: { bios: true } }, 'hp')).toMatchObject({ linkEnabled: false, notRunReason: 'restart_never' });
+  });
+
+  it('none for HP, which runs under both', () => {
+    expect(side({ reboot: 'never', ...hours(1) }, {}, 'hp')).toMatchObject({ linkEnabled: true });
+    expect(side({ reboot: 'never', ...hours(1) }, {}, 'hp').notRunReason ?? null).toBeNull();
   });
 });

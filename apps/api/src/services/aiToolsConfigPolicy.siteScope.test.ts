@@ -30,9 +30,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../routes/policyManagement/helpers', () => ({
-  getConfigPolicyComplianceRuleInfo: vi.fn(),
-  getConfigPolicyComplianceStats: vi.fn(),
-  buildComplianceSummary: vi.fn(),
+  getConfigPolicyComplianceByPolicy: vi.fn(),
 }));
 
 vi.mock('./configurationPolicy', () => ({

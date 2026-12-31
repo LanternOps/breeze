@@ -231,6 +231,39 @@ describe('archiveTemplate', () => {
   });
 });
 
+describe('restoreTemplate', () => {
+  it('rejects restoring a partner-wide template without canManagePartnerWidePolicies', async () => {
+    const auth = makeAuth({ scope: 'partner', partnerId: 'partner-1', partnerOrgAccess: 'none' });
+    queueResult([{ ...PARTNER_TEMPLATE, status: 'archived' }]);
+    await expect(svc.restoreTemplate(auth, PARTNER_TEMPLATE.id)).rejects.toBeInstanceOf(PartnerWideWriteDeniedError);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects restoring an org-owned template outside the caller\'s org access', async () => {
+    const auth = makeAuth({ scope: 'organization', canAccessOrg: () => false });
+    queueResult([ARCHIVED_ORG_TEMPLATE]);
+    await expect(svc.restoreTemplate(auth, ARCHIVED_ORG_TEMPLATE.id)).rejects.toMatchObject({ code: 'ORG_DENIED' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('makes an archived template active again', async () => {
+    const auth = makeAuth({ scope: 'organization' });
+    queueResult([ARCHIVED_ORG_TEMPLATE]);
+    queueResult([{ id: ARCHIVED_ORG_TEMPLATE.id }]);
+    await svc.restoreTemplate(auth, ARCHIVED_ORG_TEMPLATE.id);
+    expect(chain.set.mock.calls[0]![0]).toMatchObject({ status: 'active' });
+  });
+
+  it('answers 409 for a template that is not archived', async () => {
+    queueResult([ORG_TEMPLATE]);
+    queueResult([]); // the update finds no archived row
+    await expect(svc.restoreTemplate(makeAuth(), ORG_TEMPLATE.id)).rejects.toMatchObject({
+      status: 409,
+      code: 'TEMPLATE_NOT_ARCHIVED',
+    });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // createDraftVersion — version numbering, sanitize-on-write, archive block
 // ---------------------------------------------------------------------------

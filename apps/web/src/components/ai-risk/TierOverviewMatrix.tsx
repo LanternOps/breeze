@@ -13,7 +13,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { formatToolName } from "../../lib/utils";
 import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
-import { TIER_DEFINITIONS, groupByCategory } from "./tierConfig";
+import { TIER_DEFINITIONS, TOOL_CATEGORY_LABEL_KEYS, groupByCategory } from "./tierConfig";
 import type { ToolCategory, TierIconName } from "./tierConfig";
 
 // tierConfig.ts is imported by an api-side contract test (issue #2686) and so
@@ -110,7 +110,7 @@ function TierCard({
       </div>
 
       <p className="px-5 pb-3 text-xs text-muted-foreground">
-        {tier.description}
+        {t(/* i18n-dynamic */ tier.description)}
       </p>
 
       {/* Category groups */}
@@ -146,6 +146,7 @@ function CategoryGroup({
   isCollapsed: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation("security");
   return (
     <div className="border-b last:border-b-0">
       <button
@@ -157,7 +158,7 @@ function CategoryGroup({
         ) : (
           <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         )}
-        <span className="font-medium">{category}</span>
+        <span className="font-medium">{t(/* i18n-dynamic */ TOOL_CATEGORY_LABEL_KEYS[category])}</span>
         <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
           {tools.length}
         </span>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
 import OrgReportHistory from './OrgReportHistory';
 import type { OrgFetch } from './orgRecordFetch';
@@ -125,5 +125,41 @@ describe('OrgReportHistory', () => {
     const runText = screen.getByTestId('org-report-history-run').textContent ?? '';
     expect(/download|\bedit\b|\bdelete\b/i.test(definitionText)).toBe(false);
     expect(/download|\bedit\b|\bdelete\b/i.test(runText)).toBe(false);
+  });
+});
+
+describe('OrgReportHistory — limits and failures', () => {
+  it('says when it stops before the end of either list', async () => {
+    const orgFetch = vi.fn(async (path: string) =>
+      path.startsWith('/reports/runs')
+        ? json({ data: [run()], pagination: { total: 40 } })
+        : json({ data: [definition(), definition({ id: 'rep-2' })], pagination: { total: 61 } }),
+    ) as unknown as OrgFetch;
+    render(<OrgReportHistory orgId={ORG_ID} orgFetch={orgFetch} statusLabel="suspended" />);
+    expect((await screen.findByTestId('org-report-history-definitions-more')).textContent).toBe('Showing 2 of 61 report definitions.');
+    expect(screen.getByTestId('org-report-history-runs-more').textContent).toBe('Showing the newest 1 of 40 runs.');
+  });
+
+  it('does not say so when everything is shown', async () => {
+    const orgFetch = vi.fn(async (path: string) =>
+      json({ data: path.startsWith('/reports/runs') ? [run()] : [definition()], pagination: { total: 1 } }),
+    ) as unknown as OrgFetch;
+    render(<OrgReportHistory orgId={ORG_ID} orgFetch={orgFetch} statusLabel="suspended" />);
+    await screen.findByTestId('org-report-history-run');
+    expect(screen.queryByTestId('org-report-history-definitions-more')).toBeNull();
+    expect(screen.queryByTestId('org-report-history-runs-more')).toBeNull();
+  });
+
+  it('a failed read shows the message of the server and Retry reads again', async () => {
+    let down = true;
+    const orgFetch = vi.fn(async (path: string) => {
+      if (down) return json({ error: 'Reports are being rebuilt' }, 503);
+      return json({ data: path.startsWith('/reports/runs') ? [run()] : [definition()], pagination: { total: 1 } });
+    }) as unknown as OrgFetch;
+    render(<OrgReportHistory orgId={ORG_ID} orgFetch={orgFetch} statusLabel="suspended" />);
+    expect((await screen.findByTestId('org-report-history-error')).textContent).toContain('Reports are being rebuilt');
+    down = false;
+    fireEvent.click(screen.getByTestId('org-report-history-error-retry'));
+    expect(await screen.findByTestId('org-report-history-definition')).toBeTruthy();
   });
 });

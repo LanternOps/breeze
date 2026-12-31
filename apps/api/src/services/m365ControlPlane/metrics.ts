@@ -103,6 +103,8 @@ export const M365_CONSENT_FAILURE_CAUSES = [
   'consent_url_build_failed',
   /** A throw inside the API itself (DB, code, configuration). */
   'internal_error',
+  /** The user who started consent lost the authority to finish it (appended). */
+  'initiator_not_authorized',
 ] as const;
 
 export type M365ConsentFailureCause = typeof M365_CONSENT_FAILURE_CAUSES[number];

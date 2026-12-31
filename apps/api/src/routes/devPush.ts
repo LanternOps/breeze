@@ -15,7 +15,8 @@ import { apiKeyAuthMiddleware, requireApiKeyScope } from '../middleware/apiKeyAu
 import { propagateDenial } from '../middleware/propagateDenial';
 import { ENABLE_2FA } from './auth/schemas';
 import { getDeviceByAgentWithOrgCheck } from './devices/helpers';
-import { sendCommandToAgent, type AgentCommand } from './agentWs';
+import type { AgentCommand } from './agentWs';
+import { sendIfConnected } from '../services/agentRouting';
 import { PERMISSIONS } from '../services/permissions';
 import { canAccessDeviceSite, resolvePrincipalSitePermissions, type DeviceSitePermissions } from '../services/deviceSiteAccess';
 import { writeAuditEvent } from '../services/auditEvents';
@@ -365,7 +366,14 @@ devPushRoutes.post('/push', bodyLimit({ maxSize: 150 * 1024 * 1024, onError: (c)
     },
   };
 
-  const sent = sendCommandToAgent(device.agentId, command);
+  // Through agent routing (#13656 W2b). This handler runs inside the request
+  // transaction, where routing answers from this process's sockets only and
+  // never relays (no Redis wait inside a transaction, #1105): an agent
+  // connected to another API process reads as not connected here. That is
+  // deliberate: the download this command points at is staged on this
+  // process's disk and registered in its memory, so only an agent connected
+  // here can be sure to fetch it.
+  const sent = (await sendIfConnected(device.agentId, command)) === 'delivered';
 
   // Attributable audit trail for a capability that pushes unverified binaries
   // to a device — mirrors the writeRouteAudit call already made when

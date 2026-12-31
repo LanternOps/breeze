@@ -22,7 +22,7 @@ const NEEDLE = 'quasar-needle';
 function app() {
   return new Hono().use('*', authMiddleware)
     .get('/list', async (c) => c.json(await listSessions(c.get('auth'), { limit: 50 })))
-    .get('/search', async (c) => c.json(await searchSessions(c.get('auth'), c.req.query('q')!, { limit: 50 })));
+    .get('/search', async (c) => c.json((await searchSessions(c.get('auth'), c.req.query('q')!, { limit: 50 })).results));
 }
 
 async function get<T>(env: TestEnvironment, path: string): Promise<T> {

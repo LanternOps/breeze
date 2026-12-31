@@ -418,7 +418,6 @@ mod tests {
             ".show()",
             "set_focus",
             "unminimize",
-            "show_chat_window",
             "show_message_window",
             "WebviewWindowBuilder",
             "reqwest",

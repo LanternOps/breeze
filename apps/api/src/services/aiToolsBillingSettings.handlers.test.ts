@@ -25,6 +25,9 @@ const h = vi.hoisted(() => ({
   reportingCurrency: vi.fn(),
 }));
 
+const CALLER_PERMS = vi.hoisted(() => ({ permissions: [{ resource: 'reports', action: 'export' }] }));
+vi.mock('./aiToolCallerPermissions', () => ({ aiCallerPermissions: vi.fn(async () => CALLER_PERMS) }));
+
 vi.mock('../db', () => ({
   db: { select: h.select },
   runOutsideDbContext: (fn: () => unknown) => fn(),
@@ -145,6 +148,15 @@ describe('manage_billing_settings', () => {
     expect(audit).toMatchObject({ action: 'organization.billing_settings.update', orgId: ORG });
     expect(JSON.stringify(h.auditAsync.mock.calls)).not.toMatch(/(old|ap|new)@example\.test/);
     expect(audit.details.before).toEqual({ taxExempt: false });
+  });
+
+  it('update_org hands the caller and their live permissions as the recipient authority for a billing contact change', async () => {
+    h.updateOrg.mockResolvedValue({ id: ORG });
+    h.select.mockImplementation(() => chain([{ id: ORG, billingContact: null }]));
+    await run({ action: 'update_org', orgId: ORG, orgPatch: { billingContactEmail: 'ap@example.test' } });
+    const actor = h.updateOrg.mock.calls.at(-1)![2];
+    expect(actor.reportRecipientAuthority?.permissions).toBe(CALLER_PERMS);
+    expect(actor.reportRecipientAuthority?.auth).toBeDefined();
   });
 
   it('currency_impact refuses a device-bound session (org-wide preview)', async () => {

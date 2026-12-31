@@ -1,11 +1,17 @@
+import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
+import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
+import { useAuthStore } from '@/stores/auth';
 import {
+  INTEGRATION_PAGES,
   PSA_PROVIDER_NAMES,
   SYSTEM_DISPLAY_NAMES,
   type BoardRow,
   type IntegrationBadge,
+  type IntegrationPage,
   type IntegrationSystem,
 } from '@/lib/orgReadiness';
 
@@ -34,24 +40,30 @@ const DOT_CLASS: Record<IntegrationBadge['state'], string> = {
  * The Integrations cell. Same state conventions as ReadinessChips: a skeleton
  * while the row's batch is in flight, "Unavailable" when it failed, a dash when
  * the section is withheld, "Nothing linked" when the org has no mapping, else
- * one badge per system (dot = state, label = system, reason in the title).
- * Badges are not links (plan §10); they stop propagation so the row's
- * open-record hit area does not fire on a click meant to read the title.
+ * one badge per system (dot = state, label = system, then why it needs
+ * attention). A badge opens the page where the integration is set up, when it
+ * has one and this person may open it. The list stops propagation so the row's
+ * open-record hit area does not fire on top of it.
  */
 export default function IntegrationBadges({
   row,
   psaProvider,
-  testIdPrefix = 'org-board-badge',
 }: {
   row: BoardRow;
   /** Provider of the partner-level PSA connection, for the PSA badge's label. */
   psaProvider?: string;
-  /** `org-board-badge` on the table, `org-board-card-badge` on the phone cards. */
-  testIdPrefix?: string;
 }) {
   const { t } = useTranslation('organizations');
+  const { can } = usePermissions();
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
   const orgId = row.org.id;
   const orgName = row.org.name;
+
+  const openPage = (event: MouseEvent<HTMLAnchorElement>, page: IntegrationPage) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void navigateTo(page.href);
+  };
 
   if (row.state === 'pending') {
     return (
@@ -71,15 +83,8 @@ export default function IntegrationBadges({
   const badges = row.badges;
   if (badges === null) return <span className="text-muted-foreground">—</span>;
   if (badges.length === 0) {
-    // The desktop table cell and the phone card render the same row's IntegrationBadges
-    // simultaneously (ResponsiveTable renders both, CSS hides one) — the testid must vary
-    // with testIdPrefix like every other testid in this component, or Playwright's
-    // getByTestId resolves to two elements. Derived from testIdPrefix so the default
-    // ('org-board-badge' → 'org-board-nothing-linked') stays exactly what every existing
-    // test and the E2E page object already expect.
-    const nothingLinkedTestId = `${testIdPrefix.replace(/-?badge$/, '')}-nothing-linked-${orgId}`.replace(/^-/, '');
     return (
-      <span className="text-xs text-muted-foreground" data-testid={nothingLinkedTestId}>
+      <span className="text-xs text-muted-foreground" data-testid={`org-board-nothing-linked-${orgId}`}>
         {t('orgBoard.integrations.nothingLinked')}
       </span>
     );
@@ -93,29 +98,53 @@ export default function IntegrationBadges({
         const ariaLabel = reasonText
           ? t('orgBoard.integrations.badgeLabelWithReason', { orgName, system, state: stateLabel, reason: reasonText })
           : t('orgBoard.integrations.badgeLabel', { orgName, system, state: stateLabel });
-        // Every badge must have a `title` — mouse users have no other way to see
-        // this info on hover. Muted explains itself; otherwise prefer the reason
+        // Every badge has a `title` with its state. Muted explains itself; otherwise prefer the reason
         // and fall back to the same text as the accessible name so a linked/identity
         // badge with no reason still shows something on hover.
         const title = badge.muted ? t('orgBoard.integrations.connectorMuted', { system }) : (reasonText ?? ariaLabel);
         const testId = badge.system === 'external'
-          ? `${testIdPrefix}-${orgId}-external-${badge.label ?? ''}`
-          : `${testIdPrefix}-${orgId}-${badge.system}`;
+          ? `org-board-badge-${orgId}-external-${badge.label ?? ''}`
+          : `org-board-badge-${orgId}-${badge.system}`;
         const text = badge.state === 'not_linked' ? t('orgBoard.integrations.notLinked', { system }) : system;
-        return (
-          <li
-            key={testId}
-            data-testid={testId}
-            aria-label={ariaLabel}
-            title={title}
-            className={[
-              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs leading-none',
-              badge.state === 'not_linked' ? 'border-dashed text-muted-foreground' : 'border-border text-foreground',
-              badge.muted ? 'opacity-60' : '',
-            ].join(' ')}
-          >
-            <span data-dot aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${DOT_CLASS[badge.state]}`} />
-            {text}
+        const page = INTEGRATION_PAGES[badge.system];
+        const opens = page && can(page.permission.resource, page.permission.action) && (!page.partnerWide || canManagePartnerWide) ? page : undefined;
+        // A muted badge has its cause at the connector: the line above the table says it once.
+        const shownReason = badge.muted ? null : reasonText;
+        const pill = {
+          'data-testid': testId,
+          'aria-label': ariaLabel,
+          title,
+          className: [
+            'inline-flex gap-1 border px-2 py-0.5 text-xs',
+            shownReason ? 'items-start rounded-xl leading-tight' : 'items-center rounded-full leading-none',
+            badge.state === 'not_linked' ? 'border-dashed text-muted-foreground' : 'border-border text-foreground',
+            badge.muted ? 'opacity-60' : '',
+            opens ? 'transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring' : '',
+          ].join(' '),
+        };
+        const content = (
+          <>
+            <span data-dot aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${shownReason ? 'mt-1' : ''} ${DOT_CLASS[badge.state]}`} />
+            {shownReason ? (
+              // One run of text, and a break anywhere: otherwise the longest word of the reason widens the table.
+              <span>
+                {text}
+                <span className="[overflow-wrap:anywhere] text-muted-foreground">{` · ${shownReason}`}</span>
+              </span>
+            ) : (
+              text
+            )}
+          </>
+        );
+        return opens ? (
+          <li key={testId} className="inline-flex">
+            <a {...pill} href={opens.href} onClick={(event) => openPage(event, opens)}>
+              {content}
+            </a>
+          </li>
+        ) : (
+          <li key={testId} {...pill}>
+            {content}
           </li>
         );
       })}

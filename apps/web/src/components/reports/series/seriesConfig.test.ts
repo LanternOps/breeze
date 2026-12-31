@@ -141,3 +141,23 @@ describe('targets and defaults', () => {
     });
   });
 });
+
+describe('stripSeriesConfig partner groups (#13138)', () => {
+  const partner = '11111111-1111-4111-8111-111111111111';
+  const orgGroup = '22222222-2222-4222-8222-222222222222';
+
+  it('stripSeriesConfig keeps filters.groupIds that are listed partner groups and drops the rest', () => {
+    const config = { filters: { groupIds: [partner, orgGroup], osTypes: ['windows'] } };
+    expect(stripSeriesConfig(config, { partnerGroupIds: new Set([partner]) }).filters)
+      .toEqual({ groupIds: [partner], osTypes: ['windows'] });
+    expect(stripSeriesConfig(config).filters).toEqual({ osTypes: ['windows'] });
+    expect(stripSeriesConfig({ filters: { groupIds: [orgGroup] } }, { partnerGroupIds: new Set([partner]) }).filters).toBeUndefined();
+  });
+
+  it('configNamesOrgEntities ignores a partner group and still flags an organization group', () => {
+    const opts = { partnerGroupIds: new Set([partner]) };
+    expect(configNamesOrgEntities({ filters: { groupIds: [partner] } }, opts)).toBe(false);
+    expect(configNamesOrgEntities({ filters: { groupIds: [partner, orgGroup] } }, opts)).toBe(true);
+    expect(configNamesOrgEntities({ filters: { groupIds: [partner] } })).toBe(true);
+  });
+});

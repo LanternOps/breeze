@@ -12,6 +12,10 @@ import { Hono } from 'hono';
 import { groupRoutes } from './groups';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
@@ -121,6 +125,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => next()),
   requireScope: vi.fn((...scopes: string[]) => (c: any, next: any) => {
     const auth = c.get('auth');
@@ -510,6 +516,102 @@ describe('group routes', () => {
         DEVICE_IN_SITE_Y
       ]);
       expect(body.total).toBe(3);
+    });
+  });
+
+  describe('request limits', () => {
+    const ids = (count: number) =>
+      Array.from({ length: count }, (_, i) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`);
+    const leaf = { field: 'osType', operator: 'equals', value: 'windows' };
+    const tooManyConditions = { operator: 'AND', conditions: Array.from({ length: 501 }, () => leaf) };
+    // Written as text: JSON.stringify itself overflows the stack at this depth.
+    const tooDeepText =
+      '{"operator":"OR","conditions":['.repeat(10_000) + JSON.stringify({ operator: 'AND', conditions: [leaf] }) + ']}'.repeat(10_000);
+    const post = (path: string, body: unknown, method = 'POST') =>
+      app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+
+    it('POST /groups/:id/devices answers 400 TOO_MANY_DEVICES for 501 devices and adds none', async () => {
+      setAuth(undefined);
+      vi.mocked(db.select).mockReturnValueOnce(mockGroupSelect());
+
+      const res = await post(`/groups/${GROUP_ID}/devices`, { deviceIds: ids(501) });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('TOO_MANY_DEVICES');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('POST /groups/:id/devices/remove answers 400 TOO_MANY_DEVICES for 501 devices', async () => {
+      setAuth(undefined);
+      vi.mocked(db.select).mockReturnValueOnce(mockGroupSelect());
+
+      const res = await post(`/groups/${GROUP_ID}/devices/remove`, { deviceIds: ids(501) });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('TOO_MANY_DEVICES');
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('POST /groups/:id/devices adds exactly 500 devices', async () => {
+      setAuth(undefined);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(mockGroupSelect())
+        .mockReturnValueOnce(mockWhereResolves(ids(500).map((id) => ({ id, orgId: ORG, siteId: null }))))
+        .mockReturnValueOnce(mockWhereResolves([]))
+        .mockReturnValueOnce(mockWhereResolves([{ count: 500 }]));
+
+      const res = await post(`/groups/${GROUP_ID}/devices`, { deviceIds: ids(500) });
+
+      expect(res.status).toBe(201);
+      expect((await res.json()).data.added).toBe(500);
+    });
+
+    it('POST /groups/:id/devices/remove takes exactly 500 devices past validation', async () => {
+      setAuth(undefined);
+      vi.mocked(db.select).mockReturnValueOnce(mockGroupSelect());
+
+      const res = await post(`/groups/${GROUP_ID}/devices/remove`, { deviceIds: ids(500) });
+
+      // The mocked database cannot answer the handler's later reads; passing validation is the point.
+      expect(res.status).not.toBe(400);
+    });
+
+    it('POST /groups answers 400 TOO_MANY_DEVICES for a static group created with 501 devices', async () => {
+      setAuth(undefined);
+
+      const res = await post('/groups', { name: 'Big', type: 'static', deviceIds: ids(501) });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('TOO_MANY_DEVICES');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each([['501 conditions', JSON.stringify(tooManyConditions)], ['10,000 nested groups', tooDeepText]])(
+      'POST /groups answers 400 FILTER_TOO_LARGE for a rule of %s',
+      async (_label, ruleText) => {
+        setAuth(undefined);
+
+        const res = await post('/groups', `{"name":"Big rule","type":"dynamic","filterConditions":${ruleText}}`);
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+        expect(db.insert).not.toHaveBeenCalled();
+      },
+    );
+
+    it('PATCH /groups/:id answers 400 FILTER_TOO_LARGE for a rule of 501 conditions', async () => {
+      setAuth(undefined);
+      vi.mocked(db.select).mockReturnValueOnce(mockGroupSelect());
+
+      const res = await post(`/groups/${GROUP_ID}`, { filterConditions: tooManyConditions }, 'PATCH');
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+      expect(db.update).not.toHaveBeenCalled();
     });
   });
 

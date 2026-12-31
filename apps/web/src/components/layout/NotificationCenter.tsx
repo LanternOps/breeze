@@ -18,7 +18,12 @@ import {
 } from 'lucide-react';
 import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { showToast } from '../shared/Toast';
+import { replyArrivalCounts, replyHref, replyToastsFor, type ReplyFields } from './replyToast';
+import { NOTIFICATIONS_CHANGED_EVENT, announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
 import { fetchWithAuth } from '../../stores/auth';
@@ -26,6 +31,8 @@ import { useEventStream } from '../../hooks/useEventStream';
 import { useTranslation } from 'react-i18next';
 
 const POLL_INTERVAL_MS = 30000;
+// What GET /notifications gives when no limit is asked for.
+const PAGE_ROWS = 50;
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
 const NOTIFICATION_EVENTS = ['notification.created'];
 // = the bell-ring animation in globals.css (0.8s × 2).
@@ -44,7 +51,7 @@ const readSoundEnabled = (): boolean => {
 
 type NotificationDisplayType = NotificationType | 'unknown';
 
-type NotificationItem = {
+type NotificationItem = ReplyFields & {
   id: string;
   type: NotificationDisplayType;
   title: string;
@@ -178,7 +185,7 @@ const getMetadata = (raw: RawNotification): Record<string, unknown> => {
     : {};
 };
 
-const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
+const buildHref = (type: NotificationDisplayType, raw: RawNotification, fields: ReplyFields) => {
   const targetId = getTargetId(raw);
   const metadata = getMetadata(raw);
   const runId = getString(metadata.runId) || getString(metadata.agentRunId);
@@ -203,7 +210,7 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
     case 'security':
       return '/security';
     case 'ticket':
-      return '/tickets';
+      return replyHref({ type, ...fields }) ?? '/tickets';
     case 'approval':
       if (intentId) return `/approvals#intent-${intentId}`;
       if (proposalId) return `/approvals#proposal-${proposalId}`;
@@ -222,7 +229,9 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
     case 'integration':
       return '/integrations';
     case 'system':
-      return '/settings/organization';
+      // Covers unrelated subjects (policies, contracts, patches, deploy keys)
+      // and each producer stores its own link. Without one there is no page to
+      // guess, as for 'ai' above (#15408).
     case 'unknown':
       return undefined;
   }
@@ -231,7 +240,7 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
 // Fixed reference date for SSR hydration consistency
 const REFERENCE_DATE_ISO = '2024-01-15T12:00:00.000Z';
 
-const normalizeNotification = (raw: RawNotification, index: number): NotificationItem => {
+export const normalizeNotification = (raw: RawNotification, index: number): NotificationItem => {
   const type = getNotificationType(raw.type);
   const rawCreatedAt =
     getString(raw.createdAt) ||
@@ -251,15 +260,20 @@ const normalizeNotification = (raw: RawNotification, index: number): Notificatio
     getString(raw.details) ||
     '';
   const read = getBoolean(raw.read) ?? getBoolean(raw.isRead) ?? false;
+  const metadata = getMetadata(raw);
+  const fields = {
+    reason: getString(metadata.reason),
+    ticketId: getString(metadata.ticketId),
+    commentId: getString(metadata.commentId),
+  };
   const href =
+    replyHref({ type, ...fields, link: getString(raw.link) }) ||
     getString(raw.href) ||
     getString(raw.link) ||
     getString(raw.url) ||
     getString(raw.targetUrl) ||
-    buildHref(type, raw);
-  const metadata = raw.metadata;
-  const isOutcome =
-    !!metadata && typeof metadata === 'object' && typeof (metadata as Record<string, unknown>).outcome === 'string';
+    buildHref(type, raw, fields);
+  const isOutcome = typeof metadata.outcome === 'string';
 
   return {
     id,
@@ -269,6 +283,7 @@ const normalizeNotification = (raw: RawNotification, index: number): Notificatio
     createdAt,
     read,
     href,
+    ...fields,
     ...(isOutcome ? { isOutcome } : {}),
     timeUnknown
   };
@@ -280,6 +295,9 @@ export default function NotificationCenter() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // Unread and stored rows that the loaded page does not hold; null when the
+  // server did not count them.
+  const [beyond, setBeyond] = useState<{ unread: number; rows: number } | null>(null);
   // Two-step guard on the destructive Clear all: first click arms, second
   // confirms. Reset whenever the panel closes.
   const [confirmClear, setConfirmClear] = useState(false);
@@ -291,6 +309,7 @@ export default function NotificationCenter() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
   const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastToastAt = useRef(new Map<string, number>());
   // Ids seen so far. Null until the first successful load, so the backlog that
   // was already waiting never rings. Only ever grows: a row that scrolls out of
   // the list and back must not ring twice.
@@ -332,7 +351,29 @@ export default function NotificationCenter() {
     // person. An outcome notice shares the type but asks for nothing.
     const approval = arrivals.find((item) => item.type === 'approval' && !item.isOutcome);
     if (approval && soundEnabledRef.current) playNotificationChime(approval.id);
-  }, []);
+
+    if (!arrivals.some(replyHref)) return;
+    // An open ticket list raises its unread-reply badges from the same rows (#14032).
+    announceTicketRepliesArrived(replyArrivalCounts(arrivals));
+
+    // A reply toasts unless its thread is already in front of the user (the
+    // ticket on the page, or the reply carried in the dock). The session store
+    // is loaded on demand: ordinary bell updates do not need it. A failure here
+    // costs a toast, never the bell's own state.
+    void import('../../stores/ticketSessionStore').then(({ useTicketSessionStore }) => {
+      const { carried, pageTicketId } = useTicketSessionStore.getState();
+      for (const { title, href } of replyToastsFor(arrivals, {
+        carriedTicketId: carried?.ticketId ?? null, pageTicketId, lastToastAt: lastToastAt.current, now: Date.now(),
+      })) {
+        showToast({
+          type: 'info', message: title,
+          action: { label: t('layout.notifications.replyToast.open'), onClick: () => void navigateTo(href) },
+        });
+      }
+    }).catch((err: unknown) => {
+      console.warn('[NotificationCenter] reply toast skipped', err);
+    });
+  }, [t]);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -343,6 +384,7 @@ export default function NotificationCenter() {
         // Handle auth errors and server errors silently
         if (response.status === 401 || response.status === 403 || response.status >= 500) {
           setNotifications([]);
+          setBeyond(null);
           return;
         }
         throw new Error('Unable to load notifications');
@@ -360,6 +402,13 @@ export default function NotificationCenter() {
         (a: NotificationItem, b: NotificationItem) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
       setNotifications(normalized);
+      const loadedUnread = normalized.filter((item: NotificationItem) => !item.read).length;
+      setBeyond(typeof data?.unreadCount === 'number'
+        ? {
+            unread: Math.max(0, data.unreadCount - loadedUnread),
+            rows: Math.max(0, (typeof data.total === 'number' ? data.total : normalized.length) - normalized.length),
+          }
+        : null);
       ringForArrivals(normalized);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load notifications');
@@ -379,6 +428,13 @@ export default function NotificationCenter() {
       }, LIVE_REFETCH_DEBOUNCE_MS);
     }
   });
+
+  // Another surface read some of these rows (a thread marking its replies read).
+  useEffect(() => {
+    const refetch = () => { void fetchNotifications(); };
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+  }, [fetchNotifications]);
 
   useEffect(() => {
     fetchNotifications();
@@ -429,11 +485,15 @@ export default function NotificationCenter() {
     notificationsRef.current = notifications;
   }, [notifications]);
 
-  const unreadCount = useMemo(
+  const loadedUnread = useMemo(
     () => notifications.filter((notification) => !notification.read).length,
     [notifications]
   );
-  const unreadDisplay = unreadCount > 99 ? '99+' : unreadCount.toString();
+  const unreadCount = loadedUnread + (beyond?.unread ?? 0);
+  // A full page that nobody counted may not be all of them.
+  const uncounted = beyond === null && loadedUnread >= PAGE_ROWS;
+  const unreadDisplay = unreadCount > 99 ? '99+' : uncounted ? `${loadedUnread}+` : unreadCount.toString();
+  const totalRows = notifications.length + (beyond?.rows ?? 0);
   // Two literal calls, not one with a ternary key: the key-usage check reads literals.
   const soundLabel = soundEnabled ? t('layout.notifications.muteSound') : t('layout.notifications.unmuteSound');
 
@@ -473,30 +533,34 @@ export default function NotificationCenter() {
 
   const markAllRead = async () => {
     const previous = notificationsRef.current;
-    if (previous.length === 0 || previous.every((notification) => notification.read)) return;
+    if (previous.length === 0 || unreadCount === 0) return;
 
     setError(null);
+    setBeyond((prev) => prev && { ...prev, unread: 0 });
     setNotifications((prev) => prev.map((notification) => ({ ...notification, read: true })));
 
     try {
       await persistNotificationRead({ all: true, read: true });
     } catch (err) {
       setNotifications(previous);
+      setBeyond(beyond);
       setError(err instanceof Error ? err.message : 'Unable to update notification status');
     }
   };
 
   const markAllUnread = async () => {
     const previous = notificationsRef.current;
-    if (previous.length === 0 || previous.every((notification) => !notification.read)) return;
+    if (previous.length === 0 || unreadCount === totalRows) return;
 
     setError(null);
+    setBeyond((prev) => prev && { ...prev, unread: prev.rows });
     setNotifications((prev) => prev.map((notification) => ({ ...notification, read: false })));
 
     try {
       await persistNotificationRead({ all: true, read: false });
     } catch (err) {
       setNotifications(previous);
+      setBeyond(beyond);
       setError(err instanceof Error ? err.message : 'Unable to update notification status');
     }
   };
@@ -507,6 +571,7 @@ export default function NotificationCenter() {
 
     setError(null);
     setNotifications([]);
+    setBeyond((prev) => prev && { unread: 0, rows: 0 });
 
     try {
       const response = await fetchWithAuth('/notifications', { method: 'DELETE' });
@@ -515,12 +580,16 @@ export default function NotificationCenter() {
       }
     } catch (err) {
       setNotifications(previous);
+      setBeyond(beyond);
       setError(err instanceof Error ? err.message : 'Unable to clear notifications');
     }
   };
 
   const handleNavigate = async (notification: NotificationItem) => {
     if (!notification.href) return;
+    // The header persists across page changes, so the panel would stay open
+    // over the page it just opened.
+    setIsOpen(false);
     if (!notification.read) {
       await markNotificationRead(notification.id, true);
     }
@@ -548,7 +617,13 @@ export default function NotificationCenter() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-md border bg-popover shadow-lg">
+        // Below sm the bell is not the rightmost header control, so a panel
+        // anchored to it ran off the left edge: span the viewport under the
+        // header instead (h-16).
+        <div
+          data-testid="notification-panel"
+          className="fixed inset-x-3 top-16 z-50 mt-2 rounded-md border bg-popover shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-[380px] sm:max-w-[calc(100vw-1.5rem)]"
+        >
           <div className="flex items-start justify-between gap-4 border-b px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-foreground">{t('layout.notifications.title')}</p>
@@ -586,10 +661,10 @@ export default function NotificationCenter() {
                 onClick={() => {
                   void markAllUnread();
                 }}
-                disabled={notifications.length === 0 || unreadCount === notifications.length}
+                disabled={notifications.length === 0 || unreadCount === totalRows}
                 className={cn(
                   'rounded-md border px-2 py-1 transition hover:bg-muted',
-                  (notifications.length === 0 || unreadCount === notifications.length) &&
+                  (notifications.length === 0 || unreadCount === totalRows) &&
                     'cursor-not-allowed opacity-50'
                 )}
               >
@@ -721,7 +796,19 @@ export default function NotificationCenter() {
 
           <div className="border-t px-4 py-2">
             <a
-              href="/settings/organization"
+              href="/settings/profile#notifications"
+              onClick={(event) => {
+                // Read before the claim: the hash that is already there fires no
+                // hashchange, so the profile page would not scroll back to it.
+                const alreadyThere = window.location.hash === event.currentTarget.hash;
+                const section = document.getElementById(event.currentTarget.hash.slice(1));
+                if (claimSamePageHashClick(event) && alreadyThere && section) {
+                  scrollWithinNearest(section, { block: 'start' });
+                }
+                // As in handleNavigate: the panel would stay open over the page.
+                // A modified click opens a tab and leaves this page as it is.
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setIsOpen(false);
+              }}
               className="text-xs font-medium text-primary hover:underline"
             >
               {t('layout.notifications.preferences')}

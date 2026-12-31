@@ -21,11 +21,16 @@ vi.mock('../services/redis', () => ({
 }));
 
 const { dbSelectMock } = vi.hoisted(() => ({ dbSelectMock: vi.fn() }));
+const contexts = vi.hoisted(() => ({held: false}));
 vi.mock('../db', () => ({
+  withSystemDbAccessContext: async (fn: () => unknown) => {
+    contexts.held = true;
+    try { return await fn(); } finally { contexts.held = false; }
+  },
   db: { select: dbSelectMock },
   assertOutsideHeldDbContext: vi.fn(),
 }));
-vi.mock('../db/schema', () => ({ backupConfigs: { id: 'id', approvalGeneration: 'approvalGeneration' } }));
+vi.mock('../db/schema', () => ({ backupJobs: {}, backupConfigs: { id: 'id', orgId: 'orgId', approvalGeneration: 'approvalGeneration' } }));
 
 import type { z } from 'zod';
 import {
@@ -33,7 +38,8 @@ import {
   enqueueBackupCatchUpDispatch,
   enqueueBackupDispatch,
   enqueueBackupDispatchCapabilityWait,
-  enqueueBackupResults,
+  buildBackupResultsJob,
+  enqueueStoredBackupResult,
   removeQueuedBackupDispatch,
 } from './backupEnqueue';
 import { backupProcessResultSchema } from './queueSchemas';
@@ -50,6 +56,52 @@ describe('backup enqueue helpers', () => {
     await closeBackupQueue();
   });
 
+  const monitorDispatch = () => enqueueBackupDispatch('job', 'cfg', 'org', 'device', undefined, {seedSeriesId: 'series'});
+
+  it('moves a retained failed seed dispatch back to waiting once, preserving its original payload', async () => {
+    let state = 'failed';
+    const retry = vi.fn(async () => { state = 'waiting'; });
+    getJobMock.mockResolvedValue({getState: async () => state, retry});
+    await monitorDispatch();
+    await monitorDispatch();
+    expect(getJobMock).toHaveBeenCalledWith('backup-dispatch-job');
+    expect(retry).toHaveBeenCalledExactlyOnceWith('failed', {resetAttemptsStarted: true, resetAttemptsMade: true});
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed', 'unknown'])('propagates a retry error for a %s dispatch', async state => {
+    const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce(state);
+    getJobMock.mockResolvedValue({getState, retry: vi.fn().mockRejectedValue(new Error('retry failed'))});
+    await expect(monitorDispatch()).rejects.toThrow('retry failed');
+  });
+
+  it.each(['waiting', 'active', 'completed', 'paused', 'delayed', 'prioritized', 'waiting-children'])(
+    'accepts a concurrent recovery to %s', async state => {
+      const getState = vi.fn().mockResolvedValueOnce('failed').mockResolvedValueOnce(state);
+      const retry = vi.fn().mockRejectedValue(new Error('already moved'));
+      getJobMock.mockResolvedValue({getState, retry});
+      await expect(monitorDispatch()).resolves.toBe('backup-dispatch-job');
+      expect(retry).toHaveBeenCalledOnce();
+      expect(addMock).not.toHaveBeenCalled();
+    });
+
+  it('leaves a failed seed dispatch alone if the job has since left the pending selection', async () => {
+    const retry = vi.fn();
+    getJobMock.mockResolvedValue({getState: async () => 'failed', retry});
+    dbSelectMock.mockReturnValueOnce({from: () => ({where: () => ({limit: async () => []})})});
+    await monitorDispatch();
+    expect(retry).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('does not retry or replace a live dispatch', async () => {
+    const retry = vi.fn();
+    getJobMock.mockResolvedValue({getState: async () => 'active', retry});
+    await monitorDispatch();
+    expect(retry).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
   describe('missed-schedule catch-up (#11013)', () => {
     const ROW = {
       jobId: '11111111-1111-4111-8111-111111111111',
@@ -61,10 +113,22 @@ describe('backup enqueue helpers', () => {
     };
 
     it('carries the window on a scheduled dispatch', async () => {
+      const duringRead = vi.fn();
+      const duringAdd = vi.fn();
+      dbSelectMock.mockImplementationOnce(() => {
+        duringRead(contexts.held);
+        return { from: () => ({ where: () => ({ limit: () => [{ approvalGeneration: 4 }] }) }) };
+      });
+      addMock.mockImplementationOnce(async () => {
+        duringAdd(contexts.held);
+        return {id: 'dispatch'};
+      });
       await enqueueBackupDispatch(ROW.jobId, ROW.configId, ROW.orgId, ROW.deviceId, undefined, {
         catchUpUntil: ROW.catchUpUntil.toISOString(),
       });
 
+      expect(duringRead).toHaveBeenCalledWith(true);
+      expect(duringAdd).toHaveBeenCalledWith(false);
       expect(addMock.mock.calls[0]?.[1]).toMatchObject({ catchUpUntil: ROW.catchUpUntil.toISOString() });
       expect(addMock.mock.calls[0]?.[1]).not.toHaveProperty('catchUpDispatch');
     });
@@ -127,22 +191,52 @@ describe('backup enqueue helpers', () => {
     );
   });
 
-  it('uses a stable BullMQ job id for backup result processing', async () => {
-    await enqueueBackupResults('job-123', 'org-1', 'dev-1', { status: 'completed' });
+  describe('a stored result', () => {
+    const ID = 'backup-result-job-123';
+    const holds = (result: string | null) => dbSelectMock.mockReturnValue({
+      from: () => ({ where: () => ({ limit: async () => [{ orgId: 'org-1', deviceId: 'dev-1', result, tries: 1 }] }) }),
+    });
+    beforeEach(() => { getJobMock.mockReset(); });
 
-    expect(addMock).toHaveBeenCalledWith(
-      'process-results',
-      expect.objectContaining({ jobId: 'job-123' }),
-      expect.objectContaining({ jobId: 'backup-result-job-123' }),
-    );
+    it('is queued as the entry of v0.134.0, once per job', async () => {
+      holds('{"status":"completed","snapshotId":"snap-1"}');
+      await enqueueStoredBackupResult('job-123');
+      expect(addMock).toHaveBeenCalledExactlyOnceWith(
+        'process-results',
+        {
+          type: 'process-results', jobId: 'job-123', orgId: 'org-1', deviceId: 'dev-1', dispatchExpectationVerified: true,
+          result: { status: 'completed', snapshotId: 'snap-1' }, meta: expect.objectContaining({ actorType: 'agent' }),
+        },
+        {
+          jobId: ID, attempts: 3, backoff: { type: 'exponential', delay: 1000 }, removeOnComplete: { count: 50 }, removeOnFail: { count: 100 },
+        },
+      );
+    });
+
+    it('is not read while the queue has its entry in hand', async () => {
+      getJobMock.mockResolvedValue({ getState: async () => 'waiting' });
+      await enqueueStoredBackupResult('job-123');
+      expect(dbSelectMock).not.toHaveBeenCalled();
+      expect(addMock).not.toHaveBeenCalled();
+    });
+
+    it('is not queued when it was recorded meanwhile', async () => {
+      holds(null);
+      await enqueueStoredBackupResult('job-123');
+      expect(addMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['{"status":', '{"status":""}'])('goes by its id when it does not fit the entry: %s', async (result) => {
+      holds(result);
+      await enqueueStoredBackupResult('job-123');
+      expect(addMock).toHaveBeenCalledExactlyOnceWith(
+        'record-backup-result', { type: 'record-backup-result', jobId: 'job-123' }, expect.objectContaining({ jobId: ID }),
+      );
+    });
   });
 
-  it('rejects malformed backup result payloads before enqueueing', async () => {
-    await expect(
-      enqueueBackupResults('job-123', 'org-1', 'dev-1', { status: '' }),
-    ).rejects.toThrow();
-
-    expect(addMock).not.toHaveBeenCalled();
+  it('rejects malformed backup result payloads', () => {
+    expect(() => buildBackupResultsJob('job-123', 'org-1', 'dev-1', { status: '' })).toThrow();
   });
 
   // #4137: dispatch-backup is NOT idempotent — Phase 3 of processDispatchBackup
@@ -157,31 +251,19 @@ describe('backup enqueue helpers', () => {
     expect(opts.backoff).toBeUndefined();
   });
 
-  // process-results IS safely retryable (it re-applies the same agent payload
-  // to the same job row) and genuinely benefits from retry on a transient DB
-  // blip — it must keep the retrying options the dispatch path gives up.
-  it('keeps attempts:3 + exponential backoff for process-results', async () => {
-    await enqueueBackupResults('job-123', 'org-1', 'dev-1', { status: 'completed' });
-
-    const opts = addMock.mock.calls[0]![2] as Record<string, unknown>;
-    expect(opts.attempts).toBe(3);
-    expect(opts.backoff).toEqual({ type: 'exponential', delay: 1_000 });
-  });
-
   // D18 W01 (#5429/§3.1): baseSnapshotId/formatVersion/backupIdentity must
-  // survive the enqueueBackupResults -> backupQueueJobDataSchema.parse round
+  // survive the buildBackupResultsJob -> backupQueueJobDataSchema.parse round
   // trip -- both backupSnapshotSummarySchema (queueSchemas.ts) and
   // ProcessResultsResult.snapshot (backupEnqueue.ts) were widened to declare
   // them; a regression here would silently strip/reject the lineage fields
   // before backupWorker.ts's process-results handler ever sees them.
-  it('round-trips baseSnapshotId/formatVersion/backupIdentity through enqueueBackupResults', async () => {
-    await enqueueBackupResults('job-1', 'org-1', 'device-1', {
+  it('round-trips baseSnapshotId/formatVersion/backupIdentity through buildBackupResultsJob', async () => {
+    const payload = buildBackupResultsJob('job-1', 'org-1', 'device-1', {
       status: 'completed',
       snapshotId: 'snap-1',
       snapshot: { id: 'snap-1', baseSnapshotId: 'snap-0', formatVersion: 2, backupIdentity: 's3::e::b' },
     });
 
-    const payload = addMock.mock.calls[0]![1] as { result: { snapshot?: Record<string, unknown> } };
     expect(payload.result.snapshot?.baseSnapshotId).toBe('snap-0');
     expect(payload.result.snapshot?.formatVersion).toBe(2);
     expect(payload.result.snapshot?.backupIdentity).toBe('s3::e::b');
@@ -242,13 +324,7 @@ describe('waiting for a device to report its backup helper protocols', () => {
 // with no snapshot. A blank optional string means "not reported" and must be
 // treated as absent at the queue handoff, where helpers already in the field
 // are covered without an agent release.
-describe('enqueueBackupResults blank optional strings (#7466)', () => {
-  beforeEach(async () => {
-    addMock.mockReset();
-    addMock.mockResolvedValue({ id: 'queue-job-1' });
-    await closeBackupQueue();
-  });
-
+describe('buildBackupResultsJob blank optional strings (#7466)', () => {
   // Shaped exactly like agentWs.ts builds it from a clean Hyper-V export.
   const cleanHypervResult = (warning: string) => ({
     status: 'completed',
@@ -276,55 +352,44 @@ describe('enqueueBackupResults blank optional strings (#7466)', () => {
     },
   });
 
-  const enqueuedResult = (): Record<string, unknown> =>
-    (addMock.mock.calls[0]![1] as { result: Record<string, unknown> }).result;
+  const resultOf = (reported: Parameters<typeof buildBackupResultsJob>[3]): Record<string, unknown> =>
+    buildBackupResultsJob('job-1', 'org-1', 'dev-1', reported).result;
 
-  it('enqueues a clean Hyper-V result whose helper reported warning: ""', async () => {
-    await expect(
-      enqueueBackupResults('job-1', 'org-1', 'dev-1', cleanHypervResult('')),
-    ).resolves.toBe('queue-job-1');
-
-    const result = enqueuedResult();
+  it('takes a clean Hyper-V result whose helper reported warning: ""', () => {
+    const result = resultOf(cleanHypervResult(''));
     expect(result).not.toHaveProperty('warning');
     expect(result.status).toBe('completed');
     expect(result.snapshotId).toBe('hyperv-accounting-vm-20260929');
     expect((result.snapshot as { id: string }).id).toBe('hyperv-accounting-vm-20260929');
   });
 
-  it('treats a whitespace-only warning as absent', async () => {
-    await enqueueBackupResults('job-1', 'org-1', 'dev-1', cleanHypervResult(' \n\t'));
-
-    expect(enqueuedResult()).not.toHaveProperty('warning');
+  it('treats a whitespace-only warning as absent', () => {
+    expect(resultOf(cleanHypervResult(' \n\t'))).not.toHaveProperty('warning');
   });
 
-  it('keeps a real warning verbatim', async () => {
+  it('keeps a real warning verbatim', () => {
     const warning = 'free-space preflight skipped: access denied\nVM was running; exported a checkpoint';
-    await enqueueBackupResults('job-1', 'org-1', 'dev-1', cleanHypervResult(warning));
-
-    expect(enqueuedResult().warning).toBe(warning);
+    expect(resultOf(cleanHypervResult(warning)).warning).toBe(warning);
   });
 
-  it('does not mutate the caller\'s result object', async () => {
+  it('does not mutate the caller\'s result object', () => {
     const input = cleanHypervResult('');
-    await enqueueBackupResults('job-1', 'org-1', 'dev-1', input);
+    resultOf(input);
 
     expect(input).toHaveProperty('warning', '');
   });
 
   // The server-derived outer status is required, not optional: a blank one is
   // a server bug and must still be refused loudly, not normalised away.
-  it('still rejects a blank required status', async () => {
-    await expect(
-      enqueueBackupResults('job-1', 'org-1', 'dev-1', { ...cleanHypervResult(''), status: '' }),
-    ).rejects.toThrow();
-    expect(addMock).not.toHaveBeenCalled();
+  it('still rejects a blank required status', () => {
+    expect(() => resultOf({ ...cleanHypervResult(''), status: '' })).toThrow();
   });
 
   // Completeness: EVERY optional non-empty-string field on the strict queue
   // schema gets the same treatment, discovered from the schema itself, so a
   // field added later with `z.string().min(1).optional()` cannot reintroduce
   // this failure for a helper that reports it blank.
-  it('treats a blank value as absent for every optional non-empty-string field of the queue schema', async () => {
+  it('treats a blank value as absent for every optional non-empty-string field of the queue schema', () => {
     const shape = backupProcessResultSchema.shape as Record<string, z.ZodType>;
     const optionalNonEmptyStringKeys = Object.keys(shape).filter((key) => {
       const field = shape[key]!;
@@ -337,12 +402,7 @@ describe('enqueueBackupResults blank optional strings (#7466)', () => {
 
     for (const key of optionalNonEmptyStringKeys) {
       for (const blank of ['', '   ']) {
-        addMock.mockClear();
-        await expect(
-          enqueueBackupResults('job-1', 'org-1', 'dev-1', { status: 'completed', [key]: blank }),
-          `${key}: ${JSON.stringify(blank)} must be treated as absent, not rejected`,
-        ).resolves.toBe('queue-job-1');
-        expect(enqueuedResult(), key).not.toHaveProperty(key);
+        expect(resultOf({ status: 'completed', [key]: blank }), `${key}: ${JSON.stringify(blank)}`).not.toHaveProperty(key);
       }
     }
   });

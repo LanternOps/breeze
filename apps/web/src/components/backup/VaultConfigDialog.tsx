@@ -146,13 +146,13 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
         </div>
 
         {error && (
-          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
 
         {savedOnShare && (
-          <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+          <div className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
             {SMB_VAULT_UNSUPPORTED}
           </div>
         )}

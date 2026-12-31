@@ -138,8 +138,31 @@ describe('restoreWorkspace hydrates and attaches each session tab', () => {
     on('/ai/sessions/sa', () => session('sa', { type: 'script_builder' }));
     await useWorkspaceStore.getState().restoreWorkspace();
     await flush();
-    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [] });
+    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], lostSession: 'gone' });
     expect(callsTo('/ai/sessions/sa/stream')).toHaveLength(0);
+  });
+
+  it('a conversation that was closed meanwhile is said to be closed', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => session('sa', { status: 'closed' }));
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: null, lostSession: 'closed' });
+  });
+
+  it('the page still says so after another reload, until the tab has a conversation again', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa', title: 'Printer down' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => session('sa', { status: 'closed' }));
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    const saved = localStorage.getItem('breeze-workspace')!;
+    useWorkspaceStore.setState({ tabs: [], activeTabId: null });
+    localStorage.setItem('breeze-workspace', saved);
+
+    await useWorkspaceStore.persist.rehydrate();
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ title: 'Printer down', sessionId: null, lostSession: 'closed' });
   });
 
   it('idle snapshot with a turnId → one extra GET; idle with turnId null → none (Gate B #15)', async () => {
@@ -152,6 +175,83 @@ describe('restoreWorkspace hydrates and attaches each session tab', () => {
     await vi.waitFor(() => expect(sessionGets('sa')).toHaveLength(2));
     await flush();
     expect(sessionGets('sb')).toHaveLength(1);
+  });
+});
+
+describe('a conversation that could not be read', () => {
+  it('marks its tab, keeps the session, and Retry reads that tab alone', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' }), tab({ id: 'b', sessionId: 'sb' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => json({}, 500));
+    on('/ai/sessions/sa', () => session('sa', {}, [{ id: 'm1', role: 'user', content: 'hello', createdAt: '2026-01-01T00:00:00Z' }]));
+    on('/ai/sessions/sb', () => session('sb'));
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    on('/ai/sessions/sb/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: 'sa', restoreState: 'failed' });
+    expect(tabOf('b')?.restoreState).toBeUndefined();
+
+    const retried = useWorkspaceStore.getState().retryRestoreTab('a');
+    expect(tabOf('a')?.restoreState).toBe('loading');
+    await retried;
+    await flush();
+    expect(tabOf('a')?.restoreState).toBeUndefined();
+    expect(tabOf('a')?.messages).toHaveLength(1);
+    expect(sessionGets('sb')).toHaveLength(1);
+  });
+});
+
+describe('restores that overlap', () => {
+  const message = (id: string) => ({ id, role: 'user', content: id, createdAt: '2026-01-01T00:00:00Z' });
+
+  it('an older read that fails last does not mark a tab that was read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' })], activeTabId: 'a' });
+    let failOld = (_: Response) => {};
+    on('/ai/sessions/sa', () => new Promise<Response>((resolve) => { failOld = resolve; }) as never);
+    on('/ai/sessions/sa', () => session('sa', {}, [message('m1')]));
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    const old = useWorkspaceStore.getState().restoreWorkspace();
+    await useWorkspaceStore.getState().restoreWorkspace();
+    failOld(json({}, 500));
+    await old;
+    expect(tabOf('a')?.restoreState).toBeUndefined();
+    expect(tabOf('a')?.messages).toHaveLength(1);
+  });
+
+  it('sends nothing while Retry reads: the late answer would replace the message', async () => {
+    let answer = (_: Response) => {};
+    const held = { id: 'm0', role: 'user' as const, content: 'held', createdAt: new Date() };
+    useWorkspaceStore.setState({
+      tabs: [tab({
+        id: 'a', sessionId: 'sa', restoreState: 'failed', messages: [held], error: 'send failed', composerDraft: 'again',
+        retryTarget: { mode: 'resend', content: 'again', error: 'send failed', sessionId: 'sa' } as TabState['retryTarget'],
+      })],
+      activeTabId: 'a',
+    });
+    on('/ai/sessions/sa', () => new Promise<Response>((resolve) => { answer = resolve; }) as never);
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    on('/ai/sessions/sa/messages', () => sse(''));
+    const retried = useWorkspaceStore.getState().retryRestoreTab('a');
+    await useWorkspaceStore.getState().sendMessage('a', 'typed meanwhile');
+    await useWorkspaceStore.getState().retryLastTurn('a');
+    expect(callsTo('/ai/sessions/sa/messages')).toHaveLength(0);
+    // The text of the failed send stays in the composer.
+    expect(tabOf('a')).toMatchObject({ messages: [held], composerDraft: 'again' });
+
+    answer(session('sa', {}, [message('m1')]));
+    await retried;
+    await flush();
+    await useWorkspaceStore.getState().sendMessage('a', 'typed after');
+    expect(callsTo('/ai/sessions/sa/messages')).toHaveLength(1);
+  });
+
+  it('Retry waits while a reply is running', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa', restoreState: 'failed', isStreaming: true })], activeTabId: 'a' });
+    await useWorkspaceStore.getState().retryRestoreTab('a');
+    expect(sessionGets('sa')).toHaveLength(0);
   });
 });
 
@@ -301,7 +401,16 @@ describe('per-tab ownership (#5684 class)', () => {
     on('/ai/sessions/sa/stream', () => json({}, 404));
     await useWorkspaceStore.getState().restoreWorkspace();
     await flush();
-    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], isStreaming: false });
+    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], isStreaming: false, lostSession: 'gone' });
+  });
+
+  it('a new conversation in the tab forgets what became of the former one', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: null, lostSession: 'closed', wisp: { kind: 'plain' } })], activeTabId: 'a' });
+    on('/ai/sessions', () => json({ id: 'sb' }));
+    await useWorkspaceStore.getState().sendMessage('a', 'hello');
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: 'sb' });
+    expect(tabOf('a')!.lostSession).toBeUndefined();
   });
 });
 
@@ -346,6 +455,7 @@ describe('sendMessage refusals (Gate B #7, classifySendRefusal)', () => {
     expect(t.messages).toEqual([]);
     expect(t.error).toBe('Continue in side panel to choose a model');
     expect(t.errorAction).toBe('continue_in_panel');
+    expect(t.composerDraft).toBe('pick a model');
     expect(t.isStreaming).toBe(false);
     expect(callsTo('/ai/sessions/sa/stream')).toHaveLength(0);
   });

@@ -242,7 +242,10 @@ describe('resolveOemUpdatesLinkForDevice on real Postgres (#11070)', () => {
     const batch = await withDbAccessContext(SYSTEM_CTX, () => resolveOemUpdatesLinksForDevices(all.map(([d]) => d.id)));
     for (const [device, orgId, partnerId] of all) {
       const single = await withDbAccessContext(orgContext(orgId, partnerId), () => resolveOemUpdatesLinkForDevice(device.id));
-      expect(batch.get(device.id) ?? null).toEqual(single);
+      // The policy's name is read for one device only; the batch has no use for it.
+      const { assignedPolicyName, ...rest } = single ?? {};
+      expect(typeof assignedPolicyName).toBe(single ? 'string' : 'undefined');
+      expect(batch.get(device.id) ?? null).toEqual(single ? rest : null);
     }
     // And the singles are what the rules say.
     expect(batch.get(f.deviceA.id)).toMatchObject({ configPolicyId: parent, assignedPolicyId: child });

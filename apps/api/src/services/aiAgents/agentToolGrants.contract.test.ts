@@ -203,7 +203,7 @@ const SINGLE_OPERATION_MUTATING_TOOLS: readonly string[] = [
   'cancel_check_in', 'cancel_script_execution', 'capture_agent_pprof', 'collect_evidence',
   'configure_network_baseline', 'create_incident', 'create_remote_session', 'create_watch', 'delete_tenant',
   'detect_log_correlations', 'diagnose_connectivity', 'execute_containment', 'execute_dr_plan',
-  'execute_playbook', 'get_monitor_activity', 'instant_boot_vm', 'link_entity', 'list_deliverables',
+  'execute_playbook', 'get_monitor_activity', 'instant_boot_vm', 'link_entity',
   'network_discovery', 'probe_network_asset', 'raise_concern', 'reliability_feedback',
   'remediate_software_violation', 'remediate_vulnerability', 'remember', 'remove_configuration_policy_assignment',
   'request_elevation', 'reset_monitor_escalation', 'resolve_concern', 'resolve_device_context', 'restore_as_vm',

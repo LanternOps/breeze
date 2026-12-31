@@ -167,6 +167,14 @@ export function RootNavigator() {
           });
         }
         dispatchedReason = reason;
+      } else if (registerGrant && outcome.status === 'already_registered' && !outcome.attested) {
+        // A fresh sign-in should have replaced this phone's unattested key and
+        // did not. Without a grant this is a resting state that recurs on every
+        // launch, so it is not reported.
+        Sentry.captureMessage('approver-device re-attestation failed', {
+          level: 'warning',
+          tags: { area: 'approver-device-registration', reason: outcome.reason },
+        });
       }
       dispatch(
         setApproverRegistration({

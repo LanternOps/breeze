@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   isPartnerScope: true,
   defaultOwnerScope: 'organization' as 'organization' | 'partner',
   currentOrgId: 'org-1' as string | null,
+  permissions: ['contracts:read', 'contracts:write'],
 }));
 
 vi.mock('../../stores/auth', () => ({
@@ -34,11 +35,15 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => state.permissions.includes(`${resource}:${action}`) }),
+}));
 
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import DeliverableTemplatesPage from './DeliverableTemplatesPage';
-import type { TemplateSet } from '../../lib/api/deliverableTemplates';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
+import type { TemplateItem, TemplateSet } from '../../lib/api/deliverableTemplates';
 import type { ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
 import { MANAGED_EVIDENCE_REPORT_TYPES } from '@breeze/shared';
 
@@ -105,6 +110,7 @@ beforeEach(() => {
   state.isPartnerScope = true;
   state.defaultOwnerScope = 'organization';
   state.currentOrgId = 'org-1';
+  state.permissions = ['contracts:read', 'contracts:write'];
   fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
     const method = opts?.method ?? 'GET';
     if (String(url).startsWith('/deliverable-templates') && method === 'GET') {
@@ -227,6 +233,17 @@ describe('DeliverableTemplatesPage', () => {
     expect(orgCard.querySelector('[data-testid="deliverable-template-edit"]')).not.toBeNull();
   });
 
+  it('offers Retry when the sets cannot be read, and shows them after it', async () => {
+    const answers = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
+    render(<DeliverableTemplatesPage />);
+    const retry = await screen.findByTestId('deliverable-templates-error-retry');
+    fetchMock.mockImplementation(answers);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('deliverable-template-set-set-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('deliverable-templates-error')).toBeNull();
+  });
+
   it('surfaces the 409 DUPLICATE_TEMPLATE_SET_NAME message from the response, not a generic error', async () => {
     render(<DeliverableTemplatesPage />);
     await screen.findByTestId('deliverable-template-set-set-1');
@@ -275,6 +292,7 @@ describe('DeliverableTemplatesPage', () => {
 
     fetchMock.mockImplementationOnce(async () => jsonResponse({ data: null }));
     fireEvent.click(screen.getByTestId('deliverable-template-item-remove-item-1'));
+    fireEvent.click(await screen.findByTestId('deliverable-template-item-remove-confirm'));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Deliverable removed' }));
@@ -534,5 +552,123 @@ describe('DeliverableTemplatesPage item portal visibility (#9315)', () => {
       expect(call).toBeTruthy();
       expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual(expect.objectContaining({ portalVisible: true }));
     });
+  });
+});
+
+describe('DeliverableTemplatesPage — what it asks, refuses and keeps', () => {
+  const ITEM: TemplateItem = {
+    id: 'item-1', setId: 'set-1', name: 'Monthly report', description: null, cadence: 'monthly', leadDays: 3, graceDays: 5,
+    artifactRequired: true, completionMode: 'on_ticket_resolve', sortOrder: 0, autoEvidenceReportType: null,
+    instructions: null, checklistTemplateId: null, portalVisible: true,
+  } as TemplateItem;
+  const OTHER = { ...ITEM, id: 'item-2', name: 'Yearly review' };
+
+  const writes = () => fetchMock.mock.calls.filter(([, opts]) => ((opts as RequestInit | undefined)?.method ?? 'GET') !== 'GET');
+  const open = async () => {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      const method = opts?.method ?? 'GET';
+      if (method !== 'GET') return jsonResponse({ data: { ...ITEM, ...JSON.parse(String(opts?.body ?? '{}')) } });
+      return jsonResponse({ data: String(url).startsWith('/deliverable-templates')
+        ? [setFrom({ ...PARTNER_WIDE_SET, items: [{ ...ITEM, id: 'item-p', setId: 'set-partner' }] }), setFrom({ items: [ITEM, OTHER] })]
+        : [] });
+    });
+    render(<DeliverableTemplatesPage />);
+    await screen.findByTestId('deliverable-template-item-item-1');
+  };
+  const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+
+  it.each([
+    ['deliverable-template-item-lead-days', ''],
+    ['deliverable-template-item-grace-days', ''],
+    ['deliverable-template-item-lead-days', '366'],
+    ['deliverable-template-item-grace-days', '-1'],
+    ['deliverable-template-item-lead-days', '2.5'],
+  ])('refuses %s = "%s" at the field and sends nothing', async (field, value) => {
+    await open();
+    fireEvent.click(screen.getByTestId('deliverable-template-item-edit-item-1'));
+    type(field, value);
+    fireEvent.submit(screen.getByTestId('deliverable-template-item-form'));
+    expect(await screen.findByText('Enter a whole number of days from 0 to 365.')).toBeInTheDocument();
+    expect(screen.getByTestId(field)).toHaveAccessibleDescription('Enter a whole number of days from 0 to 365.');
+    expect(screen.getByTestId(field)).toHaveFocus();
+    expect(writes()).toHaveLength(0);
+
+    type(field, '0');
+    expect(screen.queryByText('Enter a whole number of days from 0 to 365.')).toBeNull();
+    fireEvent.submit(screen.getByTestId('deliverable-template-item-form'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const body = JSON.parse(String((writes()[0]![1] as RequestInit).body));
+    expect(field.includes('lead') ? body.leadDays : body.graceDays).toBe(0);
+  });
+
+  it('asks before a deliverable is removed, and removes the one it named', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('deliverable-template-item-remove-item-1'));
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('Monthly report');
+    expect(question).toHaveTextContent('Best plan');
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('deliverable-template-item-remove-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('deliverable-template-item-item-1')).toBeNull());
+    expect(writes().map(([url]) => String(url))).toEqual(['/deliverable-templates/set-1/items/item-1']);
+    expect(screen.getByTestId('deliverable-template-item-item-2')).toBeInTheDocument();
+  });
+
+  it('names the set in the question before a set is deleted', async () => {
+    await open();
+    fireEvent.click(within(screen.getByTestId('deliverable-template-set-set-1')).getByTestId('deliverable-template-delete'));
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('Best plan');
+    expect(question).toHaveTextContent('2 deliverables');
+    fireEvent.click(screen.getByTestId('deliverable-template-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('deliverable-template-set-set-1')).toBeNull());
+  });
+
+  it('calls the evidence switch what the deliverable itself calls it', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('deliverable-template-item-edit-item-1'));
+    expect(screen.getByRole('checkbox', { name: 'Evidence required before marking delivered' })).toBeChecked();
+  });
+
+  it('keeps a half-written deliverable when another one is opened, until the person agrees', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('deliverable-template-item-edit-item-1'));
+    expect(asksBeforeLeaving()).toBe(false);
+    type('deliverable-template-item-name', 'Weekly report');
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.click(screen.getByTestId('deliverable-template-item-edit-item-2'));
+    expect(screen.getByTestId('deliverable-template-item-name')).toHaveValue('Weekly report');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(screen.getByTestId('deliverable-template-item-name')).toHaveValue('Yearly review');
+  });
+
+  it('asks before Escape drops the text of a new set', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('deliverable-template-add'));
+    type('deliverable-template-name', 'Silver tier');
+    fireEvent.keyDown(screen.getByTestId('deliverable-template-name'), { key: 'Escape' });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('deliverable-template-name')).toHaveValue('Silver tier');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('deliverable-template-name')).toBeNull());
+  });
+
+  it('offers no change of the deliverables in a set the person cannot change', async () => {
+    state.canManagePartnerWide = false;
+    await open();
+    const partnerCard = within(screen.getByTestId('deliverable-template-set-set-partner'));
+    expect(partnerCard.queryByTestId('deliverable-template-item-edit-item-p')).toBeNull();
+    expect(partnerCard.queryByTestId('deliverable-template-item-remove-item-p')).toBeNull();
+    expect(partnerCard.queryByTestId('deliverable-template-item-add')).toBeNull();
+    expect(screen.getByTestId('deliverable-template-item-edit-item-1')).toBeInTheDocument();
+  });
+
+  it('offers no change at all with contracts:read alone', async () => {
+    state.permissions = ['contracts:read'];
+    await open();
+    expect(screen.queryByTestId('deliverable-template-add')).toBeNull();
+    expect(screen.queryByTestId('deliverable-template-edit')).toBeNull();
+    expect(screen.queryByTestId('deliverable-template-item-edit-item-1')).toBeNull();
+    expect(screen.queryByTestId('deliverable-template-item-add')).toBeNull();
   });
 });

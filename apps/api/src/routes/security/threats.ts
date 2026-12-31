@@ -5,7 +5,7 @@ import type { YaraThreatRuleView } from '@breeze/shared';
 
 import { db } from '../../db';
 import { devices } from '../../db/schema';
-import { requirePermission, requireScope } from '../../middleware/auth';
+import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import {
   listThreatsQuerySchema,
@@ -14,6 +14,7 @@ import {
 } from './schemas';
 import {
   getPagination,
+  deviceNameMatches,
   paginate,
   parseDateRange,
   matchDateRange,
@@ -26,6 +27,7 @@ import {
 } from './helpers';
 import { requireSecurityReadAccess } from './readAuthorization';
 import { loadVisibleSet } from './yaraAccess';
+import { readThreatActionFailure } from '../../services/threatActions';
 
 export const threatsRoutes = new Hono();
 
@@ -71,7 +73,7 @@ threatsRoutes.get(
       threats = threats.filter((threat) => {
         return (
           threat.threatName.toLowerCase().includes(term) ||
-          threat.deviceName.toLowerCase().includes(term) ||
+          deviceNameMatches(threat, term) ||
           threat.filePath.toLowerCase().includes(term)
         );
       });
@@ -182,6 +184,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_IDENT = 128;
 const MAX_TAGS = 32;
 const MAX_MATCHED_STRINGS = 10;
+const MAX_QUARANTINE_ERROR = 1000;
 /** The agent caps matched data at 128 bytes before `\xNN` escaping. */
 const MAX_MATCHED_DATA = 512;
 
@@ -224,6 +227,7 @@ export function toYaraThreatRuleView(details: unknown, ruleSet: YaraThreatRuleVi
     sha256: typeof d.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(d.sha256) ? d.sha256.toLowerCase() : null,
     quarantinedTo: typeof d.quarantinedTo === 'string' && d.quarantinedTo.length > 0 ? d.quarantinedTo.slice(0, 4096) : null,
     quarantineFailed: d.quarantineFailed === true,
+    quarantineError: typeof d.quarantineError === 'string' && d.quarantineError.length > 0 ? d.quarantineError.slice(0, MAX_QUARANTINE_ERROR) : null,
     // #6263 W05-9: written server-side at ingest from the scan's dispatched refs.
     ruleSetVersion:
       typeof d.ruleSetVersion === 'number' && Number.isInteger(d.ruleSetVersion) && d.ruleSetVersion > 0
@@ -265,6 +269,7 @@ threatsRoutes.get(
       data: {
         threat: toThreatListItem(toThreatRow(threat)),
         rule: { ...projected, ruleSet },
+        lastActionFailure: readThreatActionFailure(threat.details),
       },
     });
   }
@@ -273,11 +278,12 @@ threatsRoutes.get(
 // These dispatch destructive agent commands (quarantine/remove/restore a
 // threat on a device). requireScope only checks tenancy tier, not role — a
 // read-only Org Viewer would otherwise pass. Gate on device-execute, matching
-// sensitiveData /scan and /remediate (DEVICES_EXECUTE).
+// sensitiveData /scan and /remediate (DEVICES_EXECUTE), and on MFA.
 threatsRoutes.post(
   '/threats/:id/quarantine',
   requireScope('organization', 'partner', 'system'),
   requirePermission('devices', 'execute'),
+  requireMfa(),
   zValidator('param', threatIdParamSchema),
   async (c) => queueThreatAction(c, 'quarantine')
 );
@@ -286,6 +292,7 @@ threatsRoutes.post(
   '/threats/:id/remove',
   requireScope('organization', 'partner', 'system'),
   requirePermission('devices', 'execute'),
+  requireMfa(),
   zValidator('param', threatIdParamSchema),
   async (c) => queueThreatAction(c, 'remove')
 );
@@ -294,6 +301,7 @@ threatsRoutes.post(
   '/threats/:id/restore',
   requireScope('organization', 'partner', 'system'),
   requirePermission('devices', 'execute'),
+  requireMfa(),
   zValidator('param', threatIdParamSchema),
   async (c) => queueThreatAction(c, 'restore')
 );

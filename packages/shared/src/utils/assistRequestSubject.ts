@@ -2,6 +2,10 @@ export function stripAssistSubjectBidi(text: string): string {
   return text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '').trim();
 }
 
+export function cleanAssistSubject(text: string): string {
+  return stripAssistSubjectBidi(text).replace(/[\t\r\n\u2028\u2029]+/g, ' ').trim();
+}
+
 /** Select the first non-empty line and keep the ellipsis inside the 80-code-point limit. */
 export function subjectFromText(text: string): string {
   const line = stripAssistSubjectBidi(text)

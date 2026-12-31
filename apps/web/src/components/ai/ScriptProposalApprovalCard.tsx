@@ -6,6 +6,7 @@ import { useScriptProposal } from '@/hooks/useScriptProposal';
 import { overrideRunScriptProposal, requestScriptProposalChanges } from '@/lib/api/scriptProposals';
 import { ActionError } from '@/lib/runAction';
 import { configureMonacoLoader } from '@/lib/monacoLoader';
+import { formatRemaining, REVIEW_VERDICT_KEY } from './scriptProposalWords';
 import SaveProposalToLibraryDialog from './SaveProposalToLibraryDialog';
 
 const COLLAPSE_AFTER_LINES = 40;
@@ -33,12 +34,6 @@ const NOT_RUN_KEY_BY_STATUS: Record<string, string> = {
   proposed: 'ai:scriptProposal.notRunAwaitingReview',
   reviewed: 'ai:scriptProposal.notRunReviewed',
   approved: 'ai:scriptProposal.notRunApproved',
-};
-
-const REVIEW_VERDICT_KEY: Record<string, string> = {
-  approve: 'ai:scriptProposal.reviewVerdictApprove',
-  changes: 'ai:scriptProposal.reviewVerdictChanges',
-  reject: 'ai:scriptProposal.reviewVerdictReject',
 };
 
 /**
@@ -103,13 +98,6 @@ function describeClaim(claim: unknown): string {
     default:
       return kind;
   }
-}
-
-/** Whole minutes remaining until `iso`, floored at `0m` once it has passed. */
-function formatRemaining(iso: string): string {
-  const ms = new Date(iso).getTime() - Date.now();
-  const minutes = Math.max(0, Math.floor(ms / 60000));
-  return `${minutes}m`;
 }
 
 /**

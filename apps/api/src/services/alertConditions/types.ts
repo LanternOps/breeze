@@ -42,6 +42,8 @@ export interface EventLogCondition {
   level: 'info' | 'warning' | 'error' | 'critical';
   sourcePattern?: string;
   messagePattern?: string;
+  /** Windows event IDs to count (#14799). Empty or absent = no ID filter. */
+  eventIds?: number[];
   countThreshold: number;
   windowMinutes: number;
 }
@@ -149,6 +151,8 @@ export interface ScriptMonitorCondition {
   monitorId: string;
   intervalMinutes: number;
   breachOnNonZeroExit: boolean;
+  /** Minutes between the oldest and the newest run of a failing streak before it is a breach. Absent: the newest run alone decides. */
+  durationMinutes?: number;
 }
 
 // Network check condition. `monitorId` is the MONITOR DEFINITION's id, not the

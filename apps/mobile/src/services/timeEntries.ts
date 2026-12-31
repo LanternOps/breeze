@@ -290,9 +290,9 @@ export async function getTimesheet(weekStart: string): Promise<TimesheetWeek> {
  * (services/timeEntryReplay.ts). A timer the SERVER started can only be closed
  * at its true tap time by PATCHing that timestamp onto the running row —
  * `POST /time-entries/stop` stamps `endedAt = now`, which bills a 15:00 stop
- * to whenever the phone reconnected. `updateTimeEntrySchema.endedAt` carries no
- * `notFarFuture` refine and the service recomputes `durationMinutes`, so this
- * closes the row correctly with no backend change.
+ * to whenever the phone reconnected. The server takes the real end of a running
+ * timer however long it ran, and recomputes `durationMinutes`. It refuses only an
+ * end after now that would make a timer of more than 24 hours longer than it is.
  */
 export interface UpdateTimeEntryInput {
   description?: string | null;

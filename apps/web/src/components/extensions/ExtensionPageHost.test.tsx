@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ExtensionPageHost from './ExtensionPageHost';
 
 const findExtensionPage = vi.fn();
@@ -119,12 +119,6 @@ describe('ExtensionPageHost', () => {
     expect(screen.queryByTestId('extension-element-host-stub')).not.toBeInTheDocument();
   });
 
-  it('renders not-found when the registry request fails (e.g. 401)', async () => {
-    findExtensionPage.mockRejectedValue(new Error('extension registry request failed with status 401'));
-    render(<ExtensionPageHost extensionName="demo" path="/dashboard" />);
-    expect(await screen.findByTestId('extension-page-not-found')).toBeInTheDocument();
-  });
-
   it('renders the org-required prompt instead of resolving a page when scope is fleet-wide (no org)', async () => {
     orgScope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
     render(<ExtensionPageHost extensionName="demo" path="/dashboard" />);
@@ -173,5 +167,30 @@ describe('ExtensionPageHost maturity banner', () => {
     render(<ExtensionPageHost extensionName="workspace" path="/sources" />);
     await screen.findByTestId('extension-page-not-found');
     expect(screen.queryByTestId(/^maturity-badge-/)).toBeNull();
+  });
+
+  it.each([
+    ['a server error', Object.assign(new Error('registry request failed'), { status: 500 })],
+    ['a lost connection', new TypeError('Failed to fetch')],
+    ['an answer Breeze cannot read', new Error('unexpected shape')],
+  ])('%s is an error with Retry, not "Page not found"', async (_name, failure) => {
+    findExtensionPage.mockRejectedValueOnce(failure);
+    render(<ExtensionPageHost extensionName="demo" path="/dashboard" />);
+    const retry = await screen.findByTestId('extension-page-error-retry');
+    expect(screen.queryByTestId('extension-page-not-found')).toBeNull();
+
+    findExtensionPage.mockResolvedValueOnce(null);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('extension-page-not-found')).toBeInTheDocument();
+    expect(screen.queryByTestId('extension-page-error')).toBeNull();
+  });
+
+  it('an ended session is left to the sign-in redirect', async () => {
+    findExtensionPage.mockRejectedValueOnce(Object.assign(new Error('unauthorized'), { status: 401 }));
+    render(<ExtensionPageHost extensionName="demo" path="/dashboard" />);
+    await Promise.resolve();
+    await waitFor(() => expect(findExtensionPage).toHaveBeenCalled());
+    expect(screen.queryByTestId('extension-page-not-found')).toBeNull();
+    expect(screen.queryByTestId('extension-page-error')).toBeNull();
   });
 });

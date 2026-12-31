@@ -24,6 +24,7 @@ import {
 import {
   loadLatestReview, loadProposalRequesterUserId, loadProposalRow,
 } from '../../services/scriptProposals/queries';
+import { aiProcessPin } from '../../middleware/aiProcessPin';
 
 /**
  * `/api/v1/ai/script-proposals` — the approver-facing read + decision surface for
@@ -42,6 +43,10 @@ aiScriptProposalRoutes.use('*', async (c, next) => {
   if (!aiScriptAuthoringEnabled()) return c.json({ error: 'feature_disabled' }, 404);
   await next();
 });
+
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+// Only this route: its live notice reaches the author's session in memory (services/scriptProposals/authorNotify.ts).
+aiScriptProposalRoutes.use('/:id/request-changes', aiProcessPin());
 
 const idParam = z.object({ id: z.string().guid() });
 

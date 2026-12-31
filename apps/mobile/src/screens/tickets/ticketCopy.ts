@@ -1,6 +1,7 @@
 import type {
   TicketComment,
   TicketPriority,
+  TicketReplyFilter,
   TicketStatus,
   TicketSummary,
 } from '../../services/tickets';
@@ -94,6 +95,21 @@ export function requesterLabel(
   return email || null;
 }
 
+export const replyPushCopy = {
+  label: 'A person replies',
+  description: 'Push when a person replies to a ticket',
+  offline: 'Reconnect to change this setting',
+};
+
+export const replyFilterLabels = {
+  unread: 'Unread replies',
+  waiting: 'Waiting for technician',
+} satisfies Record<TicketReplyFilter, string>;
+
+export function hasUnreadReplies(ticket: Pick<TicketSummary, 'unreadReplies'>): boolean {
+  return (ticket.unreadReplies ?? 0) > 0;
+}
+
 /**
  * Empty-state copy depends on both filters — "no tickets at all" and "none
  * assigned to you" are different situations and a single string reads as a bug
@@ -101,8 +117,15 @@ export function requesterLabel(
  */
 export function emptyStateCopy(
   queue: 'open' | 'closed',
-  assignee: 'me' | 'all'
+  assignee: 'me' | 'all',
+  replies?: TicketReplyFilter | null
 ): { title: string; body: string } {
+  if (replies) {
+    return {
+      title: replies === 'unread' ? 'No unread replies.' : 'Nothing is waiting for a technician.',
+      body: `Tap “${replyFilterLabels[replies]}” again to clear this filter.`,
+    };
+  }
   if (assignee === 'me') {
     return queue === 'open'
       ? { title: 'Nothing assigned to you', body: 'Switch to All to see the rest of the queue.' }

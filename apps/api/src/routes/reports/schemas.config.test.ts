@@ -5,6 +5,7 @@ import {
   endpointManagementConfigSchema,
   generateReportSchema,
   identityAccessConfigSchema,
+  parseStoredReportConfig,
   threatDetectionConfigSchema,
   updateReportSchema,
   vulnerabilityManagementConfigSchema,
@@ -349,6 +350,32 @@ describe('createReportSchema / generateReportSchema: ownerScope discriminated un
   });
 });
 
+describe('generateReportSchema previewRows (#15373)', () => {
+  const bodies = [
+    { type: 'device_inventory' },
+    { type: 'ar_aging', ownerScope: 'partner' },
+  ];
+
+  it('takes previewRows from 1 to 50', () => {
+    for (const body of bodies) {
+      for (const previewRows of [1, 5, 50]) {
+        expect(generateReportSchema.parse({ ...body, previewRows }).previewRows).toBe(previewRows);
+      }
+      expect(generateReportSchema.parse(body)).not.toHaveProperty('previewRows');
+    }
+  });
+
+  it('refuses 0, 51, 2.5 and "5"', () => {
+    for (const body of bodies) {
+      for (const previewRows of [0, 51, 2.5, '5']) {
+        const result = generateReportSchema.safeParse({ ...body, previewRows });
+        expect(result.success, String(previewRows)).toBe(false);
+        expect(result.error?.issues[0]?.path).toEqual(['previewRows']);
+      }
+    }
+  });
+});
+
 describe('generateReportSchema config (#3198 W02)', () => {
   it('keeps keys the old strict generate schema stripped (business options, builder metadata)', () => {
     const parsed = generateReportSchema.parse({
@@ -371,4 +398,43 @@ describe('generateReportSchema config (#3198 W02)', () => {
       type: 'hardware_lifecycle', config: { emailRecipients: ['nope'] },
     }).success).toBe(false);
   });
+
+describe('filters.groupIds scope (#13138)', () => {
+  const guid = '11111111-1111-4111-8111-111111111111';
+  const issuePaths = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
+    r.error?.issues.map((i) => i.path) ?? [];
+
+  it('a non-empty filters.groupIds on alert_summary is 400 naming filters.groupIds', () => {
+    const create = createReportSchema.safeParse({
+      name: 'r', type: 'alert_summary', config: { filters: { groupIds: [guid] } },
+    });
+    expect(create.success).toBe(false);
+    expect(issuePaths(create)).toContainEqual(['config', 'filters', 'groupIds']);
+
+    const generate = generateReportSchema.safeParse({
+      type: 'alert_summary', config: { filters: { groupIds: [guid] } },
+    });
+    expect(generate.success).toBe(false);
+    expect(issuePaths(generate)).toContainEqual(['config', 'filters', 'groupIds']);
+
+    const stored = parseStoredReportConfig('alert_summary', { filters: { groupIds: [guid] } });
+    expect(stored.success).toBe(false);
+    expect(issuePaths(stored)).toContainEqual(['filters', 'groupIds']);
+
+    const posture = parseStoredReportConfig('security_compliance_posture', { filters: { groupIds: [guid] } });
+    expect(posture.success).toBe(false);
+    expect(issuePaths(posture)).toContainEqual(['filters', 'groupIds']);
+  });
+
+  it('device_inventory keeps groupIds; an empty list on alert_summary is no filter; PUT (no type) does not refuse', () => {
+    const ok = createReportSchema.parse({
+      name: 'r', type: 'device_inventory', config: { filters: { groupIds: [guid] } },
+    });
+    expect((ok.config as { filters: { groupIds: string[] } }).filters.groupIds).toEqual([guid]);
+    expect(createReportSchema.safeParse({
+      name: 'r', type: 'alert_summary', config: { filters: { groupIds: [] } },
+    }).success).toBe(true);
+    expect(updateReportSchema.safeParse({ config: { filters: { groupIds: [guid] } } }).success).toBe(true);
+  });
+});
 });

@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   verify: vi.fn(),
   listStatusRows: vi.fn(),
+  listThreatRows: vi.fn(async (): Promise<unknown[]> => []),
   buildRecs: vi.fn(),
   statusMap: vi.fn(),
   getPolicy: vi.fn(),
@@ -34,6 +35,7 @@ const h = vi.hoisted(() => ({
   transaction: vi.fn(),
   enqueueDrift: vi.fn(),
   trend: vi.fn(),
+  managedOrg: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -42,6 +44,10 @@ vi.mock('../db', () => ({
   withDbAccessContext: (_c: unknown, fn: () => unknown) => fn(),
 }));
 vi.mock('./aiTools', () => ({ verifyDeviceAccess: h.verify }));
+vi.mock('./unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  managedOrgRefusal: h.managedOrg,
+}));
 vi.mock('./auditService', () => ({ createAuditLogAsync: h.audit }));
 vi.mock('../jobs/auditBaselineJobs', () => ({ enqueueAuditDriftEvaluation: h.enqueueDrift }));
 vi.mock('./securityPosture', async (importOriginal) => ({ ...(await importOriginal<object>()), getSecurityPostureTrend: h.trend }));
@@ -50,6 +56,7 @@ vi.mock('../routes/policyManagement/helpers', () => ({ getPolicyWithOrgCheck: h.
 vi.mock('../routes/security/helpers', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listStatusRows: h.listStatusRows,
+  listThreatRows: h.listThreatRows,
   buildBe9Recommendations: h.buildRecs,
   getRecommendationStatusMap: h.statusMap,
 }));
@@ -64,6 +71,7 @@ import { registerRecoveryKeyTools } from './aiToolsRecoveryKeys';
 import { registerAccessReviewTools } from './aiToolsAccessReviews';
 import { registerAuditBaselineTools } from './aiToolsAuditBaselines';
 import { registerPamRuleTools, pamRuleChangeAllowed } from './aiToolsPamRules';
+import { baselineApplyDigest } from './auditBaselineApplyBinding';
 
 const tools = new Map<string, AiTool>();
 for (const register of [
@@ -105,6 +113,7 @@ const statusRow = (deviceId: string, over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.managedOrg.mockResolvedValue(null);
 });
 
 describe('W11-D3: PAM rule changes never widen auto-approval (decision table)', () => {
@@ -154,12 +163,95 @@ describe('W11-D3: PAM rule changes never widen auto-approval (decision table)', 
   });
 });
 
+describe('manage_pam_rules: the time zone of a time window is checked when it is saved', () => {
+  const window = (timezone: string, start = '08:00') => ({ start, end: '18:00', timezone });
+  const stored = {
+    id: POLICY, orgId: ORG, siteId: null, name: 'office hours', matchToolName: 'manage_services', matchRiskTier: null,
+    verdict: 'require_approval', suspendedVerdict: null, enabled: true, priority: 100, timeWindow: window('Not/A_Zone'),
+    createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  const refusal = { error: 'timeWindow.timezone: Invalid IANA timezone', code: 'VALIDATION_ERROR' };
+
+  it('create refuses an unknown time zone, nothing written', async () => {
+    const out = await run('manage_pam_rules', {
+      action: 'create_rule', name: 'office hours', verdict: 'require_approval', matchToolName: 'manage_services', timeWindow: window('Not/A_Zone'),
+    });
+    expect(out).toMatchObject(refusal);
+    expect(h.insert).not.toHaveBeenCalled();
+  });
+
+  it('update refuses a changed window with an unknown time zone and accepts the stored one', async () => {
+    const tx = { select: vi.fn(), update: vi.fn(() => chain([stored])) };
+    h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
+    const update = (timeWindow: unknown) => {
+      // The rule, then whether another rule of the organization auto-approves.
+      tx.select.mockReset().mockReturnValueOnce(chain([stored])).mockReturnValue(chain([]));
+      return run('manage_pam_rules', { action: 'update_rule', ruleId: POLICY, name: 'renamed', timeWindow });
+    };
+    expect(await update(window('Not/A_Zone', '09:00'))).toMatchObject(refusal);
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(await update(window('Not/A_Zone'))).toMatchObject({ updated: true });
+    expect(await update(window('US/Mountain', '09:00'))).toMatchObject({ updated: true });
+  });
+
+  it('turning on a rule whose stored time zone is unknown is refused on the field', async () => {
+    const off = { ...stored, enabled: false };
+    const tx = { select: vi.fn().mockReturnValueOnce(chain([off])).mockReturnValue(chain([])), update: vi.fn(() => chain([off])) };
+    h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
+    expect(await run('manage_pam_rules', { action: 'update_rule', ruleId: POLICY, enabled: true })).toMatchObject(refusal);
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('get_security_compliance', () => {
   it('firewall rows carry only what the agent reported (no synthesised profiles or rule counts)', async () => {
     h.listStatusRows.mockResolvedValue([statusRow(DEV), statusRow(DEV2, { firewallEnabled: null })]);
     const out = await run('get_security_compliance', { view: 'firewall' });
     expect(JSON.stringify(out)).not.toMatch(/rulesCount|profiles|inboundPolicy/);
     expect(out.summary).toMatchObject({ total: 2, enabled: 1, unknown: 1 });
+  });
+
+  it('password_policy: the percentage is null when no device was measured', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { hasStatusRow: true, passwordPolicySummary: null })]);
+    const out = await run('get_security_compliance', { view: 'password_policy' });
+    expect(out.summary).toMatchObject({ total: 1, unknown: 1, compliancePercent: null });
+  });
+
+  it('password_policy: a device with no security report is not reported, never non-compliant (#13852)', async () => {
+    h.listStatusRows.mockResolvedValue([
+      statusRow(DEV, { hasStatusRow: false, passwordPolicySummary: null }),
+      statusRow(DEV2, { hasStatusRow: true, passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] } }),
+    ]);
+    const out = await run('get_security_compliance', { view: 'password_policy' });
+    expect(out.summary).toEqual({
+      total: 2, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 1, compliancePercent: 0,
+      commonFailures: [{ rule: 'Minimum length', count: 1 }],
+    });
+    const only = await run('get_security_compliance', { view: 'password_policy', filter: 'not_reported' });
+    expect((only.devices as Array<{ deviceId: string }>).map((d) => d.deviceId)).toEqual([DEV]);
+    // The device still lists its (unknown) checks: only the failures summary leaves it out.
+    expect((out.devices as Array<{ deviceId: string; checks: unknown[] }>).find((d) => d.deviceId === DEV)!.checks).toHaveLength(5);
+  });
+
+  it('encryption: a state nobody read is unknown and a device with no report is not_reported, neither unencrypted', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { encryptionStatus: 'unknown', hasStatusRow: false }), statusRow(DEV2, { encryptionStatus: 'unknown', hasStatusRow: true })]);
+    h.select.mockImplementationOnce(() => chain([]));
+    const out = await run('get_security_compliance', { view: 'encryption' });
+    expect(out.summary).toMatchObject({ total: 2, unencrypted: 0, unknown: 1, notReported: 1 });
+    expect((out.devices as Array<{ encryptionStatus: string }>).map((d) => d.encryptionStatus)).toEqual(['not_reported', 'unknown']);
+  });
+
+  it('admin_audit: a device that never sent its administrators is not reported, never without issues', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { localAdminSummary: null }), statusRow(DEV2, { localAdminSummary: { accounts: [] } })]);
+    const ids = async (filter?: string) => {
+      const out = await run('get_security_compliance', { view: 'admin_audit', ...(filter ? { filter } : {}) });
+      return { out, ids: (out.devices as Array<{ deviceId: string; reported: boolean }>).map((d) => [d.deviceId, d.reported]) };
+    };
+    const all = await ids();
+    expect(all.ids).toEqual([[DEV, false], [DEV2, true]]);
+    expect(all.out.summary).toMatchObject({ totalDevices: 2, devicesWithIssues: 0, notReported: 1 });
+    expect((await ids('no_issues')).ids).toEqual([[DEV2, true]]);
+    expect((await ids('not_reported')).ids).toEqual([[DEV, false]]);
   });
 
   it('applies the exact-device axis before paging and counting', async () => {
@@ -173,6 +265,26 @@ describe('get_security_compliance', () => {
     for (const view of ['dashboard', 'score_breakdown', 'trends']) {
       expect((await run('get_security_compliance', { view }, deviceBound())).code, view).toBe('ACCESS_DENIED');
     }
+  });
+
+  it('dashboard: the password policy is the share of compliant devices among the measured ones', async () => {
+    h.select.mockImplementation(() => chain([]));
+    h.buildRecs.mockResolvedValue({ recommendations: [], affectedByOrg: new Map() });
+    h.statusMap.mockResolvedValue(new Map());
+    const policy = (pass: boolean) => ({ hasStatusRow: true, passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass }] } });
+    h.listStatusRows.mockResolvedValue([
+      statusRow(DEV, policy(true)), statusRow(DEV2, policy(false)), statusRow('d3', policy(false)), statusRow('d4', { hasStatusRow: false }),
+    ]);
+    const out = await run('get_security_compliance', { view: 'dashboard' });
+    expect(out.passwordPolicyCompliance).toBe(33);
+    expect(out.passwordPolicy).toMatchObject({ compliant: 1, nonCompliant: 2, notReported: 1 });
+  });
+
+  it('the dashboard counts a restored threat as restored, not as removed', async () => {
+    h.listStatusRows.mockResolvedValue([]);
+    h.listThreatRows.mockResolvedValueOnce(['active', 'removed', 'restored', 'restored'].map((status) => ({ status })));
+    const out = await run('get_security_compliance', { view: 'dashboard' });
+    expect(out.threats).toEqual({ total: 4, active: 1, quarantined: 0, removed: 1, restored: 2 });
   });
 
   it('validates view-specific filters and deviceId', async () => {
@@ -192,6 +304,16 @@ describe('manage_security_recommendations', () => {
     expect((await run('manage_security_recommendations', { action: 'list' }, deviceBound())).code).toBe('ACCESS_DENIED');
     expect((await run('manage_security_recommendations', { action: 'dismiss', recommendationId: 'rec-enable-av' }, siteRestricted())).code).toBe('ACCESS_DENIED');
     expect(h.insert).not.toHaveBeenCalled();
+  });
+
+  it('list: devices with no data are their own number, per recommendation, per category and overall', async () => {
+    h.buildRecs.mockResolvedValue({
+      recommendations: [{ id: 'rec-enable-firewall', category: 'firewall', priority: 'high', affectedDevices: 1, noDataDevices: 2 }],
+      noData: { devices: 3, categories: [{ category: 'firewall', devices: 2 }, { category: 'encryption', devices: 3 }] },
+    });
+    const out = await run('manage_security_recommendations', { action: 'list' });
+    expect(out.recommendations).toMatchObject([{ affectedDevices: 1, noDataDevices: 2 }]);
+    expect(out.summary).toMatchObject({ noDataDevices: 3, noData: [{ category: 'firewall', devices: 2 }, { category: 'encryption', devices: 3 }] });
   });
 
   it('an unknown recommendation is not found and writes nothing', async () => {
@@ -315,6 +437,26 @@ describe('manage_audit_baselines', () => {
   it('create is refused to a site-restricted caller (org-wide config)', async () => {
     expect((await run('manage_audit_baselines', { action: 'create', name: 'x', osType: 'windows', profile: 'cis_l1' }, siteRestricted())).code).toBe('ACCESS_DENIED');
   });
+
+  it('request_apply records the baseline settings it covers and their digest, like the web request', async () => {
+    const settings = { 'auditpol:Logon': 'Success and Failure', 'auditpol:Account Lockout': 'Failure' };
+    h.select
+      .mockImplementationOnce(() => chain([{ id: POLICY, orgId: ORG, name: 'Win audit', osType: 'windows', profile: 'custom', settings }]))
+      .mockImplementationOnce(() => chain([{ id: DEV, osType: 'windows', hostname: 'win-1', status: 'online' }]));
+    const values: Array<Record<string, unknown>> = [];
+    h.insert.mockImplementation(() => chain(
+      [{ id: 'approval-1', status: 'pending', expiresAt: new Date('2099-01-01T00:00:00Z') }],
+      (m, args) => { if (m === 'values') values.push(args[0] as Record<string, unknown>); },
+    ));
+    const out = await run('manage_audit_baselines', { action: 'request_apply', baselineId: POLICY, deviceIds: [DEV] });
+    expect(out).toMatchObject({ requested: true });
+    const payload = values[0]?.requestPayload as Record<string, unknown>;
+    expect(payload).toMatchObject({ baselineId: POLICY, deviceIds: [DEV], eligibleDeviceIds: [DEV] });
+    expect(payload.baselineDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(payload.baselineSnapshot).toEqual({ name: 'Win audit', osType: 'windows', profile: 'custom', settings });
+    // Same digest the web request door records, so the shared approve/apply check accepts it.
+    expect(payload.baselineDigest).toBe(baselineApplyDigest({ osType: 'windows', profile: 'custom', settings }));
+  });
 });
 
 describe('W11 review follow-ups', () => {
@@ -390,13 +532,24 @@ describe('W11 review follow-ups', () => {
 
   describe('manage_audit_baselines create drift evaluation', () => {
     const created = (isActive: boolean) => ({ id: POLICY, orgId: ORG, name: 'B', osType: 'windows', profile: 'custom', isActive });
-    const create = (isActive?: boolean) => {
+    const lock = vi.fn(async () => []);
+    const create = (isActive?: boolean, replaced: unknown[] = []) => {
       h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
-        fn({ update: () => chain([]), insert: () => chain([created(isActive !== false)]) }));
+        fn({ execute: lock, update: () => chain(replaced), insert: () => chain([created(isActive !== false)]) }));
       return run('manage_audit_baselines', {
         action: 'create', name: 'B', osType: 'windows', profile: 'custom', settings: { a: 1 }, ...(isActive === undefined ? {} : { isActive }),
       });
     };
+
+    it('takes the lock, and the audit entry names the baseline that was switched off', async () => {
+      lock.mockClear();
+      const replaced = [{ id: 'old-1', name: 'Previous' }];
+      await create(true, replaced);
+      expect(lock).toHaveBeenCalledTimes(1);
+      expect(h.audit).toHaveBeenLastCalledWith(expect.objectContaining({
+        action: 'audit.baseline.create', details: expect.objectContaining({ switchedOff: replaced }),
+      }));
+    });
 
     it('an inactive baseline enqueues nothing', async () => {
       const out = await create(false);
@@ -465,6 +618,35 @@ describe('W11 review follow-ups', () => {
       expect(out.error).toBe('Operation failed. Check server logs for details.');
       expect(out.updated).toBeUndefined();
       expect(loggedNoRow('signer group update')).toBe(true);
+    });
+  });
+
+  describe('manage_pam_rules updates in the Quick Support org', () => {
+    const QUICK_SUPPORT = { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' };
+
+    it('update_rule is refused and writes nothing', async () => {
+      h.managedOrg.mockResolvedValue(QUICK_SUPPORT);
+      const existing = { id: POLICY, orgId: ORG, siteId: null, name: 'r', enabled: true, verdict: 'require_approval', suspendedVerdict: null, matchHash: 'a'.repeat(64) };
+      const update = vi.fn(() => chain([existing]));
+      const selects = [[existing], []];
+      h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+        fn({ select: () => chain(selects.shift() ?? []), update }));
+      const out = await run('manage_pam_rules', { action: 'update_rule', ruleId: POLICY, name: 'renamed' });
+      expect(out.code).toBe('ORG_PROTECTED');
+      expect(h.managedOrg).toHaveBeenCalledWith(ORG);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('update_signer_group is refused and writes nothing', async () => {
+      h.managedOrg.mockResolvedValue(QUICK_SUPPORT);
+      const existing = { id: POLICY, orgId: ORG, name: 'g' };
+      const update = vi.fn(() => chain([existing]));
+      h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+        fn({ select: () => chain([existing]), update }));
+      const out = await run('manage_pam_rules', { action: 'update_signer_group', signerGroupId: POLICY, name: 'renamed' });
+      expect(out.code).toBe('ORG_PROTECTED');
+      expect(h.managedOrg).toHaveBeenCalledWith(ORG);
+      expect(update).not.toHaveBeenCalled();
     });
   });
 

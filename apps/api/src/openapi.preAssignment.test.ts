@@ -8,6 +8,8 @@ describe('pre-assignment OpenAPI registration', () => {
     ['/pre-assignment/devices/{id}/assign', 'post', 'assignParkedDevice'],
     ['/pre-assignment/devices/assign-bulk', 'post', 'assignParkedDevicesBulk'],
     ['/pre-assignment/switch', 'post', 'setPreAssignmentSwitch'],
+    ['/pre-assignment/technician-access', 'post', 'setHoldingAreaTechnicianAccess'],
+    ['/pre-assignment/access', 'get', 'getHoldingAreaAccess'],
     ['/pre-assignment/deploy-keys/{deployKeyId}/expire-devices', 'post', 'expireDevicesParkedByDeployKey'],
     ['/pre-assignment/deploy-keys', 'get', 'listDeployKeys'],
     ['/pre-assignment/deploy-keys', 'post', 'mintDeployKey'],

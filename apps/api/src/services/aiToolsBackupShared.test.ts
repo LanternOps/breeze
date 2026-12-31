@@ -4,6 +4,7 @@ vi.mock('../db', () => ({
   db: { select: vi.fn() },
 }));
 
+import { backupSnapshots } from '../db/schema';
 import { db } from '../db';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import type { AuthContext } from '../middleware/auth';
@@ -50,6 +51,20 @@ function mockSnapshotThenSourceDevice(snapshot: Record<string, unknown> | undefi
 
 describe('loadSnapshotWithSiteAccess', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('explains why a private checkpoint cannot be restored even after the series ends', async () => {
+    mockSnapshotThenSourceDevice({...snapshotRow, coverageKind: 'seed_checkpoint',
+      metadata: {privateSeedCheckpoint: true}, seedSeriesId: null}, 'site-A');
+    expect(await loadSnapshotWithSiteAccess(makeAuth(['site-A']), 's1')).toEqual({
+      error: 'This checkpoint contains only part of a backup and cannot be restored. Choose a complete backup.',
+    });
+  });
+
+  it('selects checkpoint coverage for authorized restore tools', async () => {
+    mockSnapshotThenSourceDevice({ ...snapshotRow, coverageKind: 'seed_checkpoint' }, 'site-A');
+    await loadSnapshotWithSiteAccess(makeAuth(['site-A']), 's1');
+    expect(mockDb.select.mock.calls[0]?.[0].coverageKind).toBe(backupSnapshots.coverageKind);
+  });
 
   it('denies a cross-site snapshot for a site-restricted caller (source in a forbidden site)', async () => {
     mockSnapshotThenSourceDevice(snapshotRow, 'site-B');

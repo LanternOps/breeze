@@ -7,6 +7,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { pgErrorCode } from '../utils/pgErrors';
 import { buildDiscoveryReport, type DiscoveryReport } from '../services/aiToolDiscoveryReport';
 import { loadDiscoveryRegistry, readDiscoveryRows, type DiscoveryRows } from '../services/aiToolDiscoveryInputs';
+import { aiSessionContentVisible } from '../services/aiSessionContentAccess';
 import { resolveTopologySessionVisibility, topologySessionCondition } from '../services/topology/aiSessionAccess';
 
 /**
@@ -21,7 +22,9 @@ import { resolveTopologySessionVisibility, topologySessionCondition } from '../s
  *
  * The report is always built in per-org mode, so it carries the top empty
  * search queries (users' words, redacted and bounded at write time): the
- * caller already holds `ai_sessions:read_all` for that org (spec §3.5). The
+ * caller already holds `ai_sessions:read_all` for that org (spec §3.5). An
+ * organization login gets the words only of sessions it may read
+ * (`aiSessionContentAccess.ts`). The
  * raw `candidates` list is never returned; the response is an allowlist of
  * the report's keys, so a key later added to the report does not reach the
  * wire by default.
@@ -154,7 +157,7 @@ export function registerAiToolDiscoveryRoute(routes: Hono): void {
       const condition = topologySessionCondition(await resolveTopologySessionVisibility(auth));
       let rows: DiscoveryRows;
       try {
-        rows = await readDiscoveryRowsBounded({ sessions: { orgId, condition }, since, until });
+        rows = await readDiscoveryRowsBounded({ sessions: { orgId, condition, contentVisible: auth.scope === 'organization' ? aiSessionContentVisible(auth) : undefined }, since, until });
       } catch (err) {
         // Outside the savepoint, so the failed read stays there and the request
         // transaction can still commit (docs/agents/tenancy-rls.md). 57014 is

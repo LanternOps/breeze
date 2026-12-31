@@ -1,3 +1,5 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRedis } from '../redis';
@@ -26,7 +28,7 @@ const principal = { principalKey: 'owner', principalKind: 'windows_sid' as const
 const ticketId = 'ticket';
 const request = { id: crypto.randomUUID(), number: 'TK-42', subject: 'Help', state: 'open' as const,
   createdAt: '2026-12-01', lastActivityAt: '2026-12-01', lastReplyBy: null, lastReplyAt: null,
-  activitySeq: '10', unread: true };
+  startedBy: null, activitySeq: '10', unread: true };
 let inTransaction = false;
 async function inHelper<T>(read: () => Promise<T>) {
   inTransaction = true;
@@ -41,6 +43,42 @@ beforeEach(() => {
   detail.mockResolvedValue({ ...request, ticketId });
   execute.mockResolvedValue([{ id: 'reply', from: 'staff', authorName: 'Pat', body: 'Hello',
     attachments: [], createdAt: '2026-12-01' }]);
+});
+
+const opening = { id: 'first', from: 'staff', authorName: 'Sam', body: 'Hello', attachments: [], createdAt: request.createdAt };
+
+it('shows only the real technician opening until the person replies', async () => {
+  const technician = { ...request, startedBy: { name: 'Sam' }, ticketId };
+  detail.mockResolvedValueOnce(technician);
+  execute.mockResolvedValueOnce([opening]);
+  expect(await view()).toMatchObject({ request: { startedBy: { name: 'Sam' } }, messages: [opening] });
+  expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0] as SQL).params).toContain(501);
+});
+
+it('reads the starter from the surviving head when opening a merged or continued request', async () => {
+  const id = crypto.randomUUID();
+  head.mockResolvedValueOnce(id);
+  detail.mockResolvedValueOnce({ ...request, id, startedBy: { name: 'Sam' }, ticketId });
+  execute.mockResolvedValueOnce([opening, { ...opening, id: 'continuation', from: 'you', body: 'Follow-up' }]);
+  expect(await view()).toMatchObject({ request: { id, startedBy: { name: 'Sam' } },
+    messages: [opening, { from: 'you', body: 'Follow-up' }] });
+  expect(detail).toHaveBeenCalledWith(device, principal, id);
+});
+
+it('retains the starter and newest 500 comments when a technician opening scrolls out', async () => {
+  const technician = { ...request, startedBy: { name: 'Sam' }, ticketId };
+  detail.mockResolvedValueOnce(technician);
+  const replies = Array.from({ length: 500 }, (_, i) => ({ ...opening, id: String(i) }));
+  execute.mockResolvedValueOnce([opening, ...replies]);
+  expect(await view()).toMatchObject({ request: { startedBy: { name: 'Sam' } }, truncated: true, messages: replies });
+});
+
+it('uses the projected role for email and portal replies after a form opening', async () => {
+  const messages = [{ ...opening, from: 'you' }, { ...opening, id: 'email', from: 'you' },
+    { ...opening, id: 'participant', authorName: 'Lee' }];
+  execute.mockResolvedValueOnce(messages);
+  expect(await view()).toMatchObject({ request: { startedBy: null }, messages });
+  expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0] as SQL).sql).toContain('"author_role"');
 });
 
 it('the thread reports live while present and null after leave', async () => {
@@ -131,4 +169,13 @@ describe('GET /helper/requests/:id', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ live: { name: '' } });
   });
+});
+
+it('pins the person opening in slot zero when startedBy is undefined', async () => {
+  const summary = { ...request, ticketId };
+  Reflect.deleteProperty(summary, 'startedBy');
+  detail.mockResolvedValueOnce(summary);
+  const first = { ...opening, from: 'you' };
+  execute.mockResolvedValueOnce([first, ...Array.from({ length: 500 }, (_, i) => ({ ...opening, id: String(i) }))]);
+  expect((await view())?.messages[0]).toEqual(first);
 });

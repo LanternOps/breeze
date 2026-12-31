@@ -148,3 +148,13 @@ describe('TicketApprovalsPanel', () => {
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 });
+
+it('writes dates in the language and clock of the person', () => {
+  window.localStorage.setItem('breeze.locale', 'de-DE');
+  try {
+    render(<TicketApprovalsPanel summary={summaryWith([req()])} onChanged={vi.fn()} />);
+    expect(screen.getByTestId('approval-expires-req-1')).toHaveTextContent('13.10.2026');
+  } finally {
+    window.localStorage.removeItem('breeze.locale');
+  }
+});

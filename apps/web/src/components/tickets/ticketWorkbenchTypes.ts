@@ -9,7 +9,9 @@ export type TFunction = ReturnType<typeof useTranslation>['t'];
 export interface BlockedCurrencyGroup { currencyCode: string; count: number; amount: string }
 /** Mirrors MissingRateEntry (invoiceService.ts, #3776 review #1): a billable time
  *  entry with no hourly rate. Never billed at zero — set a rate and assemble again. */
-export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string }
+export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string;
+  /** The timesheet day (`YYYY-MM-DD`) and technician of the entry; absent on an older API. */
+  day?: string; technicianId?: string }
 /** POST /tickets/:id/invoice success body. `blockedByCurrency` / `missingRate`
  *  are non-empty on a PARTIAL success: the draft exists but those rows were
  *  left out of it (review #3). */
@@ -69,7 +71,11 @@ export type TicketReplyState = {
   lastHold: TicketReplyHoldCode | null;
 };
 
-export type UserOption = { id: string; name: string | null; email: string };
+export type UserOption = { id: string; name: string | null; email: string; status?: string };
+
+/** The people a ticket can be given to: those who can sign in, not the invited or disabled. */
+export const assignableUsers = <U extends { status?: string }>(users: readonly U[]): U[] =>
+  users.filter((u) => u.status === undefined || u.status === 'active');
 export type OrgOption = { id: string; name: string; currencyCode?: string };
 
 export const STATUS_OPTIONS: TicketStatus[] = ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'];

@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // `useAuthStore` is a zustand selector hook; the page reads only
 // `user.canManagePartnerWide` from it (epic #2135 ownerScope gate).
 const authUser: { canManagePartnerWide?: boolean } = {};
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -77,7 +78,7 @@ function installFetchRouter(routes: Record<string, unknown>, recorded: RecordedR
       return makeResponse(routes[key]);
     }
     if (url.startsWith('/psa/tickets')) {
-      return makeResponse({ data: [] });
+      return makeResponse({ data: [], pagination: { total: 0 } });
     }
     throw new Error(`Unexpected fetchWithAuth call: ${key}`);
   });
@@ -108,7 +109,8 @@ describe('PsaConnectionsPage alert tickets', () => {
         'GET /psa/connections': {
           data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active' }],
         },
-        'GET /psa/tickets?limit=25': {
+        'GET /psa/tickets?page=1&limit=25&includeCounts=true': {
+          pagination: { total: 1 },
           data: [{
             id: 'm-1',
             psaId: 'c-1',
@@ -132,6 +134,44 @@ describe('PsaConnectionsPage alert tickets', () => {
     const ticketLink = await screen.findByRole('link', { name: 'CW-8841' });
     expect(screen.getByText('CW Prod')).toBeInTheDocument();
     expect(within(ticketLink.closest('tr') as HTMLElement).getByText('ConnectWise')).toBeInTheDocument();
+  });
+
+  it('says that the tickets could not be read, not that there are none, and reads them again on Retry', async () => {
+    installFetchRouter({ 'GET /psa/connections': { data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active' }] } }, []);
+    const base = fetchWithAuthMock.getMockImplementation() as typeof fetchWithAuth;
+    let fail = true;
+    fetchWithAuthMock.mockImplementation(async (url, init) =>
+      fail && String(url).startsWith('/psa/tickets') ? makeResponse({ error: 'boom' }, false, 500) : base(url, init));
+
+    render(<PsaConnectionsPage />);
+
+    const retry = await screen.findByTestId('psa-tickets-error-retry');
+    expect(screen.getByText('CW Prod')).toBeInTheDocument();
+    expect(screen.queryByText('No PSA tickets')).toBeNull();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText('No PSA tickets')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['partner', /stops new alert tickets.*after resume/i],
+    ['organization', /create no alert tickets, so pause stops nothing/i],
+  ])('says what Pause stops for a connection of the %s', async (ownerScope, text) => {
+    installFetchRouter({ 'GET /psa/connections': { data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active', ownerScope }] } }, []);
+    render(<PsaConnectionsPage />);
+    expect(await screen.findByTestId('psa-pause-help')).toHaveTextContent(text);
+  });
+
+  it('a test that passes but leaves alert tickets paused says so', async () => {
+    installFetchRouter({
+      'GET /psa/connections': { data: [{ id: 'c1', provider: 'jira', name: 'Primary', status: 'active' }] },
+      'GET /psa/connections/c1': { data: { id: 'c1', provider: 'jira', name: 'Primary', status: 'active', settings: {}, credentials: {}, hasCredentials: true, credentialFields: {} } },
+      'POST /psa/connections/c1/test': { success: true, message: 'Credentials verified', warning: 'not resumed' },
+    }, []);
+    render(<PsaConnectionsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
+    fireEvent.click(await screen.findByTestId('psa-test-connection'));
+    expect(await screen.findByTestId('psa-test-warning')).toHaveTextContent(/alert tickets are still paused/i);
   });
 });
 
@@ -244,10 +284,6 @@ describe('PsaConnectionsPage round-trip contract', () => {
     expect(request.method).toBe('PATCH');
     expect(request.body).toEqual({
       name: 'Renamed',
-      credentials: {
-        baseUrl: 'https://acme.atlassian.net',
-        username: 'admin@acme.com',
-      },
       // #9947: stored sync keys are neither echoed back nor overwritten — the
       // server-side PATCH merge keeps whatever is already stored.
       settings: {
@@ -258,9 +294,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
     // the server-side merge keeps the stored values.
     const body = request.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('provider');
-    expect(body.credentials).not.toHaveProperty('apiToken');
-    expect(body.credentials).not.toHaveProperty('password');
-    expect(body.credentials).not.toHaveProperty('clientSecret');
+    expect(body).not.toHaveProperty('credentials');
   });
 
   it('renders the ConnectWise-specific credential fields and nests them in the payload', async () => {

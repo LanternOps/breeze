@@ -37,7 +37,8 @@ export class WispPreviewError extends Error {
  *
  * #10973: a refresh names its grant (`refreshGrantId`), so the server's hash
  * covers the unattended-reads switch the grant already has; `unattendedReads`
- * asks for the ceiling that turns it on.
+ * asks for the ceiling that turns it on, `unattendedEventLogs` for the one that
+ * also covers the named event logs.
  */
 export async function mintWispGrantStepUp(input: {
   partnerId: string;
@@ -45,6 +46,7 @@ export async function mintWispGrantStepUp(input: {
   reauth: StepUpReauth;
   refreshGrantId?: string;
   unattendedReads?: boolean;
+  unattendedEventLogs?: boolean;
   /** W03b: raising the level; it is in the previewed snapshot and so in the hash the proof is bound to. */
   assessmentAutonomy?: 'act_within_policy';
 }): Promise<string> {
@@ -52,6 +54,7 @@ export async function mintWispGrantStepUp(input: {
   if (input.orgId) params.set('orgId', input.orgId);
   if (input.refreshGrantId) params.set('grantId', input.refreshGrantId);
   if (input.unattendedReads) params.set('unattendedReads', 'true');
+  if (input.unattendedEventLogs) params.set('unattendedEventLogs', 'true');
   if (input.assessmentAutonomy) params.set('assessmentAutonomy', input.assessmentAutonomy);
   const query = params.size > 0 ? `?${params.toString()}` : '';
   // The URL owns the scope: a partner-wide preview (no orgId) must not pick up
@@ -132,6 +135,7 @@ export function wispStateFromThread(body: unknown): NonNullable<WispState> | nul
     console.error('[wispGrant] spend meter fields malformed; hiding the meter', { spentTodayCents: grant.spentTodayCents, budgetResetsAt: grant.budgetResetsAt });
   }
   // Absent key = unknown (left undefined, WispGrantPauseControl looks it up); present = authoritative.
+  if (grant && 'unattendedEventLogs' in grant) optional.unattendedEventLogs = grant.unattendedEventLogs === true;
   if (grant && 'pausedReason' in grant) optional.pausedReason = str(grant.pausedReason);
   // #11145: anything else (an older API) stays unknown: a chat surface then claims nothing rather than a default.
   if (FIRST_LOOK_STATES.has(data?.firstLookState)) optional.firstLookState = data?.firstLookState as WispFirstLookState;

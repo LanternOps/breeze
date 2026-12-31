@@ -3,6 +3,7 @@ package userhelper
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,22 @@ func TestLegacyPamDialogContentIsUnchanged(t *testing.T) {
 	}
 	if !reflect.DeepEqual(c.Fields, pamDialogFields(req)) {
 		t.Fatalf("legacy fields = %+v", c.Fields)
+	}
+}
+
+// #12647: an auto-approved request still needs the user's click, so the
+// dialog must say IT already approved it rather than read as a pending ask.
+func TestAutoApprovedPamDialogContent(t *testing.T) {
+	req := ipc.PamRequestDialog{ExePath: `C:\Windows\System32\mmc.exe`, AutoApproved: true, TimeoutSeconds: 90}
+	c := pamDialogContentFromRequest(req)
+	if c.Headline != "Run mmc.exe as administrator?" || c.Subline != "Breeze: your IT policy allows this to run as administrator." {
+		t.Fatalf("auto-approved headline/subline = %q / %q", c.Headline, c.Subline)
+	}
+	if c.ApproveLabel != "&Run as administrator" || c.DenyLabel != "&Cancel" {
+		t.Fatalf("auto-approved labels = %q %q", c.ApproveLabel, c.DenyLabel)
+	}
+	if body := buildPamDialogBody(req); !strings.Contains(body, "Breeze: your IT policy allows this to run as administrator.") || !strings.HasSuffix(body, "Run mmc.exe as administrator?") {
+		t.Fatalf("auto-approved fallback body = %q", body)
 	}
 }
 

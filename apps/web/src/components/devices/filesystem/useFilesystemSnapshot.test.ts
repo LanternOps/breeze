@@ -46,9 +46,9 @@ describe('useFilesystemSnapshot', () => {
     expect(snapshotUrl).toBe('/devices/dev-1/filesystem?path=C%3A%5C');
   });
 
-  it('treats a 404 as "no snapshot for this path", not as an error', async () => {
+  it('treats a 200 with null data as "no snapshot for this path", not as an error', async () => {
     routeByUrl({
-      '/filesystem?path=': json({ error: 'No filesystem analysis available yet' }, 404),
+      '/filesystem?path=': json({ success: true, data: null, scanPath: 'D:\\' }),
       '/commands?limit=': json({ data: [] }),
     });
 
@@ -57,6 +57,19 @@ describe('useFilesystemSnapshot', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.snapshot).toBeNull();
     expect(result.current.error).toBeNull();
+  });
+
+  it('surfaces a 404 (device not found) as an error, not as the empty state', async () => {
+    routeByUrl({
+      '/filesystem?path=': json({ success: false, error: 'Device not found' }, 404),
+      '/commands?limit=': json({ data: [] }),
+    });
+
+    const { result } = renderHook(() => useFilesystemSnapshot('dev-1', 'D:\\'));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.snapshot).toBeNull();
+    expect(result.current.error).toEqual({ kind: 'notFound', message: 'Device not found', retryable: false });
   });
 
   it('derives threshold events from the command list', async () => {
@@ -85,7 +98,7 @@ describe('useFilesystemSnapshot', () => {
     const { result } = renderHook(() => useFilesystemSnapshot('dev-1', 'C:\\'));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe('boom');
+    expect(result.current.error).toEqual({ kind: 'error', message: 'boom', retryable: true });
     expect(result.current.snapshot).toBeNull();
   });
 

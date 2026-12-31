@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CalendarClock, FileText, Lock } from 'lucide-react';
+import { CalendarClock, FileText, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 
 /** `GET /reports?orgId=<orgId>` row — only the fields this read-only view shows. */
@@ -32,9 +33,24 @@ export interface ReportHistoryRun {
 
 type LoadState =
   | { kind: 'loading' }
-  | { kind: 'loaded'; definitions: ReportHistoryDefinition[]; runs: ReportHistoryRun[] }
+  | {
+      kind: 'loaded';
+      definitions: ReportHistoryDefinition[];
+      runs: ReportHistoryRun[];
+      /** How many there are in all; null when the answer does not say. */
+      definitionsTotal: number | null;
+      runsTotal: number | null;
+    }
   | { kind: 'forbidden' }
-  | { kind: 'error' };
+  | { kind: 'error'; error: LoadError | null };
+
+interface ListAnswer {
+  data?: unknown;
+  pagination?: { total?: unknown };
+}
+
+const totalOf = (answer: ListAnswer): number | null =>
+  typeof answer.pagination?.total === 'number' ? answer.pagination.total : null;
 
 /**
  * Read-only report history for an inactive organization (#6771).
@@ -72,19 +88,24 @@ export default function OrgReportHistory({
         try {
           const [defRes, runRes] = await Promise.all([orgFetch('/reports'), orgFetch('/reports/runs?limit=25')]);
           if (defRes.status === 403 || runRes.status === 403) return { kind: 'forbidden' };
-          if (!defRes.ok || !runRes.ok) return { kind: 'error' };
+          const failed = !defRes.ok ? defRes : !runRes.ok ? runRes : null;
+          if (failed) {
+            return { kind: 'error', error: loadErrorFromStatus(failed.status, await failed.json().catch(() => undefined)) };
+          }
           const [defJson, runJson] = (await Promise.all([defRes.json(), runRes.json()])) as [
-            { data?: unknown },
-            { data?: unknown },
+            ListAnswer,
+            ListAnswer,
           ];
           return {
             kind: 'loaded',
             definitions: Array.isArray(defJson.data) ? (defJson.data as ReportHistoryDefinition[]) : [],
             runs: Array.isArray(runJson.data) ? (runJson.data as ReportHistoryRun[]) : [],
+            definitionsTotal: totalOf(defJson),
+            runsTotal: totalOf(runJson),
           };
         } catch (err) {
           console.error('[OrgReportHistory] failed to load report history', err);
-          return { kind: 'error' };
+          return { kind: 'error', error: loadErrorFromThrown(err) };
         }
       })(),
     );
@@ -92,10 +113,14 @@ export default function OrgReportHistory({
     setState(result);
   }, [latest, orgFetch]);
 
-  useEffect(() => {
+  const start = useCallback(() => {
     setState({ kind: 'loading' });
     void load();
-  }, [load, orgId]);
+  }, [load]);
+
+  useEffect(() => {
+    start();
+  }, [start, orgId]);
 
   const scheduleLabel = (schedule: string) =>
     t(/* i18n-dynamic */ `reports:reports.reportsList.schedules.${schedule}`, { defaultValue: schedule });
@@ -131,10 +156,16 @@ export default function OrgReportHistory({
       )}
 
       {state.kind === 'error' && (
-        <p data-testid="org-report-history-error" className="flex items-center gap-1.5 px-4 py-4 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4" aria-hidden="true" />
-          {tr('error')}
-        </p>
+        <div className="px-4 py-4">
+          <ErrorState
+            testId="org-report-history-error"
+            size="sm"
+            kind={state.error?.kind === 'timeout' ? 'timeout' : 'error'}
+            title={tr('error')}
+            message={state.error?.message}
+            onRetry={!state.error || state.error.retryable ? start : undefined}
+          />
+        </div>
       )}
 
       {state.kind === 'loaded' && state.definitions.length === 0 && state.runs.length === 0 && (
@@ -172,6 +203,11 @@ export default function OrgReportHistory({
                 ))}
               </ul>
             )}
+            {state.definitionsTotal !== null && state.definitionsTotal > state.definitions.length && (
+              <p data-testid="org-report-history-definitions-more" className="mt-2 text-xs text-muted-foreground">
+                {tr('definitionsMore', { shown: state.definitions.length, count: state.definitionsTotal })}
+              </p>
+            )}
           </div>
 
           <div className="px-4 py-3">
@@ -196,6 +232,11 @@ export default function OrgReportHistory({
                   </li>
                 ))}
               </ul>
+            )}
+            {state.runsTotal !== null && state.runsTotal > state.runs.length && (
+              <p data-testid="org-report-history-runs-more" className="mt-2 text-xs text-muted-foreground">
+                {tr('runsMore', { shown: state.runs.length, count: state.runsTotal })}
+              </p>
             )}
           </div>
         </div>

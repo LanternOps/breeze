@@ -14,7 +14,7 @@
  * (plus an optional extra condition on `ai_sessions`, such as the topology
  * site filter).
  */
-import { and, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents } from '../db/schema/ai';
 import { isMcpInputValidationErrorText } from './aiSessionAutoFlag';
@@ -27,7 +27,12 @@ export type DiscoveryRows = Pick<
 >;
 
 /** Which sessions the reads cover: one org's (optionally narrowed further), or every session the context can see. */
-export type DiscoverySessionScope = { orgId: string; condition?: SQL } | 'all';
+export type DiscoverySessionScope = {
+  orgId: string;
+  condition?: SQL;
+  /** Which of those sessions' search words the caller may read (`aiSessionContentAccess.ts`); absent = all. */
+  contentVisible?: SQL<boolean>;
+} | 'all';
 
 const SESSION_CHUNK = 500;
 
@@ -54,7 +59,13 @@ export async function readDiscoveryRows(opts: {
       .where(and(eq(aiSessions.orgId, opts.sessions.orgId), opts.sessions.condition));
 
   const searchEvents = await db
-    .select()
+    .select(opts.sessions === 'all' || !opts.sessions.contentVisible ? getTableColumns(aiToolSearchEvents) : {
+      ...getTableColumns(aiToolSearchEvents),
+      // The words of a session whose text the caller may not read; its counts stay.
+      query: sql<string | null>`CASE WHEN EXISTS (
+        SELECT 1 FROM "ai_sessions" WHERE "ai_sessions"."id" = "ai_tool_search_events"."session_id" AND ${opts.sessions.contentVisible}
+      ) THEN "ai_tool_search_events"."query" END`,
+    })
     .from(aiToolSearchEvents)
     .where(and(
       gte(aiToolSearchEvents.createdAt, since),

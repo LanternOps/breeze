@@ -39,6 +39,11 @@ vi.mock('../services/sentry', () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...(args as [])),
 }));
 
+// Opens its own system contexts, so the cycle does not wrap it: one call here stands for its pass.
+vi.mock('../services/patchSettledInstalls', () => ({
+  closeSettledPatchInstalls: () => withSystemMock(),
+}));
+
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
 import {

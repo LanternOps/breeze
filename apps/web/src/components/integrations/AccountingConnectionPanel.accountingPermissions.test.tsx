@@ -31,6 +31,7 @@ vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));
 vi.mock("../../lib/authScope", () => ({
   loginPathWithNext: () => "/login?next=/integrations",
   getJwtClaims: () => ({ scope: "partner", orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
 }));
 
 import AccountingConnectionPanel from "./AccountingConnectionPanel";

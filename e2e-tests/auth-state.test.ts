@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   hasRefreshCookie,
+  persistStorageState,
   REFRESH_COOKIE_NAME,
   snapshotAfterMountRefresh,
   trackRefreshes,
@@ -164,5 +167,76 @@ describe('snapshotAfterMountRefresh (#9252)', () => {
     page.emit('response', { request: () => login, status: () => 500 });
     expect(tracker.starts).toBe(0);
     expect(tracker.failures).toEqual([]);
+  });
+});
+
+describe('persistStorageState (#12618)', () => {
+  type Handler = (arg: any) => void;
+  const refreshReq = () => ({
+    method: () => 'POST',
+    url: () => 'http://x.test/api/v1/auth/refresh',
+    failure: () => null,
+  });
+  // A context whose page ended on a full load: its refresh is on the wire, the
+  // server has rotated, and the new cookie lands only when the response does.
+  function fakeContext() {
+    const handlers = new Map<string, Handler[]>();
+    const routes: Array<(route: { request(): unknown }) => void> = [];
+    let refresh = 'pre-rotation';
+    const ctx = {
+      on(event: string, h: Handler) {
+        handlers.set(event, [...(handlers.get(event) ?? []), h]);
+      },
+      emit(event: string, arg: unknown) {
+        for (const h of handlers.get(event) ?? []) h(arg);
+      },
+      route: vi.fn(async (_url: string, h: (route: { request(): unknown }) => void) => {
+        routes.push(h);
+      }),
+      storageState: async () => ({ cookies: [{ name: REFRESH_COOKIE_NAME, value: refresh }] }),
+      rotate() {
+        refresh = 'post-rotation';
+      },
+      issue(req: unknown) {
+        ctx.emit('request', req);
+        for (const h of routes) h({ request: () => req });
+      },
+    };
+    return ctx;
+  }
+  const statePath = () => path.join(mkdtempSync(path.join(tmpdir(), 'auth-state-')), 'worker-0.json');
+  const saved = (p: string) => JSON.parse(readFileSync(p, 'utf8')).cookies[0].value;
+
+  it('waits for a refresh in flight before saving, so the next test gets the rotated cookie', async () => {
+    const ctx = fakeContext();
+    const tracker = trackRefreshes(ctx);
+    const req = refreshReq();
+    ctx.emit('request', req);
+    setTimeout(() => {
+      ctx.rotate();
+      ctx.emit('requestfinished', req);
+    }, 50);
+    const p = statePath();
+    expect(await persistStorageState(ctx as never, p, tracker)).toBe(true);
+    expect(saved(p)).toBe('post-rotation');
+  });
+
+  it('holds a refresh that starts after teardown begins instead of waiting on it', async () => {
+    const ctx = fakeContext();
+    const tracker = trackRefreshes(ctx);
+    const p = statePath();
+    const saving = persistStorageState(ctx as never, p, tracker);
+    ctx.issue(refreshReq());
+    expect(await saving).toBe(true);
+    expect(ctx.route).toHaveBeenCalledWith('**/auth/refresh', expect.any(Function));
+    expect(saved(p)).toBe('pre-rotation');
+  });
+
+  it('does not save when a refresh is still in flight at the deadline', async () => {
+    const ctx = fakeContext();
+    const tracker = trackRefreshes(ctx);
+    ctx.emit('request', refreshReq());
+    const p = statePath();
+    expect(await persistStorageState(ctx as never, p, tracker, 50)).toBe(false);
   });
 });

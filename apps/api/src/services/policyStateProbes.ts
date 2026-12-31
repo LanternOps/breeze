@@ -33,6 +33,7 @@ import {
   isAllowedPolicyConfigProbe,
   isAllowedPolicyRegistryProbe,
 } from '../routes/agents/policyProbeSafety';
+import { POLICY_STATE_REGISTRY_VALUE_NAME_MAX_LENGTH } from '../routes/agents/policyStateLimits';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -101,7 +102,8 @@ export function derivePolicyStateProbesFromRules(rules: unknown): {
     if (type === 'registry_check') {
       const registryPath = readTrimmedString(rawRule.registryPath ?? rawRule.registry_path);
       const valueName = readTrimmedString(rawRule.registryValueName ?? rawRule.registry_value_name);
-      if (!registryPath || !valueName || !isAllowedPolicyRegistryProbe(registryPath)) {
+      if (!registryPath || !valueName || !isAllowedPolicyRegistryProbe(registryPath)
+        || valueName.length > POLICY_STATE_REGISTRY_VALUE_NAME_MAX_LENGTH) {
         continue;
       }
 

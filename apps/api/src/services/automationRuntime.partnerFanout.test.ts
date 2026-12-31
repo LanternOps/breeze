@@ -9,8 +9,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { resolveDeploymentTargetsMock } = vi.hoisted(() => ({
+const { resolveDeploymentTargetsMock, resolveWithWarningsMock } = vi.hoisted(() => ({
   resolveDeploymentTargetsMock: vi.fn(),
+  resolveWithWarningsMock: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -47,6 +48,10 @@ vi.mock('./eventBus', () => ({
 
 vi.mock('./deploymentEngine', () => ({
   resolveDeploymentTargets: resolveDeploymentTargetsMock,
+}));
+
+vi.mock('./deploymentTargetResolver', () => ({
+  resolveDeploymentTargetsWithWarnings: resolveWithWarningsMock,
 }));
 
 vi.mock('./scriptDispatch', () => ({
@@ -116,6 +121,7 @@ function boundValues(condition: unknown): string[] {
 
 beforeEach(() => {
   vi.mocked(db.select).mockReset();
+  resolveWithWarningsMock.mockReset();
   resolveDeploymentTargetsMock.mockReset();
 });
 
@@ -151,7 +157,7 @@ describe('resolveAutomationTargetDeviceIds — dual-ownership fan-out (#2133)', 
       .mockResolvedValueOnce(['device-1', 'device-shared'])
       .mockResolvedValueOnce(['device-2', 'device-shared']);
 
-    const targetConfig = { type: 'filter', filter: { operator: 'and', conditions: [] } };
+    const targetConfig = { type: 'all' };
     const result = await resolveAutomationTargetDeviceIds(
       baseAutomation({ orgId: null, partnerId: 'partner-1', conditions: targetConfig }),
     );
@@ -160,6 +166,49 @@ describe('resolveAutomationTargetDeviceIds — dual-ownership fan-out (#2133)', 
     expect(resolveDeploymentTargetsMock).toHaveBeenCalledWith({ orgId: 'org-1', targetConfig });
     expect(resolveDeploymentTargetsMock).toHaveBeenCalledWith({ orgId: 'org-2', targetConfig });
     expect(result.sort()).toEqual(['device-1', 'device-2', 'device-shared']);
+  });
+
+  describe('partner-wide filter target', () => {
+    const targetConfig = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } };
+    const resolve = () => {
+      mockSelectOnce([{ id: 'org-1' }, { id: 'org-2' }]);
+      return resolveAutomationTargetsDetailed(baseAutomation({ orgId: null, partnerId: 'partner-1', conditions: targetConfig }));
+    };
+    const devices = (...deviceIds: string[]) => ({ deviceIds, warnings: [], refusedGroups: [] });
+    const refused = (reason: string) => ({ deviceIds: [], warnings: [reason], refusedGroups: [], filterRefused: true });
+
+    it('is resolved in every member org and merged', async () => {
+      resolveWithWarningsMock.mockResolvedValueOnce(devices('device-1', 'device-shared')).mockResolvedValueOnce(devices('device-2', 'device-shared'));
+      const result = await resolve();
+      expect(resolveWithWarningsMock.mock.calls).toEqual([[{ orgId: 'org-1', targetConfig }], [{ orgId: 'org-2', targetConfig }]]);
+      expect(result).toEqual({ deviceIds: ['device-1', 'device-shared', 'device-2'], warnings: [], problems: [] });
+    });
+
+    it('refused in every org is one problem, not one per org', async () => {
+      resolveWithWarningsMock.mockResolvedValue(refused('no field of this filter can be used'));
+      expect(await resolve()).toEqual({ deviceIds: [], warnings: [], problems: ['no field of this filter can be used'] });
+    });
+
+    it('refused in some orgs is a warning, and the others run', async () => {
+      resolveWithWarningsMock.mockResolvedValueOnce(refused('group g1 is not in this organization')).mockResolvedValueOnce(devices('device-2'));
+      expect(await resolve()).toEqual({ deviceIds: ['device-2'], warnings: ['group g1 is not in this organization'], problems: [] });
+    });
+
+    it('with no member org, a filter on a refused field is still a problem and any other is not', async () => {
+      const inNoOrg = (field: string) => {
+        mockSelectOnce([]);
+        const filter = { operator: 'AND', conditions: [{ field, operator: 'equals', value: 'x' }] };
+        return resolveAutomationTargetsDetailed(baseAutomation({ orgId: null, partnerId: 'partner-1', conditions: { type: 'filter', filter } }));
+      };
+      expect(await inNoOrg('hostname')).toEqual({ deviceIds: [], warnings: [], problems: [expect.stringContaining('(hostname)')] });
+      expect(await inNoOrg('osType')).toEqual({ deviceIds: [], warnings: [], problems: [] });
+      expect(resolveWithWarningsMock).not.toHaveBeenCalled();
+    });
+
+    it('that matches no device is neither', async () => {
+      resolveWithWarningsMock.mockResolvedValue(devices());
+      expect(await resolve()).toEqual({ deviceIds: [], warnings: [], problems: [] });
+    });
   });
 
   it('partner-wide automation whose partner has no member orgs resolves zero devices', async () => {

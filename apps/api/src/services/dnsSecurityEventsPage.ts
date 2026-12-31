@@ -176,6 +176,7 @@ export function buildDnsEventsPageQuery(opts: DnsEventsPageOptions) {
       providerEventId: dnsSecurityEvents.providerEventId,
       metadata: dnsSecurityEvents.metadata,
       deviceHostname: devices.hostname,
+      deviceDisplayName: devices.displayName,
       cursorTs: cursorTsExpr,
     })
     .from(dnsSecurityEvents)

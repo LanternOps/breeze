@@ -5,6 +5,8 @@ import BackupTab, { buildInlineSettings, inflateSettings } from './BackupTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 import { fetchWithAuth } from '../../../stores/auth';
 import { resetHypervCheckpointAvailabilityCache } from '../../../hooks/useHypervCheckpointAvailability';
+import { BACKUP_APP_CACHE_EXCLUSIONS, BACKUP_APP_CACHE_EXCLUSION_GROUPS } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
 
 const saveMock = vi.fn();
 const removeMock = vi.fn();
@@ -12,6 +14,9 @@ const clearErrorMock = vi.fn();
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 vi.mock('./useFeatureLink', () => ({
@@ -307,6 +312,82 @@ describe('BackupTab', () => {
     await screen.findByText(unsupportedMessage);
     expect(screen.getByRole('button', { name: /Not tested here/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Failed$/i })).not.toBeInTheDocument();
+    // Not tested is not a success: no green box.
+    expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
+  });
+
+  it.each(['passes', 'fails to arrive'])('ignores a test of the older details that %s after they were changed', async (end) => {
+    const fallback = fetchMock.getMockImplementation()!;
+    let answer!: () => Promise<void>;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method;
+      if (url === '/backup/configs/config-1/test' && method === 'POST') {
+        return new Promise((resolve, reject) => {
+          answer = async () => (end === 'passes' ? resolve(await fallback(input, init)) : reject(new Error('offline')));
+        });
+      }
+      if (url === '/backup/configs/config-1' && method === 'PATCH') {
+        return makeJsonResponse({ ...baseConfig, name: 'Second S3', details: { ...baseConfig.details, bucket: 'other' } });
+      }
+      return fallback(input, init);
+    });
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
+    fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await screen.findByText(/Second S3/i);
+    await act(async () => { await answer(); });
+    expect(screen.getByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Connection succeeded|test failed/i)).toBeNull();
+    // The list keeps the details that were saved.
+    expect(screen.getByText(/Second S3/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Primary S3/i)).toBeNull();
+  });
+
+  it('a destination whose details were changed after a passed test is not shown as tested', async () => {
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/backup/configs/config-1' && (init as RequestInit | undefined)?.method === 'PATCH'
+        ? makeJsonResponse({ ...baseConfig, details: { ...baseConfig.details, bucket: 'other' } })
+        : fallback(input, init),
+    );
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await screen.findByText(/Connection succeeded/i);
+    fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
+    fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    expect(await screen.findByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Connection succeeded/i)).toBeNull();
+  });
+
+  it.each([
+    ['hyperv', 'VM-Dev-01, VM-Test-02', 'excludeVms', ['VM-A', 'VM-B']],
+    ['mssql', 'tempdb, model', 'excludeDatabases', ['VM-A', 'VM-B']],
+  ])('%s: a second name can be typed after a comma', async (mode, placeholder, key, names) => {
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={{ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, backupMode: mode, targets: {} } }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+    await screen.findByText(/Primary S3/i);
+    const field = screen.getByPlaceholderText(placeholder) as HTMLInputElement;
+    for (const text of ['VM-A', 'VM-A,', 'VM-A, ', 'VM-A, VM-B']) {
+      fireEvent.change(field, { target: { value: text } });
+      expect(field.value).toBe(text);
+    }
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(JSON.stringify(saveMock.mock.calls[0])).toContain(JSON.stringify({ [key]: names }).slice(1, -1));
   });
 
   it('blocks raw save for invalid provider mode and allows downgrade save', async () => {
@@ -350,6 +431,169 @@ describe('BackupTab', () => {
     );
   });
 
+  describe('provider lock while the destinations are not known', () => {
+    const lockLink = (over: Record<string, unknown> = {}) => ({
+      ...baseLink,
+      inlineSettings: {
+        ...baseLink.inlineSettings,
+        ...over,
+        retention: { ...baseLink.inlineSettings.retention, immutabilityMode: 'provider', immutableDays: 30 },
+      },
+    });
+    const lockedConfig = {
+      ...baseConfig,
+      providerCapabilities: { objectLock: { supported: true, checkedAt: '2026-03-31T01:00:00Z', error: null } },
+    };
+    /** Answers the destination list with `answer`; everything else as before. */
+    const serveConfigs = (answer: () => Response | Promise<Response>) => {
+      const fallback = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input) === '/backup/configs' ? answer() : fallback(input, init));
+    };
+    const open = (link = lockLink(), orgId?: string | null) =>
+      render(<BackupTab policyId="policy-1" existingLink={link} linkedPolicyId={null} onLinkChanged={vi.fn()} orgId={orgId} />);
+    const expectNoClaim = () => {
+      expect(screen.queryByText(/Provider immutability is configured/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Retest config/i })).toBeNull();
+    };
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    const refused = /the backup destinations were not read when you pressed Save/i;
+
+    it('says that they are being read, and claims nothing about the provider', async () => {
+      let answer!: (r: Response) => void;
+      serveConfigs(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      open();
+      expectNoClaim();
+      expect(screen.getByTestId('backup-lock-destinations-loading')).toHaveTextContent(/reading the backup destinations/i);
+
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      expect(saveMock).not.toHaveBeenCalled();
+
+      await act(async () => answer(makeJsonResponse({ data: [lockedConfig] })));
+      await waitFor(() => expect(screen.queryByTestId('backup-lock-destinations-loading')).toBeNull());
+      expectNoClaim();
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention.immutabilityMode).toBe('provider');
+    });
+
+    it('says that they could not be read, and Retry reads them again', async () => {
+      let failing = true;
+      serveConfigs(() => (failing ? makeJsonResponse({}, false, 500) : makeJsonResponse({ data: [baseConfig] })));
+      open();
+      const error = await screen.findByTestId('backup-lock-destinations-error');
+      expect(error).toHaveTextContent(/not known whether the provider supports the chosen lock/i);
+      expectNoClaim();
+
+      failing = false;
+      fireEvent.click(screen.getByTestId('backup-lock-destinations-error-retry'));
+      // Now known, and this destination really has no verified lock.
+      expect(await screen.findByText(/Provider immutability is configured/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull();
+      expect(screen.getByRole('button', { name: /Save with application protection/i })).toBeInTheDocument();
+    });
+
+    // Its destinations are each organization's own default: the list read here
+    // (of the organization in the header, or none) says nothing about them.
+    it.each([
+      ['cannot be read', () => makeJsonResponse({ error: 'orgId is required for this scope' }, false, 400)],
+      ['is of one organization', () => makeJsonResponse({ data: [baseConfig] })],
+    ])('a partner-wide policy leaves it to each organization when the list %s, and keeps its lock', async (_why, answer) => {
+      serveConfigs(answer);
+      open(lockLink(), null);
+      await act(async () => {});
+      expect(screen.getByTestId('backup-lock-per-organization')).toHaveTextContent(/default destination of each organization/i);
+      expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull();
+      expectNoClaim();
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention.immutabilityMode).toBe('provider');
+    });
+
+    it('keeps saying that nothing was saved after they are read, until an edit or a save', async () => {
+      let failing = true;
+      serveConfigs(() => (failing ? makeJsonResponse({}, false, 500) : makeJsonResponse({ data: [lockedConfig] })));
+      open();
+      const retry = await screen.findByTestId('backup-lock-destinations-error-retry');
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      failing = false;
+      fireEvent.click(retry);
+      await waitFor(() => expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull());
+      expect(screen.getByTestId('feature-tab-error')).toHaveTextContent(refused);
+      expect(screen.getByTestId('save-blocked-hint')).toHaveTextContent(refused);
+      expect(saveMock).not.toHaveBeenCalled();
+
+      fireEvent.change(document.querySelector('option[value="provider"]')!.closest('select')!, { target: { value: 'application' } });
+      await waitFor(() => expect(screen.queryByText(refused)).toBeNull());
+    });
+
+    it('says "Not saved" once beside Save', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open();
+      await screen.findByTestId('backup-lock-destinations-error');
+      save();
+      const hint = await screen.findByTestId('save-blocked-hint');
+      expect(hint.textContent!.match(/not saved/gi)).toHaveLength(1);
+    });
+
+    it('refuses the organization default without a lock while they are not read, and saves nothing', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open({ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, backupProfileId: 'profile-1' }, featurePolicyId: 'profile-1' } as never);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/backup/configs', expect.anything()));
+      await act(async () => {});
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Pick a destination or set an org default/i)).toBeNull();
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    it('lets a stored provider lock be left and chosen back while they are not read', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open();
+      await screen.findByTestId('backup-lock-destinations-error');
+      const option = () => document.querySelector<HTMLOptionElement>('option[value="provider"]')!;
+      const select = option().closest('select')!;
+      expect(select).toHaveValue('provider');
+      fireEvent.change(select, { target: { value: 'application' } });
+      expect(option()).toBeEnabled();
+      fireEvent.change(select, { target: { value: 'provider' } });
+      expect(select).toHaveValue('provider');
+    });
+
+    it('offers no Retry when the user may not read them', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 403));
+      open();
+      expect(await screen.findByTestId('backup-lock-destinations-denied')).toHaveTextContent(/not known whether/i);
+      expect(screen.queryByTestId('backup-lock-destinations-error-retry')).toBeNull();
+      expectNoClaim();
+    });
+
+    it('does not call the organization default missing while the list is not read', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open({ ...lockLink({ backupProfileId: undefined }), featurePolicyId: null as never });
+      await screen.findByTestId('backup-lock-destinations-error');
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Pick a destination or set an org default/i)).toBeNull();
+    });
+
+    it('says why the provider lock cannot be chosen yet', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open(baseLink as never);
+      expect(await screen.findByText(/known once the backup destinations are read/i)).toBeInTheDocument();
+    });
+
+    it('does not promise that to a user who may not read them', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 403));
+      open(baseLink as never);
+      await screen.findByTestId('backup-destinations-denied');
+      expect(screen.queryByText(/known once the backup destinations are read/i)).toBeNull();
+    });
+  });
+
   it('blocks file-mode save with no backup paths and shows a friendly error', async () => {
     render(
       <BackupTab
@@ -375,7 +619,6 @@ describe('BackupTab', () => {
   });
 
   it('moves focus to the path field and explains next to Save when paths are missing (#11554)', async () => {
-    Element.prototype.scrollIntoView = vi.fn() as unknown as typeof Element.prototype.scrollIntoView;
     render(
       <BackupTab
         policyId="policy-1"
@@ -1277,6 +1520,140 @@ describe('BackupTab', () => {
     // Typing into the opened form is a real edit.
     fireEvent.change(screen.getByDisplayValue('Primary S3'), { target: { value: 'Renamed' } });
     expect(reporter).toHaveBeenCalledWith(true);
+  });
+
+  describe('Skip application caches (#14580)', () => {
+    const renderTab = (link: unknown) =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={link as never}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />,
+      );
+    const toggle = () => screen.getByRole('switch', { name: 'Skip application caches' });
+
+    it('renders on a file backup and is on for a policy saved before the setting existed', async () => {
+      renderTab(baseLink);
+      await screen.findByText('Primary S3');
+      expect(toggle().getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('saves on, top level, when left untouched', async () => {
+      renderTab(baseLink);
+      await screen.findByText('Primary S3');
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.skipAppCaches).toBe(true);
+      expect(payload.inlineSettings.targets).not.toHaveProperty('skipAppCaches');
+    });
+
+    it('saves off after the user turns it off, and leaves their own patterns as they are', async () => {
+      renderTab({
+        ...baseLink,
+        inlineSettings: { ...baseLink.inlineSettings, targets: { paths: ['C:/Data'], excludes: ['*.log'] } },
+      });
+      await screen.findByText('Primary S3');
+      fireEvent.click(toggle());
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.skipAppCaches).toBe(false);
+      expect(payload.inlineSettings.targets.excludes).toEqual(['*.log']);
+    });
+
+    it('shows a stored off as off', async () => {
+      renderTab({ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, skipAppCaches: false } });
+      await screen.findByText('Primary S3');
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('lists exactly the shared built-in patterns, grouped, behind a disclosure', async () => {
+      renderTab(baseLink);
+      await screen.findByText('Primary S3');
+      expect(screen.queryByTestId('backup-app-cache-list')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /what is skipped/i }));
+      const list = screen.getByTestId('backup-app-cache-list');
+      const shown = Array.from(list.querySelectorAll('[data-pattern]')).map((el) => el.getAttribute('data-pattern'));
+      expect(shown).toEqual([...BACKUP_APP_CACHE_EXCLUSIONS]);
+      expect(list.querySelectorAll('[data-group]').length).toBe(BACKUP_APP_CACHE_EXCLUSION_GROUPS.length);
+      expect(list.textContent).toContain('Google Chrome');
+      // Every shared group has its own translated label (the component falls
+      // back to the English one from the constant only as a safety net).
+      for (const group of BACKUP_APP_CACHE_EXCLUSION_GROUPS) {
+        expect(
+          i18n.exists(`policies:configurationPolicies.featureTabs.backupTab.appCacheGroups.${group.id}`),
+          group.id,
+        ).toBe(true);
+      }
+    });
+
+    it('a read-only viewer sees the list without opening it (#12469)', async () => {
+      render(
+        <FeatureReadOnlyContext.Provider value={true}>
+          <BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />
+        </FeatureReadOnlyContext.Provider>,
+      );
+      await screen.findByText('Primary S3');
+      expect(screen.getByTestId('backup-app-cache-list')).toBeTruthy();
+    });
+
+    it('is not shown for a Hyper-V or SQL Server backup', async () => {
+      for (const mode of ['hyperv', 'mssql']) {
+        const { unmount } = renderTab({
+          ...baseLink,
+          inlineSettings: { ...baseLink.inlineSettings, backupMode: mode, targets: {} },
+        });
+        await screen.findByText('Primary S3');
+        expect(screen.queryByRole('switch', { name: 'Skip application caches' }), mode).toBeNull();
+        unmount();
+      }
+    });
+
+    it('profile mode: shown when the profile backs up files, and saved on the link', async () => {
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (url === '/backup/configs' && method === 'GET') {
+          return makeJsonResponse({ data: [baseConfig] });
+        }
+        if (url === '/backup/profiles' && method === 'GET') {
+          return makeJsonResponse({
+            data: [
+              { id: 'prof-files', name: 'Files', partnerId: null, selections: { file: { enabled: true, paths: ['C:\\Users'] } }, isActive: true },
+              { id: 'prof-sql', name: 'SQL', partnerId: null, selections: { mssql: { enabled: true } }, isActive: true },
+            ],
+          });
+        }
+        return makeJsonResponse({}, false, 404);
+      });
+      renderTab(undefined);
+
+      fireEvent.click(await screen.findByRole('radio', { name: 'SQL' }));
+      expect(screen.queryByRole('switch', { name: 'Skip application caches' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Files' }));
+      expect(toggle().getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(toggle());
+      fireEvent.click(screen.getByRole('radio', { name: 'Primary S3' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.featurePolicyId).toBe('prof-files');
+      expect(payload.inlineSettings.skipAppCaches).toBe(false);
+    });
+
+    it('inflateSettings / buildInlineSettings carry it top level; absent reads as on', () => {
+      expect(inflateSettings(null).skipAppCaches).toBe(true);
+      expect(inflateSettings({}).skipAppCaches).toBe(true);
+      expect(inflateSettings({ skipAppCaches: false }).skipAppCaches).toBe(false);
+      const off = buildInlineSettings({ ...inflateSettings({}), skipAppCaches: false }, 'file', {});
+      expect(off.skipAppCaches).toBe(false);
+      expect(off.targets).not.toHaveProperty('skipAppCaches');
+    });
   });
 
   describe('Hyper-V staging location (#13128)', () => {

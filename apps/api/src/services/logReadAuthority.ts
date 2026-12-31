@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '../db';
@@ -7,6 +7,7 @@ import type { AuthContext } from '../middleware/auth';
 import { hasSatisfiedMfa, isInteractiveUserSession } from '../middleware/auth';
 import { ENABLE_2FA } from '../routes/auth/schemas';
 import { canAccessOrg, getUserPermissions, hasPermission, PERMISSIONS } from './permissions';
+import { getSecretDerivedKeyMaterials } from './secretCrypto';
 
 export interface LogReadAuthorityEnvelope {
   version: 1;
@@ -27,15 +28,34 @@ function normalizedSiteIds(siteIds: string[] | undefined): string[] | null {
   return siteIds === undefined ? null : Array.from(new Set(siteIds)).sort();
 }
 
+const AUTHORITY_KEY_DOMAIN = 'log-read-authority:v1';
+
 /**
- * Unkeyed integrity check, NOT a signature: it only proves the envelope's
- * fields have not been edited in transit through the queue. Authenticity comes
- * entirely from `revalidateLogReadAuthority`, which re-reads the live `users`
- * row (status, partner, auth/MFA epochs) and re-runs `canAccessOrg` +
- * `devices:execute` against uncached permissions before any read is authorized.
+ * HMAC-SHA256 over the envelope's fields under a server key derived from the
+ * secret encryption key (its own domain). The worker and the result route
+ * accept only an envelope whose fingerprint this server issued under a key it
+ * still holds. Deterministic for the same fields, which keeps the ad-hoc
+ * job's dedupe key stable.
+ *
+ * Authorization still comes from `revalidateLogReadAuthority`, which re-reads
+ * the live `users` row (status, partner, auth/MFA epochs) and re-runs
+ * `canAccessOrg` + `devices:execute` against uncached permissions.
  */
-function fingerprintAuthority(authority: UnsignedEnvelope): string {
-  return createHash('sha256').update(JSON.stringify(authority)).digest('hex');
+function fingerprintAuthority(authority: UnsignedEnvelope, key: Buffer): string {
+  return createHmac('sha256', key).update(JSON.stringify(authority)).digest('hex');
+}
+
+/**
+ * True when `fingerprint` matches under a key the keyring holds. `retained`
+ * already includes the active key, so each held key is tried once; an
+ * envelope issued under a key since removed from the keyring does not match.
+ */
+function fingerprintMatches(authority: UnsignedEnvelope, fingerprint: string): boolean {
+  if (!/^[0-9a-f]{64}$/.test(fingerprint)) return false;
+  const presented = Buffer.from(fingerprint, 'hex');
+  return getSecretDerivedKeyMaterials(AUTHORITY_KEY_DOMAIN).retained.some(({ key }) => (
+    timingSafeEqual(Buffer.from(fingerprintAuthority(authority, key), 'hex'), presented)
+  ));
 }
 
 /** Thrown when a caller may not open a deferred log read. Routes map this to 403. */
@@ -66,7 +86,8 @@ export function captureLogReadAuthority(auth: AuthContext, orgId: string): LogRe
     mfaEpoch: mfaEpoch!,
     mfaClaim: auth.token?.mfa === true,
   };
-  return { ...unsigned, fingerprint: fingerprintAuthority(unsigned) };
+  const key = getSecretDerivedKeyMaterials(AUTHORITY_KEY_DOMAIN).active.key;
+  return { ...unsigned, fingerprint: fingerprintAuthority(unsigned, key) };
 }
 
 function parseEnvelope(value: unknown): LogReadAuthorityEnvelope | null {
@@ -93,8 +114,21 @@ function parseEnvelope(value: unknown): LogReadAuthorityEnvelope | null {
     mfaEpoch: candidate.mfaEpoch!,
     mfaClaim: candidate.mfaClaim,
   };
-  if (candidate.fingerprint !== fingerprintAuthority(unsigned)) return null;
+  if (!fingerprintMatches(unsigned, candidate.fingerprint)) return null;
   return { ...unsigned, fingerprint: candidate.fingerprint };
+}
+
+/**
+ * Whether `value` is an envelope this server issued under a key it still
+ * holds. False for an envelope in the format issued before keyed
+ * fingerprints, one issued under a key since removed from the keyring, or
+ * anything edited. It says nothing about whether the requester still holds
+ * the authority: `revalidateLogReadAuthority` answers that. The result route
+ * uses it to tell a job that has to be run again apart from one that is not
+ * the caller's to see.
+ */
+export function isLogReadAuthorityCurrent(value: unknown): boolean {
+  return parseEnvelope(value) !== null;
 }
 
 function intersectCeilings(captured: string[] | null, live: string[] | undefined): string[] | null {

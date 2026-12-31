@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-import { ScriptBundleImportModal } from './ScriptBundleImport';
+import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
@@ -25,7 +25,8 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('@/lib/authScope', () => ({
-  getJwtClaims: () => ({ scope: 'organization', partnerId: null })
+  getJwtClaims: () => ({ scope: 'organization', partnerId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', partnerId: null } })
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -80,6 +81,36 @@ describe('ScriptBundleImportModal — post-import success screen', () => {
 
     fireEvent.click(screen.getByTestId('bundle-import-open-script'));
     expect(navigateToMock).toHaveBeenCalledWith('/scripts/script-9');
+  });
+
+  it('stays open on X, Cancel and Escape while the import runs, and then says what was not written', async () => {
+    const usual = fetchWithAuthMock.getMockImplementation()!;
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockImplementation((input, init) => (String(input) === '/scripts/bundle/import'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : usual(input, init)));
+    const onClose = vi.fn();
+    render(<ScriptBundleImportModal isOpen onClose={onClose} onImported={vi.fn()} />);
+    await pickLooseFile();
+    fireEvent.click(screen.getByTestId('bundle-import-submit'));
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+
+    expect(screen.getByTestId('bundle-import-close')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.click(screen.getByTestId('bundle-import-close'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer(jsonResponse({
+        imported: 1, skipped: 0, renamed: 0, versioned: 0, errors: [{ index: 1, name: 'B', error: 'too large' }],
+        scripts: [{ index: 0, name: 'A', action: 'imported', scriptId: 's-a' }],
+      }));
+    });
+    expect(screen.getByTestId('bundle-import-outcome')).toHaveAttribute('data-outcome', 'warning');
+    expect(showToastMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('bundle-import-close'));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('shows a per-script Open link for every written script when more than one was imported', async () => {
@@ -242,5 +273,100 @@ describe('ScriptBundleImportModal import button pluralization (sweep paper cut #
     fireEvent.change(screen.getByTestId('bundle-import-file-input'), { target: { files: [file] } });
     await screen.findByTestId('bundle-import-mode');
     expect(screen.getByTestId('bundle-import-submit')).toHaveTextContent('Import 2 scripts');
+  });
+});
+
+describe('ScriptBundleExportModal: the list of scripts', () => {
+  const rows = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ id: `s${from + i}`, name: `Script ${from + i}`, language: 'bash' }));
+  /** Answers page `n` with `pages[n - 1]`; a number is a failed page. */
+  const serve = (pages: Array<unknown[] | number>, total: number) =>
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const page = pages[Number(new URLSearchParams(String(input).split('?')[1]).get('page')) - 1] ?? [];
+      return typeof page === 'number' ? jsonResponse({}, false, page) : jsonResponse({ data: page, pagination: { total } });
+    });
+  const show = () => render(<ScriptBundleExportModal isOpen onClose={vi.fn()} />);
+  beforeEach(() => fetchWithAuthMock.mockReset());
+
+  it.each([
+    ['the first page', [500]],
+    ['a later page', [rows(1, 100), 500]],
+  ])('%s failed: an error with Retry, no part of the list and no "none"', async (_case, pages) => {
+    serve(pages, 150);
+    show();
+    expect(await screen.findByTestId('bundle-export-error')).toHaveTextContent('The scripts could not be loaded');
+    expect(screen.queryByText('Script 1')).toBeNull();
+    expect(screen.queryByText('No scripts available to export.')).toBeNull();
+    expect(screen.queryByTestId('bundle-export-select-all')).toBeNull();
+
+    serve([rows(1, 100), rows(101, 50)], 150);
+    fireEvent.click(screen.getByTestId('bundle-export-error-retry'));
+    expect(await screen.findByText('Script 150')).toBeInTheDocument();
+    expect(screen.queryByTestId('bundle-export-incomplete')).toBeNull();
+  });
+
+  it('an answer without a list is a failure, not "none"', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({}));
+    show();
+    expect(await screen.findByTestId('bundle-export-error')).toBeInTheDocument();
+  });
+
+  it('says so when the server counts more scripts than it sent', async () => {
+    serve([rows(1, 40)], 60);
+    show();
+    expect(await screen.findByTestId('bundle-export-incomplete')).toHaveTextContent('it shows 40 scripts, and there are more');
+    expect(screen.getByText('Script 40')).toBeInTheDocument();
+  });
+
+  it('an empty library says that', async () => {
+    serve([[]], 0);
+    show();
+    expect(await screen.findByText('No scripts available to export.')).toBeInTheDocument();
+  });
+});
+
+describe('ScriptBundleImportModal says how the import went', () => {
+  const importWith = async (answer: object) => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input) => jsonResponse(String(input).endsWith('/preview')
+      ? { entries: [{ index: 0, name: 'Move-CoveStorage', status: 'new' }] }
+      : { imported: 0, skipped: 0, renamed: 0, versioned: 0, errors: [], scripts: [], ...answer }));
+    render(<ScriptBundleImportModal isOpen onClose={vi.fn()} onImported={vi.fn()} />);
+    await pickLooseFile();
+    fireEvent.click(screen.getByTestId('bundle-import-submit'));
+    return screen.findByTestId('bundle-import-outcome');
+  };
+  const failure = { index: 1, name: 'Broken', error: 'No content' };
+  const written = { index: 0, name: 'Move-CoveStorage', action: 'imported', scriptId: 's-1' };
+  const successToasts = () => showToastMock.mock.calls.filter(([toast]) => toast.type === 'success');
+
+  it.each([
+    ['nothing written, with errors', { errors: [failure] }, 'No script was imported. The reasons are below.'],
+    ['nothing written, all skipped', { skipped: 1, scripts: [{ index: 0, name: 'Move-CoveStorage', action: 'skipped' }] }, 'Nothing was imported: every script was skipped.'],
+    ['a part written', { imported: 1, scripts: [written], errors: [failure] }, 'Only a part of the scripts was imported. The reasons are below.'],
+  ])('%s is a warning, not a success', async (_name, answer, text) => {
+    const outcome = await importWith(answer);
+    expect(outcome).toHaveTextContent(text);
+    expect(outcome).toHaveAttribute('data-outcome', 'warning');
+    expect(successToasts()).toHaveLength(0);
+  });
+
+  it('all written is a success', async () => {
+    const outcome = await importWith({ imported: 1, scripts: [written] });
+    expect(outcome).toHaveAttribute('data-outcome', 'success');
+    expect(successToasts()).toHaveLength(1);
+  });
+});
+
+describe('the bundle windows are dialogs', () => {
+  beforeEach(() => fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [], pagination: { total: 0 } })));
+  it.each([
+    ['Export script bundle', (onClose: () => void) => <ScriptBundleExportModal isOpen onClose={onClose} />],
+    ['Import script bundle', (onClose: () => void) => <ScriptBundleImportModal isOpen onClose={onClose} onImported={vi.fn()} />],
+  ])('%s has a name and closes on Escape', async (name, dialog) => {
+    const onClose = vi.fn();
+    render(dialog(onClose));
+    fireEvent.keyDown(await screen.findByRole('dialog', { name }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

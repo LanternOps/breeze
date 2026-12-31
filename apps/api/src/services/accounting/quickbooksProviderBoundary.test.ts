@@ -154,7 +154,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
 
   /** Minimal-but-valid calls: each one reaches `fetch` and then meets the 400 fault. */
   const CALLS: Record<string, (p: QuickbooksProvider) => Promise<unknown>> = {
-    exchangeCode: (p) => p.exchangeCode('code', 'realm123'),
+    exchangeCode: (p) => p.exchangeCode('code', '9130000000000123'),
     refresh: (p) => p.refresh('rt'),
     listRemoteCustomers: (p) => p.listRemoteCustomers(conn()),
     listRemoteItems: (p) => p.listRemoteItems(conn()),
@@ -173,6 +173,10 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
       { invoiceId: 'inv-1', docNumber: 'INV-1', currencyCode: 'USD' },
       { remoteEntityId: '310', remoteSyncToken: '4' },
     ),
+    findRemoteInvoice: (p) => p.findRemoteInvoice(conn(), 'inv-1', {
+      docNumber: 'INV-1', customerId: '55', currencyCode: 'USD', subtotal: '10.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
+    }),
+    getRemoteInvoice: (p) => p.getRemoteInvoice(conn(), '310'),
     createPayment: (p) => p.createPayment(conn(), {
       invoicePaymentId: '11111111-1111-1111-1111-111111111111', remoteCustomerId: '55', remoteInvoiceId: '310',
       amount: '10.00', currencyCode: 'USD', txnDate: '2026-09-01', reference: null,
@@ -189,7 +193,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
 
   /** Private async helpers the wrappers call — never reachable from the core. */
   const PRIVATE_ASYNC_HELPERS = new Set([
-    'boundary', 'upsertEntity', 'readEntitySyncToken', 'readInvoiceSyncToken', 'readPaymentSyncToken',
+    'boundary', 'upsertEntity', 'readEntitySyncToken', 'readInvoiceSyncToken', 'readPaymentSyncToken', 'queryInvoices', 'lookForInvoice', 'readLiveInvoice',
     'postPaymentDelete', 'fetchCdcWindow', 'backfillOverflowedEntity', 'qboRequest', 'requestTokens',
   ]);
 
@@ -200,7 +204,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
       return typeof fn === 'function' && fn.constructor.name === 'AsyncFunction';
     });
     expect(reflected.sort()).toEqual(Object.keys(CALLS).sort());
-    expect(Object.keys(CALLS)).toHaveLength(14);
+    expect(Object.keys(CALLS)).toHaveLength(16);
   });
 
   it.each(Object.keys(CALLS))('%s(): a 400 QBO fault rejects as an AccountingProviderError', async (method) => {

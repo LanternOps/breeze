@@ -157,6 +157,7 @@ async function failPatchJob(f: Fixture, jobId: string) {
     patchJobId: jobId,
     deviceId: f.deviceId,
     commandId: randomUUID(),
+    commandPayload: null,
     terminal: { kind: 'result', commandResult: { status: 'failed', exitCode: 1, stdout: '', stderr: '0x80070070 not enough space' } },
     completedAt: new Date(),
     source: {

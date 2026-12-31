@@ -40,6 +40,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -91,7 +92,7 @@ describe('boot_performance', () => {
   it('cursor carries boot_timestamp::text and the next page uses keysetBefore', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([bootRow(1), bootRow(2, '2026-11-09 08:00:00')]).mockResolvedValueOnce([]);
-    const pager = await bootPerformanceAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await bootPerformanceAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.nextCursor).not.toBeNull();
     await pager(first.nextCursor);
@@ -134,6 +135,19 @@ describe('boot_performance', () => {
     expect(out[0]!.impactScore).toBe(149);
     expect(JSON.stringify(out)).not.toMatch(/jdoe|password=p/);
     expect(Object.keys(out[0]!)).toEqual(['itemKey', 'name', 'type', 'path', 'enabled', 'cpuTimeMs', 'diskIoBytes', 'impactScore']);
+  });
+
+  it('names the program of a startup item, not its arguments', async () => {
+    const items = [
+      { itemId: 'a', name: 'Sync', type: 'service', path: 'C:\\App\\sync.exe -p example-one', impactScore: 3 },
+      { itemId: 'b', name: 'C:\\App\\up.exe --a example-two', type: 'run_key', path: 'C:\\App\\up.exe --a example-two', impactScore: 2 },
+      { itemId: 'c', name: 'job.sh', type: 'cron', path: '/etc/cron: /opt/job.sh example-three', impactScore: 1 },
+    ];
+    const [row] = await allRows(bootPerformanceAdapter, [{ ...bootRow(), startupItems: items }]);
+    expect(JSON.stringify(row)).not.toContain('example-');
+    expect(row!.startupItems).toMatchObject([
+      { name: 'Sync', path: 'C:\\App\\sync.exe' }, { name: 'C:\\App\\up.exe', path: 'C:\\App\\up.exe' }, { name: 'job.sh', path: '/etc/cron: /opt/job.sh' },
+    ]);
   });
 
   it('the composite item id and a path used as the name leak no user name or path', async () => {

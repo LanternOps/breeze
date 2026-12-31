@@ -16,7 +16,7 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { fetchWithAuth, resolveApiOrigin } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
@@ -255,8 +255,8 @@ export default function HuntressIntegration() {
   // in the header. currentOrgId is only used to (re)load data for the working
   // context — it must never gate which UI renders (the header selection is
   // transient and null during pre-hydration).
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerAdmin = jwtScope === "partner" && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
 
   const hasCredentialInput =
     apiKey.trim().length > 0 || apiSecret.trim().length > 0;
@@ -342,7 +342,7 @@ export default function HuntressIntegration() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok)
       throw new Error(
-        readError(json, `Failed to load integration (${res.status})`),
+        readError(json, t("huntressIntegration.failedToLoadStatus", { status: res.status })),
       );
     return {
       data: (json as { data?: Integration | null }).data ?? null,
@@ -395,7 +395,7 @@ export default function HuntressIntegration() {
       throw new Error(
         readError(
           mappingJson,
-          `Failed to load Huntress organizations (${mappingRes.status})`,
+          t("huntressIntegration.failedToLoadOrganizationsStatus", { status: mappingRes.status }),
         ),
       );
     setHuntressOrgs(
@@ -666,7 +666,7 @@ export default function HuntressIntegration() {
         setMappingError(
           readError(
             json,
-            `Failed to map Huntress organization (${res.status})`,
+            t("huntressIntegration.failedToMapStatus", { status: res.status }),
           ),
         );
         return;
@@ -1048,7 +1048,7 @@ export default function HuntressIntegration() {
                 <span className="text-foreground">
                   {integration.lastSyncAt
                     ? formatDateTime(integration.lastSyncAt)
-                    : "Never"}
+                    : t("huntressIntegration.never")}
                 </span>
               </div>
               {integration.lastSyncStatus === "success" && (
@@ -1368,7 +1368,10 @@ export default function HuntressIntegration() {
                     {incident.reportedAt
                       ? formatDateTime(incident.reportedAt)
                       : t("huntressIntegration.unknownTime")}{" "}
-                    - {incident.status}
+                    -{" "}
+                    {t(/* i18n-dynamic */ `huntressIntegration.incidentStatus.${incident.status}`, {
+                      defaultValue: incident.status,
+                    })}
                   </div>
                 </div>
                 <SeverityBadge severity={incident.severity} />

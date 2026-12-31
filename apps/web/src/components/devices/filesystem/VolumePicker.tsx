@@ -1,4 +1,6 @@
-import { HardDrive, Loader2, AlertCircle } from "lucide-react";
+import { LoadErrorState } from "@/components/shared/states/LoadErrorState";
+import type { LoadError } from "@/components/shared/states/loadError";
+import { HardDrive, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
@@ -12,7 +14,9 @@ type VolumePickerProps = {
   selectedScanPath: string;
   onSelect: (scanPath: string) => void;
   loading: boolean;
-  error?: string;
+  error?: LoadError | null;
+  /** Reads the volumes again. */
+  onRetry: () => void;
 };
 
 function formatGb(value: number): string {
@@ -41,6 +45,7 @@ export default function VolumePicker({
   onSelect,
   loading,
   error,
+  onRetry,
 }: VolumePickerProps) {
   const { t } = useTranslation("devices");
 
@@ -59,14 +64,13 @@ export default function VolumePicker({
 
   if (error) {
     return (
-      <div
-        data-testid="volume-picker-error"
-        role="alert"
-        className="flex items-center gap-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700"
-      >
-        <AlertCircle className="h-4 w-4" />
-        <span>{error}</span>
-      </div>
+      <LoadErrorState
+        error={error}
+        onRetry={onRetry}
+        title={t("deviceFilesystemTab.failedToFetchVolumes")}
+        size="sm"
+        testId="volume-picker-error"
+      />
     );
   }
 

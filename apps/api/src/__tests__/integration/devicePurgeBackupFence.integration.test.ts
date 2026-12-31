@@ -238,10 +238,14 @@ describe('device purge preserves backup storage objects on a shared storage iden
     await insertSnapshot(a, kept, 'PURGE-D2');
     const siblingKeys = await writeSnapshotObjects(root, 'PURGE-B1', THIRTY_DAYS_MS);
     await insertSnapshot(b, sibling, 'PURGE-B1');
-    // Control: an old orphan nobody owns is still reclaimed, so the sweep
-    // really ran over this identity.
-    await writeAged(root, 'snapshots/PURGE-ORPHAN/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
-    await writeAged(root, 'snapshots/PURGE-ORPHAN/files/o.dat', TEN_DAYS_MS);
+    // Control: a retired snapshot of the kept device and an unfinished upload
+    // nobody owns are still reclaimed, so the sweep really ran over this identity.
+    await writeAged(root, 'snapshots/PURGE-KEPTRET/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
+    await exec(sql`
+      INSERT INTO backup_snapshot_retirements (org_id, config_id, device_id, snapshot_id, storage_identity, backup_type, reason)
+      VALUES (${a.orgId}, ${a.configId}, ${kept}, 'PURGE-KEPTRET', ${a.identity}, 'file', 'expired')
+    `);
+    await writeAged(root, 'snapshots/PURGE-PART/files/o.dat', TEN_DAYS_MS);
 
     await purge(purged);
     expect(await exec(sql`SELECT id FROM devices WHERE id = ${purged}`)).toHaveLength(0);
@@ -252,8 +256,8 @@ describe('device purge preserves backup storage objects on a shared storage iden
     const remaining = await listAll(root);
     for (const key of [...purgedKeys, ...retiredKeys, ...mediaKeys]) expect(remaining).toContain(key);
     for (const key of [...keptKeys, ...siblingKeys]) expect(remaining).toContain(key);
-    expect(remaining).not.toContain('snapshots/PURGE-ORPHAN/manifest.json');
-    expect(remaining).not.toContain('snapshots/PURGE-ORPHAN/files/o.dat');
+    expect(remaining).not.toContain('snapshots/PURGE-KEPTRET/manifest.json');
+    expect(remaining).not.toContain('snapshots/PURGE-PART/files/o.dat');
 
     const targets = await exec<{ kind: string; source: string; snapshot_id: string | null; object_key: string | null; subject_org_id: string }>(sql`
       SELECT kind, source, snapshot_id, object_key, subject_org_id FROM backup_erasure_targets

@@ -59,6 +59,9 @@ WORK_DIR="${GUIDED_SMOKE_WORK_DIR:-${HOME}/breeze-guided-smoke}"
 VERSION="${GUIDED_SMOKE_VERSION:-0.112.0-ci-smoke}"
 BINARIES_IMAGE_REF="${GUIDED_SMOKE_BINARIES_IMAGE_REF:-ghcr.io/lanternops/breeze/binaries:latest}"
 TUNNEL_PORT="${GUIDED_SMOKE_TUNNEL_PORT:-8443}"
+# The shared image loader exports tags for the ordinary smoke. They would
+# override the signed local registry digests the installer writes to .env.
+unset BREEZE_VERSION BREEZE_API_IMAGE_REF BREEZE_WEB_IMAGE_REF BREEZE_PORTAL_IMAGE_REF BREEZE_BINARIES_IMAGE_REF
 # api/web/portal are built locally under a synthetic tag (no registry pull
 # available for them). A `repo@sha256:<local-image-ID>` reference cannot be
 # resolved by `docker compose pull`/`up` (only a registry *manifest* digest
@@ -84,6 +87,7 @@ TUNNEL_ORIGIN="https://localhost:${TUNNEL_PORT}"
 
 STEP=0
 SOCAT_PID=""
+SMOKE_REGISTRY_ID=""
 
 step() {
   STEP=$((STEP + 1))
@@ -103,7 +107,9 @@ cleanup() {
   if [[ -n "${SOCAT_PID}" ]]; then
     kill "${SOCAT_PID}" 2>/dev/null || true
   fi
-  docker rm -f "${SMOKE_REGISTRY_NAME}" >/dev/null 2>&1 || true
+  if [[ -n "${SMOKE_REGISTRY_ID}" ]]; then
+    docker rm -f "${SMOKE_REGISTRY_ID}" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
@@ -164,9 +170,15 @@ wait_for_api_healthy() {
   return 1
 }
 
-# curl against the self-signed (Caddy internal CA) localhost cert.
+# Docker assigns the host ports again when the reboot test recreates Caddy.
+resolve_caddy() {
+  CADDY_HTTPS="$(docker port breeze-caddy 443/tcp)" || fail "Caddy did not start (see Compose output above)"
+  [[ "${CADDY_HTTPS}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail "missing Caddy loopback binding"
+}
+
+# Keep TLS SNI, Host and Origin intact, including the separate tunnel port.
 http() {
-  curl -sk --max-time 30 "$@"
+  curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk --max-time 30 "$@"
 }
 
 csrf_from_jar() {
@@ -225,6 +237,7 @@ require docker
 require systemctl
 require curl
 require jq
+require node
 require socat
 sudo -n true 2>/dev/null || fail "passwordless sudo is required (the installer installs a systemd unit)"
 docker compose version >/dev/null 2>&1 || fail "docker compose v2 is required"
@@ -232,33 +245,28 @@ for image in api web portal; do
   docker image inspect "ghcr.io/lanternops/breeze/${image}:${VERSION}" >/dev/null 2>&1 \
     || fail "ghcr.io/lanternops/breeze/${image}:${VERSION} is not present locally — build it first"
 done
-# Unlike api/web/portal (built from this checkout under the synthetic
-# ci-smoke tag above), the binaries image is a real, published, digest-pinned
-# artifact — this smoke runs the unmodified guided-setup.sh against the
-# unmodified docker-compose.yml, so there is no CI override to stub
-# binaries-init the way the Smoke Test / dev-stack jobs do. Pull it here
-# (idempotent — a no-op if a prior run already cached it) so the signed
-# release-manifest fixture below can inspect a real local digest.
-docker image inspect "${BINARIES_IMAGE_REF}" >/dev/null 2>&1 \
-  || docker pull "${BINARIES_IMAGE_REF}" \
-  || fail "${BINARIES_IMAGE_REF} is not present locally and could not be pulled"
-if systemctl list-unit-files "${SERVICE}" 2>/dev/null | grep -q "^${SERVICE}"; then
+if systemctl list-unit-files "${SERVICE}" 2>/dev/null | grep "^${SERVICE}" >/dev/null; then
   fail "${SERVICE} is already installed on this host; run '$0 teardown' first"
 fi
-if docker ps -a --format '{{.Names}}' | grep -qE '^breeze-(api|web|portal|caddy|postgres|redis|binaries-init)$'; then
+if docker ps -a --format '{{.Names}}' | grep -E '^breeze-(api|web|portal|caddy|postgres|redis|binaries-init)$' >/dev/null; then
   fail "breeze-* containers already exist on this host; run '$0 teardown' first"
 fi
-if docker ps -a --format '{{.Names}}' | grep -qx "${SMOKE_REGISTRY_NAME}"; then
+if docker ps -a --format '{{.Names}}' | grep -x "${SMOKE_REGISTRY_NAME}" >/dev/null; then
   fail "${SMOKE_REGISTRY_NAME} already exists on this host; run '$0 teardown' first"
 fi
 echo "  OK  host has docker, systemd, sudo, socat, and the ${VERSION} images"
 
 step "Start a throwaway local registry and push the locally built images to it"
+# Preload external dependencies before the installer. The binaries image must
+# be available here so the signed fixture can use its real manifest digest.
+BREEZE_BINARIES_IMAGE_REF="${BINARIES_IMAGE_REF}" docker compose \
+  -f "${REPO_ROOT}/docker-compose.yml" --env-file "${REPO_ROOT}/.env.example" config --format json \
+  | node "${SCRIPT_DIR}/smoke-pull.mjs" --guided
 # api/web/portal were built by this job, not pulled — they have no registry
 # manifest digest until something pushes them somewhere. Give them one here
 # so the signed release-manifest fixture below can hand the installer a real
 # `repo@sha256:<manifest-digest>` ref instead of a local image ID.
-docker run -d --name "${SMOKE_REGISTRY_NAME}" -p "${SMOKE_REGISTRY_HOST}:5000" registry:2 >/dev/null
+SMOKE_REGISTRY_ID="$(docker run -d --pull=never --name "${SMOKE_REGISTRY_NAME}" -p "${SMOKE_REGISTRY_HOST}:5000" registry:2)"
 for i in $(seq 1 30); do
   curl -fsS "http://${SMOKE_REGISTRY_HOST}/v2/" >/dev/null 2>&1 && break
   [[ "$i" -lt 30 ]] || fail "local registry at ${SMOKE_REGISTRY_HOST} never became ready"
@@ -274,7 +282,14 @@ echo "  OK  api, web, portal pushed to ${SMOKE_REGISTRY_HOST}"
 step "Stage the installer inputs in ${WORK_DIR} (this checkout's templates)"
 rm -rf "${WORK_DIR}"
 mkdir -p "${WORK_DIR}/docker"
-cp "${REPO_ROOT}/docker-compose.yml" "${REPO_ROOT}/.env.example" "${WORK_DIR}/"
+# #13983: avoid competing with host services for privileged ports. Only the
+# published ports of this disposable copy change. Caddy still serves 80/443.
+sed -e "s|'80:80'|'127.0.0.1::80'|" -e "s|'443:443'|'127.0.0.1::443'|" \
+  "${REPO_ROOT}/docker-compose.yml" > "${WORK_DIR}/docker-compose.yml"
+for port in 80 443; do
+  grep -Fq "'127.0.0.1::${port}'" "${WORK_DIR}/docker-compose.yml" || fail "expected Caddy binding for port ${port}"
+done
+cp "${REPO_ROOT}/.env.example" "${WORK_DIR}/"
 cp "${REPO_ROOT}/docker/Caddyfile.prod" "${WORK_DIR}/docker/"
 cp "${REPO_ROOT}/scripts/guided-setup.sh" "${WORK_DIR}/guided-setup.sh"
 mkdir -p "${WORK_DIR}/scripts/release"
@@ -370,9 +385,7 @@ echo "  OK  staged"
 step "Run scripts/guided-setup.sh --yes end to end (generate, pull, up, health wait, systemd install)"
 # BREEZE_SETUP_GITHUB_API points at a closed port so the run never depends on
 # GitHub being reachable; BREEZE_SETUP_VERSION pins the locally built tag.
-# `docker compose pull` will fail for the local-only api/web/portal tags — the
-# installer treats that as non-fatal and starts from local images, which is
-# exactly the documented "bring your own images" path.
+# The installer pulls its signed application digests from the local registry.
 set +e
 (
   cd "${WORK_DIR}" \
@@ -388,6 +401,9 @@ set +e
 installer_status=${PIPESTATUS[0]}
 set -e
 [[ "${installer_status}" -eq 0 ]] || fail "guided-setup.sh exited ${installer_status} (see log above)"
+# The interactive installer can successfully leave generated files for manual
+# startup. Require an actual running stack before checking the systemd unit.
+resolve_caddy
 echo "  OK  installer exited 0"
 
 step "Assert the M365 JWK secret placeholder exists (#2991 — bare install dir, not a full checkout)"
@@ -408,6 +424,8 @@ echo "  OK  ${placeholder} exists and is empty"
 
 step "Assert the generated .env"
 grep -q "^BREEZE_VERSION=${VERSION}\$" "${WORK_DIR}/.env" || fail "BREEZE_VERSION was not pinned to ${VERSION}"
+grep -Eq '^REDIS_METRICS_PASSWORD=[0-9a-f]{64}$' "${WORK_DIR}/.env" \
+  || fail "the installer did not generate REDIS_METRICS_PASSWORD (read-only Redis metrics user)"
 # api/web/portal resolve against the smoke's throwaway local registry (they
 # were only ever built here, never published to GHCR); binaries is real and
 # stays on ghcr.io. Either way the digest itself must still be a real
@@ -464,7 +482,7 @@ echo "  OK  bootstrap admin can sign in and refresh"
 step "Documented SSH-tunnel topology: browse ${TUNNEL_ORIGIN} while CORS_ALLOWED_ORIGINS=https://localhost"
 # socat stands in for `ssh -L ${TUNNEL_PORT}:127.0.0.1:443 user@server` — the
 # browser then sends Origin/Host ${TUNNEL_ORIGIN}, which is outside the allowlist.
-socat "TCP-LISTEN:${TUNNEL_PORT},bind=127.0.0.1,fork,reuseaddr" TCP:127.0.0.1:443 &
+socat "TCP-LISTEN:${TUNNEL_PORT},bind=127.0.0.1,fork,reuseaddr" "TCP:${CADDY_HTTPS}" &
 SOCAT_PID=$!
 sleep 1
 kill -0 "${SOCAT_PID}" 2>/dev/null || fail "socat tunnel on ${TUNNEL_PORT} did not start"
@@ -482,12 +500,13 @@ echo "  OK  a session survives page loads through the tunnel"
 
 step "Reboot path: the systemd unit stops and restarts the whole stack"
 sudo systemctl stop "${SERVICE}" || fail "systemctl stop ${SERVICE} failed"
-if docker ps --format '{{.Names}}' | grep -qE '^breeze-'; then
+if docker ps --format '{{.Names}}' | grep -E '^breeze-' >/dev/null; then
   fail "containers still running after systemctl stop: $(docker ps --format '{{.Names}}' | grep -E '^breeze-' | tr '\n' ' ')"
 fi
 echo "  OK  stop brought the stack down"
 sudo systemctl start "${SERVICE}" || fail "systemctl start ${SERVICE} failed"
 wait_for_api_healthy 240 || fail "breeze-api never reported healthy after systemctl start"
+resolve_caddy
 health_status="$(http -o /dev/null -w '%{http_code}' "${BASE}/health")"
 [[ "${health_status}" == "200" ]] || fail "GET ${BASE}/health after restart returned ${health_status}"
 active="$(systemctl is-active "${SERVICE}" 2>&1 || true)"

@@ -16,6 +16,7 @@ import {
   hashPartnerApiKey,
   isPartnerServicePrincipalKeyFormat,
 } from '../services/partnerServicePrincipalCredential';
+import { withPoolLane } from './poolLane';
 
 /**
  * MCP authentication for a partner service principal key (`brz_sp_`).
@@ -73,6 +74,10 @@ function settle(work: () => Promise<unknown>, message: string): void {
 }
 
 export async function partnerServicePrincipalMcpAuthMiddleware(c: Context, next: Next): Promise<void> {
+  return withPoolLane(c, 'interactive', () => partnerServicePrincipalMcpAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function partnerServicePrincipalMcpAuthMiddlewareOnPoolLane(c: Context, next: Next): Promise<void> {
   const rawKey = c.req.header('X-API-Key');
   if (!rawKey) {
     throw new HTTPException(401, { message: 'Missing X-API-Key header' });

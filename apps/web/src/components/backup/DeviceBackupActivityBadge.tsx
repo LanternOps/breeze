@@ -13,7 +13,7 @@ const POLL_MS = 30_000;
  * nothing when the request fails (a read-only viewer gets 403): it is an
  * at-a-glance hint, so a failure must not add noise to the header.
  */
-export default function DeviceBackupActivityBadge({ deviceId }: { deviceId: string }) {
+export default function DeviceBackupActivityBadge({ deviceId, orgId }: { deviceId: string; orgId?: string }) {
   const { t } = useTranslation('devices');
   const [running, setRunning] = useState(false);
 
@@ -25,7 +25,10 @@ export default function DeviceBackupActivityBadge({ deviceId }: { deviceId: stri
       let isRunning = false;
       let answered = false;
       try {
-        const res = await fetchWithAuth(`/backup/jobs?deviceId=${encodeURIComponent(deviceId)}&status=running`);
+        const url = `/backup/jobs?deviceId=${encodeURIComponent(deviceId)}&status=running`;
+        // Pinned to the device's own organization: the route needs one, and the
+        // switcher can be on "All organizations" or another organization.
+        const res = await (orgId ? fetchWithAuth(url, { orgIdOverride: orgId }) : fetchWithAuth(url));
         if (res.ok) {
           const payload = await res.json();
           isRunning = Array.isArray(payload?.data) && payload.data.length > 0;
@@ -47,7 +50,7 @@ export default function DeviceBackupActivityBadge({ deviceId }: { deviceId: stri
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [deviceId]);
+  }, [deviceId, orgId]);
 
   if (!running) return null;
 
@@ -56,7 +59,7 @@ export default function DeviceBackupActivityBadge({ deviceId }: { deviceId: stri
       hash="backup"
       data-testid="device-backup-running-badge"
       title={t('deviceDetails.backupRunningTooltip')}
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary-ink hover:bg-primary/15"
     >
       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
       {t('deviceDetails.backupRunning')}

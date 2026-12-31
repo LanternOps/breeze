@@ -186,7 +186,7 @@ You can override the interval using the `interval` query parameter (`1m`, `5m`, 
 
 ## Alerting
 
-Bandwidth alerting is not yet configurable. Bandwidth is recorded in `device_metrics` for viewing and trending, but it is not one of the selectable metrics in an [alert rule](/features/alerts/#creating-alert-rules)'s metric-threshold condition -- those are limited to CPU, memory, disk usage, and process count. To catch throughput problems today, watch the aggregate throughput chart and historical trending on the device detail page.
+To be alerted when throughput crosses a limit, create a [monitor](/features/monitors/#conditions) with the **Bandwidth** condition. You choose the direction (in, out or total), the threshold in megabits per second and how long it has to last.
 
 ---
 

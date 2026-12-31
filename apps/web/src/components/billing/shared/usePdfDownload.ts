@@ -11,7 +11,7 @@ export interface UsePdfDownloadOptions {
   /** The saved filename, e.g. `INV-2026-0001.pdf`. */
   filename: string;
   /** Toast copy on failure — domain-specific so quotes/invoices read naturally. */
-  errorMessage?: string;
+  errorMessage: string;
   /** Called after a 2xx response, before the blob is saved. A returned
    *  `filename` overrides `filename` (e.g. the server fell back to a different
    *  copy). Optional; billing callers don't use it. */
@@ -31,7 +31,7 @@ export interface UsePdfDownload {
  * filename, 401 handling, or error copy. `downloading` guards double-submit and
  * drives the button's disabled/label state.
  */
-export function usePdfDownload({ path, filename, errorMessage = 'Could not download the PDF.', onResponse }: UsePdfDownloadOptions): UsePdfDownload {
+export function usePdfDownload({ path, filename, errorMessage, onResponse }: UsePdfDownloadOptions): UsePdfDownload {
   const [downloading, setDownloading] = useState(false);
 
   const download = useCallback(async () => {

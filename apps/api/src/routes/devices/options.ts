@@ -7,6 +7,7 @@ import { db } from '../../db';
 import { devices, deviceStatusEnum, osTypeEnum, sites } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../../services/targetCount';
 import { UUID_REGEX } from '../../utils/uuid';
 import {
   buildDeviceOptionsFingerprint,
@@ -40,13 +41,21 @@ const optionsQuerySchema = z.object({
   cursor: z.string().max(2_048).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
   status: z.enum(deviceStatusEnum.enumValues).optional(),
+  /**
+   * A status to leave out (#14388): the software deployment picker lists only
+   * devices that can receive a deployment, so it leaves out quarantined ones.
+   * Hydrated includeIds keep their labels, as for the other filters.
+   */
+  excludeStatus: z.enum(deviceStatusEnum.enumValues).optional(),
   siteId: z.string().guid().optional(),
   osType: z.enum(osTypeEnum.enumValues).optional(),
   orgId: z.string().guid().optional(),
   includeIds: includeIdsSchema,
+  /** Whose target the number is for: adds `organizationCount` and `partial` to `page`. */
+  owner: targetOwnerSchema.optional(),
 });
 
-type OptionRow = DeviceOption & { normalizedLabel: string };
+type OptionRow = Omit<DeviceOption, 'maintenanceUntil'> & { maintenanceUntil: Date | null; normalizedLabel: string };
 
 const normalizedVisibleLabel = sql<string>`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
 
@@ -56,6 +65,7 @@ const optionSelection = {
   displayName: devices.displayName,
   osType: devices.osType,
   status: devices.status,
+  maintenanceUntil: devices.maintenanceUntil,
   siteId: devices.siteId,
   siteName: sites.name,
   normalizedLabel: normalizedVisibleLabel,
@@ -68,6 +78,7 @@ function publicOption(row: OptionRow): DeviceOption {
     displayName: row.displayName,
     osType: row.osType,
     status: row.status,
+    maintenanceUntil: row.maintenanceUntil?.toISOString() ?? null,
     siteId: row.siteId,
     siteName: row.siteName,
   };
@@ -106,6 +117,9 @@ optionsRoutes.get(
       return c.json({ error: 'Access to this organization denied' }, 403);
     }
 
+    const ownerProblem = targetOwnerProblem(query.owner, query.orgId, auth);
+    if (ownerProblem) return c.json({ error: ownerProblem }, 400);
+
     const allowedSiteIds = permissions.allowedSiteIds;
     if (query.siteId && allowedSiteIds && !allowedSiteIds.includes(query.siteId)) {
       return c.json({ error: 'Access to this site denied' }, 403);
@@ -130,6 +144,7 @@ optionsRoutes.get(
     const fingerprint = buildDeviceOptionsFingerprint({
       search: query.search,
       status: query.status,
+      excludeStatus: query.excludeStatus,
       siteId: query.siteId,
       osType: query.osType,
       orgId: query.orgId,
@@ -166,6 +181,7 @@ optionsRoutes.get(
 
     const filteredConditions = [...scopeConditions];
     if (query.status) filteredConditions.push(eq(devices.status, query.status));
+    if (query.excludeStatus) filteredConditions.push(ne(devices.status, query.excludeStatus));
     if (query.osType) filteredConditions.push(eq(devices.osType, query.osType));
     if (query.search) {
       const pattern = `%${query.search}%`;
@@ -176,7 +192,10 @@ optionsRoutes.get(
     }
 
     const totalRows = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({
+        count: sql<number>`count(*)`,
+        ...(query.owner ? { organizations: sql<number>`count(distinct ${devices.orgId})` } : {}),
+      })
       .from(devices)
       .where(and(...filteredConditions));
     const total = Number(totalRows[0]?.count ?? 0);
@@ -232,6 +251,7 @@ optionsRoutes.get(
         total,
         hasMore,
         observedAt,
+        ...targetCountFields(query.owner, Number(totalRows[0]?.organizations ?? 0), auth, allowedSiteIds),
       },
     };
     return c.json(response);

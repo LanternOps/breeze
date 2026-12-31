@@ -26,6 +26,8 @@ export type FileActivity = {
   paths: string[];
   result: 'success' | 'failure' | 'unverified';
   error?: string;
+  /** What a person should know about an action that was done. */
+  note?: string;
 };
 
 export type FileActivityPanelProps = {
@@ -209,6 +211,9 @@ export default function FileActivityPanel({
                     >
                       {activity.error}
                     </p>
+                  )}
+                  {activity.note && (
+                    <p className="mt-1 whitespace-pre-line text-amber-400/80 chart-legend-xs">{activity.note}</p>
                   )}
                 </div>
               );

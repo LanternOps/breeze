@@ -6,6 +6,7 @@ export type {
   InvoiceLineSourceType,
   PaymentMethod,
 } from '@breeze/shared';
+import type { ReportRecipientAuthority } from './contacts/reportRecipientAddress';
 
 export interface InvoiceActor {
   /** The user who initiated the action, or null for system/background actors (e.g. contract worker). */
@@ -22,6 +23,13 @@ export interface InvoiceActor {
    * which denies a restricted caller for a null/undefined siteId).
    */
   allowedSiteIds?: string[];
+  /** Access to every organization of the partner (`canManagePartnerWidePolicies`). Absent = no. */
+  partnerWide?: boolean;
+  /**
+   * The person behind a billing-settings write, for the scheduled-report
+   * recipient rule on a billing contact it creates (contacts/compat.ts).
+   */
+  reportRecipientAuthority?: ReportRecipientAuthority;
 }
 
 export type InvoiceServiceErrorCode =
@@ -35,6 +43,13 @@ export type InvoiceServiceErrorCode =
    *  accepts only the exact payoff against it. */
   | 'BALANCE_NOT_REPRESENTABLE'
   | 'PARTNER_UNRESOLVABLE'
+  // #15344: emails of an invoice, by staff and by the pass that finishes contract
+  // invoices. Already emailed: use re-send. In progress: the pass is sending it
+  // right now. Refused: the mail server said no, nothing was sent. Unconfirmed:
+  // no answer from the mail server, so it may have arrived.
+  | 'ALREADY_EMAILED' | 'EMAIL_IN_PROGRESS' | 'EMAIL_REFUSED' | 'EMAIL_REFUSED_RETRYING' | 'EMAIL_UNCONFIRMED'
+  // Sent, but Breeze could not write that down.
+  | 'EMAIL_NOT_RECORDED'
   // Partner billing master switch is off (services/billingEnabled.ts).
   | 'BILLING_DISABLED'
   | 'ORG_DENIED'
@@ -130,7 +145,10 @@ export type InvoiceServiceErrorCode =
   // #3205 W07: the draft-guarded device-appendix override in
   // routes/invoices/lifecycle.ts matched 0 rows — the invoice was not (or no
   // longer) a draft when POST /:id/send tried to persist includeDeviceAppendix.
-  | 'INVOICE_ALREADY_ISSUED';
+  | 'INVOICE_ALREADY_ISSUED'
+  // The public link a pay request presented was reset after it was checked.
+  // The public route answers it as a dead link (401, generic body).
+  | 'INVOICE_LINK_RESET';
 
 export class InvoiceServiceError extends Error {
   constructor(
@@ -147,4 +165,22 @@ export class InvoiceServiceError extends Error {
     super(message);
     this.name = 'InvoiceServiceError';
   }
+}
+
+/** Lives here, not in invoiceService.ts, so the list query module can use it
+ *  without a module cycle through the service. */
+export function requireOrgAccess(actor: InvoiceActor, orgId: string): void {
+  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(orgId)) {
+    throw new InvoiceServiceError('Organization access denied', 403, 'ORG_DENIED');
+  }
+}
+
+/** An appendix choice for an invoice that is no longer a draft is refused under
+ *  its own code: the document is frozen, so the choice cannot be honoured. */
+export function assertAppendixChoosable(inv: { status: string }, choice: boolean | undefined): void {
+  if (choice === undefined || inv.status === 'draft') return;
+  throw new InvoiceServiceError(
+    'This invoice has already been issued — the billed-devices appendix can only be chosen while it is a draft',
+    409, 'INVOICE_ALREADY_ISSUED',
+  );
 }

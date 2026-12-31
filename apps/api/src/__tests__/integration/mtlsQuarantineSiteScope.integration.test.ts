@@ -105,6 +105,7 @@ async function seedDevice(orgId: string, siteId: string, suffix: string) {
       status: 'quarantined',
       quarantinedAt: new Date(),
       quarantinedReason: 'synthetic integration fixture',
+      mtlsCertSerialNumber: `SERIAL-${suffix}`,
     })
     .returning();
   if (!device) throw new Error('failed to seed device');
@@ -168,8 +169,20 @@ describe('quarantine administration site scope (real PostgreSQL, breeze_app)', (
 
     const approved = await requestForOrg(fx.partner.id, fx.org.id, `/agents/${fx.allowed.id}/approve`, { method: 'POST' });
     expect(approved.status).toBe(200);
-    expect(issueMtlsCertForDeviceMock).toHaveBeenCalledWith(fx.allowed.id, fx.org.id);
+    expect(await approved.json()).toEqual({ success: true, certificateRenewalRequested: true });
+    expect(issueMtlsCertForDeviceMock).not.toHaveBeenCalled();
     expect(writeAuditEventMock).toHaveBeenCalledOnce();
+    // The device's own renewal replaces exactly its current certificate;
+    // the refused devices record nothing.
+    const recorded = await getTestDb()
+      .select({ id: devices.id, status: devices.status, requested: devices.mtlsRenewalRequestedSerial })
+      .from(devices)
+      .where(sql`${devices.id} in (${fx.allowed.id}, ${fx.hidden.id}, ${fx.foreign.id})`);
+    expect(Object.fromEntries(recorded.map((row) => [row.id, { status: row.status, requested: row.requested }]))).toEqual({
+      [fx.allowed.id]: { status: 'online', requested: 'SERIAL-allowed' },
+      [fx.hidden.id]: { status: 'quarantined', requested: null },
+      [fx.foreign.id]: { status: 'quarantined', requested: null },
+    });
 
     // Current schema makes site_id NOT NULL. Pin that DB control rather than
     // fabricating an impossible route row; the unit suite covers the route's

@@ -5,6 +5,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { useOrgStore, type ServiceManagementMode } from '@/stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import MaturityBadge from '../shared/MaturityBadge';
 import AutosaveSwitch from './partnerSettings/AutosaveSwitch';
 import { usePartnerSettingsSaveApi } from './partnerSettings/partnerSettingsSaveContext';
 import '@/lib/i18n';
@@ -282,9 +283,7 @@ export default function PartnerModulesCard({ serviceManagementMode, topologyFeat
           <h3 id="partner-modules-topology-label" className="text-base font-semibold">
             {t('partnerSettingsPage.modules.topologyTitle')}
           </h3>
-          <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            {t('partnerSettingsPage.modules.topologyBeta')}
-          </span>
+          <MaturityBadge feature="topology_map" />
         </div>
         <p className="mb-4 text-sm text-muted-foreground">{t('partnerSettingsPage.modules.topologyDescription')}</p>
 

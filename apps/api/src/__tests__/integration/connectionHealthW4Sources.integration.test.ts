@@ -171,9 +171,9 @@ describe('sync staleness: pax8, unifi, sentinelone (W4)', () => {
   it('unifi (timestamp, 90 min): 120 min is sync_stale, 60 min is not, a pending integration is not read', async () => {
     const [stale, fresh, pending] = [randomUUID(), randomUUID(), randomUUID()];
     await asSystem(async () => db.insert(unifiIntegrations).values([
-      { id: stale, partnerId: (await createPartner()).id, apiKeyEncrypted: 'x', status: 'connected', lastSyncStatus: 'success', lastSyncAt: minAgo(120), createdAt: OLD },
-      { id: fresh, partnerId: (await createPartner()).id, apiKeyEncrypted: 'x', status: 'connected', lastSyncStatus: 'success', lastSyncAt: minAgo(60), createdAt: OLD },
-      { id: pending, partnerId: (await createPartner()).id, apiKeyEncrypted: 'x', status: 'pending', lastSyncAt: minAgo(120), createdAt: OLD },
+      { id: stale, partnerId: (await createPartner()).id, status: 'connected', lastSyncStatus: 'success', lastSyncAt: minAgo(120), createdAt: OLD },
+      { id: fresh, partnerId: (await createPartner()).id, status: 'connected', lastSyncStatus: 'success', lastSyncAt: minAgo(60), createdAt: OLD },
+      { id: pending, partnerId: (await createPartner()).id, status: 'pending', lastSyncAt: minAgo(120), createdAt: OLD },
     ]));
     const obs = await observe(unifiSource);
     expect(obs.find((x) => x.sourceId === stale)).toMatchObject({ state: 'broken', condition: 'sync_stale' });

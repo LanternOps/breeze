@@ -51,12 +51,16 @@ function query(name: string, rows: unknown[]) {
       return chain;
     }),
     groupBy: vi.fn(() => chain),
+    leftJoin: vi.fn(() => chain),
+    orderBy: vi.fn(() => chain),
+    limit: vi.fn(() => chain),
+    offset: vi.fn(() => chain),
     then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
   };
   vi.mocked(db.select).mockReturnValueOnce(chain);
 }
 
-function prepare(emptySites = false) {
+function prepare(emptySites = false, legacyDevices?: unknown[]) {
   query('policies', [{ id: POLICY, name: 'Legacy', enforcement: 'monitor' }]);
   if (!emptySites) query('legacyTotals', [{ policyId: POLICY, status: 'non_compliant', count: 1 }]);
   query('policyCount', [{ total: 1, enabled: 1 }]);
@@ -69,10 +73,10 @@ function prepare(emptySites = false) {
   if (!emptySites) {
     query('configTotals', [{ configPolicyId: LINK, status: 'non_compliant', count: 1 }]);
     const row = {
-      deviceId: DEVICE, hostname: 'allowed-device', status: 'non_compliant',
+      deviceId: DEVICE, hostname: 'allowed-device', displayName: 'Front desk', status: 'non_compliant',
       details: {}, lastCheckedAt: new Date('2026-09-04T00:00:00Z'),
     };
-    query('legacyDevices', [{ ...row, policyId: POLICY }]);
+    query('legacyDevices', legacyDevices ?? [{ ...row, policyId: POLICY }]);
     query('configDevices', [{ ...row, configPolicyId: LINK, configItemName: 'Rule' }]);
     // One (deviceId, status) row per distinct pair; the device is in both policies.
     query('deviceStatuses', [{ deviceId: DEVICE, status: 'non_compliant' }]);
@@ -115,7 +119,7 @@ describe('GET /policies/compliance/summary site isolation (#4880)', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.nonCompliantDevices).toHaveLength(1);
-    expect(body.nonCompliantDevices[0]).toMatchObject({ deviceId: DEVICE, deviceName: 'allowed-device' });
+    expect(body.nonCompliantDevices[0]).toMatchObject({ deviceId: DEVICE, deviceName: 'allowed-device', displayName: 'Front desk' });
     // Distinct devices (#8967): one device in two policies is one device, not two.
     expect(body.overall).toEqual({ total: 1, compliant: 0, nonCompliant: 1, unknown: 0 });
     for (const name of ['legacyTotals', 'configTotals', 'legacyDevices', 'configDevices']) {
@@ -133,6 +137,14 @@ describe('GET /policies/compliance/summary site isolation (#4880)', () => {
     expect(body.totalPolicies).toBe(2);
     expect(body.byEnforcement).toEqual({ monitor: 1, warn: 1, enforce: 0 });
     expect(conditions.get('policyCount')!.params).not.toContain(SITE);
+  });
+
+  it('names a device found only through a configuration policy the same way (#14760)', async () => {
+    prepare(false, []);
+    const body = await (await request()).json();
+    expect(body.nonCompliantDevices).toEqual([
+      expect.objectContaining({ deviceId: DEVICE, deviceName: 'allowed-device', displayName: 'Front desk' }),
+    ]);
   });
 
   it('returns no device observations and skips all compliance queries for an empty site allowlist', async () => {
@@ -302,5 +314,76 @@ describe('GET /policies/compliance/stats site isolation (#4880)', () => {
     });
     expect(response.status).toBe(403);
     expect(db.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('compliance totals leave out the results of removed rules', () => {
+  const CURRENT_RULE = '"config_policy_compliance_rules"."name" = "automation_policy_compliance"."config_item_name"';
+
+  it('in /compliance/summary: totals, devices and the overview', async () => {
+    prepare();
+    expect((await request(undefined, `?orgId=${ORG}`)).status).toBe(200);
+    for (const name of ['configTotals', 'configDevices', 'deviceStatuses']) {
+      expect(conditions.get(name)!.sql, name).toContain(CURRENT_RULE);
+    }
+  });
+
+  it('in /compliance/stats', async () => {
+    prepareStats();
+    expect((await request(undefined, `?orgId=${ORG}`, 'partner', '/policies/compliance/stats')).status).toBe(200);
+    expect(conditions.get('configTotals')!.sql).toContain(CURRENT_RULE);
+  });
+});
+
+describe('GET /policies/:id/compliance counts every result, not the page', () => {
+  const totals = [
+    { status: 'compliant', count: 70 },
+    { status: 'non_compliant', count: 30 },
+    { status: 'pending', count: 5 },
+    { status: 'error', count: 1 },
+  ];
+  const overall = { total: 106, compliant: 70, nonCompliant: 30, unknown: 6 };
+  const pageRow = {
+    id: 'r1', deviceId: DEVICE, deviceHostname: 'device-1', status: 'non_compliant',
+    details: {}, lastCheckedAt: new Date('2026-09-04T00:00:00Z'), configItemName: 'Rule',
+  };
+
+  it('for a configuration policy', async () => {
+    query('legacyPolicy', []);
+    query('configPolicy', [{ id: CONFIG, orgId: ORG, name: 'Config', status: 'active' }]);
+    query('links', [{ id: LINK }]);
+    query('totals', totals);
+    query('page', [pageRow]);
+    query('rules', []);
+
+    const response = await request([SITE], '', 'partner', `/policies/${CONFIG}/compliance`);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data).toHaveLength(1);
+    expect(body.pagination.total).toBe(106);
+    expect(body.overall).toEqual(overall);
+    expect(body.policies[0].compliance).toEqual(overall);
+    // The counts are narrowed exactly as the rows are.
+    expect(conditions.get('totals')).toEqual(conditions.get('page'));
+    expect(conditions.get('totals')!.params).toContain(SITE);
+    // Only live rules, only devices of the policy's organization.
+    expect(conditions.get('totals')!.params).toContain(ORG);
+    expect(conditions.get('totals')!.sql).toContain('"config_policy_compliance_rules"."name"');
+  });
+
+  it('for a compliance policy', async () => {
+    query('legacyPolicy', [{ id: POLICY, orgId: ORG, name: 'Legacy', enforcement: 'monitor' }]);
+    query('totals', totals);
+    query('page', [pageRow]);
+
+    const response = await request(undefined, '', 'partner', `/policies/${POLICY}/compliance`);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.pagination.total).toBe(106);
+    expect(body.overall).toEqual(overall);
+    expect(body.policies[0].compliance).toEqual(overall);
+    expect(conditions.get('totals')).toEqual(conditions.get('page'));
   });
 });

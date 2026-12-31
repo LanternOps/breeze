@@ -54,9 +54,11 @@ interface AddNetworkAssetModalProps {
   onClose: () => void;
   /** Called with the created asset id after a successful POST. */
   onCreated?: (assetId: string) => void;
+  /** Site to start on, when the organization's site list holds it. */
+  defaultSiteId?: string;
 }
 
-export default function AddNetworkAssetModal({ isOpen, onClose, onCreated }: AddNetworkAssetModalProps) {
+export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defaultSiteId }: AddNetworkAssetModalProps) {
   const { t } = useTranslation('devices');
   const { currentOrgId, sites, fetchSites } = useOrgStore();
   const orgSites = sites.filter((s) => s.orgId === currentOrgId);
@@ -84,13 +86,16 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated }: Add
     if (isOpen && currentOrgId && sites.length === 0) void fetchSites();
   }, [isOpen, currentOrgId, sites.length, fetchSites]);
 
-  // Default the site when the org has exactly one — the common single-site
+  // Start on the caller's site when the org has it; else default the site
+  // when the org has exactly one — the common single-site
   // MSP-client case shouldn't force an extra click. Depends on `sites` and
   // `currentOrgId` (orgSites's real inputs) rather than the derived
   // `orgSites` array itself, which is a fresh reference every render.
   useEffect(() => {
-    if (isOpen && !siteId && orgSites.length === 1) setSiteId(orgSites[0]!.id);
-  }, [isOpen, siteId, sites, currentOrgId, orgSites]);
+    if (!isOpen || siteId) return;
+    const initial = orgSites.find((s) => s.id === defaultSiteId) ?? (orgSites.length === 1 ? orgSites[0] : undefined);
+    if (initial) setSiteId(initial.id);
+  }, [isOpen, siteId, defaultSiteId, sites, currentOrgId, orgSites]);
 
   const resetForm = () => {
     setLabel('');

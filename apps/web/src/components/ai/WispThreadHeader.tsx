@@ -41,7 +41,7 @@ export function WispGrantActions({ controls, wideningAvailable }: { controls: Wi
         type="button"
         data-testid="wisp-refresh-grant"
         data-variant={wideningAvailable ? 'primary' : 'secondary'}
-        onClick={() => openRefresh(false)}
+        onClick={() => openRefresh()}
         title={t('wisp.header.refresh')}
         className={
           wideningAvailable

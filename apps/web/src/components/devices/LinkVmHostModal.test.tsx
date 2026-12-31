@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import LinkVmHostModal from './LinkVmHostModal';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const mk = (id: string, hostname: string): Device => ({
   id,
@@ -60,4 +61,17 @@ describe('LinkVmHostModal (#2308)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  const onClose = vi.fn();
+  const view = (busy: boolean) => (
+    <LinkVmHostModal isOpen devices={[mk('h', 'host'), mk('g', 'guest')]} busy={busy} onConfirm={vi.fn()} onClose={onClose} />
+  );
+  const { rerender } = render(view(false));
+  await userEvent.click(screen.getByTestId('vm-host-option-h'));
+  await userEvent.click(screen.getByTestId('vm-host-confirm'));
+  rerender(view(true));
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

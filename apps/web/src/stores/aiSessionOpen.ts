@@ -16,6 +16,8 @@ export interface AiSessionView {
   orgId: string;
   type: 'general' | 'topology';
   deviceId: string | null;
+  /** A person paused card-free approvals in this chat (#11990). */
+  isPaused: boolean;
   isFlagged: boolean;
   flagReason: string | null;
   lastTurnModel: AiTurnModel | null;
@@ -69,6 +71,7 @@ export async function openAiSession(sessionId: string): Promise<OpenAiSessionRes
       orgId: String(session.orgId ?? ''),
       type: session.type,
       deviceId: str(session.deviceId),
+      isPaused: !!session.pausedAt,
       isFlagged: !!session.flaggedAt,
       flagReason: str(session.flagReason),
       lastTurnModel: (session.lastTurnModel ?? data.lastTurnModel ?? null) as AiTurnModel | null,

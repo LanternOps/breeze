@@ -25,8 +25,8 @@ export const CHORD_TIMEOUT_MS = 1500;
  *
  * Two listeners with opposite precedence:
  * - The single keys and chord prefixes (`g`, `c`, `/`, `?`, `[`) sit on `window` in the BUBBLE phase,
- *   so a page-local handler (the devices filter bar's own `/` and `?`, on
- *   `document`) runs first and wins by calling `preventDefault()`.
+ *   so a page-local handler on `document` runs first and wins by calling
+ *   `preventDefault()`.
  * - The second key of a pending chord is taken in the CAPTURE phase and
  *   stopped there. Once the user has pressed `g`, the next key belongs to the
  *   chord: `g a` must go to Alerts, not also fire the ticket queue's single-key

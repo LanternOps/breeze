@@ -119,7 +119,7 @@ describe('DeviceDetailPage — a Remove with no choice goes through RemoveDevice
     }
 
     await waitFor(() =>
-      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false }),
+      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false, keepalive: false }),
     );
   });
 
@@ -154,7 +154,7 @@ describe('DeviceDetailPage — a Remove with no choice goes through RemoveDevice
     }
 
     await waitFor(() =>
-      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false }),
+      expect(vi.mocked(decommissionDevice)).toHaveBeenCalledWith(DEVICE_ID, { uninstallAgent: false, keepalive: false }),
     );
   });
 });

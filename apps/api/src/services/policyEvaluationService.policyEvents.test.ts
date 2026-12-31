@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Policy state reads (bounded per device) are their own module; its SQL is
+// compiled and checked in devicePolicyState.test.ts.
+vi.mock('./devicePolicyState', () => ({
+  loadDeviceRegistryStateRows: vi.fn(async () => []),
+  loadDeviceConfigStateRows: vi.fn(async () => []),
+}));
+
 /**
  * The automation-policy path has the same fault #7518 fixed for configuration
  * policies. The `evaluate-policy` job runs evaluatePolicy inside one system

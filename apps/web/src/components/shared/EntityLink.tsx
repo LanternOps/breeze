@@ -2,19 +2,34 @@ import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 
-export type EntityKind = 'org' | 'site' | 'device' | 'ticket' | 'alert';
+export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'incident' | 'script' | 'notificationChannel'
+  | 'contract' | 'quote' | 'invoice' | 'agreementTemplate';
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
   site: '/settings/sites',
   device: '/devices',
+  // A network-discovered asset's read-only page (#14531).
+  networkDevice: '/devices/network',
   ticket: '/tickets',
   alert: '/alerts',
+  policy: '/configuration-policies',
+  flow: '/flows',
+  incident: '/incidents',
+  script: '/scripts',
+  notificationChannel: '/alerts/delivery',
+  contract: '/contracts',
+  quote: '/billing/quotes',
+  invoice: '/billing/invoices',
+  agreementTemplate: '/agreements/templates',
 };
+
+/** Kinds without a record of their own: the link opens the page that lists and edits them. */
+const LISTED_ONLY: ReadonlySet<EntityKind> = new Set<EntityKind>(['notificationChannel']);
 
 /** Canonical record URL for an entity. `id` is encoded as a single path segment. */
 export function entityHref(kind: EntityKind, id: string, hash?: string): string {
-  const base = `${ENTITY_PATHS[kind]}/${encodeURIComponent(id)}`;
+  const base = LISTED_ONLY.has(kind) ? ENTITY_PATHS[kind] : `${ENTITY_PATHS[kind]}/${encodeURIComponent(id)}`;
   if (!hash) return base;
   return `${base}#${hash.startsWith('#') ? hash.slice(1) : hash}`;
 }
@@ -39,7 +54,7 @@ const TONE_CLASS: Record<EntityLinkTone, string> = {
 // overflowing inline-flex box would otherwise be swallowed whole by the
 // parent's ellipsis). min-w-0 lets the anchor shrink when it is itself a flex
 // item (a metadata row), so the inner span can ellipsize there too.
-const LINK_CLASS =
+export const ENTITY_LINK_CLASS =
   'inline-flex min-w-0 max-w-full min-h-[24px] items-center rounded-sm underline underline-offset-4 decoration-border ' +
   'hover:decoration-current focus-visible:decoration-current focus-visible:outline-none ' +
   'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
@@ -56,10 +71,13 @@ export interface EntityLinkProps {
    */
   tabIndex?: number;
   className?: string;
+  /** Default: `<kind>-record-link`. */
+  testId?: string;
 }
 
 /**
- * A quiet link to an org / site / device / ticket / alert record.
+ * A quiet link to an org / site / device / ticket / alert / policy / flow / script record, a billing document,
+ * or to the page where a notification channel is set up.
  *
  * Safe inside any clickable row: it always stops propagation so the row
  * handler does not fire. Because React's stopPropagation also halts the native
@@ -69,7 +87,7 @@ export interface EntityLinkProps {
  *
  * An empty `id` (the '' sentinel for "no site/org") renders the name as text.
  */
-export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, className }: EntityLinkProps): JSX.Element {
+export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, className, testId }: EntityLinkProps): JSX.Element {
   // No id, or no name to show: plain text, never an empty/dead tab stop.
   if (id === '' || name === '') {
     return <span className={cn(TONE_CLASS[tone], className)}>{name}</span>;
@@ -87,9 +105,9 @@ export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, c
   return (
     <a
       href={href}
-      data-testid={`${kind}-record-link`}
+      data-testid={testId ?? `${kind}-record-link`}
       tabIndex={tabIndex}
-      className={cn(LINK_CLASS, TONE_CLASS[tone], className)}
+      className={cn(ENTITY_LINK_CLASS, TONE_CLASS[tone], className)}
       onClick={handleClick}
     >
       <span className="min-w-0 truncate">{name}</span>

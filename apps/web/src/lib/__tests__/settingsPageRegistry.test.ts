@@ -1,4 +1,4 @@
-import { SETTINGS_CATALOG, SIDEBAR_SETTINGS_IDS } from '../settingsCatalog';
+import { SETTINGS_CATALOG } from '../settingsCatalog';
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve, dirname, join, relative } from 'node:path';
@@ -118,7 +118,6 @@ it('Settings → AI is one hash-free hub at /settings/ai listing the AI group', 
   const hubs = SETTINGS_CATALOG.filter((entry) => entry.href.split('#')[0] === '/settings/ai');
   expect(hubs).toEqual([expect.objectContaining({ id: 'ai', group: 'ai', sidebarOnly: true })]);
   expect(hubs[0]!.href).toBe('/settings/ai');
-  expect(SIDEBAR_SETTINGS_IDS).toContain(hubs[0]!.id);
 
   const page = readFileSync(join(SETTINGS_PAGES_DIR, 'ai.astro'), 'utf-8');
   expect(page).not.toMatch(/Astro\.redirect\(/);

@@ -383,6 +383,9 @@ const CANONICAL_GATE_NAMES = [
   'resolveSiteAllowedDeviceIds',
   'hasDeniedDeviceSite',
   'hasDeniedThreatDeviceSite',
+  // Emits the site predicate over a device's site column
+  // (services/aiToolsSiteScope.ts), for reads of many devices.
+  'siteScopeCondition',
   // Ticket site-axis gates, extracted to routes/tickets/siteScope.ts (#1238
   // follow-up). Previously file-local to routes/tickets/tickets.ts and picked
   // up via findLocalGateWrappers; now cross-file canonical gates used by the
@@ -407,6 +410,11 @@ const CANONICAL_GATE_NAMES = [
   // prevent.
   'alertsDeviceSiteCondition',
   'alertsMultiOrgDeviceCondition',
+  // The same for the device-based report data routes: it emits one
+  // `(org AND site)` branch per authorized organization. The helper that only
+  // resolves that scope, `resolveReportDeviceScope`, is left out for the
+  // reason above.
+  'reportDeviceConditions',
   // AI-agent run history site gate, extracted to
   // services/aiAgentRunSiteScope.ts so routes/aiOperatorTasks.ts's linked-run
   // projection can reuse it without importing another route module. Same
@@ -416,6 +424,12 @@ const CANONICAL_GATE_NAMES = [
   // the run's device and org), so it applies the scope rather than merely
   // resolving it.
   'runSiteScopeCondition',
+  // Discovered asset list conditions, extracted from routes/discovery.ts's
+  // GET /assets to services/discoveredAssetListConditions.ts so the site
+  // summary's asset count (#14514 W08) shares them. It APPLIES the site axis:
+  // a named site outside `allowedSiteIds` is refused, an empty allowlist
+  // matches nothing, and any other allowlist narrows `discovered_assets.site_id`.
+  'discoveredAssetListWhere',
   // NOTE: `getDeviceWithOrgCheck` (routes/remote/helpers.ts) is a cross-file
   // site-aware resolver, but it is deliberately NOT listed as a gate token.
   // It gates only the code path where a deviceId is supplied — e.g.
@@ -503,7 +517,7 @@ const SITE_PARAM_IN_URL = /\/sites\/:\w+\b/i;
  *
  *  Byte counts are measured on COMMENT-STRIPPED source (see
  *  {@link stripComments}), so prose can never consume the code budget. */
-const HANDLER_SLICE_BYTES = 4000;
+export const HANDLER_SLICE_BYTES = 4000;
 
 /** Pattern for top-level helper declarations whose body we want to scan for
  *  gate references. Captures both `function foo(...) { ... }` and

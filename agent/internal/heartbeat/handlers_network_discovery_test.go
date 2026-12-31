@@ -106,3 +106,18 @@ func TestParseDiscoverySNMPCredentials_MissingOrNull(t *testing.T) {
 		t.Fatalf("v2c without community should pass through for the resolver to reject, got %+v", got)
 	}
 }
+
+// Both discovery commands read their scan here. Anything but a true leaves the scan,
+// and so the result, as it always was.
+func TestDiscoveryScanConfig_WebCheckOnlyWhenAsked(t *testing.T) {
+	for raw, want := range map[string]bool{`{}`: false, `{"webCheck":true}`: true, `{"webCheck":false}`: false, `{"webCheck":null}`: false,
+		`{"webCheck":"true"}`: false, `{"webCheck":1}`: false} {
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if got := discoveryScanConfig(payload).WebCheck; got != want {
+			t.Errorf("%s: %t", raw, got)
+		}
+	}
+}

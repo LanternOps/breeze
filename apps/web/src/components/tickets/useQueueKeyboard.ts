@@ -33,6 +33,8 @@ const ARROW_OWNERS =
 function ownedByFocus(e: KeyboardEvent): boolean {
   const el = e.target instanceof Element ? e.target : document.activeElement;
   if (!el || el === document.body) return false;
+  // An open menu keeps every key: a letter would act on the page behind it.
+  if (el.closest('[role="menu"]')) return true;
   if (e.key === 'Enter') return el.closest(ENTER_OWNERS) !== null;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return el.closest(ARROW_OWNERS) !== null;
   return false;

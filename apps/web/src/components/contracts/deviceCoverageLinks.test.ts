@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { devicesUrlForRole, siteDevicesHref } from './deviceCoverageLinks';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
-import { decodeFilterFromHash } from '../devices/filterUrl';
+import { parseListHash } from '../shared/list/useListHashState';
+
+// The new list's keys (C8): `filters`, `class`; `orgId` is the org switcher's.
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import { readOrgIdFromHash } from '../devices/orgHash';
 import { DEVICE_ROLES } from '@/lib/deviceRoles';
 
@@ -13,7 +16,8 @@ describe('devicesUrlForRole (#3205 W06)', () => {
   it('round-trips EVERY device role through the devices list own decoder', () => {
     for (const role of DEVICE_ROLES) {
       const url = devicesUrlForRole(role, ORG)!;
-      expect(url.startsWith(`/devices#orgId=${ORG}&filtersV2=`)).toBe(true);
+      expect(url.startsWith(`/devices#orgId=${ORG}&filters=`)).toBe(true);
+      expect(url).not.toContain('filtersV2=');
       const hash = url.slice(url.indexOf('#'));
       expect(decodeFilterFromHash(hash)).toEqual({
         operator: 'AND',
@@ -30,7 +34,7 @@ describe('devicesUrlForRole (#3205 W06)', () => {
 
   it('without an org there is no orgId fragment, and the filter half still decodes', () => {
     const url = devicesUrlForRole('server', null)!;
-    expect(url).toBe('/devices#filtersV2=' + url.split('filtersV2=')[1]);
+    expect(url).toBe('/devices#filters=' + url.split('filters=')[1]);
     expect(url).not.toContain('orgId=');
     expect(decodeFilterFromHash(url.slice(url.indexOf('#')))).toMatchObject({ operator: 'AND' });
   });
@@ -58,7 +62,8 @@ describe('siteDevicesHref (#9791)', () => {
 
   it('round-trips org, agent class and the site filter through the list own decoders', () => {
     const url = siteDevicesHref(ORG, SITE)!;
-    expect(url.startsWith(`/devices#orgId=${ORG}&deviceClass=agent&filtersV2=`)).toBe(true);
+    expect(url.startsWith(`/devices#orgId=${ORG}&`)).toBe(true);
+    expect(url).not.toMatch(/filtersV2=|deviceClass=/);
     const hash = url.slice(url.indexOf('#'));
     expect(readOrgIdFromHash(hash)).toBe(ORG);
     expect(readDeviceClassFromHash(hash)).toBe('agent');

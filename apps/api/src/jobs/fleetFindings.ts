@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Job, Queue, Worker } from 'bullmq';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
@@ -6,8 +6,11 @@ import { devices, organizations } from '../db/schema';
 import { produceLogCorrelationFindings, produceMetricAnomalyPatterns, produceReliabilityOffenders } from '../services/fleetFindings/producers';
 import { reconcileOrgFindings, type ReconcileResult } from '../services/fleetFindings/reconcile';
 import { getBullMQConnection } from '../services/redis';
+import { captureException } from '../services/sentry';
+import { recoverOpenRemediationRuns } from './fleetRemediationDispatch';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const FLEET_FINDINGS_QUEUE = 'fleet-findings';
 const SCAN_ORGS_JOB_ID = 'fleet-findings-scan';
@@ -27,7 +30,7 @@ type ProcessOrgJobData = {
 export type FleetFindingsJobData = ScanOrgsJobData | ProcessOrgJobData;
 
 export type ProcessOrgResult =
-  | { skipped: true }
+  | { skipped: true; reason?: 'tenant_inactive' }
   | ({ skipped: false } & ReconcileResult);
 
 let fleetFindingsQueue: Queue<FleetFindingsJobData> | null = null;
@@ -74,7 +77,10 @@ async function findFleetFindingsOrgRows(): Promise<Array<{ orgId: string }>> {
   return db
     .select({ orgId: devices.orgId })
     .from(devices)
-    .where(sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`)
+    .where(and(
+      sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`,
+      orgIsLiveTenant(devices.orgId),
+    ))
     .groupBy(devices.orgId);
 }
 
@@ -93,6 +99,20 @@ export function isFleetFindingsEnabled(settings: unknown): boolean {
 }
 
 async function processScanOrgs(): Promise<{ queued: number }> {
+  try {
+    return await queueOrgScans();
+  } finally {
+    try {
+      await recoverOpenRemediationRuns();
+    } catch (error) {
+      // The next tick asks again.
+      console.error('[FleetFindingsWorker] Could not look for open remediation runs:', error);
+      captureException(error);
+    }
+  }
+}
+
+async function queueOrgScans(): Promise<{ queued: number }> {
   const orgRows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() => findFleetFindingsOrgRows())
   );
@@ -125,6 +145,11 @@ async function processScanOrgs(): Promise<{ queued: number }> {
 }
 
 async function processOrg(data: ProcessOrgJobData): Promise<ProcessOrgResult> {
+  // The sweep queued this org while it was live; it may not be any more.
+  if (!(await isLiveTenantOrg(db, data.orgId))) {
+    return { skipped: true, reason: 'tenant_inactive' };
+  }
+
   const [org] = await db
     .select({ settings: organizations.settings })
     .from(organizations)

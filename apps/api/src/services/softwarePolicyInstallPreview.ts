@@ -52,10 +52,12 @@ export async function computeInstallPreviewEligibleDeviceCount(input: {
   siteAllowedDeviceIds?: string[] | null;
 }): Promise<number> {
   // A rule with no catalogId can be DETECTED as missing but never installed
-  // (spec §4) — skip before resolving a single device.
+  // (spec §4) — skip before resolving a single device. A permittedOnly rule
+  // (#7947) is never installed either: the title is permitted, not required.
   const candidateCatalogIds = Array.from(
     new Set(
       (input.rules.software ?? [])
+        .filter((rule) => rule.permittedOnly !== true)
         .map((rule) => rule.catalogId)
         .filter(
           (catalogId): catalogId is string =>

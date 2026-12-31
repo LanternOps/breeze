@@ -3,6 +3,7 @@ import { Cable } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { navigateTo } from '@/lib/navigation';
@@ -117,6 +118,7 @@ export default function AssetCircuitCard(props: AssetCircuitCardProps) {
 }
 
 function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
   const canWrite = can('devices', 'write');

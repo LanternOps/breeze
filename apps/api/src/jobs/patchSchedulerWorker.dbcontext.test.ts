@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 // ---------------------------------------------------------------------------
 // #1896 — patchSchedulerWorker.scanAndCreateJobs must NOT run the whole scan
@@ -6,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // held system DB context. That single open transaction pinned a pooled
 // connection for the entire multi-policy/device scan (#1105 conn-hold pattern).
 // The fix gives each DB touch its OWN short context. We track context depth and
-// assert: every DB op (and the per-device checkDeviceMaintenanceWindow) runs at
+// assert: every DB op (and each chunk of the maintenance read) runs at
 // depth 1, depth never nests beyond 1, and many separate contexts are opened —
 // i.e. no single context spans the scan.
 // ---------------------------------------------------------------------------
@@ -17,6 +19,12 @@ const maintenanceDepths: number[] = [];
 let contextOpenCount = 0;
 let maxDepth = 0;
 let selectResults: unknown[][] = [];
+// What the patch_jobs insert returns: the new row, or none when the occurrence
+// key already holds a job (ON CONFLICT DO NOTHING).
+let insertReturns: unknown[] = [{ id: 'job-1' }];
+const insertChains: Array<Record<string, ReturnType<typeof vi.fn>>> = [];
+// Statements the scheduler sends through db.execute (the occurrence insert).
+const executedStatements: unknown[] = [];
 
 function chain(result: unknown) {
   const c: Record<string, unknown> = {};
@@ -39,7 +47,14 @@ vi.mock('../db', () => ({
     }),
     insert: vi.fn(() => {
       dbCallDepths.push(contextDepth);
-      return chain([{ id: 'job-1' }]);
+      const c = chain(insertReturns);
+      insertChains.push(c as Record<string, ReturnType<typeof vi.fn>>);
+      return c;
+    }),
+    execute: vi.fn(async (statement: unknown) => {
+      dbCallDepths.push(contextDepth);
+      executedStatements.push(statement);
+      return insertReturns;
     }),
     update: vi.fn(() => {
       dbCallDepths.push(contextDepth);
@@ -88,10 +103,14 @@ vi.mock('../db/schema', () => ({
   sites: { id: 'sites.id', timezone: 'sites.timezone' },
 }));
 
-const checkDeviceMaintenanceWindow = vi.fn(async () => {
+// Each read's context, by its number, so two chunks in one context would show.
+const maintenanceContexts: number[] = [];
+const resolveMaintenanceSettingsForDevices = vi.fn(async (_deviceIds: readonly string[]) => {
   maintenanceDepths.push(contextDepth);
-  return { active: false, suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false, rebootIfPending: false };
+  maintenanceContexts.push(contextOpenCount);
+  return new Map<string, null>();
 });
+vi.mock('../services/maintenanceWindowBatch', () => ({ resolveMaintenanceSettingsForDevices }));
 const winnerDepths: number[] = [];
 type Winner = { configPolicyId: string; featurePolicyId: string | null; assignmentLevel: string } | null;
 let winnerFor: (deviceId: string) => Winner = () => null;
@@ -102,7 +121,7 @@ const resolvePatchPolicyWinnersForDevices = vi.fn(async (deviceIds: readonly str
 vi.mock('../services/featureConfigResolver', async (importActual) => ({
   // The real role/OS predicate (pure) is used by the shared assignment resolver.
   matchesRoleOsFilter: (await importActual<typeof import('../services/featureConfigResolver')>()).matchesRoleOsFilter,
-  checkDeviceMaintenanceWindow,
+  maintenanceWindowStatusOf: (await importActual<typeof import('../services/featureConfigResolver')>()).maintenanceWindowStatusOf,
   resolvePatchPolicyWinnersForDevices,
 }));
 
@@ -153,16 +172,74 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
     maxDepth = 0;
     dbCallDepths.length = 0;
     maintenanceDepths.length = 0;
+    maintenanceContexts.length = 0;
     winnerDepths.length = 0;
     winnerFor = () => null;
     selectResults = [];
+    insertReturns = [{ id: 'job-1' }];
+    insertChains.length = 0;
+    executedStatements.length = 0;
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('runs each DB op (incl. per-device maintenance check) in its own short context — no single context spans the scan', async () => {
+  // Two scans in different processes can both pass the existence read for the
+  // same due occurrence. The occurrence key is unique in the database over
+  // rows the scheduler marks: the insert that loses does nothing, and the scan
+  // neither counts nor enqueues it. These cases run the scheduler itself and
+  // read the statement it sends.
+  function occurrenceInsert(): { sql: string; params: unknown[] } {
+    const inserts = executedStatements
+      .map((statement) => new PgDialect().sqlToQuery(statement as SQL))
+      .filter((q) => /insert into patch_jobs/i.test(q.sql));
+    expect(inserts).toHaveLength(1);
+    const text = inserts[0]!.sql.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').toLowerCase();
+    return { sql: text, params: inserts[0]!.params };
+  }
+
+  it('marks the occurrence job so the occurrence index covers it', async () => {
+    selectResults = dueOnePolicyOneDevice();
+
+    const result = await scanAndCreateJobs();
+
+    expect(result.created).toBe(1);
+    const targets = occurrenceInsert().params
+      .filter((p): p is string => typeof p === 'string' && p.startsWith('{'))
+      .map((p) => JSON.parse(p) as Record<string, unknown>)
+      .find((t) => 'scheduleOccurrenceKey' in t);
+    expect(targets).toMatchObject({
+      resolvedTimezone: 'UTC',
+      scheduleOccurrenceKey: '2026-06-25T02:00',
+      scheduleOccurrenceUnique: true,
+    });
+    expect(result.enqueueJobIds).toEqual(['job-1']);
+  });
+
+  it('does nothing only on a conflict of the occurrence index, named as the conflict target', async () => {
+    selectResults = dueOnePolicyOneDevice();
+
+    await scanAndCreateJobs();
+
+    expect(occurrenceInsert().sql).toContain(
+      ("on conflict (org_id, config_policy_id, (targets->>'resolvedTimezone'), (targets->>'scheduleOccurrenceKey')) " +
+        "where (targets->>'scheduleOccurrenceUnique') = 'true' do nothing").toLowerCase(),
+    );
+  });
+
+  it('creates and enqueues nothing when another scan already created the occurrence job', async () => {
+    selectResults = dueOnePolicyOneDevice();
+    insertReturns = [];
+
+    const result = await scanAndCreateJobs();
+
+    occurrenceInsert();
+    expect(result.created).toBe(0);
+    expect(result.enqueueJobIds).toEqual([]);
+  });
+
+  it('runs each DB op (incl. maintenance read) in its own short context — no single context spans the scan', async () => {
     selectResults = [
       // 1. patchPoliciesWithSchedules
       [{ configPolicyId: 'cp-1', policyName: 'Daily Patch', policyOrgId: 'org-1', featureLinkId: 'fl-1' }],
@@ -180,12 +257,12 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
 
     // The due path completed end-to-end (proves we exercised maintenance + insert).
     expect(result.created).toBe(1);
-    expect(checkDeviceMaintenanceWindow).toHaveBeenCalledWith('dev-1');
+    expect(resolveMaintenanceSettingsForDevices).toHaveBeenCalledWith(['dev-1']);
 
     // Every DB read/write ran inside a context...
     expect(dbCallDepths.length).toBeGreaterThan(0);
     for (const depth of dbCallDepths) expect(depth).toBe(1);
-    // ...including the per-device maintenance lookup and the #9632 winner lookup.
+    // ...including the maintenance read and the #9632 winner lookup.
     expect(maintenanceDepths).toEqual([1]);
     expect(resolvePatchPolicyWinnersForDevices).toHaveBeenCalledWith(['dev-1']);
     expect(winnerDepths).toEqual([1]);
@@ -207,6 +284,42 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
     ];
   }
 
+  function dueOnePolicyManyDevices(ids: string[]) {
+    const [policies, assignments, , , existing] = dueOnePolicyOneDevice();
+    return [
+      policies!,
+      assignments!,
+      ids.map((id) => ({ id, deviceRole: 'workstation', osType: 'windows' })),
+      ids.map((deviceId) => ({ deviceId, orgId: 'org-1', siteTimezone: 'UTC', orgSettings: null, partnerTimezone: null, partnerSettings: null })),
+      existing!,
+    ];
+  }
+  const manyIds = Array.from({ length: 1001 }, (_, i) => `dev-${i}`);
+
+  it('reads the maintenance windows of at most 500 devices per context', async () => {
+    selectResults = dueOnePolicyManyDevices(manyIds);
+
+    const result = await scanAndCreateJobs();
+
+    expect(result.created).toBe(1);
+    expect(resolveMaintenanceSettingsForDevices.mock.calls.map(([ids]) => ids.length)).toEqual([500, 500, 1]);
+    expect(resolveMaintenanceSettingsForDevices.mock.calls.flatMap(([ids]) => ids)).toEqual(manyIds);
+    expect(maintenanceDepths).toEqual([1, 1, 1]);
+    expect(new Set(maintenanceContexts).size).toBe(3);
+  });
+
+  it('creates no job when a later chunk of the maintenance read fails', async () => {
+    selectResults = dueOnePolicyManyDevices(manyIds);
+    resolveMaintenanceSettingsForDevices.mockResolvedValueOnce(new Map()).mockRejectedValueOnce(new Error('remaining connection slots'));
+
+    const result = await scanAndCreateJobs();
+
+    expect(result.created).toBe(0);
+    expect(captureException).toHaveBeenCalledWith(
+      expect.any(Error), undefined, { org_id: 'org-1' }, { fingerprint: ['patch-scheduler', 'policy-failed'] },
+    );
+  });
+
   it('does not schedule a device whose patch settings are won by a different (closer) policy (#9632)', async () => {
     selectResults = dueOnePolicyOneDevice();
     winnerFor = () => ({ configPolicyId: 'cp-pilot', featurePolicyId: 'ring-pilot', assignmentLevel: 'device_group' });
@@ -214,8 +327,8 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
     const result = await scanAndCreateJobs();
 
     expect(result.created).toBe(0);
-    // Dropped before the per-device maintenance lookup and the insert.
-    expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+    // Dropped before the maintenance read and the insert.
+    expect(resolveMaintenanceSettingsForDevices).not.toHaveBeenCalled();
   });
 
   it('schedules the device when this policy is its winner (#9632)', async () => {
@@ -253,7 +366,7 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
 
     expect(resolvePatchPolicyWinnersForDevices).toHaveBeenCalledTimes(3);
     expect(result.created).toBe(0);
-    expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+    expect(resolveMaintenanceSettingsForDevices).not.toHaveBeenCalled();
     expect(captureException).toHaveBeenCalledWith(
       expect.any(Error),
       undefined,

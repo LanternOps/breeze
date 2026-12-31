@@ -250,6 +250,9 @@ runDb('legacy + prefixed snapshots on one destination resolve, read, verify, pin
   expect(stamped.baseSnapshotId).toBe(P);
 
   // ── 7. Retention retires the legacy snapshot; GC deletes only its objects ──
+  // Retention keeps the device's newest restorable snapshot whatever its
+  // expiry, so the verified prefixed snapshot becomes the newer one again.
+  await q(sql`UPDATE backup_snapshots SET timestamp = now() WHERE id = ${prefixedDbId}`);
   await q(sql`UPDATE backup_snapshots SET expires_at = now() - interval '1 minute' WHERE id = ${legacyDbId}`);
   const cleanup = await cleanupExpiredSnapshots(t.orgId);
   expect(cleanup.deleted).toBe(1);

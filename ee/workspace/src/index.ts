@@ -234,6 +234,9 @@ const workspaceExtension: BreezeExtensionV1 = {
     // production. Hono carries a sub-app's onError through route(), so this
     // handler survives however the host mounts the extension.
     app.onError((error, c) => {
+      // #13222: the host's database 503s (saturation, statement timeout).
+      const hostResponse = context.errorResponse?.(error, c);
+      if (hostResponse) return hostResponse;
       context.log(
         'error',
         `workspace unhandled error ${c.req.method} ${c.req.path}: ` +

@@ -204,9 +204,26 @@ describe('bounded routed trace through the durable executor', () => {
     expect(run.plan.limits.executionTimeoutSeconds).toBe(60);
     const row = await f.row(run.id);
     expect(row?.requesterAuthority).toMatchObject({ version: 1, userId: f.env.user.id });
-    // An M1 recipe keeps its NULL authority; nothing about it changed.
+    // Every recipe freezes its requester, not only a trace.
     const gateway = await f.create({ recipeId: 'gateway_basic', trace: undefined });
-    expect((await f.row(gateway.id))?.requesterAuthority).toBeNull();
+    expect((await f.row(gateway.id))?.requesterAuthority).toMatchObject({ version: 1, userId: f.env.user.id });
+  });
+
+  it('fences a non-trace recipe at enqueue too: a requester signed out everywhere never gets a command minted', async () => {
+    const f = await fixture();
+    const run = await f.create({ recipeId: 'gateway_basic', trace: undefined });
+    await system(() => db.update(users).set({ authEpoch: sql`${users.authEpoch} + 1` }).where(eq(users.id, f.env.user.id)));
+    await f.dispatch(run.id);
+    expect(await f.command(run.id)).toBeNull();
+    expect(await f.row(run.id)).toMatchObject({ state: 'cancelled', failureReason: 'authority_requester_changed' });
+  });
+
+  it('still dispatches a non-trace recipe for a requester whose authority is unchanged', async () => {
+    const f = await fixture();
+    const run = await f.create({ recipeId: 'gateway_basic', trace: undefined });
+    await f.dispatch(run.id);
+    expect(await f.command(run.id)).not.toBeNull();
+    expect((await f.row(run.id))?.state).not.toBe('cancelled');
   });
 
   it('keeps the frozen authority immutable and mandatory for traces', async () => {

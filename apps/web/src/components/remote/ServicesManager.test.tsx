@@ -74,7 +74,7 @@ describe('ServicesManager headings', () => {
       />,
     );
     if (blocked) {
-      expect(screen.getByTitle('The Breeze watchdog cannot be stopped. Use Restart instead.')).toBeDisabled();
+      expect(screen.getByTitle('The Breeze watchdog cannot be stopped. Use Restart Service instead.')).toBeDisabled();
     } else {
       expect(screen.getByTitle('Stop Service')).toBeEnabled();
     }

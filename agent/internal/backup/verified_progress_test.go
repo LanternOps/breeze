@@ -58,11 +58,11 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 	type tc struct {
 		name string
 		// build returns the run's inputs.
-		build             func(t *testing.T) (provider providers.BackupProvider, files []backupFile, journal *snapshotJournal, prev *Snapshot)
-		wantVerifiedFiles int
-		wantVerifiedBytes int64
-		wantFilesDone     int
-		wantBytesDone     int64
+		build                       func(t *testing.T) (provider providers.BackupProvider, files []backupFile, journal *snapshotJournal, prev *Snapshot)
+		wantVerifiedFiles           int
+		wantVerifiedBytes           int64
+		wantFilesDone               int
+		wantBytesDone, wantUploaded int64
 		// wantVerifiedBeforeSeed: an emission must report verified work while
 		// FilesDone is still 0, i.e. DURING the pass rather than after it.
 		wantVerifiedBeforeSeed bool
@@ -97,6 +97,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			wantVerifiedBytes:      11,
 			wantFilesDone:          3,
 			wantBytesDone:          15,
+			wantUploaded:           10,
 			wantVerifiedBeforeSeed: true,
 		},
 		{
@@ -111,6 +112,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			},
 			wantFilesDone: 2,
 			wantBytesDone: 7,
+			wantUploaded:  7,
 		},
 		{
 			name: "dedupe pre-pass: only a file it had to hash counts as verified",
@@ -132,6 +134,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			wantVerifiedBytes: 10,
 			wantFilesDone:     2,
 			wantBytesDone:     19,
+			wantUploaded:      0,
 		},
 		{
 			// No planner: the decision is made at admission in the file pass.
@@ -149,6 +152,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			wantVerifiedBytes: 10,
 			wantFilesDone:     1,
 			wantBytesDone:     10,
+			wantUploaded:      0,
 		},
 		{
 			// A read that fails is not a completed check: counting it would
@@ -180,6 +184,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			wantVerifiedBytes: 5,
 			wantFilesDone:     1, // gone.txt fails its upload and is skipped
 			wantBytesDone:     5,
+			wantUploaded:      0,
 		},
 		{
 			// A snapshot continued from another job also reads each stored
@@ -219,6 +224,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			wantVerifiedBytes: 11,
 			wantFilesDone:     3,
 			wantBytesDone:     18,
+			wantUploaded:      13,
 		},
 		{
 			name: "a file the resume pass already checked is not counted again by the dedupe pre-pass",
@@ -242,6 +248,7 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 			wantVerifiedBytes: 5,
 			wantFilesDone:     1,
 			wantBytesDone:     5,
+			wantUploaded:      5,
 		},
 	}
 
@@ -268,6 +275,9 @@ func TestCreateSnapshotWithProgress_VerifiedCounters(t *testing.T) {
 				t.Fatalf("final verified = %d files / %d bytes, want %d / %d", last.VerifiedFiles, last.VerifiedBytes, c.wantVerifiedFiles, c.wantVerifiedBytes)
 			}
 			// #5410: the done counters are unchanged by the verified ones.
+			if last.UploadedBytes == nil || *last.UploadedBytes != c.wantUploaded {
+				t.Errorf("expected %d uploaded bytes", c.wantUploaded)
+			}
 			if last.FilesDone != c.wantFilesDone || last.BytesDone != c.wantBytesDone {
 				t.Fatalf("final done = %d files / %d bytes, want %d / %d", last.FilesDone, last.BytesDone, c.wantFilesDone, c.wantBytesDone)
 			}

@@ -12,7 +12,9 @@ import {
   index,
   foreignKey,
   check,
+  jsonb,
 } from 'drizzle-orm/pg-core';
+import type { AccountingPushQuestion } from '@breeze/shared';
 import { partners } from './orgs';
 import { users } from './users';
 
@@ -128,7 +130,10 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // once QuickBooks confirms (or gives up loudly after
   // PAYMENT_DELETE_UNRESOLVED_GRACE_MS), so retaining it is safe for erasure
   // and bounded in time. Both sweeps log the count they left behind.
-  pendingOp: text('pending_op').$type<'push' | 'delete'>(),
+  //
+  // An `invoice` row owes 'push' (from the issue transaction) or 'void' (from
+  // the void transaction); see services/accounting/accountingInvoiceOutbox.ts.
+  pendingOp: text('pending_op').$type<'push' | 'delete' | 'void'>(),
   // When the CURRENT `pending_op` started being owed. Written by every writer
   // that begins a new debt, left alone by the ones that merely keep an existing
   // one. It is what the delete worker's PAYMENT_DELETE_UNRESOLVED_GRACE_MS is
@@ -170,8 +175,8 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // Worker lease. A claim is a compare-and-set on (pending_op IS NOT NULL AND
   // (claimed_at IS NULL OR claimed_at < now() - 10 min)).
   claimedAt: timestamp('claimed_at', { withTimezone: true }),
-  // Consecutive failed attempts at `pending_op`, incremented by every error
-  // stamp and reset to 0 when the invoice fan-out re-owns the row. The unit is
+  // Payment rows: consecutive failed attempts at `pending_op`, incremented by every
+  // error stamp and reset to 0 when the invoice fan-out re-owns the row. The unit is
   // an ATTEMPT, not a sweep: BullMQ retries a retryable failure five times per
   // enqueue, so five attempts is roughly one 15-minute sweep. A `push` row that
   // reaches PAYMENT_PUSH_MAX_ATTEMPTS (100, ~5 h) gives up — `pending_op`
@@ -191,6 +196,16 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // `<invoice_payments.id>:g<n>` above it — per ownership, but stable across
   // BullMQ retries of that ownership. Payment rows only.
   pushGeneration: integer('push_generation').notNull().default(0),
+  // Invoice rows without a remote id: the first create that was sent and never
+  // confirmed, so the invoice may be in the books. NULL = none is known. Read
+  // and written through services/accounting/accountingInvoiceOutbox.ts only.
+  createUnclearSince: timestamp('create_unclear_since', { withTimezone: true }),
+  // Equal to `updated_at` when the last writer of the row keeps the column above.
+  // Any other value (NULL, an API version without it) means "nobody knows".
+  createCheckedAt: timestamp('create_checked_at', { withTimezone: true }),
+  // Invoice rows: the open question about an invoice in the books that may be
+  // this one. It stays until it is answered, or until the push went through.
+  pushQuestion: jsonb('push_question').$type<AccountingPushQuestion>(),
   lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
   lastError: text('last_error'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -222,7 +237,7 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   ),
   pendingOpCheck: check(
     'accounting_entity_mappings_pending_op_chk',
-    sql`${table.pendingOp} IS NULL OR ${table.pendingOp} IN ('push', 'delete')`,
+    sql`${table.pendingOp} IS NULL OR ${table.pendingOp} IN ('push', 'delete', 'void')`,
   ),
   terminalReasonCheck: check(
     'accounting_entity_mappings_terminal_reason_chk',

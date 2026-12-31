@@ -7,7 +7,7 @@ const client = vi.hoisted(() => ({
 vi.mock('../services/ticketPushPrefs', () => ({
   getTicketPushPrefs: client.getTicketPushPrefs,
   updateTicketPushPrefs: client.updateTicketPushPrefs,
-  TICKET_PUSH_PREFERENCE_DEFAULTS: { assignedEnabled: true, slaScope: 'owned' },
+  TICKET_PUSH_PREFERENCE_DEFAULTS: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' },
 }));
 
 import { configureStore } from '@reduxjs/toolkit';
@@ -26,26 +26,34 @@ const initial = reducer(undefined, { type: '@@init' });
 
 describe('notificationPrefsSlice (#4336)', () => {
   it('starts at the server-side defaults, so the sheet renders correctly before the first load', () => {
-    expect(initial.prefs).toEqual({ assignedEnabled: true, slaScope: 'owned' });
+    expect(initial.prefs).toEqual({ assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' });
     expect(initial.status).toBe('idle');
     expect(initial.saving).toBe(false);
     expect(initial.error).toBeNull();
   });
 
+  it('rolls back an optimistic reply preference on save failure', () => {
+    const patch = { repliesEnabled: false };
+    const pending = reducer(initial, saveTicketPushPrefs.pending('r', patch));
+    expect(pending.prefs).toEqual({ ...initial.prefs, repliesEnabled: false });
+    const failed = reducer(pending, saveTicketPushPrefs.rejected(null, 'r', patch, 'Offline'));
+    expect(failed.prefs.repliesEnabled).toBe(true);
+  });
+
   it('load.fulfilled replaces prefs and marks the slice ready', () => {
     const next = reducer(
       initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, slaScope: 'any' }, 'r', undefined)
+      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' }, 'r', undefined)
     );
 
-    expect(next.prefs).toEqual({ assignedEnabled: false, slaScope: 'any' });
+    expect(next.prefs).toEqual({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
     expect(next.status).toBe('ready');
   });
 
   it('load.rejected records the error without clobbering the current prefs', () => {
     const ready = reducer(
       initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, slaScope: 'any' }, 'r', undefined)
+      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' }, 'r', undefined)
     );
 
     const next = reducer(
@@ -55,7 +63,7 @@ describe('notificationPrefsSlice (#4336)', () => {
 
     expect(next.status).toBe('error');
     expect(next.error).toBe('Network down');
-    expect(next.prefs).toEqual({ assignedEnabled: false, slaScope: 'any' });
+    expect(next.prefs).toEqual({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
   });
 
   it('save.pending applies the patch optimistically; save.rejected rolls back and records the error', () => {
@@ -79,7 +87,7 @@ describe('notificationPrefsSlice (#4336)', () => {
   it('rolls back to the value that was live when the save started, not to the defaults', () => {
     const ready = reducer(
       initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, slaScope: 'any' }, 'r', undefined)
+      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' }, 'r', undefined)
     );
     const pending = reducer(ready, saveTicketPushPrefs.pending('r2', { slaScope: 'off' }));
 
@@ -88,7 +96,7 @@ describe('notificationPrefsSlice (#4336)', () => {
       saveTicketPushPrefs.rejected(null, 'r2', { slaScope: 'off' }, 'Nope')
     );
 
-    expect(rejected.prefs).toEqual({ assignedEnabled: false, slaScope: 'any' });
+    expect(rejected.prefs).toEqual({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
   });
 
   it('save.fulfilled adopts the server echo, even when it disagrees with the optimistic patch', () => {
@@ -97,13 +105,13 @@ describe('notificationPrefsSlice (#4336)', () => {
     const done = reducer(
       pending,
       saveTicketPushPrefs.fulfilled(
-        { assignedEnabled: false, slaScope: 'owned' },
+        { assignedEnabled: false, repliesEnabled: true, slaScope: 'owned' },
         'r',
         { assignedEnabled: false }
       )
     );
 
-    expect(done.prefs).toEqual({ assignedEnabled: false, slaScope: 'owned' });
+    expect(done.prefs).toEqual({ assignedEnabled: false, repliesEnabled: true, slaScope: 'owned' });
     expect(done.saving).toBe(false);
   });
 
@@ -116,7 +124,7 @@ describe('notificationPrefsSlice (#4336)', () => {
       notificationPrefs: { ...initial, saving: true, error: 'boom', errorKind: 'save' as const },
     };
 
-    expect(selectTicketPushPrefs(state)).toEqual({ assignedEnabled: true, slaScope: 'owned' });
+    expect(selectTicketPushPrefs(state)).toEqual({ assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' });
     expect(selectTicketPushPrefsSaving(state)).toBe(true);
     expect(selectTicketPushPrefsError(state)).toBe('boom');
     expect(selectTicketPushPrefsErrorKind(state)).toBe('save');
@@ -176,20 +184,21 @@ describe('notificationPrefsSlice save serialisation (#4336)', () => {
     // optimistically for a request that was never sent.
     expect(store.getState().notificationPrefs.prefs.slaScope).toBe('owned');
 
-    resolveFirst({ assignedEnabled: false, slaScope: 'owned' });
+    resolveFirst({ assignedEnabled: false, repliesEnabled: true, slaScope: 'owned' });
     await first;
 
     expect(store.getState().notificationPrefs.saving).toBe(false);
     expect(store.getState().notificationPrefs.prefs).toEqual({
       assignedEnabled: false,
+      repliesEnabled: true,
       slaScope: 'owned',
     });
   });
 
   it('accepts the next save once the first has settled', async () => {
     client.updateTicketPushPrefs
-      .mockResolvedValueOnce({ assignedEnabled: false, slaScope: 'owned' })
-      .mockResolvedValueOnce({ assignedEnabled: false, slaScope: 'any' });
+      .mockResolvedValueOnce({ assignedEnabled: false, repliesEnabled: true, slaScope: 'owned' })
+      .mockResolvedValueOnce({ assignedEnabled: false, repliesEnabled: true, slaScope: 'any' });
 
     const store = makeStore();
     await store.dispatch(saveTicketPushPrefs({ assignedEnabled: false }));
@@ -198,6 +207,7 @@ describe('notificationPrefsSlice save serialisation (#4336)', () => {
     expect(client.updateTicketPushPrefs).toHaveBeenCalledTimes(2);
     expect(store.getState().notificationPrefs.prefs).toEqual({
       assignedEnabled: false,
+      repliesEnabled: true,
       slaScope: 'any',
     });
   });

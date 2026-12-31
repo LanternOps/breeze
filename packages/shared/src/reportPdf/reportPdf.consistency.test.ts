@@ -372,3 +372,31 @@ describe('header band with a partner logo (#12041)', () => {
     expect(text(doc)).toContain('Example MSP');
   });
 });
+
+describe('device group lines (#13138)', () => {
+  const groups: NonNullable<BuildOpts['deviceGroups']> = [
+    { name: 'Kiosks', evaluationState: 'current', evaluatedAt: '2026-11-09T17:06:00.000Z', static: false },
+    { name: 'Lobby PCs', evaluationState: 'pending', evaluatedAt: null, static: false },
+    { name: 'Spares', evaluationState: 'current', evaluatedAt: null, static: true },
+    { name: 'Loose', evaluationState: 'current', evaluatedAt: null, static: false },
+  ];
+  const withGroups = (r: (typeof REPORTS)[number], branding: ReportBranding, deviceGroups?: BuildOpts['deviceGroups']): Doc =>
+    buildReportPdf(r.rows, { ...r.opts, generatedAt: GENERATED, timezone: 'America/New_York', branding, deviceGroups });
+  const generic = { name: 'generic', rows: [{ hostname: 'WS-01' }], opts: { reportType: 'device_inventory' } as Pick<BuildOpts, 'reportType' | 'summary'> };
+
+  it.each([...REPORTS, generic])("prints one 'Device group:' line per group with its evaluation time in the report's locale ($name)", (report) => {
+    const us = plainText(withGroups(report, usPartner, groups));
+    expect(us).toContain('Device group: Kiosks. Members evaluated Nov 9, 2026, 12:06 PM EST');
+    expect(us).toContain('Device group: Lobby PCs. Evaluation pending');
+    expect(us).toContain('Device group: Spares. Static group');
+    expect(us).toMatch(/Device group: Loose\)/);
+    expect(us.match(/Device group:/g)).toHaveLength(4);
+    const eu = plainText(withGroups(report, { ...usPartner, dateFormat: 'DD/MM/YYYY', timeFormat: '24h' }, groups));
+    expect(eu).toContain('Device group: Kiosks. Members evaluated 9 Nov 2026, 12:06 EST');
+  });
+
+  it.each([...REPORTS, generic])('prints no device group text without groups ($name)', (report) => {
+    expect(text(withGroups(report, usPartner))).not.toContain('Device group:');
+    expect(text(withGroups(report, usPartner, []))).not.toContain('Device group:');
+  });
+});

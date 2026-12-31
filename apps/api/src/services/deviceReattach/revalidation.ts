@@ -9,7 +9,9 @@
  *  - both orgs still live: `active` or `trial` and not soft-deleted, the
  *    request's own refusal (`org_draining`);
  *  - the requester is still an active member of the partner who satisfies the
- *    §8 access rule for both devices (`requester_revoked`);
+ *    §8 access rule for both devices, and for a technician on a parked
+ *    source the §9.3 rule with the partner's technician-triage switch read
+ *    now (`requester_revoked`);
  *  - row versions, as the human authorized them: target agent_id,
  *    incarnation and org (`target_changed`); source agent_id and org
  *    (`source_changed`);
@@ -25,7 +27,14 @@
  *    the tpm_* writers).
  */
 import type { DeviceReattachIntent } from '../../db/schema';
-import { canActorReattach, loadReattachActor, REACHABLE_ORG_STATUSES } from './access';
+import type { ParkProvenance } from '../unassignedPool/holdingAreaAccess';
+import {
+  canActorReattach,
+  loadTechnicianTriageFacts,
+  loadReattachActor,
+  needsTechnicianTriageFacts,
+  REACHABLE_ORG_STATUSES,
+} from './access';
 import { wasRetiredReattachSource, type LockedReattachDevice, type ReattachTx } from './intentStore';
 import type { ReattachCancelReason } from './protocol';
 import { installStartedAt, readTpmEvidence } from './evidence';
@@ -40,6 +49,9 @@ export async function revalidateLockedIntent(
   intent: DeviceReattachIntent,
   source: LockedReattachDevice,
   target: LockedReattachDevice,
+  // Filled with the ledger provenance when this check read it, so confirm
+  // can record it without reading the ledger again under the same lock.
+  seen?: { provenance?: ParkProvenance },
 ): Promise<ReattachCancelReason | null> {
   if (source.orgPartnerId !== intent.partnerId || target.orgPartnerId !== intent.partnerId) {
     return 'partner_mismatch';
@@ -49,11 +61,27 @@ export async function revalidateLockedIntent(
   if (!isLiveOrg(source) || !isLiveOrg(target)) return 'org_draining';
 
   const actor = intent.requestedBy ? await loadReattachActor(tx, intent.requestedBy, intent.partnerId) : null;
+  // §9.3 (wave H): a technician's parked-source intent hangs on the
+  // partner's technician-triage switch. Re-read here: turned off since the
+  // request, the intent is cancelled (`requester_revoked`). The source's
+  // deploy-key provenance is re-read for every technician intent, parked
+  // source or not. Authoritative at confirm, which holds the holding-area
+  // lock its writer takes.
+  const triage = needsTechnicianTriageFacts(actor)
+    ? await loadTechnicianTriageFacts(tx, {
+      partnerId: intent.partnerId,
+      sourceDeviceId: source.id,
+      sourceParked: intent.sourceParked,
+      evidenceLevel: intent.evidenceLevel,
+    })
+    : undefined;
+  if (seen && triage?.provenance) seen.provenance = triage.provenance;
   const access = canActorReattach(actor, {
     partnerId: intent.partnerId,
     sourceOrgId: source.orgId,
     sourceParked: intent.sourceParked,
     targetOrgId: target.orgId,
+    triage,
   });
   if (!access.allowed) return 'requester_revoked';
 

@@ -93,7 +93,8 @@ import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { auditBaselineRoutes } from './auditBaselines';
 import { resolveOrgId } from './networkShared';
-import { queueCommandForExecution } from '../services/commandQueue';
+import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
+import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -171,6 +172,7 @@ describe('auditBaselines routes', () => {
       expect(body.data).toHaveLength(1);
       expect(body.data[0].id).toBe(BASELINE_ID);
       expect(body.data[0].createdAt).toBe(NOW.toISOString());
+      expect(body.canManage).toBe(true);
     });
 
     it('returns error when resolveOrgId fails', async () => {
@@ -228,7 +230,7 @@ describe('auditBaselines routes', () => {
         updatedAt: NOW,
       };
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
-        return [created];
+        return { created, switchedOff: [] };
       });
 
       const res = await app.request('/baselines', {
@@ -296,20 +298,9 @@ describe('auditBaselines routes', () => {
         createdAt: NOW,
         updatedAt: NOW,
       };
-      // First select: find existing
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([existing]),
-          }),
-        }),
-      } as any);
-
       const updated = { ...existing, name: 'Updated Name', updatedAt: NOW };
-      vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
-        // simulate transaction
-      });
-      // Second select: get updated
+      vi.mocked(db.transaction).mockResolvedValue({ switchedOff: [] });
+      // The row as stored after the transaction
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -336,13 +327,10 @@ describe('auditBaselines routes', () => {
 
     it('returns 404 when updating a non-existent baseline', async () => {
       vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([]),
-          }),
-        }),
-      } as any);
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+        execute: async () => [],
+        select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+      }));
 
       const res = await app.request('/baselines', {
         method: 'POST',
@@ -358,6 +346,148 @@ describe('auditBaselines routes', () => {
       expect(res.status).toBe(404);
       const body = await res.json();
       expect(body.error).toBe('Baseline not found');
+    });
+
+    // The list's Active switch sends the id and the new value only, so a field
+    // the request leaves out must not be written back from anywhere.
+    describe('update with fields left out', () => {
+      const stored = {
+        id: BASELINE_ID,
+        orgId: ORG_ID,
+        name: 'Stored name',
+        osType: 'windows',
+        profile: 'cis_l1',
+        settings: { 'auditpol:Logon': 'Failure' },
+        isActive: false,
+        createdBy: 'user-1',
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      const TEMPLATE = { 'auditpol:AccountLogon': 'Success and Failure' };
+
+      /** Runs the real transaction callback and returns every `.set()` it made. */
+      async function update(body: Record<string, unknown>, row: Record<string, unknown> = stored) {
+        vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+        vi.mocked(db.select).mockReset();
+        const select = () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) });
+        vi.mocked(db.select).mockImplementation(select as any);
+        const steps: string[] = [];
+        const sets: Record<string, unknown>[] = [];
+        vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+          execute: async () => { steps.push('lock'); return []; },
+          select: () => { steps.push('read'); return select(); },
+          update: () => ({
+            set: (values: Record<string, unknown>) => {
+              sets.push(values);
+              steps.push('write');
+              return { where: () => Object.assign(Promise.resolve(), { returning: async () => [] }) };
+            },
+          }),
+        }));
+        const res = await app.request('/baselines', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: BASELINE_ID, ...body }),
+        });
+        return { res, sets, steps, own: sets.at(-1) };
+      }
+
+      it.each([
+        ['off', false, 1],
+        ['on', true, 2], // the other active baseline of the system goes off first
+      ])('switching %s writes the active state only', async (_label, isActive, writes) => {
+        const { res, sets, own } = await update({ isActive });
+        expect(res.status).toBe(200);
+        expect(sets).toHaveLength(writes);
+        expect(own).toEqual({ isActive, updatedAt: expect.any(Date) });
+      });
+
+      it('takes the lock, then reads, then writes', async () => {
+        const { steps } = await update({ isActive: true });
+        expect(steps).toEqual(['lock', 'read', 'write', 'write']);
+      });
+
+      it('accepts a custom baseline without settings', async () => {
+        const { res, own } = await update({ isActive: true }, { ...stored, profile: 'custom' });
+        expect(res.status).toBe(200);
+        expect(own).not.toHaveProperty('settings');
+      });
+
+      it('keeps the stored settings when system and profile are sent unchanged', async () => {
+        const { res, own } = await update({ name: 'Renamed', osType: 'windows', profile: 'cis_l1' });
+        expect(res.status).toBe(200);
+        expect(own).toMatchObject({ name: 'Renamed' });
+        expect(own).not.toHaveProperty('settings');
+        expect(own).not.toHaveProperty('isActive');
+      });
+
+      it('leaves the other baselines alone when the active state and the system stay the same', async () => {
+        const { sets } = await update({ name: 'Renamed' }, { ...stored, isActive: true });
+        expect(sets).toEqual([{ name: 'Renamed', updatedAt: expect.any(Date) }]);
+      });
+
+      it('turns off the active baseline of the system an active baseline moves to', async () => {
+        const { sets, own } = await update({ osType: 'linux' }, { ...stored, isActive: true });
+        expect(sets).toHaveLength(2);
+        expect(sets[0]).toEqual({ isActive: false, updatedAt: expect.any(Date) });
+        expect(own).toMatchObject({ osType: 'linux' });
+      });
+
+      it.each([
+        ['another profile', { profile: 'cis_l2' }],
+        ['another system', { osType: 'linux' }],
+        ['settings sent empty', { settings: {} }],
+      ])('fills in the template for %s', async (_label, body) => {
+        const { res, own } = await update(body);
+        expect(res.status).toBe(200);
+        expect(own).toMatchObject({ settings: TEMPLATE });
+      });
+
+      it('refuses a change to a custom profile without settings', async () => {
+        const { res, sets } = await update({ profile: 'custom' });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain('settings are required');
+        expect(sets).toEqual([]);
+      });
+
+      it('writes the settings a request sends', async () => {
+        const settings = { 'auditpol:Logon': 'Success' };
+        const { own } = await update({ name: 'N', osType: 'windows', profile: 'custom', settings, isActive: true });
+        expect(own).toEqual({
+          name: 'N', osType: 'windows', profile: 'custom', settings, isActive: true, updatedAt: expect.any(Date),
+        });
+      });
+    });
+
+    it.each([
+      ['create', { name: 'N', osType: 'windows', profile: 'cis_l1' }],
+      ['update', { id: BASELINE_ID, isActive: true }],
+    ])('answers 403 to a site-restricted caller before any read, write or job (%s)', async (_label, body) => {
+      setAuth({ allowedSiteIds: ['66666666-6666-6666-6666-666666666666'] });
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      const res = await app.request('/baselines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: SITE_CEILING_WRITE_DENIED_MESSAGE });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(enqueueAuditDriftEvaluation).not.toHaveBeenCalled();
+    });
+
+    it.each(['name', 'osType', 'profile'])('still requires %s to create', async (field) => {
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      const body: Record<string, unknown> = { name: 'Test', osType: 'windows', profile: 'cis_l1' };
+      delete body[field];
+      const res = await app.request('/baselines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+      expect(db.transaction).not.toHaveBeenCalled();
     });
 
     it('returns 400 for invalid osType', async () => {

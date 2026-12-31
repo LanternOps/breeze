@@ -689,6 +689,17 @@ describe('buildAuthorizationUrl re-auth params', () => {
     // turn a forced re-auth into an ordinary (cache-satisfiable) login.
     expect(url.searchParams.get('max_age')).toBe('0');
   });
+
+  it('requests the configured fresh-MFA assurance context and essential signed claims', () => {
+    const claims = { id_token: { acr: { essential: true, value: 'breeze-fresh-mfa' }, amr: { essential: true } } };
+    const url = new URL(buildAuthorizationUrl({
+      config: CONFIG, state: 's', nonce: 'n', redirectUri: 'https://app/cb',
+      prompt: 'login', maxAge: 0, acrValues: 'breeze-fresh-mfa', claims,
+    }));
+    expect(url.searchParams.get('acr_values')).toBe('breeze-fresh-mfa');
+    expect(JSON.parse(url.searchParams.get('claims')!)).toEqual(claims);
+    expect(url.searchParams.get('max_age')).toBe('0');
+  });
 });
 
 describe('assertFreshIdpAuthentication', () => {
@@ -790,6 +801,28 @@ describe('verifyIdTokenSignature clock tolerance + diagnostics (#8862)', () => {
       sub: 'external-sub-8862',
       nonce: NONCE,
     });
+  });
+
+  it('refuses a correctly signed token whose issuer is not the provider issuer, in every mode', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { SignJWT } = await vi.importActual<typeof import('jose')>('jose');
+    const now = nowSec();
+    const token = await new SignJWT({ nonce: NONCE, email: 'tech@acme.example', iat: now, exp: now + 3600 })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer('https://other-idp.example.net')
+      .setAudience(config.clientId)
+      .setSubject('external-sub-8862')
+      .sign(privateKey);
+
+    for (const options of [
+      { mode: 'login' as const },
+      { mode: 'link' as const },
+      { mode: 'reauth' as const, clockToleranceSeconds: 300 },
+    ]) {
+      await expect(verifyIdTokenSignature(token, config, NONCE, options)).rejects.toMatchObject({
+        failureKind: 'claims',
+      });
+    }
   });
 
   it('re-auth tolerance accepts a token that expired 200s ago (the Entra max_age=0 shape)', async () => {

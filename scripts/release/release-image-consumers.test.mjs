@@ -597,8 +597,10 @@ test('guided setup places the manifest pair before the first docker compose up',
   const text = readFileSync(join(repoRoot, 'scripts/guided-setup.sh'), 'utf8');
   const body = text.slice(text.indexOf('start_stack() {'));
   const place = body.indexOf('place_release_manifest_pair_in_binaries_volume');
-  const up = body.indexOf('if ! compose up -d; then');
-  assert.ok(place !== -1 && up !== -1 && place < up, 'start_stack places the pair before compose up -d');
+  const up = body.indexOf('if ! start_containers ');
+  assert.ok(place !== -1 && up !== -1 && place < up, 'start_stack places the pair before it starts the containers');
+  assert.match(text, /\nstart_containers\(\) \{\n  compose_breeze up -d /u);
+  assert.equal(text.split('compose_breeze up -d').length, 2, 'only start_containers starts Breeze');
 });
 
 function runFreshResolver(fixture, workDir) {

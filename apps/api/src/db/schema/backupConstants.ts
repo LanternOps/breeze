@@ -18,3 +18,11 @@
  * silently rejecting ids the database would happily store.
  */
 export const BACKUP_SNAPSHOT_ID_MAX_LENGTH = 200;
+
+/**
+ * `backup_jobs.mode_targets` of a backup someone started by hand for one
+ * database or one virtual machine. It is not a run of a policy's selection,
+ * and nothing else on the row says so: "Run now" of a policy without a
+ * profile has the same type, backup type and link, and no mode either.
+ */
+export const ON_DEMAND_BACKUP_TARGETS = { onDemand: true } as const;

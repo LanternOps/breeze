@@ -11,7 +11,6 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/health"
-	"github.com/breeze-rmm/agent/internal/logging"
 )
 
 // serverConnectionComponent returns the server_connection component of the
@@ -115,9 +114,7 @@ func TestObserveServerConnection_FollowsServerURLChange(t *testing.T) {
 // Monitor.Update warn-logs every non-healthy call. A steady plaintext server
 // must not add a warning line to every heartbeat.
 func TestObserveServerConnection_UpdatesOnlyOnChange(t *testing.T) {
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	h := &Heartbeat{config: &config.Config{AgentID: "agent-1", ServerURL: "http://rmm.example.com"}, healthMon: health.NewMonitor()}
 	for range 5 {

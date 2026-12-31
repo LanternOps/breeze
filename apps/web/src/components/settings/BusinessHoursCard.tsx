@@ -4,7 +4,7 @@ import '@/lib/i18n';
 import type { BusinessCalendarDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -28,15 +28,16 @@ type Mode = { kind: 'idle' } | { kind: 'create' } | { kind: 'edit' };
  * session gets no card at all rather than a load error and a dead Create.
  */
 export default function BusinessHoursCard() {
-  if (getJwtClaims().scope === 'organization') return null;
+  const jwt = useJwtClaims();
+  if (jwt.status === 'resolved' && jwt.claims.scope === 'organization') return null;
   return <BusinessHoursCardContent />;
 }
 
 function BusinessHoursCardContent() {
   const { t } = useTranslation('settings');
   const organizations = useOrgStore((s) => s.organizations);
-  const claims = getJwtClaims();
-  const forcedOrgId = claims.scope === 'organization' ? claims.orgId ?? null : null;
+  const jwt = useJwtClaims();
+  const forcedOrgId = jwt.status === 'resolved' && jwt.claims.scope === 'organization' ? jwt.claims.orgId : null;
 
   const [calendars, setCalendars] = useState<BusinessCalendarDto[]>([]);
   const [loading, setLoading] = useState(true);

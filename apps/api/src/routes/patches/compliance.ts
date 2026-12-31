@@ -7,6 +7,7 @@ import { db } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { enqueuePatchComplianceReport } from '../../jobs/patchComplianceReportWorker';
+import { approvalStandsSql } from '../../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   patches,
@@ -21,6 +22,7 @@ import { complianceSchema, complianceReportSchema } from './schemas';
 import {
   buildComplianceDeviceRows,
   complianceDeviceListFields,
+  newestScanTime,
   type ComplianceDeviceDetail,
   type NeedingDevice,
 } from './complianceDevices';
@@ -34,6 +36,7 @@ import {
   type PersistedSiteScopeColumns,
 } from '../../services/siteScope';
 import { loadFailedInstallPairs } from '../../services/patchInstallFailures';
+import { loadPatchScannedDevices } from '../../services/patchScanEvidence';
 import { isPatchReportPastRetention } from '../../services/patchReportFiles';
 
 import { techFacingDeviceConditions } from '../../services/deviceStats';
@@ -125,14 +128,14 @@ complianceRoutes.get(
         return c.json({
           data: {
             summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
-            compliancePercent: 100,
+            compliancePercent: null,
             totalDevices: 0,
             compliantDevices: 0,
             criticalSummary: { total: 0, patched: 0, pending: 0 },
             importantSummary: { total: 0, patched: 0, pending: 0 },
             unratedSummary: { total: 0, patched: 0, pending: 0 },
             devicesNeedingPatches: [],
-            ...complianceDeviceListFields([], 0, query)
+            ...complianceDeviceListFields([], query)
           }
         });
       }
@@ -151,7 +154,8 @@ complianceRoutes.get(
         lastSeenAt: devices.lastSeenAt,
         status: devices.status,
         orgId: devices.orgId,
-        pendingReboot: devices.pendingReboot
+        pendingReboot: devices.pendingReboot,
+        lastPatchScanAt: devices.lastPatchScanAt
       })
       .from(devices)
       .where(deviceConditions.length > 0 ? and(...deviceConditions) : undefined);
@@ -162,21 +166,30 @@ complianceRoutes.get(
       return c.json({
         data: {
           summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
-          compliancePercent: 100,
+          compliancePercent: null,
           totalDevices: 0,
           compliantDevices: 0,
           criticalSummary: { total: 0, patched: 0, pending: 0 },
           importantSummary: { total: 0, patched: 0, pending: 0 },
           unratedSummary: { total: 0, patched: 0, pending: 0 },
           devicesNeedingPatches: [],
-          ...complianceDeviceListFields([], 0, query)
+          ...complianceDeviceListFields([], query)
         }
       });
     }
 
+    // A device that never sent a patch scan was not measured: it is neither
+    // compliant nor missing patches, whatever filter the request has.
+    const scannedDevices = await loadPatchScannedDevices(deviceIds);
+
     // If ringId specified, scope to ring-approved patches only.
     // Approvals are partner-scoped; use effectivePartnerId resolved above.
     let ringPatchScope: string[] | null = null;
+    // An approval counts until a newer decline, or while no newer deferral runs.
+    const approvalStands = approvalStandsSql(
+      { partnerId: sql`${patchApprovals.partnerId}`, patchId: sql`${patchApprovals.patchId}`, updatedAt: sql`${patchApprovals.updatedAt}` },
+      query.ringId ? sql`${query.ringId}::uuid` : 'any',
+    );
     if (query.ringId && effectivePartnerId) {
       // patch_approvals is partner-axis RLS with an own-partner SELECT branch
       // (#7647), read on the request's own connection when the ambient context
@@ -191,7 +204,8 @@ complianceRoutes.get(
             and(
               eq(patchApprovals.partnerId, ringPartnerId),
               eq(patchApprovals.ringId, query.ringId!),
-              eq(patchApprovals.status, 'approved')
+              eq(patchApprovals.status, 'approved'),
+              approvalStands
             )
           )
       );
@@ -218,7 +232,8 @@ complianceRoutes.get(
         const approvalConditions: Parameters<typeof and>[0][] = [
           eq(patchApprovals.partnerId, effectivePartnerId),
           inArray(patchApprovals.patchId, candidatePatchIds),
-          eq(patchApprovals.status, 'approved')
+          eq(patchApprovals.status, 'approved'),
+          approvalStands
         ];
         if (query.ringId) {
           approvalConditions.push(eq(patchApprovals.ringId, query.ringId));
@@ -242,17 +257,16 @@ complianceRoutes.get(
         return c.json({
           data: {
             summary: { total: 0, pending: 0, installed: 0, failed: 0, missing: 0 },
-            compliancePercent: 100,
+            compliancePercent: scannedDevices.size > 0 ? 100 : null,
             totalDevices: deviceIds.length,
-            compliantDevices: deviceIds.length,
+            compliantDevices: scannedDevices.size,
             criticalSummary: { total: 0, patched: 0, pending: 0 },
             importantSummary: { total: 0, patched: 0, pending: 0 },
             unratedSummary: { total: 0, patched: 0, pending: 0 },
             devicesNeedingPatches: [],
             ringId: query.ringId ?? null,
             ...complianceDeviceListFields(
-              buildComplianceDeviceRows(orgDevices, new Map()),
-              deviceIds.length,
+              buildComplianceDeviceRows(orgDevices, new Map(), scannedDevices),
               query
             )
           }
@@ -289,6 +303,7 @@ complianceRoutes.get(
       where pa.partner_id = (select o.partner_id from organizations o where o.id = ${devicePatches.orgId})
         and pa.patch_id = ${devicePatches.patchId}
         and pa.status = 'approved'
+        and ${approvalStandsSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, query.ringId ? sql`${query.ringId}::uuid` : 'any')}
         ${approvalRingScope}
     )`;
 
@@ -333,7 +348,11 @@ complianceRoutes.get(
       : new Map<string, { stale: number; current: number; unknown: number }>();
     const imageTerms = sumContainerImageTerms(imageTermsByDevice.values());
     const relevantTotal = summary.installed + summary.pending;
-    const compliancePercent = compliancePercentWithImageTerm(summary.installed, relevantTotal, imageTerms);
+    // Nothing scanned, neither patches nor images: no percentage.
+    const measuredItems = scannedDevices.size + (imageTerms ? imageTerms.stale + imageTerms.current : 0);
+    const compliancePercent = measuredItems > 0
+      ? compliancePercentWithImageTerm(summary.installed, relevantTotal, imageTerms)
+      : null;
 
     // #7214: an outstanding patch whose latest install attempt failed is a failed
     // install, not "pending approval". Split it out of the approval buckets so
@@ -402,6 +421,7 @@ complianceRoutes.get(
       const terms = imageTermsByDevice.get(deviceId);
       return terms ? { staleImages: terms.stale, unknownImages: terms.unknown } : {};
     };
+    const lastFullScans = new Map(orgDevices.map(d => [d.id, d.lastPatchScanAt]));
     const devicesNeedingPatches: NeedingDevice[] = deviceBreakdown.map(row => ({
       id: row.deviceId,
       name: row.hostname,
@@ -416,14 +436,15 @@ complianceRoutes.get(
       thirdPartyMissing: Number(row.thirdPartyMissing),
       lastInstalledAt: row.lastInstalledAt ?? undefined,
       pendingReboot: row.pendingReboot ?? false,
-      lastScannedAt: row.lastScannedAt ?? undefined,
+      lastScannedAt: newestScanTime(row.lastScannedAt, lastFullScans.get(row.deviceId)),
       lastSeen: row.lastSeenAt?.toISOString() ?? undefined,
       ...imageFields(row.deviceId)
     }));
 
     // W06: a device with no outstanding OS patch but a stale image still
     // needs an update, so it is listed (all patch counts zero) and is not
-    // compliant: totalDevices - compliantDevices === devicesNeedingPatches.length.
+    // compliant: totalDevices - notScannedDevices - compliantDevices ===
+    // devicesNeedingPatches.length.
     const listed = new Set(devicesNeedingPatches.map(d => d.id));
     const staleOnlyIds = [...imageTermsByDevice.entries()]
       .filter(([id, terms]) => terms.stale > 0 && !listed.has(id))
@@ -447,7 +468,7 @@ complianceRoutes.get(
           thirdPartyMissing: 0,
           lastInstalledAt: undefined,
           pendingReboot: false,
-          lastScannedAt: undefined,
+          lastScannedAt: newestScanTime(undefined, d.lastPatchScanAt),
           lastSeen: d.lastSeenAt?.toISOString() ?? undefined,
           ...imageFields(d.id)
         });
@@ -487,16 +508,20 @@ complianceRoutes.get(
         : { total: patched + pending, patched, pending };
     }
 
-    // Device-level compliance: a device is compliant if it has zero outstanding
-    // (pending) patches. devicesNeedingPatches already excludes 'missing' tombstones.
-    const compliantDeviceCount = deviceIds.length - devicesNeedingPatches.length;
+    // Device-level compliance: a measured device is compliant if it has zero
+    // outstanding (pending) patches. devicesNeedingPatches already excludes
+    // 'missing' tombstones.
+    const deviceFields = complianceDeviceListFields(
+      buildComplianceDeviceRows(orgDevices, new Map(devicesNeedingPatches.map(d => [d.id, d])), scannedDevices),
+      query
+    );
 
     return c.json({
       data: {
         summary,
         compliancePercent,
         totalDevices: deviceIds.length,
-        compliantDevices: compliantDeviceCount,
+        compliantDevices: deviceFields.deviceCounts.compliant,
         criticalSummary: severityMap['critical'] ?? { total: 0, patched: 0, pending: 0 },
         importantSummary: severityMap['important'] ?? { total: 0, patched: 0, pending: 0 },
         unratedSummary: severityMap['unknown'] ?? { total: 0, patched: 0, pending: 0 },
@@ -508,11 +533,7 @@ complianceRoutes.get(
         },
         ...(imageTerms ? { containerImages: imageTerms } : {}),
         // #9791 C: device %, per-status device counts and the paginated list.
-        ...complianceDeviceListFields(
-          buildComplianceDeviceRows(orgDevices, new Map(devicesNeedingPatches.map(d => [d.id, d]))),
-          compliantDeviceCount,
-          query
-        )
+        ...deviceFields
       }
     });
   }

@@ -14,12 +14,18 @@
  * that stay with the grantor, only add a row, or spend this grant's own daily
  * budget on one read-only assessment:
  *
- *   remember        'own_memory'   only `ownerKind: 'user'` — the grantor's own
+ *   remember        'own_memory'   `ownerKind: 'user'` — the grantor's own
  *                                  memory (the handler pins the owner to the
  *                                  grantor; the broker supersedes only that
- *                                  owner's UNCONFIRMED blocks). Org- and
- *                                  partner-owned memory is standing context for
- *                                  every later session there: it keeps the card.
+ *                                  owner's UNCONFIRMED blocks); or one
+ *                                  customer's `fact` that is a whole sentence
+ *                                  of the message the technician typed this
+ *                                  turn, copied, one per message, replacing no
+ *                                  other grant's note (statedFact.ts; owner
+ *                                  decision 2026-12-21). Every other org-owned memory
+ *                                  and all partner-owned memory is standing
+ *                                  context for later sessions that the model
+ *                                  worded: it keeps the card.
  *   raise_concern   'adds_row'     inserts a concern or reports the live one
  *                                  (ON CONFLICT DO NOTHING): never overwrites,
  *                                  closes or hides an existing concern.

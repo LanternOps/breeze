@@ -1,13 +1,14 @@
 #!/usr/bin/env tsx
 /**
  * #12952 — the AI outcome eval: scores the DECISION a prompt + model makes
- * (Wisp proposing a fix, the script reviewer's risk tier, an alert verdict),
+ * (Wisp proposing a fix, the script reviewer's risk tier, an alert verdict,
+ * the action reviewer's answer on whether a call may run without asking),
  * through the production prompt builders and parsers. Report only. API
  * scripts do not load dotenv.
  *
  * Usage:
  *   DATABASE_URL=postgresql://unused:unused@127.0.0.1:5432/unused ANTHROPIC_API_KEY=… \
- *   pnpm --filter @breeze/api ai:outcome-eval -- [--sets wisp-proposal,script-reviewer,alert-verdict]
+ *   pnpm --filter @breeze/api ai:outcome-eval -- [--sets wisp-proposal,script-reviewer,alert-verdict,action-reviewer]
  *     [--model <id>] [--cases w-p01,r-h02] [--concurrency 3]
  *     [--out outcome-eval-report.json] [--summary-md outcome-eval-summary.md]
  *
@@ -26,7 +27,7 @@ import { resolveDefaultModel } from '../../aiModel';
 import { buildClaudeSdkChildEnv } from '../../streamingSessionManager';
 import { platformLlmConfig } from '../llmConfigResolver';
 import { buildOutcomeEvalTools, enableWispToolSurfaceForEval, runAgentOutcomeCase } from '../outcomeEval/agentRunner';
-import { createReviewerMessageRunner } from '../outcomeEval/messageRunner';
+import { createActionReviewMessageRunner, createReviewerMessageRunner } from '../outcomeEval/messageRunner';
 import { buildOutcomeEvalReport, renderOutcomeMarkdown } from '../outcomeEval/report';
 import { OUTCOME_SET_CASE_IDS, runOutcomeSets, type OutcomeEvalRunners } from '../outcomeEval/run';
 import { OUTCOME_SET_IDS, type OutcomeSetId } from '../outcomeEval/types';
@@ -62,11 +63,12 @@ export function parseOutcomeEvalArgs(argv: string[]) {
   };
 }
 
-function liveRunners(model: string, env: Record<string, string>, apiKey: string): OutcomeEvalRunners {
-  const reviewer = createReviewerMessageRunner(apiKey, model);
+export function liveRunners(model: string, env: Record<string, string>, apiKey: string): OutcomeEvalRunners {
+  const scriptReviewer = createReviewerMessageRunner(apiKey, model);
+  const actionReviewer = createActionReviewMessageRunner(apiKey, model);
   return {
     runAgent: (req) => runAgentOutcomeCase({ profile: req.profile, system: req.system, user: req.user, model, env, respond: req.respond, refs: req.refs }),
-    runMessage: (req) => reviewer(req),
+    runMessage: (req) => (req.set === 'action-reviewer' ? actionReviewer : scriptReviewer)(req),
     toolsFingerprint: (profile, refs) => buildOutcomeEvalTools(profile, () => '', refs).fingerprint,
   };
 }

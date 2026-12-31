@@ -131,6 +131,20 @@ describe('runHourBlockAlertSweep', () => {
     expect(result).toEqual({ lines: 1, crossed: 1, notified: 1, skippedBacklog: 0, errors: 0 });
   });
 
+  it('a contract still waiting for its billing run today is judged later: its last period is not closed yet', async () => {
+    queue.push([
+      { contract: contract('c1', { nextBillingAt: '2026-12-20' }), line: line('l1', 80) },
+      { contract: contract('c2', { nextBillingAt: '2027-01-20' }), line: line('l2', 80) },
+    ], NO_BACKLOG, [{ name: 'Acme Dental' }]);
+
+    const result = await runHourBlockAlertSweep(ASOF);
+
+    expect(m.compute).toHaveBeenCalledTimes(1);
+    expect(m.compute).toHaveBeenCalledWith(expect.objectContaining({ id: 'c2' }), expect.anything(), ASOF);
+    expect(m.redisSet).toHaveBeenCalledTimes(1); // no marker for c1, so the real alert is not lost
+    expect(result).toMatchObject({ lines: 2, crossed: 1, skippedBacklog: 1, errors: 0 });
+  });
+
   it('marker already set (an earlier sweep alerted, even if the user dismissed the notification): nothing is written or emitted', async () => {
     m.redisSet.mockResolvedValue(null); // SET NX lost
     queue.push([{ contract: contract('c1'), line: line('l1', 80) }], NO_BACKLOG);

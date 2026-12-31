@@ -67,9 +67,8 @@ async function addGbpPart(f: Fixture): Promise<string> {
 
 /** A billable hour in the org's CURRENT currency with NO rate — what
  *  match-or-skip stores when no rate exists in that currency (review #1). */
-async function addNullRateEntry(f: Fixture, currencyCode = 'GBP'): Promise<string> {
+async function addNullRateEntry(f: Fixture, currencyCode = 'GBP', now = new Date()): Promise<string> {
   return withSystemDbAccessContext(async () => {
-    const now = new Date();
     const [te] = await db.insert(timeEntries).values({
       partnerId: f.partnerId, orgId: f.orgId, userId: f.userId, ticketId: f.ticketId, startedAt: now, endedAt: now,
       durationMinutes: 30, description: 'Unrated', isBillable: true,
@@ -199,14 +198,18 @@ describe.runIf(RUN)('assembly after an org currency change (spec §7/§14, #3776
 
   it('(f) a NULL-rate entry next to a GBP part: the part is invoiced, the entry is reported under missingRate and stays not_billed', async () => {
     const f = await seedFixture();
-    const unratedId = await addNullRateEntry(f);
+    const startedAt = new Date();
+    const unratedId = await addNullRateEntry(f, 'GBP', startedAt);
     const partId = await addGbpPart(f);
     const out = await withDbAccessContext(ctx(f), () =>
       svc.assembleDraftFromOrg(range(f), actor(f)));
     expect(out.invoice.currencyCode).toBe('GBP');
     expect(out.lines.map((l) => l.sourceId)).toEqual([partId]);
     expect(out.invoice.total).toBe('80.00');
-    expect(out.missingRate).toEqual([{ timeEntryId: unratedId, ticketId: f.ticketId, description: 'Unrated', hours: '0.50' }]);
+    expect(out.missingRate).toEqual([{
+      timeEntryId: unratedId, ticketId: f.ticketId, description: 'Unrated', hours: '0.50',
+      day: startedAt.toISOString().slice(0, 10), technicianId: f.userId
+    }]);
     expect(out.blockedByCurrency).toEqual([{ currencyCode: 'EUR', count: 1, amount: '100.00' }]);
     expect(await entryStatusById(unratedId)).toEqual({ billingStatus: 'not_billed', hourlyRate: null });
 

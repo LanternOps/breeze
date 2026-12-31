@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 // ReportsList reads the focused org and the JWT scope for the all-organizations hint.
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
@@ -66,6 +66,7 @@ describe('ReportsList generate now', () => {
     await waitFor(() => expect(screen.getByText('Monthly Inventory')).toBeInTheDocument());
     expect(screen.getByText('Never')).toBeInTheDocument();
 
+    await userEvent.click(screen.getByTestId('report-actions-rep-1'));
     await userEvent.click(screen.getByTestId('report-generate-rep-1'));
 
     await waitFor(() =>
@@ -95,11 +96,15 @@ describe('ReportsList generate now', () => {
     render(<ReportsList />);
     await waitFor(() => expect(screen.getByText('Monthly Inventory')).toBeInTheDocument());
 
+    await userEvent.click(screen.getByTestId('report-actions-rep-1'));
     await userEvent.click(screen.getByTestId('report-generate-rep-1'));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }))
     );
     expect(screen.getByText('Never')).toBeInTheDocument();
+    // The refused run is stored with its reason, so the runs are read again.
+    const runReads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/reports/runs?'));
+    await waitFor(() => expect(runReads()).toHaveLength(2));
   });
 });

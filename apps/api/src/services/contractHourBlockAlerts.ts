@@ -127,6 +127,11 @@ async function evaluateLine(
   const alertPct = line.hourBlockAlertPct as number; // the candidate query guarantees non-null
   const todayISO = asOf.toISOString().slice(0, 10);
 
+  // Due today and not billed yet (the first billing run holds a contract back
+  // until the partner's day has begun): the last period is not closed, so the
+  // carried-in balance is stale. Judge it once billing has run.
+  if (contract.nextBillingAt === todayISO) return { status: 'backlog' };
+
   if (await hasCloseBacklog(contract, line, todayISO)) {
     console.warn(
       '[HourBlockAlerts] close backlog: judging deferred. contract=%s line=%s',

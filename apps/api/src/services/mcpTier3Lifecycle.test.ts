@@ -11,6 +11,12 @@ vi.mock('./auditService', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./auditService')>()),
   createAuditLogAsync: mocks.createAuditLogAsync,
 }));
+// Only what needs the tool registry is stubbed.
+const { devices } = vi.hoisted(() => ({ devices: vi.fn(async (): Promise<unknown> => null) }));
+vi.mock('./actionIntents/intentDeviceTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentDeviceTarget')>()),
+  deviceArgsFor: async () => [], resolveIntentDeviceTarget: devices,
+}));
 vi.mock('./mcpToolExecutionLedger', () => ({
   beginMcpToolExecutionLedger: mocks.begin,
   completeMcpToolExecutionLedger: mocks.complete,
@@ -70,7 +76,7 @@ beforeEach(() => {
 describe('audit sinks', () => {
   it('the request sink and the system sink write identical details except ip/userAgent', async () => {
     const event = {
-      principal, auth, correlation, orgId: ORG, toolName: 'execute_command', tier: 3,
+      principal, auth, correlation, owner: { orgId: ORG }, toolName: 'execute_command', tier: 3,
       toolInput: { deviceId: 'd1' }, durationMs: 5, status: 'success' as const, result: 'ok',
     };
     writeMcpToolAuditEvent(requestAuditSink(await honoContext()), event);
@@ -88,7 +94,7 @@ describe('audit sinks', () => {
   it('#6268: an mcp.tool.ioc_hunt row carries iocs as { count, kinds }, never the IOC values', async () => {
     const md5 = 'f'.repeat(32);
     writeMcpToolAuditEvent(systemAuditSink, {
-      principal, auth, correlation, orgId: ORG, toolName: 'ioc_hunt', tier: 3,
+      principal, auth, correlation, owner: { orgId: ORG }, toolName: 'ioc_hunt', tier: 3,
       toolInput: { action: 'import_iocs', ruleSetId: 'set-1', iocs: [{ kind: 'md5', value: md5 }, { kind: 'ip', value: '203.0.113.9' }] },
       durationMs: 5, status: 'success' as const, result: 'ok',
     });
@@ -139,6 +145,30 @@ describe('beginMcpReleaseLifecycle', () => {
     });
   });
 
+  it('a released call of a partner-wide connection that names no org is the partner\'s record, wherever the intent sits', async () => {
+    const PARTNER = '44444444-4444-4444-8444-444444444444';
+    const wide = { ...(auth as object), scope: 'partner', orgId: null, partnerId: PARTNER, accessibleOrgIds: [ORG, USER], canAccessOrg: () => true } as never;
+    const lc = await beginMcpReleaseLifecycle(intent({ actionName: 'manage_organizations', arguments: { action: 'create_org', name: 'New customer' } }), wide);
+    await lc!.finish({ status: 'success', ledgerResult: 'ok' });
+    await new Promise((r) => setImmediate(r));
+    expect(mocks.createAuditLogAsync.mock.calls.at(-1)![0]).toMatchObject({ orgId: undefined, partnerId: PARTNER, action: 'mcp.tool.manage_organizations' });
+  });
+
+  it('a released call whose target placed it in its org is recorded there, other ids or not', async () => {
+    const wide = { ...(auth as object), scope: 'partner', orgId: null, partnerId: USER, accessibleOrgIds: [ORG, USER], canAccessOrg: () => true } as never;
+    const ownerOf = async (o: Partial<ActionIntent>) => {
+      const lc = await beginMcpReleaseLifecycle(intent(o), wide);
+      await lc!.finish({ status: 'success', ledgerResult: 'ok' });
+      await new Promise((r) => setImmediate(r));
+      return (mocks.createAuditLogAsync.mock.calls.at(-1)![0] as { orgId?: string }).orgId;
+    };
+    devices.mockResolvedValueOnce({ kind: 'one', orgId: ORG });
+    expect(await ownerOf({ actionName: 'run_script', arguments: { scriptId: KEY, deviceIds: [KEY] } })).toBe(ORG);
+    devices.mockResolvedValue({ kind: 'one', orgId: USER });
+    expect(await ownerOf({ actionName: 'run_script', arguments: { scriptId: KEY, deviceIds: [KEY] } })).toBeUndefined();
+    devices.mockResolvedValue(null);
+  });
+
   it('ledger begin failure → null (the worker must not dispatch)', async () => {
     mocks.begin.mockRejectedValueOnce(new Error('db down'));
     expect(await beginMcpReleaseLifecycle(intent(), auth)).toBeNull();
@@ -168,6 +198,16 @@ describe('writeMcpIntentOutcomeAudit', () => {
     await writeMcpIntentOutcomeAudit(intent(), 'rejected');
     await new Promise((r) => setImmediate(r));
     expect(mocks.createAuditLogAsync).not.toHaveBeenCalled();
+  });
+
+  it('carries the arguments only when they are about the intent\'s org', async () => {
+    const detailsOf = async (o: Partial<ActionIntent>) => {
+      await writeMcpIntentOutcomeAudit(intent(o), 'expired');
+      await new Promise((r) => setImmediate(r));
+      return (mocks.createAuditLogAsync.mock.calls.at(-1)![0] as { details: Record<string, unknown> }).details;
+    };
+    expect(await detailsOf({ actionName: 'manage_organizations', arguments: { action: 'create_org', name: 'New customer' } })).not.toHaveProperty('target');
+    expect(await detailsOf({ actionName: 'run_patch_plan', arguments: { orgId: ORG } })).toHaveProperty('target');
   });
 
   it('release_refused carries the errorCode', async () => {

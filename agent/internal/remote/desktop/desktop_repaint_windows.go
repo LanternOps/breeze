@@ -5,7 +5,10 @@ package desktop
 import (
 	"log/slog"
 	"runtime"
+	"sync/atomic"
 	"unsafe"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 var (
@@ -40,7 +43,25 @@ func forceDesktopRepaint() {
 // input transition for repaint-sensitive secure surfaces.
 // Called from the capture loop after switching to a secure desktop to ensure
 // the first frame contains rendered content.
+//
+// While local input is blocked, only the input thread's SendInput arrives. The
+// capture loop does not wait for that thread.
 func nudgeSecureDesktop() {
+	if !windowsInputThread.blockOn() {
+		sendNudge()
+		return
+	}
+	if nudgePending.CompareAndSwap(false, true) {
+		go rtcguard.Func("desktop nudge", func() {
+			defer nudgePending.Store(false)
+			_ = windowsInputThread.inject(func() error { sendNudge(); return nil })
+		})()
+	}
+}
+
+var nudgePending atomic.Bool
+
+func sendNudge() {
 	nudges := [2]input{
 		{inputType: INPUT_MOUSE},
 		{inputType: INPUT_MOUSE},
@@ -76,11 +97,12 @@ func nudgeSecureDesktop() {
 // probe rather than per attempt, for two reasons. First, SendInput,
 // InvalidateRect and RedrawWindow all act on the *calling thread's* desktop, and
 // unlike the capture loop the probe does not run on a prepareCaptureThread
-// goroutine — newPlatformCapturer releases its OS-thread lock once initDXGI
-// succeeds, so Go may have migrated StartSession onto a thread that is not on
-// the input desktop. Second, switchThreadToInputDesktop deliberately leaves its
-// HDESK open (closing it would detach the thread), so calling it per attempt
-// would leak one desktop handle per attempt.
+// goroutine — newPlatformCapturer moves its thread back off the input desktop
+// and releases its OS-thread lock once initDXGI returns, so StartSession may be
+// on a thread that is not on the input desktop. Second,
+// switchThreadToInputDesktop leaves its HDESK open (CloseDesktop refuses the
+// thread's own desktop), so calling it per attempt would leak one desktop
+// handle per attempt.
 func newProbeRepainter() (repaint func(), release func()) {
 	runtime.LockOSThread()
 	switchThreadToInputDesktop()

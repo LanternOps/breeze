@@ -1,4 +1,10 @@
-import { isDeniedRegistryTarget } from '../systemTools/sensitiveTargets';
+import { hmacFingerprint } from '../../services/secretCrypto';
+import { isDeniedRegistryTarget, isSecretBearingRegistryValue } from '../systemTools/sensitiveTargets';
+import {
+  POLICY_STATE_CONFIG_FILE_PATH_MAX_LENGTH,
+  POLICY_STATE_CONFIG_KEY_MAX_LENGTH,
+  POLICY_STATE_REGISTRY_PATH_MAX_LENGTH,
+} from './policyStateLimits';
 
 const REDACTED_POLICY_CONFIG_VALUE = '[redacted]';
 
@@ -91,6 +97,10 @@ export function isSensitivePolicyConfigKey(configKey: string): boolean {
 }
 
 export function isAllowedPolicyConfigProbe(filePath: string, configKey: string): boolean {
+  if (filePath.length > POLICY_STATE_CONFIG_FILE_PATH_MAX_LENGTH
+    || configKey.length > POLICY_STATE_CONFIG_KEY_MAX_LENGTH) {
+    return false;
+  }
   const normalizedPath = normalizePolicyConfigPath(filePath);
   const normalizedKey = normalizePolicyConfigKey(configKey);
   if (!normalizedPath || !normalizedKey || isSensitivePolicyConfigKey(normalizedKey)) {
@@ -146,12 +156,85 @@ export function sanitizePolicyConfigStateEntries<T extends IncomingPolicyConfigS
  * The hive is the first path segment, as the agent's probe resolver splits it.
  */
 export function isAllowedPolicyRegistryProbe(registryPath: string): boolean {
+  if (registryPath.length > POLICY_STATE_REGISTRY_PATH_MAX_LENGTH) return false;
+  const { hive, subPath } = splitPolicyRegistryPath(registryPath);
+  return !isDeniedRegistryTarget(hive, subPath);
+}
+
+/** The hive and sub-path the agent's probe resolver opens for `registryPath`. */
+function splitPolicyRegistryPath(registryPath: string): { hive: string; subPath: string } {
   const normalized = registryPath.trim().replace(/\//g, '\\');
   const separator = normalized.indexOf('\\');
   const hive = separator === -1 ? normalized : normalized.slice(0, separator);
   // The agent TrimSpaces the sub-path too, so `HKLM\ SAM` opens SAM.
   const subPath = separator === -1 ? '' : normalized.slice(separator + 1).trim();
-  return !isDeniedRegistryTarget(hive, subPath);
+  return { hive, subPath };
+}
+
+/**
+ * A compliance rule may check a value that holds a secret (the autologon
+ * password). The agent still reads it, but the server stores only its match
+ * key, never the value, and compares a rule's expected value by its key.
+ */
+export function isSecretPolicyRegistryValue(registryPath: string, valueName: string): boolean {
+  const { hive, subPath } = splitPolicyRegistryPath(registryPath);
+  return isSecretBearingRegistryValue(hive, subPath, valueName);
+}
+
+const POLICY_REGISTRY_VALUE_KEY_DOMAIN = 'policy-registry-value\0';
+const POLICY_REGISTRY_VALUE_KEY_LABEL = 'po1';
+
+/**
+ * A keyed fingerprint of a value as a compliance rule compares it (trimmed,
+ * case-insensitive), for one organization: the same value in two
+ * organizations gives two unrelated keys. Equal for values a rule treats as
+ * equal; it does not reveal the value. The key names its organization, so a
+ * key kept for another organization is never compared. Comparable only within
+ * one encryption-key generation. Null when the organization is not known.
+ */
+export function policyRegistryValueMatchKey(orgId: string, value: string | null): string | null {
+  if (value === null || !orgId) return null;
+  const keyed = hmacFingerprint(`${POLICY_REGISTRY_VALUE_KEY_DOMAIN}${orgId}\0${value.trim().toLowerCase()}`);
+  return `${POLICY_REGISTRY_VALUE_KEY_LABEL}:${orgId}:${keyed}`;
+}
+
+/**
+ * The value to store for a reported registry value of a device in `orgId`:
+ * its match key when it holds a secret. Fails closed to null.
+ */
+export function storablePolicyRegistryValue(orgId: string, registryPath: string, valueName: string, value: string | null): string | null {
+  if (!isSecretPolicyRegistryValue(registryPath, valueName)) return value;
+  try {
+    return policyRegistryValueMatchKey(orgId, value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compare a rule's expected value with a match key stored for a device in
+ * `orgId`. `withheld` when the organization is not known, or the stored value
+ * is not a key of this organization and the current key generation (a value
+ * stored as reported before keys were kept, a key kept for another
+ * organization, or a key from before a key rotation): the rule cannot be
+ * decided until the device reports again.
+ */
+export function comparePolicyRegistryValueMatchKey(
+  orgId: string,
+  stored: string | null,
+  expectedValue: string,
+): 'matched' | 'mismatched' | 'withheld' {
+  let expectedKey: string | null;
+  try {
+    expectedKey = policyRegistryValueMatchKey(orgId, expectedValue);
+  } catch {
+    return 'withheld';
+  }
+  if (stored === null || expectedKey === null) return 'withheld';
+  // Everything before the keyed part: label, organization and key generation.
+  const binding = (key: string) => key.slice(0, key.lastIndexOf(':') + 1);
+  if (!stored.startsWith(`${POLICY_REGISTRY_VALUE_KEY_LABEL}:`) || binding(stored) !== binding(expectedKey)) return 'withheld';
+  return stored === expectedKey ? 'matched' : 'mismatched';
 }
 
 export type IncomingPolicyRegistryStateEntry = {

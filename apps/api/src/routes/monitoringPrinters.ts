@@ -7,26 +7,21 @@
  * Mounted as another sub-router at /monitoring in index.ts. Reads run in the
  * request's db access context; no system-context escalation.
  *
- * Scope: the org predicate comes from `resolveAnalyticsOrgScope`, which keeps a
- * partner's full reach when no org is selected (the page's default view) and
- * only ever narrows with `orgId`. System scope must name an org, or the scan
- * would cover every tenant. A site-restricted caller is ALWAYS narrowed to its
- * sites (canAccessSite for an explicit `siteId`, the allow-list otherwise), and
- * an empty allow-list answers an empty response, never everything.
+ * Scope: `resolveNetworkAssetScope`, the one rule for which network assets a
+ * caller sees. A caller restricted to no site at all gets an empty response,
+ * never everything.
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
-import { resolveAnalyticsOrgScope } from './analyticsQueryScope';
-import { normalizeSiteAllowlist } from '../services/siteAllowlist';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { resolveNetworkAssetScope } from '../services/networkAssetScope';
 import {
   loadPrinterFleet,
   loadPrinterUsage,
   PrinterUsageRangeTooLargeError,
-  type PrinterReadScope,
 } from '../services/networkPrinterFleet';
 
 export const monitoringPrintersRoutes = new Hono();
@@ -45,34 +40,6 @@ const usageQuerySchema = fleetQuerySchema.extend({
   from: z.string().optional(),
   to: z.string().optional(),
 });
-
-type ResolvedScope =
-  | { ok: true; scope: PrinterReadScope; restrictedToNothing: boolean }
-  | { ok: false; status: 400 | 403; error: string };
-
-/** Handler steps 1-4, shared by both routes. */
-function resolvePrinterScope(
-  auth: AuthContext,
-  permissions: UserPermissions | undefined,
-  query: { orgId?: string; siteId?: string },
-): ResolvedScope {
-  const org = resolveAnalyticsOrgScope(auth, query.orgId);
-  if (!org.ok) return { ok: false, status: org.status, error: org.error };
-  if (auth.scope === 'system' && !org.orgId) {
-    return { ok: false, status: 400, error: 'orgId is required for system scope' };
-  }
-  // Fail closed on a malformed allow-list (non-array counts as no sites), the repo rule in siteAllowlist.ts.
-  const normalized = normalizeSiteAllowlist(permissions?.allowedSiteIds);
-  const allowedSiteIds = normalized ? [...normalized] : undefined;
-  if (query.siteId && allowedSiteIds && !canAccessSite(permissions!, query.siteId)) {
-    return { ok: false, status: 403, error: 'Access to this site denied' };
-  }
-  return {
-    ok: true,
-    scope: { orgCondition: org.orgCondition, orgId: org.orgId, siteId: query.siteId ?? null, allowedSiteIds },
-    restrictedToNothing: Array.isArray(allowedSiteIds) && allowedSiteIds.length === 0,
-  };
-}
 
 function parseDay(value: string | undefined): number | null {
   if (!value || !DATE_ONLY.test(value)) return null;
@@ -104,12 +71,13 @@ monitoringPrintersRoutes.get(
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
-    const resolved = resolvePrinterScope(auth, permissions, query);
+    const resolved = resolveNetworkAssetScope(auth, permissions, query);
     if (!resolved.ok) return c.json({ error: resolved.error }, resolved.status);
     if (resolved.restrictedToNothing) {
       const empty: PrinterFleetResponse = {
         generatedAt: new Date().toISOString(),
         truncated: false,
+        supplyHistoryTruncated: false,
         summary: { monitored: 0, low: 0, critical: 0, runsOutSoon: 0, notReporting: 0, notMonitored: 0 },
         printers: [],
       };
@@ -130,7 +98,7 @@ monitoringPrintersRoutes.get(
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
 
-    const resolved = resolvePrinterScope(auth, permissions, query);
+    const resolved = resolveNetworkAssetScope(auth, permissions, query);
     if (!resolved.ok) return c.json({ error: resolved.error }, resolved.status);
     // The range is validated before the empty answer below, so that answer can echo a real range.
     const range = parseUsageRange(query.from, query.to);

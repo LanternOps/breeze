@@ -810,7 +810,7 @@ async function deliverFromAnotherProcess(
   const frames: string[] = [];
   const token = `tok-${randomUUID()}`;
   if (o.socket) {
-    registerConnection(w.agentWsId, { send: (data: string) => frames.push(data) }, {
+    registerConnection(w.agentWsId, { readyState: 1, send: (data: string) => frames.push(data) }, {
       partnerId: w.partnerId, trustState: 'trusted', connectionToken: token,
     });
   }

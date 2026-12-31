@@ -22,6 +22,7 @@ import {
 } from '../../services/ticketAttachmentStorage';
 import { getScopedTicketOr404 } from './tickets';
 import { lockTicketForWrite } from '../../services/ticketRowLock';
+import { deleteTicketAttachmentRow } from '../../services/ticketAttachmentRowDelete';
 import { isMergedTombstone, TicketMergedError } from '../../services/ticketMerge/errors';
 import { captureException } from '../../services/sentry';
 import { contentDispositionFor, sanitizeAttachmentFilename } from '../../services/attachmentFilename';
@@ -525,8 +526,29 @@ ticketAttachmentRoutes.delete(
       return fail(c, 503, 'STORAGE_UNAVAILABLE', 'Attachment storage is unavailable — try again shortly');
     }
     // #8972 W0: ticket first; after the object delete, so no lock spans storage I/O.
-    await lockTicketForWrite(db, ticket.id);
-    await db.delete(ticketAttachments).where(eq(ticketAttachments.id, attachmentId));
+    const outcome = await deleteTicketAttachmentRow(ticket.id, attachmentId);
+    if (outcome === 'already_deleted') {
+      // Another delete of the same attachment (a second click) finished
+      // first and wrote its own audit row: the same answer as a repeat that
+      // arrives after it, and nothing to record.
+      return fail(c, 404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found');
+    }
+    if (outcome === 'out_of_reach') {
+      // The row moved out of reach (e.g. the ticket changed org) after the
+      // access check. The bytes are already gone: record and report the
+      // incomplete delete instead of a success.
+      await createAuditLogAsync({
+        orgId: ticket.orgId,
+        actorId: auth.user.id,
+        action: 'ticket.attachment.delete',
+        resourceType: 'ticket',
+        resourceId: ticket.id,
+        details: { attachmentId, byteSize: att.byteSize, contentType: att.contentType, rowDeleted: false },
+        result: 'failure',
+        errorMessage: 'The attachment record was not deleted',
+      });
+      return fail(c, 409, 'ATTACHMENT_DELETE_INCOMPLETE', 'The attachment changed while it was being deleted — reload the ticket');
+    }
 
     await createAuditLogAsync({
       orgId: ticket.orgId,

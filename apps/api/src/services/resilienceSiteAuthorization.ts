@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import {
@@ -70,11 +71,12 @@ export interface AuthorizedResilienceResources {
 
 export type ResilienceAuthorizationErrorCode =
   | 'site_access_denied'
-  | 'resource_not_found';
+  | 'resource_not_found'
+  | 'private_checkpoint';
 
 export class ResilienceAuthorizationError extends Error {
   constructor(
-    readonly status: 403 | 404,
+    readonly status: 403 | 404 | 409,
     readonly code: ResilienceAuthorizationErrorCode,
   ) {
     super(code);
@@ -83,6 +85,7 @@ export class ResilienceAuthorizationError extends Error {
 }
 
 type Lineage = {
+  privateCheckpoint?: boolean;
   orgId: string;
   deviceId: string | null;
   siteId: string | null;
@@ -179,7 +182,7 @@ async function resolveLineage(
     }
     case 'snapshot': {
       const [row] = await db
-        .select({ orgId: backupSnapshots.orgId, deviceId: backupSnapshots.deviceId, siteId: devices.siteId })
+        .select({ privateCheckpoint: isPrivateCheckpoint(), orgId: backupSnapshots.orgId, deviceId: backupSnapshots.deviceId, siteId: devices.siteId })
         .from(backupSnapshots)
         .leftJoin(devices, and(
           eq(devices.id, backupSnapshots.deviceId),
@@ -232,17 +235,17 @@ async function resolveOwnDeviceSiteId(orgId: string, deviceId: string): Promise<
  * falls back to ownDeviceId and a fresh siteId lookup for it.
  */
 async function withOwnDeviceFallback(
-  row: { orgId: string; deviceId: string | null; siteId: string | null; ownDeviceId: string | null } | undefined,
+  row: { privateCheckpoint?: boolean; orgId: string; deviceId: string | null; siteId: string | null; ownDeviceId: string | null } | undefined,
 ): Promise<Lineage | undefined> {
   if (!row) return undefined;
   if (row.deviceId && row.siteId) {
-    return { orgId: row.orgId, deviceId: row.deviceId, siteId: row.siteId };
+    return { privateCheckpoint: row.privateCheckpoint, orgId: row.orgId, deviceId: row.deviceId, siteId: row.siteId };
   }
   if (!row.ownDeviceId) {
-    return { orgId: row.orgId, deviceId: row.deviceId, siteId: row.siteId };
+    return { privateCheckpoint: row.privateCheckpoint, orgId: row.orgId, deviceId: row.deviceId, siteId: row.siteId };
   }
   const siteId = await resolveOwnDeviceSiteId(row.orgId, row.ownDeviceId);
-  return { orgId: row.orgId, deviceId: row.ownDeviceId, siteId };
+  return { privateCheckpoint: row.privateCheckpoint, orgId: row.orgId, deviceId: row.ownDeviceId, siteId };
 }
 
 async function resolveRecoveryTokenLineage(
@@ -264,6 +267,7 @@ async function resolveRecoveryTokenLineage(
   const [row] = await db
     .select({
       orgId: recoveryTokens.orgId,
+      privateCheckpoint: isPrivateCheckpoint(),
       deviceId: backupSnapshots.deviceId,
       siteId: devices.siteId,
       // D17 fallback when the snapshot is gone (SET NULL) — the token's own device.
@@ -306,6 +310,7 @@ async function resolveMediaArtifactLineage(
   const [row] = await db
     .select({
       orgId: recoveryMediaArtifacts.orgId,
+      privateCheckpoint: isPrivateCheckpoint(),
       deviceId: backupSnapshots.deviceId,
       siteId: devices.siteId,
       // D17 fallback: recoveryMediaArtifacts.snapshotId is still CASCADE (not
@@ -355,6 +360,7 @@ async function resolveBootMediaArtifactLineage(
   const [row] = await db
     .select({
       orgId: recoveryBootMediaArtifacts.orgId,
+      privateCheckpoint: isPrivateCheckpoint(),
       deviceId: backupSnapshots.deviceId,
       siteId: devices.siteId,
       // D17 fallback: recoveryBootMediaArtifacts.snapshotId is still CASCADE
@@ -426,6 +432,7 @@ export async function authorizeResilienceResources(input: {
   operation: ResilienceOperation;
 }): Promise<AuthorizedResilienceResources> {
   const resources: AuthorizedResilienceResource[] = [];
+  let privateCheckpoint = false;
 
   for (const ref of input.refs) {
     const lineage = await resolveLineage(input.orgId, ref);
@@ -440,7 +447,9 @@ export async function authorizeResilienceResources(input: {
     ) {
       throw new ResilienceAuthorizationError(403, 'site_access_denied');
     }
-    resources.push({ ...ref, ...lineage } as AuthorizedResilienceResource);
+    const {privateCheckpoint: hidden, ...identity} = lineage;
+    privateCheckpoint ||= !!hidden;
+    resources.push({ ...ref, ...identity } as AuthorizedResilienceResource);
   }
 
   if (input.operation === 'restore') {
@@ -457,5 +466,10 @@ export async function authorizeResilienceResources(input: {
     }
   }
 
+  // Protection controls also use 'verify'. Their own verification and
+  // index readers check visibility after loading the authorized snapshot.
+  if (privateCheckpoint && input.operation !== 'revoke' && input.operation !== 'verify') {
+    throw new ResilienceAuthorizationError(409, PRIVATE_CHECKPOINT.code);
+  }
   return { resources };
 }

@@ -15,7 +15,8 @@ type IdentitySectionProps = {
   assetId: string;
   /** Org/site context for the Change-site dialog; absent on older callers. */
   extras?: NetworkAssetExtras;
-  onSaved: () => void | boolean | Promise<void | boolean>;
+  /** `monitoring`: the save changed what is monitored, or by what. */
+  onSaved: (change?: { monitoring: boolean }) => void | boolean | Promise<void | boolean>;
   onAnnounce: (message: string) => void;
 };
 
@@ -41,7 +42,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     : null;
 
   const handleSiteMoved = async () => {
-    if (await onSaved() === false) {
+    // The checks of the asset move with it.
+    if (await onSaved({ monitoring: true }) === false) {
       showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
     }
     onAnnounce(siteMoveSummary.current ?? t('networkDeviceDetailPage.settings.toasts.siteChanged', { site: '' }));

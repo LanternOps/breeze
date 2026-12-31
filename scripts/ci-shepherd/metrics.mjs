@@ -11,6 +11,8 @@
 //   exact        every run, job or PR of the week was read;
 //   sampled 1/k  every k-th was read, to stay inside the API budget; a value
 //                scaled up from the sample carries a leading ≈;
+//   partial      some merged PRs lack a complete queue run count;
+//   local pilot  only locally recorded enqueues with both timings;
 //   unavailable  the data could not be read in full (a listing over GitHub's
 //                1,000-result cap, a failed read, the budget ran out, or the
 //                shepherd was not in act mode that week). No value is shown:
@@ -78,6 +80,7 @@ export const ROWS = Object.freeze([
   { key: 'linux_wait', name: 'Linux jobs waiting > 5 min for a runner', baseline: '22.9%', target: '< 5%' },
   { key: 'real_caught', name: 'Real interactions caught (must not drop)', baseline: '5 PRs / 8 days', target: 'same catches, all in thin selection' },
   { key: 'human_readds', name: 'Re-enqueues needing a human', baseline: 'not measured', target: '~0' },
+  { key: 'queue_latency_runs', name: 'Queue latency by merge_group run count p50 / p90', baseline: 'not measured', target: 'none set' },
 ]);
 
 // ── Weeks and percentiles ────────────────────────────────────────────────
@@ -358,10 +361,15 @@ const ttg = (runs) => runs.map((r) => ms(r.updated_at) - ms(r.run_started_at ?? 
 // Per PR merged in the week through the queue: its merged head's first add
 // to the queue → its `merged` removal (or mergedAt). The merged head's
 // arrival is its first non-queue CI run (headPushedAt): one call per PR.
-async function queueLatency(gh, m, { repo, prs, start, end, budget, onError }) {
+async function queueLatency(gh, m, { repo, prs, queue, start, end, budget, onError }) {
   const merged = prs.filter((p) => p.mergedAt && ms(p.mergedAt) >= start && ms(p.mergedAt) < end && p.events.some((e) => e.type === 'added'));
   const k = Math.max(1, Math.ceil(merged.length / Math.max(1, Math.min(budget, m.left()))));
   const values = [];
+  const single = [];
+  const multiple = [];
+  // listRuns deduplicates workflow IDs. Include failed and cancelled builds.
+  // The branch suffix is the queue parent, so match the PR and time window.
+  const byPr = Map.groupBy(queue.runs, (run) => /^gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]+$/.exec(run.head_branch)?.[1]);
   let undetermined = 0;
   for (let i = 0; i < merged.length; i += k) {
     const p = merged[i];
@@ -384,9 +392,17 @@ async function queueLatency(gh, m, { repo, prs, start, end, budget, onError }) {
       undetermined++;
       continue;
     }
-    values.push(ms(done) - ms(first.at));
+    const elapsed = ms(done) - ms(first.at);
+    values.push(elapsed);
+    // The weekly listing cannot cover a wait that began last week. A
+    // missing or unparseable branch in this window can hide another run.
+    if (!queue.complete || ms(first.at) < start) continue;
+    const during = (r) => ms(r.created_at) >= ms(first.at) && ms(r.created_at) <= ms(p.mergedAt);
+    const count = byPr.get(String(p.pr))?.filter(during).length ?? 0;
+    if (count > 1) multiple.push(elapsed);
+    else if (count === 1 && !byPr.get(undefined)?.some(during)) single.push(elapsed);
   }
-  return { k, values, undetermined, total: merged.length };
+  return { k, values, single, multiple, undetermined, total: merged.length };
 }
 
 // The class of each failed_checks removal of the week: from the decisions
@@ -549,14 +565,14 @@ async function humanReadds(gh, m, { repo, removals, prs, log, start, end, onErro
   return { available: true, count: count + resumes.size, readds: count, resumes: resumes.size, prs: humans, undetermined };
 }
 
-// MetricRow[] = { name, value, baseline, target, coverage } in ROWS order.
+// MetricRow[] in ROWS order, with optional reviewed pilot rows at the end.
 // `decisionsLog`: the parsed decisions.jsonl. `ciYml`, `repoRoot` and
 // `history` (a History) classify removals the log has no class for; without
 // `ciYml` they are left out and the row is unavailable. `onError(message)`
 // hears every read that made a row unavailable. `classifyRemoval(gh,
 // removal) → class` replaces the run classifier (tests). `deadline` (ms,
 // against `clock`): no read starts after it.
-export async function weekMetrics(gh, { repo, week, decisionsLog = [], apiBudget = DEFAULT_API_BUDGET, ciYml = null, repoRoot = null, history = History.fromSightings([]), classifyRemoval = ciYml ? runClassifier({ repo, ciYml, repoRoot, history }) : null, onError = () => {}, deadline = Infinity, clock = Date.now }) {
+export async function weekMetrics(gh, { repo, week, decisionsLog = [], reviewedLog = [], apiBudget = DEFAULT_API_BUDGET, ciYml = null, repoRoot = null, history = History.fromSightings([]), classifyRemoval = ciYml ? runClassifier({ repo, ciYml, repoRoot, history }) : null, onError = () => {}, deadline = Infinity, clock = Date.now }) {
   const { start, end } = weekBounds(week);
   const m = meter(gh, apiBudget, { deadline, clock });
   const rows = Object.fromEntries(ROWS.map((r) => [r.key, { name: r.name, value: '—', baseline: r.baseline, target: r.target, coverage: 'unavailable' }]));
@@ -582,7 +598,7 @@ export async function weekMetrics(gh, { repo, week, decisionsLog = [], apiBudget
     : [];
   // 2. Queue latency.
   if (scan.complete) {
-    const lat = await queueLatency(gh, m, { repo, prs: scan.prs, start, end, budget: Math.floor(m.left() * 0.25), onError });
+    const lat = await queueLatency(gh, m, { repo, prs: scan.prs, queue, start, end, budget: Math.floor(m.left() * 0.25), onError });
     const read = lat.k === null ? 0 : lat.values.length + lat.undetermined;
     if (lat.k !== null && lat.undetermined > MAX_UNDETERMINED_SHARE * read) {
       // Dropping that many would bias the percentiles.
@@ -591,6 +607,10 @@ export async function weekMetrics(gh, { repo, week, decisionsLog = [], apiBudget
       const tail = lat.undetermined ? `; ${lat.undetermined} undetermined` : '';
       const n = lat.values.length;
       set('queue_latency', n ? `${pair(lat.values, 'min')} (${plural(n, 'merged PR')}${lat.k > 1 ? ' read' : ''}${tail})` : 'no merged PRs', coverageOf(lat.k));
+      const bucket = (vals) => vals.length ? `${pair(vals, 'min')} (${plural(vals.length, 'PR')})` : '0 PRs';
+      const unknown = read - lat.single.length - lat.multiple.length;
+      const split = `1 run — ${bucket(lat.single)}, 2+ runs — ${bucket(lat.multiple)}, ${unknown} unknown`;
+      set('queue_latency_runs', read ? split : 'no merged PRs', unknown && lat.k === 1 ? 'partial' : coverageOf(lat.k));
     }
   }
   // 4 and 7. Removal classes.
@@ -631,7 +651,20 @@ export async function weekMetrics(gh, { repo, week, decisionsLog = [], apiBudget
       set('linux_wait', jobs.linux ? `${((100 * jobs.waited) / jobs.linux).toFixed(1)}% (${jobs.waited} of ${jobs.linux} jobs${jobs.k > 1 ? ' read' : ''})` : 'no Linux jobs', coverageOf(jobs.k));
     }
   }
-  return ROWS.map((r) => rows[r.key]);
+  const result = ROWS.map((r) => rows[r.key]);
+  // Compare both intervals for the same confirmed local enqueues. The pilot
+  // only operates on Breeze, even when the metrics CLI targets another repo.
+  if (repo === 'LanternOps/breeze') {
+    const confirmed = reviewedLog.filter((e) => e?.action === 'enqueued' && ms(e.enqueuedAt) >= start && ms(e.enqueuedAt) < end
+      && [e.approvalToEnqueueMs, e.greenToEnqueueMs].every((v) => Number.isFinite(v) && v >= 0));
+    if (confirmed.length) {
+      for (const [label, key] of [['Approval', 'approvalToEnqueueMs'], ['Green', 'greenToEnqueueMs']]) {
+        const value = `${pair(confirmed.map((e) => e[key]), 'min')} (${plural(confirmed.length, 'enqueue')})`;
+        result.push({ name: `${label} to enqueue p50 / p90`, value, baseline: 'not measured', target: 'none set', coverage: 'local pilot' });
+      }
+    }
+  }
+  return result;
 }
 
 // ── The post ─────────────────────────────────────────────────────────────
@@ -652,6 +685,8 @@ export function renderWeekly({ week, rows }) {
     '',
     'Targets are proposals, not claims. Failed, cancelled and re-run runs count wherever cost or latency is measured.',
     'Coverage: `exact` read every run, job or PR; `sampled 1/k` read every k-th to stay inside the API budget, and ≈ marks a value scaled up from that sample; `unavailable` means the data could not be read in full, so no value is shown.',
+    'The queue breakdown counts distinct workflow runs from first entry on the merged head through merge. Missing or cross-week run histories count as unknown.',
+    ...(rows.some((r) => r.coverage === 'local pilot') ? ['Pilot timings cover confirmed local enqueues only. Approval means a maintainer authorized the reviewed commit.'] : []),
     'Real interactions are listed unadjudicated: whether each hold caught a real bug is a human call.',
     '',
     marker(week),
@@ -742,7 +777,7 @@ export async function weeklyMetrics(t, { readLog = () => readJsonl(join(t.stateD
   let rows;
   try {
     const clock = t.clock ?? Date.now;
-    rows = await compute(t.gh, { repo: t.repo, week, decisionsLog: readLog(), apiBudget: left - 50, ciYml: t.ciYml, repoRoot: t.repoRoot, history: t.history, onError: (e) => errors.push(e), clock, deadline: clock() + TICK_TIME_LIMIT_MS });
+    rows = await compute(t.gh, { repo: t.repo, week, decisionsLog: readLog(), reviewedLog: readJsonl(join(t.stateDir, 'reviewed', 'events.jsonl')), apiBudget: left - 50, ciYml: t.ciYml, repoRoot: t.repoRoot, history: t.history, onError: (e) => errors.push(e), clock, deadline: clock() + TICK_TIME_LIMIT_MS });
   } catch (e) {
     // The tick's own budget: the metrics wait an hour, the tick goes on.
     if (e.name !== 'BudgetExceeded') throw e;

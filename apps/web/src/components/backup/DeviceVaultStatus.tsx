@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Clock, HardDrive, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatTime } from './backupDashboardHelpers';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -45,11 +45,11 @@ function pickDeviceVault(list: unknown[]): DeviceVault | null {
   return best;
 }
 
-const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string; label: string }> = {
-  syncing: { icon: RefreshCw, className: 'text-primary bg-primary/10', label: 'Syncing' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10', label: 'Completed' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10', label: 'Failed' },
-  never: { icon: Clock, className: 'text-muted-foreground bg-muted', label: 'Never synced' },
+const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string }> = {
+  syncing: { icon: RefreshCw, className: 'text-primary-ink bg-primary/10' },
+  completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10' },
+  failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10' },
+  never: { icon: Clock, className: 'text-muted-foreground bg-muted' },
 };
 
 // The server writes lastSyncStatus as one of completed/ok/success, failed/error,
@@ -75,6 +75,7 @@ function normalizeVaultStatus(raw?: string | null): VaultStatus {
 // ── Component ─────────────────────────────────────────────────────
 
 export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [vault, setVault] = useState<DeviceVault | null>(null);
   const [loading, setLoading] = useState(true);
@@ -261,7 +262,7 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
         </div>
         <div>
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.type')}</p>
-          <p className="mt-0.5 text-xs capitalize text-foreground">{vault.vaultType}</p>
+          <p className="mt-0.5 text-xs text-foreground">{t(/* i18n-dynamic */ `deviceVaultStatus.types.${vault.vaultType}`, { defaultValue: vault.vaultType })}</p>
         </div>
         <div>
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.lastSync')}</p>
@@ -271,7 +272,7 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.status')}</p>
           <span className={cn('mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', sCfg.className)}>
             <StatusIcon className={cn('h-3 w-3', normalizedStatus === 'syncing' && 'animate-spin')} />
-            {sCfg.label}
+            {t(/* i18n-dynamic */ `recordStatus.${normalizedStatus}`)}
           </span>
         </div>
       </div>

@@ -90,8 +90,22 @@ export function normalizeSoftwareName(name: string | null | undefined): string {
  * packageId, e.g. a duplicated scan row) are harmless and keep the first.
  */
 export function buildUpdateIndex(
-  patches: Array<{ title: string; packageId: string | null; version: string | null; source: PatchSource }>
+  patches: Array<{
+    title: string;
+    packageId: string | null;
+    /**
+     * Id used only to decide whether two same-named patches are different
+     * packages; defaults to `packageId`. Lets the caller send a narrower
+     * `packageId` (the device's own report) without losing that check.
+     */
+    matchPackageId?: string | null;
+    version: string | null;
+    source: PatchSource;
+  }>
 ): Map<string, AvailableUpdate> {
+  const matchId = (patch: { packageId: string | null; matchPackageId?: string | null }) =>
+    (patch.matchPackageId !== undefined ? patch.matchPackageId : patch.packageId) ?? '';
+  const matchIds = new Map<string, string>();
   const index = new Map<string, AvailableUpdate>();
   const ambiguous = new Set<string>();
   for (const patch of patches) {
@@ -99,11 +113,12 @@ export function buildUpdateIndex(
     if (!normalizedName) continue;
     const existing = index.get(normalizedName);
     if (existing) {
-      if ((existing.packageId ?? '') !== (patch.packageId ?? '')) {
+      if (matchIds.get(normalizedName) !== matchId(patch)) {
         ambiguous.add(normalizedName);
       }
       continue;
     }
+    matchIds.set(normalizedName, matchId(patch));
     index.set(normalizedName, {
       packageId: patch.packageId,
       availableVersion: patch.version,

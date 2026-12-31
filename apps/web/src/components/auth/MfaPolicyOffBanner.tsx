@@ -1,3 +1,4 @@
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '@/lib/i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { ShieldAlert, X } from 'lucide-react';
@@ -179,6 +180,7 @@ export default function MfaPolicyOffBanner({ placement = 'layout' }: MfaPolicyOf
         <p className="max-w-prose text-sm text-foreground">{t('mfaPolicyOffBanner.message')}</p>
         <a
           href="/settings/partner#security"
+          onClick={(event) => claimSamePageHashClick(event)}
           className="shrink-0 rounded-md bg-primary px-3 py-1 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
           {t('mfaPolicyOffBanner.cta')}

@@ -143,7 +143,7 @@ describe('manage_ticket_forms (W06)', () => {
       const res = await run({ action: 'create', data: { ...baseCreate, ownerScope: 'partner', orgId: OTHER_ORG, visibleOrgIds: [ORG] } });
       expect(res).toMatchObject({ form: { visibleOrgIds: [ORG] } });
       expect(m.chain.values).toHaveBeenCalledWith(expect.objectContaining({ orgId: null, partnerId: PARTNER }));
-      expect(m.links.syncTicketFormOrgLinks).toHaveBeenCalledWith(FORM, [ORG], PARTNER);
+      expect(m.links.syncTicketFormOrgLinks).toHaveBeenCalledWith(FORM, [ORG], PARTNER, expect.objectContaining({ scope: 'partner' }));
     });
 
     it('visibleOrgIds on an org-owned form is refused before any write', async () => {
@@ -154,7 +154,7 @@ describe('manage_ticket_forms (W06)', () => {
     it('an empty allowlist normalises to "visible to all" (null)', async () => {
       m.queue.push([formRow({ orgId: null, partnerId: PARTNER })]);
       await run({ action: 'create', data: { ...baseCreate, ownerScope: 'partner', visibleOrgIds: [] } });
-      expect(m.links.syncTicketFormOrgLinks).toHaveBeenCalledWith(FORM, null, PARTNER);
+      expect(m.links.syncTicketFormOrgLinks).toHaveBeenCalledWith(FORM, null, PARTNER, expect.objectContaining({ scope: 'partner' }));
     });
 
     it('rolls the half-created partner-wide form back when the allowlist sync is rejected, and surfaces the original error', async () => {
@@ -217,7 +217,7 @@ describe('manage_ticket_forms (W06)', () => {
       expect(await run({ action: 'update', id: FORM, data: { visibleOrgIds: [ORG] } })).toMatchObject({ error: 'visibleOrgIds is only valid on partner-wide forms' });
       m.queue.push([formRow({ orgId: null, partnerId: PARTNER })], [formRow({ orgId: null, partnerId: PARTNER })]);
       await run({ action: 'update', id: FORM, data: { visibleOrgIds: [ORG] } });
-      expect(m.links.syncTicketFormOrgLinks).toHaveBeenCalledWith(FORM, [ORG], PARTNER);
+      expect(m.links.syncTicketFormOrgLinks).toHaveBeenCalledWith(FORM, [ORG], PARTNER, expect.objectContaining({ scope: 'partner' }));
       expect((m.chain.set as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0]).not.toHaveProperty('visibleOrgIds');
     });
 

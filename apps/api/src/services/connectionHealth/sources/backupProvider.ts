@@ -1,6 +1,7 @@
 import { inArray, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupProviderConnections as t } from '../../../db/schema';
+import { shownSyncError } from '../../backupProviders/syncErrorText';
 import { backupProviderHealth } from '../../integrationStates';
 import { PERMISSIONS } from '../../permissions';
 import { cleanDisplayName } from '../sanitize';
@@ -51,7 +52,7 @@ export function backupProviderObservation(row: BackupProviderRow, now: Date): He
     orgId: null,
     displayName: cleanDisplayName(row.name, 'Backup provider'),
     // A stale sync has no current error; the last one may be old.
-    rawDetail: verdict.state === 'broken' && verdict.condition === 'sync_stale' ? null : row.lastSyncError,
+    rawDetail: verdict.state === 'broken' && verdict.condition === 'sync_stale' ? null : shownSyncError(row.lastSyncError),
     fixHref: FIX_HREF,
     viewPermission: PERMISSIONS.BACKUP_READ,
     repairPermission: PERMISSIONS.BACKUP_WRITE,

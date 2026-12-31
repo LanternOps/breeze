@@ -10,6 +10,16 @@ const { selectMock, insertMock, updateMock, systemContextCalls } = vi.hoisted(()
   systemContextCalls: { count: 0 },
 }));
 
+const reportRecipientAddressMocks = vi.hoisted(() => ({
+  guardContactAddressChange: vi.fn(async () => undefined),
+  guardContactSeriesRecipientGrowth: vi.fn(async () => undefined),
+  ContactReceivesScheduledReportsError: class ContactReceivesScheduledReportsError extends Error {},
+  ContactRecipientsChangedError: class ContactRecipientsChangedError extends Error {
+    readonly status = 409;
+    constructor() { super('The scheduled reports this contact receives changed while saving. Try again.'); }
+  },
+}));
+vi.mock('./reportRecipientAddress', () => reportRecipientAddressMocks);
 vi.mock('../callerVerification/destinations', () => ({ recordDestinationChangeWithExecutor: vi.fn().mockResolvedValue(undefined) }));
 const responsibilityMocks = vi.hoisted(() => ({
   syncLegacyContactRoles: vi.fn().mockResolvedValue(undefined),
@@ -384,16 +394,18 @@ describe('previewContactImport', () => {
     );
     const { sql, params } = compile(selectWheres[0]);
     expect(sql).toContain('"partner_id"');
-    expect(sql).toContain(' in ');
-    expect(params).toEqual([PARTNER, ORG_B]);
+    expect(sql).toContain('"id" in ');
+    // Breeze-managed org types are never import targets.
+    expect(sql).toContain('"type" not in ');
+    expect(params).toEqual([PARTNER, 'quick_support', 'unassigned_pool', ORG_B]);
   });
 
   it('applies no organization filter for system scope', async () => {
     stubState();
     await previewContactImport([{ organizationId: ORG, name: 'Jane' }], { partnerId: PARTNER, accessibleOrgIds: null });
     const { sql, params } = compile(selectWheres[0]);
-    expect(sql).not.toContain(' in ');
-    expect(params).toEqual([PARTNER]);
+    expect(sql).not.toContain('"id" in ');
+    expect(params).toEqual([PARTNER, 'quick_support', 'unassigned_pool']);
   });
 
   it('reaches nothing when the caller\'s allowlist is empty', async () => {
@@ -526,6 +538,51 @@ describe('site confinement (allowedSiteIds)', () => {
 });
 
 describe('commitContactImport', () => {
+  it('checks a created row a series report rule could name, with the importing user, before the insert', async () => {
+    stubState();
+    const authority = { auth: { user: { id: ACTOR.userId } }, permissions: undefined } as never;
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockImplementationOnce(async () => {
+      expect(contactInserts()).toHaveLength(0);
+    });
+    await commitContactImport([
+      { organizationId: ORG, name: 'Jane Ops', email: 'Jane@Acme.Example', roles: ['billing'] },
+    ], CTX, { ...ACTOR, reportRecipientAuthority: authority });
+
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(expect.anything(), {
+      orgId: ORG,
+      contactId: null,
+      planned: { siteId: null, isPrimary: false, roles: ['billing'], email: 'jane@acme.example' },
+      authority,
+    });
+  });
+
+  it('takes the organization lock for an org-level billing row before the recipient check (the order every billing writer takes)', async () => {
+    stubState({ then: [[], [{ name: 'Jane Ops', email: 'jane@acme.example', phone: null }]] });
+    let readsBeforeGuard = -1;
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockImplementationOnce(async () => {
+      readsBeforeGuard = selectMock.mock.calls.length;
+    });
+    await commitContactImport([
+      { organizationId: ORG, name: 'Jane Ops', email: 'jane@acme.example', roles: ['billing'] },
+    ], CTX, ACTOR);
+    // Four snapshot reads, then the organization pre-lock.
+    expect(readsBeforeGuard).toBe(5);
+  });
+
+  it('reports a created row the recipient rule refuses, and inserts nothing for it', async () => {
+    stubState();
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockRejectedValueOnce(
+      new reportRecipientAddressMocks.ContactReceivesScheduledReportsError('needs the recipient rule'),
+    );
+    const summary = await commitContactImport([
+      { organizationId: ORG, name: 'Jane Ops', email: 'jane@acme.example', roles: ['billing'] },
+    ], CTX, ACTOR);
+
+    expect(summary.imported).toEqual([]);
+    expect(summary.errors).toEqual([expect.objectContaining({ index: 0, code: 'contact-receives-scheduled-reports' })]);
+    expect(contactInserts()).toHaveLength(0);
+  });
+
   it('creates contacts and their link rows', async () => {
     stubState();
     const summary = await commitContactImport([
@@ -680,6 +737,45 @@ describe('commitContactImport', () => {
     const patch = updated.find((u) => u.table === contacts);
     expect(patch?.set).toMatchObject({ name: 'Jane Ops-Smith', phone: '555-0100' });
     expect(contactInserts()).toHaveLength(0);
+  });
+
+  it('reports a row whose contact started receiving another scheduled report meanwhile with that reason, once', async () => {
+    stubState({
+      contacts: [{ id: EXISTING, orgId: ORG, siteId: null, name: 'Jane Ops', email: 'jane@acme.example' }],
+      then: [[storedContact()], ...lockedReread()],
+    });
+    reportRecipientAddressMocks.guardContactAddressChange.mockRejectedValueOnce(
+      new reportRecipientAddressMocks.ContactRecipientsChangedError(),
+    );
+    const summary = await commitContactImport([{
+      organizationId: ORG, name: 'Jane Ops', email: 'jane.new@acme.example',
+      expectedAnnotation: 'name-match', expectedContactId: EXISTING,
+    }], CTX, ACTOR, { mode: 'update' });
+
+    expect(summary.updated).toEqual([]);
+    expect(summary.errors).toEqual([expect.objectContaining({
+      index: 0,
+      code: 'contact-report-recipients-changed',
+      error: 'The scheduled reports this contact receives changed while saving. Try again.',
+    })]);
+    // Not retried: the next attempt is the user's, on the next import.
+    expect(reportRecipientAddressMocks.guardContactAddressChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the importing user to the recipient rule', async () => {
+    stubState({
+      contacts: [{ id: EXISTING, orgId: ORG, siteId: null, name: 'Jane Ops', email: 'jane@acme.example' }],
+      then: [[storedContact()], ...lockedReread()],
+    });
+    const authority = { auth: { user: { id: ACTOR.userId } }, permissions: undefined } as never;
+    await commitContactImport([{
+      organizationId: ORG, name: 'Jane Ops', email: 'jane.new@acme.example',
+      expectedAnnotation: 'name-match', expectedContactId: EXISTING,
+    }], CTX, { ...ACTOR, reportRecipientAuthority: authority }, { mode: 'update' });
+
+    expect(reportRecipientAddressMocks.guardContactAddressChange).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ contactId: EXISTING, authority }),
+    );
   });
 
   it('refuses a name-match without the echoed acknowledgement, and applies it when PINNED', async () => {

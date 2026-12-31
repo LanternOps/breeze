@@ -170,6 +170,15 @@
   # as the mTLS strip above: header_up deletes run after sets).
   request_header -X-Breeze-Tunnel-Site
 
+  # The portal relays the end client to the API under these names on the
+  # calls it makes while rendering a page. The API honours them only from the
+  # portal's own address, never from this proxy; strip any client-supplied
+  # copy so it reaches neither the portal nor the API.
+  request_header -X-Breeze-Ssr-Peer
+  request_header -X-Breeze-Ssr-X-Forwarded-For
+  request_header -X-Breeze-Ssr-X-Real-Ip
+  request_header -X-Breeze-Ssr-Cf-Connecting-Ip
+
   # (amended 2026-10-12b, item 2) Tunnel-domain hosts that miss the tunnel
   # wildcards land here. Refuse them before any route (W00 contradiction 3).
   # Match the suffix itself and any depth under it; ignore a trailing dot,
@@ -532,6 +541,12 @@
 	request_header -X-Breeze-Tunnel-Site
 	request_header -X-Breeze-Client-Cert-Verified
 	request_header -X-Breeze-Client-Cert-Serial
+	# Portal relay headers: honoured by the API only from the portal itself,
+	# stripped here as in the app block so no client copy travels on.
+	request_header -X-Breeze-Ssr-Peer
+	request_header -X-Breeze-Ssr-X-Forwarded-For
+	request_header -X-Breeze-Ssr-X-Real-Ip
+	request_header -X-Breeze-Ssr-Cf-Connecting-Ip
 
 	# Remote-access cutover barrier: same contract as `@remoteAccessClosed` in
 	# the app block. The tunnel consumes the same remote credentials (ticket

@@ -7,6 +7,9 @@ import DeviceDetailPage from './DeviceDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: vi.fn() }) }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: () => vi.fn() }));
@@ -109,8 +112,6 @@ describe('DeviceDetailPage — the Details tab is where the record is edited', (
   });
 
   describe('choosing it while already on the Details tab', () => {
-    const scrollIntoView = vi.fn();
-    const originalScrollIntoView = Element.prototype.scrollIntoView;
     const originalMatchMedia = window.matchMedia;
 
     function mockReducedMotion(reduce: boolean) {
@@ -127,14 +128,10 @@ describe('DeviceDetailPage — the Details tab is where the record is edited', (
     }
 
     beforeEach(() => {
-      // jsdom has no layout: scrollIntoView is missing, so stub it to observe.
-      Element.prototype.scrollIntoView = scrollIntoView;
-      scrollIntoView.mockClear();
       window.location.hash = 'details';
     });
 
     afterEach(() => {
-      Element.prototype.scrollIntoView = originalScrollIntoView;
       window.matchMedia = originalMatchMedia;
     });
 
@@ -149,20 +146,34 @@ describe('DeviceDetailPage — the Details tab is where the record is edited', (
 
       const tab = document.getElementById('device-tab-details');
       await waitFor(() => expect(document.activeElement).toBe(tab));
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
-      expect(scrollIntoView.mock.contexts[0]).toBe(tab);
-      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start', behavior: 'smooth' }));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest.mock.calls[0][0]).toBe(tab);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(tab, { block: 'start', inline: 'nearest', behavior: 'smooth' });
       expect(window.location.hash).toBe('#details');
     });
 
-    it('scrolls instantly when the user prefers reduced motion', async () => {
+    it('delegates reduced motion to the scroll helper', async () => {
       mockReducedMotion(true);
+      const actual = await vi.importActual<typeof import('@/lib/scrollWithin')>('@/lib/scrollWithin');
+      scrollWithinNearest.mockImplementationOnce(actual.scrollWithinNearest);
       vi.mocked(fetchWithAuth).mockImplementation(async () => deviceResponse(null));
-      render(<DeviceDetailPage deviceId={DEVICE_ID} />);
-      fireEvent.click(await screen.findByTestId('edit-details'));
+      const { container } = render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+      const editButton = await screen.findByTestId('edit-details');
+      const tab = screen.getByRole('tab', { name: 'Details' });
+      // Supply the layout jsdom lacks so the real helper reaches scrollTo.
+      vi.spyOn(tab, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+      container.style.overflowY = 'auto';
+      Object.defineProperties(container, {
+        clientHeight: { value: 200 },
+        scrollHeight: { value: 500 },
+      });
+      const scrollTo = vi.fn();
+      container.scrollTo = scrollTo;
+      fireEvent.click(editButton);
 
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start', behavior: 'auto' }));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+      expect(scrollWithinNearest).toHaveBeenCalledWith(tab, { block: 'start', inline: 'nearest', behavior: 'smooth' });
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'auto' }));
     });
   });
 });

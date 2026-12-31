@@ -29,6 +29,7 @@
 //     produce x.gz.gz — ensureGzipExtension in agent/internal/backup/snapshot.go — and trimming
 //     it here would silently rewrite a caller's requested key to a DIFFERENT
 //     object than the one on disk).
+export const BACKUP_SNAPSHOT_MANIFEST_SEGMENTS_CAPABILITY = 'snapshot-manifest-segments-v1' as const;
 export const BACKUP_SNAPSHOT_FILE_MEMBERSHIP_CAPABILITY = 'snapshot-file-membership-v1' as const;
 
 export type ParsedBackupObjectKey = { snapshotId: string; rest: string };

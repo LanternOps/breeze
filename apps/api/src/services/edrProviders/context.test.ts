@@ -63,3 +63,15 @@ describe('buildEdrAdapterContext — W03 request-path wait cap', () => {
     expect('maxWaitMs' in arg).toBe(false);
   });
 });
+
+describe('buildEdrAdapterContext: provider-wide budget (#8169)', () => {
+  it('passes the adapter key and its providerBudget when the adapter declares one, and neither when it does not', () => {
+    const args = () => (createEdrRateLimiter.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0];
+    const build = (a: EdrProviderAdapter) => buildEdrAdapterContext(a, { creds: { apiKey: 'k' }, baseUrl: null, region: null, redis: null });
+    build({ ...adapter, capabilities: { ...adapter.capabilities, providerBudget: { perSecond: 5, perDay: 1000 } } } as EdrProviderAdapter);
+    expect(args()).toMatchObject({ providerKey: 'bitdefender', providerBudget: { perSecond: 5, perDay: 1000 } });
+    build(adapter);
+    expect(args()).not.toHaveProperty('providerKey');
+    expect(args()).not.toHaveProperty('providerBudget');
+  });
+});

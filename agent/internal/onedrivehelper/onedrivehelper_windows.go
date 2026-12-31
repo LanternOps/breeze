@@ -43,17 +43,38 @@ type userSession struct {
 	groupSIDs map[string]bool // uppercase SID strings from the user token
 }
 
+// nudgeMarkerKeyPath / nudgeMarkerValue: where the last nudge's fingerprint is
+// kept, in the user's own hive (HKU\<SID>). Deliberately outside OneDrive's
+// policy key so OneDrive never reads it as policy.
+const (
+	nudgeMarkerKeyPath = `SOFTWARE\Breeze\OneDriveHelper`
+	nudgeMarkerValue   = "AutoMountNudge"
+)
+
+// signIns tracks, per user SID, since when this process has seen OneDrive
+// signed in (see NudgeSettle).
+var signIns = newSignInTracker()
+
+// sessionApply is what one session's TenantAutoMount pass produced.
+type sessionApply struct {
+	session userSession
+	written []LibraryRule
+	changed bool
+	upns    []string
+}
+
 // Apply enforces base config in HKLM and per-user TenantAutoMount values in
-// HKU\<SID>, scrubs stale Breeze-* values for rules no longer entitled, then
-// reads back device state.
+// HKU\<SID>, scrubs stale Breeze-* values for rules no longer entitled, reads
+// back device state, then nudges OneDrive for every session that needs it
+// (see nudge.go for when).
 func Apply(cfg Config) (*DeviceState, error) {
 	baseChanged, baseErr := applyBaseConfig(cfg)
 	errs := []error{baseErr}
 
 	sessions := activeUserSessions()
-	anyUserChanged := false
 	var entitled []string
 	var applied []LibraryRule
+	results := make([]sessionApply, 0, len(sessions))
 	for _, s := range sessions {
 		isMember := func(groupName string) bool { return isTokenGroupMember(s, groupName) }
 		upns := sessionUpns(s.sid)
@@ -69,9 +90,9 @@ func Apply(cfg Config) (*DeviceState, error) {
 			errs = append(errs, fmt.Errorf("session %s: %w", s.sid, err))
 		}
 		if changed {
-			anyUserChanged = true
-			pokeAutoMountTimer(s.sid)
+			log.Info("automount entries updated", "sessionId", s.sessionID, "entries", len(written))
 		}
+		results = append(results, sessionApply{session: s, written: written, changed: changed, upns: upns})
 		for _, r := range written {
 			if !containsString(entitled, r.LibraryID) {
 				entitled = append(entitled, r.LibraryID)
@@ -82,10 +103,143 @@ func Apply(cfg Config) (*DeviceState, error) {
 
 	state := readDeviceState(sessions, entitled, applied)
 
-	if (baseChanged || anyUserChanged) && cfg.Base.RestartOnChange {
-		restartOneDrive(sessions)
+	now := time.Now()
+	machine, _ := os.Hostname()
+	sids := make([]string, 0, len(results))
+	for _, r := range results {
+		sids = append(sids, r.session.sid)
+	}
+	signIns.retain(sids)
+
+	var restart []userSession
+	nudgedSIDs := map[string]bool{} // one decision per user, even with two sessions
+	for _, r := range results {
+		s := r.session
+		if done, seen := nudgedSIDs[s.sid]; seen {
+			if done {
+				restart = append(restart, s)
+			}
+			continue
+		}
+		signedIn := len(r.upns) > 0
+		ids := make([]string, 0, len(r.written))
+		for _, w := range r.written {
+			ids = append(ids, w.LibraryID)
+		}
+		fingerprint := NudgeFingerprint(machine, ids, r.upns)
+		marker := readNudgeMarker(s.sid)
+		if fingerprint != "" && signIns.nudgedFor(s.sid) == fingerprint {
+			marker = fingerprint // nudged this run; the hive refused the marker
+		}
+		decision := DecideNudge(NudgeInput{
+			Changed:     r.changed,
+			SignedIn:    signedIn,
+			SignedInFor: signIns.observe(s.sid, signedIn, now),
+			// This user's own mounts, not the device-wide drift: on a shared
+			// host another user's mount of the same library must not hide
+			// that this user's is missing.
+			HasUnmounted: len(ComputeDrift(r.written, sessionMountedPaths(s.sid))) > 0,
+			Marker:       marker,
+			Fingerprint:  fingerprint,
+		})
+		nudgedSIDs[s.sid] = false
+		if !decision.Poke {
+			continue
+		}
+		slots := pokeAutoMountTimer(s.sid)
+		if decision.Reason == NudgeReasonCatchUp && slots == 0 {
+			// The poke reached no account slot, so a restart would achieve
+			// nothing. Leave it unrecorded and do not restart: retrying a
+			// registry write each heartbeat is harmless, restarting OneDrive
+			// each heartbeat is not.
+			continue
+		}
+		if decision.Record && slots > 0 {
+			signIns.markNudged(s.sid, fingerprint)
+			if err := writeNudgeMarker(s.sid, fingerprint); err != nil {
+				// Remembered in memory above, so this run will not nudge
+				// again; the next agent start will. Surface why.
+				errs = append(errs, fmt.Errorf("session %s: record automount nudge: %w", s.sid, err))
+			}
+		}
+		log.Info("automount nudge", "sessionId", s.sessionID, "reason", decision.Reason,
+			"accountSlots", slots, "restartOneDrive", cfg.Base.RestartOnChange)
+		nudgedSIDs[s.sid] = true
+		restart = append(restart, s)
+	}
+
+	if cfg.Base.RestartOnChange {
+		if baseChanged {
+			restart = sessions // machine-wide policy changed: every session picks it up
+		}
+		restartOneDrive(restart)
 	}
 	return state, errors.Join(errs...)
+}
+
+// sessionMountedPaths returns the local folder paths of every library mounted
+// for one user, across all of their work-account slots. Value names under
+// Accounts\BusinessN\Tenants\<tenant> are the mount paths; the account's own
+// UserFolder (the personal OneDrive root) is listed there too and is skipped.
+func sessionMountedPaths(sid string) []string {
+	var paths []string
+	for n := 1; n <= maxBusinessAccounts; n++ {
+		keyPath := sid + `\` + businessAccountKeyPath(n)
+		acct, err := registry.OpenKey(registry.USERS, keyPath, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		userFolder, _, _ := acct.GetStringValue("UserFolder")
+		acct.Close()
+
+		tenants, err := registry.OpenKey(registry.USERS, keyPath+`\Tenants`, registry.ENUMERATE_SUB_KEYS)
+		if err != nil {
+			continue
+		}
+		subs, _ := tenants.ReadSubKeyNames(-1)
+		tenants.Close()
+		for _, sub := range subs {
+			tk, err := registry.OpenKey(registry.USERS, keyPath+`\Tenants\`+sub, registry.QUERY_VALUE)
+			if err != nil {
+				continue
+			}
+			names, _ := tk.ReadValueNames(-1)
+			tk.Close()
+			for _, name := range names {
+				if userFolder != "" && strings.EqualFold(name, userFolder) {
+					continue
+				}
+				if !containsString(paths, name) {
+					paths = append(paths, name)
+				}
+			}
+		}
+	}
+	return paths
+}
+
+// readNudgeMarker returns the fingerprint recorded by the last nudge for sid,
+// or "" when there is none or it cannot be read (which only means "nudge").
+func readNudgeMarker(sid string) string {
+	k, err := registry.OpenKey(registry.USERS, sid+`\`+nudgeMarkerKeyPath, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(nudgeMarkerValue)
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+func writeNudgeMarker(sid, fingerprint string) error {
+	k, _, err := registry.CreateKey(registry.USERS, sid+`\`+nudgeMarkerKeyPath, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue(nudgeMarkerValue, fingerprint)
 }
 
 func containsString(xs []string, x string) bool {
@@ -235,23 +389,27 @@ func applyUserAutoMount(sid string, rules []LibraryRule) (written []LibraryRule,
 }
 
 // pokeAutoMountTimer forces OneDrive to process AutoMount promptly (it
-// otherwise runs on an up-to-8h timer). The poke lives under a work-account
-// slot key, so it is only possible when the user is signed in to at least one;
-// no slot at all is fine — OneDrive processes AutoMount on sign-in anyway.
+// otherwise runs on its own multi-hour timer). The poke lives under a
+// work-account slot key, so it is only possible once the user is signed in to
+// at least one. It returns how many slots were poked: 0 means it reached
+// nothing, and the caller must not treat the nudge as delivered.
 //
 // Every populated slot is poked, not just Business1: account slots are sparse
 // after an unlink, so a profile can have Business2/Business3 with no Business1
 // at all. Poking only slot 1 on such a profile is a silent no-op and the newly
 // entitled library then waits on OneDrive's own multi-hour timer.
-func pokeAutoMountTimer(sid string) {
+func pokeAutoMountTimer(sid string) (slots int) {
 	for n := 1; n <= maxBusinessAccounts; n++ {
 		k, err := registry.OpenKey(registry.USERS, sid+`\`+businessAccountKeyPath(n), registry.SET_VALUE)
 		if err != nil {
 			continue // slot not present (sparse accounts) — keep scanning
 		}
-		_ = k.SetQWordValue("TimerAutoMount", 1)
+		if err := k.SetQWordValue("TimerAutoMount", 1); err == nil {
+			slots++
+		}
 		k.Close()
 	}
+	return slots
 }
 
 // activeUserSessions enumerates active WTS sessions and resolves each to a SID

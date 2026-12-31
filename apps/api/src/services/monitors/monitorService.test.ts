@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { monitorConversions, monitorDefinitions, networkMonitors } from '../../db/schema';
 
@@ -24,6 +25,20 @@ const { dbMock } = vi.hoisted(() => ({
   },
 }));
 
+const { channelCheckMock } = vi.hoisted(() => ({ channelCheckMock: vi.fn(async () => undefined) }));
+vi.mock('../delivery/routingRuleWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../delivery/routingRuleWrites')>()),
+  assertChannelsWritable: channelCheckMock,
+}));
+
+// Live role rows behind codeAuthorityForToolCaller. Default: full access, so
+// suites that do not exercise the code-running rule are unaffected by it.
+const { permsMock } = vi.hoisted(() => ({ permsMock: vi.fn() }));
+vi.mock('../permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../permissions')>()),
+  getUserPermissions: permsMock,
+}));
+
 vi.mock('../../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../db')>()),
   db: dbMock,
@@ -39,6 +54,8 @@ import {
   MonitorHasDependentsError,
   MonitorOwnershipError,
   MonitorValidationError,
+  MonitorNotFoundError,
+  setMonitorDefinitionEnabled,
 } from './monitorService';
 import * as monitorCompiler from './monitorCompiler';
 import type { AuthContext } from '../../middleware/auth';
@@ -61,6 +78,8 @@ const OTHER_PARTNER = '44444444-4444-4444-8444-444444444444';
  * quietly reusing someone else's row.
  */
 beforeEach(() => {
+  permsMock.mockReset();
+  permsMock.mockResolvedValue({ permissions: [{ resource: '*', action: '*' }], partnerId: PARTNER, orgId: ORG, roleId: 'r', scope: 'organization' });
   dbMock.select.mockReset();
   dbMock.insert.mockReset();
   dbMock.update.mockReset();
@@ -318,6 +337,43 @@ function mockExisting(row: Record<string, unknown>) {
     }),
   });
 }
+
+describe('setMonitorDefinitionEnabled (#7947 bulk enable / disable)', () => {
+  it('a monitor already in the requested state is unchanged: nothing is written or recompiled', async () => {
+    mockExisting(existingRow({ enabled: true }));
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', true, auth())).resolves.toMatchObject({
+      changed: false,
+      monitor: { id: 'monitor-1', enabled: true },
+    });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+    expect(dbMock.update).not.toHaveBeenCalled();
+  });
+
+  it('ownership is judged before the no-op: an org caller is refused on an enabled partner-wide monitor', async () => {
+    mockExisting(existingRow({ orgId: null, partnerId: PARTNER, enabled: true }));
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', true, auth())).rejects.toBeInstanceOf(MonitorOwnershipError);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a monitor the caller cannot read is not found', async () => {
+    mockSelectQueue([undefined]);
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', false, auth())).rejects.toBeInstanceOf(MonitorNotFoundError);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a state change goes through the PATCH write path and reports changed', async () => {
+    mockExisting(existingRow({ enabled: true }));
+    const written = existingRow({ enabled: false });
+    (dbMock.transaction as unknown as { mockImplementation: (fn: () => Promise<unknown>) => void })
+      .mockImplementation(async () => written);
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', false, auth())).resolves.toEqual({ changed: true, monitor: written });
+    expect(dbMock.transaction).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('updateMonitorDefinition / deleteMonitorDefinition run for real (#5289 coverage gap)', () => {
   // Mock hygiene (mockReset for select/transaction) is handled by the
@@ -705,6 +761,17 @@ describe('listMonitorDefinitions / listMonitorDefinitionsPage paging (#6735)', (
     expect(calls.orderBy[0]).toHaveLength(1);
   });
 
+  it('with an organization, keeps its monitors and those of its own partner', async () => {
+    const { chain, calls } = recordingChain([]);
+    dbMock.select.mockReturnValue(chain);
+
+    await listMonitorDefinitions(auth({ scope: 'system', partnerId: null }), { orgId: ORG });
+
+    const { sql: text, params } = new PgDialect().sqlToQuery(calls.where[0]![0] as SQL);
+    expect(text).toMatch(/"org_id" = \$1 OR \(.*"org_id" IS NULL AND .*"partner_id" = \(SELECT .*"partner_id" FROM "organizations" WHERE .*"id" = \$2\)\)/);
+    expect(params).toEqual([ORG, ORG]);
+  });
+
   it('executes ONE statement: a count LEFT JOINed to the LIMIT/OFFSET page, over the same WHERE, with an id tiebreaker', async () => {
     const { counted, pageIds, outer } = pageChains([
       { total: 60, row: { id: 'a' } },
@@ -931,6 +998,121 @@ describe('monitor read projection for org-scope callers', () => {
       escalationPolicyId: ESCALATION_POLICY,
       aiAgentId: 'agent-1',
     });
+  });
+
+  it('getMonitorDefinition withholds script parameters of a partner-wide monitor from an org-scope caller', async () => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'script',
+      condition: { scriptId: 'script-1', intervalMinutes: 60, timeoutSeconds: 300, parameters: { apiKey: 'value' }, breachOnNonZeroExit: true },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).not.toHaveProperty('parameters');
+    expect(monitor?.condition).toMatchObject({ scriptId: 'script-1', intervalMinutes: 60 });
+  });
+
+  it('getMonitorDefinition withholds request headers and expected body of a partner-wide check from an org-scope caller', async () => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: {
+        checkType: 'http_check', target: 'https://status.example.test', expectStatus: 200,
+        headers: { Authorization: 'Bearer value' }, expectedBody: 'ok-value',
+      },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).not.toHaveProperty('headers');
+    expect(monitor?.condition).not.toHaveProperty('expectedBody');
+    expect(monitor?.condition).toMatchObject({ checkType: 'http_check', target: 'https://status.example.test' });
+  });
+
+  it('getMonitorDefinition shows a partner-wide check URL to an org-scope caller as its origin only', async () => {
+    const target = 'https://svc-user:svc-value@status.example.test:8443/health/ready?token=query-value&x=1#frag-value';
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'http_check', target, expectStatus: 200 },
+      autoResolveConditions: { checkType: 'http_check', target, expectStatus: 200 },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    for (const projected of [monitor?.condition, monitor?.autoResolveConditions]) {
+      expect(projected).toMatchObject({ checkType: 'http_check', target: 'https://status.example.test:8443' });
+      const text = JSON.stringify(projected);
+      for (const value of ['svc-user', 'svc-value', 'query-value', 'frag-value']) expect(text).not.toContain(value);
+    }
+  });
+
+  it.each([
+    ['no scheme', 'svc-user:svc-value@status.example.test/health?token=query-value#frag-value', 'status.example.test'],
+    ['a URL that does not parse', 'https://svc-user:svc-value@[bad-host/health?token=query-value', '[invalid-url]'],
+  ])('getMonitorDefinition withholds credentials from a partner-wide target with %s', async (_label, target, shown) => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'http_check', target },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).toMatchObject({ target: shown });
+  });
+
+  it('getMonitorDefinition withholds a credential carried in the path of a partner-wide check URL', async () => {
+    const target = 'https://hooks.example.test/ping/path-token-value';
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'http_check', target, expectStatus: 200 },
+      autoResolveConditions: { checkType: 'http_check', target, expectStatus: 200 },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    for (const projected of [monitor?.condition, monitor?.autoResolveConditions]) {
+      expect(JSON.stringify(projected)).not.toContain('path-token-value');
+      expect(projected).toMatchObject({ checkType: 'http_check', target: 'https://hooks.example.test' });
+    }
+  });
+
+  it('getMonitorDefinition leaves a host-only partner-wide target as it is', async () => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'ping', target: 'gateway.example.test' },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).toMatchObject({ checkType: 'ping', target: 'gateway.example.test' });
+  });
+
+  it('getMonitorDefinition keeps the full check URL for the owning partner', async () => {
+    const target = 'https://svc-user:svc-value@status.example.test/health?token=query-value';
+    mockExisting(existingRow({ orgId: null, partnerId: PARTNER, kind: 'network_check', condition: { checkType: 'http_check', target } }));
+    expect((await getMonitorDefinition('monitor-1', auth({ scope: 'partner', partnerId: PARTNER, orgId: null })))?.condition)
+      .toMatchObject({ target });
+  });
+
+  it('getMonitorDefinition keeps the full condition for the owning partner and for an org-owned row', async () => {
+    const condition = { scriptId: 'script-1', intervalMinutes: 60, timeoutSeconds: 300, parameters: { apiKey: 'value' }, breachOnNonZeroExit: true };
+    mockExisting(existingRow({ orgId: null, partnerId: PARTNER, kind: 'script', condition }));
+    expect((await getMonitorDefinition('monitor-1', auth({ scope: 'partner', partnerId: PARTNER, orgId: null })))?.condition)
+      .toMatchObject({ parameters: { apiKey: 'value' } });
+
+    mockExisting(existingRow({ orgId: ORG, partnerId: null, kind: 'script', condition }));
+    expect((await getMonitorDefinition('monitor-1', auth()))?.condition).toMatchObject({ parameters: { apiKey: 'value' } });
   });
 
   it('getMonitorDefinition leaves an org-owned row untouched for an org-scope caller', async () => {
@@ -1167,5 +1349,213 @@ describe('recovery condition is checked against the MERGED kind (alert re-arm W3
     mockExisting(eventLogRow({ autoResolveConditions: RAW_LEAF }));
     await patch({ autoResolveConditions: RAW_LEAF });
     expect(dbMock.transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('monitor delivery channels go through the shared channel check', () => {
+  const refuse = async () => {
+    const { DeliveryWriteError, CHANNELS_NOT_AVAILABLE_MESSAGE } = await import('../delivery/routingRuleWrites');
+    throw new DeliveryWriteError(400, CHANNELS_NOT_AVAILABLE_MESSAGE);
+  };
+  beforeEach(() => {
+    channelCheckMock.mockReset();
+    channelCheckMock.mockResolvedValue(undefined);
+  });
+
+  it('create: a channel the writer cannot see or the owner cannot use is refused before any write', async () => {
+    channelCheckMock.mockImplementation(refuse);
+    await expect(
+      createMonitorDefinition(input({ deliveryMode: 'channels', deliveryChannelIds: ['channel-foreign'] }), auth()),
+    ).rejects.toThrow(MonitorValidationError);
+    expect(channelCheckMock).toHaveBeenCalledWith(
+      ['channel-foreign'], { orgId: ORG, partnerId: null }, expect.objectContaining({ scope: 'organization' }), { keep: [] }, expect.anything(),
+    );
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it("create: the owner's own channels pass the check and reach the write", async () => {
+    await expect(
+      createMonitorDefinition(input({ deliveryMode: 'channels', deliveryChannelIds: ['channel-own'] }), auth()),
+    ).rejects.toThrow('transaction should not be reached');
+    expect(channelCheckMock).toHaveBeenCalledWith(
+      ['channel-own'], { orgId: ORG, partnerId: null }, expect.anything(), { keep: [] }, expect.anything(),
+    );
+  });
+
+  it('update: ids the monitor already holds stay valid; a new one is checked and can be refused', async () => {
+    mockExisting(existingRow({ deliveryMode: 'channels', deliveryChannelIds: ['channel-held'] }));
+    channelCheckMock.mockImplementation(refuse);
+    await expect(
+      updateMonitorDefinition('monitor-1', { deliveryChannelIds: ['channel-held', 'channel-foreign'] } as UpdateMonitorDefinitionInput, auth()),
+    ).rejects.toThrow(MonitorValidationError);
+    expect(channelCheckMock).toHaveBeenCalledWith(
+      ['channel-held', 'channel-foreign'], { orgId: ORG, partnerId: null }, expect.anything(), { keep: ['channel-held'] }, expect.anything(),
+    );
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('monitor responses that run code follow the automation rule', () => {
+  const SCRIPT_ID = '66666666-6666-4666-8666-666666666666';
+  const mfaAuth = () => auth({ token: { mfa: true } } as Partial<AuthContext>);
+  const withPerms = (...permissions: Array<[string, string]>) =>
+    permsMock.mockResolvedValue({
+      permissions: permissions.map(([resource, action]) => ({ resource, action })),
+      partnerId: PARTNER, orgId: ORG, roleId: 'r', scope: 'organization',
+    });
+  const responses = (...actions: unknown[]) => actions as CreateMonitorDefinitionInput['responses'];
+
+  it('create: a run_script response needs scripts:execute; nothing is written', async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'run_script', scriptId: SCRIPT_ID }) }), mfaAuth()),
+    ).rejects.toMatchObject({ name: 'ConfigPolicyCodeAuthoringError', code: 'SCRIPTS_EXECUTE_REQUIRED', status: 403 });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('create: an execute_command recurrence action needs scripts:execute', async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(
+        input({ recurrenceActions: responses({ type: 'execute_command', command: 'whoami' }) as CreateMonitorDefinitionInput['recurrenceActions'] }),
+        mfaAuth(),
+      ),
+    ).rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('create: a deploy_software response needs devices:execute', async () => {
+    withPerms(['alerts', 'write'], ['scripts', 'execute']);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'deploy_software', catalogId: SCRIPT_ID }) }), mfaAuth()),
+    ).rejects.toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED', status: 403 });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it("create: a script monitor's diagnostic script needs scripts:execute", async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(
+        input({ kind: 'script', condition: { scriptId: SCRIPT_ID, intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true } }),
+        mfaAuth(),
+      ),
+    ).rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('create: a script the caller cannot use is refused', async () => {
+    withPerms(['alerts', 'write'], ['scripts', 'execute']);
+    mockSelectQueue([undefined]);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'run_script', scriptId: SCRIPT_ID }) }), mfaAuth()),
+    ).rejects.toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE', status: 400 });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('create: a caller with scripts:execute and access to the script reaches the write', async () => {
+    withPerms(['alerts', 'write'], ['scripts', 'execute']);
+    mockSelectQueue([{ id: SCRIPT_ID, orgId: ORG, isSystem: false }]);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'run_script', scriptId: SCRIPT_ID }) }), mfaAuth()),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+  });
+
+  it('create: an internal system principal (the legacy alerting conversion) is not judged on a person', async () => {
+    withPerms();
+    const system = auth({ principal: { kind: 'system', reason: 'feature-config-resolution' }, scope: 'system' } as Partial<AuthContext>);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'execute_command', command: 'Restart-Service Spooler' }) }), system),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+    expect(permsMock).not.toHaveBeenCalled();
+  });
+
+  it('create: a platform-admin user session in system scope is still judged on its own permissions', async () => {
+    withPerms(['alerts', 'write']);
+    const admin = auth({ principal: { kind: 'user_session' }, scope: 'system' } as Partial<AuthContext>);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'execute_command', command: 'whoami' }) }), admin),
+    ).rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+  });
+
+  it('create: a monitor that runs no code needs no permission lookup', async () => {
+    await expect(createMonitorDefinition(input(), mfaAuth())).rejects.toThrow('transaction should not be reached in these cases');
+    expect(permsMock).not.toHaveBeenCalled();
+  });
+
+  it('create: a conversion preview, which is always rolled back, is not judged', async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'run_script', scriptId: SCRIPT_ID }) }), mfaAuth(), { rolledBackTrial: true }),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+    expect(permsMock).not.toHaveBeenCalled();
+  });
+
+  it('update: a rename that keeps a run_script response needs scripts:execute', async () => {
+    withPerms(['alerts', 'write']);
+    mockExisting(existingRow({ responses: [{ type: 'run_script', scriptId: SCRIPT_ID }] }));
+    await expect(
+      updateMonitorDefinition('monitor-1', { name: 'Renamed' } as UpdateMonitorDefinitionInput, mfaAuth()),
+    ).rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('update: turning it on needs scripts:execute too', async () => {
+    withPerms(['alerts', 'write']);
+    mockExisting(existingRow({ enabled: false, responses: [{ type: 'execute_command', command: 'whoami' }] }));
+    await expect(
+      updateMonitorDefinition('monitor-1', { enabled: true } as UpdateMonitorDefinitionInput, mfaAuth()),
+    ).rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('update: only turning it off needs nothing more', async () => {
+    withPerms(['alerts', 'write']);
+    mockExisting(existingRow({ responses: [{ type: 'run_script', scriptId: SCRIPT_ID }] }));
+    await expect(
+      updateMonitorDefinition('monitor-1', { enabled: false } as UpdateMonitorDefinitionInput, mfaAuth()),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+    expect(permsMock).not.toHaveBeenCalled();
+  });
+
+  it('create: an automatic restart of the watched service, which the agent performs, needs nothing more', async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(
+        input({ responses: responses({ type: 'execute_command', kind: 'restart_service', command: '', maxAttempts: 3, cooldownSeconds: 300 }) }),
+        mfaAuth(),
+      ),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+    expect(permsMock).not.toHaveBeenCalled();
+  });
+
+  it('create: a restart response that carries a command is a command', async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(
+        input({ responses: responses({ type: 'execute_command', kind: 'restart_service', command: 'whoami' }) }),
+        mfaAuth(),
+      ),
+    ).rejects.toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('update: a run-as identity already stored is kept by a caller who may run scripts but not choose one', async () => {
+    withPerms(['alerts', 'write'], ['scripts', 'execute']);
+    dbMock.select.mockReset();
+    mockSelectQueue([
+      existingRow({ responses: [{ type: 'run_script', scriptId: SCRIPT_ID, runAs: 'system' }] }),
+      { id: SCRIPT_ID, orgId: ORG, isSystem: false },
+    ]);
+    await expect(
+      updateMonitorDefinition('monitor-1', { name: 'Renamed' } as UpdateMonitorDefinitionInput, mfaAuth()),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+  });
+
+  it('update: removing every code-running response needs nothing more', async () => {
+    withPerms(['alerts', 'write']);
+    mockExisting(existingRow({ responses: [{ type: 'run_script', scriptId: SCRIPT_ID }] }));
+    await expect(
+      updateMonitorDefinition('monitor-1', { responses: [] } as unknown as UpdateMonitorDefinitionInput, mfaAuth()),
+    ).rejects.toThrow('transaction should not be reached in these cases');
   });
 });

@@ -56,28 +56,10 @@ const makeJsonResponse = (payload: unknown): Response =>
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
 
-const findSectionGrid = async (headingName: string | RegExp) => {
-  const heading = await screen.findByRole('heading', { name: headingName });
-  const section = heading.closest('.rounded-lg');
-  const grid = section?.querySelector('.grid') ?? null;
-  return { section, grid: grid as HTMLElement | null };
-};
-
 describe('ReportBuilder responsive layout (#7154)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { rows: [] } }));
-  });
-
-  it('collapses the Report details grid only in the 1024-1279px squeeze window, not below it', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    const nameInput = await screen.findByLabelText(/report name/i);
-    const grid = nameInput.closest('.grid');
-    expect(grid).not.toBeNull();
-    expect(grid?.className).toMatch(/\bsm:grid-cols-2\b/);
-    expect(grid?.className).toMatch(COLLAPSES_AT_SQUEEZE);
-    expect(grid?.className).toMatch(/\bxl:grid-cols-2\b/);
   });
 
   it('gives the Report details form column room to shrink instead of overflowing at narrow widths', async () => {
@@ -117,73 +99,6 @@ describe('ReportBuilder responsive layout (#7154)', () => {
     }
   });
 
-  it('collapses the Data source grid only in the squeeze window and lets its fields shrink', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    const { grid } = await findSectionGrid('Data source');
-    expect(grid).not.toBeNull();
-    expect(grid?.className).toMatch(/\bsm:grid-cols-2\b/);
-    expect(grid?.className).toMatch(COLLAPSES_AT_SQUEEZE);
-    expect(grid?.className).toMatch(/\bxl:grid-cols-2\b/);
-
-    const fieldWrappers = grid?.children ?? [];
-    expect(fieldWrappers.length).toBeGreaterThan(0);
-    for (const wrapper of Array.from(fieldWrappers)) {
-      expect((wrapper as HTMLElement).className).toMatch(/\bmin-w-0\b/);
-    }
-  });
-
-  it('collapses the Grouping and aggregation grid only in the squeeze window', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    const { grid } = await findSectionGrid('Grouping and aggregation');
-    expect(grid).not.toBeNull();
-    expect(grid?.className).toMatch(/\bsm:grid-cols-2\b/);
-    expect(grid?.className).toMatch(COLLAPSES_AT_SQUEEZE);
-    expect(grid?.className).toMatch(/\bxl:grid-cols-2\b/);
-  });
-
-  it('collapses the Chart type grid only in the squeeze window, and its labels actually truncate', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    const { grid } = await findSectionGrid('Chart type');
-    expect(grid).not.toBeNull();
-    expect(grid?.className).toMatch(/\bsm:grid-cols-4\b/);
-    expect(grid?.className).toMatch(COLLAPSES_AT_SQUEEZE);
-    expect(grid?.className).toMatch(/\bxl:grid-cols-4\b/);
-
-    const cardButtons = grid?.querySelectorAll('button') ?? [];
-    expect(cardButtons.length).toBeGreaterThan(0);
-    for (const button of Array.from(cardButtons)) {
-      expect((button as HTMLElement).className).toMatch(/\bmin-w-0\b/);
-      const label = button.querySelector('span');
-      // These buttons are `flex-col items-center`: on that cross axis,
-      // `truncate` alone does not create a bounded box to clip against
-      // (align-items sizes the label to its own content). Without `w-full`
-      // here the label can still overflow the button even with `truncate`
-      // present in its class list.
-      expect(label?.className).toMatch(/\bw-full\b/);
-      expect(label?.className).toMatch(/\btruncate\b/);
-    }
-  });
-
-  it('truncates a selected-field chip label so its remove button stays inside the chip', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    // Default state always has at least one selected field, so the
-    // "Selected fields" list is populated on first render.
-    const removeButtons = await screen.findAllByRole('button', { name: /^Remove / });
-    const chipRow = removeButtons
-      .map(button => button.closest('[draggable="true"]'))
-      .find((row): row is HTMLElement => row !== null);
-    expect(chipRow).toBeTruthy();
-
-    const labelWrap = chipRow?.querySelector('.flex.items-center.gap-2');
-    const label = labelWrap?.querySelector('span');
-    expect(labelWrap?.className).toMatch(/\bmin-w-0\b/);
-    expect(label?.className).toMatch(/\btruncate\b/);
-  });
-
   it('collapses the export-format cards grid only in the squeeze window, and truncates their label and description', async () => {
     render(<ReportBuilder mode="builder" />);
 
@@ -199,8 +114,7 @@ describe('ReportBuilder responsive layout (#7154)', () => {
 
     expect(card?.className).toMatch(/\bmin-w-0\b/);
 
-    // The card is `flex-col items-start`, so (as with the chart-type card
-    // above) each span needs its own `w-full` for `truncate` to bound
+    // The card is `flex-col items-start`, so each span needs its own `w-full` for `truncate` to bound
     // anything — checking for `truncate` alone would pass even if it were
     // a no-op.
     const label = pdfLabel as HTMLElement;

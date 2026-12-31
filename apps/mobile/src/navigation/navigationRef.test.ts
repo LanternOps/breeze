@@ -9,6 +9,13 @@ vi.mock('@react-navigation/native', () => ({
   }),
 }));
 
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
+vi.mock('expo-device', () => ({ isDevice: true }));
+vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
+vi.mock('expo-notifications', () => ({ setNotificationHandler: vi.fn() }));
+vi.mock('../services/api', () => ({ registerPushToken: vi.fn() }));
+
+import { resolvePushRoute } from './pushRouting';
 import {
   __resetPendingForTests,
   flushPendingNavigation,
@@ -166,6 +173,40 @@ describe('navigateToTicket composer params (#5366)', () => {
       screen: 'TicketDetail',
       initial: false,
       params: { ticketId: 't-4' },
+    });
+  });
+
+  it('threads an explicit live request through the buffer and omits it on a reply tap', () => {
+    navigateToTicket('t1', { joinLive: true });
+    ref.ready = true;
+    flushPendingNavigation();
+    navigateToTicket('t1', { composeMode: 'reply' });
+
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({ ticketId: 't1', joinLive: true });
+    expect(ref.navigate.mock.calls[1]?.[1]?.params).toStrictEqual({ ticketId: 't1', composeMode: 'reply' });
+  });
+
+  it('passes only reply navigation fields from a requester push', () => {
+    ref.ready = true;
+    const route = resolvePushRoute({
+      type: 'ticket', reason: 'requester_reply', ticketId: 't1', commentId: 'c1', body: 'secret',
+    });
+    if (route?.kind !== 'ticket') throw new Error('Expected a ticket route');
+    navigateToTicket(route.ticketId, route);
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({
+      ticketId: 't1', commentId: 'c1', composeMode: 'reply',
+    });
+  });
+
+  it('navigateToTicket threads commentId without focusing or copying message text', () => {
+    ref.ready = true;
+    const options = {
+      commentId: 'c1', composeMode: 'reply' as const,
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    navigateToTicket('t1', options);
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({
+      ticketId: 't1', commentId: 'c1', composeMode: 'reply',
     });
   });
 

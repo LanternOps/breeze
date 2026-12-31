@@ -273,17 +273,18 @@ func TestResumeReadBackEndsTheRunWhenTheDestinationRefuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fastUploadRetries(t)
 			src := t.TempDir()
-			a := settledFile(t, src, "a.txt", "alpha")
-			b := settledFile(t, src, "b.txt", "bravo")
-			c := settledFile(t, src, "c.txt", "charlie")
 			staging := t.TempDir()
-			ea := journaledEntry(t, a, brokeredJournalID, "alpha")
-			eb := journaledEntry(t, b, brokeredJournalID, "bravo")
-			ec := journaledEntry(t, c, brokeredJournalID, "charlie")
-			backing := continuingIssuer(map[string]string{ea.BackupPath: "alpha", eb.BackupPath: "bravo", ec.BackupPath: "charlie"})
+			var names []string
+			var lines []journalEntryLine
+			stored := map[string]string{}
+			for i := range 100 {
+				name := fmt.Sprintf("%03d.txt", i)
+				e := journaledEntry(t, settledFile(t, src, name, name), brokeredJournalID, name)
+				names, lines, stored[e.BackupPath] = append(names, name), append(lines, journalEntryLine{SnapshotFile: e}), name
+			}
+			backing := continuingIssuer(stored)
 			identity := backupIdentity(backing, []string{src})
-			seedVerifiedJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob,
-				journalEntryLine{SnapshotFile: ea}, journalEntryLine{SnapshotFile: eb}, journalEntryLine{SnapshotFile: ec})
+			seedVerifiedJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob, lines...)
 			p := &failingDigester{fakeIssuer: backing, failAfter: 0, err: tc.err}
 			job, err := brokeredManager(p, src, staging, testJobID).RunBackupContext(context.Background(), nil)
 			if !errors.Is(err, tc.is) {
@@ -292,10 +293,11 @@ func TestResumeReadBackEndsTheRunWhenTheDestinationRefuses(t *testing.T) {
 			if job == nil || job.Status != jobStatusFailed {
 				t.Fatalf("job = %+v, want failed", job)
 			}
-			if p.calls != 1 {
-				t.Fatalf("read-backs = %d, want 1 (the pass stops at the first run-ending answer)", p.calls)
+			// Every worker can have started one read before the first answer.
+			if p.calls < 1 || p.calls > resumeCheckWorkers {
+				t.Fatalf("read-backs = %d, want at most %d (the pass stops at the first run-ending answer)", p.calls, resumeCheckWorkers)
 			}
-			for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+			for _, name := range names {
 				if uploadedSource(backing, name) {
 					t.Fatalf("%s was uploaded after the destination refused the run", name)
 				}

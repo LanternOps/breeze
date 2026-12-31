@@ -18,7 +18,7 @@ vi.mock('../wisp/WispTalkButton', () => ({ default: () => null }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (sel: (s: unknown) => unknown) => sel({ wisp: null }) }));
 const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => toast);
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 const viewer = vi.hoisted(() => ({ canWrite: true, scope: 'organization' as string }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'ai_agents' && a === 'write' && viewer.canWrite }),

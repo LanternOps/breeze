@@ -2,9 +2,13 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) => selector({ currentOrgId: 'org-1', organizations: [] }),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
@@ -30,7 +34,7 @@ beforeEach(() => {
 });
 
 describe('Sensitive Data labels and icon buttons (#9928)', () => {
-  it('orders the Risk Distribution legend by severity, not alphabetically', async () => {
+  it('orders the legend of the risk chart by severity, not alphabetically', async () => {
     fetchMock.mockResolvedValue(
       jsonRes({
         data: {
@@ -42,7 +46,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
       }),
     );
     render(<DashboardTab />);
-    const heading = await screen.findByText('Risk Distribution');
+    const heading = await screen.findByText('All findings by risk, open and closed');
     const card = heading.parentElement as HTMLElement;
     const labels = ['Critical', 'High', 'Medium', 'Low'].map((l) => within(card).getByText(l));
     for (let i = 1; i < labels.length; i++) {

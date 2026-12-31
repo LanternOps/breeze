@@ -5,11 +5,14 @@ import UsersPage from './UsersPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string } | null }) => unknown) => sel({ user: { id: 'me' } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }),
@@ -316,6 +319,16 @@ describe('UsersPage — shared toasts (#9603)', () => {
     expect(call.duration).not.toBe(0);
   });
 
+  it('reads the list again after a resend, so the mail state of the row is the present one', async () => {
+    const listReads = () => fetchMock.mock.calls.filter(([url]) => url === '/users').length;
+    seedResend({ success: true, inviteEmailSent: true });
+    render(<UsersPage />);
+    await screen.findByText('Trevor');
+    expect(listReads()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: /resend/i }));
+    await waitFor(() => expect(listReads()).toBe(2));
+  });
+
   it('manual-link toast is sticky and carries the link to copy', async () => {
     seedResend({ success: true, inviteEmailSent: false, inviteUrl: 'https://x.test/invite/abc' });
     render(<UsersPage />);
@@ -341,11 +354,9 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     roleName: 'Partner Technician',
     status: 'active',
   };
-  const scrollIntoView = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
-    Element.prototype.scrollIntoView = scrollIntoView;
     fetchMock.mockImplementation(async (url) => {
       if (url === '/users') return jsonResponse({ data: [TREVOR, DANA] });
       if (url === '/users/roles') return jsonResponse({ data: [ROLE_ADMIN, ROLE_TECH] });
@@ -365,8 +376,8 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     const row = screen.getByTestId(`user-row-${DANA.id}`);
     await waitFor(() => expect(row).toHaveAttribute('aria-current', 'true'));
     expect(screen.getByTestId(`user-row-${TREVOR.id}`)).not.toHaveAttribute('aria-current');
-    expect(scrollIntoView).toHaveBeenCalled();
-    expect(scrollIntoView.mock.contexts[0]).toBe(row);
+    expect(scrollWithinNearest).toHaveBeenCalledWith(row, { block: 'center' });
+    expect(scrollWithinNearest.mock.calls[0][0]).toBe(row);
     expect(screen.queryByTestId('users-linked-user-missing')).not.toBeInTheDocument();
   });
 
@@ -395,7 +406,7 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     await screen.findByText('Dana');
     expect(screen.getByTestId(`user-row-${DANA.id}`)).not.toHaveAttribute('aria-current');
     expect(screen.queryByTestId('users-linked-user-missing')).not.toBeInTheDocument();
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
   });
 
   it('follows a hash change after load (a second Wisp link clicked in place)', async () => {
@@ -420,7 +431,7 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     render(<UsersPage />);
     const row = await screen.findByTestId(`user-row-${DANA.id}`);
     await waitFor(() => expect(row).toHaveAttribute('aria-current', 'true'));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
 
     // An unchanged-role save still refetches /users (spinner remounts the list).
     fireEvent.click(within(row).getByRole('button', { name: /^edit$/i }));
@@ -431,13 +442,13 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     await screen.findByTestId(`user-row-${DANA.id}`);
     await waitFor(() => expect(screen.queryByLabelText(/^Role$/)).not.toBeInTheDocument());
 
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
 
   it('scrolls again when the same user is re-linked after the hash was cleared', async () => {
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     render(<UsersPage />);
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
 
     window.history.replaceState(null, '', '/settings/users');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -447,7 +458,7 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
 
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
   it('leaves the search usable after landing on a linked user', async () => {
@@ -476,6 +487,6 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     const row = await screen.findByTestId(`user-row-${DANA.id}`);
     expect(row).toHaveAttribute('aria-current', 'true');
     expect(screen.getByRole('searchbox')).toHaveValue('');
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(row);
+    expect(scrollWithinNearest.mock.calls.at(-1)?.[0]).toBe(row);
   });
 });

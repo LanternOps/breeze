@@ -44,3 +44,18 @@ func TestTimeUntilDeadlineFollowsTheControlPlaneClock(t *testing.T) {
 		})
 	}
 }
+
+func TestPutActivity(t *testing.T) {
+	p, _ := digestStore(t, "valid")
+	if err := p.EnableDigests("A", ""); err != nil {
+		t.Fatal(err)
+	}
+	var events []bool
+	ctx := p.WithPutActivity(t.Context(), func(active bool) { events = append(events, active) })
+	if _, err := p.UploadWithDigest(ctx, writeTempData(t, []byte("data")), objKey("files/a")); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || !events[0] || events[1] {
+		t.Fatal(events)
+	}
+}

@@ -19,6 +19,8 @@ import { agentAdmission } from '../../middleware/agentAdmission';
 import { dbSaturationResponse } from '../../middleware/dbSaturationResponse';
 
 const AGENT = 'a'.repeat(64);
+// Admission accounts only for requests carrying an agent bearer header (Bearer brz_…).
+const AGENT_HEADERS = { authorization: `Bearer brz_${'0123456789abcdef'.repeat(4)}` };
 const POOL_MAX = Number.parseInt(process.env.DB_POOL_MAX ?? '', 10) > 0
   ? Number.parseInt(process.env.DB_POOL_MAX!, 10)
   : 30; // db/index.ts getDbPoolMax() default
@@ -75,21 +77,21 @@ describe('admission control (real loop, real pool)', () => {
     try {
       await until(() => runtime!.level >= 1, 10_000, 'level >= 1 under real lag');
 
-      const refused = await app.request(`/api/v1/agents/${AGENT}/software`, { method: 'PUT' });
+      const refused = await app.request(`/api/v1/agents/${AGENT}/software`, { method: 'PUT', headers: AGENT_HEADERS });
       expect(refused.status).toBe(503);
       const retryAfter = Number(refused.headers.get('retry-after'));
       expect(retryAfter).toBeGreaterThanOrEqual(120);
       expect(retryAfter).toBeLessThanOrEqual(180);
 
-      expect((await app.request(`/api/v1/agents/${AGENT}/heartbeat`, { method: 'POST' })).status).toBe(200);
+      expect((await app.request(`/api/v1/agents/${AGENT}/heartbeat`, { method: 'POST', headers: AGENT_HEADERS })).status).toBe(200);
       // Control: the same request without admission succeeds, so the 503 is admission's.
-      expect((await control.request(`/api/v1/agents/${AGENT}/software`, { method: 'PUT' })).status).toBe(200);
+      expect((await control.request(`/api/v1/agents/${AGENT}/software`, { method: 'PUT', headers: AGENT_HEADERS })).status).toBe(200);
     } finally {
       clearInterval(stall);
     }
 
     await until(() => runtime!.level === 0, 45_000, 'recovery to level 0');
-    expect((await app.request(`/api/v1/agents/${AGENT}/software`, { method: 'PUT' })).status).toBe(200);
+    expect((await app.request(`/api/v1/agents/${AGENT}/software`, { method: 'PUT', headers: AGENT_HEADERS })).status).toBe(200);
   }, 90_000);
 
   it('raises the level from real pool queueing and refuses without waiting for a connection', async () => {
@@ -107,7 +109,7 @@ describe('admission control (real loop, real pool)', () => {
       await until(() => runtime!.level >= 2, 10_000, 'level >= 2 under real pool queueing');
 
       const startedAt = Date.now();
-      const refused = await app.request(`/api/v1/agents/${AGENT}/security/status`, { method: 'PUT' });
+      const refused = await app.request(`/api/v1/agents/${AGENT}/security/status`, { method: 'PUT', headers: AGENT_HEADERS });
       const refusalMs = Date.now() - startedAt;
       expect(refused.status).toBe(503);
       const retryAfter = Number(refused.headers.get('retry-after'));
@@ -117,7 +119,7 @@ describe('admission control (real loop, real pool)', () => {
       expect(refusalMs).toBeLessThan(250);
 
       // Heartbeats are never refused: this one queues for the pool like any request and still succeeds.
-      expect((await app.request(`/api/v1/agents/${AGENT}/heartbeat`, { method: 'POST' })).status).toBe(200);
+      expect((await app.request(`/api/v1/agents/${AGENT}/heartbeat`, { method: 'POST', headers: AGENT_HEADERS })).status).toBe(200);
     } finally {
       await Promise.allSettled(holders);
     }
@@ -136,7 +138,7 @@ describe('admission control (real loop, real pool)', () => {
       }, 'admissionIntegrationHolder').catch(() => undefined),
     );
     try {
-      const res = await app.request(`/api/v1/agents/${AGENT}/heartbeat`, { method: 'POST' });
+      const res = await app.request(`/api/v1/agents/${AGENT}/heartbeat`, { method: 'POST', headers: AGENT_HEADERS });
       expect(res.status).toBe(503);
       expect(await res.json()).toMatchObject({ code: 'DB_POOL_SATURATED' });
       const retryAfter = Number(res.headers.get('retry-after'));

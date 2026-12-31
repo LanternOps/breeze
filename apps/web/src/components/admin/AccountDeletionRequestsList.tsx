@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, RefreshCw, ShieldAlert, UserX } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
@@ -31,7 +31,7 @@ type LoadState =
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; requests: AdminDeletionRequest[]; limit: number; offset: number };
+  | { kind: 'ready'; requests: AdminDeletionRequest[]; total: number; offset: number };
 
 const PAGE_SIZE = 50;
 
@@ -48,23 +48,38 @@ export default function AccountDeletionRequestsList() {
     completed: t('admin.accountDeletionRequestsList.status.completed'),
   };
 
+  const latestRead = useRef(0);
+
   const load = useCallback(async () => {
+    const read = ++latestRead.current;
+    const isLatest = () => read === latestRead.current;
     setState({ kind: 'loading' });
     try {
       const url = `/admin/account-deletion-requests?status=${statusFilter}&limit=${PAGE_SIZE}&offset=${offset}`;
       const res = await fetchWithAuth(url);
+      if (!isLatest()) return;
       if (res.status === 403) {
         setState({ kind: 'unauthorized' });
         return;
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!isLatest()) return;
         setState({ kind: 'error', message: body.error ?? stableT('admin.accountDeletionRequestsList.errors.requestFailed', { status: res.status }) });
         return;
       }
-      const body = (await res.json()) as { requests: AdminDeletionRequest[]; limit: number; offset: number };
-      setState({ kind: 'ready', requests: body.requests ?? [], limit: body.limit, offset: body.offset });
+      const body = (await res.json()) as { requests: AdminDeletionRequest[]; total?: number };
+      if (!isLatest()) return;
+      const requests = body.requests ?? [];
+      const total = body.total ?? offset + requests.length;
+      if (requests.length === 0 && total > 0 && offset > 0) {
+        // The last request of this page is gone: open the last page that has one.
+        setOffset(Math.min(offset - PAGE_SIZE, Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE));
+        return;
+      }
+      setState({ kind: 'ready', requests, total, offset });
     } catch (err) {
+      if (!isLatest()) return;
       setState({ kind: 'error', message: err instanceof Error ? err.message : stableT('admin.accountDeletionRequestsList.errors.network') });
     }
   }, [statusFilter, offset, stableT]);
@@ -208,7 +223,7 @@ export default function AccountDeletionRequestsList() {
           </div>
           <Pagination
             offset={state.offset}
-            limit={state.limit}
+            total={state.total}
             count={state.requests.length}
             onPrev={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             onNext={() => setOffset(offset + PAGE_SIZE)}
@@ -242,13 +257,13 @@ function StatusBadge({ status }: { status: AdminDeletionRequest['status'] }) {
 
 function Pagination({
   offset,
-  limit,
+  total,
   count,
   onPrev,
   onNext,
 }: {
   offset: number;
-  limit: number;
+  total: number;
   count: number;
   onPrev: () => void;
   onNext: () => void;
@@ -257,11 +272,11 @@ function Pagination({
   const showingFrom = count === 0 ? 0 : offset + 1;
   const showingTo = offset + count;
   const atStart = offset === 0;
-  const atEnd = count < limit;
+  const atEnd = showingTo >= total;
   if (atStart && atEnd) return null;
   return (
     <div className="flex items-center justify-between text-sm text-muted-foreground">
-      <span>{t('admin.accountDeletionRequestsList.pagination.showing', { from: showingFrom, to: showingTo })}</span>
+      <span>{t('admin.accountDeletionRequestsList.pagination.showing', { from: showingFrom, to: showingTo, total })}</span>
       <div className="flex gap-2">
         <button
           type="button"

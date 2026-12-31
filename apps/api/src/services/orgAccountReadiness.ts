@@ -31,7 +31,7 @@ import {
   tickets,
 } from '../db/schema';
 import type { orgTypeEnum } from '../db/schema/orgs';
-import { INVOICE_OPEN_STATUSES, TICKET_OPEN_STATUSES, sqlStatusList } from './openWorkStatuses';
+import { TICKET_OPEN_STATUSES, sqlStatusList } from './openWorkStatuses';
 
 import { notHiddenOrgType } from './unassignedPool/visibility';
 /** Tracks the org_type enum so a new label cannot drift out of this union. */
@@ -356,8 +356,8 @@ function queryOverdueInvoices(ids: string[]) {
     .where(
       and(
         inArray(invoices.orgId, ids),
-        sql`${invoices.status} in (${sqlStatusList(INVOICE_OPEN_STATUSES)})`,
-        sql`${invoices.dueDate} < CURRENT_DATE`,
+        // The status, not the due date against a UTC date: see services/orgSummary.ts.
+        eq(invoices.status, 'overdue'),
       ),
     )
     .groupBy(invoices.orgId);

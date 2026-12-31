@@ -19,7 +19,9 @@ import {
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
-import { scheduleDnsEventSync, schedulePolicySync } from '../jobs/dnsSyncJob';
+import { scheduleDnsEventSync } from '../jobs/dnsSyncJob';
+import { syncDnsPolicyAfterCommit } from '../services/dnsPolicySync';
+import { pendingRemovalsAfterEdit } from '../services/dnsPolicyPendingRemovals';
 import { DNS_INTEGRATION_DELETING_STATUS, enqueueDnsIntegrationDelete } from '../jobs/dnsSecurityRetention';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -41,8 +43,7 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { checkSsrfSafe, type SsrfMode } from '../services/ssrfGuard';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 // Per-provider URL guard mode.
 //
 // - umbrella / cloudflare / dnsfilter accept apiEndpoint mostly as a no-op
@@ -115,7 +116,7 @@ function whereOrUndefined(conditions: SQL[]): SQL | undefined {
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted user must not read DNS
 // events (or device hostnames) for devices in other sites within the same org.
-// Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined
@@ -500,9 +501,11 @@ dnsSecurityRoutes.post(
     if ('error' in orgResult) {
       return c.json({ error: orgResult.error }, orgResult.status);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgResult.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgResult.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const [integration] = await db
       .insert(dnsFilterIntegrations)
       .values({
@@ -706,6 +709,8 @@ dnsSecurityRoutes.patch(
     if (!integration) {
       return c.json({ error: 'Integration not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(integration.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     if (!integration.isActive && integration.lastSyncStatus === DNS_INTEGRATION_DELETING_STATUS) {
       return c.json({ error: 'Integration is being deleted' }, 409);
     }
@@ -1353,6 +1358,8 @@ dnsSecurityRoutes.post(
     if (!integration || !auth.canAccessOrg(integration.orgId)) {
       return c.json({ error: 'Integration not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(integration.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     if (body.orgId && body.orgId !== integration.orgId) {
       return c.json({
@@ -1393,20 +1400,8 @@ dnsSecurityRoutes.post(
       return c.json({ error: 'Failed to create policy' }, 500);
     }
 
-    let syncScheduled = false;
-    let warning: string | undefined;
-
-    try {
-      await schedulePolicySync(policy.id, {
-        add: normalizedDomains.map((entry) => entry.domain),
-        remove: []
-      });
-      syncScheduled = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      warning = `Policy created but sync scheduling failed: ${message}`;
-      console.error('[dns-security] Policy sync scheduling failed:', error);
-    }
+    syncDnsPolicyAfterCommit(policy.id, normalizedDomains.map((entry) => entry.domain));
+    const syncScheduled = true;
 
     writeRouteAudit(c, {
       orgId: policy.orgId,
@@ -1421,7 +1416,7 @@ dnsSecurityRoutes.post(
       }
     });
 
-    return c.json({ ...policy, syncScheduled, warning }, 201);
+    return c.json({ ...policy, syncScheduled }, 201);
   }
 );
 
@@ -1452,6 +1447,8 @@ dnsSecurityRoutes.patch(
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(policy.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const existingDomains = Array.isArray(policy.domains) ? policy.domains : [];
     const byDomain = new Map<string, DnsPolicyDomain>();
@@ -1491,31 +1488,21 @@ dnsSecurityRoutes.patch(
 
     const updatedDomains = Array.from(byDomain.values());
 
-    await db
-      .update(dnsPolicies)
-      .set({
-        domains: updatedDomains,
-        syncStatus: 'pending',
-        syncError: null,
-        updatedAt: new Date()
-      })
-      .where(eq(dnsPolicies.id, policy.id));
-
-    let syncScheduled = false;
-    let warning: string | undefined;
-
-    if (addedDomains.length > 0 || removedDomains.length > 0) {
-      try {
-        await schedulePolicySync(policy.id, {
-          add: addedDomains,
-          remove: removedDomains
-        });
-        syncScheduled = true;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        warning = `Domains updated but sync scheduling failed: ${message}`;
-        console.error('[dns-security] Policy domain sync scheduling failed:', error);
-      }
+    // An edit that changes nothing has nothing to send, and leaves the policy as it is.
+    const syncScheduled = addedDomains.length > 0 || removedDomains.length > 0;
+    if (syncScheduled) {
+      await db
+        .update(dnsPolicies)
+        .set({
+          domains: updatedDomains,
+          // The sync removes from the provider only what this record lists.
+          pendingRemovals: pendingRemovalsAfterEdit({ removed: removedDomains, added: addedDomains }),
+          syncStatus: 'pending',
+          syncError: null,
+          updatedAt: new Date()
+        })
+        .where(eq(dnsPolicies.id, policy.id));
+      syncDnsPolicyAfterCommit(policy.id, addedDomains);
     }
 
     writeRouteAudit(c, {
@@ -1537,8 +1524,7 @@ dnsSecurityRoutes.patch(
       domainCount: updatedDomains.length,
       added: addedDomains,
       removed: removedDomains,
-      syncScheduled,
-      warning
+      syncScheduled
     });
   }
 );

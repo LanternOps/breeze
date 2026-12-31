@@ -20,14 +20,16 @@ const body = (file: string, fn: string) => {
 describe('retired legacy rows are filtered by every reader', () => {
   it.each([
     ['services/featureConfigResolver.ts', 'export async function resolveAutomationsForDeviceWithPolicy', 'automation.retiredAt'],
-    ['services/featureConfigResolver.ts', 'export async function resolveAutomationAssignmentForDevice', 'monitorConversions.sourceState'],
+    ['services/featureConfigResolver.ts', 'export async function resolveAutomationAssignmentForDevice', 'automationRowInEffect()'],
+    ['services/configPolicyAutomationRows.ts', 'export function automationRowInEffect', 'configPolicyAutomations.retiredAt'],
+    ['services/configPolicyAutomationRows.ts', 'export function automationRowInEffect', 'monitorConversions.sourceState'],
     ['services/featureConfigResolver.ts', 'export async function scanScheduledAutomations', 'configPolicyAutomations.retiredAt'],
     ['services/policyEvaluationService.ts', 'export async function resolvePolicyRemediationAutomationIdForOrg', 'isNull(automations.retiredAt)'],
     ['services/policyEvaluationService.ts', 'async function triggerRemediationAutomation', 'isNull(automations.retiredAt)'],
     ['services/policyEvaluationService.ts', 'async function triggerConfigPolicyRemediation', 'isNull(automations.retiredAt)'],
     ['services/alertService.ts', 'export async function getApplicableRules', 'alertRules.retiredAt'],
     ['services/alertSweepScope.ts', 'export function liveAlertRuleConditions', 'alertRules.retiredAt'],
-    ['services/notificationDispatcher.ts', 'export async function processAlertNotifications', 'alertRules.retiredAt'],
+    ['services/notificationDispatcher.ts', 'async function planAlertNotices', 'alertRules.retiredAt'],
     ['services/offlineAlertEffects.ts', 'export async function expandOfflineAlertPlan', 'alertRules.retiredAt'],
     ['jobs/automationWorker.ts', 'async function admitTriggerEvent', 'automations.retiredAt'],
     ['jobs/automationWorker.ts', 'export async function queueEventTriggers', 'automations.retiredAt'],
@@ -48,7 +50,7 @@ describe('retired legacy rows are filtered by every reader', () => {
   it.each([
     ['services/configurationPolicy.ts', 'async function assembleInlineSettings'],
     ['services/configurationPolicy.ts', 'async function deleteNormalizedRows'],
-    ['services/notificationDispatcher.ts', 'export async function processAlertNotifications'],
+    ['services/notificationDispatcher.ts', 'async function planAlertNotices'],
   ])('%s %s no longer accesses retired policy rules or watches', (file, fn) => {
     const source = body(file, fn);
     expect(source).not.toMatch(/\b(?:configPolicyAlertRules|configPolicyMonitoringWatches|config_policy_alert_rules|config_policy_monitoring_watches)\b/);
@@ -58,7 +60,9 @@ describe('retired legacy rows are filtered by every reader', () => {
     ['export async function resolvePolicyRemediationAutomationId(', 'resolvePolicyRemediationAutomationIdForOrg'],
     ['export async function evaluatePolicy(', 'triggerRemediationAutomation'],
     ['export async function evaluateDeviceComplianceFromConfigPolicy(', 'triggerConfigPolicyRemediation'],
-    ['export async function scanAndEvaluateConfigPolicyCompliance(', 'evaluateDeviceComplianceFromConfigPolicy'],
+    ['export async function scanAndEvaluateConfigPolicyCompliance(', 'evaluateDueComplianceDevices'],
+    ['export async function scanAndEvaluateConfigPolicyComplianceInBatches(', 'evaluateDueComplianceDevices'],
+    ['async function evaluateDueComplianceDevices(', 'evaluateDeviceComplianceFromConfigPolicy'],
   ])('policy remediation entry point %s reaches its guarded reader', (entry, reader) => {
     expect(body('services/policyEvaluationService.ts', entry)).toContain(reader);
   });

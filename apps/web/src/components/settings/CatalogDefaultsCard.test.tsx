@@ -50,3 +50,17 @@ it('PATCHes the three required base fields alongside the three catalog fields', 
     defaultMarkupPercent: 12.5, autoTaxHardware: true, catalogAiStyle: 'Concise',
   });
 });
+
+it('is not shown to a person who may not read the defaults', async () => {
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
+  const { container } = renderCard();
+  await waitFor(() => expect(container).toBeEmptyDOMElement());
+});
+
+it('a read that failed for another reason still says so and offers Retry', async () => {
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+  renderCard();
+  expect(await screen.findByTestId('catalog-defaults-load-error')).toHaveTextContent('Retry');
+});

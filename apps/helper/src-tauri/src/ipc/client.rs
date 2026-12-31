@@ -17,9 +17,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::consent::{
     ConsentRequest, ConsentTracker, Outbound, RequestAction, UiEvent, CONSENT_PROTOCOL_VERSION,
 };
-use super::chat::{
-    ChatAction, ChatBridge, ChatClose, ChatEvent, ChatReplyResult, ChatShow, ChatTracker, PRESENTED_FAILED as CHAT_PRESENTED_FAILED,
-};
 use super::desktop::{self, ConsentBridge};
 use super::message::{
     MessageRetract, MessageShow, MessageTracker, MsgEvent, ShowAction, PRESENTED_FAILED,
@@ -118,10 +115,6 @@ struct AuthRequest {
     /// `messaging` scope only to an assist helper that says so.
     #[serde(rename = "supportsMessaging")]
     supports_messaging: bool,
-    /// This helper renders the endpoint live chat window (#8743). The agent
-    /// grants the `chat` scope only to an assist helper that says so.
-    #[serde(rename = "supportsChat")]
-    supports_chat: bool,
     /// The per-person credential exchange this helper speaks
     /// (`helper_principal_token`, W04 #13240). The agent delivers a
     /// per-person credential only to an Assist session that sends 1 or more;
@@ -247,7 +240,6 @@ fn build_auth_request(id: &PeerIdentity) -> AuthRequest {
         desktop_context: String::new(),
         consent_protocol_version: CONSENT_PROTOCOL_VERSION,
         supports_messaging: true,
-        supports_chat: true,
         principal_token_protocol_version: PRINCIPAL_TOKEN_PROTOCOL_VERSION,
         prompt_protocol_version: PROMPT_PROTOCOL_VERSION,
         prompt_kinds: ADVERTISED_PROMPT_KINDS.iter().map(|k| k.to_string()).collect(),
@@ -292,7 +284,6 @@ pub struct DesktopCtx {
     pub bridge: std::sync::Arc<ConsentBridge>,
     pub caller_verify: std::sync::Arc<super::caller_verify::CallerVerifyBridge>,
     pub messages: std::sync::Arc<super::message::MessageBridge>,
-    pub chat: std::sync::Arc<ChatBridge>,
     pub prompts: std::sync::Arc<PromptBridge>,
 }
 
@@ -452,18 +443,12 @@ where
         caller: desktop_ctx.map(|c| c.caller_verify.clone()),
         app: desktop_ctx.map(|c| c.app.clone()),
         messages: desktop_ctx.map(|c| c.messages.clone()),
-        chat: desktop_ctx.map(|c| c.chat.clone()),
         prompts: Some(prompts.clone()),
     };
     // Endpoint messages (#8293): card events (ack / closed) arrive here.
     let (msg_tx, mut msg_rx) = tokio::sync::mpsc::unbounded_channel::<MsgEvent>();
     if let Some(ctx) = desktop_ctx {
         ctx.messages.set_sender(msg_tx);
-    }
-    // Endpoint live chat (#8743): reply frames from the chat window arrive here.
-    let (chat_tx, mut chat_rx) = tokio::sync::mpsc::unbounded_channel::<ChatEvent>();
-    if let Some(ctx) = desktop_ctx {
-        ctx.chat.set_sender(chat_tx);
     }
     let mut caller_tick = tokio::time::interval(Duration::from_millis(250));
     if desktop_ctx.is_some() {
@@ -531,15 +516,6 @@ where
                 write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
                 continue;
             }
-            // A reply typed in the chat window, already validated and recorded.
-            Some(event) = chat_rx.recv() => {
-                match event {
-                    ChatEvent::Send(frame) => {
-                        write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                    }
-                }
-                continue;
-            }
             // A caller-verification answer (choice, not_me, or timeout).
             Some(response) = caller_rx.recv() => {
                 let payload = serde_json::json!({
@@ -566,11 +542,6 @@ where
                     }
                     // Message cards past `expiresAt` close themselves; the
                     // agent is told `message_dismissed` reason `expired`.
-                    // Chat replies with no result after 30 s fail (retryable).
-                    let stale = ctx.chat.tracker().expire_pending(now_unix_ms());
-                    for id in stale {
-                        publish_chat_view(ctx, &id);
-                    }
                     let due = ctx.messages.tracker().expire_due(now_unix_ms());
                     if !due.is_empty() {
                         desktop::publish_notification_list(&ctx.app);
@@ -760,79 +731,6 @@ where
                     }
                 }
             }
-            // Endpoint live chat (#8743). ONLY this arm may build a chat window
-            // (a live chat_open for a conversation with no window: the "incoming
-            // call"); replays are restored silently and every later message,
-            // close and reply result below can badge/flash but never raise.
-            "chat_open" => match parse_payload::<ChatShow>(&env.payload) {
-                Ok(show) => {
-                    let mut frames: Vec<Outbound> = Vec::new();
-                    if let Some(ctx) = desktop_ctx {
-                        let win = desktop::chat_win_state(&ctx.app, &show.conversation_id);
-                        let action = ctx.chat.tracker().on_open(&show, win);
-                        match action {
-                            ChatAction::ShowWindow { conversation_id, created } => {
-                                match desktop::show_chat_window(&ctx.app, &conversation_id, false) {
-                                    Ok(()) => {
-                                        publish_chat_view(ctx, &conversation_id);
-                                        frames.push(chat_presented(&env.id, &show, ""));
-                                    }
-                                    Err(e) => {
-                                        eprintln!("[helper] chat window could not be shown: {}", e);
-                                        ctx.chat.tracker().on_show_failed(&conversation_id, created);
-                                        frames.push(chat_presented(&env.id, &show, CHAT_PRESENTED_FAILED));
-                                    }
-                                }
-                            }
-                            other => frames.extend(apply_chat_action(ctx, &env.id, &show, other)),
-                        }
-                    }
-                    for frame in frames {
-                        write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                    }
-                }
-                Err(e) => {
-                    // Unparseable: no conversation to name, but the agent is
-                    // waiting on this envelope id; answer so it fails fast.
-                    eprintln!("[helper] bad chat_open payload: {}", e);
-                    let frame = ChatTracker::presented(&env.id, "", None, CHAT_PRESENTED_FAILED);
-                    write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                }
-            },
-            "chat_message" => match parse_payload::<ChatShow>(&env.payload) {
-                Ok(show) => {
-                    let mut frames: Vec<Outbound> = Vec::new();
-                    if let Some(ctx) = desktop_ctx {
-                        let win = desktop::chat_win_state(&ctx.app, &show.conversation_id);
-                        let action = ctx.chat.tracker().on_message(&show, win);
-                        frames.extend(apply_chat_action(ctx, &env.id, &show, action));
-                    }
-                    for frame in frames {
-                        write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                    }
-                }
-                Err(e) => {
-                    // Unparseable: no conversation to name, but the agent is
-                    // waiting on this envelope id; answer so it fails fast.
-                    eprintln!("[helper] bad chat_message payload: {}", e);
-                    let frame = ChatTracker::presented(&env.id, "", None, CHAT_PRESENTED_FAILED);
-                    write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                }
-            },
-            "chat_close" => {
-                if let (Ok(c), Some(ctx)) = (parse_payload::<ChatClose>(&env.payload), desktop_ctx) {
-                    if ctx.chat.tracker().on_close(&c.conversation_id) {
-                        publish_chat_view(ctx, &c.conversation_id);
-                    }
-                }
-            }
-            "chat_reply_result" => {
-                if let (Ok(r), Some(ctx)) = (parse_payload::<ChatReplyResult>(&env.payload), desktop_ctx) {
-                    if ctx.chat.tracker().on_reply_result(&r) {
-                        publish_chat_view(ctx, &r.conversation_id);
-                    }
-                }
-            }
             "banner_show" => {
                 match parse_payload::<desktop::BannerShowRequest>(&env.payload) {
                     Ok(req) => {
@@ -938,57 +836,7 @@ struct BridgeClearGuard {
     caller: Option<std::sync::Arc<super::caller_verify::CallerVerifyBridge>>,
     app: Option<AppHandle>,
     messages: Option<std::sync::Arc<super::message::MessageBridge>>,
-    chat: Option<std::sync::Arc<ChatBridge>>,
     prompts: Option<std::sync::Arc<PromptBridge>>,
-}
-
-/// `chat_presented` for a live `chat_open` / `chat_message`: the SAME envelope
-/// id as the request. Ids are echoed only when canonical, never raw input.
-fn chat_presented(env_id: &str, show: &ChatShow, status: &str) -> Outbound {
-    let message_id = show
-        .messages
-        .first()
-        .map(|m| m.message_id.as_str())
-        .filter(|m| m.len() == 36 && m.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
-    let conversation_id = if show.conversation_id.len() == 36 { show.conversation_id.as_str() } else { "" };
-    ChatTracker::presented(env_id, conversation_id, message_id, status)
-}
-
-/// Push the conversation's current state to its window (if open) and refresh
-/// the tray badge. Never shows or focuses anything.
-fn publish_chat_view(ctx: &DesktopCtx, conversation_id: &str) {
-    if let Some(view) = ctx.chat.view(conversation_id) {
-        desktop::emit_chat_update(&ctx.app, &view);
-    }
-    crate::refresh_chat_tray(&ctx.app);
-}
-
-/// Carry out every action except `ShowWindow` (the `chat_open` arm owns
-/// that) and return the `chat_presented` reply. Nothing here can show,
-/// un-minimise or focus a window: the strongest effect is a taskbar flash on
-/// a window that is already on screen.
-fn apply_chat_action(ctx: &DesktopCtx, env_id: &str, show: &ChatShow, action: ChatAction) -> Vec<Outbound> {
-    match action {
-        ChatAction::UpdateAndFlash { conversation_id } => {
-            publish_chat_view(ctx, &conversation_id);
-            desktop::flash_chat_window(&ctx.app, &conversation_id);
-            vec![chat_presented(env_id, show, "")]
-        }
-        ChatAction::BadgeOnly { conversation_id } | ChatAction::RestoreSilently { conversation_id } => {
-            publish_chat_view(ctx, &conversation_id);
-            // A replay is fire-and-forget; the agent ignores a stray reply.
-            if show.replay { Vec::new() } else { vec![chat_presented(env_id, show, "")] }
-        }
-        ChatAction::Duplicate { .. } => {
-            if show.replay { Vec::new() } else { vec![chat_presented(env_id, show, "")] }
-        }
-        ChatAction::Reject(why) => {
-            eprintln!("[helper] chat frame rejected: {}", why);
-            if show.replay { Vec::new() } else { vec![chat_presented(env_id, show, CHAT_PRESENTED_FAILED)] }
-        }
-        // Only the chat_open arm can build a window.
-        ChatAction::ShowWindow { .. } => Vec::new(),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1293,20 +1141,6 @@ impl Drop for BridgeClearGuard {
                 }
             }
         }
-        // Chat (#8743): the windows and transcripts survive a reconnect (the
-        // agent replays silently), but a reply in flight will never get its
-        // result on this dead session: mark it failed so the user can resend.
-        if let Some(chat) = &self.chat {
-            chat.clear_sender();
-            let changed = chat.tracker().fail_pending_replies();
-            if let Some(app) = &self.app {
-                for id in changed {
-                    if let Some(view) = chat.view(&id) {
-                        desktop::emit_chat_update(app, &view);
-                    }
-                }
-            }
-        }
         // Prompts (#10190) die with the session too: cards close, and an
         // action still waiting for its result is dropped, never replayed on a
         // later session. The agent replays open prompts after the next auth.
@@ -1592,7 +1426,7 @@ mod tests {
         // Endpoint messaging (#8293): the agent grants the `messaging` scope only
         // to an assist helper that advertises this.
         assert_eq!(v["supportsMessaging"], true);
-        assert_eq!(v["supportsChat"], true);
+        assert!(v.get("supportsChat").is_none());
 
         // 2. Reply auth_response (still ZERO key) with a fixed session key.
         let session_key = [7u8; 32];
@@ -1727,52 +1561,6 @@ mod tests {
             "expected Transient, got {:?}",
             res
         );
-    }
-
-    /// A malformed chat_open / chat_message must be answered with
-    /// chat_presented status "failed" on the inbound envelope id, so the agent
-    /// does not wait out its full timeout and report the wrong cause.
-    #[tokio::test]
-    async fn test_malformed_chat_payload_replies_presented_failed() {
-        let (client_half, mut broker_half) = tokio::io::duplex(8192);
-        let token = HelperToken::new();
-        let id = test_identity();
-        let session = tokio::spawn(async move {
-            run_session_with_identity(client_half, &token, &id, None).await
-        });
-        let mut broker_send = 0u64;
-        let mut broker_recv = 0u64;
-        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut broker_recv).await.expect("auth_request");
-        let session_key = [9u8; 32];
-        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(session_key));
-        write_frame(&mut broker_half, &ZERO_KEY, &mut broker_send, &env.id, "auth_response", Some(raw(&resp)))
-            .await
-            .expect("auth_response");
-
-        for (env_id, typ) in [("open-1", "chat_open"), ("msg-1", "chat_message")] {
-            write_frame(
-                &mut broker_half,
-                &session_key,
-                &mut broker_send,
-                env_id,
-                typ,
-                Some(raw(r#"{"conversationId":5,"messages":"nope"}"#)),
-            )
-            .await
-            .expect("write malformed chat frame");
-            let reply = read_frame(&mut broker_half, &session_key, &mut broker_recv)
-                .await
-                .expect("read chat_presented");
-            assert_eq!(reply.typ, "chat_presented", "{typ}");
-            assert_eq!(reply.id, env_id, "{typ}");
-            let p: serde_json::Value = serde_json::from_str(reply.payload.as_ref().unwrap().get()).unwrap();
-            assert_eq!(p["status"], "failed", "{typ}");
-        }
-
-        write_frame(&mut broker_half, &session_key, &mut broker_send, "bye", "disconnect", None)
-            .await
-            .expect("disconnect");
-        let _ = session.await;
     }
 
     /// A ping from the broker must be answered with a pong carrying the same id.
@@ -1975,6 +1763,31 @@ mod tests {
         let req = build_auth_request(&test_identity());
         let v = serde_json::to_value(&req).unwrap();
         assert_eq!(v["principalTokenProtocolVersion"], 1);
+    }
+
+    #[test]
+    fn auth_request_does_not_advertise_chat() {
+        let auth = serde_json::to_value(build_auth_request(&test_identity())).unwrap();
+        assert!(auth.get("supportsChat").is_none());
+    }
+
+    #[tokio::test]
+    async fn legacy_chat_frames_are_ignored() {
+        let (client, mut broker) = tokio::io::duplex(8192);
+        let session = tokio::spawn(async move {
+            run_session_with_identity(client, &HelperToken::new(), &test_identity(), None).await
+        });
+        let (mut send, mut recv) = (0, 0);
+        let key = accept_session(&mut broker, &mut send, &mut recv).await;
+        let payload = r#"{"conversationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}"#;
+        for typ in ["chat_open", "chat_message", "chat_close", "chat_reply_result", "chat_presented"] {
+            write_frame(&mut broker, &key, &mut send, typ, typ, Some(raw(payload))).await.unwrap();
+        }
+        write_frame(&mut broker, &key, &mut send, "bad", "chat_open", Some(raw("{}"))).await.unwrap();
+        // Even malformed legacy frames must be silent. The next reply is the pong.
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        drop(broker);
+        let _ = session.await.unwrap();
     }
 
     /// Authenticate a test session and return its key.
@@ -2895,7 +2708,6 @@ mod prompt_auth_tests {
             desktop_context: String::new(),
             consent_protocol_version: CONSENT_PROTOCOL_VERSION,
             supports_messaging: true,
-            supports_chat: true,
             principal_token_protocol_version: 0,
             prompt_protocol_version: super::super::prompt::PROMPT_PROTOCOL_VERSION,
             prompt_kinds: kinds,
@@ -2917,13 +2729,15 @@ mod prompt_auth_tests {
         let got = serde_json::to_value(request(kinds, "0.2.0")).unwrap();
         assert_eq!(got, fixture, "AuthRequest serializes the prompt keys exactly as the fixture names them");
 
-        // The additions are purely additive to the legacy request.
+        // Only the legacy helper advertised endpoint chat.
         let mut w02 = serde_json::to_value(request(Vec::new(), "0.2.0")).unwrap();
         let obj = w02.as_object_mut().unwrap();
         assert!(!obj.contains_key("promptKinds"), "an empty advertisement is omitted");
         assert_eq!(obj.remove("promptProtocolVersion"), Some(serde_json::json!(1)));
         assert_eq!(obj.remove("rendererVersion"), Some(serde_json::json!("0.2.0")));
-        assert_eq!(w02, serde_json::from_str::<serde_json::Value>(AUTH_LEGACY).unwrap());
+        let mut legacy: serde_json::Value = serde_json::from_str(AUTH_LEGACY).unwrap();
+        assert_eq!(legacy.as_object_mut().unwrap().remove("supportsChat"), Some(serde_json::json!(true)));
+        assert_eq!(w02, legacy);
     }
 
     #[test]
@@ -3009,7 +2823,6 @@ mod prompt_auth_tests {
             caller: None,
             app: None,
             messages: None,
-            chat: None,
             prompts: Some(prompts.clone()),
         };
         drop(guard);
@@ -3043,7 +2856,6 @@ mod prompt_auth_tests {
             caller: None,
             app: None,
             messages: Some(messages.clone()),
-            chat: None,
             prompts: Some(prompts.clone()),
         };
         drop(guard);
@@ -3075,10 +2887,10 @@ mod prompt_auth_tests {
         let show = region("\"message_show\" =>", "(Some(action), _) =>");
         assert!(show.contains("desktop::show_message_window(") && show.contains(PUBLISH), "{show}");
         // A retracted card.
-        let retract = region("\"message_retract\" =>", "\"chat_open\" =>");
+        let retract = region("\"message_retract\" =>", "\"banner_show\" =>");
         assert!(retract.contains("on_retract(") && retract.contains(PUBLISH), "{retract}");
         // The session end: the list is emptied, then published.
-        let end = region("impl Drop for BridgeClearGuard", "if let Some(chat) = &self.chat");
+        let end = region("impl Drop for BridgeClearGuard", "if let Some(prompts) = &self.prompts");
         let clear = end.find("messages.tracker().clear()").expect("the session end clears the messages");
         let publish = end.find(PUBLISH).expect("the session end publishes the list");
         assert!(clear < publish);

@@ -1,8 +1,12 @@
 export type CisSummary = {
   devicesAudited: number;
-  averageScore: number;
+  /** Null when there are no scan results: nothing was measured. */
+  averageScore: number | null;
+  /** Devices, over the active baselines and the scans that measured something. */
   failingDevices: number;
   compliantDevices: number;
+  /** Devices with a latest scan that failed or evaluated nothing. */
+  scanFailedDevices?: number;
 };
 
 export type CisFinding = {
@@ -23,7 +27,9 @@ export type ComplianceEntry = {
     totalChecks: number;
     passedChecks: number;
     failedChecks: number;
-    score: number;
+    /** Null when the scan measured nothing; `scanFailure` says why. */
+    score: number | null;
+    scanFailure?: { kind: 'failed' | 'nothing_evaluated'; reason: string | null } | null;
     findings: CisFinding[];
   };
   baseline: {
@@ -54,7 +60,9 @@ export type Baseline = {
   osType: string;
   level: string;
   benchmarkVersion: string;
-  scanSchedule?: { enabled?: boolean; intervalHours?: number } | null;
+  scanSchedule?: { enabled?: boolean; intervalHours?: number; nextScanAt?: string | null } | null;
+  /** Ids of checks that do not count. Set through the API; the page shows them. */
+  customExclusions?: string[] | null;
   // Stored approval of the recurring scan. 'reapproval_required' = the
   // scheduler skips this baseline until a user with devices:execute saves it.
   scheduleApproval?: {

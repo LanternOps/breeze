@@ -95,6 +95,13 @@ interface FeaturesState {
    *  such as the sending-domains probe, reads this to tell the two apart. */
   configOk: boolean;
   load: () => Promise<void>;
+  /** True while `reload` waits for its answer. */
+  reloading: boolean;
+  /** Reads `/config` again, also after a read that failed. What is known stands
+   *  until the answer is there, so no gate closes meanwhile. A read in flight is
+   *  joined and not raced, so no older answer comes after it; that read may have
+   *  begun before this call. */
+  reload: () => Promise<void>;
 }
 
 // aiOperatorTasks default CLOSED: this gates a write action that starts
@@ -219,6 +226,15 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     }
   };
 
+  /** The read in flight, or a new one. It never rejects. */
+  const readOnce = (): Promise<void> => {
+    inflight ??= readConfig().finally(() => {
+      inflight = null;
+      set({ reloading: false });
+    });
+    return inflight;
+  };
+
   const readPartnerPreviews = async (generation: number): Promise<void> => {
     let previews: PartnerPreview[] = [];
     try {
@@ -295,8 +311,12 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     configOk: false,
     load: () => {
       if (get().loaded) return Promise.resolve();
-      inflight ??= readConfig().finally(() => { inflight = null; });
-      return inflight;
+      return readOnce();
+    },
+    reloading: false,
+    reload: () => {
+      set({ reloading: true });
+      return readOnce();
     },
   };
 });
@@ -462,6 +482,19 @@ export function usePreAssignmentGate(): { enabled: boolean; loaded: boolean } {
 // `loaded` distinguishes "not yet known" from "known disabled".
 export function useVendorUpdatesGate(): { enabled: boolean; loaded: boolean } {
   const enabled = useFeaturesStore((s) => s.features.vendorUpdates);
+  const loaded = useFeaturesStore((s) => s.loaded);
+  const load = useFeaturesStore((s) => s.load);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return { enabled, loaded };
+}
+
+// useBrowserDesktopGate ensures the runtime /config is loaded and reports
+// whether the browser remote desktop is on for this server (#9557). `loaded`
+// distinguishes "not yet known" from "known disabled"; a failed read is disabled.
+export function useBrowserDesktopGate(): { enabled: boolean; loaded: boolean } {
+  const enabled = useFeaturesStore((s) => s.features.browserDesktop);
   const loaded = useFeaturesStore((s) => s.loaded);
   const load = useFeaturesStore((s) => s.load);
   useEffect(() => {

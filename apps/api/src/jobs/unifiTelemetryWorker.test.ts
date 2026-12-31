@@ -31,6 +31,7 @@ vi.mock('../services/unifi/unifiCollectorService', () => ({
 
 import {
   processIngest,
+  sealUnifiTelemetryJob,
   getUnifiTelemetryQueue,
   initializeUnifiTelemetryWorker,
   shutdownUnifiTelemetryWorker,
@@ -49,21 +50,21 @@ describe('processIngest ownership gate (C1)', () => {
 
   it('rejects telemetry whose deviceId does not own the collector — no writes', async () => {
     (collectorSvc.getCollectorOwnerDeviceId as any).mockResolvedValue('dev-OTHER');
-    await processIngest({ ...basePayload, deviceId: 'dev-attacker' });
+    await processIngest(sealUnifiTelemetryJob({ ...basePayload, deviceId: 'dev-other-agent' }));
     expect(telemetrySvc.reconcileTelemetry).not.toHaveBeenCalled();
     expect(collectorSvc.markCollectorPoll).not.toHaveBeenCalled();
   });
 
   it('rejects telemetry for an unknown collector — no writes', async () => {
     (collectorSvc.getCollectorOwnerDeviceId as any).mockResolvedValue(null);
-    await processIngest(basePayload);
+    await processIngest(sealUnifiTelemetryJob(basePayload));
     expect(telemetrySvc.reconcileTelemetry).not.toHaveBeenCalled();
     expect(collectorSvc.markCollectorPoll).not.toHaveBeenCalled();
   });
 
   it('reconciles + marks connected when the device owns the collector', async () => {
     (collectorSvc.getCollectorOwnerDeviceId as any).mockResolvedValue('dev-1');
-    await processIngest(basePayload);
+    await processIngest(sealUnifiTelemetryJob(basePayload));
     expect(telemetrySvc.reconcileTelemetry).toHaveBeenCalledWith({}, basePayload, { markStale: true });
     expect(collectorSvc.markCollectorPoll).toHaveBeenCalledWith({}, 'c1', 'connected', true, null);
   });
@@ -76,19 +77,19 @@ describe('processIngest status semantics (I1/I2)', () => {
   });
 
   it('marks firmware_too_old (no reconcile) when firmwareOk is false', async () => {
-    await processIngest({ ...basePayload, firmwareOk: false });
+    await processIngest(sealUnifiTelemetryJob({ ...basePayload, firmwareOk: false }));
     expect(telemetrySvc.reconcileTelemetry).not.toHaveBeenCalled();
     expect(collectorSvc.markCollectorPoll).toHaveBeenCalledWith({}, 'c1', 'firmware_too_old', false, expect.any(String));
   });
 
   it('marks unreachable (no stale) on a poll error with no data', async () => {
-    await processIngest({ ...basePayload, error: 'dial tcp: timeout' });
+    await processIngest(sealUnifiTelemetryJob({ ...basePayload, error: 'dial tcp: timeout' }));
     expect(telemetrySvc.reconcileTelemetry).toHaveBeenCalledWith({}, expect.objectContaining({ error: 'dial tcp: timeout' }), { markStale: false });
     expect(collectorSvc.markCollectorPoll).toHaveBeenCalledWith({}, 'c1', 'unreachable', true, 'dial tcp: timeout');
   });
 
   it('marks error (no stale) on a partial poll that still returned devices', async () => {
-    await processIngest({ ...basePayload, error: 'site s2 devices: 500', devices: [{ unifiDeviceId: 'd1' } as any] });
+    await processIngest(sealUnifiTelemetryJob({ ...basePayload, error: 'site s2 devices: 500', devices: [{ unifiDeviceId: 'd1', raw: {} }] }));
     expect(telemetrySvc.reconcileTelemetry).toHaveBeenCalledWith({}, expect.objectContaining({ error: 'site s2 devices: 500' }), { markStale: false });
     expect(collectorSvc.markCollectorPoll).toHaveBeenCalledWith({}, 'c1', 'error', true, 'site s2 devices: 500');
   });
@@ -124,7 +125,7 @@ describe('processIngest unmapped-site log (unifi.reconcile.unmapped)', () => {
       ...zero, devicesSkippedUnmapped: 2, clientsSkippedUnmapped: 3, devicesSkippedNoSiteId: 5, clientsSkippedNoSiteId: 6,
       devicesRemovedUnmapped: 60, clientsRemovedUnmapped: 4, unmappedSiteIds: ['s2', 's4'], removedDiscoveredAssetIds: ids,
     });
-    await processIngest(payloadFor('c-log-full'));
+    await processIngest(sealUnifiTelemetryJob(payloadFor('c-log-full')));
     const events = loggedEvents(warn);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
@@ -136,7 +137,7 @@ describe('processIngest unmapped-site log (unifi.reconcile.unmapped)', () => {
 
   it('logs nothing when every counter is zero', async () => {
     (telemetrySvc.reconcileTelemetry as any).mockResolvedValueOnce(zero);
-    await processIngest(payloadFor('c-log-zero'));
+    await processIngest(sealUnifiTelemetryJob(payloadFor('c-log-zero')));
     expect(loggedEvents(warn)).toHaveLength(0);
   });
 
@@ -147,7 +148,7 @@ describe('processIngest unmapped-site log (unifi.reconcile.unmapped)', () => {
       const poll = async (result: object, at: number) => {
         now.mockReturnValue(at);
         (telemetrySvc.reconcileTelemetry as any).mockResolvedValueOnce(result);
-        await processIngest(payloadFor('c-log-throttle'));
+        await processIngest(sealUnifiTelemetryJob(payloadFor('c-log-throttle')));
         return loggedEvents(warn).length;
       };
       expect(await poll(skipOnly, t0)).toBe(1);
@@ -163,7 +164,7 @@ describe('processIngest unmapped-site log (unifi.reconcile.unmapped)', () => {
   it('does not log when the reconcile transaction fails (its removals rolled back)', async () => {
     (telemetrySvc.reconcileTelemetry as any).mockResolvedValueOnce({ ...skipOnly, devicesRemovedUnmapped: 1 });
     (collectorSvc.markCollectorPoll as any).mockRejectedValueOnce(new Error('status write failed'));
-    await expect(processIngest(payloadFor('c-log-rollback'))).rejects.toThrow('status write failed');
+    await expect(processIngest(sealUnifiTelemetryJob(payloadFor('c-log-rollback')))).rejects.toThrow('status write failed');
     expect(loggedEvents(warn)).toHaveLength(0);
   });
 });
@@ -176,7 +177,7 @@ describe('processIngest reconcile-failure status (rollback-safe)', () => {
 
   it('records error status in a SEPARATE context and rethrows when reconcile fails', async () => {
     (telemetrySvc.reconcileTelemetry as any).mockRejectedValueOnce(new Error('db boom'));
-    await expect(processIngest(basePayload)).rejects.toThrow('db boom');
+    await expect(processIngest(sealUnifiTelemetryJob(basePayload))).rejects.toThrow('db boom');
     // The collector UI must reflect the failure...
     expect(collectorSvc.markCollectorPoll).toHaveBeenCalledWith({}, 'c1', 'error', true, 'db boom');
     // ...written via a second context, because the reconcile transaction rolls
@@ -187,7 +188,7 @@ describe('processIngest reconcile-failure status (rollback-safe)', () => {
   it('does NOT write any status for a cross-device payload (no error-status leak to another collector)', async () => {
     (collectorSvc.getCollectorOwnerDeviceId as any).mockResolvedValue('dev-OTHER');
     (telemetrySvc.reconcileTelemetry as any).mockRejectedValueOnce(new Error('should not run'));
-    await processIngest({ ...basePayload, deviceId: 'dev-attacker' });
+    await processIngest(sealUnifiTelemetryJob({ ...basePayload, deviceId: 'dev-other-agent' }));
     expect(collectorSvc.markCollectorPoll).not.toHaveBeenCalled();
   });
 });

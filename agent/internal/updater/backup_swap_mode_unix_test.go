@@ -14,7 +14,7 @@ func TestRollbackSwapPreservesExecutableModesFromLiveFiles(t *testing.T) {
 		for _, retainJournal := range []bool{false, true} {
 			t.Run(fmt.Sprintf("mode=%04o/retain=%t", mode, retainJournal), func(t *testing.T) {
 				dir := t.TempDir()
-				set := RollbackSwapSet{DirectiveID: "rollback-modes", JournalPath: filepath.Join(dir, "rollback.json")}
+				set := RollbackSwapSet{DirectiveID: "rollback-modes", DirectiveDigest: testRollbackDigest, JournalPath: filepath.Join(dir, "rollback.json")}
 				liveModes := make(map[RollbackComponent]os.FileMode)
 				for _, component := range []RollbackComponent{RollbackComponentAgent, RollbackComponentBackup} {
 					live := filepath.Join(dir, string(component))
@@ -72,7 +72,7 @@ func TestRollbackSwapPreservesExecutableModesFromLiveFiles(t *testing.T) {
 					}
 				}
 				if retainJournal {
-					if err := CommitRollbackSwap(set.JournalPath); err != nil {
+					if err := CommitRollbackSwap(set.JournalPath, bindingForSet(set)); err != nil {
 						t.Fatal(err)
 					}
 				}

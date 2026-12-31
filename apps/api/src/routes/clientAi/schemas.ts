@@ -58,10 +58,9 @@ export const putTenantMappingSchema = z.object({
 // DLP config (spec §6) — THE cross-plan contract shape.
 // Plan 3 shipped the canonical schema in @breeze/shared/validators
 // (dlpConfigSchema, DEFAULT_DLP_CONFIG). That schema's pattern gate
-// (validateDlpPattern/validateRegexSafety) is a JS-only heuristic —
-// deliberately so, since it also runs in the browser-side policy editor's
-// live regex test box for instant feedback (see that module's header). It
-// cannot depend on `re2-wasm`.
+// (validateDlpPattern/validateRegexSafety) is engine-independent —
+// deliberately so, since the shared package is also bundled for the
+// browser (see that module's header). It cannot depend on `re2-wasm`.
 //
 // This layer adds the authoritative check on top, server-side only: every
 // custom rule pattern must also compile under RE2, the engine
@@ -88,6 +87,9 @@ export type ClientAiDlpConfig = z.infer<typeof clientAiDlpConfigSchema>;
 /** Spec §6 defaults: redact for financial/credential types; email/phone off. */
 export const CLIENT_AI_DLP_DEFAULT_BUILTINS = DEFAULT_DLP_CONFIG.builtins;
 
+/** The largest amount the budget columns hold (a Postgres integer). */
+const MAX_BUDGET_CENTS = 2_147_483_647;
+
 export const putPolicySchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -102,8 +104,8 @@ export const putPolicySchema = z
     writeApproval: z.enum(['ask', 'allow_auto']).optional(),
     /** Validated + normalized (defaults filled), plus the RE2 compile gate above. */
     dlpConfig: clientAiDlpConfigSchema.optional(),
-    dailyBudgetCents: z.number().int().min(0).nullable().optional(),
-    monthlyBudgetCents: z.number().int().min(0).nullable().optional(),
+    dailyBudgetCents: z.number().int().min(0).max(MAX_BUDGET_CENTS).nullable().optional(),
+    monthlyBudgetCents: z.number().int().min(0).max(MAX_BUDGET_CENTS).nullable().optional(),
     perUserMessagesPerMinute: z.number().int().min(1).max(600).optional(),
     orgMessagesPerHour: z.number().int().min(1).max(100000).optional(),
     retentionDays: z.number().int().min(1).max(3650).nullable().optional(),

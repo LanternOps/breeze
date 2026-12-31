@@ -4,11 +4,16 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db';
-import { incidents, huntressIncidents, s1Threats, edrDetections, type IncidentTimelineEntry } from '../db/schema';
+import { incidents, devices, huntressIncidents, s1Threats, edrDetections, type IncidentTimelineEntry } from '../db/schema';
 import { isEdrProviderKey, type EdrProviderKey } from '../services/edrProviders/providerKeys';
 import { edrSitePredicate } from '../services/edrProviders/readScope';
 import { activeIntegrationIdsByVendor } from '../services/securityIntegrationDisconnect';
 import type { AuthContext } from '../middleware/auth';
+import {
+  incidentAccessConditions,
+  incidentDeviceReachCondition,
+  incidentFirstReachableDeviceId,
+} from '../services/incidentAccess';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import {
   ALLOWED_EVIDENCE_STORAGE_SCHEMES,
@@ -41,6 +46,11 @@ export function appendTimeline(
 ): IncidentTimelineEntry[] {
   const timeline = asTimeline(current);
   return [...timeline, entry];
+}
+
+/** An incident for an answer that does not carry its timeline. */
+export function withoutTimeline<T extends { timeline: unknown }>({ timeline: _timeline, ...rest }: T): Omit<T, 'timeline'> {
+  return rest;
 }
 
 export function normalizeTimelineWithSort(value: unknown): IncidentTimelineEntry[] {
@@ -122,20 +132,42 @@ export function resolveOrgFilter(
   return {};
 }
 
+/**
+ * Load one incident the caller may see: org axis plus, for a site- or
+ * device-restricted caller, the device reach rule (services/incidentAccess.ts).
+ */
 export async function getIncidentWithOrgCheck(incidentId: string, auth: AuthContext) {
-  const conditions: SQL[] = [eq(incidents.id, incidentId)];
-  const orgCondition = auth.orgCondition(incidents.orgId);
-  if (orgCondition) {
-    conditions.push(orgCondition);
-  }
-
   const [incident] = await db
     .select()
     .from(incidents)
-    .where(and(...conditions))
+    .where(and(...incidentAccessConditions(incidentId, auth)))
     .limit(1);
 
   return incident ?? null;
+}
+
+/**
+ * `getIncidentWithOrgCheck` for a writer: the same row under the same access
+ * conditions, locked until the transaction ends. `timeline` is written whole,
+ * so a writer reads it under this lock and cannot lose another one's entry.
+ */
+export async function lockIncidentForCaller(
+  tx: Pick<typeof db, 'select'>,
+  incidentId: string,
+  auth: AuthContext
+) {
+  const [incident] = await tx
+    .select()
+    .from(incidents)
+    .where(and(...incidentAccessConditions(incidentId, auth)))
+    .limit(1)
+    .for('update');
+  return incident ?? null;
+}
+
+/** Who did a step, for the metadata of an entry whose actor is `user`. */
+export function timelineAuthor(auth: AuthContext): { userId: string; userName: string } {
+  return { userId: auth.user.id, userName: auth.user.name };
 }
 
 export type IncidentFeedSource = 'breeze' | 'huntress' | 's1' | EdrProviderKey;
@@ -294,12 +326,19 @@ export function buildIncidentFeedQueries(
   // foreign-site devices. Mirrors GET /huntress/incidents (huntress.ts) and GET
   // /sentinelone/threats (sentinelOne.ts): with no allowed devices the `in (…)`
   // branch matches nothing, so only the null-device branch survives.
-  const siteDevicePredicate = (deviceIdColumn: PgColumn): SQL | undefined => {
+  // `deviceInOrg`, when given, additionally requires the linked device to be in
+  // the finding's own org for the in-list branch.
+  const siteDevicePredicate = (deviceIdColumn: PgColumn, deviceInOrg?: SQL): SQL | undefined => {
     if (!params.allowedDeviceIds) return undefined;
-    return params.allowedDeviceIds.length > 0
-      ? (or(isNull(deviceIdColumn), inArray(deviceIdColumn, params.allowedDeviceIds)) as SQL)
-      : isNull(deviceIdColumn);
+    if (params.allowedDeviceIds.length === 0) return isNull(deviceIdColumn);
+    const inList = inArray(deviceIdColumn, params.allowedDeviceIds);
+    return or(isNull(deviceIdColumn), deviceInOrg ? and(inList, deviceInOrg) : inList) as SQL;
   };
+
+  // A Huntress finding keeps the device id it was reported against. That link
+  // counts only while the device is still in the finding's org: after a move it
+  // would otherwise name another org's device.
+  const huntressDeviceInOrg = sql`exists (select 1 from ${devices} where ${devices.id} = ${huntressIncidents.deviceId} and ${devices.orgId} = ${huntressIncidents.orgId})`;
 
   // Native tracked incidents. Every raw sql<...> value carries `.as('<key>')`
   // matching its object key — drizzle requires aliases to reference subquery
@@ -313,14 +352,15 @@ export function buildIncidentFeedQueries(
       rank: nativeSeverityRank().as('rank'),
       edrStatus: sql<string | null>`null::text`.as('edrStatus'),
       status: sql<string | null>`${incidents.status}::text`.as('status'),
-      deviceId: sql<string | null>`(${incidents.affectedDevices}->>0)`.as('deviceId'),
+      // The first named device the caller may see.
+      deviceId: incidentFirstReachableDeviceId(auth).as('deviceId'),
       detectedAt: sql<Date>`${incidents.detectedAt}`.as('detectedAt'),
       trackedIncidentId: sql<string | null>`${incidents.id}::text`.as('trackedIncidentId'),
       details: sql<unknown>`null::jsonb`.as('details'),
       integrationId: sql<string | null>`null::uuid`.as('integrationId'),
     })
     .from(incidents)
-    .where(orgIncidents.condition);
+    .where(and(orgIncidents.condition, incidentDeviceReachCondition(auth)));
 
   // Huntress findings NOT already promoted.
   const huntressQ = db
@@ -332,7 +372,7 @@ export function buildIncidentFeedQueries(
       rank: edrSeverityRank(huntressIncidents.severity).as('rank'),
       edrStatus: sql<string | null>`${huntressIncidents.status}`.as('edrStatus'),
       status: sql<string | null>`null::text`.as('status'),
-      deviceId: sql<string | null>`${huntressIncidents.deviceId}::text`.as('deviceId'),
+      deviceId: sql<string | null>`case when ${huntressDeviceInOrg} then ${huntressIncidents.deviceId}::text end`.as('deviceId'),
       detectedAt: sql<Date>`coalesce(${huntressIncidents.reportedAt}, ${huntressIncidents.createdAt})`.as('detectedAt'),
       trackedIncidentId: sql<string | null>`null::text`.as('trackedIncidentId'),
       details: sql<unknown>`${huntressIncidents.details}`.as('details'),
@@ -342,7 +382,7 @@ export function buildIncidentFeedQueries(
     .where(
       and(
         orgHuntress.condition,
-        siteDevicePredicate(huntressIncidents.deviceId),
+        siteDevicePredicate(huntressIncidents.deviceId, huntressDeviceInOrg),
         sql`NOT EXISTS (SELECT 1 FROM incidents i WHERE i.org_id = ${huntressIncidents.orgId}
           AND i.source_type = 'huntress_incident' AND i.source_ref = ${huntressIncidents.huntressIncidentId})`
       )

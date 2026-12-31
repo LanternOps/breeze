@@ -1,12 +1,10 @@
 package heartbeat
 
 import (
-	"bytes"
 	"strings"
 	"syscall"
 	"testing"
 
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
@@ -83,9 +81,7 @@ func TestActiveRemoteSessionOverSignInConsole(t *testing.T) {
 // the RDP desktop has no record of why it was passed over (#8434 review). The
 // Warn names the session and carries the WTS query's Win32 code.
 func TestActiveRemoteSessionOverSignInConsoleLogsUnreadableUsername(t *testing.T) {
-	var buf bytes.Buffer
-	logging.Init("text", "debug", &buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	signInConsole := sessionbroker.DetectedSession{Session: "1", State: "connected", Type: "console"}
 	unreadable := sessionbroker.DetectedSession{Session: "3", State: "active", Type: "rdp",

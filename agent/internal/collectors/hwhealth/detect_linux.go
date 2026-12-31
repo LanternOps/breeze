@@ -2,7 +2,7 @@
 
 package hwhealth
 
-func wellKnownDirs() []string {
+func wellKnownDirs([]string) []string {
 	return []string{
 		"/opt/MegaRAID/storcli/",
 		"/opt/MegaRAID/perccli/",

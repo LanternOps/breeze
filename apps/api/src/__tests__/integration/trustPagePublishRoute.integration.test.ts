@@ -7,9 +7,9 @@ import './setup';
  * transaction. A handler step left outside its own `withAuthDbAccessContext` would fail here (contextless query),
  * and the public card proves "live when the response returns".
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, beforeAll, beforeEach } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 
 const authState = vi.hoisted(() => ({ ctx: null as null | { partnerId: string; orgId: string; userId: string } }));
 vi.mock('../../middleware/auth', async (importOriginal) => {
@@ -35,9 +35,22 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
 });
 
 import { getTestDb } from './setup';
-import { auditLogs, trustPages } from '../../db/schema';
+import { auditLogs, trustPages, trustSigningKeys } from '../../db/schema';
 import { getRedis } from '../../services/redis';
 import { rebuildServingSetFromDb, isServing } from '../../services/trustPage/servingSet';
+
+// Serving a published page's attestation makes the deployment's trust signing
+// key on first use. `trust_signing_keys` is not truncated between files, so
+// remove what this file made.
+let preexistingKids: string[] = [];
+beforeAll(async () => {
+  preexistingKids = (await getTestDb().select({ kid: trustSigningKeys.kid }).from(trustSigningKeys)).map((r) => r.kid);
+});
+afterAll(async () => {
+  await getTestDb().delete(trustSigningKeys).where(
+    preexistingKids.length > 0 ? notInArray(trustSigningKeys.kid, preexistingKids) : sql`true`,
+  );
+});
 
 async function buildApp() {
   const { trustPageRoutes } = await import('../../routes/trustPage');

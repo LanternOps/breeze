@@ -76,10 +76,11 @@ describe('orphanedResultExpectations (#4135)', () => {
 
       expect(redis.set).toHaveBeenCalledWith(
         orphanedResultExpectationKey('agent-a', 'cmd-1'),
-        JSON.stringify(expectation),
+        expect.stringMatching(/^sg1\./),
         'PX',
         expect.any(Number),
       );
+      expect(redis.set.mock.calls[0]![1]).not.toContain('snmp-device-1');
       const ttl = redis.set.mock.calls[0]![3];
       expect(ttl).toBeGreaterThan(0);
       expect(ttl).toBeLessThanOrEqual(ORPHANED_RESULT_EXPECTATION_TTL_MS);
@@ -194,6 +195,31 @@ describe('orphanedResultExpectations (#4135)', () => {
       await expect(consumeOrphanedResultExpectation('agent-a', 'bad-kind')).resolves.toBeNull();
       await expect(consumeOrphanedResultExpectation('agent-a', 'wrong-agent')).resolves.toBeNull();
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('unreadable expectation'));
+    });
+
+    it('refuses a well-formed record the API did not write (bare JSON in the store)', async () => {
+      const redis = fakeRedis();
+      getRedisMock.mockReturnValue(redis);
+      const far = Date.now() + 60_000;
+      redis.entries.set(orphanedResultExpectationKey('agent-a', 'cmd-unsealed'), {
+        value: JSON.stringify(snmp('agent-a', 'chosen-target')), expiresAt: far,
+      });
+
+      await expect(peekOrphanedResultExpectation('agent-a', 'cmd-unsealed')).resolves.toBeNull();
+      await expect(consumeOrphanedResultExpectation('agent-a', 'cmd-unsealed')).resolves.toBeNull();
+    });
+
+    it('refuses an API-written record copied under another command id', async () => {
+      const redis = fakeRedis();
+      getRedisMock.mockReturnValue(redis);
+      await recordOrphanedResultExpectation('cmd-original', snmp('agent-a', 'target-1'));
+      const original = redis.entries.get(orphanedResultExpectationKey('agent-a', 'cmd-original'))!;
+      redis.entries.set(orphanedResultExpectationKey('agent-a', 'cmd-copy'), { ...original });
+
+      await expect(consumeOrphanedResultExpectation('agent-a', 'cmd-copy')).resolves.toBeNull();
+      await expect(consumeOrphanedResultExpectation('agent-a', 'cmd-original')).resolves.toMatchObject({
+        agentId: 'agent-a', kind: 'snmp', targetId: 'target-1',
+      });
     });
 
     it('treats a failed read as no expectation, and says so', async () => {

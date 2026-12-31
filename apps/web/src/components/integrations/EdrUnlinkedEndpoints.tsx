@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { fetchWithAuth } from "../../stores/auth";
+import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
+import { Dialog } from "../shared/Dialog";
+import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { fetchEdrEndpoints, linkEdrEndpoint, type EdrEndpoint } from "@/lib/edrProviders";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { handleActionError } from "@/lib/runAction";
 import "@/lib/i18n";
 
 type EndpointFilter = "unlinked" | "ambiguous";
-type DeviceOption = { id: string; label: string };
-type OrgDevices = DeviceOption[];
 
 export default function EdrUnlinkedEndpoints({
   connectionId,
@@ -24,13 +24,7 @@ export default function EdrUnlinkedEndpoints({
   const [rows, setRows] = useState<EdrEndpoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [devicesByOrg, setDevicesByOrg] = useState<Record<string, OrgDevices>>({});
-  const [truncatedOrgs, setTruncatedOrgs] = useState<Record<string, boolean>>({});
-  const [failedOrgs, setFailedOrgs] = useState<Record<string, boolean>>({});
-  // Orgs whose device fetch is in flight, so the effect never double-fetches.
-  const inflight = useRef(new Set<string>());
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState<Record<string, boolean>>({});
+  const [linking, setLinking] = useState<EdrEndpoint | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -48,60 +42,6 @@ export default function EdrUnlinkedEndpoints({
     setLoading(true);
     void load();
   }, [load]);
-
-  // Devices are fetched once per distinct org the visible endpoints belong to
-  // (an endpoint can only be linked to a device of its own org). A failed fetch
-  // is NOT cached as a device list, so it can be retried.
-  const loadDevices = useCallback(async (orgId: string) => {
-    if (inflight.current.has(orgId)) return;
-    inflight.current.add(orgId);
-    setFailedOrgs((f) => (f[orgId] ? { ...f, [orgId]: false } : f));
-    try {
-      const res = await fetchWithAuth(`/devices?orgId=${orgId}&limit=200`);
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      const body = await res.json();
-      const data = Array.isArray(body?.data) ? body.data : [];
-      const total = typeof body?.pagination?.total === "number" ? body.pagination.total : undefined;
-      const more = Boolean(body?.pagination?.nextCursor) || (total !== undefined && total > data.length);
-      setDevicesByOrg((prev) => ({
-        ...prev,
-        [orgId]: data.map((d: { id: string; hostname?: string | null; displayName?: string | null }) => ({
-          id: d.id,
-          label: d.displayName || d.hostname || d.id,
-        })),
-      }));
-      setTruncatedOrgs((prev) => ({ ...prev, [orgId]: more }));
-    } catch (err) {
-      console.error("[EdrUnlinkedEndpoints] devices:", err);
-      setFailedOrgs((f) => ({ ...f, [orgId]: true }));
-    } finally {
-      inflight.current.delete(orgId);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!canManage) return;
-    for (const orgId of new Set(rows.map((r) => r.orgId))) {
-      if (!(orgId in devicesByOrg) && !failedOrgs[orgId]) void loadDevices(orgId);
-    }
-  }, [rows, canManage, devicesByOrg, failedOrgs, loadDevices]);
-
-  const handleLink = async (endpointId: string) => {
-    const deviceId = picked[endpointId];
-    if (!deviceId) return;
-    setSaving((s) => ({ ...s, [endpointId]: true }));
-    try {
-      await linkEdrEndpoint(endpointId, deviceId, {
-        errorFallback: t("edrProviders.errorLink"),
-        successMessage: t("edrProviders.linkedToast"),
-      });
-      await load();
-    } catch (err) {
-      handleActionError(err, t("edrProviders.errorLink"));
-    } finally {
-      setSaving((s) => ({ ...s, [endpointId]: false }));
-    }
-  };
 
   return (
     <div data-testid={`edr-endpoints-${connectionId}`} className="mt-6 rounded-lg border bg-card p-5 shadow-xs">
@@ -149,8 +89,6 @@ export default function EdrUnlinkedEndpoints({
             </thead>
             <tbody>
               {rows.map((row) => {
-                const devices = devicesByOrg[row.orgId];
-                const devicesFailed = !!failedOrgs[row.orgId];
                 return (
                   <tr key={row.id} data-testid={`edr-endpoint-row-${row.id}`} className="border-b align-top last:border-0">
                     <td className="py-3 pr-4 font-medium">{row.hostname ?? row.vendorEndpointId}</td>
@@ -175,53 +113,14 @@ export default function EdrUnlinkedEndpoints({
                     </td>
                     {canManage && (
                       <td className="py-3">
-                        <div className="flex items-center gap-2">
-                          <select
-                            data-testid={`edr-endpoint-device-${row.id}`}
-                            aria-label={t("edrProviders.device")}
-                            value={picked[row.id] ?? ""}
-                            onChange={(e) => setPicked((p) => ({ ...p, [row.id]: e.target.value }))}
-                            disabled={saving[row.id] || devices === undefined}
-                            className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm disabled:opacity-50"
-                          >
-                            <option value="">
-                              {devices !== undefined
-                                ? t("edrProviders.selectDevice")
-                                : devicesFailed
-                                  ? t("edrProviders.errorLoadDevices")
-                                  : t("common:states.loading")}
-                            </option>
-                            {(devices ?? []).map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {d.label}
-                              </option>
-                            ))}
-                          </select>
-                          {devicesFailed && devices === undefined && (
-                            <button
-                              type="button"
-                              data-testid={`edr-endpoint-devices-retry-${row.id}`}
-                              onClick={() => void loadDevices(row.orgId)}
-                              className="rounded-md border px-3 py-1.5 text-xs font-medium"
-                            >
-                              {t("common:actions.retry")}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            data-testid={`edr-endpoint-link-${row.id}`}
-                            disabled={saving[row.id] || !picked[row.id]}
-                            onClick={() => void handleLink(row.id)}
-                            className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-                          >
-                            {t("edrProviders.link")}
-                          </button>
-                        </div>
-                        {truncatedOrgs[row.orgId] && (
-                          <p data-testid="edr-endpoint-devices-truncated" className="mt-1 text-xs text-muted-foreground">
-                            {t("edrProviders.devicesTruncated")}
-                          </p>
-                        )}
+                        <button
+                          type="button"
+                          data-testid={`edr-endpoint-link-${row.id}`}
+                          onClick={() => setLinking(row)}
+                          className="rounded-md border px-3 py-1.5 text-xs font-medium"
+                        >
+                          {t("edrProviders.linkDevice")}
+                        </button>
                       </td>
                     )}
                   </tr>
@@ -231,6 +130,84 @@ export default function EdrUnlinkedEndpoints({
           </table>
         </div>
       )}
+      {linking && (
+        <LinkDeviceDialog
+          endpoint={linking}
+          onClose={() => setLinking(null)}
+          onLinked={() => {
+            setLinking(null);
+            void load();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Picks one device of the endpoint's own organization; the server does the search, over all of them. */
+function LinkDeviceDialog({
+  endpoint,
+  onClose,
+  onLinked,
+}: {
+  endpoint: EdrEndpoint;
+  onClose: () => void;
+  onLinked: () => void;
+}) {
+  const { t } = useTranslation("integrations");
+  const titleId = useId();
+  const [search, setSearch] = useState("");
+  const [deviceId, setDeviceId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const devices = useDeviceOptions({
+    search,
+    orgId: endpoint.orgId,
+    includeIds: deviceId ? [deviceId] : [],
+  });
+
+  const handleLink = async () => {
+    setSaving(true);
+    try {
+      await linkEdrEndpoint(endpoint.id, deviceId, {
+        errorFallback: t("edrProviders.errorLink"),
+        successMessage: t("edrProviders.linkedToast"),
+      });
+      onLinked();
+    } catch (err) {
+      handleActionError(err, t("edrProviders.errorLink"));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} title={t("edrProviders.linkDevice")} labelledBy={titleId} className="p-6">
+      <h2 id={titleId} className="text-lg font-semibold">
+        {t("edrProviders.linkEndpointTitle", { name: endpoint.hostname ?? endpoint.vendorEndpointId })}
+      </h2>
+      <DeviceOptionPicker
+        className="mt-4"
+        result={devices}
+        selectedIds={deviceId ? [deviceId] : []}
+        onSelectedIdsChange={(ids) => setDeviceId(ids[0] ?? "")}
+        search={search}
+        onSearchChange={setSearch}
+        selectionMode="single"
+        disabled={saving}
+      />
+      <div className="mt-6 flex justify-end gap-2">
+        <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+          {t("common:actions.cancel")}
+        </button>
+        <button
+          type="button"
+          data-testid="edr-endpoint-link-confirm"
+          disabled={saving || !deviceId || !devices.canSubmit}
+          onClick={() => void handleLink()}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {t("edrProviders.link")}
+        </button>
+      </div>
+    </Dialog>
   );
 }

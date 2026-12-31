@@ -1,6 +1,7 @@
 /**
- * One path for "a winning config-policy link's stored settings failed the
- * strict schema, so the resolver fell back to platform defaults" (#8585).
+ * One path for "a config-policy link's stored settings failed the strict
+ * schema, so the resolver fell back" (#8585): to platform defaults for a
+ * winning row, to the most restrictive settings for a restriction.
  *
  * Resolvers run per device / per command, so an invalid link would otherwise
  * log one warning per resolution and leave no durable trace. This dedupes the
@@ -26,6 +27,12 @@ export interface InvalidStoredSettingsReport {
   sourcePolicyId: string | null;
   /** Schema issue PATHS only: zod messages can echo rejected values or key names. */
   issues: string[];
+  /**
+   * What the resolver used instead, for the log line and the audit entry.
+   * Absent means the platform defaults (a winning row). A restriction falls
+   * back to its most restrictive settings and says so here.
+   */
+  fallback?: string;
 }
 
 export function reportInvalidStoredSettings(report: InvalidStoredSettingsReport): void {
@@ -43,7 +50,7 @@ export function reportInvalidStoredSettings(report: InvalidStoredSettingsReport)
   lastReportedAt.set(key, now);
 
   console.warn(
-    `[featureConfigResolver] Malformed ${report.feature} settings; using platform defaults`,
+    `[featureConfigResolver] Malformed ${report.feature} settings; using ${report.fallback ?? 'platform defaults'}`,
     {
       deviceId: report.deviceId,
       featureLinkId: report.featureLinkId,
@@ -67,6 +74,7 @@ export function reportInvalidStoredSettings(report: InvalidStoredSettingsReport)
           sourcePolicyId: report.sourcePolicyId,
           deviceId: report.deviceId,
           issues: report.issues,
+          ...(report.fallback ? { fallback: report.fallback } : {}),
         },
       })),
     )

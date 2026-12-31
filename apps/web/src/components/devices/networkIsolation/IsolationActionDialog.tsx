@@ -8,6 +8,8 @@ import { isolationRefusalCopy } from './isolationEligibility';
 
 export interface IsolationActionDialogProps {
   deviceId: string;
+  /** Named in the question where the page around it does not say which device it is. */
+  deviceName?: string;
   isolationId?: string;
   mode: 'start' | 'release' | 'extend';
   serverOs?: boolean;
@@ -17,7 +19,7 @@ export interface IsolationActionDialogProps {
   onSuccess: () => void;
 }
 const inputClass = 'mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm';
-export default function IsolationActionDialog({ deviceId, isolationId, mode, serverOs, offline, deadManUnsupported, onClose, onSuccess }: IsolationActionDialogProps) {
+export default function IsolationActionDialog({ deviceId, deviceName, isolationId, mode, serverOs, offline, deadManUnsupported, onClose, onSuccess }: IsolationActionDialogProps) {
   const { t } = useTranslation('devices');
   const [reason, setReason] = useState('');
   const [ttlHours, setTtlHours] = useState<number>(NETWORK_ISOLATION_TTL.defaultHours);
@@ -52,6 +54,7 @@ export default function IsolationActionDialog({ deviceId, isolationId, mode, ser
   return <Dialog open onClose={busy ? () => {} : onClose} title={title} maxWidth="lg" className="p-6">
     <form onSubmit={submit} className="space-y-4" data-testid="isolation-dialog">
       <h2 className="text-lg font-semibold">{title}</h2>
+      {deviceName && <p className="break-words text-sm font-medium">{deviceName}</p>}
       {mode !== 'extend' && <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `networkIsolation.${mode}Description`)}</p>}
       {mode === 'start' && serverOs && <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="alert" data-testid="isolation-server-warning">{t('networkIsolation.serverWarning')}</p>}
       {mode === 'start' && deadManUnsupported && <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="isolation-dead-man-unsupported">{t('networkIsolation.deadManUnsupported')}</p>}

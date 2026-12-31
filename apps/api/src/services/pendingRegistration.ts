@@ -1,27 +1,38 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash } from 'crypto';
 import { getRedis } from './redis';
 import { normalizeSignupIntent, type LaunchPurchaseSelection, type SignupIntent } from '@breeze/shared';
+import { dropRedisLinks, replacedInRedis } from './mailLinks/redisLinks';
+import { adoptMailLink, peekMailLink, replacedSince, requestMailLink, takeMailLink, type MailLinkRead } from './mailLinks/store';
+import { openServerSealedGrant } from './serverSealedGrant';
+import { decryptSecret, isEncryptedSecret } from './secretCrypto';
 
 /**
  * SR2-21 — email-first partner registration.
  *
  * `/auth/register-partner` must not reveal whether the submitted address already
  * has an account. It therefore does NO existence lookup and creates NO tenant in
- * the request: it parks the attacker-supplied signup data (email, company name,
- * name, and — critically — the ALREADY-HASHED password) in Redis under the
- * sha256 of a fresh high-entropy token, then enqueues an opaque worker job. The
- * account is created only after the verification link (which carries the RAW
- * token) is clicked, in `routes/auth/verifyEmail.ts`.
+ * the request: it stores the submitted sign-up (email, company name, name, and —
+ * critically — the ALREADY-HASHED password) as a request in `mail_links`
+ * (services/mailLinks), then enqueues the request's id. The account is created
+ * only after the verification link is clicked, in `routes/auth/verifyEmail.ts`.
  *
- * The plaintext password is NEVER parked — the route hashes it (argon2) before
- * calling here. The key is the token HASH; the value holds the record plus the
- * raw token so the worker can rebuild the verification URL after a peek without
- * the raw token ever touching the queue payload (BullMQ retains completed/failed
- * job data — see authEmailQueue.ts).
+ * What is kept, and for how long: address, name, company, password hash, accepted
+ * terms version, sign-up intent, IP address and browser of the sign-up, for one
+ * hour from the sign-up. It is encrypted with the application key and bound to
+ * its row, and erased when the link is used, when a newer sign-up for the address
+ * replaces it, or when the hour is over. The plaintext password is NEVER stored.
+ *
+ * The link's token does not exist until the worker sends the mail; the row then
+ * gets its SHA-256.
+ *
+ * SIGN-UPS OF THE PREVIOUS VERSION are in Redis (`pending-reg:<sha256(token)>`)
+ * and can still be confirmed: a token that is not in `mail_links` is looked up
+ * there. See services/mailLinks/redisLinks.ts for when that part can go.
  */
 
 const PENDING_REG_PREFIX = 'pending-reg:';
-const PENDING_REG_TTL_SECONDS = 3600; // 1 hour — matches the reset-token envelope.
+/** Lifetime the previous version gave a sign-up and its index. */
+const PENDING_REG_TTL_SECONDS = 60 * 60;
 
 export interface PendingRegistration {
   email: string;
@@ -43,8 +54,6 @@ export interface PendingRegistration {
   signupUserAgent?: string;
 }
 
-/** Peek/consume return the stored value, which additionally carries the raw token. */
-export type StoredPendingRegistration = PendingRegistration & { rawToken: string };
 
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -62,37 +71,77 @@ function pendingEmailIndexKey(normalizedEmail: string): string {
   return `${PENDING_REG_EMAIL_INDEX_PREFIX}${sha256Hex(normalizedEmail)}`;
 }
 
+const PENDING_REG_PURPOSE = 'pending-registration' as const;
+
+/** Associated data the previous version encrypted a record with. */
+function recordEncryptionContext(purpose: string, storageKey: string): string {
+  return `server-sealed-grant:${purpose}\0${storageKey}`;
+}
+
+/** The record, or null unless it decrypts and names exactly this purpose and storage key. */
+function openRecordBody(purpose: string, storageKey: string, ciphertext: string): Record<string, unknown> | null {
+  let plaintext: string | null;
+  try {
+    plaintext = decryptSecret(ciphertext, { aad: recordEncryptionContext(purpose, storageKey), strict: true });
+  } catch {
+    return null;
+  }
+  if (!plaintext) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(plaintext);
+  } catch {
+    return null;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const { p, k, r } = body as { p?: unknown; k?: unknown; r?: unknown };
+  if (p !== purpose || k !== storageKey) return null;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  return r as Record<string, unknown>;
+}
+
+function isSignup(record: Record<string, unknown>): boolean {
+  return typeof record.email === 'string'
+    && record.email.length > 0
+    && typeof record.passwordHash === 'string'
+    && record.passwordHash.length > 0
+    && typeof record.createdAt === 'number';
+}
+
+/**
+ * Open a stored value; null for anything the API did not seal and encrypt for
+ * this token, including a record in an earlier stored format.
+ */
+function openPendingRecord(tokenHash: string, raw: string): PendingRegistration | null {
+  const storageKey = pendingKey(tokenHash);
+  const opened = openServerSealedGrant(PENDING_REG_PURPOSE, storageKey, raw);
+  if (!opened.ok) {
+    console.warn(`[pending-registration] ignoring a stored record that did not open (${opened.reason})`);
+    return null;
+  }
+  const { body } = opened.claims;
+  if (Object.keys(opened.claims).length !== 1 || typeof body !== 'string' || !isEncryptedSecret(body)) {
+    console.warn('[pending-registration] ignoring a stored record with an unexpected shape');
+    return null;
+  }
+  const record = openRecordBody(PENDING_REG_PURPOSE, storageKey, body);
+  if (!record) {
+    console.warn('[pending-registration] ignoring a stored record that did not decrypt for this key');
+    return null;
+  }
+  // This format has one field more. It is compared with the key and not passed on.
+  const { rawToken, ...signup } = record;
+  if (!isSignup(signup) || typeof rawToken !== 'string' || sha256Hex(rawToken) !== tokenHash) {
+    console.warn('[pending-registration] ignoring a stored record with an unexpected shape');
+    return null;
+  }
+  return signup as unknown as PendingRegistration;
+}
+
 type RedisWithGetDel = NonNullable<ReturnType<typeof getRedis>> & {
   getdel?: (key: string) => Promise<string | null>;
   eval?: (script: string, keyCount: number, ...keys: string[]) => Promise<unknown>;
 };
-
-/**
- * Atomically supersede any prior pending registration for the same email and
- * park the new one, in ONE round trip: read the current email-index pointer,
- * delete the token it points at (if any), then write the new token record
- * and repoint the index — all inside a single Lua script so no other caller
- * can observe or act on an intermediate state. A non-atomic GET → DEL →
- * SETEX → SETEX sequence (four separate round trips) lets two concurrent
- * calls for the same email each read "no previous token" before either
- * writes the index, so neither ever deletes the other's record and both
- * stay independently live — exactly the two-confirmable-records shape this
- * supersession exists to prevent.
- *
- * KEYS[1] = email index key, KEYS[2] = new token's pending key.
- * ARGV[1] = pending-key prefix (to rebuild the OLD token's key from the
- *   index's bare hash), ARGV[2] = TTL seconds, ARGV[3] = new record JSON,
- * ARGV[4] = new token hash.
- */
-const SUPERSEDE_AND_STORE_SCRIPT = `
-local prevHash = redis.call('GET', KEYS[1])
-if prevHash then
-  redis.call('DEL', ARGV[1] .. prevHash)
-end
-redis.call('SETEX', KEYS[2], ARGV[2], ARGV[3])
-redis.call('SETEX', KEYS[1], ARGV[2], ARGV[4])
-return prevHash
-`;
 
 /**
  * Atomic GET+DEL — copies the same capability dance `routes/auth/password.ts`
@@ -119,125 +168,115 @@ async function getDelAtomic(redis: RedisWithGetDel, key: string): Promise<string
   throw new Error('Redis client does not support atomic pending-registration consumption');
 }
 
+/** The sign-up held by a stored request, or null when it is not one. */
+export function signupOf(fields: Record<string, unknown>): PendingRegistration | null {
+  return isSignup(fields) ? (fields as unknown as PendingRegistration) : null;
+}
+
 /**
- * Park a pending registration. Returns the raw token (goes into the verification
- * email only) and its hash (goes into the queue job + is the Redis key stem).
+ * Store a sign-up and return the id of the request, which goes into the queue
+ * job. A newer sign-up ends the earlier ones for the same address: only the
+ * LATEST requester's password hash can ever be confirmed by a click.
  *
- * Fails CLOSED: no Redis ⇒ throw. The route maps that to the generic 503 and
- * creates nothing — there is no in-memory fallback that could silently drop a
- * signup or, worse, hold a plaintext-adjacent secret outside its TTL envelope.
+ * Fails CLOSED: when it cannot be stored it throws, the route answers 503 and
+ * nothing is created.
  */
 export async function createPendingRegistration(
   record: Omit<PendingRegistration, 'createdAt' | 'purchaseSelection'>,
-): Promise<{ rawToken: string; tokenHash: string }> {
-  const redis = getRedis();
-  if (!redis) {
-    throw new Error('[pending-registration] Redis unavailable; cannot park pending registration');
-  }
+): Promise<string> {
+  const signup = toStore(record, Date.now());
+  const id = await requestMailLink({ purpose: 'signup', address: signup.email, mail: { ...signup } });
+  await dropRedisLinks(async (redis) => {
+    const indexKey = pendingEmailIndexKey(signup.email);
+    const tokenHash = await redis.get(indexKey);
+    return tokenHash ? [indexKey, pendingKey(tokenHash)] : [];
+  });
+  return id;
+}
 
-  // >=256 bits of entropy (32 random bytes) per the design.
-  const rawToken = randomBytes(32).toString('base64url');
-  const tokenHash = sha256Hex(rawToken);
-  const normalizedEmail = record.email.toLowerCase().trim();
+/** Deletes the index only while it still names the sign-up that was moved. */
+const DELETE_IF_NAMED_LUA = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
 
-  // Parse before building the record, and drop any legacy purchaseSelection key a
-  // caller smuggles in: an older deploy reading this record must not see a launch tuple.
+/**
+ * Move a sign-up of the previous version, read with `peekPendingRegistration`, into
+ * `mail_links`; its hour started when it was made. Null when a newer one for the
+ * address was stored meanwhile. Only the moved sign-up is removed from Redis.
+ */
+export async function adoptPendingRegistration(record: PendingRegistration, tokenHash: string): Promise<string | null> {
+  const signup = toStore(record, record.createdAt);
+  const id = await adoptMailLink({ purpose: 'signup', address: signup.email, mail: { ...signup }, requestedAt: new Date(record.createdAt) });
+  await dropRedisLinks(async (redis) => {
+    await redis.eval(DELETE_IF_NAMED_LUA, 1, pendingEmailIndexKey(signup.email), tokenHash);
+    return [pendingKey(tokenHash)];
+  });
+  return id;
+}
+
+function toStore(record: Omit<PendingRegistration, 'createdAt' | 'purchaseSelection'>, createdAt: number): PendingRegistration {
+  const email = record.email.toLowerCase().trim();
+  // Drop any legacy purchaseSelection key a caller smuggles in.
   const { purchaseSelection: _legacy, ...rest } = record as typeof record & { purchaseSelection?: unknown };
-  const stored: StoredPendingRegistration = {
-    ...rest,
-    email: normalizedEmail,
-    signupIntent: normalizeSignupIntent(record.signupIntent),
-    createdAt: Date.now(),
-    rawToken,
-  };
+  return { ...rest, email, signupIntent: normalizeSignupIntent(record.signupIntent), createdAt };
+}
 
-  // Supersede any older pending registration for this SAME normalized email.
-  // Each new step-1 call invalidates every prior one: only the LATEST requester's password
-  // hash can ever be confirmed by a click — an earlier record can no longer
-  // be confirmed by a different, later clicker. Done as ONE atomic Lua script
-  // (see SUPERSEDE_AND_STORE_SCRIPT) so two concurrent calls for the same
-  // email can never both observe "no previous token" and leave two live
-  // records — if the previous token was already consumed or expired, the
-  // delete inside the script is a no-op.
-  const emailIndexKey = pendingEmailIndexKey(normalizedEmail);
-  const redisWithEval = redis as RedisWithGetDel;
-  if (typeof redisWithEval.eval !== 'function') {
-    throw new Error(
-      '[pending-registration] Redis client does not support atomic pending-registration supersession',
-    );
-  }
-  await redisWithEval.eval(
-    SUPERSEDE_AND_STORE_SCRIPT,
-    2,
-    emailIndexKey,
-    pendingKey(tokenHash),
-    PENDING_REG_PREFIX,
-    String(PENDING_REG_TTL_SECONDS),
-    JSON.stringify(stored),
-    tokenHash,
-  );
+/** The stored sign-up of a link; undefined when `mail_links` has none for this token. */
+function fromLink(link: MailLinkRead): PendingRegistration | null | undefined {
+  if (link.status === 'missing') return undefined;
+  const signup = link.status === 'ok' ? signupOf(link.mail) : null;
+  if (!signup) console.warn('[pending-registration] ignoring a stored sign-up that did not open');
+  return signup;
+}
 
-  return { rawToken, tokenHash };
+/** A sign-up from Redis, unless a newer one for the address was stored in `mail_links`. */
+async function newestSignup(record: PendingRegistration | null): Promise<PendingRegistration | null> {
+  if (!record || await replacedSince({ purpose: 'signup', address: record.email }, new Date(record.createdAt))) return null;
+  return record;
 }
 
 /**
- * Atomically consume (GET+DEL) the pending record. Exactly one winner under
- * concurrency; a second click on the same token gets null. Called by the
- * verification handler (the click consumes it).
+ * Use up the sign-up behind a link. Exactly one winner under concurrency; a
+ * second click on the same token gets null. Called by the verification handler
+ * once the account is committed.
  */
-export async function consumePendingRegistration(
-  tokenHash: string,
-): Promise<PendingRegistration | null> {
+export async function consumePendingRegistration(tokenHash: string): Promise<PendingRegistration | null> {
+  const stored = fromLink(await takeMailLink('signup', tokenHash));
+  if (stored !== undefined) return stored;
+
   const redis = getRedis();
   if (!redis) return null;
-
   const raw = await getDelAtomic(redis as RedisWithGetDel, pendingKey(tokenHash));
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as PendingRegistration;
-    // Hygiene only — the token record is already gone (GET+DEL above), so a
-    // stale email-index entry can only ever point at a dead key. Best-effort;
-    // never fails the confirmation.
-    await redis.del(pendingEmailIndexKey(parsed.email.toLowerCase().trim())).catch(() => undefined);
-    return parsed;
-  } catch {
-    return null;
-  }
+  const parsed = raw ? await newestSignup(openPendingRecord(tokenHash, raw)) : null;
+  if (!parsed) return null;
+  // Hygiene only: a stale email-index entry can only point at a dead key.
+  await redis.del(pendingEmailIndexKey(parsed.email.toLowerCase().trim())).catch(() => undefined);
+  return parsed;
 }
 
 /**
- * Non-consuming GET. Used by the auth-email WORKER, which must read the record
- * to decide which email to send but MUST NOT consume it — only the user's click
- * consumes it.
+ * Whether the previous version stored a newer sign-up for the address. The index
+ * may also still name the very sign-up that was moved into `mail_links`, when the
+ * process died before it was removed from Redis. That one has the same moment and
+ * the same password hash, which every sign-up salts anew.
  */
-export async function peekPendingRegistration(
-  tokenHash: string,
-): Promise<StoredPendingRegistration | null> {
+async function replacedByPreviousVersion(redis: NonNullable<ReturnType<typeof getRedis>>, stored: PendingRegistration, since: Date): Promise<boolean> {
+  const indexKey = pendingEmailIndexKey(stored.email);
+  if (!await replacedInRedis(redis, indexKey, PENDING_REG_TTL_SECONDS, since)) return false;
+  const named = await redis.get(indexKey);
+  const raw = named ? await redis.get(pendingKey(named)) : null;
+  const parked = raw ? openPendingRecord(named!, raw) : null;
+  return parked?.createdAt !== stored.createdAt || parked.passwordHash !== stored.passwordHash;
+}
+
+/** Read the sign-up behind a link without using it up. */
+export async function peekPendingRegistration(tokenHash: string): Promise<PendingRegistration | null> {
+  const link = await peekMailLink('signup', tokenHash);
+  const stored = fromLink(link);
   const redis = getRedis();
+  if (stored && redis && link.status === 'ok'
+    && await replacedByPreviousVersion(redis, stored, link.createdAt)) return null;
+  if (stored !== undefined) return stored;
+
   if (!redis) return null;
-
   const raw = await redis.get(pendingKey(tokenHash));
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as StoredPendingRegistration;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Re-park a record under its original key with a remaining TTL. Used only by the
- * step-2 verification handler when `createPartner` throws AFTER the single-winner
- * consume already removed the record, so the user can click the same link again.
- * Best-effort; the caller does not depend on it succeeding.
- */
-export async function rewritePendingRegistration(
-  tokenHash: string,
-  record: StoredPendingRegistration,
-  ttlSeconds: number,
-): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-  const ttl = Math.max(1, Math.floor(ttlSeconds));
-  await redis.setex(pendingKey(tokenHash), ttl, JSON.stringify(record));
+  return raw ? newestSignup(openPendingRecord(tokenHash, raw)) : null;
 }

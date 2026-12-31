@@ -11,6 +11,13 @@
  * WHAT IS DELETED
  *   status IN ('resolved','dismissed','false_positive','mitigated')
  *   AND COALESCE(resolved_at, last_vendor_update_at, updated_at) < now() - 180d
+ *   AND updated_at < now() - 180d
+ *
+ * `resolved_at` and `last_vendor_update_at` are the vendor's own times, stored
+ * as the vendor reports them. `updated_at` is the server time Breeze last
+ * wrote the row (every sync that returns it), so the last term means a
+ * vendor time in the past can never age a row Breeze received less than 180
+ * days ago: retention is counted from the later of the two clocks.
  *
  * `open`, `in_progress` and `unknown` rows are NEVER pruned however old they
  * are: a vendor detection that is still live (or that we could not classify)
@@ -31,6 +38,7 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 import {
+  jobBatchBound,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   warnOnRetentionBacklog,
@@ -80,7 +88,7 @@ async function pruneTerminalEdrDetections(input: {
   const statuses = sql.join(PRUNABLE_STATUSES.map((s) => sql`${s}`), sql`, `);
   return pruneInCtidBatches({
     table: 'edr_detections',
-    where: sql`status IN (${statuses}) AND COALESCE(resolved_at, last_vendor_update_at, updated_at) < ${input.cutoff}::timestamptz`,
+    where: sql`status IN (${statuses}) AND COALESCE(resolved_at, last_vendor_update_at, updated_at) < ${input.cutoff}::timestamptz AND updated_at < ${input.cutoff}::timestamptz`,
     batchSize: input.batchSize,
     maxBatches: input.maxBatches,
     label: 'edrDetectionRetention.prune',
@@ -94,8 +102,8 @@ export function createEdrDetectionRetentionWorker(): Worker<RetentionJobData> {
     // each batch commits and releases its locks (see retentionBatch.ts).
     async (job: Job<RetentionJobData>) => {
       const startTime = Date.now();
-      const batchSize = Math.max(1, job.data.batchSize ?? BATCH_SIZE);
-      const maxBatches = Math.max(1, job.data.maxBatches ?? MAX_BATCHES);
+      const batchSize = jobBatchBound(job.data.batchSize, BATCH_SIZE);
+      const maxBatches = jobBatchBound(job.data.maxBatches, MAX_BATCHES);
 
       const { deleted: deletedCount, batches, hasMore } = await pruneTerminalEdrDetections({
         cutoff: cutoffIso(),

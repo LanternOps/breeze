@@ -7,6 +7,7 @@ import {
   rateLimitRetryAfterMs,
   DEFAULT_RATE_LIMIT_DELAY_MS,
   MAX_RATE_LIMIT_DELAY_MS,
+  MAX_RATE_LIMIT_DELAYS,
 } from './accountingJobDelay';
 import { AccountingProviderError } from '../services/accounting/accountingProviderError';
 import { AccountingInvoicePushError } from '../services/accounting/accountingInvoicePushErrors';
@@ -35,6 +36,20 @@ describe('accountingJobDelay', () => {
     expect(rateLimitRetryAfterMs(new Error('x'))).toBeNull();
     expect(rateLimitRetryAfterMs(null)).toBeNull();
     expect(rateLimitRetryAfterMs('rate_limited')).toBeNull();
+  });
+
+  it('stops delaying a job that has been throttled MAX_RATE_LIMIT_DELAYS times, falling back to a normal retry', async () => {
+    const throttled = new Error('still throttled');
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Each throttled run started the job without counting an attempt: started - made - 1 runs were delays.
+    const exhausted = { moveToDelayed: vi.fn(async () => undefined), name: 'push', id: '1',
+      attemptsStarted: MAX_RATE_LIMIT_DELAYS + 2, attemptsMade: 1 };
+    await expect(delayJobForRateLimit({ job: exhausted as any, token: 'tok' }, throttled, 30_000)).rejects.toBe(throttled);
+    expect(exhausted.moveToDelayed).not.toHaveBeenCalled();
+    errorLog.mockRestore();
+    const below = { moveToDelayed: vi.fn(async () => undefined), attemptsStarted: MAX_RATE_LIMIT_DELAYS + 1, attemptsMade: 1 };
+    await expect(delayJobForRateLimit({ job: below as any, token: 'tok' }, throttled, 30_000)).rejects.toMatchObject({ name: 'DelayedError' });
+    expect(below.moveToDelayed).toHaveBeenCalledOnce();
   });
 
   it('moves the job to delayed at now + Retry-After with its lock token, then throws DelayedError', async () => {

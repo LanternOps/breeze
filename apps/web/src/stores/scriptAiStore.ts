@@ -12,6 +12,7 @@ import { extractApiError } from '@/lib/apiError';
 import { decideChatToolExecution, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { i18n } from '@/lib/i18n';
 import type {
+  AiApprovalAskReason,
   AiStreamEvent,
   ScriptBuilderContext,
   ScriptLanguage,
@@ -90,6 +91,8 @@ interface PendingApproval {
   toolName: string;
   input: Record<string, unknown>;
   description: string;
+  /** #11990: why the card asks, as the server's code; the card words it. */
+  askReason?: AiApprovalAskReason;
   /** The approval-security policy refused an approve; the card links the still-pending request to Approvals. */
   policyRefusal?: ChatApprovalPolicyRefusal;
 }
@@ -636,6 +639,7 @@ export function processScriptStreamEvent(
           toolName: event.toolName,
           input: event.input,
           description: event.description,
+          askReason: event.askReason,
         },
       }));
       return { currentAssistantId, snapshotTaken: snapshotTakenThisTurn };

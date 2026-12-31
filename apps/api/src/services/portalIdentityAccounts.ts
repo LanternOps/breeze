@@ -18,6 +18,8 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { portalUserIdentities, portalUsers } from '../db/schema';
 import { linkLoginToContact } from './contacts/loginLink';
+import type { ReportRecipientAuthority } from './contacts/reportRecipientAddress';
+import type { LOGIN_SELF_PROVISIONED_ADDRESS } from './contacts/types';
 import { lockPortalInviteAddresses } from './contacts/portalInvite';
 import { initialPortalAccountState } from './portalAccountState';
 import { PORTAL_GOOGLE_ISSUER, entraIssuer, type IdentityExecutor } from './portalUserIdentities';
@@ -35,6 +37,16 @@ export type CreateIdentityOnlyAccountInput = {
   contactAddress: string | null;
   /** The approving Breeze user, or null for a self-provisioning (instant) sign-in. */
   actorUserId: string | null;
+  /**
+   * `sso_request_approved`: the approving staff member's authority, for the
+   * scheduled-report recipient rule the contact link is held to.
+   */
+  reportRecipientAuthority?: ReportRecipientAuthority;
+  /**
+   * Set only by a sign-in whose own verified address is linked (see
+   * ContactActor); ignored for `sso_request_approved`.
+   */
+  seriesRecipientGrowth?: typeof LOGIN_SELF_PROVISIONED_ADDRESS;
   /**
    * W9 (#11386, plan D4): `scim_provision` / `scim_provision_inactive` — a SCIM
    * POST. The identity is `linked_via = 'scim'` and carries {@link scim}; the
@@ -97,7 +109,20 @@ export async function createIdentityOnlyAccount(
       orgId: input.orgId,
       email: input.contactAddress,
       name: input.name,
-      actor: { userId: input.actorUserId },
+      // An approval is a staff action, judged on the approver's authority
+      // only, never as a sign-in's own address. Any other writer is exempt
+      // (for the portal role alone) only when its caller says the address is
+      // the signing-in person's own verified one; an absent marker is not.
+      actor: input.writer === 'sso_request_approved'
+        ? {
+          userId: input.actorUserId,
+          ...(input.reportRecipientAuthority ? { reportRecipientAuthority: input.reportRecipientAuthority } : {}),
+        }
+        : {
+          userId: input.actorUserId,
+          ...(input.reportRecipientAuthority ? { reportRecipientAuthority: input.reportRecipientAuthority } : {}),
+          ...(input.seriesRecipientGrowth ? { seriesRecipientGrowth: input.seriesRecipientGrowth } : {}),
+        },
       createdVia: 'portal',
       roles: ['portal'],
       unionRoles: ['portal'],

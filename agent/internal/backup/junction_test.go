@@ -132,7 +132,7 @@ func TestRestoreJunctions_AlternateLocation(t *testing.T) {
 		{SourcePath: `C:\Users\a\My Music`, Target: `C:\Users\a\Music`, WinAttrs: 0x6},
 		{SourcePath: `C:\Data\Elsewhere`, Target: `E:\Elsewhere`},
 		{SourcePath: `C:\Users\a\Escape`, Target: `C:\Users\..\..\Windows`},
-	}, false, nil, result)
+	}, false, nil, nil, result)
 
 	if len(*calls) != 1 {
 		t.Fatalf("only the contained junction may be created, got %+v", *calls)
@@ -169,7 +169,7 @@ func TestRestoreJunctions_InPlaceKeepsTargets(t *testing.T) {
 	restoreJunctions(`C:\`, []SnapshotJunction{
 		{SourcePath: `\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy3\Users\a\My Music`, OriginalPath: `C:\Users\a\My Music`, Target: `C:\Users\a\Music`},
 		{SourcePath: `C:\Data`, Target: `D:\Data`},
-	}, false, nil, result)
+	}, false, nil, nil, result)
 	wantRel, _ := restoreRelativePath(`C:\Users\a\My Music`)
 	if len(*calls) != 2 || (*calls)[0].target != `C:\Users\a\Music` || (*calls)[0].relative != wantRel || (*calls)[1].target != `D:\Data` {
 		t.Fatalf("install calls = %+v", *calls)
@@ -184,7 +184,7 @@ func TestRestoreJunctions_ReparseAlongTargetIsRefused(t *testing.T) {
 		return errors.New(`path component "a" is a reparse point`)
 	})
 	result := &RestoreResult{}
-	restoreJunctions(`D:\restore`, []SnapshotJunction{{SourcePath: `C:\Users\a\My Music`, Target: `C:\Users\a\Music`}}, false, nil, result)
+	restoreJunctions(`D:\restore`, []SnapshotJunction{{SourcePath: `C:\Users\a\My Music`, Target: `C:\Users\a\Music`}}, false, nil, nil, result)
 	if len(*calls) != 0 {
 		t.Fatalf("a target that resolves through a reparse point must not get a junction, got %+v", *calls)
 	}
@@ -199,7 +199,7 @@ func TestRestoreJunctions_ReparseAlongTargetIsRefused(t *testing.T) {
 func TestRestoreJunctions_InvalidRecordedTargetIsAFailedEntry(t *testing.T) {
 	calls := stubJunctionInstall(t, nil, nil)
 	result := &RestoreResult{}
-	restoreJunctions(`C:\`, []SnapshotJunction{{SourcePath: `C:\Users\a\x`, Target: `\\attacker\share`}}, false, nil, result)
+	restoreJunctions(`C:\`, []SnapshotJunction{{SourcePath: `C:\Users\a\x`, Target: `\\attacker\share`}}, false, nil, nil, result)
 	if len(*calls) != 0 || result.FilesFailed != 1 || len(result.FailedFiles) != 1 {
 		t.Fatalf("result = %+v calls = %+v", result, *calls)
 	}
@@ -219,7 +219,7 @@ func TestRestoreJunctions_BlockedDirectoryIsAFailedEntry(t *testing.T) {
 			return "Users"
 		}
 		return ""
-	}, result)
+	}, nil, result)
 	if len(*calls) != 1 || !strings.Contains((*calls)[0].target, `Users\b`) {
 		t.Fatalf("only the unblocked junction may be created, got %+v", *calls)
 	}
@@ -231,7 +231,7 @@ func TestRestoreJunctions_BlockedDirectoryIsAFailedEntry(t *testing.T) {
 func TestRestoreJunctions_InstallFailureIsAFailedEntry(t *testing.T) {
 	stubJunctionInstall(t, errors.New("exists and is not a junction"), nil)
 	result := &RestoreResult{}
-	restoreJunctions(`C:\`, []SnapshotJunction{{SourcePath: `C:\Users\a\My Music`, Target: `C:\Users\a\Music`}}, false, nil, result)
+	restoreJunctions(`C:\`, []SnapshotJunction{{SourcePath: `C:\Users\a\My Music`, Target: `C:\Users\a\Music`}}, false, nil, nil, result)
 	if result.FilesFailed != 1 || len(result.FailedFiles) != 1 || result.FailedFiles[0] != `C:\Users\a\My Music` {
 		t.Fatalf("result = %+v", result)
 	}
@@ -248,7 +248,7 @@ func TestRestoreJunctions_UnsupportedHostWarnsOnce(t *testing.T) {
 	skipped := restoreJunctions(`/restore`, []SnapshotJunction{
 		{SourcePath: `C:\a`, Target: `C:\b`},
 		{SourcePath: `C:\c`, Target: `C:\d`},
-	}, false, nil, result)
+	}, false, nil, nil, result)
 	if skipped != 2 || len(*calls) != 0 || result.FilesFailed != 0 || result.FilesRestored != 0 || len(result.Warnings) != 1 ||
 		!strings.Contains(result.Warnings[0], "2 junction(s) not recreated") {
 		t.Fatalf("skipped=%d result=%+v", skipped, result)
@@ -263,7 +263,7 @@ func TestRestoreJunctions_InstallerUnsupportedWarnsOnce(t *testing.T) {
 	restoreJunctions(`C:\`, []SnapshotJunction{
 		{SourcePath: `C:\a`, Target: `C:\b`},
 		{SourcePath: `C:\c`, Target: `C:\d`},
-	}, false, nil, result)
+	}, false, nil, nil, result)
 	if result.FilesFailed != 0 || result.FilesRestored != 0 || len(result.Warnings) != 1 ||
 		!strings.Contains(result.Warnings[0], "2 junction(s) not recreated") {
 		t.Fatalf("result = %+v", result)

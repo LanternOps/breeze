@@ -8,6 +8,78 @@ the PR. It is one local writer: a launchd job on a maintainer machine runs
 one tick every five minutes. It starts in shadow mode, which records
 decisions and writes nothing to GitHub.
 
+### First queue entry for a reviewed commit
+
+`reviewed.mjs` handles first entries separately from the shepherd's retries
+and flaky-test upkeep. The schedule is off by default. Run it from a trusted
+checkout of main on the operator's machine. Keep its state directory private.
+It uses `GH_TOKEN`, `GITHUB_TOKEN` or the active github.com account in `gh`.
+
+Start with a week of read-only observation. A manual scan prints one JSON
+line with current queue depth. Each candidate has a head SHA, green time,
+minutes since both ready and green, and a separate `authorized` flag. `alerts` lists PRs waiting 15
+minutes or longer, including those still needing review authorization. The
+scan sends no messages. Scheduled scans run inside the shepherd’s existing
+request budget and lock. A scan needs 40 calls of headroom and consumes
+only the calls it actually makes, up to 40.
+
+```bash
+node scripts/ci-shepherd/reviewed.mjs
+
+# Optional, for the launchd installation described below
+state=${BREEZE_CI_SHEPHERD_STATE:-$HOME/.local/state/breeze-ci-shepherd}
+mkdir -p "$state"
+printf '%s\n' pilot > "$state/reviewed-mode"
+tail -f "$state/reviewed.log"
+```
+
+Only after reviewing the exact commit, a maintainer or admin can authorize
+that SHA locally. Supply the full 40-character SHA reviewed. Never substitute
+the latest remote head automatically. Approval may precede CI completion.
+Keep release batches manual by withholding or revoking authorization.
+
+```bash
+node scripts/ci-shepherd/reviewed.mjs authorize "$pr" "$reviewed_sha"
+node scripts/ci-shepherd/reviewed.mjs tick     # preview, no writes
+node scripts/ci-shepherd/reviewed.mjs revoke "$pr"   # withdraw approval
+```
+
+To opt in after the pilot, choose a manual tick or the local scheduler.
+The operator must use the same GitHub account and state directory that
+authorized the head. Scheduled scans run only after a healthy shepherd tick.
+Enqueue requires both local opt-in and an existing repository
+`CI_SHEPHERD_MODE=act`. An unset mode, `shadow` or `off` prevents writes.
+Changing the repository mode also affects the regular shepherd, including
+retries and issue updates. Apply ticks examine only authorized PRs and
+verify both active branch rules immediately before enqueue. The scheduler
+falls back to a read-only scan in shadow mode.
+
+```bash
+node scripts/ci-shepherd/reviewed.mjs tick --apply    # one manual tick
+printf '%s\n' apply > "$state/reviewed-mode"          # enable scheduled entries
+printf '%s\n' off > "$state/reviewed-mode"            # disable the schedule
+```
+
+Only same-repository PRs into main qualify. A new head invalidates the
+approval. A force-push, new label, review event, return to draft, base change,
+closure or previous queue attempt also invalidates it. For a hold, revoke
+locally or use `ci-shepherd:hold`. The PR must have no outstanding review
+requests, requested changes or unresolved threads. The helper checks a clean
+merge state, a successful rollup, and successful CI Success and CI Gate jobs
+in the completed PR workflows. Missing or ambiguous data blocks enqueue.
+
+Approvals expire after 12 hours. Each apply tick re-reads GitHub and enqueues
+at most one eligible PR, oldest waiting first, with at least five minutes
+between attempts. GitHub checks the expected head atomically. An approval is
+consumed before sending the mutation. If the request times out, check GitHub
+before authorizing again. Prior queue entries stay with the regular shepherd
+or a human. No direct merge or administrative override is available.
+
+`$state/reviewed/approvals.json` stores approvals without credentials.
+`$state/reviewed/events.jsonl` records authorizations, revocations, attempts
+and confirmed entries. For confirmed entries compare `approvalToEnqueueMs`
+with `greenToEnqueueMs` to distinguish review delays from queue handoff time.
+
 ### Modes
 
 The repo variable `CI_SHEPHERD_MODE` sets the mode.
@@ -248,6 +320,8 @@ The rows are the spec's table, with its baselines and targets:
 |---|---|
 | Queue run time-to-green p50 / p90 | green `CI` merge_group runs: `updated_at − run_started_at` |
 | Queue latency p50 / p90 | per PR merged that week: the merged head's first add to the queue → its `merged` removal. The head's arrival is its first non-queue CI run. |
+| Queue latency by merge_group run count | Same interval split by one or multiple workflow IDs, including cancellations and failures. Waits spanning the week boundary and ambiguous counts are shown as unknown. |
+| Approval and green to enqueue p50 / p90 | Only shown for confirmed local entries in the reviewed pilot. Both intervals end at GitHub's enqueue timestamp. |
 | PR run time-to-green p50 / p90 | green `CI` pull_request runs, every k-th past 300 |
 | Queue failures that were flake/infra/external | `failed_checks` removals by class from `decisions.jsonl`; a removal with no logged class is classified now. infra, known_flake, suspected_flake and timeout count. |
 | Queue runner-hours / week | Σ job durations (every attempt) over all merge_group CI runs |
@@ -264,6 +338,21 @@ scaled by population over sample size. A week gets one comment, so it is
 not spent on a transient failure: when any read failed, the attempt is
 retried an hour later, and only the 6th attempt posts with those rows
 `unavailable`. Each failed read is in the tick summary's errors.
+
+To find recurring retry failures by test ID, group the week's local sightings.
+This covers untouched tests recorded by the shepherd. Inspect the original
+`flake-report-*` artifacts for failures on changed tests or missing data.
+
+```bash
+state=${BREEZE_CI_SHEPHERD_STATE:-$HOME/.local/state/breeze-ci-shepherd}
+jq -s --arg from "$week_start_utc" --arg to "$next_week_utc" '
+  map(select(.at >= $from and .at < $to and .untouched == true))
+  | unique_by(.run, .attempt, .job, .runner, .id)
+  | group_by(.runner, .id)
+  | map({runner: .[0].runner, id: .[0].id, sightings: length,
+         outcomes: (group_by(.kind) | map({kind: .[0].kind, count: length}))})
+  | sort_by(-.sightings)' "$state/sightings.jsonl"
+```
 
 To see a week without posting it (read-only; up to 4000 calls of the
 operator's 5,000/h):

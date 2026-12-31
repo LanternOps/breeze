@@ -90,6 +90,53 @@ export function isDiscoveryTargetAuthorized(address: string, snapshot: Pick<Disc
   return !excluded.check(address, type);
 }
 
+export type DiscoveryJobTargets = Pick<DiscoveryTopologyDispatch, 'includedTargets' | 'excludedTargets'>;
+const NO_DISCOVERY_TARGETS: DiscoveryJobTargets = { includedTargets: [], excludedTargets: [] };
+/**
+ * The scan targets the server recorded for a discovery job, never taken from
+ * the uploaded result: the dispatch snapshot persisted on the job when it has
+ * one, otherwise the ranges and exclusions of the job's own profile (the same
+ * values the scan command was built from). A malformed snapshot, or no job or
+ * profile, allows no target.
+ */
+export function discoveryJobTargets(
+  job: { topologyDispatch: unknown } | null | undefined,
+  profile: { subnets: readonly string[] | null; excludeIps: readonly string[] | null } | null | undefined,
+): DiscoveryJobTargets {
+  return readDiscoveryJobTargets(job, profile).targets;
+}
+
+/**
+ * `discoveryJobTargets`, plus whether the job carried a snapshot this server
+ * cannot read (malformed, or written by another snapshot version). Such a job
+ * allows no target; the caller reports it, once per job.
+ */
+export function readDiscoveryJobTargets(
+  job: { topologyDispatch: unknown } | null | undefined,
+  profile: { subnets: readonly string[] | null; excludeIps: readonly string[] | null } | null | undefined,
+): { targets: DiscoveryJobTargets; unreadableSnapshot: { version: number | null } | null } {
+  if (!job) return { targets: NO_DISCOVERY_TARGETS, unreadableSnapshot: null };
+  if (job.topologyDispatch != null) {
+    const parsed = discoveryTopologyDispatchSchema.safeParse(job.topologyDispatch);
+    if (parsed.success) {
+      return {
+        targets: { includedTargets: parsed.data.includedTargets, excludedTargets: parsed.data.excludedTargets },
+        unreadableSnapshot: null,
+      };
+    }
+    const raw = job.topologyDispatch;
+    const version = raw && typeof raw === 'object' && !Array.isArray(raw) && Number.isInteger((raw as { version?: unknown }).version)
+      ? (raw as { version: number }).version
+      : null;
+    return { targets: NO_DISCOVERY_TARGETS, unreadableSnapshot: { version } };
+  }
+  if (!profile) return { targets: NO_DISCOVERY_TARGETS, unreadableSnapshot: null };
+  return {
+    targets: { includedTargets: trimmedSorted(profile.subnets), excludedTargets: trimmedSorted(profile.excludeIps) },
+    unreadableSnapshot: null,
+  };
+}
+
 type ProfileRow = typeof discoveryProfiles.$inferSelect;
 /**
  * Build and persist the dispatch snapshot for one job. Must run inside a DB

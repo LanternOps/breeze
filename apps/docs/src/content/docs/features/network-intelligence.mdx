@@ -189,9 +189,12 @@ Both policies can be set simultaneously. A device that matches either condition 
 | `acknowledgedAt` | timestamp | When acknowledgment occurred |
 | `alertId` | UUID | Linked alert, if one was created |
 | `linkedDeviceId` | UUID | Linked enrolled Breeze device, if resolved |
+| `assetId` | UUID | The network asset the change is about, in the answer of `GET /network/changes` only. `null` unless exactly one asset of the same organization and site has the address now, and also when that asset reports another MAC address |
 | `notes` | text | Operator notes (up to 2,000 characters) |
 
 ### Viewing Change Events
+
+In the **Changes** tab, the name of a change opens its network asset. The name stays plain text when no single asset has the address of the change today.
 
 List change events with filters:
 

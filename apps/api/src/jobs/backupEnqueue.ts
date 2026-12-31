@@ -6,10 +6,13 @@
  */
 
 import { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
-import { db } from '../db';
-import { backupConfigs } from '../db/schema';
+import { and, eq, isNull } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { backupConfigs, backupJobs } from '../db/schema';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
+import { enqueueOrReplaceStale, isReusableState } from '../services/bullmqUtils';
+import { readReceivedResult, withoutNulCharacters } from '../services/backupReceivedResult';
+import { isBullMQConnectionDown } from '../services/redis';
 import {
   backupQueueJobDataSchema,
   type BackupQueueJobData,
@@ -18,23 +21,6 @@ import {
 } from './queueSchemas';
 
 const BACKUP_QUEUE = 'backup';
-
-/**
- * Retrying options for the queue's IDEMPOTENT work.
- *
- * `process-results` re-applies the same agent payload to the same job row, so
- * replaying it after a transient DB/Redis blip converges on the same state —
- * retrying is a straight win there.
- *
- * NOT for `dispatch-backup`: see {@link DISPATCH_JOB_OPTIONS}.
- */
-const PRIVILEGED_JOB_OPTIONS = {
-  attempts: 3,
-  backoff: {
-    type: 'exponential' as const,
-    delay: 1_000,
-  },
-};
 
 /**
  * One-shot options for `dispatch-backup` (#4137).
@@ -60,6 +46,13 @@ const PRIVILEGED_JOB_OPTIONS = {
  */
 const DISPATCH_JOB_OPTIONS = {
   attempts: 1,
+};
+
+/** The same, for the ids that are kept after the job ends. */
+const DISPATCH_QUEUE_OPTIONS = {
+  ...DISPATCH_JOB_OPTIONS,
+  removeOnComplete: { count: 50 },
+  removeOnFail: { count: 100 },
 };
 
 /**
@@ -97,6 +90,7 @@ export interface ProcessResultsResult {
   snapshotId?: string;
   filesBackedUp?: number;
   bytesBackedUp?: number;
+  uploadedBytes?: number;
   warning?: string;
   // Partial-success count and incremental dedup accounting. Must ride the
   // queue payload: the persistence layer only writes what arrives here, and
@@ -204,40 +198,97 @@ export async function enqueueBackupDispatch(
   orgId: string,
   deviceId: string,
   meta: QueueActorMeta = SYSTEM_DISPATCH_META,
-  options: { catchUpUntil?: string } = {},
+  options: { catchUpUntil?: string; seedSeriesId?: string } = {},
 ): Promise<string> {
   const queue = getBackupQueue();
+  const dispatchId = dispatchQueueJobId(jobId);
+  if (options.seedSeriesId) {
+    const existing = await queue.getJob(dispatchId);
+    if (existing) {
+      if (await existing.getState() !== 'failed') return dispatchId;
+      // A monitor selection may predate the failure. Only retry if dispatch
+      // still hasn't admitted the slice (see createSeedContinuation).
+      const [pending] = await withSystemDbAccessContext(() => db.select({ id: backupJobs.id })
+        .from(backupJobs).where(and(
+          eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId),
+          eq(backupJobs.configId, configId), eq(backupJobs.deviceId, deviceId),
+          eq(backupJobs.seedSeriesId, options.seedSeriesId!),
+          eq(backupJobs.type, 'incremental'), eq(backupJobs.status, 'pending'),
+          isNull(backupJobs.seedOrdinal), isNull(backupJobs.startedAt), isNull(backupJobs.catchUpUntil),
+        )).limit(1));
+      if (pending) {
+        // BullMQ atomically moves only a failed id to waiting, retaining
+        // the original approval generation. Start a fresh one-shot so the
+        // worker still refuses stalled redeliveries within this attempt.
+        // If configuration changed since that generation, the worker
+        // fails closed with backup_config_changed.
+        try {
+          await existing.retry('failed', {resetAttemptsStarted: true, resetAttemptsMade: true});
+        } catch (error) {
+          // A racing monitor may already have recovered this dispatch.
+          const state = await existing.getState();
+          if (state === 'unknown' || state === 'failed') throw error;
+        }
+      }
+      return dispatchId;
+    }
+  }
+  const job = await queue.add(
+    'dispatch-backup',
+    await dispatchPayload(jobId, configId, orgId, deviceId, meta, options.catchUpUntil),
+    { jobId: dispatchId, ...DISPATCH_QUEUE_OPTIONS },
+  );
+  return job.id!;
+}
+
+/** BullMQ id of a job's first dispatch. */
+function dispatchQueueJobId(jobId: string): string {
+  return `backup-dispatch-${jobId}`;
+}
+
+async function dispatchPayload(
+  jobId: string,
+  configId: string,
+  orgId: string,
+  deviceId: string,
+  meta: QueueActorMeta,
+  catchUpUntil: string | undefined,
+): Promise<BackupQueueJobData> {
+  return dispatchPayloadOf({ jobId, configId, orgId, deviceId }, await currentConfigGeneration(orgId, configId), meta, catchUpUntil);
+}
+
+async function currentConfigGeneration(orgId: string, configId: string): Promise<number | undefined> {
   // Site-ceiling gate contract §3: snapshot the config's CURRENT
   // approval_generation at enqueue time. backupWorker's dispatch precheck
   // compares this against the freshly-reloaded row and fails the job closed
   // (backup_config_changed) if the config was edited after this job was
   // queued — the scheduler's next tick then re-enqueues against the new
   // generation.
-  const [configRow] = await db
+  // The callers have committed the job. Release this separate read
+  // transaction too before waiting on the queue.
+  const [configRow] = await withSystemDbAccessContext(() => db
     .select({ approvalGeneration: backupConfigs.approvalGeneration })
     .from(backupConfigs)
-    .where(eq(backupConfigs.id, configId))
-    .limit(1);
-  const payload = backupQueueJobDataSchema.parse(withQueueMeta({
+    .where(and(eq(backupConfigs.orgId, orgId), eq(backupConfigs.id, configId)))
+    .limit(1));
+  return configRow?.approvalGeneration;
+}
+
+function dispatchPayloadOf(
+  { jobId, configId, orgId, deviceId }: { jobId: string; configId: string; orgId: string; deviceId: string },
+  configGeneration: number | undefined,
+  meta: QueueActorMeta,
+  catchUpUntil: string | undefined,
+): BackupQueueJobData {
+  return backupQueueJobDataSchema.parse(withQueueMeta({
     type: 'dispatch-backup' as const,
     jobId,
     configId,
     orgId,
     deviceId,
-    configGeneration: configRow?.approvalGeneration,
-    ...(options.catchUpUntil ? { catchUpUntil: options.catchUpUntil } : {}),
+    configGeneration,
+    ...(catchUpUntil ? { catchUpUntil } : {}),
   }, meta));
-  const job = await queue.add(
-    'dispatch-backup',
-    payload,
-    {
-      jobId: `backup-dispatch-${jobId}`,
-      ...DISPATCH_JOB_OPTIONS,
-      removeOnComplete: { count: 50 },
-      removeOnFail: { count: 100 },
-    }
-  );
-  return job.id!;
 }
 
 type DispatchBackupQueueData = Extract<BackupQueueJobData, { type: 'dispatch-backup' }>;
@@ -341,34 +392,140 @@ export async function enqueueBackupCatchUpDispatch(row: {
   return job.id!;
 }
 
-export async function enqueueBackupResults(
+export type BackupResultsJob = Extract<BackupQueueJobData, { type: 'process-results' }>;
+
+/** The queue entry that records a backup result. Throws a ZodError for a result the queue would refuse. */
+export function buildBackupResultsJob(
   jobId: string,
   orgId: string,
   deviceId: string,
   result: ProcessResultsResult,
   meta: QueueActorMeta = AGENT_RESULT_META,
   options: { dispatchExpectationVerified?: true } = {},
-): Promise<string> {
-  const queue = getBackupQueue();
-  const payload = backupQueueJobDataSchema.parse(withQueueMeta({
+): BackupResultsJob {
+  return backupQueueJobDataSchema.parse(withQueueMeta({
     type: 'process-results' as const,
     jobId,
     orgId,
     deviceId,
-    result: withBlankOptionalStringsAbsent(result),
+    result: withoutNulCharacters(withBlankOptionalStringsAbsent(result)),
     ...(options.dispatchExpectationVerified ? { dispatchExpectationVerified: true as const } : {}),
-  }, meta));
-  const job = await queue.add(
-    'process-results',
-    payload,
+  }, meta)) as BackupResultsJob;
+}
+
+const backupResultQueueJobId = (jobId: string) => `backup-result-${jobId}`;
+
+/**
+ * Hands the stored result of a job to the queue, in the entry that the version
+ * before this one uses too (name, id, contents and tries). So a result that was
+ * acknowledged is recorded whichever of the two serves the queue, also after a
+ * return to that version. A worker of this version takes the result from the job
+ * row (backupWorker recordStoredResult) and leaves the waiting between two tries
+ * to the sweep (jobs/backupResultSweep.ts).
+ *
+ * A waiting or running entry stays as it is; a finished or failed one is
+ * replaced. The queue is asked first and the result, up to 5 MB, read after: a
+ * call that waits for Redis holds an id. A stored result that does not fit the
+ * entry goes by its id, and the worker reports why.
+ */
+export async function enqueueStoredBackupResult(jobId: string): Promise<void> {
+  if (await storedBackupResultState(jobId) === 'in_hand') return;
+  const stored = await withSystemDbAccessContext(() => readReceivedResult(jobId));
+  if (!stored) return;
+  const entry = backupResultsJobOf(jobId, stored) ?? backupQueueJobDataSchema.parse({ type: 'record-backup-result', jobId });
+  await enqueueOrReplaceStale(
+    getBackupQueue(),
+    entry.type,
+    backupResultQueueJobId(jobId),
+    entry,
     {
-      jobId: `backup-result-${jobId}`,
-      ...PRIVILEGED_JOB_OPTIONS,
-      removeOnComplete: { count: 50 },
-      removeOnFail: { count: 100 },
-    }
+      attempts: 3, backoff: { type: 'exponential', delay: 1000 },
+      removeOnComplete: { count: 50 }, removeOnFail: { count: 100 },
+    },
+    '[BackupWorker]',
   );
-  return job.id!;
+}
+
+function backupResultsJobOf(jobId: string, stored: { orgId: string; deviceId: string; result: string }): BackupQueueJobData | null {
+  try {
+    return backupQueueJobDataSchema.parse(withQueueMeta({
+      type: 'process-results' as const, jobId, orgId: stored.orgId, deviceId: stored.deviceId, result: JSON.parse(stored.result),
+      // Only the first result of a job that was sent is ever stored.
+      dispatchExpectationVerified: true as const,
+    }, AGENT_RESULT_META));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The same, right after a result was stored, without waiting for the queue: a
+ * call to it can wait for as long as Redis is away. With the connection known
+ * to be down it is not tried. Either way the sweep takes the result.
+ */
+export function queueStoredBackupResult(jobId: string): void {
+  if (isBullMQConnectionDown()) return;
+  void runOutsideDbContext(() => enqueueStoredBackupResult(jobId)).catch((err: unknown) => {
+    console.error(`[BackupWorker] The result of backup job ${jobId} is stored but could not be queued; the sweep offers it again:`, err);
+  });
+}
+
+/** Where the entry of a stored result stands: still in the queue's hands, failed, or neither. */
+export async function storedBackupResultState(jobId: string): Promise<'in_hand' | 'failed' | 'gone'> {
+  const existing = await getBackupQueue().getJob(backupResultQueueJobId(jobId));
+  if (!existing) return 'gone';
+  const state = await existing.getState();
+  return isReusableState(state) ? 'in_hand' : state === 'failed' ? 'failed' : 'gone';
+}
+
+/** Every BullMQ id under which the dispatch of a job may wait. */
+function dispatchQueueJobIds(jobId: string): string[] {
+  const ids = [dispatchQueueJobId(jobId), catchUpQueueJobId(jobId)];
+  for (let attempt = 1; attempt <= BACKUP_CAPABILITY_WAIT_MAX_ATTEMPTS; attempt++) {
+    ids.push(capabilityWaitQueueJobId(jobId, attempt));
+  }
+  return ids;
+}
+
+/** A dispatch that ran and failed was not lost. It is tried again, but not on every pass. */
+const FAILED_DISPATCH_PAUSE_MS = 10 * 60_000;
+
+/**
+ * Queue the dispatch of a job again because no entry of the queue has it any
+ * more (jobs/backupDispatchSweep.ts). Returns false when one still does, or has
+ * just failed, or when `stillLost` says no. It is asked after the queue: a
+ * dispatch that has ended has committed what it did to the job.
+ */
+export async function offerBackupDispatch(
+  job: { jobId: string; configId: string; orgId: string; deviceId: string },
+  stillLost: () => Promise<{ configGeneration: number; catchUpUntil?: string } | null>,
+): Promise<boolean> {
+  const queue = getBackupQueue();
+  const inHand = async (id: string) => {
+    const existing = await queue.getJob(id);
+    if (!existing) return false;
+    const state = await existing.getState();
+    return isReusableState(state)
+      || (state === 'failed' && (existing.finishedOn ?? 0) > Date.now() - FAILED_DISPATCH_PAUSE_MS);
+  };
+  // Nearly every job that waits its turn stops here. The other ids are asked for in one call.
+  const [first, ...others] = dispatchQueueJobIds(job.jobId);
+  if (await inHand(first!)) return false;
+  const client = await queue.client as unknown as { exists: (...keys: string[]) => Promise<number> };
+  if (await client.exists(...others.map((id) => queue.toKey(id))) > 0) {
+    if ((await Promise.all(others.map(inHand))).includes(true)) return false;
+  }
+  const current = await stillLost();
+  if (!current) return false;
+  await enqueueOrReplaceStale(
+    queue,
+    'dispatch-backup',
+    dispatchQueueJobId(job.jobId),
+    dispatchPayloadOf(job, current.configGeneration, SYSTEM_DISPATCH_META, current.catchUpUntil),
+    DISPATCH_QUEUE_OPTIONS,
+    '[BackupWorker]',
+  );
+  return true;
 }
 
 /**
@@ -380,11 +537,7 @@ export async function enqueueBackupResults(
  */
 export async function removeQueuedBackupDispatch(jobId: string): Promise<boolean> {
   const queue = getBackupQueue();
-  const ids = [`backup-dispatch-${jobId}`, catchUpQueueJobId(jobId)];
-  for (let attempt = 1; attempt <= BACKUP_CAPABILITY_WAIT_MAX_ATTEMPTS; attempt++) {
-    ids.push(capabilityWaitQueueJobId(jobId, attempt));
-  }
-  const candidates = await Promise.all(ids.map((id) => queue.getJob(id)));
+  const candidates = await Promise.all(dispatchQueueJobIds(jobId).map((id) => queue.getJob(id)));
 
   let removed = false;
   for (const queuedJob of candidates) {
@@ -395,4 +548,10 @@ export async function removeQueuedBackupDispatch(jobId: string): Promise<boolean
     removed = true;
   }
   return removed;
+}
+
+export function backupDispatchErrorCode(error: unknown): string {
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  const reason = code ?? name;
+  return typeof reason === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(reason) ? reason : 'Error';
 }

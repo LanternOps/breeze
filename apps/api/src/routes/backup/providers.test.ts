@@ -378,6 +378,17 @@ describe('backup provider connection routes', () => {
       expect(res.status).toBe(403);
     });
 
+    it('shows no internal text that an earlier sync stored', async () => {
+      dbState.connections = [connectionRow({
+        lastSyncStatus: 'error',
+        lastSyncError: `[backup-provider-reauth] connection ${CONNECTION_ID} has no vendor root id — re-test the connection`,
+      })];
+      const res = await app.request('/backup/providers/connections');
+      const { lastSyncError } = (await res.json()).data[0];
+      expect(lastSyncError).toMatch(/Test the connection, then sync again/);
+      expect(lastSyncError).not.toContain(CONNECTION_ID);
+    });
+
     it('still allows a partner caller with restricted org access to READ the list', async () => {
       // Deviation from the plan's literal test (which asserted 403 here): the
       // plan's own `resolveProviderPartnerId` doc comment and

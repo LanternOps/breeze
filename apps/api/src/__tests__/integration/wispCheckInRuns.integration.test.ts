@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { aiAgentRuns, aiAgents, devices, wispCheckIns, wispGrantRevisions, wispGrants, wispThreadPosts } from '../../db/schema';
+import { aiAgentRuns, aiAgents, devices, scriptExecutions, scripts, wispCheckIns, wispGrantRevisions, wispGrants, wispThreadPosts } from '../../db/schema';
 import type { GrantCeiling } from '../../services/wisp/grantAuthority';
 
 const h = vi.hoisted(() => ({
@@ -140,7 +140,7 @@ async function seed() {
 type Fx = Awaited<ReturnType<typeof seed>>;
 
 /** The ai_agent_runs row an admission writes for a check-in (org + dedupe key), in `status`. */
-async function insertRun(fx: Fx, checkInId: string, o: { status?: string; summary?: string | null; dedupeKey?: string } = {}) {
+async function insertRun(fx: Fx, checkInId: string, o: { status?: string; summary?: string | null; dedupeKey?: string; evidence?: Record<string, unknown> } = {}) {
   return withSystemDbAccessContext(async () => {
     const [run] = await db.insert(aiAgentRuns).values({
       agentId: fx.agentId,
@@ -153,7 +153,7 @@ async function insertRun(fx: Fx, checkInId: string, o: { status?: string; summar
       profile: 'assessment',
       grantId: fx.grantId,
       grantRevisionId: fx.revisionId,
-      triggerRef: { wisp: { grantId: fx.grantId, grantRevisionId: fx.revisionId, reason: { kind: 'check_in', checkInId, instruction: INSTRUCTION, evidence: null }, watermark: null } },
+      triggerRef: { wisp: { grantId: fx.grantId, grantRevisionId: fx.revisionId, reason: { kind: 'check_in', checkInId, instruction: INSTRUCTION, evidence: o.evidence ?? null }, watermark: null } },
       status: (o.status ?? 'queued') as never,
       summary: o.summary ?? null,
     }).returning({ id: aiAgentRuns.id });
@@ -162,8 +162,8 @@ async function insertRun(fx: Fx, checkInId: string, o: { status?: string; summar
 }
 
 /** The stub admission: writes the run row a real admission would and returns its id. */
-function admitting(fx: Fx) {
-  h.enqueueAssessment.mockImplementation(async (input: { reason: { checkInId: string } }) => ({ runId: await insertRun(fx, input.reason.checkInId) }));
+function admitting(fx: Fx, evidence?: Record<string, unknown>) {
+  h.enqueueAssessment.mockImplementation(async (input: { reason: { checkInId: string } }) => ({ runId: await insertRun(fx, input.reason.checkInId, { evidence }) }));
 }
 
 const scheduleRun = (fx: Fx, now: Date, o: { dueInMs?: number; context?: { subject: { kind: 'device'; id: string } } | null; trigger?: { kind: 'device_online' | 'run_settled'; subjectId: string } } = {}) =>
@@ -191,9 +191,10 @@ const setRun = (runId: string, values: Partial<typeof aiAgentRuns.$inferInsert>)
 const makeDue = (id: string, now: Date) => withSystemDbAccessContext(() =>
   db.update(wispCheckIns).set({ createdAt: new Date(now.getTime() - 20 * MIN), dueAt: new Date(now.getTime() - MIN) }).where(eq(wispCheckIns.id, id)));
 
-async function firedRunning(fx: Fx) {
+/** `evidence` is on the run from its insert, as admission writes it: `trigger_ref` is immutable. */
+async function firedRunning(fx: Fx, evidence?: Record<string, unknown>) {
   const now = new Date();
-  admitting(fx);
+  admitting(fx, evidence);
   const row = await scheduleRun(fx, now);
   await makeDue(row.id, now);
   expect(await fireCheckIn(row.id, now)).toBe('running');
@@ -467,6 +468,30 @@ describe('firing a run check-in', () => {
     expect(call.reason.subject).toEqual({ kind: 'run_settled', id: watched });
   });
 
+  // A script just approved has no execution yet, so Wisp sets a timed check-in
+  // that names it (checkInScriptRun.ts).
+  runDb('a timed run check-in whose instruction names a script run admits with it as the subject and its result as evidence', async () => {
+    const fx = await seed();
+    const exec = await withSystemDbAccessContext(async () => {
+      const [script] = await db.insert(scripts).values({
+        orgId: fx.org.id, name: `scan-${randomUUID().slice(0, 8)}`, osTypes: ['windows'], language: 'powershell', content: 'Get-Date',
+      }).returning({ id: scripts.id });
+      const [run] = await db.insert(scriptExecutions).values({
+        scriptId: script!.id, deviceId: fx.device.id, orgId: fx.org.id, status: 'completed', exitCode: 0, stdout: 'RESULT: OK', completedAt: new Date(),
+      }).returning({ id: scriptExecutions.id });
+      return run!.id;
+    });
+    admitting(fx);
+    const now = new Date();
+    const row = await scheduleRun(fx, now, { context: { subject: { kind: 'device', id: fx.device.id } } });
+    await withSystemDbAccessContext(() => db.update(wispCheckIns).set({ instruction: `Did run ${exec.slice(0, 8)} print RESULT: OK?` }).where(eq(wispCheckIns.id, row.id)));
+    await makeDue(row.id, now);
+    expect(await fireCheckIn(row.id, now)).toBe('running');
+    const { reason } = h.enqueueAssessment.mock.calls[0]![0] as { reason: { evidence: unknown; subject?: unknown } };
+    expect(reason.subject).toEqual({ kind: 'script_finished', id: exec });
+    expect(reason.evidence).toMatchObject({ kind: 'script_finished', status: 'completed', exitCode: 0, outputHead: 'RESULT: OK' });
+  });
+
   runDb('a running row is never prepended to a turn', async () => {
     const fx = await seed();
     const { row } = await firedRunning(fx);
@@ -495,6 +520,16 @@ describe('posting the settled run', () => {
     expect(await rowOf(row.id)).toMatchObject({ status: 'consumed' });
     // Consumed: nothing left for the next turn.
     expect(await withSystemDbAccessContext(() => loadFiredCheckIns(fx.grantId, fx.user.id))).toEqual([]);
+  });
+
+  runDb('a run that wrote no answer posts what the script returned, off its own trigger_ref', async () => {
+    const fx = await seed();
+    const { runId } = await firedRunning(fx, {
+      kind: 'script_finished', status: 'completed', at: new Date().toISOString(), exitCode: 0, outputHead: 'step 1\nRESULT: OK',
+    });
+    await setRun(runId, { status: 'completed', summary: null, finishedAt: new Date() });
+    expect(await postCheckInRunResult(runId)).toBe('posted');
+    expect((await postsFor(fx.thread.id))[0]!.body).toBe('The script finished with exit code 0; the last line it printed was "RESULT: OK".');
   });
 
   runDb('a run awaiting approval posts its summary with the waiting note, once, and is consumed', async () => {

@@ -117,6 +117,7 @@ describe('triggerUserRiskRecompute', () => {
       skipped: false,
       appended: 0,
       deduped: 0,
+      refused: 0,
       failed: 0,
       candidates: {
         offHoursMassScripts: 0,
@@ -306,6 +307,7 @@ describe('triggerUserRiskRecompute', () => {
       autoTrainingAssigned: 0,
       signalsAppended: 0,
       signalsDeduped: 0,
+      signalsRefused: 0,
       publishedHigh: 0,
       publishedSpikes: 0,
       publishFailures: 0,
@@ -352,6 +354,7 @@ describe('triggerUserRiskRecompute', () => {
       skipped: false,
       appended: 2,
       deduped: 1,
+      refused: 3,
       failed: 0,
       candidates: {
         offHoursMassScripts: 1,
@@ -387,6 +390,8 @@ describe('triggerUserRiskRecompute', () => {
       autoTrainingAssigned: 2,
       signalsAppended: 2,
       signalsDeduped: 1,
+      // Signals for users who are not active members: counted beside the appended ones.
+      signalsRefused: 3,
       publishedHigh: 1,
       publishedSpikes: 0,
       publishFailures: 0,
@@ -474,5 +479,27 @@ describe('triggerUserRiskRecompute', () => {
     ).rejects.toThrow(/failed to publish 1 risk event/);
     expect(appendUserRiskSignalEvent).toHaveBeenCalled();
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('records nothing, recomputes nothing and publishes nothing when the event subject is not a member of the org', async () => {
+    vi.mocked(appendUserRiskSignalEvent).mockResolvedValue(null);
+    createUserRiskWorker();
+
+    const result = await workerProcessors[0]!({
+      data: {
+        type: 'process-signal-event',
+        orgId: 'org-1',
+        userId: 'user-elsewhere',
+        eventType: 'suspicious_login',
+        severity: 'high',
+        description: 'Suspicious login',
+        queuedAt: '2026-03-31T12:00:00.000Z',
+      },
+    });
+
+    expect(appendUserRiskSignalEvent).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-1', userId: 'user-elsewhere' }));
+    expect(computeAndPersistUserRiskForUser).not.toHaveBeenCalled();
+    expect(publishUserRiskScoreEvents).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ orgId: 'org-1', userId: 'user-elsewhere', eventId: null, skipped: true, recomputed: false });
   });
 });

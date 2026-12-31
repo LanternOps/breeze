@@ -7,12 +7,10 @@
  * system-drive days join a forecast.
  *
  * Everything here is pure except `loadLegacySystemDrivePoints`, which reads
- * `metric_rollups` through the ambient `db` (the caller's access context).
+ * the daily rollups through `metricsStore`, on the ambient `db` (the caller's access context).
  */
 import { osRootScanPath } from '@breeze/shared';
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
-import { db } from '../db';
-import { metricRollups } from '../db/schema';
+import { dailyDiskRollups } from './metricsStore';
 import { gbToBytes } from './deviceVolumeHistory';
 import { MIN_WEEKLY_DIFFS, weeklyRates, type ForecastInput, type ForecastPoint } from './volumeForecast';
 
@@ -134,8 +132,6 @@ export function legacyFreeBytes(usedGb: number, percent: number): number | null 
   return Math.round(gbToBytes(usedGb) * (100 - percent) / percent);
 }
 
-const DAY_BUCKET_SECONDS = 86_400;
-const LEGACY_METRICS = ['disk_used_gb', 'disk_percent'] as const;
 const LEGACY_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** An aggregate read through `sql<>` is not mapped by Drizzle: accept a finite number or a numeric string. */
@@ -158,29 +154,11 @@ export async function loadLegacySystemDrivePoints(
   orgId: string, deviceId: string, startDay: string, endDayExclusive: string,
 ): Promise<Array<{ day: string; freeBytes: number }>> {
   if (endDayExclusive <= startDay) return [];
-  // bucket_start is `timestamp` without zone; to_char keeps the day out of any JavaScript Date.
-  const dayExpr = sql<string>`to_char(${metricRollups.bucketStart}, 'YYYY-MM-DD')`;
-  const rows = await db
-    .select({
-      day: dayExpr,
-      usedGb: sql<unknown>`max(${metricRollups.avgValue}) filter (where ${metricRollups.metricName} = 'disk_used_gb')`,
-      percent: sql<unknown>`max(${metricRollups.avgValue}) filter (where ${metricRollups.metricName} = 'disk_percent')`,
-    })
-    .from(metricRollups)
-    .where(and(
-      eq(metricRollups.orgId, orgId),
-      eq(metricRollups.deviceId, deviceId),
-      eq(metricRollups.sourceTable, 'device_metrics'),
-      eq(metricRollups.metricType, 'disk'),
-      eq(metricRollups.bucketSeconds, DAY_BUCKET_SECONDS),
-      inArray(metricRollups.metricName, [...LEGACY_METRICS]),
-      sql`${metricRollups.sampleCount} > 0`,
-      sql`${metricRollups.avgValue} is not null`,
-      gte(metricRollups.bucketStart, sql`${startDay}::date`),
-      lt(metricRollups.bucketStart, sql`${endDayExclusive}::date`),
-    ))
-    .groupBy(dayExpr)
-    .orderBy(dayExpr);
+  // Whole UTC days; the module compares them as dates.
+  const rows = await dailyDiskRollups(
+    { orgIds: [orgId], deviceIds: [deviceId] },
+    { from: new Date(`${startDay}T00:00:00.000Z`), to: new Date(`${endDayExclusive}T00:00:00.000Z`) },
+  );
 
   const out: Array<{ day: string; freeBytes: number }> = [];
   for (const row of rows) {

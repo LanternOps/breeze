@@ -21,10 +21,11 @@ func TestSupportSessionStateFilesStayInItsFolder(t *testing.T) {
 		t.Fatalf("SecureUserWorkspace: %v", err)
 	}
 	h := &Heartbeat{}
+	outboxDir, _ := resultOutboxDir()
 	for name, p := range map[string]string{
-		"ipStatePath":           h.ipStatePath(),
-		"reliabilityStatePath":  h.reliabilityStatePath(),
-		"backupResultOutboxDir": backupResultOutboxDir(),
+		"ipStatePath":          h.ipStatePath(),
+		"reliabilityStatePath": h.reliabilityStatePath(),
+		"resultOutboxDir":      outboxDir,
 	} {
 		rel, err := filepath.Rel(ws, p)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

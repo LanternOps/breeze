@@ -13,15 +13,16 @@ import {
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { OEM_DISPLAY_STATES, type OemDisplayState } from '../../services/oemUpdates/displayState';
-import { oemDisplayStateSql } from '../../services/oemUpdates/displayStateSql';
-import { oemUpdatesFlagOn } from '../../services/oemUpdates/flags';
-import { scheduleOemPolicySideRefresh, type OemPolicySideRefreshScope } from '../../services/oemUpdates/policySideRefreshTrigger';
 import {
-  oemFleetDeviceCondition,
-  oemGatesFingerprint,
-  oemPolicySideTrustedCondition,
-  refreshOemPolicySide,
-} from '../../services/oemUpdates/policySideStore';
+  oemFleetEvaluation,
+  oemFleetLaneSql,
+  oemFleetPendingSql,
+  oemFleetStateSql,
+  oemPolicySideJoinCondition,
+  type OemFleetEvaluation,
+} from '../../services/oemUpdates/fleetStateSql';
+import { scheduleOemPolicySideRefresh, type OemPolicySideRefreshScope } from '../../services/oemUpdates/policySideRefreshTrigger';
+import { oemFleetDeviceCondition, refreshOemPolicySide } from '../../services/oemUpdates/policySideStore';
 import { OEM_RELEASE_GAVE_UP } from '../../services/oemUpdates/releaseSweep';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 
@@ -61,50 +62,18 @@ export function fleetScopeCondition(scope: {
 }
 
 /** One request's read: the same scope, clock and gates for every statement it runs. */
-export type FleetRead = {
+export type FleetRead = OemFleetEvaluation & {
   where: SQL | undefined;
-  now: Date;
-  /** With the flag off, the policy side is left out: no lane is offered, nothing is managed. */
-  flagOn: boolean;
-  fingerprint: string;
 };
 
-/**
- * The device's policy side, only when it can be trusted at `now`: computed under this
- * process's gates and not past its rollover. Anything else does not join, so it reads
- * exactly like a device with no row (not managed) and counts as pending.
- */
+/** The device's policy side, only when it can be trusted at `now` (`oemPolicySideJoinCondition`). */
 function policySideJoin(read: FleetRead): SQL {
-  return and(
-    eq(deviceOemPolicySide.deviceId, devices.id),
-    read.flagOn ? oemPolicySideTrustedCondition(read.now, read.fingerprint) : sql`false`,
-  )!;
+  return oemPolicySideJoinCondition(read, devices.id);
 }
 
-function stateOf(read: FleetRead): SQL<OemDisplayState> {
-  return oemDisplayStateSql({
-    applicability: deviceOemUpdateStatus.applicability,
-    rebootPendingSince: deviceOemUpdateStatus.rebootPendingSince,
-    lastOutcome: deviceOemUpdateStatus.lastOutcome,
-    occurrenceKey: deviceOemUpdateStatus.occurrenceKey,
-    attempts: deviceOemUpdateStatus.attempts,
-    lastSuccessAt: deviceOemUpdateStatus.lastSuccessAt,
-    policy: {
-      linkEnabled: deviceOemPolicySide.linkEnabled,
-      rebootMode: deviceOemPolicySide.rebootMode,
-      occurrenceKey: deviceOemPolicySide.occurrenceKey,
-      lastNightStart: deviceOemPolicySide.lastNightStart,
-      pastLastNightAt: deviceOemPolicySide.pastLastNightAt,
-      managedSince: deviceOemPolicySide.managedSince,
-    },
-  }, read.now);
-}
+const stateOf = (read: FleetRead): SQL<OemDisplayState> => oemFleetStateSql(read);
 
-/**
- * The lane the hardware offers, else a past run's: a device owing a reboot with the
- * flag since turned off still shows under its vendor.
- */
-const laneOf = sql<OemLane | null>`COALESCE(${deviceOemPolicySide.offeredLane}, ${deviceOemUpdateStatus.lane})`;
+const laneOf = oemFleetLaneSql();
 
 export type FleetFilter = { lane?: OemLane; state?: OemDisplayState; limit: number; offset: number };
 
@@ -127,7 +96,7 @@ export function fleetSummaryStatement(read: FleetRead, filter: FleetFilter): SQL
              lower(${devices.hostname}) AS host_key,
              ${stateOf(read)} AS state,
              ${laneOf} AS lane,
-             ${deviceOemPolicySide.deviceId} IS NULL AS pending
+             ${oemFleetPendingSql()} AS pending
       FROM ${devices}
       LEFT JOIN ${deviceOemUpdateStatus} ON ${eq(deviceOemUpdateStatus.deviceId, devices.id)}
       LEFT JOIN ${deviceOemPolicySide} ON ${policySideJoin(read)}
@@ -270,16 +239,13 @@ oemUpdatesFleetRoutes.get(
       return c.json({ error: 'orgId is required' }, 400);
     }
 
-    const flagOn = oemUpdatesFlagOn();
     const read: FleetRead = {
+      ...oemFleetEvaluation(),
       where: fleetScopeCondition({
         orgCondition: auth.orgCondition(devices.orgId),
         orgId,
         allowedSiteIds: permissions.allowedSiteIds,
       }),
-      now: new Date(),
-      flagOn,
-      fingerprint: flagOn ? oemGatesFingerprint() : '',
     };
 
     const filter: FleetFilter = { lane, state, limit, offset };

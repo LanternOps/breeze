@@ -91,6 +91,8 @@ import { savePartnerStripeKey, disconnectPartnerStripe } from '../../services/pa
 import { settleCheckoutSession } from '../../services/stripeSettle';
 import { recordPayment, voidInvoice } from '../../services/invoiceService';
 import { createInvoicePayLink } from '../../services/invoiceCheckout';
+import { resetInvoiceLink } from '../../services/invoiceLinkToken';
+import { loadCheckoutReturn } from '../../services/checkoutReturnExchange';
 import {
   abandonInvoiceSessionRevocation,
   rearmBlockedRevocationsForAccount,
@@ -774,6 +776,171 @@ describe('concurrency (real Postgres locks)', () => {
     expect(['paid', 'void']).toContain(inv.status);
     expect((await readMapping(fx.mappingId)).revocationState).toBe('revoked');
   });
+});
+
+// ---------------------------------------------------------------------------
+// Customer link reset against a Pay request (real Postgres locks)
+// ---------------------------------------------------------------------------
+describe('link reset against a pay request (real Postgres locks)', () => {
+  /** Count lock requests still waiting, so a test can tell a transaction is parked. */
+  async function waitingLocks(): Promise<number> {
+    const [row] = await withSystemDbAccessContext(() =>
+      db.execute(sql`select count(*)::int as n from pg_locks where not granted`)) as unknown as Array<{ n: number }>;
+    return Number(row?.n ?? 0);
+  }
+  async function untilWaiting(n: number): Promise<void> {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      if (await waitingLocks() >= n) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`expected ${n} waiting lock request(s)`);
+  }
+  function newSessionMock(id: string) {
+    createMock.mockImplementation(() => Promise.resolve({
+      id, url: `https://checkout.stripe.com/c/${id}`, payment_intent: null,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    }));
+  }
+
+  runDb('a session published while the reset waits for the invoice is seen by the reset, which refuses', async () => {
+    const fx = await seedFixture();
+    expireMock.mockResolvedValue({ status: 'expired' });
+    // The reset's first phase: the fixture's open session is ended at Stripe.
+    await requestInvoiceSessionRevocation({ invoiceId: fx.invoiceId, reason: 'link_reset', requestedByUserId: null });
+    expect((await readMapping(fx.mappingId)).revocationState).toBe('revoked');
+    const newSessionId = `cs_test_race_${fx.invoiceId.slice(0, 8)}`;
+    newSessionMock(newSessionId);
+
+    // Park the Pay request's publication step after it has locked the invoice:
+    // its next statement reads the Stripe account row, held here.
+    let release!: () => void;
+    const released = new Promise<void>((r) => { release = r; });
+    let holding!: () => void;
+    const held = new Promise<void>((r) => { holding = r; });
+    const blocker = withSystemDbAccessContext(async () => {
+      await db.select({ id: stripeConnectAccounts.id }).from(stripeConnectAccounts)
+        .where(eq(stripeConnectAccounts.id, fx.connectionId)).limit(1).for('update');
+      holding();
+      await released;
+    });
+    await held;
+
+    const pay = createInvoicePayLink(fx.invoiceId, actorFor(fx.orgId) as never);
+    await untilWaiting(1);
+    const inv = await readInvoice(fx.invoiceId);
+    const reset = withSystemDbAccessContext(() => resetInvoiceLink({ id: inv.id, dueDate: inv.dueDate }));
+    await untilWaiting(2);
+    release();
+    await blocker;
+    const [payOutcome, resetOutcome] = await Promise.allSettled([pay, reset]);
+
+    const rows = await withSystemDbAccessContext(() => db.select().from(invoiceStripePayments)
+      .where(eq(invoiceStripePayments.invoiceId, fx.invoiceId)));
+    const published = rows.find((r) => r.stripeObjectId === newSessionId);
+    expect(payOutcome.status).toBe('fulfilled');
+    expect(published?.revocationState).toBe('active');
+    // The session was published before the reset could check, so the reset
+    // must refuse rather than leave that session payable behind a new link.
+    expect(resetOutcome).toMatchObject({ status: 'rejected', reason: { status: 503, code: 'STRIPE_REVOCATION_PENDING' } });
+    const after = await readInvoice(fx.invoiceId);
+    expect(after.publicLinkResetAt).toBeNull();
+    expect(after.publicLinkTokenHash).toBe(inv.publicLinkTokenHash);
+  }, 30_000);
+
+  runDb('a pay request that waits for the invoice while a reset holds it ends its new session and gets no page', async () => {
+    const fx = await seedFixture();
+    expireMock.mockResolvedValue({ status: 'expired' });
+    await requestInvoiceSessionRevocation({ invoiceId: fx.invoiceId, reason: 'link_reset', requestedByUserId: null });
+    const checked = await readInvoice(fx.invoiceId); // the row the link check returned
+    expect(checked.publicLinkResetAt).toBeNull();
+    const newSessionId = `cs_test_wait_${fx.invoiceId.slice(0, 8)}`;
+
+    // Hold the pay request inside its Stripe call, after its pre-checks.
+    let stripeReturns!: () => void;
+    const stripeMayReturn = new Promise<void>((r) => { stripeReturns = r; });
+    let inStripe!: () => void;
+    const stripeCalled = new Promise<void>((r) => { inStripe = r; });
+    createMock.mockImplementation(async () => {
+      inStripe();
+      await stripeMayReturn;
+      return {
+        id: newSessionId, url: `https://checkout.stripe.com/c/${newSessionId}`, payment_intent: null,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      };
+    });
+    const pay = createInvoicePayLink(fx.invoiceId, actorFor(fx.orgId) as never, {},
+      { billingGate: false, linkResetBaseline: checked.publicLinkResetAt });
+    await stripeCalled;
+
+    // The reset takes the invoice lock and replaces the link; its request
+    // transaction stays open (as the route's does while it finishes) until released.
+    let releaseReset!: () => void;
+    const resetMayCommit = new Promise<void>((r) => { releaseReset = r; });
+    let holding!: () => void;
+    const held = new Promise<void>((r) => { holding = r; });
+    const reset = withSystemDbAccessContext(async () => {
+      await resetInvoiceLink({ id: checked.id, dueDate: checked.dueDate });
+      holding();
+      await resetMayCommit;
+    });
+    await held;
+
+    // Stripe answers; the pay request now waits for the invoice lock to publish.
+    stripeReturns();
+    await untilWaiting(1);
+    releaseReset();
+    const [resetOutcome, payOutcome] = await Promise.allSettled([reset, pay]);
+
+    expect(resetOutcome.status).toBe('fulfilled');
+    expect(payOutcome).toMatchObject({ status: 'rejected', reason: { status: 409, code: 'STRIPE_REVOCATION_PENDING' } });
+    const rows = await withSystemDbAccessContext(() => db.select().from(invoiceStripePayments)
+      .where(eq(invoiceStripePayments.stripeObjectId, newSessionId)));
+    // The session is recorded (never an orphan), marked to be ended, and its page was not handed out.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.revocationState).toBe('revocation_requested');
+    expect((await readInvoice(fx.invoiceId)).publicLinkResetAt).not.toBeNull();
+  }, 30_000);
+
+  runDb('a pay request whose link was reset after it was checked opens no session', async () => {
+    const fx = await seedFixture();
+    expireMock.mockResolvedValue({ status: 'expired' });
+    const checked = await readInvoice(fx.invoiceId); // the row the link check returned
+    await requestInvoiceSessionRevocation({ invoiceId: fx.invoiceId, reason: 'link_reset', requestedByUserId: null });
+    await withSystemDbAccessContext(() => resetInvoiceLink({ id: checked.id, dueDate: checked.dueDate }));
+    newSessionMock(`cs_test_late_${fx.invoiceId.slice(0, 8)}`);
+
+    await expect(createInvoicePayLink(fx.invoiceId, actorFor(fx.orgId) as never, {},
+      { billingGate: false, linkResetBaseline: checked.publicLinkResetAt }))
+      .rejects.toMatchObject({ status: 409, code: 'INVOICE_LINK_RESET' });
+    expect(createMock).not.toHaveBeenCalled();
+  }, 20_000);
+
+  runDb('a pay request with the current link after a reset opens its session', async () => {
+    const fx = await seedFixture();
+    expireMock.mockResolvedValue({ status: 'expired' });
+    await requestInvoiceSessionRevocation({ invoiceId: fx.invoiceId, reason: 'link_reset', requestedByUserId: null });
+    const before = await readInvoice(fx.invoiceId);
+    await withSystemDbAccessContext(() => resetInvoiceLink({ id: before.id, dueDate: before.dueDate }));
+    // The stored reset time round-trips through the database at a finer
+    // precision than a JavaScript date; a re-read must still compare equal.
+    const checked = await readInvoice(fx.invoiceId);
+    expect(checked.publicLinkResetAt).not.toBeNull();
+    const id = `cs_test_current_${fx.invoiceId.slice(0, 8)}`;
+    newSessionMock(id);
+
+    const bindingHash = 'f0'.repeat(32);
+    await expect(createInvoicePayLink(fx.invoiceId, actorFor(fx.orgId) as never, {},
+      { billingGate: false, linkResetBaseline: checked.publicLinkResetAt, returnBindingHash: bindingHash }))
+      .resolves.toMatchObject({ url: `https://checkout.stripe.com/c/${id}` });
+    const rows = await withSystemDbAccessContext(() => db.select().from(invoiceStripePayments)
+      .where(eq(invoiceStripePayments.stripeObjectId, id)));
+    expect(rows[0]?.revocationState).toBe('active');
+    // The paying browser's return binding is stored with the session and read back by the return.
+    expect(rows[0]?.checkoutReturnBindingHash).toBe(bindingHash);
+    const ret = await withSystemDbAccessContext(() => loadCheckoutReturn(id, { lockInvoice: true }));
+    expect(ret?.mapping.checkoutReturnBindingHash).toBe(bindingHash);
+  }, 20_000);
 });
 
 // ---------------------------------------------------------------------------

@@ -37,6 +37,10 @@ describe('built stylesheet', () => {
     expect(css).toContain('[data-document-root]');
     expect(css).toContain('.doc-accent-bg');
     expect(css).toMatch(/sm\\:px-\\\[3\\\.25rem\\\]/);
+    // The browser remote desktop: colours only the native viewer had, used nowhere else in this app.
+    expect(css).toMatch(/\.hover\\:bg-accent-hover/);
+    expect(css).toMatch(/\.bg-accent\s*\{\s*background-color: hsl\(var\(--accent\)\)/);
+    expect(css).toMatch(/\.remote-desktop-viewer\s*\{[^}]*--accent: 221 83% 53%/);
   }, 120_000);
 
   it('the probe class is package-only (otherwise the @source assertion proves nothing)', () => {

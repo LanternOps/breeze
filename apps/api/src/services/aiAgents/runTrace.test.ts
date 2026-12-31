@@ -769,6 +769,7 @@ describe('buildRunTrace — safe projection (#3828)', () => {
           severity: 'critical',
           deviceId: DEVICE_ID,
           deviceHostname: 'WS-ACCT-04',
+          deviceDisplayName: null,
           title: 'Spooler is stopped',
           detail: 'Spooler has been stopped for 3 days.',
           evidence: { state: 'stopped' },
@@ -841,10 +842,13 @@ describe('buildRunTrace — safe projection (#3828)', () => {
         [],
         [],
         new Map([[DEVICE_ID, 'WS-ACCT-04']]),
+        null, [], null, null, [], null, null,
+        new Map([[DEVICE_ID, 'Front desk']]),
       );
 
       expect(detail.sweep?.findings[0]?.deviceId).toBe(DEVICE_ID);
       expect(detail.sweep?.findings[0]?.deviceHostname).toBe('WS-ACCT-04');
+      expect(detail.sweep?.findings[0]?.deviceDisplayName).toBe('Front desk');
     });
   });
 

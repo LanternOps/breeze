@@ -7,6 +7,6 @@
  * `TICKET_TRIAGE_PROMPT_VERSION` and update `TICKET_TRIAGE_PROMPT_SHA256`.
  * `ticketTriagePromptVersion.contract.test.ts` enforces this.
  */
-export const TICKET_TRIAGE_PROMPT_VERSION = 'triage-1';
+export const TICKET_TRIAGE_PROMPT_VERSION = 'triage-3';
 
-export const TICKET_TRIAGE_PROMPT_SHA256 = '724337bba27810efa0ecd530110943bae31f37d5de302db9cc7249b6eebac700';
+export const TICKET_TRIAGE_PROMPT_SHA256 = 'd4bb400627bd5f217b32570ded9b361357a9eb7cac9b429cb7a6ea644bfce519';

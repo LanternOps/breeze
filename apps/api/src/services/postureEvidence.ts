@@ -5,7 +5,7 @@
 //  1 organizations  2 devices  3 security_status  4 s1_agents  5 huntress_agents
 //  6 device_patches pending+severity  [edr gate + edr_endpoints, when allowed]
 //  7 dns  8 backup_configs  9 c2c (only while c2c_backup is previewed in the feature maturity registry)
-// 10 m365  11 google  12 pam_org_config
+// 10 m365  11 google  (12 is free: UAC interception is counted per device by uacInterceptionCount.ts)
 // 13 pam_rules  14 elevation_requests  (15 loadPartnerPolicy)  16 posture snapshot
 // 17 cis (if includeCis)  [17b latest-scan findings, only if includeCisSafeguards]  18 device_patches scanned-set
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
@@ -27,7 +27,6 @@ import {
   m365Connections,
   organizations,
   OUTSTANDING_DEVICE_PATCH_STATUSES,
-  pamOrgConfig,
   pamRules,
   patches,
   s1Agents,
@@ -149,7 +148,6 @@ export interface OrgWideEvidence {
   providerSaasBackups?: SecurityProductEvidence[];
   m365: { status: string } | undefined;
   google: { status: string } | undefined;
-  pamCfg: { uacInterceptionEnabled: boolean | null } | undefined;
   pamRuleRows: Array<{ id: string }>;
   elevationRows: Array<{ approvedAt: Date | null; deniedByUserId: string | null }>;
   mfaStepUpEnforced: boolean;
@@ -434,11 +432,6 @@ export async function loadPostureEvidence(
       .where(and(eq(googleWorkspaceConnections.orgId, orgId), eq(googleWorkspaceConnections.status, 'active')))
       .limit(1);
 
-    const [pamCfg] = await db
-      .select({ uacInterceptionEnabled: pamOrgConfig.uacInterceptionEnabled })
-      .from(pamOrgConfig)
-      .where(eq(pamOrgConfig.orgId, orgId))
-      .limit(1);
     const pamRuleRows = await db
       .select({ id: pamRules.id })
       .from(pamRules)
@@ -465,7 +458,7 @@ export async function loadPostureEvidence(
       .orderBy(desc(securityPostureOrgSnapshots.capturedAt))
       .limit(1);
 
-    return { dns, backup, c2c, m365, google, pamCfg, pamRuleRows, elevationRows, mfaStepUpEnforced, postureRow };
+    return { dns, backup, c2c, m365, google, pamRuleRows, elevationRows, mfaStepUpEnforced, postureRow };
   };
 
   if (deviceIds.length === 0) {
@@ -572,6 +565,7 @@ export async function loadPostureEvidence(
         passedChecks: cisBaselineResults.passedChecks,
         totalChecks: cisBaselineResults.totalChecks,
         score: cisBaselineResults.score,
+        summary: cisBaselineResults.summary,
         checkedAt: cisBaselineResults.checkedAt
       })
       .from(cisBaselineResults)
@@ -581,8 +575,8 @@ export async function loadPostureEvidence(
       if (cisSeen.has(r.deviceId)) continue; // desc order → first seen is the latest scan
       cisSeen.add(r.deviceId);
       if (!withinDays(asOf, r.checkedAt, policy.maxSecurityStatusAgeDays)) continue;
-      // A scan that evaluated nothing stores score 100 (summarizeCisFindings); that is
-      // absence of evidence, not a pass.
+      // A scan that failed stores score 0 and one that evaluated nothing 100; that is
+      // absence of evidence, neither a fail nor a pass.
       const pct = cisDeviceScore(r);
       if (pct === null) continue;
       cisByDevice.set(r.deviceId, {

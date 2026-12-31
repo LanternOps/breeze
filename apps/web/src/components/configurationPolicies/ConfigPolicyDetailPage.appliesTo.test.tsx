@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The Applies-to strip and drawer on the policy page (#12306). Split from
@@ -183,6 +183,17 @@ describe('ConfigPolicyDetailPage — Applies-to strip and drawer (#12306)', () =
     await waitFor(() => expect(panelProps.current?.reach).toEqual({ direct: 12, throughChildren: 0, organizations: 1 }));
   });
 
+  // The panel scrolls between the drawer's title and its own Apply row. Without a
+  // limited height above it, Apply lands below the window and cannot be reached.
+  it.each(['edit', 'activate'])('the panel gets the height of the drawer (%s)', async (mode) => {
+    mockPolicy(mode === 'activate' ? { status: 'inactive', appliesTo: { ...appliesTo, assignmentCount: 0, targets: [] } } : {});
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId(mode === 'edit' ? 'config-policy-applies-to-edit' : 'config-policy-activate'));
+    const drawer = await screen.findByTestId('config-policy-applies-to-drawer');
+    const region = within(drawer).getByTestId('applies-to-panel').parentElement!;
+    expect(region).toHaveClass('flex', 'min-h-0', 'flex-1', 'flex-col');
+  });
+
   it('an MSP-managed policy opens the panel as MSP-managed', async () => {
     // A partner caller: an org caller would get the read-only view.
     vi.mocked(getJwtClaims).mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' } as never);
@@ -275,6 +286,44 @@ describe('ConfigPolicyDetailPage — Applies-to strip and drawer (#12306)', () =
     // A silent refresh: no spinner swap, so the same editor node survives.
     expect(screen.getByTestId('patch-tab-editor')).toBe(editor);
     await waitFor(() => expect(screen.queryByTestId('config-policy-applies-to-drawer')).toBeNull());
+  });
+
+  /** After the first read, every read of the policy is answered `status`. */
+  const refuseRereads = (status: number, extra: Record<string, unknown> = {}) => {
+    mockPolicy(extra);
+    const base = fetchMock.getMockImplementation()!;
+    let reads = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const read = String(input) === '/configuration-policies/pol-1' && !(init as RequestInit | undefined)?.method;
+      return read && reads++ > 0 ? ({ ...json({ error: 'No' }, false), status } as Response) : base(input, init);
+    });
+  };
+
+  it.each([403, 404])('a re-read answered %i keeps staged targets, and says so inside the drawer', async (status) => {
+    refuseRereads(status);
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId('config-policy-applies-to-edit'));
+    const panel = await screen.findByTestId('applies-to-panel');
+    fireEvent.click(screen.getByTestId('stub-make-dirty'));
+    fireEvent.click(screen.getByTestId('stub-applied'));
+    const notice = await screen.findByTestId('config-policy-reread-refused');
+    // The open drawer covers the page.
+    expect(screen.getByTestId('config-policy-applies-to-drawer')).toContainElement(notice);
+    expect(screen.getByTestId('applies-to-panel')).toBe(panel);
+    // Where it applies may have changed: the strip claims nothing.
+    expect(screen.getByTestId('config-policy-applies-to-strip')).toHaveTextContent('—');
+    // The draft's guard: the drawer does not close over it.
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-drawer-close'));
+    expect(screen.getByTestId('applies-to-panel')).toBe(panel);
+  });
+
+  it('cancelling Activate drops its staged targets: a refused re-read then replaces the page', async () => {
+    refuseRereads(403, { status: 'inactive', appliesTo: { ...appliesTo, assignmentCount: 0, targets: [] } });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId('config-policy-activate'));
+    fireEvent.click(await screen.findByTestId('stub-make-dirty'));
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-drawer-close'));
+    expect(await screen.findByTestId('config-policy-record-forbidden')).toBeInTheDocument();
   });
 
   it('saving details goes through runAction and keeps Based on and the strip', async () => {

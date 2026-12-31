@@ -21,6 +21,7 @@ const { authRef, permissionsRef, existingKeyRef, creatorAuthzRef, selectCalls, r
   creatorAuthzRef: { current: null as any },
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services', () => ({}));
 
 vi.mock('../db', () => ({

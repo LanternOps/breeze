@@ -118,17 +118,16 @@ func TestEphemeralResultWhileDisconnectedStillBuffers(t *testing.T) {
 
 func TestDuplicateMarkerWhileDisconnectedIsNotPersisted(t *testing.T) {
 	// A "duplicate" marker is not a terminal result (the server's schema
-	// rejects it), so it never goes to the outbox; it keeps today's path.
+	// rejects it), so it never goes to the outbox, and hands nothing off.
 	c := newTestClient("http://127.0.0.1:1", func(cmd Command) CommandResult {
 		return CommandResult{Status: "duplicate"}
 	})
 	rec := &orderRecorder{}
-	handedOff := wireOutbox(c, rec)
+	wireOutbox(c, rec)
 
 	c.processCommand(Command{ID: "cmd-d", Type: "run_script"})
-	awaitHandoff(t, handedOff)
-	if want := []string{"handoff:cmd-d"}; !slices.Equal(rec.get(), want) {
-		t.Fatalf("order = %v, want %v", rec.get(), want)
+	if got := rec.get(); len(got) != 0 {
+		t.Fatalf("order = %v, want nothing", got)
 	}
 }
 

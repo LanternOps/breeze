@@ -7,6 +7,7 @@ import { servicePrincipals } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { validateApiKeyScopeDelegation } from '../services/apiKeyScopes';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import {
   createServicePrincipal,
   rotateServicePrincipalKey,
@@ -14,6 +15,7 @@ import {
   migrateHumanKeyToServicePrincipal,
   ServicePrincipalNotFoundError,
   ApiKeyNotFoundError,
+  ApiKeyNotMigratableError,
   ServicePrincipalMcpDomainsConflictError,
 } from '../services/servicePrincipals';
 
@@ -58,6 +60,9 @@ function mapServicePrincipalError(err: unknown): { status: 404 | 400 | 409; erro
   }
   if (err instanceof ApiKeyNotFoundError) {
     return { status: 404, error: 'API key not found' };
+  }
+  if (err instanceof ApiKeyNotMigratableError) {
+    return { status: 400, error: err.message };
   }
   if (err instanceof Error && err.message.includes('different organization')) {
     return { status: 400, error: err.message };
@@ -179,6 +184,11 @@ servicePrincipalRoutes.post(
       }
     }
 
+    // A service principal is standing access to the org; a Breeze-managed org
+    // takes none.
+    const managedRefusal = await managedOrgRefusal(data.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
+
     const denied = enforceScopeDelegation(c, data.scopes);
     if (denied) return denied;
 
@@ -293,6 +303,8 @@ servicePrincipalRoutes.post(
     const { id } = c.req.valid('param');
     const gate = await requirePrincipalOrgAccess(c, id);
     if ('response' in gate) return gate.response;
+    const managedRefusal = await managedOrgRefusal(gate.principal.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
 
     // Rotate hands the caller a fresh live key carrying the principal's scopes,
     // so the actor must currently hold every one of them — otherwise a
@@ -355,6 +367,8 @@ servicePrincipalRoutes.post(
     const { keyId } = c.req.valid('json');
     const gate = await requirePrincipalOrgAccess(c, id);
     if ('response' in gate) return gate.response;
+    const managedRefusal = await managedOrgRefusal(gate.principal.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
 
     // Re-pointing a human key onto this principal makes it outlive its human
     // creator's off-boarding gate, so the actor must hold the principal's

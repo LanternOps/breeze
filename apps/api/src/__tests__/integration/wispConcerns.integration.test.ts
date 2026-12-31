@@ -41,6 +41,7 @@ import {
   recordNudge,
   resolveConcern,
   snoozeConcern,
+  stampConcernsAssessed,
   updateConcern,
   upsertConcern,
 } from '../../services/wisp/concerns';
@@ -307,6 +308,23 @@ describe('upsertConcern', () => {
     await snoozeConcern(c.id, { grantId: f.grant, userId: f.user }, new Date(Date.now() + 86_400_000));
     await updateConcern(c.id, { severity: 'high' });
     expect(await concernById(c.id)).toMatchObject({ status: 'snoozed', severity: 'high' });
+  });
+
+  it('stampConcernsAssessed stamps live concerns without moving updated_at, and skips closed ones (#12948)', async () => {
+    const f = await seed();
+    const open = await upsertConcern(input(f, f.orgA, { subject: { kind: 'ticket', id: randomUUID() } }));
+    const snoozed = await upsertConcern(input(f, f.orgA, { subject: { kind: 'ticket', id: randomUUID() } }));
+    await snoozeConcern(snoozed.id, { grantId: f.grant, userId: f.user }, new Date(Date.now() + 86_400_000));
+    const resolved = await upsertConcern(input(f, f.orgA, { subject: { kind: 'ticket', id: randomUUID() } }));
+    await resolveConcern(resolved.id, { userId: f.user }, 'fixed');
+    const ids = [open.id, snoozed.id, resolved.id];
+    const before = await Promise.all(ids.map(concernById));
+    const runId = randomUUID();
+    await stampConcernsAssessed(ids, runId);
+    const after = await Promise.all(ids.map(concernById));
+    expect(after.map((r) => r.lastAssessedRunId)).toEqual([runId, runId, before[2]!.lastAssessedRunId]);
+    expect(after.map((r) => r.updatedAt.getTime())).toEqual(before.map((r) => r.updatedAt.getTime()));
+    await expect(stampConcernsAssessed([], runId)).resolves.toBeUndefined();
   });
 
   it('resolve then upsert → a new row', async () => {

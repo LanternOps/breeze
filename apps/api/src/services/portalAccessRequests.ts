@@ -32,6 +32,7 @@ import {
   type PortalAccessRequestStatus,
 } from '../db/schema';
 import { linkLoginToContact } from './contacts/loginLink';
+import type { ReportRecipientAuthority } from './contacts/reportRecipientAddress';
 import { lockPortalInviteAddresses, portalLoginEmailEquals } from './contacts/portalInvite';
 import {
   PORTAL_ACCOUNT_TRANSITION_REFUSED,
@@ -344,6 +345,8 @@ type DecisionInput = { orgId: string; requestId: string; deciderUserId: string; 
  * Every other source ignores both.
  */
 type ApproveInput = DecisionInput & {
+  /** The decider, for the scheduled-report recipient rule on the contact link. */
+  reportRecipientAuthority?: ReportRecipientAuthority;
   selfDomainVerified?: boolean;
   googleDomain?: { verifiedAt: Date } | null;
   googleContactAllowed?: boolean;
@@ -417,12 +420,14 @@ async function lockAddressAndRefuseExisting(request: LockedRequest): Promise<voi
 }
 
 /** Bind the new login to the org's contact for the address (creating one), as the invite does. */
-async function linkContact(request: LockedRequest, deciderUserId: string): Promise<string | null> {
+async function linkContact(
+  request: LockedRequest, deciderUserId: string, authority: ReportRecipientAuthority | undefined,
+): Promise<string | null> {
   const { contactId } = await linkLoginToContact(db, {
     orgId: request.orgId,
     email: request.email,
     name: request.name,
-    actor: { userId: deciderUserId },
+    actor: { userId: deciderUserId, ...(authority ? { reportRecipientAuthority: authority } : {}) },
     createdVia: 'portal',
     roles: ['portal'],
     unionRoles: ['portal'],
@@ -572,6 +577,7 @@ async function createIdentityAccount(
     name: request.name,
     contactAddress: provider === 'entra' || input.googleContactAllowed === true ? request.email : null,
     actorUserId: deciderUserId,
+    ...(input.reportRecipientAuthority ? { reportRecipientAuthority: input.reportRecipientAuthority } : {}),
     writer: 'sso_request_approved',
     now,
     // portal_access_requests_claims_chk pins issuer to these exact forms.
@@ -592,10 +598,11 @@ async function createIdentityAccount(
  */
 async function createInvitedAccount(
   request: LockedRequest, deciderUserId: string, now: Date, selfDomainVerified: boolean | undefined,
+  authority: ReportRecipientAuthority | undefined,
 ): Promise<ApprovedAccount> {
   if (selfDomainVerified !== true) throw domainNotVerified();
   await lockAddressAndRefuseExisting(request);
-  const contactId = await linkContact(request, deciderUserId);
+  const contactId = await linkContact(request, deciderUserId, authority);
 
   const [created] = await db
     .insert(portalUsers)
@@ -644,7 +651,9 @@ export async function approvePortalAccessRequest(input: ApproveInput): Promise<A
         account = await createIdentityAccount(request, input.deciderUserId, now, input);
         break;
       case 'self':
-        account = await createInvitedAccount(request, input.deciderUserId, now, input.selfDomainVerified);
+        account = await createInvitedAccount(
+          request, input.deciderUserId, now, input.selfDomainVerified, input.reportRecipientAuthority,
+        );
         break;
       default:
         throw new Error('unknown portal access request source');

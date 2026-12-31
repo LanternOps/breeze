@@ -6,6 +6,7 @@ import type {
   AccountingEntityMapping,
   AccountingInvoiceLineMapping,
   AccountingInvoicePayload,
+  AccountingInvoicePushHooks,
   AccountingInvoicePreflightRefusal,
   AccountingItemPayload,
   AccountingPaymentPayload,
@@ -17,6 +18,7 @@ import type {
   InvoicePushResult,
   InvoiceVoidResult,
   PaymentDeleteResult,
+  RemoteInvoiceHint,
   ProviderSettingsOptions,
   ProviderTenantSelection,
   RateLimitSpec,
@@ -30,7 +32,7 @@ import type { AccountingConnection } from './accountingConnectionService';
 describe('AccountingProvider is fully typed (B8, multi-currency §11)', () => {
   it('pushInvoice takes a connection, a currency-bearing invoice payload and line mappings, and returns a widened InvoicePushResult', () => {
     expectTypeOf<Parameters<AccountingProvider['pushInvoice']>>().toEqualTypeOf<
-      [AccountingConnection, AccountingInvoicePayload, readonly AccountingInvoiceLineMapping[]]
+      [AccountingConnection, AccountingInvoicePayload, readonly AccountingInvoiceLineMapping[], AccountingInvoicePushHooks?]
     >();
     expectTypeOf<ReturnType<AccountingProvider['pushInvoice']>>().toEqualTypeOf<Promise<InvoicePushResult>>();
     expectTypeOf<AccountingInvoicePayload['currencyCode']>().toEqualTypeOf<string>();
@@ -185,9 +187,9 @@ describe('invoice push preflight (Xero W04)', () => {
       | undefined
     >();
   });
-  it('declares an optional lookup of a pushed invoice by its Breeze id (refinement 22)', () => {
+  it('declares an optional lookup of a pushed invoice by its Breeze id, or by number, customer and amount (refinement 22, #15344)', () => {
     expectTypeOf<AccountingProvider['findRemoteInvoice']>().toEqualTypeOf<
-      ((conn: AccountingConnection, invoiceId: string) => Promise<{ id: string; remoteVersion?: string } | null>) | undefined
+      ((conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint) => Promise<{ id: string; remoteVersion?: string } | null>) | undefined
     >();
   });
   it('a refusal carries a reason and an operator message', () => {

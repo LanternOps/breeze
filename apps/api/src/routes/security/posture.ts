@@ -13,6 +13,7 @@ import { canAccessSite, getUserPermissions, type UserPermissions } from '../../s
 import { siteAllowlistOf } from '../../services/aiToolsSiteScope';
 import { postureQuerySchema, deviceIdParamSchema } from './schemas';
 import { getPagination, paginate } from './helpers';
+import { averagePostureScore } from './scoreAnswers';
 
 export const postureRoutes = new Hono();
 
@@ -63,9 +64,8 @@ postureRoutes.get(
 
     const summary = {
       totalDevices: data.length,
-      averageScore: data.length
-        ? Math.round(data.reduce((sum, item) => sum + item.overallScore, 0) / data.length)
-        : 0,
+      // Null: no device was measured, which is not a score of 0.
+      averageScore: averagePostureScore(data),
       lowRiskDevices: data.filter((item) => item.riskLevel === 'low').length,
       mediumRiskDevices: data.filter((item) => item.riskLevel === 'medium').length,
       highRiskDevices: data.filter((item) => item.riskLevel === 'high').length,

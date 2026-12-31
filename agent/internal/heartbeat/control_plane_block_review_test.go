@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -15,33 +14,12 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ech"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/state"
 )
 
-type syncBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuf) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuf) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
-func captureBlockLogs(t *testing.T) *syncBuf {
+func captureBlockLogs(t *testing.T) *syncBuffer {
 	t.Helper()
-	b := &syncBuf{}
-	logging.Init("text", "info", b)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
-	return b
+	return captureLog(t, "info")
 }
 
 func TestBlockTracker_HoldsRestartOnlyWhileFreshPlaintext(t *testing.T) {

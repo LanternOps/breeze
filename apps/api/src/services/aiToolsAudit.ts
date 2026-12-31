@@ -13,6 +13,7 @@ import { devices, auditLogs, deviceChangeLog } from '../db/schema';
 import { eq, ne, or, and, not, isNull, desc, sql, gte, lte, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
+import { correctsOf, loadCorrections } from './auditCorrections';
 import { auditLogReadCondition } from './auditReadScope';
 import {
   resolveSiteAllowedDeviceIds,
@@ -21,6 +22,8 @@ import {
   SITE_SCOPE_EMPTY_NOTE,
 } from './aiToolsSiteScope';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { auditDetailsForAi } from './startupItemsForAi';
+import { deviceChangeForAi } from './deviceChangesForAi';
 
 /**
  * The device-id set this caller may read, across BOTH restriction axes.
@@ -79,7 +82,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'audit log, recent actions, actors and resource changes',
     definition: {
       name: 'query_audit_log',
-      description: 'Search the audit log for recent actions. Useful for investigating what happened on devices or who made changes.',
+      description: 'Search the audit log for recent actions. Useful for investigating what happened on devices or who made changes. A correction on an entry means the request that recorded it did not save its database changes (not_saved) or may not have (unknown), although effects outside the database can stand.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -237,6 +240,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
         const detailsKeys = row.details && typeof row.details === 'object' && !Array.isArray(row.details)
           ? Object.keys(row.details as Record<string, unknown>)
           : [];
+        const corrects = correctsOf(row);
         return {
           id: row.id,
           timestamp: row.timestamp instanceof Date ? row.timestamp.toISOString() : row.timestamp,
@@ -247,7 +251,8 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
           resourceType: row.resourceType,
           resourceName: row.resourceName,
           result: row.result,
-          ...(includeDetails ? { details: row.details } : { detailsKeys }),
+          ...(corrects ? { corrects } : {}),
+          ...(includeDetails ? { details: auditDetailsForAi(row.details) } : { detailsKeys }),
         };
       });
 
@@ -255,9 +260,13 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
         key: 'entries', items, limit, fingerprint, after,
         keyOf: (r) => ({ t: r.timestampText, i: r.id }),
       });
-      const outEntries = (envelope.entries as Array<Record<string, unknown>>).map(
-        ({ timestampText: _timestampText, ...rest }) => rest
-      );
+      const entries = envelope.entries as typeof items;
+      const corrections = await loadCorrections(entries.map((entry) => entry.id));
+      const outEntries = entries.map(({ timestampText: _timestampText, ...rest }) => {
+        // Left out when there is none: a null on every row would push the default page over the chat budget.
+        const correction = corrections.get(rest.id);
+        return correction ? { ...rest, correction } : rest;
+      });
       return JSON.stringify({ ...envelope, entries: outEntries });
     }
   });
@@ -274,7 +283,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'query_change_log',
-      description: 'Search device configuration changes such as software installs/updates, service changes, startup drift, network changes, scheduled task changes, user account changes, hardware changes (memory/CPU/disk/BIOS/serial), and OS version updates.',
+      description: 'Search device configuration changes: software, services, startup items, network, scheduled tasks, user accounts, hardware (memory/CPU/disk/BIOS/serial) and OS versions. Task and startup commands show the program only; commandShortened means part of the command was left out.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -292,7 +301,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
             description: 'Optional change action filter'
           },
           ...keysetParamSchema(25, 500),
-          includeValues: { type: 'boolean', description: 'Include before/after values and details per change (default false)' }
+          includeValues: { type: 'boolean', description: 'Include before/after values per change (default false). A startup item removed and added at the same timestamp with the same program has a changed command.' }
         }
       }
     },
@@ -387,7 +396,7 @@ export function registerAuditTools(aiTools: Map<string, AiTool>): void {
 
       const total = Number(countResult[0]?.count ?? 0);
 
-      const items = changes.map((row) => {
+      const items = changes.map(deviceChangeForAi).map((row) => {
         const changedKeys = row.afterValue && typeof row.afterValue === 'object' && !Array.isArray(row.afterValue)
           ? Object.keys(row.afterValue as Record<string, unknown>)
           : [];

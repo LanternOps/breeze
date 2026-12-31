@@ -19,6 +19,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import AiAgentSchedulesSection from './AiAgentSchedulesSection';
 import AiAgentGraduationPanel from './AiAgentGraduationPanel';
 import { useAgentToolCatalog } from './aiAgents/useAgentToolCatalog';
@@ -29,18 +30,30 @@ import { useAgentFormLists } from './aiAgents/useAgentFormLists';
 import { AGENT_ERROR_COPY, agentFriendlyError, agentSaveIssuesFromError } from './aiAgents/agentErrors';
 import WhatItDoesStep from './aiAgents/steps/WhatItDoesStep';
 import SafetyStep from './aiAgents/steps/SafetyStep';
-import { ALERT_SEVERITY_KINDS, authorizedScriptCountFor, buildAgentSaveBody, type Draft, draftFrom } from './aiAgents/agentDraft';
+import {
+  ALERT_SEVERITY_KINDS,
+  authorizedScriptCountFor,
+  buildAgentSaveBody,
+  type Draft,
+  draftChanged,
+  draftFrom,
+  toolCapabilitiesChosenToSend,
+} from './aiAgents/agentDraft';
 
 export type { AiAgentDto };
 export type { Draft } from './aiAgents/agentDraft';
+
+/** What the editor would lose; an edited agent covers a schedule draft too. */
+export type UnsavedWork = false | 'agent' | 'schedule';
 
 interface Props {
   agent: AiAgentDto;
   onClose: () => void;
   onSaved: () => void;
   /**
-   * Fires when this form starts or stops holding unsaved work of its own (an
-   * edited schedule draft, which persists through a separate endpoint).
+   * Fires when this form starts or stops holding unsaved work: an edited
+   * field of the agent, or an edited schedule draft (which persists through a
+   * separate endpoint). Says which, false for none.
    *
    * Lifted to the parent because the DRAWER owns three of the four ways out —
    * Escape, the header X and the backdrop — and none of them could see a guard
@@ -48,7 +61,7 @@ interface Props {
    * its own Cancel button, while the reflexive ones discarded the draft
    * silently.
    */
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange?: (dirty: UnsavedWork) => void;
 }
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -108,7 +121,11 @@ export default function AiAgentForm({
    *  it). Schedules persist through their own endpoint, so the agent's Save
    *  would close the drawer and discard it silently. */
   const [scheduleDirty, setScheduleDirty] = useState(false);
-  /** Cancel pressed while a schedule draft is unsaved. Cancel is the
+  const [initialDraft] = useState(draft);
+  const agentDirty = draftChanged(initialDraft, draft);
+  const unsavedWork: UnsavedWork = agentDirty ? 'agent' : scheduleDirty && 'schedule';
+  useUnsavedGuard(unsavedWork !== false, t('aiAgentsPage.unsavedAgent.leaveConfirm'));
+  /** Cancel pressed while there is unsaved work. Cancel is the
    *  DELIBERATE exit, so it stays live and asks rather than going inert — the
    *  inert version taught operators to reach for the X instead, which is
    *  exactly the exit that used to discard the draft without a word. */
@@ -120,8 +137,8 @@ export default function AiAgentForm({
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
   useEffect(() => {
-    onDirtyChangeRef.current?.(scheduleDirty);
-  }, [scheduleDirty]);
+    onDirtyChangeRef.current?.(unsavedWork);
+  }, [unsavedWork]);
   // Unmounting is not "the operator resolved the draft" — but the draft goes
   // with it, and leaving the parent latched dirty would wedge the next agent's
   // drawer shut.
@@ -168,7 +185,7 @@ export default function AiAgentForm({
   // organization-owned draft — see the hook's own doc). Neither fetch ever
   // blocks this form: a failed/absent catalog falls back to the old
   // textarea below (see the Permissions section).
-  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, loading: catalogLoading } = useAgentToolCatalog({
+  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, ceilingState, loading: catalogLoading } = useAgentToolCatalog({
     kind: draft.kind,
     ownerScope: draft.ownerScope,
     orgId: agent.orgId ?? null,
@@ -213,7 +230,13 @@ export default function AiAgentForm({
     // inline. `isCreate: false` unconditionally: this form only ever edits
     // (see the module doc) — the guided create flow is the only caller that
     // ever passes `true`.
-    const body = buildAgentSaveBody(draft, { isCreate: false, orgId: orgScope.orgId });
+    // #13236 W2: the live chosen set, only when the picker could judge it;
+    // otherwise the key stays out and the stored value stays.
+    const body = buildAgentSaveBody(draft, {
+      isCreate: false,
+      orgId: orgScope.orgId,
+      toolCapabilitiesChosen: toolCapabilitiesChosenToSend(draft, { catalogLoaded: catalog !== null, ceilingState, ceiling }),
+    });
     // #13113: how many allowlist entries this save sends, so a cap refusal
     // reads back as a sentence that quotes it instead of zod's text.
     const toolAllowlistCount = Array.isArray(body.toolAllowlist) ? body.toolAllowlist.length : undefined;
@@ -257,7 +280,7 @@ export default function AiAgentForm({
     // Outside the try: a render error thrown by the parent's reload must not
     // be reported to the operator as "could not save the agent".
     if (saved) onSaved();
-  }, [agent, draft, orgScope.orgId, saving, scheduleDirty, onSaved, t]);
+  }, [agent, draft, orgScope.orgId, saving, scheduleDirty, onSaved, t, catalog, ceilingState, ceiling]);
 
   const disable = useCallback(async () => {
     // `saving` guards this too: without it a double-click fires two DELETEs and
@@ -455,6 +478,7 @@ export default function AiAgentForm({
               patch={patch}
               catalog={catalog}
               ceiling={ceiling}
+              ceilingState={ceilingState}
               catalogLoading={catalogLoading}
               authorizedScriptCount={authorizedScriptCount}
             />
@@ -554,7 +578,7 @@ export default function AiAgentForm({
           </button>
           <button
             type="button"
-            onClick={() => (scheduleDirty ? setConfirmDiscard(true) : onClose())}
+            onClick={() => (unsavedWork ? setConfirmDiscard(true) : onClose())}
             className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-60"
             data-testid="ai-agent-cancel"
           >
@@ -611,10 +635,10 @@ export default function AiAgentForm({
           onClose();
         }}
         variant="warning"
-        title={t('aiAgentsPage.unsavedSchedule.discardTitle')}
-        message={t('aiAgentsPage.unsavedSchedule.discardMessage')}
-        confirmLabel={t('aiAgentsPage.unsavedSchedule.discardConfirm')}
-        confirmTestId="ai-agent-discard-schedule-confirm"
+        title={agentDirty ? t('aiAgentsPage.unsavedAgent.discardTitle') : t('aiAgentsPage.unsavedSchedule.discardTitle')}
+        message={agentDirty ? t('aiAgentsPage.unsavedAgent.discardMessage') : t('aiAgentsPage.unsavedSchedule.discardMessage')}
+        confirmLabel={agentDirty ? t('aiAgentsPage.unsavedAgent.discardConfirm') : t('aiAgentsPage.unsavedSchedule.discardConfirm')}
+        confirmTestId={agentDirty ? 'ai-agent-discard-confirm' : 'ai-agent-discard-schedule-confirm'}
       />
     </div>
   );

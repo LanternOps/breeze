@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Membership writers take the org export lock first; it is a database call
-// this file's mocked db cannot run. Each writer's lock order is checked on
-// real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// The route's mock database cannot execute membership or export locks.
+// Save ordering is covered by deviceGroupSave.membershipKeys.test.ts and
+// deviceGroupSaveJobOrdering.integration.test.ts against real Postgres.
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../../services/deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/deviceGroupOwnership')>(),
+  acquireGroupOrgMembershipLocks: vi.fn(async () => {}),
   acquireMembershipExportOrgLock: vi.fn(async () => {}),
 }));
 
@@ -49,6 +59,16 @@ vi.mock('../../db', () => ({
   },
 }));
 
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
+}));
+
 vi.mock('../../db/schema', () => ({
   devices: { id: 'id', orgId: 'orgId', siteId: 'siteId' },
   deviceGroups: { id: 'id', orgId: 'orgId', siteId: 'siteId', name: 'name' },
@@ -57,6 +77,9 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  hasSatisfiedMfa: vi.fn(() => true),
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((_c: any, next: any) => next()),
   requireScope: vi.fn(() => (_c: any, next: any) => next()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
@@ -122,6 +145,7 @@ import { groupsRoutes } from './groups';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { pruneGroupMembershipsOutsideSite } from '../../services/groupMembership';
 import { DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
+import { ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -773,7 +797,7 @@ describe('Device Groups routes — multi-tenant isolation', () => {
       const json = await res.json();
       expect(json.success).toBe(true);
       expect(writeRouteAudit).toHaveBeenCalled();
-      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A });
+      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A }, { codeAuthority: expect.objectContaining({ mfaSatisfied: true }) });
       expect(mockSchedulePeripheralPolicyDevice.mock.calls).toEqual([
         [DEVICE_1, 'group_deleted'],
         [DEVICE_2, 'group_deleted'],
@@ -927,7 +951,19 @@ describe('Device Groups routes — multi-tenant isolation', () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: 'Cannot delete group with child groups' });
-      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A });
+      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A }, { codeAuthority: expect.objectContaining({ mfaSatisfied: true }) });
+    });
+
+    it('answers a refusal of the caller\'s authority as it came', async () => {
+      mockSelect.mockReturnValueOnce(chainSelect([groupInOrgA]));
+      const refusal = new ConfigPolicyCodeAuthoringError('ARM_REMOVE_EXECUTE_DENIED');
+      mockDeleteDeviceGroup.mockRejectedValueOnce(refusal);
+
+      const res = await app.request(`/devices/groups/${GROUP_ID}`, { method: 'DELETE' });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(refusal.body);
+      expect(mockSchedulePeripheralPolicyDevice).not.toHaveBeenCalled();
     });
   });
 

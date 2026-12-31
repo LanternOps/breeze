@@ -14,6 +14,11 @@ beforeEach(() => {
 });
 
 describe('getTicketPushPrefs (#4336)', () => {
+  it('defaults replies to enabled when settings are empty', async () => {
+    coreRequest.mockResolvedValue({ settings: {} });
+    expect((await getTicketPushPrefs()).repliesEnabled).toBe(true);
+  });
+
   it('reads the CORE endpoint and unwraps `settings`', async () => {
     // Path matters twice over: `coreRequest` prefixes /api/v1, while the
     // default `request` helper prefixes /api/v1/mobile — and there is no
@@ -23,6 +28,7 @@ describe('getTicketPushPrefs (#4336)', () => {
 
     await expect(getTicketPushPrefs()).resolves.toEqual({
       assignedEnabled: false,
+      repliesEnabled: true,
       slaScope: 'any',
     });
     expect(coreRequest).toHaveBeenCalledWith('/users/me/ticket-push-preferences');
@@ -42,12 +48,23 @@ describe('getTicketPushPrefs (#4336)', () => {
 
     await expect(getTicketPushPrefs()).resolves.toEqual({
       assignedEnabled: true,
+      repliesEnabled: true,
       slaScope: 'owned',
     });
   });
 });
 
 describe('updateTicketPushPrefs (#4336)', () => {
+  it('accepts a reply-only patch and preserves false', async () => {
+    coreRequest.mockResolvedValue({ settings: { repliesEnabled: false } });
+    const prefs = await updateTicketPushPrefs({ repliesEnabled: false });
+    expect(prefs.repliesEnabled).toBe(false);
+    expect(coreRequest).toHaveBeenCalledWith('/users/me/ticket-push-preferences', expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ repliesEnabled: false }),
+    }));
+  });
+
   it('PATCHes only the changed keys and returns the server echo', async () => {
     // The API schema is `.strict()`: sending a key it does not know (a stale
     // field, a userId) is a 400, so the patch must stay minimal.
@@ -55,6 +72,7 @@ describe('updateTicketPushPrefs (#4336)', () => {
 
     await expect(updateTicketPushPrefs({ slaScope: 'any' })).resolves.toEqual({
       assignedEnabled: true,
+      repliesEnabled: true,
       slaScope: 'any',
     });
 

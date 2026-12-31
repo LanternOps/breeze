@@ -744,6 +744,8 @@ export function projectSweep(
    * important proposals would simply vanish from this projection.
    */
   intentOutcomes: ReadonlyMap<string, AiAgentRunSweepProposalOutcome> = new Map(),
+  /** #14589 — deviceId -> display name from the same org-pinned read as `hostnames`. */
+  displayNames: ReadonlyMap<string, string> = new Map(),
 ): AiAgentRunSweepDto | null {
   const sweep = outcome.sweepFindings;
   if (!sweep) return null;
@@ -780,6 +782,7 @@ export function projectSweep(
         severity: finding.severity,
         deviceId,
         deviceHostname: deviceId ? hostnames.get(deviceId) ?? null : null,
+        deviceDisplayName: deviceId ? displayNames.get(deviceId) ?? null : null,
         title: finding.title,
         detail: finding.detail,
         evidence: withoutShadowedEvidenceKeys(finding.evidence),

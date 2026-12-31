@@ -64,6 +64,7 @@ describe('get_cis_compliance — site narrowing (no deviceId branch)', () => {
     expect(parsed.error).toBeUndefined();
     expect(parsed.count).toBe(0);
     expect(parsed.results).toEqual([]);
+    expect(parsed.summary.averageScore).toBeNull();
     expect(cisScanRan).toBe(false);
     expect(JSON.stringify(parsed)).not.toContain('forbidden-host');
   });

@@ -336,6 +336,24 @@ describe('system_cleanup AI tool (spec §9.1, §9.3 items 1-2)', () => {
     expect(result.note).toMatch(/do not start (a |)another/i);
   });
 
+  it.each([['user_session', true], ['api_key', false], ['oauth_grant', false]])(
+    '#5137: a %s caller starts the cleanup with requesterSession %s', async (kind, expected) => {
+      const auth = makeAuth({ principal: { kind } } as Partial<AuthContext>);
+      await getTool('system_cleanup').handler({ deviceId: DEVICE_ID, action: 'list' }, auth);
+      await getTool('system_cleanup').handler({ deviceId: DEVICE_ID, action: 'run', actionIds: ['linux_pkg_cache_clean'] }, auth);
+      expect(serviceState.listArgs[0]).toMatchObject({ requesterSession: expected });
+      expect(serviceState.runArgs[0]).toMatchObject({ requesterSession: expected });
+    },
+  );
+
+  it.each([['partner', 'partner'], ['organization', undefined]] as const)(
+    '#5137: a %s session is passed on as requesterScope %s', async (scope, expected) => {
+      const auth = makeAuth({ principal: { kind: 'user_session' }, scope } as Partial<AuthContext>);
+      await getTool('system_cleanup').handler({ deviceId: DEVICE_ID, action: 'run', actionIds: ['linux_pkg_cache_clean'] }, auth);
+      expect(serviceState.runArgs[0]!.requesterScope).toBe(expected);
+    },
+  );
+
   it('refuses a device the caller cannot reach, before any dispatch', async () => {
     dbMockState.deviceRows = [];
     const raw = await getTool('system_cleanup').handler({ deviceId: DEVICE_ID, action: 'list' }, makeAuth());

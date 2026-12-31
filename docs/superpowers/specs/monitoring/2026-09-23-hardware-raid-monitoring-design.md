@@ -422,6 +422,12 @@ excluded from alert evaluation and rollup, shown greyed in the UI, and deleted b
 `disabled`, or `complete: false` never stale-mark anything; the components a `complete: false` source
 did parse are still upserted (§7.2), everything else of that source stays exactly as it was.
 
+**Change of tool.** Within the Broadcom family (D12) a complete answer of the tool in use also
+stale-marks the rows of a `superseded` or `unavailable` one: the same controller is then listed under
+the new tool's keys. The serial number decides when both tools name one: a controller whose serial number
+the answer does not contain keeps its rows. Controllers without a serial number on either side match by
+number: all of them turn stale when the answer has at least as many left, otherwise none does.
+
 **Early retirement (#6895).** A stale row whose health is warning/critical (or predictive) has its
 open alerts retired at ingest, through the reaper's retirement path, without waiting 7 days, when a
 complete answer from the same source shows the row's `parent_key` component and every live

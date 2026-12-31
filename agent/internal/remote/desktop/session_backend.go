@@ -18,6 +18,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // SessionBackend opens one capture source and its matching input sink as a
@@ -152,8 +154,12 @@ func (s *Session) openMonitorCapturer(cfg CaptureConfig) (ScreenCapturer, error)
 	if s.backend != nil {
 		return nil, fmt.Errorf("%w: display switching is not available for this capture source", ErrNotSupported)
 	}
-	return openSessionCapturer(cfg)
+	return openDisplayCapturer(cfg)
 }
+
+// openDisplayCapturer is openSessionCapturer; a var so tests can hand a
+// monitor switch a capturer of their own.
+var openDisplayCapturer = openSessionCapturer
 
 // backendStopReason is the reason a session reports when its backend source
 // ended on its own.
@@ -202,6 +208,6 @@ func (m *SessionManager) watchSessionBackend(sessionID string, s *Session, bs Ba
 		return
 	}
 	if m.OnSessionStopped != nil {
-		go m.OnSessionStopped(sessionID, reason)
+		go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, reason)
 	}
 }

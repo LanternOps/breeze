@@ -11,6 +11,7 @@ import {
   freeKinds,
   lines,
   toggle,
+  toolCapabilitiesChosenToSend,
   type Draft,
 } from './agentDraft';
 
@@ -47,6 +48,7 @@ function baseDraft(overrides: Partial<Draft> = {}): Draft {
     alertCategories: [],
     offeringId: null,
     offeringIdTouched: false,
+    toolCapabilitiesChosen: [],
     ...overrides,
   };
 }
@@ -388,5 +390,49 @@ describe('research save-body projection (W2)', () => {
 
   it('every other kind is unchanged (negative control)', () => {
     expect(buildAgentSaveBody(baseDraft(), { isCreate: false, orgId: 'o-1' })).toHaveProperty('toolAllowlist');
+  });
+});
+
+// #13236 W2 (T2.12) — `toolCapabilitiesChosen` records which capabilities the
+// operator chose in full. It is a picker record with no effect on authority:
+// the body carries it only when the caller passes a value (the forms pass the
+// live set once the catalog is loaded and the ceiling question is settled);
+// research and troubleshoot bodies never carry it.
+describe('toolCapabilitiesChosen in the draft and save body (#13236 W2)', () => {
+  const ceiling = { toolAllowlist: ['manage_services'], supervisedActionKeys: [], scriptIds: [] };
+
+  it('draftFrom carries the stored list, and [] when the DTO lacks it', () => {
+    const stored = draftFrom(
+      { kind: 'triage', ownerScope: 'partner', orgId: null, toolCapabilitiesChosen: ['services_startup', 'tickets'] } as never,
+      { ownerScope: 'partner', kind: 'triage' },
+    );
+    expect(stored.toolCapabilitiesChosen).toEqual(['services_startup', 'tickets']);
+    expect(draftFrom({ kind: 'triage', ownerScope: 'partner', orgId: null } as never, { ownerScope: 'partner', kind: 'triage' }).toolCapabilitiesChosen).toEqual([]);
+    expect(draftFrom(null, { ownerScope: 'partner', kind: 'triage' }).toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('buildAgentSaveBody includes it only when opts.toolCapabilitiesChosen is defined', () => {
+    const draft = baseDraft({ toolCapabilitiesChosen: ['services_startup'] });
+    expect(buildAgentSaveBody(draft, { isCreate: false, orgId: 'o-1' })).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(draft, { isCreate: true, orgId: 'o-1' })).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(draft, { isCreate: false, orgId: 'o-1', toolCapabilitiesChosen: ['tickets'] }).toolCapabilitiesChosen).toEqual(['tickets']);
+    expect(buildAgentSaveBody(draft, { isCreate: true, orgId: 'o-1', toolCapabilitiesChosen: [] }).toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('never for research or troubleshoot bodies', () => {
+    const opts = { isCreate: false, orgId: null, toolCapabilitiesChosen: ['tickets'] };
+    expect(buildAgentSaveBody(baseDraft({ kind: 'research', ownerScope: 'partner' }), opts)).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(baseDraft({ kind: 'research', ownerScope: 'organization' }), { ...opts, isCreate: true, orgId: 'o-1' })).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(baseDraft({ kind: 'troubleshoot', ownerScope: 'partner' }), opts)).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  it('toolCapabilitiesChosenToSend: the live set once the catalog is loaded and the ceiling question is settled, otherwise nothing', () => {
+    const draft = baseDraft({ toolCapabilitiesChosen: ['services_startup'] });
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'not_applicable', ceiling: null })).toEqual(['services_startup']);
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'resolved', ceiling })).toEqual(['services_startup']);
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: false, ceilingState: 'not_applicable', ceiling: null })).toBeUndefined();
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'loading', ceiling: null })).toBeUndefined();
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'failed', ceiling: null })).toBeUndefined();
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'resolved', ceiling: null })).toBeUndefined();
   });
 });

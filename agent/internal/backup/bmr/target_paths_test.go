@@ -130,7 +130,11 @@ func restoreFilesPlanned(ctx context.Context, manifest *snapshotManifest, cfg Re
 	if err != nil {
 		return 0, 0, nil, 0, err
 	}
-	return restoreFiles(ctx, manifest, plan, cfg, provider)
+	links, err := planLinks(manifest, plan, nil)
+	if err != nil {
+		return 0, 0, nil, 0, err
+	}
+	return restoreFiles(ctx, manifest, plan, links, cfg, provider)
 }
 
 // TestTargetPathMapResolve is the table for the one function that decides

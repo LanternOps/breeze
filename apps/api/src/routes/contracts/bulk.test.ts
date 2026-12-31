@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('../../services/contractListQuery', () => ({ countContracts: vi.fn(), getContractTotals: vi.fn() }));
 // Full contractService mock — lifecycle.ts imports activateContract/pauseContract/resumeContract too
 vi.mock('../../services/contractService', () => ({
   deleteDraftContract: vi.fn(),

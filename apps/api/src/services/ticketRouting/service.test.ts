@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { repo, refs, evaluate } = vi.hoisted(() => ({
+const { repo, refs, evaluate, orgLinkAccess } = vi.hoisted(() => ({
+  orgLinkAccess: { orgIdsOutsideCallerAccess: vi.fn() },
   repo: {
     findRule: vi.fn(),
     findRules: vi.fn(),
@@ -13,6 +14,8 @@ const { repo, refs, evaluate } = vi.hoisted(() => ({
     updateRule: vi.fn(),
     deleteRule: vi.fn(),
     replaceLinks: vi.fn(),
+    allLinksOf: vi.fn(),
+    deleteLinksAsSystem: vi.fn(),
     setPositions: vi.fn(),
   },
   refs: {
@@ -23,6 +26,7 @@ const { repo, refs, evaluate } = vi.hoisted(() => ({
   evaluate: vi.fn(),
 }));
 vi.mock('./repository', () => repo);
+vi.mock('../orgLinkAccess', () => orgLinkAccess);
 vi.mock('../ticketService', () => ({
   assertCategoryInPartner: refs.assertCategoryInPartner,
   getAssigneeForValidation: refs.getAssigneeForValidation,
@@ -33,7 +37,15 @@ vi.mock('./evaluate', () => ({
   NO_EXPLICIT_CHOICES: { priority: false, categoryId: false, assigneeId: false, statusId: false },
   ROUTABLE_STATUS_CORES: ['new', 'open', 'pending', 'on_hold'],
 }));
-vi.mock('../../db', () => ({ db: { execute: vi.fn() } }));
+// Work deferred until the request transaction commits: held here so a test
+// can tell what ran inside the transaction from what ran after it.
+const afterCommit = vi.hoisted(() => ({ deferred: [] as Array<{ label: string; work: () => unknown }> }));
+vi.mock('../../db', () => ({
+  db: { execute: vi.fn() },
+  runAfterDbContextCommit: (label: string, work: () => unknown) => {
+    afterCommit.deferred.push({ label, work });
+  },
+}));
 
 import {
   createRoutingRule,
@@ -70,11 +82,20 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  afterCommit.deferred.length = 0;
   repo.findOrg.mockImplementation(async (id: string) => ({ id, partnerId: P }));
   repo.nextPosition.mockResolvedValue(3);
   repo.insertRule.mockImplementation(async (v: Record<string, unknown>) => row({ id: 'r-new', ...v }));
   repo.updateRule.mockImplementation(async (id: string, set: Record<string, unknown>) => row({ id, ...set }));
   repo.linksFor.mockResolvedValue(new Map());
+  repo.allLinksOf.mockResolvedValue([]);
+  // Default: every org a test names that is not in the caller's list and is not
+  // 'o-suspended' (an inactive org of the caller's partner) is cut off.
+  orgLinkAccess.orgIdsOutsideCallerAccess.mockImplementation(async (caller: RoutingAuth, ids: string[]) =>
+    caller.accessibleOrgIds === null
+      ? new Set()
+      : new Set(ids.filter((id) => !caller.accessibleOrgIds!.includes(id)
+        && !(caller.partnerOrgAccess === 'all' && id === 'o-suspended'))));
   repo.orgIdsOfPartner.mockImplementation(async (ids: string[]) => ids.filter((i) => [O1, O2].includes(i)));
   repo.deleteRule.mockResolvedValue(true);
   repo.setPositions.mockImplementation(async (ids: string[]) => ids.length);
@@ -170,6 +191,24 @@ describe('references and org links', () => {
     await expectCode(createRoutingRule(partnerAll, { name: 'x', ownerScope: 'partner', setPriority: 'high', orgIds: [O1, 'o-foreign'] }), 400, 'ROUTING_RULE_ORG_INVALID');
   });
 
+  it('a rule may only be limited to organizations the caller can access (403 before any write)', async () => {
+    // All-org grant whose list leaves O2 out (an organization that blocked the
+    // caller's OAuth client): a link naming O2 is refused.
+    const blockedByO2: RoutingAuth = { ...partnerAll, accessibleOrgIds: [O1], canAccessOrg: (id) => id === O1 };
+    await expectCode(
+      createRoutingRule(blockedByO2, { name: 'x', ownerScope: 'partner', setPriority: 'high', orgIds: [O1, O2] }),
+      403, 'ROUTING_RULE_ORG_DENIED',
+    );
+    expect(repo.insertRule).not.toHaveBeenCalled();
+    const ruleId = 'rule-limited';
+    repo.findRule.mockResolvedValue(row({ id: ruleId, orgScoped: true }));
+    await expectCode(updateRoutingRule(blockedByO2, ruleId, { orgIds: [O2] }), 403, 'ROUTING_RULE_ORG_DENIED');
+    expect(repo.updateRule).not.toHaveBeenCalled();
+    expect(repo.replaceLinks).not.toHaveBeenCalled();
+    await updateRoutingRule(blockedByO2, ruleId, { orgIds: [O1] });
+    expect(repo.replaceLinks).toHaveBeenCalledWith(ruleId, [O1]);
+  });
+
   it('an org rule cannot carry org links; clearing a partner-wide rule\'s list makes it apply to all orgs', async () => {
     repo.findRule.mockResolvedValue(row({ orgId: O1, partnerId: null }));
     await expectCode(updateRoutingRule(partnerAll, 'r-1', { orgIds: [O1] }), 400, 'ROUTING_RULE_ORG_LINKS_NOT_ALLOWED');
@@ -177,6 +216,62 @@ describe('references and org links', () => {
     await updateRoutingRule(partnerAll, 'r-1', { orgIds: null });
     expect(repo.updateRule.mock.calls.at(-1)![1]).toMatchObject({ orgScoped: false });
     expect(repo.replaceLinks).toHaveBeenCalledWith('r-1', []);
+  });
+
+  it('clearing the list is refused while the rule links an organization outside the caller\'s access (403, no write)', async () => {
+    // The rule links O1 and O2; this caller's list leaves O2 out (an
+    // organization that blocked its OAuth client), so row-level security
+    // hides O2's link from it and a clear would leave that link behind.
+    const blockedByO2: RoutingAuth = { ...partnerAll, accessibleOrgIds: [O1], canAccessOrg: (id) => id === O1 };
+    repo.findRule.mockResolvedValue(row({ id: 'rule-clear', orgScoped: true }));
+    repo.allLinksOf.mockResolvedValue([{ id: 'link-o1', orgId: O1 }, { id: 'link-o2', orgId: O2 }]);
+    const err = await updateRoutingRule(blockedByO2, 'rule-clear', { orgIds: null }).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(TicketRoutingError);
+    expect(err).toMatchObject({ status: 403, code: 'ROUTING_RULE_ORG_LIMIT_NOT_CLEARABLE' });
+    expect((err as Error).message).toMatch(/organizations outside your access/);
+    expect((err as Error).message).not.toMatch(/inactive/);
+    expect(repo.allLinksOf).toHaveBeenCalledWith('rule-clear');
+    expect(orgLinkAccess.orgIdsOutsideCallerAccess).toHaveBeenCalledWith(blockedByO2, [O1, O2]);
+    expect(repo.updateRule).not.toHaveBeenCalled();
+    expect(repo.replaceLinks).not.toHaveBeenCalled();
+    expect(repo.deleteLinksAsSystem).not.toHaveBeenCalled();
+
+    // Every link within the caller's access: the clear goes through.
+    repo.allLinksOf.mockResolvedValue([{ id: 'link-o1', orgId: O1 }, { id: 'link-o2', orgId: O2 }]);
+    await updateRoutingRule(partnerAll, 'rule-clear', { orgIds: null });
+    expect(repo.updateRule.mock.calls.at(-1)![1]).toMatchObject({ orgScoped: false });
+    expect(repo.replaceLinks).toHaveBeenCalledWith('rule-clear', []);
+    expect(repo.deleteLinksAsSystem).not.toHaveBeenCalled();
+  });
+
+  it('an all-organization member clears a rule that also links an inactive organization of its partner, removing that link too', async () => {
+    // 'o-suspended' is missing from the member's list only because of the
+    // org's status: it is not cut off (orgIdsOutsideCallerAccess), so the
+    // clear goes through. Row-level security hides that link from the member,
+    // so the service removes it in the system context.
+    repo.findRule.mockResolvedValue(row({ id: 'rule-clear', orgScoped: true }));
+    repo.allLinksOf.mockResolvedValue([{ id: 'link-o1', orgId: O1 }, { id: 'link-suspended', orgId: 'o-suspended' }]);
+    await updateRoutingRule(partnerAll, 'rule-clear', { orgIds: null });
+    expect(repo.updateRule.mock.calls.at(-1)![1]).toMatchObject({ orgScoped: false });
+    expect(repo.replaceLinks).toHaveBeenCalledWith('rule-clear', []);
+    // The system-context delete commits on its own connection, so it starts
+    // only once the request transaction has committed: a rollback must leave
+    // the still-limited rule with its hidden links.
+    expect(repo.deleteLinksAsSystem).not.toHaveBeenCalled();
+    expect(afterCommit.deferred.map((d) => d.label)).toEqual(['ticketRouting.clearHiddenLinks']);
+    await afterCommit.deferred[0]!.work();
+    expect(repo.deleteLinksAsSystem).toHaveBeenCalledWith('rule-clear', ['link-suspended']);
+
+  });
+
+  it('a system caller clears any rule\'s list without the extra read', async () => {
+    const system = { ...partnerAll, scope: 'system', partnerId: null, accessibleOrgIds: null, canAccessOrg: () => true } as RoutingAuth;
+    repo.findRule.mockResolvedValue(row({ id: 'rule-clear', orgScoped: true }));
+    repo.allLinksOf.mockResolvedValue([{ id: 'link-o1', orgId: O1 }, { id: 'link-suspended', orgId: 'o-suspended' }]);
+    await updateRoutingRule(system, 'rule-clear', { orgIds: null });
+    expect(repo.allLinksOf).not.toHaveBeenCalled();
+    expect(repo.replaceLinks).toHaveBeenCalledWith('rule-clear', []);
+    expect(repo.deleteLinksAsSystem).not.toHaveBeenCalled();
   });
 });
 

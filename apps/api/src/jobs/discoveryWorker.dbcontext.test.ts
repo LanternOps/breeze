@@ -18,6 +18,13 @@
  * discoveryWorker.test.ts's existing facade-dispatch suite.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The dispatch handlers re-read the tenant before sending; these tests run an
+// active tenant.
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: vi.fn(async () => 'active'),
+}));
 import type { DispatchOutcome } from '../services/agentCommandRelay';
 
 const { mockDb, ctxState, agentRelayMock, queueAdd } = vi.hoisted(() => ({

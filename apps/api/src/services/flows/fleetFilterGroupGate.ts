@@ -4,7 +4,7 @@
  *
  * Not when a field a device reports about itself decides who is in it. Judged
  * by the judge every execution target shares (`deviceGroupTargetJudge.ts`):
- * the group's stored `filterFieldsUsed` and, for a dynamic group, its
+ * for a dynamic group, its stored `filterFieldsUsed`, its
  * `filterConditions` and every group those rules name. One walk answers both
  * questions: the rows that are judged are the rows that are compiled, so the
  * predicate selects exactly what was judged.
@@ -23,6 +23,14 @@
  * that is not found, a chain of references that returns to itself, and one
  * past the bound. Shared by save (verdict) and resolve (verdict + predicate).
  *
+ * A reviewed group (#13824): a named group refused only because a
+ * device-reported field decides its members, with nothing else refused
+ * anywhere in its graph (`reviewable`). While reviewed groups run
+ * (`reviewedGroupsExecute()`) it selects the devices a person admitted to it,
+ * read through the shared member reader (`reviewedGroupMembersPredicate`);
+ * until then it is refused like any such group. Ordinary groups keep the
+ * compiled predicate above.
+ *
  * The whole check has one time budget (`GroupCheckBudget`), however many
  * groups and reads it takes. A check that outruns it has no verdict.
  */
@@ -36,6 +44,7 @@ import {
   type JudgedGroup,
   type RuleNode,
 } from '../deviceGroupTargetJudge';
+import { reviewedGroupMembersPredicate, reviewedGroupsExecute } from '../executionGroupMembers';
 import { buildConditionSQL, FILTER_QUERY_TIMEOUT_MS, FilterQueryTimeoutError } from '../filterEngine';
 
 export type { GatedGroup } from '../deviceGroupTargetJudge';
@@ -92,7 +101,8 @@ export interface GroupReads {
 }
 
 export type FleetFilterGroupVerdict =
-  | { verdict: 'ok'; members: SQL }
+  /** `reviewed`: a reviewed group, selecting its admitted devices; only a `fleetFilter` group may use it. */
+  | { verdict: 'ok'; members: SQL; reviewed?: true }
   | { verdict: 'missing' | 'refused' };
 
 /** Rules the engine cannot compile, or compiled in too many times. */
@@ -147,8 +157,11 @@ export async function judgeFleetFilterGroups(
 ): Promise<Map<string, FleetFilterGroupVerdict>> {
   const { verdicts: graph, judged } = await judgeGroupGraph(namedGroupIds, { load, onRow: () => budget.remainingMs() });
   const verdicts = new Map<string, FleetFilterGroupVerdict>();
+  const reviewedRun = reviewedGroupsExecute();
   for (const [groupId, verdict] of graph) {
     if (verdict.allowed) verdicts.set(groupId, compileVerdict(orgId, groupId, judged, budget));
+    // A reviewed group runs on its admitted devices, as the shared reader reads them.
+    else if (verdict.reviewable && reviewedRun) verdicts.set(groupId, { verdict: 'ok', members: reviewedGroupMembersPredicate(groupId, orgId), reviewed: true });
     else verdicts.set(groupId, { verdict: verdict.reason === 'unavailable' && verdict.causeGroupId === groupId ? 'missing' : 'refused' });
   }
   return verdicts;

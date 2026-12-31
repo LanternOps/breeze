@@ -5,9 +5,10 @@ import { ticketStatuses, ticketPrioritySettings, orgTicketSettings, partners, ti
 import { ticketStatusEnum } from '../db/schema/portal';
 import { getConfig } from '../config/validate';
 import { isHosted } from '../config/env';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import { createTicket, type TicketActor } from './ticketService';
 import { isPgUniqueViolation } from '../utils/pgErrors';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 import {
   buildCustomerDomainViews,
   customerDomainRowColumns,
@@ -293,6 +294,8 @@ export type TicketConfigServiceErrorCode =
   | 'ORG_NOT_FOUND'
   | 'DOMAIN_ALREADY_MAPPED'
   | 'DOMAIN_MAPPING_NOT_FOUND'
+  // A customer domain may not belong to an org Breeze manages.
+  | 'ORG_PROTECTED'
   // Wave-6 release gate (W6-G4-1): a default hourly rate that cannot be expressed
   // in the org currency it is stamped under (¥100.50). Refused, never rounded.
   | 'RATE_NOT_REPRESENTABLE';
@@ -510,13 +513,10 @@ export async function updateTicketStatus(partnerId: string, id: string, input: U
     }
   }
 
-  // Pre-check a name change instead of relying on the unique index raising: see
-  // createCatalogItem/updateCatalogItem in catalogService.ts — a raised violation
-  // aborts the surrounding withDbAccessContext transaction and postgres.js
-  // re-throws it at commit even when caught, clobbering the mapped 409 with a raw
-  // 500. Match ticket_statuses_partner_name_uq's case-insensitivity (it's a
-  // lower(name) functional index) via sql`lower(...)`. The isUniqueNameViolation
-  // catch below stays as a concurrent-writer backstop.
+  // Pre-check a name change, so the ordinary case never raises. Match
+  // ticket_statuses_partner_name_uq's case-insensitivity (it's a lower(name)
+  // functional index) via sql`lower(...)`. The isUniqueNameViolation catch
+  // below is the concurrent-writer backstop, on a savepoint.
   if (input.name !== undefined) {
     const dup = await db
       .select({ one: ticketStatuses.id })
@@ -542,11 +542,11 @@ export async function updateTicketStatus(partnerId: string, id: string, input: U
   if (input.isActive !== undefined) patch.isActive = input.isActive;
 
   try {
-    const [updated] = await db
+    const [updated] = await withDbTransactionIfHeld(() => db
       .update(ticketStatuses)
       .set(patch)
       .where(and(eq(ticketStatuses.id, id), eq(ticketStatuses.partnerId, partnerId)))
-      .returning();
+      .returning());
     if (!updated) throw new TicketConfigServiceError('Status not found', 404, 'STATUS_NOT_FOUND');
     return updated;
   } catch (err) {
@@ -874,46 +874,49 @@ export async function convertEmailInbound(partnerId: string, id: string, orgId: 
     (typeof raw.fromName === 'string' && raw.fromName.trim() ? raw.fromName.trim() : undefined) ||
     extractFromName(typeof raw.from === 'string' ? raw.from : '') || undefined;
 
-  // CLAIM-FIRST: atomically transition the row out of the review state BEFORE any
-  // ticket is created. If a concurrent dismiss/convert won the race, this affects
-  // 0 rows and we throw before createTicket runs — so a lost race never orphans a
-  // ticket. The WHERE keys on (id, partnerId, parse_status IN review) so it's also
-  // the real TOCTOU-safe transition (the read above is advisory only).
-  const [claimed] = await db
-    .update(ticketEmailInbound)
-    .set({ parseStatus: 'created' })
-    .where(and(
-      eq(ticketEmailInbound.id, id),
-      eq(ticketEmailInbound.partnerId, partnerId),
-      inArray(ticketEmailInbound.parseStatus, REVIEW_STATUSES as unknown as string[]),
-    ))
-    .returning(returnQueueCols());
-  if (!claimed) throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
+  // One savepoint for the claim, the ticket and the link: a caller that answers
+  // a refusal of createTicket (the route, the AI tool) must not commit the claim.
+  return withDbTransactionIfHeld(async () => {
+    // CLAIM-FIRST: atomically transition the row out of the review state BEFORE any
+    // ticket is created. If a concurrent dismiss/convert won the race, this affects
+    // 0 rows and we throw before createTicket runs — so a lost race never orphans a
+    // ticket. The WHERE keys on (id, partnerId, parse_status IN review) so it's also
+    // the real TOCTOU-safe transition (the read above is advisory only).
+    const [claimed] = await db
+      .update(ticketEmailInbound)
+      .set({ parseStatus: 'created' })
+      .where(and(
+        eq(ticketEmailInbound.id, id),
+        eq(ticketEmailInbound.partnerId, partnerId),
+        inArray(ticketEmailInbound.parseStatus, REVIEW_STATUSES as unknown as string[]),
+      ))
+      .returning(returnQueueCols());
+    if (!claimed) throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
 
-  // Only now create the ticket. If createTicket throws, the error propagates
-  // (non-service error → handleServiceError rethrows → the request transaction
-  // rolls back, undoing the claim above — the row is never left half-updated).
-  const ticket = await createTicket(
-    {
-      orgId,
-      subject: row.subject?.trim() || '(no subject)',
-      description,
-      source: 'email',
-      submitterEmail,
-      submitterName: fromName,
-    },
-    actor,
-  );
+    // Only now create the ticket. If createTicket throws, the savepoint rolls back
+    // and undoes the claim above — the row is never left half-updated.
+    const ticket = await createTicket(
+      {
+        orgId,
+        subject: row.subject?.trim() || '(no subject)',
+        description,
+        source: 'email',
+        submitterEmail,
+        submitterName: fromName,
+      },
+      actor,
+    );
 
-  const [updated] = await db
-    .update(ticketEmailInbound)
-    .set({ ticketId: ticket.id })
-    .where(and(eq(ticketEmailInbound.id, id), eq(ticketEmailInbound.partnerId, partnerId)))
-    .returning(returnQueueCols());
-  // The row was claimed by THIS transaction a moment ago, so it must still exist;
-  // an empty result would mean the row vanished mid-transaction (shouldn't happen).
-  if (!updated) throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
-  return updated;
+    const [updated] = await db
+      .update(ticketEmailInbound)
+      .set({ ticketId: ticket.id })
+      .where(and(eq(ticketEmailInbound.id, id), eq(ticketEmailInbound.partnerId, partnerId)))
+      .returning(returnQueueCols());
+    // The row was claimed by THIS transaction a moment ago, so it must still exist;
+    // an empty result would mean the row vanished mid-transaction (shouldn't happen).
+    if (!updated) throw new TicketConfigServiceError('Inbound email not found', 404, 'INBOUND_ROW_NOT_FOUND');
+    return updated;
+  });
 }
 
 /**
@@ -963,18 +966,32 @@ export async function listCustomerEmailDomains(
   return views.map((v) => ({ ...v, orgName: orgNames.get(v.id) ?? null }));
 }
 
+/**
+ * A customer email domain's org: one of the partner's orgs (400 otherwise),
+ * and not one Breeze manages (409 ORG_PROTECTED). A verified domain routes
+ * self-registration, access requests and inbound mail to its org, so a
+ * Breeze-managed org (the holding org, the partner's Quick Support org) never
+ * gets one.
+ */
+async function assertCustomerDomainOrg(partnerId: string, orgId: string): Promise<void> {
+  const [org] = await db
+    .select({ id: organizations.id, type: organizations.type })
+    .from(organizations)
+    .where(and(eq(organizations.id, orgId), eq(organizations.partnerId, partnerId)))
+    .limit(1);
+  if (!org) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
+  const refusal = managedOrgRefusalForType(org.type);
+  if (refusal) throw new TicketConfigServiceError(refusal.error, 409, refusal.code);
+}
+
 export async function createCustomerEmailDomain(
   partnerId: string,
   input: CreateCustomerEmailDomainInput,
   actor: { userId: string },
 ) {
-  // Security boundary: the mapped org MUST belong to the caller's partner.
-  const [orgOk] = await db
-    .select({ id: organizations.id })
-    .from(organizations)
-    .where(and(eq(organizations.id, input.orgId), eq(organizations.partnerId, partnerId)))
-    .limit(1);
-  if (!orgOk) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
+  // Security boundary: the mapped org MUST belong to the caller's partner,
+  // and may not be one Breeze manages.
+  await assertCustomerDomainOrg(partnerId, input.orgId);
 
   // ON CONFLICT DO NOTHING instead of catch-and-map: see createCatalogItem in
   // catalogService.ts — postgres.js re-throws a raised unique violation at
@@ -1007,14 +1024,7 @@ export async function updateCustomerEmailDomain(
   input: UpdateCustomerEmailDomainInput,
 ) {
   // Re-assert org ownership if the mapping is being re-pointed at another org.
-  if (input.orgId) {
-    const [orgOk] = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(and(eq(organizations.id, input.orgId), eq(organizations.partnerId, partnerId)))
-      .limit(1);
-    if (!orgOk) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
-  }
+  if (input.orgId) await assertCustomerDomainOrg(partnerId, input.orgId);
 
   const [updated] = await db
     .update(customerEmailDomains)

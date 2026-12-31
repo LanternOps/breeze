@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ActionError, handleActionError } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
+import { useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import {
@@ -12,6 +14,7 @@ import {
   type InboundConfig,
 } from './inboundEmailConfig';
 
+const REASON_ID = 'routing-fallback-assignee-reason';
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 /**
@@ -23,6 +26,17 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
  */
 export default function InboundFallbackAssigneeEditor() {
   const { t } = useTranslation('settings');
+  // The save (PATCH /orgs/partners/me) asks for organizations:write and for
+  // partner-wide access, and so does the read of the people to choose from.
+  const { can, permissions } = usePermissions();
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  // Until the permissions are known nothing is claimed: the control is off without a reason.
+  const known = permissions !== undefined;
+  const blockedReason = !known ? undefined : !can('organizations', 'write')
+    ? t('ticketRouting.fallback.changeNeedsPermission')
+    : !canManagePartnerWide ? t('ticketRouting.fallback.changeNeedsPartnerWide') : undefined;
+  const reasonId = blockedReason ? REASON_ID : undefined;
+  const mayChange = known && !blockedReason;
   const [cfg, setCfg] = useState<InboundConfig | null>(null);
   const [candidates, setCandidates] = useState<AssigneeOption[]>([]);
   const [value, setValue] = useState('');
@@ -77,6 +91,11 @@ export default function InboundFallbackAssigneeEditor() {
     <section className="space-y-2 rounded-lg border p-4" data-testid="routing-fallback-assignee">
       <h3 className="text-sm font-semibold">{t('ticketRouting.fallback.title')}</h3>
       <p className="text-xs text-muted-foreground">{t('ticketRouting.fallback.description')}</p>
+      {blockedReason ? (
+        <p id={REASON_ID} className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid={REASON_ID}>
+          {blockedReason}
+        </p>
+      ) : null}
       {loadFailed ? (
         <p className="text-xs text-muted-foreground" data-testid="routing-fallback-assignee-error">
           {t('ticketRouting.fallback.loadFailed')}{' '}
@@ -98,14 +117,17 @@ export default function InboundFallbackAssigneeEditor() {
             <select
               id="routing-fallback-assignee-select"
               data-testid="routing-fallback-assignee-select"
-              className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+              className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm disabled:opacity-60"
               value={value}
-              disabled={!cfg || saving}
+              disabled={!cfg || saving || !mayChange}
+              aria-describedby={reasonId}
               onChange={(e) => setValue(e.target.value)}
             >
               <option value="">{t('common:labels.none')}</option>
               {value && !candidates.some((u) => u.id === value) && (
-                <option value={value}>{t('ticketRouting.fallback.unavailable')}</option>
+                <option value={value}>
+                  {mayChange ? t('ticketRouting.fallback.unavailable') : t('ticketRouting.fallback.nameNotShown')}
+                </option>
               )}
               {candidates.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -117,7 +139,8 @@ export default function InboundFallbackAssigneeEditor() {
           <button
             type="button"
             data-testid="routing-fallback-assignee-save"
-            disabled={!dirty || saving}
+            disabled={!dirty || saving || !mayChange}
+            aria-describedby={reasonId}
             onClick={() => void save()}
             className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >

@@ -3,7 +3,10 @@
  *
  * At the end of each chat turn Wisp runs this cheap deterministic check over
  * the USER's message. Only on a hit is a small model call made to extract
- * standing instructions ("don't reboot PC-01") to save as memory.
+ * standing instructions ("don't reboot PC-01") to save as memory. A refusal of
+ * what is on the table ("don't run the script", "stop") is not a hit;
+ * instructionReach.ts holds that rule, and applies it again to what the model
+ * returns.
  *
  * Pasted-content hazard: consulting mode pastes customer email threads, so
  * "never reply to Bob" inside a quoted email is not the user's instruction.
@@ -14,10 +17,9 @@
  * the uncapped cleaned text.
  */
 
-export const INSTRUCTION_PREFILTER_MAX_CHARS = 4000;
+import { mayHoldStandingInstruction } from './instructionReach';
 
-const TRIGGER =
-  /\b(?:don['’]t|do\s+not|never|always|avoid|prefer|stop|from\s+now\s+on|make\s+sure\s+(?:you|to))\b/i;
+export const INSTRUCTION_PREFILTER_MAX_CHARS = 4000;
 
 const FENCE_OPEN = /^\s*(```|~~~)/;
 
@@ -43,5 +45,5 @@ function stripQuotedAndFenced(message: string): string {
 export function prefilterInstruction(userMessage: string): { hit: boolean; text: string } {
   const cleaned = stripQuotedAndFenced(userMessage).trim();
   const text = Array.from(cleaned).slice(0, INSTRUCTION_PREFILTER_MAX_CHARS).join('');
-  return { hit: TRIGGER.test(text), text };
+  return { hit: mayHoldStandingInstruction(text), text };
 }

@@ -6,19 +6,23 @@ import {
   type RestorePointRequestBlock,
   type RestorePointTrigger,
 } from '@breeze/shared';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices } from '../db/schema';
 import { deviceRestorePointAttempts } from '../db/schema/deviceRestorePointAttempts';
 import type { DeliveryRefreshContext } from './commandDeliveryRefusal';
 import { resolveSystemProtectionForDevice } from './featureConfigResolver';
 import { captureException } from './sentry';
+import { readInSystemContext } from './systemReadContext';
 
 /**
  * Windows System Restore checkpoint requests (#4609, W05 #4756).
  *
- * THE SINGLE CHOKEPOINT. Every command-creation site for `install_patches`,
- * `script` and `software_install` calls {@link buildRestorePointRequest} and
- * nothing else. A second resolution site is how a feature silently stops
+ * THE SINGLE CHOKEPOINT. Every command-creation site for `install_patches` and
+ * `software_install` calls {@link buildRestorePointRequest} and nothing else.
+ * A `script` dispatch holds a transaction with locks on the device, so it uses
+ * the same decision in two steps (#15416): {@link resolveRestorePointRequest}
+ * before it writes, then {@link recordRestorePointRequest} on its own
+ * transaction. A second resolution site is how a feature silently stops
  * applying to one of its surfaces.
  *
  * The decision is made when the concrete per-device command is created, never
@@ -57,6 +61,11 @@ export interface BuildRestorePointRequestInput {
   validForMs?: number;
 }
 
+export type ResolveRestorePointRequestInput = Pick<
+  BuildRestorePointRequestInput,
+  'deviceId' | 'osType' | 'trigger' | 'label' | 'labelOverride' | 'validForMs'
+>;
+
 /**
  * 24 hours: long enough for a device that is briefly offline, short enough that
  * a policy change is not ignored for a whole queue TTL (7 days for standard
@@ -93,50 +102,90 @@ export async function buildRestorePointRequest(
 
   return runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
-      const resolved = await resolveSystemProtectionForDevice(input.deviceId);
-
-      // No policy anywhere, or a winning policy whose stored settings failed
-      // the schema (the resolver already warned): behave exactly as before
-      // this feature. The agent's legacy defaults equal the platform defaults.
-      if (resolved.isPlatformDefault || resolved.invalidStoredSettings) return null;
-
-      const toggle = toggleForTrigger(input.trigger, resolved.settings);
-      // Only install_patches needs an explicit "off": a missing block there
-      // means legacy-enabled to the agent.
-      if (!toggle && input.trigger !== 'patch') return null;
-
-      const now = new Date();
-      const block: RestorePointRequestBlock = {
-        v: RESTORE_POINT_REQUEST_VERSION,
-        requestId: randomUUID(),
-        enabled: toggle,
-        label: (input.labelOverride ?? `${resolved.settings.labelPrefix}: ${input.label}`).slice(0, LABEL_MAX_LENGTH),
-        resolvedAt: now.toISOString(),
-        policyRevision: resolved.policyRevision ?? '',
-        validUntil: new Date(now.getTime() + (input.validForMs ?? RESTORE_POINT_DEFAULT_VALID_FOR_MS)).toISOString(),
-      };
-
-      // Nothing was requested for an enabled:false block, so no row. Reporting
-      // of `skipped_disabled` belongs to result ingest (W06/W07).
-      if (!block.enabled) return block;
-
-      await db.insert(deviceRestorePointAttempts).values({
-        requestId: block.requestId,
-        orgId: input.orgId,
-        deviceId: input.deviceId,
-        deviceCommandId: input.deviceCommandId ?? null,
-        trigger: input.trigger,
-        status: 'requested',
-        policyRevision: resolved.policyRevision,
-        requestedAt: now,
-        scriptExecutionId: input.scriptExecutionId ?? null,
-        softwareDeploymentId: input.softwareDeploymentId ?? null,
-        patchJobId: input.patchJobId ?? null,
-      });
-
+      const block = await decideRestorePointBlock(input);
+      if (block) await insertRequestedRow(block, input);
       return block;
     }),
   );
+}
+
+/**
+ * The decision alone: the block to stamp, or null. Writes nothing. In a held
+ * system context it reads on that transaction; a caller holding a narrower one
+ * must call it before that transaction takes locks (systemReadContext.ts).
+ */
+export async function resolveRestorePointRequest(
+  input: ResolveRestorePointRequestInput,
+): Promise<RestorePointRequestBlock | null> {
+  if (!isWindowsOsType(input.osType)) return null;
+  return readInSystemContext(() => decideRestorePointBlock(input));
+}
+
+/**
+ * Writes the `requested` ledger row for a block from
+ * {@link resolveRestorePointRequest} on the CALLER'S transaction, so it commits
+ * or rolls back with the command it describes. No row unless the block asks for
+ * a checkpoint. In a savepoint, so a caught failure leaves the transaction
+ * usable for the caller's own cleanup.
+ */
+export async function recordRestorePointRequest(
+  block: RestorePointRequestBlock | null,
+  input: Omit<BuildRestorePointRequestInput, 'osType' | 'label' | 'labelOverride' | 'validForMs'>,
+): Promise<void> {
+  if (!block?.enabled) return;
+  await withSystemDbAccessContext(() => withDbTransactionIfHeld(() => insertRequestedRow(block, input)));
+}
+
+async function decideRestorePointBlock(
+  input: ResolveRestorePointRequestInput,
+): Promise<RestorePointRequestBlock | null> {
+  const resolved = await resolveSystemProtectionForDevice(input.deviceId);
+
+  // No policy anywhere, or a winning policy whose stored settings failed
+  // the schema (the resolver already warned): behave exactly as before
+  // this feature. The agent's legacy defaults equal the platform defaults.
+  if (resolved.isPlatformDefault || resolved.invalidStoredSettings) return null;
+
+  const toggle = toggleForTrigger(input.trigger, resolved.settings);
+  // Only install_patches needs an explicit "off": a missing block there
+  // means legacy-enabled to the agent.
+  if (!toggle && input.trigger !== 'patch') return null;
+
+  const now = new Date();
+  const block: RestorePointRequestBlock = {
+    v: RESTORE_POINT_REQUEST_VERSION,
+    requestId: randomUUID(),
+    enabled: toggle,
+    label: (input.labelOverride ?? `${resolved.settings.labelPrefix}: ${input.label}`).slice(0, LABEL_MAX_LENGTH),
+    resolvedAt: now.toISOString(),
+    policyRevision: resolved.policyRevision ?? '',
+    validUntil: new Date(now.getTime() + (input.validForMs ?? RESTORE_POINT_DEFAULT_VALID_FOR_MS)).toISOString(),
+  };
+
+  return block;
+}
+
+async function insertRequestedRow(
+  block: RestorePointRequestBlock,
+  input: Omit<BuildRestorePointRequestInput, 'osType' | 'label' | 'labelOverride' | 'validForMs'>,
+): Promise<void> {
+  // Nothing was requested for an enabled:false block, so no row. Reporting
+  // of `skipped_disabled` belongs to result ingest (W06/W07).
+  if (!block.enabled) return;
+
+  await db.insert(deviceRestorePointAttempts).values({
+    requestId: block.requestId,
+    orgId: input.orgId,
+    deviceId: input.deviceId,
+    deviceCommandId: input.deviceCommandId ?? null,
+    trigger: input.trigger,
+    status: 'requested',
+    policyRevision: block.policyRevision || null,
+    requestedAt: new Date(block.resolvedAt),
+    scriptExecutionId: input.scriptExecutionId ?? null,
+    softwareDeploymentId: input.softwareDeploymentId ?? null,
+    patchJobId: input.patchJobId ?? null,
+  });
 }
 
 /** Spread into a payload literal: `...restorePointPayloadField(block)`. */
@@ -188,17 +237,33 @@ export async function discardRestorePointRequest(
   block: RestorePointRequestBlock | null,
 ): Promise<void> {
   if (!block?.enabled) return;
+  await discardRequestedRow(block, (work) => runOutsideDbContext(() => withSystemDbAccessContext(work)));
+}
+
+/**
+ * The same for a row {@link recordRestorePointRequest} wrote: on the caller's
+ * transaction, where that row is, and never on a second connection.
+ */
+export async function discardRecordedRestorePointRequest(
+  block: RestorePointRequestBlock | null,
+): Promise<void> {
+  if (!block?.enabled) return;
+  await discardRequestedRow(block, (work) => withSystemDbAccessContext(() => withDbTransactionIfHeld(work)));
+}
+
+async function discardRequestedRow(
+  block: RestorePointRequestBlock,
+  run: (work: () => Promise<void>) => Promise<void>,
+): Promise<void> {
   try {
-    await runOutsideDbContext(() =>
-      withSystemDbAccessContext(async () => {
-        await db
-          .delete(deviceRestorePointAttempts)
-          .where(and(
-            eq(deviceRestorePointAttempts.requestId, block.requestId),
-            eq(deviceRestorePointAttempts.status, 'requested'),
-          ));
-      }),
-    );
+    await run(async () => {
+      await db
+        .delete(deviceRestorePointAttempts)
+        .where(and(
+          eq(deviceRestorePointAttempts.requestId, block.requestId),
+          eq(deviceRestorePointAttempts.status, 'requested'),
+        ));
+    });
   } catch (err) {
     console.error('[restorePointRequest] failed to discard requested ledger row for an uncreated command', {
       requestId: block.requestId,

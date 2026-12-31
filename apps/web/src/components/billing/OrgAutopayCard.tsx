@@ -67,6 +67,10 @@ function OrgAutopayCardContent({ orgId }: { orgId: string }) {
   const requested = row.status === 'requested'; const active = row.enrollment?.status === 'active';
   const canRequest = !active && row.enrollment?.status !== 'paused';
   const email = recipient.trim() || row.billingContact?.email || '';
+  const stripeReady = !!row.stripeReadiness?.ready;
+  const hasRecipient = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  // What the disabled "Send request" points at for its reason.
+  const requestOffWhy = !stripeReady ? 'autopay-stripe-not-ready' : !hasRecipient ? 'autopay-request-why' : undefined;
   const effectiveFrom = row.enrollment?.effectiveFrom;
   return <section data-testid="autopay-org-card" className="space-y-3 rounded-lg border bg-card p-6">
     <h2 className="text-lg font-semibold">{t('autopay.enrollmentTitle')}</h2>
@@ -78,12 +82,13 @@ function OrgAutopayCardContent({ orgId }: { orgId: string }) {
       {t('autopay.effective', { date: formatDateTime(effectiveFrom, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
     {row.enrollment?.needsAttentionReason && <p role="alert" data-testid="autopay-attention-reason" className="text-sm text-amber-800 dark:text-amber-200">
       {needsAttentionReason(row.enrollment.needsAttentionReason)}</p>}
-    {!row.stripeReadiness?.ready && <p role="alert" data-testid="autopay-stripe-not-ready" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.stripeNotReady', {permissions:row.stripeReadiness?.missing.join(', ') || t('autopay.stripeDisconnected')})}</p>}
+    {!stripeReady && <p id="autopay-stripe-not-ready" role="alert" data-testid="autopay-stripe-not-ready" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.stripeNotReady', {permissions:row.stripeReadiness?.missing.join(', ') || t('autopay.stripeDisconnected')})}</p>}
     {canRequest && <label className="block text-sm font-medium">{t('autopay.recipient')}<input data-testid="autopay-recipient" type="email" value={recipient}
       className="mt-1 block w-full rounded-md border bg-background px-3 py-1.5 text-sm font-normal"
       placeholder={row.billingContact?.email ?? ''} onChange={e => setRecipient(e.target.value)} /></label>}
+    {canRequest && stripeReady && !hasRecipient && <p id="autopay-request-why" className="text-xs text-muted-foreground">{t('autopay.skipNoContact')}</p>}
     <div className="flex flex-wrap gap-2">
-      {canRequest && <button type="button" data-testid="autopay-request" className={primaryButton} disabled={busy || !row.stripeReadiness?.ready || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)} onClick={() => void act('request')}>
+      {canRequest && <button type="button" data-testid="autopay-request" className={primaryButton} disabled={busy || !!requestOffWhy} aria-describedby={requestOffWhy} onClick={() => void act('request')}>
         {t(/* i18n-dynamic */ requested ? 'autopay.resend' : 'autopay.request')}</button>}
       {active && <button type="button" data-testid="autopay-pause" className={secondaryButton} disabled={busy} onClick={() => void act('pause')}>{t('autopay.pause')}</button>}
       {row.enrollment?.status === 'paused' && <button type="button" data-testid="autopay-resume" className={primaryButton} disabled={busy} onClick={() => void act('resume')}>{t('autopay.resume')}</button>}

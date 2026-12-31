@@ -12,6 +12,8 @@ import { eq, and, or, sql, asc, isNotNull, like } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { isReusableState } from '../services/bullmqUtils';
+import { buildAgentTenantActivePredicate, getAgentTenantState } from '../services/tenantStatus';
+import { consumePendingSnmpPoll, countRefusedSnmpPollResult, newSnmpPollId } from '../services/snmpPendingPoll';
 import { attachWorkerObservability } from './workerObservability';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
@@ -313,11 +315,14 @@ async function markPollAttempted(deviceId: string): Promise<void> {
  * condition — counting it would mark healthy switches offline and back them off
  * for an hour every time an MSP's only agent host reboots.
  */
-async function markPollDispatched(deviceId: string): Promise<void> {
+async function markPollDispatched(deviceId: string, pollId: string): Promise<void> {
   const nextFailures = sql`${snmpDevices.consecutiveFailures} + 1`;
   await db
     .update(snmpDevices)
     .set({
+      // The one poll whose result may be stored (services/snmpPendingPoll.ts).
+      // A later poll replaces it, so an earlier poll's late result is refused.
+      pendingPollId: pollId,
       consecutiveFailures: nextFailures,
       // Advance cadence with the dispatch counter so early returns do not
       // rotate a device past its slow specs without sending a poll.
@@ -343,6 +348,7 @@ async function markPollDispatched(deviceId: string): Promise<void> {
  */
 type PollDispatchInputs =
   | { status: 'device-missing' }
+  | { status: 'inactive' }
   | { status: 'org-mismatch'; payloadOrgId: string; deviceOrgId: string }
   | { status: 'no-oids' }
   | { status: 'asset-missing'; assetId: string; orgId: string }
@@ -394,9 +400,16 @@ async function loadPollDispatchInputs(data: PollDeviceJobData): Promise<PollDisp
 
   // Reconcile the advisory payload org against the authoritative row BEFORE any
   // further read, so a stale job does no work and — critically — never reaches
-  // the credential decrypt in `buildSnmpPollCommand`.
+  // the credential decrypt in `buildSnmpPollCommand`. Checked before the
+  // active flag so a stale job still fails loudly for a switched-off device.
   if (device.orgId !== data.orgId) {
     return { status: 'org-mismatch', payloadOrgId: data.orgId, deviceOrgId: device.orgId };
+  }
+
+  // The scheduler selects only active devices, but a device switched off while
+  // its poll sat queued must not be polled: re-read the flag on the live row.
+  if (device.isActive === false) {
+    return { status: 'inactive' };
   }
 
   // Load template OIDs if device has a template
@@ -550,6 +563,9 @@ async function processPollDevice(data: PollDeviceJobData): Promise<{
     case 'device-missing':
       console.error(`[SnmpWorker] Device ${data.deviceId} not found`);
       return { dispatched: false, agentId: null };
+    case 'inactive':
+      console.log(`[SnmpWorker] Device ${data.deviceId} is inactive, skipping poll`);
+      return { dispatched: false, agentId: null };
     case 'org-mismatch': {
       // Fail the job LOUDLY rather than returning a quiet `dispatched: false`
       // (issue #3226). This is a tenant-isolation anomaly, so it must reach
@@ -615,6 +631,15 @@ async function processPollDevice(data: PollDeviceJobData): Promise<{
     return { dispatched: false, agentId: null };
   }
 
+  // Every source of this job (scheduler, the enable/update routes, a job
+  // queued before a status change) passes here: send only for an active org
+  // under an active partner, before any credential is decrypted. Not counted
+  // against the device.
+  if ((await getAgentTenantState(device.orgId)) !== 'active') {
+    console.warn(`[SnmpWorker] Not sending poll for device ${data.deviceId}: org ${device.orgId} is not active`);
+    return { dispatched: false, agentId: null };
+  }
+
   // From here the poll is genuinely going out, so it counts against the device
   // until results come back and clear it (issue #3217).
   //
@@ -623,13 +648,15 @@ async function processPollDevice(data: PollDeviceJobData): Promise<{
   // be counted as failing), and phase 1 has to close before that guard so the
   // WebSocket dispatch below holds no pooled connection (#1105). One single-row
   // UPDATE per genuinely-dispatched poll is the cost of keeping both.
-  await runWithSystemDbAccess(() => markPollDispatched(data.deviceId));
+  const pollId = newSnmpPollId(data.deviceId);
+  await runWithSystemDbAccess(() => markPollDispatched(data.deviceId, pollId));
 
   // Gate on the PRE-increment value loaded in phase 1, independent of the
   // stored counter that markPollDispatched has already advanced above.
   const command = buildSnmpPollCommand(data.deviceId, device, oids, 'snmp', {
     oidSpecs,
     pollSeq: device.pollSeq ?? 0,
+    commandId: pollId,
   });
   const outcome = await dispatchCommandToAgent(agentId, command, { priority: 'probe' });
   if (outcome.status !== 'sent') {
@@ -696,17 +723,28 @@ async function processPollResults(data: ProcessPollResultsJobData, receivedAt: D
 }> {
   const now = new Date();
 
+  // A result is stored only for the poll the server is waiting on for this
+  // device (services/snmpPendingPoll.ts).
+  const pollId = data.pollId;
+  if (!pollId) {
+    countRefusedSnmpPollResult('no_poll_id');
+    console.warn(`[SnmpWorker] Refusing SNMP result for device ${data.deviceId}: it names no poll`);
+    return { metricsWritten: 0 };
+  }
+
   // Phase 1 — look up orgId from the SNMP device so every metric row carries it
-  // for RLS. Its own short context, which then closes.
-  const [snmpDevice] = await runWithSystemDbAccess(() =>
-    db
-      .select({ orgId: snmpDevices.orgId, templateId: snmpDevices.templateId })
-      .from(snmpDevices)
-      .where(eq(snmpDevices.id, data.deviceId))
-      .limit(1)
-  );
+  // for RLS. Its own short context, which then closes. A read only: the
+  // pending poll is consumed in phase 3, in the same transaction as the metric
+  // insert, so a result whose write fails (or whose job stalls before it)
+  // leaves the poll pending and a re-run of the job still stores it.
+  const [snmpDevice] = await runWithSystemDbAccess(() => db
+    .select({ orgId: snmpDevices.orgId, templateId: snmpDevices.templateId })
+    .from(snmpDevices)
+    .where(eq(snmpDevices.id, data.deviceId))
+    .limit(1));
 
   if (!snmpDevice) {
+    countRefusedSnmpPollResult('device_missing');
     console.error(`[SnmpWorker] SNMP device ${data.deviceId} not found; cannot write metrics`);
     return { metricsWritten: 0 };
   }
@@ -788,9 +826,13 @@ async function processPollResults(data: ProcessPollResultsJobData, receivedAt: D
     });
   }
 
-  // Phase 3 — the writes, in one context so the metric insert and the device
-  // status stamp commit together.
-  await runWithSystemDbAccess(async () => {
+  // Phase 3 — the writes, in one context so the poll consume, the metric
+  // insert and the device status stamp commit together. The consume is one
+  // conditional UPDATE, so of two copies of one result only one is stored.
+  const stored = await runWithSystemDbAccess(async () => {
+    const consumed = await consumePendingSnmpPoll({ deviceId: data.deviceId, orgId: snmpDevice.orgId, pollId });
+    if (!consumed) return false;
+
     if (rows.length > 0) {
       await db.insert(snmpMetrics).values(rows);
     }
@@ -821,7 +863,13 @@ async function processPollResults(data: ProcessPollResultsJobData, receivedAt: D
         })
         .where(eq(snmpDevices.id, data.deviceId));
     }
+    return true;
   });
+  if (!stored) {
+    countRefusedSnmpPollResult('not_pending');
+    console.warn(`[SnmpWorker] Refusing SNMP result for device ${data.deviceId}: poll ${pollId} is not the poll pending for it`);
+    return { metricsWritten: 0 };
+  }
 
   // Phase 4 — printer readings (#13018, spec §5.4). Only after Phase 3 has committed, in its own context, and
   // never throws: a failure is logged and dropped, so it cannot touch the raw poll or the device stamp. A poll
@@ -852,6 +900,8 @@ export interface SnmpPollCommandExtras {
   oidSpecs?: OidSpec[];
   /** Pre-increment `snmp_devices.poll_seq`, gating the `slow` specs. */
   pollSeq?: number;
+  /** The command id; the poll worker passes the pending poll id it recorded. */
+  commandId?: string;
 }
 
 export function buildSnmpPollCommand(
@@ -882,7 +932,7 @@ export function buildSnmpPollCommand(
     : selectOidSpecsForSeq(specs, extras.pollSeq ?? 0);
 
   return {
-    id: `${idPrefix}-${deviceId}-${Date.now()}`,
+    id: extras.commandId ?? `${idPrefix}-${deviceId}-${Date.now()}`,
     type: 'snmp_poll',
     payload: {
       deviceId,
@@ -1113,6 +1163,8 @@ async function processScheduler(): Promise<{ enqueued: number }> {
       .where(
         and(
           eq(snmpDevices.isActive, true),
+          // No new polls for an org or partner that is not active.
+          buildAgentTenantActivePredicate(snmpDevices.orgId),
           sql`(${lastAttempt} IS NULL OR ${lastAttempt} + make_interval(secs => ${effectiveIntervalSeconds}) <= ${now.toISOString()})`
         )
       )

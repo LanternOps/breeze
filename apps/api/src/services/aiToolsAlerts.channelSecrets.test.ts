@@ -24,8 +24,11 @@ const mocks = vi.hoisted(() => ({
   resolveSiteAllowedDeviceIds: vi.fn().mockResolvedValue(null),
   deviceIdSiteDenied: vi.fn().mockReturnValue(false),
   createAuditLogAsync: vi.fn(),
+  systemContexts: vi.fn(),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => {
   const dbMock = {
     insert: mocks.dbInsert,
@@ -36,7 +39,11 @@ vi.mock('../db', () => {
     // The mocked insert/update above already stand in for the tx executor.
     transaction: (fn: (tx: unknown) => unknown) => fn(dbMock),
   };
-  return { db: dbMock };
+  return {
+    db: dbMock,
+    runOutsideDbContext: (fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => { mocks.systemContexts(); return fn(); },
+  };
 });
 
 vi.mock('./notificationChannelSecrets', () => ({
@@ -281,6 +288,23 @@ describe('manage_notification_channels — create write-org resolution (#6667)',
     const insertedValues = (insertValuesMock.mock.calls[0] as any)[0] as Record<string, unknown>;
     expect(insertedValues.orgId).toBe('org-2');
   });
+
+  it('refuses a channel on the partner\'s Quick Support org and writes nothing', async () => {
+    const { managedOrgRefusal } = await import('./unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({
+      error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+      code: 'ORG_PROTECTED',
+    });
+    const result = JSON.parse(
+      await handler(
+        { action: 'create', name: 'My Slack', type: 'slack', config: SLACK_CONFIG, enabled: true, orgId: 'org-2' },
+        multiOrgAuth(),
+      ) as string,
+    );
+    expect(result).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith('org-2');
+    expect(mocks.dbInsert).not.toHaveBeenCalled();
+  });
 });
 
 // ---- tests: update ----------------------------------------------------------
@@ -338,6 +362,23 @@ describe('manage_notification_channels — update action', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     handler = getHandler('manage_notification_channels');
+  });
+
+  it('refuses an update to a channel of the Quick Support org and writes nothing', async () => {
+    const { managedOrgRefusal } = await import('./unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({
+      error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+      code: 'ORG_PROTECTED',
+    });
+    mockChannelLookup(EXISTING_CHANNEL);
+
+    const result = JSON.parse(
+      await handler({ action: 'update', channelId: 'chan-1', name: 'Renamed' }, makeAuth()) as string,
+    );
+
+    expect(result).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith('org-1');
+    expect(mocks.dbUpdate).not.toHaveBeenCalled();
   });
 
   it('validates merged config and returns error on invalid config', async () => {
@@ -744,6 +785,7 @@ describe('manage_notification_channels — partner-wide gating (#2130)', () => {
   const ORG_CHANNEL = { ...PARTNER_WIDE_CHANNEL, id: 'chan-org', orgId: 'org-1', partnerId: null };
   const orgOneOnly = (column: Parameters<AuthContext['orgCondition']>[0]) => eq(column, 'org-1');
   const dialect = new PgDialect();
+  const PARTNER_RULES = '(jsonb_exists("notification_routing_rules"."channel_ids", $1::text) and (("notification_routing_rules"."org_id" is null and "notification_routing_rules"."partner_id" = $2) or "notification_routing_rules"."org_id" in (select "organizations"."id" from "organizations" where "organizations"."partner_id" = $3)))';
 
   it('delete: removes the channel from every routing rule that sends to it before deleting it (#12002)', async () => {
     const { order, strip } = mockChannelDelete(PARTNER_WIDE_CHANNEL);
@@ -762,12 +804,11 @@ describe('manage_notification_channels — partner-wide gating (#2130)', () => {
     expect(set.sql).toBe('"notification_routing_rules"."channel_ids" - $1::text');
     expect(set.params).toEqual([PARTNER_WIDE_CHANNEL.id]);
     expect(strip.set!.updatedAt).toBeInstanceOf(Date);
-    // Full partner org access: org-owned rules plus this partner's partner-wide rules.
+    // The channel is the partner's: the partner's own rules and those of all its organizations, whatever the caller's context covers.
     const match = dialect.sqlToQuery(strip.where!);
-    expect(match.sql).toBe(
-      '(jsonb_exists("notification_routing_rules"."channel_ids", $1::text) and ("notification_routing_rules"."org_id" is not null or ("notification_routing_rules"."org_id" is null and "notification_routing_rules"."partner_id" = $2)))',
-    );
-    expect(match.params).toEqual([PARTNER_WIDE_CHANNEL.id, PARTNER_ID]);
+    expect(match.sql).toBe(PARTNER_RULES);
+    expect(match.params).toEqual([PARTNER_WIDE_CHANNEL.id, PARTNER_ID, PARTNER_ID]);
+    expect(mocks.systemContexts).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -781,6 +822,7 @@ describe('manage_notification_channels — partner-wide gating (#2130)', () => {
     );
 
     expect(result.success).toBe(true);
+    expect(mocks.systemContexts).not.toHaveBeenCalled();
     const match = dialect.sqlToQuery(strip.where!);
     expect(match.sql).toBe(
       '(jsonb_exists("notification_routing_rules"."channel_ids", $1::text) and ("notification_routing_rules"."org_id" is not null and "notification_routing_rules"."org_id" = $2))',
@@ -788,18 +830,22 @@ describe('manage_notification_channels — partner-wide gating (#2130)', () => {
     expect(match.params).toEqual([ORG_CHANNEL.id, 'org-1']);
   });
 
-  it('delete by system scope strips the channel from partner-wide rules of any partner (#12002)', async () => {
-    const { strip } = mockChannelDelete(PARTNER_WIDE_CHANNEL);
+  it('delete by system scope strips an organization\'s channel from partner-wide rules too, and a partner\'s channel from that partner\'s rules only (#12002)', async () => {
     const systemAuth = { ...makeAuth('org-1'), scope: 'system', orgId: null, accessibleOrgIds: null } as unknown as AuthContext;
 
-    const result = JSON.parse(await handler({ action: 'delete', channelId: PARTNER_WIDE_CHANNEL.id }, systemAuth) as string);
-
-    expect(result.success).toBe(true);
-    const match = dialect.sqlToQuery(strip.where!);
-    expect(match.sql).toBe(
+    const org = mockChannelDelete(ORG_CHANNEL);
+    expect(JSON.parse(await handler({ action: 'delete', channelId: ORG_CHANNEL.id }, systemAuth) as string).success).toBe(true);
+    const orgMatch = dialect.sqlToQuery(org.strip.where!);
+    expect(orgMatch.sql).toBe(
       '(jsonb_exists("notification_routing_rules"."channel_ids", $1::text) and ("notification_routing_rules"."org_id" is not null or "notification_routing_rules"."org_id" is null))',
     );
-    expect(match.params).toEqual([PARTNER_WIDE_CHANNEL.id]);
+    expect(orgMatch.params).toEqual([ORG_CHANNEL.id]);
+
+    const wide = mockChannelDelete(PARTNER_WIDE_CHANNEL);
+    expect(JSON.parse(await handler({ action: 'delete', channelId: PARTNER_WIDE_CHANNEL.id }, systemAuth) as string).success).toBe(true);
+    const wideMatch = dialect.sqlToQuery(wide.strip.where!);
+    expect(wideMatch.sql).toBe(PARTNER_RULES);
+    expect(wideMatch.params).toEqual([PARTNER_WIDE_CHANNEL.id, PARTNER_ID, PARTNER_ID]);
   });
 
   it('delete: the audit entry names the routing rules the channel was removed from (#12002)', async () => {

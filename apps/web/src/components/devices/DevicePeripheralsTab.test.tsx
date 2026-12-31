@@ -2,7 +2,11 @@ import '@/lib/i18n';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+const scopeOf = vi.hoisted(() => ({ current: 'partner' }));
+vi.mock('../../lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: scopeOf.current, orgId: null, partnerId: scopeOf.current === 'partner' ? 'partner-1' : null } }),
+}));
 
 import DevicePeripheralsTab from './DevicePeripheralsTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -52,5 +56,48 @@ describe('DevicePeripheralsTab — Active Policies (#9621)', () => {
     render(<DevicePeripheralsTab deviceId={deviceId} />);
     await screen.findByText('Block storage at HQ');
     expect(fetchMock.mock.calls.map((c) => c[0])).not.toContain('/peripherals/policies');
+  });
+});
+
+describe('DevicePeripheralsTab — the numbers of the last 24 hours', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('counts every event, not only the 50 in the list, and says that the list is cut', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/effective')) return json({ data: [] });
+      const type = new URLSearchParams(url.split('?')[1]).get('eventType');
+      const total = type === 'blocked' ? 31 : type === 'connected' ? 120 : 480;
+      const row = (i: number) => ({ id: `e${i}`, eventType: 'connected', peripheralType: 'storage', occurredAt: new Date().toISOString() });
+      return json({ data: Array.from({ length: type ? 1 : 50 }, (_, i) => row(i)), pagination: { total, limit: 50, offset: 0 } });
+    });
+    render(<DevicePeripheralsTab deviceId={deviceId} />);
+    await waitFor(() => expect(screen.getByTestId('peripheral-events-24h')).toHaveTextContent('480'));
+    await waitFor(() => expect(screen.getByTestId('peripheral-blocked-24h')).toHaveTextContent('31'));
+    await waitFor(() => expect(screen.getByTestId('peripheral-connected-24h')).toHaveTextContent('120'));
+    expect(screen.getByText('The newest 50 of 480 events are shown.')).toBeInTheDocument();
+  });
+});
+
+describe('DevicePeripheralsTab, the name of an active policy', () => {
+  const show = (scope: 'partner' | 'organization') => {
+    scopeOf.current = scope;
+    fetchMock.mockImplementation(async (url: string) => json({ data: url.startsWith('/peripherals/activity') ? [] : [
+      { id: 'p-org', name: 'Own policy', source: 'organization', deviceClass: 'storage', action: 'block', targetType: 'site', priority: 1 },
+      { id: 'p-all', name: 'Policy for all', source: 'partner', deviceClass: 'storage', action: 'block', targetType: 'site', priority: 2 },
+    ] }));
+    render(<DevicePeripheralsTab deviceId={deviceId} />);
+  };
+
+  it('opens that policy', async () => {
+    show('partner');
+    expect(await screen.findByRole('link', { name: 'Own policy' })).toHaveAttribute('href', '/peripherals#policies&policy=p-org');
+    expect(screen.getByRole('link', { name: 'Policy for all' })).toHaveAttribute('href', '/peripherals#policies&policy=p-all');
+  });
+
+  it('is plain text for a person of the organization when the policy is for all organizations', async () => {
+    show('organization');
+    expect(await screen.findByRole('link', { name: 'Own policy' })).toBeInTheDocument();
+    expect(screen.getByText('Policy for all')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Policy for all' })).toBeNull();
   });
 });

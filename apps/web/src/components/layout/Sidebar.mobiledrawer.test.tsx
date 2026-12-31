@@ -110,7 +110,7 @@ describe('Sidebar mobile drawer', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close menu' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(menuButton);
+    await waitFor(() => expect(document.activeElement).toBe(menuButton));
   });
 
   it('wraps Tab and Shift+Tab inside the drawer, skipping collapsed sections', async () => {

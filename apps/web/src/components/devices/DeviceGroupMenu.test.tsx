@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceGroupMenu } from './DeviceGroupMenu';
+import { useDeviceGroupMenuState } from './useDeviceGroupMenuState';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { i18n } from '@/lib/i18n';
@@ -151,7 +152,7 @@ describe('DeviceGroupMenu', () => {
   it('Edit rule applies the group\'s rule as the list filter', async () => {
     const onApply = await openMenu();
     fireEvent.click(screen.getByTestId('device-group-menu-edit-rule-g-mine'));
-    expect(onApply).toHaveBeenCalledWith(windowsRule);
+    expect(onApply).toHaveBeenCalledWith(windowsRule, { stored: true });
   });
 
   it('offers no Edit rule on a static group', async () => {
@@ -195,6 +196,18 @@ describe('DeviceGroupMenu', () => {
       expect(onApply).not.toHaveBeenCalled();
     });
 
+    it('does not take the place of a link filter that cannot be read, nor come back once it is cleared', async () => {
+      window.localStorage.setItem(DEFAULT_KEY, 'g-theirs');
+      const onApply = vi.fn();
+      const { rerender } = render(<DeviceGroupMenu value={null} unreadable onApply={onApply} />);
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      await screen.findByTestId('device-group-menu-item-g-theirs');
+      expect(onApply).not.toHaveBeenCalled();
+      rerender(<DeviceGroupMenu value={null} onApply={onApply} />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onApply).not.toHaveBeenCalled();
+    });
+
     it('ignores a stored id that is not a visible group, and leaves it in place', async () => {
       window.localStorage.setItem(DEFAULT_KEY, 'f-legacy');
       filtersResponse = response({ data: [legacy] });
@@ -216,7 +229,7 @@ describe('DeviceGroupMenu', () => {
       expect(within(section).getByTestId('device-group-menu-saved-filter-f-legacy')).toBeInTheDocument();
       expect(within(section).queryByTestId('device-group-menu-saved-filter-g-mine')).not.toBeInTheDocument();
       fireEvent.click(within(section).getByTestId('device-group-menu-saved-filter-f-legacy'));
-      expect(onApply).toHaveBeenCalledWith(windowsRule);
+      expect(onApply).toHaveBeenCalledWith(windowsRule, { stored: true });
     });
 
     it('is hidden when every saved filter was converted', async () => {
@@ -297,5 +310,30 @@ describe('DeviceGroupMenu', () => {
     serve();
     fireEvent.click(screen.getByTestId('device-group-menu-retry'));
     expect(await screen.findByTestId('device-group-menu-item-g-mine')).toBeInTheDocument();
+  });
+});
+
+describe('on a page with a filter wider than its devices (Alerts, #14888)', () => {
+  function Host({ usesDefaultGroup, onApply }: { usesDefaultGroup?: boolean; onApply: () => void }) {
+    const state = useDeviceGroupMenuState({ value: windowsRule, onApply, usesDefaultGroup });
+    return (
+      <DeviceGroupMenu value={windowsRule} onApply={onApply} state={state} onSaveAsGroup={vi.fn()}
+        saveAsGroupText={{ label: 'Save these devices', title: 'Leaves the rest out' }} />
+    );
+  }
+
+  it.each([[undefined, 1], [false, 0]] as const)('usesDefaultGroup %s: the default is offered %i time(s)', async (usesDefaultGroup, times) => {
+    render(<Host usesDefaultGroup={usesDefaultGroup} onApply={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    await screen.findByTestId('device-group-menu-apply-g-mine');
+    expect(screen.queryAllByTestId('device-group-menu-default-g-mine')).toHaveLength(times);
+  });
+
+  it('says what Save as group saves there', async () => {
+    render(<Host onApply={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    const save = await screen.findByTestId('device-group-menu-save-as-group');
+    expect(save).toHaveTextContent('Save these devices');
+    expect(save).toHaveAttribute('title', 'Leaves the rest out');
   });
 });

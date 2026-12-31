@@ -71,6 +71,78 @@ describe('automationWriteActsOnDevicesBeyond', () => {
     expect(await actsBeyond(settings(item([command()], storedOver)), settings(item([command()], over)))).toBe(true);
   });
 
+  describe('trigger list (#13837)', () => {
+    const KEY = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const nightly = { id: KEY, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
+    // A stored item as the save writes it: both shapes, agreeing.
+    const storedBoth = () => settings(item([command()], { triggers: [nightly], quietPeriodMinutes: 60 }));
+
+    it.each([
+      ['trigger list alone (legacy fields kept)', { triggers: [{ ...nightly, cron: '*/5 * * * *' }] }],
+      ['trigger list kind', { triggers: [{ id: KEY, kind: 'event', eventType: 'device.online' }] }],
+      ['trigger list emptied', { triggers: [] }],
+      ['quiet period', { quietPeriodMinutes: 0 }],
+      ['legacy cron with the list sent back unchanged', { cronExpression: '*/5 * * * *' }],
+    ])('changing the %s of a device-acting automation acts beyond', async (_name, over) => {
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: [nightly], quietPeriodMinutes: 60, ...over })))).toBe(true);
+    });
+
+    it('a list sent without legacy fields that changes the schedule acts beyond', async () => {
+      const next = settings({ name: 'A', enabled: true, actions: [command()], triggers: [{ ...nightly, cron: '*/5 * * * *' }] });
+      expect(await actsBeyond(storedBoth(), next)).toBe(true);
+    });
+
+    it('a list that is not schedules and events vouches for nothing', async () => {
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: 'nightly' })))).toBe(true);
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: [{ kind: 'webhook' }] })))).toBe(true);
+    });
+
+    it('an unchanged item does not act beyond: sent back as read, or with the list alone, or legacy alone over a stored list', async () => {
+      expect(await actsBeyond(storedBoth(), storedBoth())).toBe(false);
+      // Trigger ids, and the quiet period at its default, change nothing that runs.
+      expect(await actsBeyond(storedBoth(), settings(item([command()], { triggers: [{ ...nightly, id: undefined }] })))).toBe(false);
+      const listOnly = settings({ name: 'A', enabled: true, actions: [command()], onFailure: 'stop', triggers: [nightly] });
+      expect(await actsBeyond(storedBoth(), listOnly)).toBe(false);
+      // A link stored before trigger lists existed, saved with the same schedule as a list.
+      expect(await actsBeyond(settings(item([command()])), listOnly)).toBe(false);
+      expect(await actsBeyond(settings(item([command()])), storedBoth())).toBe(false);
+    });
+  });
+
+  describe('a quiet period the caller did not send is the one the save keeps (#13824)', () => {
+    const KEY = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const stored = (over: Record<string, unknown> = {}) => settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0, ...over }));
+
+    it('renaming an item by its key, or saving it by its name, does not act beyond', async () => {
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: KEY, name: 'Renamed' })))).toBe(false);
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: KEY.toUpperCase() })))).toBe(false);
+      expect(await actsBeyond(stored(), settings(item([command()])))).toBe(false);
+    });
+
+    it('the value kept is the stored one, whatever it is', async () => {
+      const thirty = stored({ quietPeriodMinutes: 30 });
+      expect(await actsBeyond(thirty, settings(item([command()], { itemKey: KEY })))).toBe(false);
+      expect(await actsBeyond(thirty, settings(item([command()])))).toBe(false);
+      expect(await actsBeyond(thirty, settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 })))).toBe(true);
+    });
+
+    it('a sent value is compared as sent', async () => {
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 60 })))).toBe(true);
+      expect(await actsBeyond(stored({ quietPeriodMinutes: 60 }), settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 })))).toBe(true);
+    });
+
+    it('an item the save stores as a new one has the default, not a stored item\'s value', async () => {
+      const other = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      // Neither its key nor its name is a stored item's.
+      expect(await actsBeyond(stored(), settings(item([command()], { itemKey: other, name: 'New' })))).toBe(true);
+      // The second use of one key.
+      expect(await actsBeyond(
+        settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 }), item([command()], { itemKey: other, name: 'B', quietPeriodMinutes: 0 })),
+        settings(item([command()], { itemKey: KEY }), item([command()], { itemKey: KEY, name: 'C' })),
+      )).toBe(true);
+    });
+  });
+
   it('duplicating a device-acting automation acts beyond (each stored one vouches for one)', async () => {
     expect(await actsBeyond(settings(item([command()])), settings(item([command()]), item([command()], { name: 'B' })))).toBe(true);
   });
@@ -203,6 +275,13 @@ describe('automationOverrideDeleteActsBeyond', () => {
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(false);
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [link(NOTIFY)] } })).toBe(false);
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [] } })).toBe(false);
+  });
+
+  it('compares the parent\'s automation as stored, not as an update of the deleted one', async () => {
+    const KEY = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const own = settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 }));
+    // Same name, no value of its own: 60 by default, not the 0 of the override.
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(own)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(true);
   });
 
   it('an unreadable parent fails closed', async () => {

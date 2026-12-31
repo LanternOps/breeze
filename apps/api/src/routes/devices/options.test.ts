@@ -11,6 +11,8 @@ const { authState, permissionsState } = vi.hoisted(() => ({
   authState: {
     orgId: '11111111-1111-4111-8111-111111111111',
     accessibleOrgIds: ['11111111-1111-4111-8111-111111111111'] as string[] | null,
+    scope: 'organization',
+    partnerOrgAccess: null as string | null,
   },
   permissionsState: { allowedSiteIds: undefined as string[] | undefined },
 }));
@@ -23,7 +25,8 @@ vi.mock('../../middleware/auth', () => ({
     c.set('auth', {
       principal: { kind: 'user_session' },
       user: { id: 'user-1', email: 'user@example.com', name: 'User', isPlatformAdmin: false },
-      scope: 'organization',
+      scope: authState.scope,
+      partnerOrgAccess: authState.partnerOrgAccess,
       orgId: authState.orgId,
       partnerId: null,
       accessibleOrgIds: accessible,
@@ -98,6 +101,7 @@ function queryChain(result: unknown, capture?: { where?: unknown; limit?: number
 
 function rigQueries(input: {
   total?: number;
+  organizations?: number;
   page?: OptionRow[];
   included?: OptionRow[];
   site?: { id: string; orgId: string } | null;
@@ -111,7 +115,7 @@ function rigQueries(input: {
   }
   const countCapture = {};
   captures.push(countCapture);
-  selects.push(queryChain([{ count: input.total ?? (input.page?.length ?? 0) }], countCapture));
+  selects.push(queryChain([{ count: input.total ?? (input.page?.length ?? 0), organizations: input.organizations ?? 1 }], countCapture));
   const pageCapture = {};
   captures.push(pageCapture);
   selects.push(queryChain(input.page ?? [], pageCapture));
@@ -165,6 +169,8 @@ describe('GET /devices/options', () => {
     vi.clearAllMocks();
     authState.orgId = ORG_A;
     authState.accessibleOrgIds = [ORG_A];
+    authState.scope = 'organization';
+    authState.partnerOrgAccess = null;
     permissionsState.allowedSiteIds = undefined;
     app = new Hono();
     app.route('/devices', optionsRoutes);
@@ -213,6 +219,33 @@ describe('GET /devices/options', () => {
     expect(rendered).toContain(SITE_A);
     expect(rendered).toContain('windows');
     expect(rendered).toContain(ORG_A);
+  });
+
+  it('leaves out devices in the excluded status, from the count and the page (#14388)', async () => {
+    const occurrences = (text: string) => text.split('"quarantined"').length - 1;
+    const plain = rigQueries({ total: 1, page: [row(1)] });
+    expect((await app.request('/devices/options')).status).toBe(200);
+    const excluded = rigQueries({ total: 1, page: [row(1)] });
+    expect((await app.request('/devices/options?excludeStatus=quarantined')).status).toBe(200);
+    for (const i of [0, 1]) {
+      // One more `status <> 'quarantined'` condition than the same request without it.
+      expect(occurrences(sqlTree(excluded[i]?.where))).toBe(occurrences(sqlTree(plain[i]?.where)) + 1);
+    }
+  });
+
+  it('rejects an excludeStatus that is not a device status', async () => {
+    const response = await app.request('/devices/options?excludeStatus=nonsense');
+    expect(response.status).toBe(400);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('binds a cursor to the excluded status', () => {
+    const base = {
+      search: undefined, status: undefined, siteId: undefined, osType: undefined, orgId: undefined,
+      scope: 'organization' as const, accessibleOrgIds: [ORG_A], allowedSiteIds: undefined,
+    };
+    expect(buildDeviceOptionsFingerprint({ ...base, excludeStatus: 'quarantined' }))
+      .not.toBe(buildDeviceOptionsFingerprint(base));
   });
 
   it('rejects malformed and query-mismatched cursors instead of restarting', async () => {
@@ -274,5 +307,49 @@ describe('GET /devices/options', () => {
     const response = await app.request(`/devices/options?siteId=${SITE_B}`);
     expect(response.status).toBe(403);
     expect(db.select).not.toHaveBeenCalled();
+  });
+
+  describe('the number for the owner of a target', () => {
+    const ask = async (query: string) => {
+      rigQueries({ total: 412, organizations: 9, page: [] });
+      const response = await app.request(`/devices/options?limit=1${query}`);
+      return { status: response.status, body: await response.json() };
+    };
+
+    it.each([
+      ['a partner user', { scope: 'partner', partnerOrgAccess: 'all' }, undefined, false],
+      ['a user limited to organizations', { scope: 'partner', partnerOrgAccess: 'selected' }, undefined, true],
+      ['a user limited to sites', { scope: 'partner', partnerOrgAccess: 'all' }, [SITE_A], true],
+      ['an organization user', {}, undefined, true],
+    ])('all organizations, %s', async (_name, as, sitesAllowed, partial) => {
+      Object.assign(authState, as);
+      permissionsState.allowedSiteIds = sitesAllowed;
+      const { body } = await ask('&owner=partner');
+      expect(body.page).toMatchObject({ total: 412, organizationCount: 9, partial });
+    });
+
+    it.each([[undefined, false], [[SITE_A], true]])('one organization, limited to sites %s', async (sitesAllowed, partial) => {
+      permissionsState.allowedSiteIds = sitesAllowed;
+      const { body } = await ask(`&owner=organization&orgId=${ORG_A}`);
+      expect(body.page).toMatchObject({ total: 412, partial });
+    });
+
+    it('refuses all organizations together with one of them', async () => {
+      expect((await app.request(`/devices/options?owner=partner&orgId=${ORG_A}`)).status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('refuses a platform caller that names no organization: the devices of every partner are no target', async () => {
+      authState.scope = 'system';
+      authState.accessibleOrgIds = null;
+      expect((await app.request('/devices/options?owner=partner')).status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('answers as before without an owner', async () => {
+      const { body } = await ask('');
+      expect(body.page).not.toHaveProperty('partial');
+      expect(body.page).not.toHaveProperty('organizationCount');
+    });
   });
 });

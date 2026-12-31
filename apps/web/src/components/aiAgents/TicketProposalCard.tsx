@@ -59,6 +59,17 @@ function draftKindLabel(t: (key: string) => string, kind: 'reply' | 'resolution_
 }
 
 /** Same literal-switch convention as `draftKindLabel` above. */
+function priorityLabel(t: (key: string) => string, value: string): string {
+  switch (value) {
+    case 'low': return t('tickets:ticketWorkbench.priority.low');
+    case 'normal': return t('tickets:ticketWorkbench.priority.normal');
+    case 'high': return t('tickets:ticketWorkbench.priority.high');
+    case 'urgent': return t('tickets:ticketWorkbench.priority.urgent');
+    default: return value;
+  }
+}
+
+/** Same literal-switch convention as `draftKindLabel` above. */
 function skipItemLabel(t: (key: string) => string, item: TicketTriageSkip['item']): string {
   switch (item) {
     case 'fields': return t('settings:aiAgentsPage.runs.triage.skipped.item.fields');
@@ -103,11 +114,9 @@ function skipReasonLabel(t: (key: string) => string, reason: TicketTriageSkip['r
  * FROM the same `action_intents` rows).
  *
  * UI critique finding #6: `fields.categoryId.value` is a raw internal
- * category UUID — the DTO carries no resolved category name anywhere
- * (`TicketTriageProposal` in packages/shared/src/types/ticketTriage.ts only
- * ever ships `{ value, confidence }`). Rather than leak that id to the user,
- * it is hidden; only the confidence is shown, with a note that the name
- * could not be resolved on this surface.
+ * category UUID and is never shown. `categoryName` is its name, where the
+ * answer carries it (the run record, for a viewer who may read ticket
+ * categories); without it a note says that the name is not available here.
  *
  * #4211 (W01) — extracted out of RunDetailPage.tsx (was `TicketProposalSection`,
  * a private local function) so the ticket-detail surface (TicketWorkbench.tsx)
@@ -164,7 +173,9 @@ export function TicketProposalCard({
               <li data-testid="ai-agent-run-triage-field-categoryId">
                 <span className="font-medium">{t('settings:aiAgentsRuns.detail.triage.categoryLabel')}</span>
                 {': '}
-                <span className="text-muted-foreground">{t('settings:aiAgentsRuns.detail.triage.categoryUnresolved')}</span>{' '}
+                <span className="text-muted-foreground">
+                  {proposal.categoryName ?? t('settings:aiAgentsRuns.detail.triage.categoryUnresolved')}
+                </span>{' '}
                 <span className="text-xs text-muted-foreground">
                   {t('settings:aiAgentsPage.runs.triage.confidence', {
                     value: Math.round(proposal.fields.categoryId.confidence * 100),
@@ -176,7 +187,7 @@ export function TicketProposalCard({
               <li data-testid="ai-agent-run-triage-field-priority">
                 <span className="font-medium">{t('settings:aiAgentsPage.runs.triage.fields.priority')}</span>
                 {': '}
-                <span>{proposal.fields.priority.value}</span>{' '}
+                <span>{priorityLabel(t, proposal.fields.priority.value)}</span>{' '}
                 <span className="text-xs text-muted-foreground">
                   {t('settings:aiAgentsPage.runs.triage.confidence', {
                     value: Math.round(proposal.fields.priority.confidence * 100),
@@ -241,7 +252,10 @@ export function TicketProposalCard({
                   className="flex flex-wrap items-center gap-2"
                   data-testid={`ai-agent-run-triage-intent-${intentId}`}
                 >
-                  <span className="font-medium">{intent?.actionName ?? intentId}</span>
+                  {/* bare-hash-anchor-exempt: neither page this card is on is /approvals, a real cross-page link */}
+                  <a href={`/approvals#intent-${intentId}`} className="font-medium text-primary hover:underline">
+                    {intent?.actionName ?? t('settings:aiAgentsPage.runs.detail.trace.viewApproval')}
+                  </a>
                   <span className="text-xs text-muted-foreground">
                     {intent ? intentStatusLabel(t, intent.status) : t('settings:aiAgentsPage.runs.triage.intentUnknown')}
                   </span>
@@ -249,17 +263,6 @@ export function TicketProposalCard({
               );
             })}
           </ul>
-          {/* #4468: every intentId above resolves to the SAME /approvals
-              inbox — a link repeated once per row added nothing over a
-              single link for the whole batchable set, and read as N
-              separate destinations rather than one. */}
-          <a
-            href="/approvals"
-            data-testid="ai-agent-run-triage-intents-approvals-link"
-            className="mt-1 inline-block text-primary hover:underline"
-          >
-            {t('settings:aiAgentsPage.runs.detail.intents.viewAll')}
-          </a>
         </div>
       )}
 

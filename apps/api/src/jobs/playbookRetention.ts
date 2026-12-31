@@ -52,7 +52,13 @@ export function createPlaybookRetentionWorker(): Worker<RetentionJobData> {
     async (job: Job<RetentionJobData>) => {
       return runWithSystemDbAccess(async () => {
         const startTime = Date.now();
-        const retentionDays = job.data.retentionDays ?? DEFAULT_RETENTION_DAYS;
+        // The window can be lengthened by the job, never shortened: the
+        // scheduler enqueues no window, so a job asking for less than the
+        // default (or a zero / negative / non-numeric value) keeps the default.
+        const requested = Number(job.data.retentionDays);
+        const retentionDays = Number.isFinite(requested) && requested > DEFAULT_RETENTION_DAYS
+          ? Math.trunc(requested)
+          : DEFAULT_RETENTION_DAYS;
 
         // 1. Prune terminal executions older than retention period
         const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);

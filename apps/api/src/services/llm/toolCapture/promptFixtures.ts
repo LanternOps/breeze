@@ -9,6 +9,12 @@ export const HELPER_CAPTURE_FIXTURE: Parameters<typeof buildHelperSystemPrompt>[
   permissionLevel: 'basic',
   partnerName: 'Capture Fixture Support',
   requestsAvailable: false,
+  // A full contact, open every day: the largest "Reaching the IT team" section.
+  support: {
+    phone: '+1 555 0100 ext. 4321',
+    email: 'capture-fixture-support@example-msp.test',
+    hours: { timezone: 'America/Argentina/Buenos_Aires', days: [1, 2, 3, 4, 5, 6, 7].map(day => ({ day, open: '08:00', close: '18:00' })) },
+  },
   osType: 'linux',
   osVersion: 'capture-fixture-os',
   agentVersion: '0.0.0-capture-fixture',

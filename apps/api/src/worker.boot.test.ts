@@ -80,7 +80,7 @@ const mocks = vi.hoisted(() => {
     declareExpectedConsumers: vi.fn<(input: DeclareExpectedConsumersInput) => void>(),
     consumersForInitializer: vi.fn((_name: string): readonly string[] => []),
     startRegisteredWorkers: vi.fn(
-      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void }) => {
+      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void; endProcess?: () => void }) => {
         hooks.onResult('fakeGlobalWorker', true);
       },
     ),
@@ -94,6 +94,7 @@ const mocks = vi.hoisted(() => {
     getClusterCacheBus: vi.fn(),
     shutdownPhaseTasks: [] as Array<{ name: string; tasks: Array<() => unknown> }>,
     drainAuditRetryQueue: vi.fn(async () => {}),
+    waitForRunningCorrections: vi.fn(async (_limitMs: number) => {}),
     shutdownPhaseCalls: [] as string[][],
     runShutdownPhases: vi.fn(
       async (phases: Array<{ name: string }>): Promise<{ failures: unknown[]; timedOutPhases: string[] }> => {
@@ -207,11 +208,15 @@ vi.mock('./services/eventDispatchQueue', () => ({ shutdownEventDispatchQueue: mo
 vi.mock('./services/eventBus', () => ({ getEventBus: mocks.getEventBus }));
 vi.mock('./services/clusterCacheBus', () => ({ getClusterCacheBus: mocks.getClusterCacheBus }));
 vi.mock('./services/auditService', () => ({ drainAuditRetryQueue: mocks.drainAuditRetryQueue }));
+vi.mock('./services/auditCorrections', () => ({ waitForRunningCorrections: mocks.waitForRunningCorrections }));
 // Stubbed rather than left real: real `runShutdownPhases` is already covered
 // by Part A's own tests, and stubbing it lets this suite assert exactly
 // which phase NAMES (and in what order) worker.ts hands it, with no need to
 // drive real per-task timing.
-vi.mock('./services/shutdownPhases', () => ({ runShutdownPhases: mocks.runShutdownPhases }));
+vi.mock('./services/shutdownPhases', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/shutdownPhases')>()),
+  runShutdownPhases: mocks.runShutdownPhases,
+}));
 
 type WorkerModule = typeof import('./worker');
 
@@ -750,6 +755,33 @@ describe('worker.ts boot (#4086 Task 6)', () => {
     expect(mocks.clusterBus.stop).toHaveBeenCalledTimes(1);
     await waitFor(() => exitCalls.length > 0);
     expect(exitCalls).toEqual([0]);
+  });
+
+  it('waits for running audit corrections before it drains the audit queue (#14783)', async () => {
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+    mocks.shutdownPhaseTasks.length = 0;
+    process.emit('SIGTERM');
+    await waitFor(() => mocks.shutdownPhaseTasks.length > 0);
+
+    const order: string[] = [];
+    mocks.waitForRunningCorrections.mockImplementationOnce(async (limitMs) => { order.push(`corrections ${limitMs}`); });
+    mocks.drainAuditRetryQueue.mockImplementationOnce(async () => { order.push('queue'); });
+    await Promise.all(mocks.shutdownPhaseTasks.find((p) => p.name === 'drain')!.tasks.map((task) => task()));
+    expect(order).toEqual(['corrections 2500', 'queue']);
+  });
+
+  it('ends itself through the same phases when recurring jobs cannot be registered again, with a failure code', async () => {
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+
+    mocks.startRegisteredWorkers.mock.calls[0]![1].endProcess!();
+    await waitFor(() => exitCalls.length > 0);
+
+    expect(mocks.shutdownPhaseCalls).toHaveLength(1);
+    expect(mocks.shutdownPhaseCalls[0]).toEqual(expect.arrayContaining(['drain', 'workers', 'redis', 'db']));
+    // Not 0, so that a supervisor that restarts only on failure starts it again.
+    expect(exitCalls).toEqual([1]);
   });
 
   it('a second SIGTERM during shutdown force-exits with 130', async () => {

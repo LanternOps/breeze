@@ -244,14 +244,19 @@ func TestMacPermissionNoticeIDActionsAndOpenSettings(t *testing.T) {
 	if len(s.Actions) != 2 || s.Actions[1].ID != "open_settings" || s.Actions[1].Role != ipc.PromptRoleNeutral || s.Actions[1].Label != "Open Settings" {
 		t.Fatalf("actions = %+v", s.Actions)
 	}
-	if !strings.Contains(s.Copy.Body, "Full Disk Access") {
+	// One fact per missing permission, naming the programs that need it; the
+	// copy does not claim that macOS asks for any of them (#15070).
+	if strings.Contains(s.Copy.Body, "macOS") || !strings.Contains(s.Copy.Body, "System Settings") {
 		t.Fatalf("body = %q", s.Copy.Body)
 	}
-	if len(s.Facts) != 1 || s.Facts[0].Value != "Full Disk Access, Screen Recording" {
-		t.Fatalf("facts = %+v", s.Facts)
+	if want := []ipc.PromptFact{
+		{Label: "Full Disk Access", Value: "breeze-desktop-helper, breeze-agent"},
+		{Label: "Screen Recording", Value: "breeze-desktop-helper"},
+	}; !reflect.DeepEqual(s.Facts, want) {
+		t.Fatalf("facts = %+v, want %+v", s.Facts, want)
 	}
 	fr := localized(t, p, "fr-FR")
-	if fr.Actions[1].Label != "Ouvrir les Réglages" || fr.Facts[0].Value != "Accès complet au disque, Enregistrement de l'écran" {
+	if fr.Actions[1].Label != "Ouvrir les Réglages" || fr.Facts[0].Label != "Accès complet au disque" || fr.Facts[1].Label != "Enregistrement de l'écran" || fr.Facts[1].Value != "breeze-desktop-helper" {
 		t.Fatalf("fr-FR = %+v / %+v", fr.Actions, fr.Facts)
 	}
 
@@ -272,10 +277,10 @@ func TestMacPermissionNoticeIDActionsAndOpenSettings(t *testing.T) {
 	}
 	rec.err = nil
 
-	// Without Full Disk Access missing, the copy names what is.
+	// Without Full Disk Access missing, the notice lists what is.
 	others := wire(n.MacPermissionNotice([]string{"Accessibility"}))
-	if strings.Contains(others.Copy.Body, "Full Disk Access") || !strings.Contains(others.Copy.Body, "Accessibility") {
-		t.Fatalf("others body = %q", others.Copy.Body)
+	if want := []ipc.PromptFact{{Label: "Accessibility", Value: "breeze-desktop-helper"}}; !reflect.DeepEqual(others.Facts, want) || strings.Contains(others.Copy.Body, "Full Disk Access") {
+		t.Fatalf("others = %q %+v", others.Copy.Body, others.Facts)
 	}
 	if out, _ := n.MacPermissionNotice([]string{"Accessibility"}).OnAction("open_settings", testOwner); !out.Accepted || rec.settings[len(rec.settings)-1] != "Accessibility" {
 		t.Fatalf("open_settings without FDA opened %v", rec.settings)
@@ -286,14 +291,14 @@ func TestMacPermissionNoticeIDActionsAndOpenSettings(t *testing.T) {
 	if err := p.Legacy(testOwner); err != nil {
 		t.Fatal(err)
 	}
-	if got := rec.notifies[len(rec.notifies)-1]; !reflect.DeepEqual(got, LegacyMacPermissionReminder([]string{"Full Disk Access", "Screen Recording"})) || got.Title != "Breeze: Permission Required" {
+	if got := rec.notifies[len(rec.notifies)-1]; !reflect.DeepEqual(got, LegacyMacPermissionReminder([]string{"Full Disk Access", "Screen Recording"})) || got.Title != "Breeze: Permission Required" || !strings.Contains(got.Body, "Screen Recording: breeze-desktop-helper") {
 		t.Fatalf("legacy = %+v", got)
 	}
 }
 
 func TestMacPermissionNoticeIgnoresUnknownPermissions(t *testing.T) {
 	p := newNotices(&legacyRecorder{}).MacPermissionNotice([]string{"Full Disk Access", "Camera\u202e"})
-	if s := wire(p); len(s.Facts) != 1 || s.Facts[0].Value != "Full Disk Access" {
+	if s := wire(p); len(s.Facts) != 1 || s.Facts[0].Label != "Full Disk Access" {
 		t.Fatalf("facts = %+v: only the three known permissions are named", s.Facts)
 	}
 }

@@ -30,7 +30,7 @@ import { getEmailService } from '../services/email';
 import { captureException } from '../services/sentry';
 import { securityRecipients } from '../services/callerVerification/effects';
 import { callerVerificationPorts } from '../services/callerVerification/ports';
-import { applyDecision } from '../services/callerVerification/service';
+import { applyDecision, giveUpDelivery } from '../services/callerVerification/service';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'caller-verification-publisher';
@@ -96,7 +96,9 @@ async function handleRowFailure(row: Row, err: unknown): Promise<void> {
     // reason in the frozen undeliverable set, and the actionable advice
     // (check the agent and Assist helper on that device) is the same.
     const reason = row.method === 'sms' ? 'sms_failed' : row.method === 'workstation' ? 'helper_outdated' : 'email_failed';
-    await applyDecision({ verificationId: row.id, decision: { kind: 'undeliverable', reason } });
+    if (!(await runOutsideDbContext(() => giveUpDelivery(row.id, reason)))) {
+      console.warn('[CallerVerificationPublisher] The command is with the device after all; not giving up:', { verificationId: row.id });
+    }
   } catch (inner) {
     captureException(inner instanceof Error ? inner : new Error(String(inner)), undefined, { verificationId: row.id });
   }

@@ -6,7 +6,9 @@ import type { IncidentTimelineEntry } from '../../db/schema/incidentResponse';
 import { ALLOWED_STATUS_TRANSITIONS } from '../../routes/incidents.validation';
 import { captureException } from '../sentry';
 import { alertOwnerKey } from '../alertOwner';
+import { noticesDueAfterInsert } from '../alertNotices/marks';
 import { resolveDeviceSiteId } from '../deviceSiteResolver';
+import { resultKeepingPlacement } from '../incidentActionPlacement';
 import type { EpisodeTx } from './episodeStore';
 import type { EpisodeSnapshot } from './stateMachine';
 
@@ -62,6 +64,8 @@ export async function synchronizeEpisodeOutcome(
       severity: failed ? 'high' : 'critical',
       title: failed ? 'Network isolation failed' : selfReleased ? 'Network isolation self-released' : 'Network isolation released locally',
       message: failed ? 'Network isolation failed. Review the incident before retrying.'
+        : selfReleased && next.releaseKind === 'expired'
+          ? 'Network isolation ended on the device before its expiry time. This happens when the device clock runs ahead, or when it moved back across a restart. Check the device clock, acknowledge the release, then isolate the device again if it is still needed.'
         : selfReleased ? 'Network isolation released through the dead-man safeguard. Acknowledge the release before starting a new isolation.'
           : 'Acknowledge the local release before starting a new isolation.',
       context: {
@@ -71,7 +75,7 @@ export async function synchronizeEpisodeOutcome(
       },
       triggeredAt: at,
     } satisfies typeof alerts.$inferInsert;
-    const [alert] = await tx.insert(alerts).values({ ...fields, ownerKind: 'device', deviceId: row.deviceId }).returning({ id: alerts.id });
+    const [alert] = await tx.insert(alerts).values({ ...fields, ownerKind: 'device', deviceId: row.deviceId, noticesDueAt: noticesDueAfterInsert() }).returning({ id: alerts.id });
     if (!alert) throw new Error('isolation_alert_insert_missing');
     // Resolve under the transition's DB context, before the post-commit callback
     // leaves that context. The resolver preserves fail-closed site attribution.
@@ -88,7 +92,7 @@ export async function synchronizeEpisodeOutcome(
     runAfterDbContextCommit('networkIsolation.alert', async () => {
       try {
         const { publishEvent } = await import('../eventBus');
-        await publishEvent('alert.triggered', orgId, payload, 'network-isolation-result', { siteId });
+        await publishEvent('alert.triggered', orgId, payload, 'network-isolation-result', { siteId, eventId: payload.alertId });
       } catch (err) {
         const tags = { phase: 'isolation_alert_publish', alertId: payload.alertId, orgId, deviceId: payload.deviceId,
           isolationId: payload.isolationId, incidentId: payload.incidentId ?? 'none' };
@@ -107,7 +111,7 @@ export async function synchronizeEpisodeOutcome(
   const status = failed ? 'failed' as const : 'completed' as const;
   const [action] = await tx.update(incidentActions).set({
     status, ...(released ? { reversed: true } : {}),
-    result: { commandId: row.commandId, isolationId: row.id, generation: next.generation, state: next.state, ...(next.failureCode ? { errorCode: next.failureCode } : {}) },
+    result: resultKeepingPlacement({ commandId: row.commandId, isolationId: row.id, generation: next.generation, state: next.state, ...(next.failureCode ? { errorCode: next.failureCode } : {}) }),
   }).where(and(eq(incidentActions.id, row.incidentActionId), eq(incidentActions.orgId, row.orgId), eq(incidentActions.actionType, 'network_isolation')))
     .returning({ id: incidentActions.id, executedBy: incidentActions.executedBy });
   if (!action) {

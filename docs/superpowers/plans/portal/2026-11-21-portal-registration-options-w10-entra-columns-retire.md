@@ -103,15 +103,15 @@ PR-A and PR-B must not ship in the same release. G1 can only be met against v0.1
 ### PR-B
 
 **Task 6 — drop.**
-- Create `apps/api/migrations/2027-01-28-220000-portal-users-drop-entra-columns.sql` (renamed at merge to sort last). It elects system scope. When the columns exist it reports the four buckets (`RAISE WARNING` with counts and up to 20 sample ids). Then it runs `DROP TRIGGER IF EXISTS` (trigger before function), `DROP FUNCTION IF EXISTS`, `DROP INDEX IF EXISTS portal_users_entra_identity_uniq` and `ALTER TABLE … DROP COLUMN IF EXISTS` ×2. A final `RAISE EXCEPTION` fires only if an object survived.
+- Create `apps/api/migrations/2027-02-28-120000-portal-users-drop-entra-columns.sql` (renamed at merge to sort last). It elects system scope. When the columns exist it reports the four buckets (`RAISE WARNING` with counts and up to 20 sample ids). Then it runs `DROP TRIGGER IF EXISTS` (trigger before function), `DROP FUNCTION IF EXISTS`, `DROP INDEX IF EXISTS portal_users_entra_identity_uniq` and `ALTER TABLE … DROP COLUMN IF EXISTS` ×2. A final `RAISE EXCEPTION` fires only if an object survived.
 - Test `portalEntraColumnsDrop.integration.test.ts` (rolled-back transaction; legacy objects restored by `fixtures/portalUsersLegacyEntraColumns.ts`). It covers:
   - counts reported;
   - a removed identity is never resurrected;
   - re-apply is a no-op;
   - absent objects are not refused;
   - an insert without `browser_access` fails 23502;
-  - as `breeze_app`, the counts see rows only because the file elects system scope.
-- The W2/W3/W8 migration replay tests restore the columns with the same fixture inside their rolled-back transaction.
+  - the file elects system scope first (pinned statically by `migrationRlsScope.test.ts` as well). A `breeze_app` run is not possible, because the DDL needs the table owner.
+- The W2, W3 and W10 final-backfill migration replay tests restore the columns with the same fixture inside their rolled-back transaction.
 - Remove the `retiring` entries.
 - Delete the preflight's integration test. The SQL file stays as history.
 

@@ -54,3 +54,10 @@ export function seedRouterHistoryState(): void {
   if (window.history.state !== null && window.history.state !== undefined) return;
   window.history.replaceState({ index: 0, scrollX: window.scrollX, scrollY: window.scrollY }, '');
 }
+
+/** Adds `marks` to the current entry's `history.state`, beside the router's fields. The URL stays, so nothing is announced. */
+export function markHistoryEntry(marks: Record<string, unknown>): void {
+  if (typeof window === 'undefined') return;
+  seedRouterHistoryState();
+  window.history.replaceState({ ...window.history.state, ...marks }, '');
+}

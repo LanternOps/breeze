@@ -49,6 +49,8 @@ import { sql } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   resolveRetentionDays,
   retentionEnforceFromEnv,
@@ -168,14 +170,14 @@ export function getScriptExecutionRetentionQueue(): Queue {
 export async function runScriptExecutionRetention(
   job: ScriptExecutionRetentionJobData = {},
 ): Promise<Array<RetentionTargetResult | { table: string; error: string }>> {
-  const rowDays = resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, LOG_PREFIX);
+  const rowDays = jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
   const outputDays = clampOutputWindow(
-    resolveRetentionDays(job.outputRetentionDays, DEFAULT_OUTPUT_RETENTION_DAYS, MAX_RETENTION_DAYS, LOG_PREFIX),
+    jobRetentionDays(job.outputRetentionDays, DEFAULT_OUTPUT_RETENTION_DAYS, MAX_RETENTION_DAYS),
     rowDays,
   );
   const shared = {
-    batchSize: Math.max(1, job.batchSize ?? BATCH_SIZE),
-    maxBatches: Math.max(1, job.maxBatches ?? MAX_BATCHES),
+    batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+    maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
     enforce: ENFORCE && !job.forceReport,
   };
   const knobs = (retentionDays: number): RetentionKnobs => ({ retentionDays, ...shared });

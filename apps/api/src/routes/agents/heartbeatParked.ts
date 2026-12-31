@@ -9,9 +9,10 @@ import {
 } from '../../middleware/agentAuth';
 import { ownDeviceRowChangedHands, updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { previousDeviceStatus, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
-import { ERROR_CODES } from '@breeze/shared';
+import { AGENT_SESSION_HEADER, ERROR_CODES } from '@breeze/shared';
 import { computeCredentialMaintenance, type CredentialMaintenance } from './heartbeatCredentialMaintenance';
 import { normalizeRebindProtocolVersion } from '../../services/deviceReattach/protocol';
 import { rebindDirectiveForBeat } from '../../services/deviceReattach/rebindDirective';
@@ -211,10 +212,11 @@ export async function respondParkedHeartbeat(
   }
   if (scoped.staleCaller) throw staleAgentCredentialRejection();
 
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
   const commands = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
       const claimed = await claimPendingCommandsForDevice(
-        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
         10,
         agent.role,
         // Fail closed: the middleware always narrows a parked device, but an

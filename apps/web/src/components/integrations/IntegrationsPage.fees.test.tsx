@@ -2,7 +2,7 @@ import {expect,it,vi} from 'vitest';
 import {render,screen} from '@testing-library/react';
 const h=vi.hoisted(()=>({fetch:vi.fn()}));
 vi.mock('../../stores/auth',async original=>({...await original<typeof import('../../stores/auth')>(),fetchWithAuth:h.fetch}));
-vi.mock('../../lib/authScope',()=>({getJwtClaims:()=>({scope:'partner',partnerId:'11111111-1111-4111-8111-111111111111'}),loginPathWithNext:()=>'/login'}));
+vi.mock('../../lib/authScope',()=>({getJwtClaims:()=>({scope:'partner',partnerId:'11111111-1111-4111-8111-111111111111'}), useJwtClaims: () => ({ status: 'resolved', claims: {scope:'partner',partnerId:'11111111-1111-4111-8111-111111111111'} }),loginPathWithNext:()=>'/login'}));
 vi.mock('../../lib/permissions',()=>({usePermissions:()=>({permissions:[],can:()=>true})}));
 vi.mock('../../stores/orgStore',()=>({useOrgStore:(selector?: (state: {currentOrgId: null}) => unknown)=>selector ? selector({currentOrgId:null}) : {currentOrgId:null}}));
 vi.mock('@/lib/navigation',()=>({navigateTo:vi.fn()}));

@@ -16,7 +16,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import { listReviewedInstructions, retireReviewedInstructions, saveReviewedInstructions } from '../services/fixMemory/instructions';
 import { retireFixMemory } from '../services/fixMemory/store';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, hasPermission } from '../services/permissions';
 
 export const fixMemoryRoutes = new Hono();
 fixMemoryRoutes.use('*', authMiddleware);
@@ -31,6 +31,9 @@ const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
+
+/** Reviewed steps the list holds; one more is read to know whether it is cut. */
+const REVIEWED_STEPS_LIMIT = 100;
 
 const BUILTIN_LABEL: Record<string, string> = { reboot: 'Reboot', restart_service: 'Restart service', kill_process: 'Kill process', disk_cleanup: 'Disk cleanup' };
 
@@ -58,7 +61,7 @@ fixMemoryRoutes.get(
     const where = conds.length ? and(...conds) : undefined;
     const rows = await db.select({
       id: fixMemory.id, orgId: fixMemory.orgId, partnerId: fixMemory.partnerId, fixKind: fixMemory.fixKind,
-      builtinAction: fixMemory.builtinAction, scriptName: scripts.name, instructionsTitle: fixInstructions.title, playbookName: playbookDefinitions.name,
+      builtinAction: fixMemory.builtinAction, scriptId: scripts.id, scriptName: scripts.name, instructionsTitle: fixInstructions.title, playbookName: playbookDefinitions.name,
       osType: fixMemory.osType, attempts: fixMemory.attempts, verifiedCount: fixMemory.verifiedCount, failedCount: fixMemory.failedCount,
       recurredCount: fixMemory.recurredCount, rollingSuccessRate: fixMemory.rollingSuccessRate, status: fixMemory.status,
       staleSince: fixMemory.staleSince, lastVerifiedAt: fixMemory.lastVerifiedAt, signatureKey: fixMemory.signatureKey, condition: conditionSql,
@@ -70,9 +73,12 @@ fixMemoryRoutes.get(
       .orderBy(desc(fixMemory.lastVerifiedAt), desc(fixMemory.id))
       .limit(q.limit).offset(q.offset);
     const [count] = await db.select({ total: sql<number>`count(*)::int` }).from(fixMemory).where(where);
+    const perms = c.get('permissions');
+    const canReadScripts = !!perms && hasPermission(perms, PERMISSIONS.SCRIPTS_READ.resource, PERMISSIONS.SCRIPTS_READ.action);
     return c.json({
       data: rows.map((r) => ({
         id: r.id, scope: r.orgId ? 'this_client' : 'all_clients', orgId: r.orgId, fixKind: r.fixKind,
+        scriptId: canReadScripts ? r.scriptId : null, // the link target; scripts have a permission of their own
         label: r.scriptName ?? r.instructionsTitle ?? r.playbookName ?? (r.builtinAction ? BUILTIN_LABEL[r.builtinAction] ?? r.builtinAction : r.fixKind),
         osType: r.osType, attempts: r.attempts, verified: r.verifiedCount, failed: r.failedCount, recurred: r.recurredCount,
         successRate: Number(r.rollingSuccessRate), status: r.status, stale: r.staleSince !== null,
@@ -112,10 +118,10 @@ fixMemoryRoutes.get(
   zValidator('query', z.object({ osType: os.optional() })),
   async (c) => {
     const auth = c.get('auth');
-    if (!auth.partnerId) return c.json({ data: [] });
+    if (!auth.partnerId) return c.json({ data: [], truncated: false });
     const { osType } = c.req.valid('query');
-    const rows = await listReviewedInstructions({ partnerId: auth.partnerId, ...(osType ? { osType } : {}) });
-    return c.json({ data: rows.map((r) => ({ id: r.id, title: r.title, steps: r.steps, osType: r.osType, reviewedAt: r.reviewedAt.toISOString() })) });
+    const rows = await listReviewedInstructions({ partnerId: auth.partnerId, limit: REVIEWED_STEPS_LIMIT + 1, ...(osType ? { osType } : {}) });
+    return c.json({ truncated: rows.length > REVIEWED_STEPS_LIMIT, data: rows.slice(0, REVIEWED_STEPS_LIMIT).map((r) => ({ id: r.id, title: r.title, steps: r.steps, osType: r.osType, reviewedAt: r.reviewedAt.toISOString() })) });
   },
 );
 

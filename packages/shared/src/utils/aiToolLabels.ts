@@ -48,11 +48,13 @@ const VERB_FORMS: Record<string, readonly [running: string, completed: string]> 
   execute: ['Running', 'Ran'],
   generate: ['Generating', 'Generated'],
   get: ['Checking', 'Checked'],
+  launch: ['Launching', 'Launched'],
   list: ['Listing', 'Listed'],
   lookup: ['Looking up', 'Looked up'],
   manage: ['Updating', 'Updated'],
   preview: ['Previewing', 'Previewed'],
   query: ['Searching', 'Searched'],
+  raise: ['Raising', 'Raised'],
   remediate: ['Remediating', 'Remediated'],
   remove: ['Removing', 'Removed'],
   request: ['Requesting', 'Requested'],
@@ -60,12 +62,20 @@ const VERB_FORMS: Record<string, readonly [running: string, completed: string]> 
   restore: ['Restoring', 'Restored'],
   revoke: ['Revoking', 'Revoked'],
   run: ['Running', 'Ran'],
+  schedule: ['Scheduling', 'Scheduled'],
   search: ['Searching', 'Searched'],
   set: ['Setting', 'Set'],
+  snooze: ['Snoozing', 'Snoozed'],
   sync: ['Syncing', 'Synced'],
   take: ['Capturing', 'Captured'],
   test: ['Testing', 'Tested'],
   trigger: ['Starting', 'Started'],
+};
+
+/** Tools whose name is only a verb: there is no subject to attach, so the caption is written out. */
+const WHOLE_CAPTIONS: Record<string, readonly [running: string, completed: string]> = {
+  recall: ['Checking my notes', 'Checked my notes'],
+  remember: ['Noting that', 'Noted that'],
 };
 
 /** Strips the `mcp__<server>__` qualification the SDK adds to tool names. */
@@ -134,6 +144,8 @@ export function aiToolLabel(
   const words = bareToolName(toolName).split('_').filter(Boolean);
   const verb = words[0];
   if (verb === undefined) return 'Tool';
+  const whole = words.length === 1 ? WHOLE_CAPTIONS[verb.toLowerCase()] : undefined;
+  if (whole) return state === 'running' ? whole[0] : whole[1];
 
   const ownForms = VERB_FORMS[verb.toLowerCase()];
   // A read-only `action` forces the `get` conjugation (#5170) — but ONLY for a

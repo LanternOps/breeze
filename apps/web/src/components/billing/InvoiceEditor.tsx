@@ -1,4 +1,6 @@
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -19,11 +21,10 @@ import {
   lineWorkedVsBilledNote,
   computeInvoiceProfit,
 } from './invoiceTypes';
-import { toCents, roundToCurrency } from '@breeze/shared';
+import { invoiceTotalsAtRate } from './invoiceTotals';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import PolishButton from '../catalog/PolishButton';
 import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
-import { formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -126,43 +127,11 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // flushed but not yet dropped by the refetch) — the server totals still
   // include those lines, so for that window Subtotal/Tax/Total would
   // contradict the table the user is looking at (the quote editor's
-  // optimisticTotals pattern). The math mirrors the API's
-  // computeInvoiceTotals (services/invoiceMath.ts) EXACTLY: sum the persisted
-  // lineTotal over customer-visible lines — bundle children persist
-  // lineTotal '0.00', so recomputing qty×price here would double-count them —
-  // then tax = taxable basis × the invoice's committed rate, one
-  // round-half-up at the cent boundary — and then each of subtotal/tax/total
-  // is rounded at the CURRENCY's minor unit (`roundToCurrency`), the total
-  // built from the already-rounded subtotal + tax. That last step is not
-  // decoration: dropping back to a 2-decimal-only `fromCents` is exactly the
-  // zero-decimal bug of #6441. Same inputs, same rounding: the optimistic
-  // figures can never settle different from the next GET.
+  // optimisticTotals pattern). Same function as the coming total below, at the
+  // invoice's committed rate, so the figures settle to exactly the next GET.
   const optimisticTotals = useMemo(() => {
     if (pendingDeletedLineIds.size === 0 && flushedDeletedLineIds.size === 0) return null;
-    let subtotalCents = 0;
-    let taxableCents = 0;
-    for (const l of lines) {
-      if (!l.customerVisible) continue;
-      const c = toCents(l.lineTotal);
-      subtotalCents += c;
-      if (l.taxable) taxableCents += c;
-    }
-    const rate = invoice.taxRate ? Number(invoice.taxRate) : 0;
-    // Tax rounds half-up at the classic cent boundary FIRST (rounding the
-    // major-unit float instead loses ties to FP noise), then the CURRENCY
-    // decides each figure's final boundary — and the total is built from the
-    // already-rounded subtotal + tax, exactly as computeInvoiceTotals does.
-    // `fromCents` alone never rounds at the currency's minor unit at all, so on
-    // a zero-decimal currency (JPY) it summed unrounded cents and landed the
-    // total a whole yen away from the next GET (#6441).
-    const taxCents = Math.floor(taxableCents * rate + 0.5);
-    const subtotal = roundToCurrency(subtotalCents / 100, currency);
-    const taxTotal = roundToCurrency(taxCents / 100, currency);
-    return {
-      subtotal,
-      taxTotal,
-      total: roundToCurrency(Number(subtotal) + Number(taxTotal), currency),
-    };
+    return invoiceTotalsAtRate(lines, invoice.taxRate, currency);
   }, [pendingDeletedLineIds, flushedDeletedLineIds, lines, invoice.taxRate, currency]);
   const railSubtotal = optimisticTotals?.subtotal ?? invoice.subtotal;
   const railTax = optimisticTotals?.taxTotal ?? invoice.taxTotal;
@@ -316,6 +285,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const [manualTaxable, setManualTaxable] = useState(false);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
+  // An empty list is an answer only once the catalog was read.
+  const [catalogRead, setCatalogRead] = useState(false);
   const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [pickQty, setPickQty] = useState('1');
 
@@ -336,6 +307,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
       if (!body || !Array.isArray(body.data)) throw new Error('malformed catalog response');
       setCatalog(body.data);
       setCatalogFailed(false);
+      setCatalogRead(true);
     } catch (err) {
       handleActionError(err, stableT('invoiceEditor.errors.loadCatalog'));
       setCatalogFailed(true);
@@ -379,6 +351,10 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
         handleActionError(new Error('invalid price'), t('invoiceEditor.errors.nonNegativeUnitPrice'));
         return;
       }
+      if (!hasAtMostTwoDecimals(q) || !hasAtMostTwoDecimals(p)) {
+        handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
+        return;
+      }
       await runScoped('addLine', async () => {
         await runAction({
           request: () => fetchWithAuth(`/invoices/${invoice.id}/lines`, {
@@ -404,6 +380,10 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     const pq = Number(pickQty);
     if (!Number.isFinite(pq) || pq <= 0) {
       handleActionError(new Error('invalid quantity'), t('invoiceEditor.errors.quantityGreaterThanZero'));
+      return;
+    }
+    if (!hasAtMostTwoDecimals(pq)) {
+      handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
       return;
     }
     const path = picked.isBundle
@@ -675,21 +655,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const inheritedTaxPreview = useMemo(() => {
     const rate = effectiveTaxRate ? Number(effectiveTaxRate) : 0;
     if (!(rate > 0) || !noTaxRate || !hasTaxableLine) return null;
-    let taxableCents = 0;
-    for (const l of lines) {
-      if (!l.customerVisible || !l.taxable) continue;
-      taxableCents += toCents(l.lineTotal);
-    }
-    // Mirrors computeInvoiceTotals step for step, so the preview settles to
-    // exactly what issuing produces: round half-up at the classic cent boundary
-    // FIRST (rounding the major-unit float instead loses ties to FP noise), then
-    // let the CURRENCY decide each figure's final boundary — JPY rounds to whole
-    // units, so a preview built on 2-decimal `fromCents` alone would promise a
-    // fractional yen that issueInvoice will never produce.
-    const taxCents = Math.floor(taxableCents * rate + 0.5);
-    const tax = roundToCurrency(taxCents / 100, currency);
-    return { rate, tax, total: roundToCurrency(Number(railSubtotal) + Number(tax), currency) };
-  }, [effectiveTaxRate, noTaxRate, hasTaxableLine, lines, railSubtotal, currency]);
+    const { taxTotal, total } = invoiceTotalsAtRate(lines, effectiveTaxRate, currency);
+    return { rate, tax: taxTotal, total };
+  }, [effectiveTaxRate, noTaxRate, hasTaxableLine, lines, currency]);
 
   return (
     <div className="space-y-6" data-testid="invoice-editor">
@@ -877,7 +845,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                   {t('invoiceEditor.addLine.retry')}
                 </button>
               </p>
-            ) : catalog.length === 0 ? (
+            ) : catalogRead && catalog.length === 0 ? (
               <p className="text-sm text-muted-foreground" data-testid="invoice-catalog-empty">
                 {t('invoiceEditor.addLine.noCatalogItems')}{' '}
                 <a href="/settings/catalog" className="underline hover:text-foreground">{t('invoiceEditor.addLine.addInCatalog')}</a>.
@@ -903,13 +871,13 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceEditor.summary.title')}</h3>
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.subtotal')}</dt><dd data-testid="invoice-subtotal">{formatMoney(railSubtotal, currency)}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.tax')}{!noTaxRate ? ` (${formatPercent(Number(invoice.taxRate), { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : ''}</dt><dd data-testid="invoice-tax">{formatMoney(railTax, currency)}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.tax')}{!noTaxRate ? ` (${formatPercent(Number(invoice.taxRate), { maximumFractionDigits: 3 })})` : ''}</dt><dd data-testid="invoice-tax">{formatMoney(railTax, currency)}</dd></div>
               <div className="flex justify-between border-t pt-1 font-semibold"><dt>{t('invoiceEditor.summary.total')}</dt><dd data-testid="invoice-total">{formatMoney(railTotal, currency)}</dd></div>
             </dl>
             {inheritedTaxPreview && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-tax-inherited-hint">
                 {t('invoiceEditor.summary.inheritedTaxRate', {
-                  rate: formatPercent(inheritedTaxPreview.rate, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                  rate: formatPercent(Number(inheritedTaxPreview.rate), { maximumFractionDigits: 3 }),
                   tax: formatMoney(inheritedTaxPreview.tax, currency),
                   total: formatMoney(inheritedTaxPreview.total, currency),
                 })}
@@ -1245,6 +1213,11 @@ function LineRow({
       setQty(line.quantity);
       return;
     }
+    if (!hasAtMostTwoDecimals(n)) {
+      handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
+      setQty(line.quantity);
+      return;
+    }
     void edit({ quantity: n }, qtyKey);
   };
   const commitPrice = () => {
@@ -1254,6 +1227,11 @@ function LineRow({
     if (n === Number(line.unitPrice)) { setPrice(line.unitPrice); return; } // unchanged — silent (numeric compare)
     if (!Number.isFinite(n) || n < 0) {
       handleActionError(new Error('invalid price'), t('invoiceEditor.errors.nonNegativeUnitPrice'));
+      setPrice(line.unitPrice);
+      return;
+    }
+    if (!hasAtMostTwoDecimals(n)) {
+      handleActionError(new Error('too many decimals'), t('invoiceEditor.errors.atMostTwoDecimals'));
       setPrice(line.unitPrice);
       return;
     }

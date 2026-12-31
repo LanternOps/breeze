@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('../../services/contractListQuery', () => ({ countContracts: vi.fn(), getContractTotals: vi.fn() }));
 // Mock the report service — the route is thin; we assert MOUNT ORDERING,
 // validation, actor plumbing and error mapping (#3778, Task 15).
 vi.mock('../../services/contractCurrencyReportService', () => ({

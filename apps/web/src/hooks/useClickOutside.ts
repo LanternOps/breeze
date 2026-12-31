@@ -3,7 +3,7 @@ import { useEffect, type RefObject } from 'react';
 /**
  * Calls `onOutside` when a mousedown lands outside the referenced element.
  * Mirrors useEscapeClose: the listener is only attached while `isActive`.
- * Standardizes the click-outside pattern that FieldSelector, FilterAddDropdown,
+ * Standardizes the click-outside pattern that FieldSelector, the filter bar,
  * and the chip popover each hand-rolled.
  */
 export function useClickOutside<T extends HTMLElement>(

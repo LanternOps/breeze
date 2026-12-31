@@ -47,7 +47,7 @@ import { describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { patchPolicies, patches, patchApprovals } from '../../db/schema';
+import { devicePatches, devices, patchPolicies, patches, patchApprovals } from '../../db/schema';
 import { createPartner, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 import { createAccessToken } from '../../services/jwt';
@@ -324,6 +324,24 @@ describe('update-rings routes — partner-scope + cross-partner denial', () => {
     const envB = await setupTestEnvironment({ scope: 'partner' });
 
     const patchId = await seedPatch();
+    // A partner approves only catalog rows one of its devices reported.
+    const [deviceA] = await getTestDb()
+      .insert(devices)
+      .values({
+        orgId: envA.organization.id,
+        siteId: envA.site.id,
+        agentId: `ring-approve-${randomUUID().slice(0, 8)}`,
+        hostname: `ring-approve-${randomUUID().slice(0, 8)}`,
+        osType: 'windows',
+        osVersion: '11',
+        architecture: 'x86_64',
+        agentVersion: '0.0.0-test',
+        status: 'online',
+      })
+      .returning({ id: devices.id });
+    await getTestDb()
+      .insert(devicePatches)
+      .values({ deviceId: deviceA!.id, orgId: envA.organization.id, patchId, status: 'pending' });
 
     // Mint mfa:true token for partner A.
     const mfaTokenA = await createAccessToken({

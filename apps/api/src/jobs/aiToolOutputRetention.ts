@@ -107,11 +107,12 @@ import { attachWorkerObservability } from './workerObservability';
 import { cronFromEnv } from './scheduleRegistry';
 import {
   countEligibleRows,
+  jobBatchBound,
   parsePositiveIntEnv,
   retentionEnforceFromEnv,
+  type BatchedPruneResult,
   utcWallTime,
   warnOnRetentionBacklog,
-  type BatchedPruneResult,
 } from './retentionBatch';
 
 const LOG = '[AiToolOutputRetention]';
@@ -714,8 +715,8 @@ export function createAiToolOutputRetentionWorker(): Worker<RetentionJobData> {
     // own short system context (an outer one would hold one transaction across
     // the whole sweep — retentionBatch.ts).
     async (job: Job<RetentionJobData>) => runAiToolOutputRetention({
-      batchSize: Math.max(1, job.data.batchSize ?? BATCH_SIZE),
-      maxBatches: Math.max(1, job.data.maxBatches ?? MAX_BATCHES),
+      batchSize: jobBatchBound(job.data.batchSize, BATCH_SIZE),
+      maxBatches: jobBatchBound(job.data.maxBatches, MAX_BATCHES),
     }),
     { connection: getBullMQConnection(), concurrency: 1 },
   );

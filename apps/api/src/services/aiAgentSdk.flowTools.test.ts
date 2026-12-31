@@ -27,6 +27,12 @@ const mockResolveLiveSessionToolAuthority = vi.fn(async (session: any): Promise<
   auth: session.auth,
   toolAuth: session.toolAuth ?? session.auth,
 }));
+// Only the device READ is stubbed (it needs the tool registry); the rules on top of it are real.
+vi.mock('./actionIntents/intentDeviceTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentDeviceTarget')>()),
+  resolveIntentDeviceTarget: async () => null,
+}));
+
 vi.mock('./aiSessionLiveAuthority', () => ({
   resolveLiveSessionToolAuthority: (...args: unknown[]) => (mockResolveLiveSessionToolAuthority as any)(...args),
 }));

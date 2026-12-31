@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { X, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { extractApiError } from '@/lib/apiError';
+import { ActionError, runAction } from '@/lib/runAction';
+import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore } from '../../stores/orgStore';
+import { NewRecordOrgField } from '../shared/NewRecordOrgField';
+import { switchedOffBy } from './baselineShared';
 
 export type Baseline = {
   id: string;
@@ -23,8 +26,11 @@ export type Baseline = {
 
 type Props = {
   baseline?: Baseline | null;
+  /** The baselines the page has read, to say which active one this one replaces. */
+  baselines?: Baseline[];
   onClose: () => void;
-  onSaved: () => void;
+  /** `id` of the saved baseline, as the API answered. */
+  onSaved: (id: string | undefined) => void;
 };
 
 const OS_OPTIONS = [
@@ -39,34 +45,52 @@ const PROFILE_OPTIONS = [
   { value: 'custom', labelKey: 'custom' },
 ] as const;
 
-export default function BaselineFormModal({ baseline, onClose, onSaved }: Props) {
+export default function BaselineFormModal({ baseline, baselines = [], onClose, onSaved }: Props) {
   const { t } = useTranslation('security');
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const newOrg = useNewRecordOrg(false);
+  const orgSelect = useRef<HTMLSelectElement>(null);
+  const [orgAsked, setOrgAsked] = useState(false);
+  // On edit the baseline's OWN org, not the header selection: POST /audit-baselines
+  // looks the row up by (id, orgId), so another one is a 404.
+  const orgId = baseline ? baseline.orgId : newOrg.orgId;
   const [name, setName] = useState(baseline?.name ?? '');
   const [osType, setOsType] = useState<Baseline['osType']>(baseline?.osType ?? 'windows');
   const [profile, setProfile] = useState<Baseline['profile']>(baseline?.profile ?? 'cis_l1');
   const [isActive, setIsActive] = useState(baseline?.isActive ?? true);
-  const [settingsJson, setSettingsJson] = useState(
-    baseline?.settings ? JSON.stringify(baseline.settings, null, 2) : ''
-  );
+  // What was typed, or null while nothing was. The stored settings belong to the
+  // stored system and profile (a custom profile may start from them).
+  const [typedSettings, setSettingsJson] = useState<string | null>(null);
+  const storedFit = baseline?.settings && osType === baseline.osType && (profile === baseline.profile || profile === 'custom');
+  const storedText = storedFit ? JSON.stringify(baseline.settings, null, 2) : '';
+  const settingsJson = typedSettings ?? storedText;
+  // The system chosen while typed settings for another one are in the form.
+  const [askedOs, setAskedOs] = useState<Baseline['osType'] | null>(null);
+  // Settings are for one system: another one starts from its stored settings or its template.
+  const changeOs = (next: Baseline['osType']) => {
+    setOsType(next);
+    setSettingsJson(null);
+    setAskedOs(null);
+  };
+  const osName = (os: Baseline['osType']) => t(/* i18n-dynamic */ `auditBaselinesBaselineFormModal.os.${os}`);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const switchedOff = isActive ? switchedOffBy(baselines, { id: baseline?.id, orgId, osType }) : '';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(undefined);
+    if (!orgId) {
+      setOrgAsked(true);
+      orgSelect.current?.focus();
+      return;
+    }
 
+    // Left out, the API keeps the stored settings, or takes the template of a new
+    // system or profile. An emptied field is an empty object: the template again.
     let settings: Record<string, unknown> | undefined;
-    if (profile === 'custom' && settingsJson.trim()) {
+    if (typedSettings !== null || (storedFit && profile !== baseline.profile)) {
       try {
-        settings = JSON.parse(settingsJson);
-      } catch {
-        setError(t('auditBaselinesBaselineFormModal.messages.invalidJson'));
-        return;
-      }
-    } else if (settingsJson.trim()) {
-      try {
-        settings = JSON.parse(settingsJson);
+        settings = JSON.parse(settingsJson.trim() || '{}');
       } catch {
         setError(t('auditBaselinesBaselineFormModal.messages.invalidJson'));
         return;
@@ -75,33 +99,23 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
 
     setSubmitting(true);
     try {
-      const body: Record<string, unknown> = {
-        name,
-        osType,
-        profile,
-        isActive,
-      };
+      const body: Record<string, unknown> = { orgId };
       if (baseline?.id) body.id = baseline.id;
-      // On edit, send the baseline's OWN org rather than the header selection:
-      // POST /audit-baselines looks the row up by (id, orgId), so a mismatch is
-      // a 404 — which is what happens whenever the header sits on a different
-      // org (or on fleet view, where nothing would be sent at all).
-      const targetOrgId = baseline?.orgId ?? currentOrgId;
-      if (targetOrgId) body.orgId = targetOrgId;
+      // Only what was changed: someone else may have saved the rest since this page read it.
+      for (const [key, value] of Object.entries({ name, osType, profile, isActive })) {
+        if (!baseline || baseline[key as keyof Baseline] !== value) body[key] = value;
+      }
       if (settings) body.settings = settings;
 
-      const response = await fetchWithAuth('/audit-baselines', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const saved = await runAction<{ id?: string } | null>({
+        request: () => fetchWithAuth('/audit-baselines', { method: 'POST', body: JSON.stringify(body) }),
+        errorFallback: t('auditBaselinesBaselineFormModal.messages.saveFailed'),
+        successMessage: t('auditBaselinesBaselineFormModal.messages.saved', { name }),
       });
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, t('auditBaselinesBaselineFormModal.messages.saveFailed')));
-      }
-
-      onSaved();
+      onSaved(saved?.id);
     } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
       setError(err instanceof Error ? err.message : t('auditBaselinesBaselineFormModal.messages.genericError'));
     } finally {
       setSubmitting(false);
@@ -109,6 +123,7 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
   };
 
   return (
+    <>
     <Dialog
       open={true}
       onClose={onClose}
@@ -131,6 +146,14 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {!baseline && newOrg.asks && (
+            <NewRecordOrgField
+              org={newOrg}
+              id="audit-baseline-org"
+              unsetMessage={orgAsked ? t('auditBaselinesBaselineFormModal.messages.chooseOrg') : null}
+              selectRef={orgSelect}
+            />
+          )}
           <div>
             <label className="text-sm font-medium" htmlFor="bl-name">
               {t('auditBaselinesBaselineFormModal.fields.name')}
@@ -155,7 +178,11 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
               <select
                 id="bl-os"
                 value={osType}
-                onChange={(e) => setOsType(e.target.value as Baseline['osType'])}
+                onChange={(e) => {
+                  const next = e.target.value as Baseline['osType'];
+                  if (typedSettings?.trim() && typedSettings !== storedText) setAskedOs(next);
+                  else changeOs(next);
+                }}
                 className="mt-1 block w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary"
               >
                 {OS_OPTIONS.map((opt) => (
@@ -200,6 +227,11 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
               {t('auditBaselinesBaselineFormModal.activeHelp')}
             </span>
           </div>
+          {switchedOff && (
+            <p role="status" className="text-sm text-warning-ink" data-testid="audit-baseline-switches-off">
+              {t('auditBaselinesBaselineList.activate.message', { others: switchedOff })}
+            </p>
+          )}
 
           <div>
             <div className="flex items-center justify-between">
@@ -215,6 +247,7 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
             <textarea
               id="bl-settings"
               rows={8}
+              required={profile === 'custom'}
               value={settingsJson}
               onChange={(e) => setSettingsJson(e.target.value)}
               className="mt-1 block w-full rounded-md border bg-background px-3 py-2 font-mono text-sm outline-hidden focus:ring-2 focus:ring-primary"
@@ -225,7 +258,7 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
           </div>
 
           {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}
             </div>
           )}
@@ -254,5 +287,20 @@ export default function BaselineFormModal({ baseline, onClose, onSaved }: Props)
           </div>
         </form>
     </Dialog>
+    {askedOs && (
+      <ConfirmDialog
+        open
+        variant="warning"
+        onClose={() => setAskedOs(null)}
+        onConfirm={() => changeOs(askedOs)}
+        title={t('auditBaselinesBaselineFormModal.changeOs.title', { next: osName(askedOs) })}
+        message={t('auditBaselinesBaselineFormModal.changeOs.message', { current: osName(osType), next: osName(askedOs) })}
+        confirmLabel={t('auditBaselinesBaselineFormModal.changeOs.confirm', { next: osName(askedOs) })}
+        cancelLabel={t('auditBaselinesBaselineFormModal.changeOs.keep', { current: osName(osType) })}
+        confirmTestId="audit-baseline-os-confirm"
+        dialogTestId="audit-baseline-os-confirm-dialog"
+      />
+    )}
+    </>
   );
 }

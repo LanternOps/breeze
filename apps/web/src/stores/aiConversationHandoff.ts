@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import { navigate } from 'astro:transitions/client';
 import { i18n } from '@/lib/i18n';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { showToast } from '../components/shared/Toast';
 import { useAiStore } from './aiStore';
 
@@ -121,6 +122,7 @@ export async function moveToAssistant(
       showToast({ type: 'warning', message: i18n.t('ai:aiConversationMove.closeTabInAssistant') });
       return 'tab_cap';
     }
+    if (!onWorkspacePage() && !confirmLeave()) return 'aborted';
 
     result = beginHandoff(
       { sessionId, origin: 'panel', draft: opts.draft },

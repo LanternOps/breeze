@@ -145,7 +145,6 @@ func TestDellItemsOnlyWhenFullyAccountedFor(t *testing.T) {
 	scan := []byte("DF8CW: Dell Security Advisory Update - DSA-2021-088 - Application -- Urgent -- SY\r\n" +
 		"YV0M0: Dell SupportAssist OS Recovery Plugin for Dell Update - Application -- Recommended -- AP\r\n")
 	cases := map[string]*fakeExec{
-		"partial summary": captureExec(scan, 0, []byte(strings.Replace(apply, "2 of 2 update(s)", "1 of 2 update(s)", 1)), 0),
 		"unlabelled item": captureExec(scan[:strings.Index(string(scan), "YV0M0")], 0, []byte(apply), 0),
 		"scan failed":     captureExec(scan, 1000, []byte(apply), 0),
 		"no summary":      captureExec(scan, 0, []byte(strings.Replace(apply, "2 of 2 update(s) successfully installed.", "", 1)), 0),
@@ -161,6 +160,14 @@ func TestDellItemsOnlyWhenFullyAccountedFor(t *testing.T) {
 		if r.Outcome != OutcomeSuccess || len(r.Items) != 0 || errCode(r) != "report_unavailable" {
 			t.Errorf("%s: result = %+v", name, r)
 		}
+	}
+	// A partial summary with no failed list: the run is partial (#14541
+	// follow-up 2: never success when something failed), and the items are
+	// not claimed.
+	r := applyCaptured(t, []string{CategoryApplication},
+		captureExec(scan, 0, []byte(strings.Replace(apply, "2 of 2 update(s)", "1 of 2 update(s)", 1)), 0))
+	if r.Outcome != OutcomePartial || len(r.Items) != 0 || errCode(r) != "report_unavailable" {
+		t.Errorf("partial summary: result = %+v", r)
 	}
 }
 

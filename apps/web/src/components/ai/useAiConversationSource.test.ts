@@ -41,7 +41,7 @@ const hit = (id: string, over: Record<string, unknown> = {}) => ({
 let listRows: unknown[];
 let searchRows: unknown[];
 const searchCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/ai/sessions/search'));
-const listCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u === '/ai/sessions?status=active');
+const listCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u === '/ai/sessions?status=active&limit=21');
 
 function tab(over: Partial<TabState>): TabState {
   return {
@@ -61,7 +61,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string | URL | Request) => {
     const u = String(url);
-    if (u === '/ai/sessions?status=active') return json({ data: listRows });
+    if (u === '/ai/sessions?status=active&limit=21') return json({ data: listRows });
     if (u.startsWith('/ai/sessions/search')) return json({ data: searchRows });
     return json({}, 404);
   });
@@ -216,7 +216,7 @@ describe('search', () => {
     const pending = new Map<string, (r: Response) => void>();
     fetchMock.mockImplementation((url: string | URL | Request) => {
       const u = String(url);
-      if (u === '/ai/sessions?status=active') return Promise.resolve(json({ data: listRows }));
+      if (u === '/ai/sessions?status=active&limit=21') return Promise.resolve(json({ data: listRows }));
       return new Promise<Response>((r) => pending.set(u, r));
     });
     const { result } = renderHook(() => useAiConversationSource({ surface: 'panel' }));
@@ -252,7 +252,7 @@ describe('search', () => {
     vi.useFakeTimers();
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     fetchMock.mockImplementation(async (url: string | URL | Request) =>
-      String(url) === '/ai/sessions?status=active' ? json({ data: listRows }) : json({ error: 'x' }, 500));
+      String(url) === '/ai/sessions?status=active&limit=21' ? json({ data: listRows }) : json({ error: 'x' }, 500));
     const { result } = renderHook(() => useAiConversationSource({ surface: 'panel' }));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     act(() => result.current.setQuery('patch'));
@@ -318,5 +318,42 @@ describe('openIn', () => {
     const settled = renders;
     act(() => useWorkspaceStore.setState({ tabs: [tab({ id: 'tab-a', sessionId: A, isStreaming: true, unreadCount: 3 })] }));
     expect(renders).toBe(settled);
+  });
+});
+
+describe('where the list ends', () => {
+  it('counts what the server sent, before topology rows are dropped', async () => {
+    listRows = Array.from({ length: 21 }, (_, i) => row(`${A.slice(0, -2)}${10 + i}`, i < 5 ? { type: 'topology' } : {}));
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.items).toHaveLength(15);
+    expect(result.current.truncated).toBe(true);
+  });
+
+  it('is not cut at exactly 20', async () => {
+    listRows = Array.from({ length: 20 }, (_, i) => row(`${A.slice(0, -2)}${10 + i}`));
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.items).toHaveLength(20);
+    expect(result.current.truncated).toBe(false);
+  });
+
+  it('is not cut below 20, and carries the device name', async () => {
+    listRows = [row(A, { deviceId: 'dev-1', deviceName: 'WKS-042' })];
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.truncated).toBe(false);
+    expect(result.current.items[0]?.deviceName).toBe('WKS-042');
+  });
+
+  it('takes the answer of the server for a search', async () => {
+    fetchMock.mockImplementation(async (url: string | URL | Request) =>
+      json(String(url).startsWith('/ai/sessions/search') ? { data: [hit(A)], truncated: true } : { data: [] }));
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    act(() => result.current.setQuery('disk'));
+    await waitFor(() => expect(result.current.items).toHaveLength(1), { timeout: 2000 });
+    expect(result.current.truncated).toBe(true);
+    act(() => result.current.setQuery(''));
+    await waitFor(() => expect(result.current.truncated).toBe(false));
   });
 });

@@ -38,7 +38,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import { assertNoAmbientDbContext, type DbContextRunner } from './dbContextGuard';
 import {
   accountingEntityMappings,
@@ -50,7 +50,7 @@ import {
   sites,
 } from '../../db/schema';
 import type { AccountingEntityMapping as AccountingEntityMappingRow } from '../../db/schema';
-import { resolveActiveConnection } from './accountingConnectionService';
+import { resolveActiveConnection, resolveActiveConnectionDestination } from './accountingConnectionService';
 import type { AccountingConnection } from './accountingConnectionService';
 import { normalizeCurrencyCode } from './accountingCurrency';
 import { getValidAccessToken, ReauthRequiredError } from './accountingTokens';
@@ -222,11 +222,15 @@ function orgBillingEmail(billingContact: unknown): string | null {
 /**
  * Which connection a call must act on (Xero W01):
  * - `{ connectionId }` — jobs: the exact connection the work was enqueued for;
+ *   with `destination`, also the company the job was checked against when it
+ *   was admitted (a same-provider reconnect keeps the row id and changes the
+ *   company behind it, so the id alone does not pin it);
  * - `{ provider }` — routes: the `:provider` in the URL;
  * - `undefined` — producer-less callers: the partner's active connection.
  */
+export type ConnectionDestination = Pick<AccountingConnection, 'provider' | 'environment' | 'realmId'>;
 export type ConnectionTarget =
-  | { connectionId: string }
+  | { connectionId: string; destination?: ConnectionDestination }
   | { provider: AccountingProviderId }
   | undefined;
 
@@ -267,6 +271,19 @@ export async function resolveConnection(
     throw new AccountingMappingError('not_connected', 404, notConnectedMessage(conn.provider));
   }
   const label = accountingProviderDisplayName(conn.provider);
+  // The same row now pointing at another company (or environment, or provider)
+  // than the one the job was admitted for is a different destination: refused
+  // like `assertConnectionStillLive`'s 'moved', terminal in the worker.
+  if (target && 'connectionId' in target && target.destination) {
+    const wantedDestination = target.destination;
+    if (
+      conn.provider !== wantedDestination.provider
+      || conn.environment !== wantedDestination.environment
+      || (conn.realmId ?? null) !== (wantedDestination.realmId ?? null)
+    ) {
+      throw new AccountingMappingError('not_connected', 404, `${label} was reconnected to a different company; this sync was stopped`);
+    }
+  }
   // A previously-connected partner whose token was revoked/expired needs
   // "reconnect", not "connect" — distinct remediation from never-connected.
   if (conn.status === 'reauth_required') {
@@ -312,7 +329,53 @@ export async function resolveLiveConnection(conn: AccountingConnection): Promise
     }
     throw err;
   }
+  await assertConnectionStillLive(conn);
   return { ...conn, accessToken };
+}
+
+/**
+ * Re-read the connection row right before the caller's provider write. The
+ * caller resolved `conn` in an earlier, already-committed transaction, and a
+ * still-fresh access token is returned without touching the row, so a change
+ * that landed in between would otherwise not stop a write made with what the
+ * caller captured. Three kinds of change, all refused like `resolveConnection`:
+ *   - a disconnect deletes the row: gone, `not_connected`;
+ *   - a revoked grant flips the status: `reauth_required` / `not_connected`;
+ *   - a same-provider reconnect updates the SAME row in place
+ *     (`upsertConnection` upserts on partner_id), so the id and status still
+ *     match while the company behind it may not. The company is compared by
+ *     provider, environment and realm: by realm fingerprint when both sides
+ *     carry an equal one, otherwise (a fingerprint missing, or re-keyed by a
+ *     key rotation in between) by decrypting the realm and comparing it.
+ *     Another company is `not_connected`, terminal in the worker.
+ * Tokens are not compared: a refresh rotates them on the same grant.
+ *
+ * Exported for the invoice-push coordinator, which runs it again before each
+ * retried provider write of the same push (`AccountingInvoicePushHooks`).
+ */
+export async function assertConnectionStillLive(conn: AccountingConnection): Promise<void> {
+  const verdict = await withSystemDbAccessContext(async () => {
+    const current = await resolveActiveConnectionDestination(db, conn.partnerId);
+    if (!current || current.id !== conn.id) return 'gone' as const;
+    if (current.status === 'reauth_required') return 'reauth' as const;
+    if (current.status !== 'connected') return 'gone' as const;
+    if (current.provider !== conn.provider || current.environment !== conn.environment) return 'moved' as const;
+    const captured = conn.realmIdFingerprint ?? null;
+    if (captured !== null && captured === current.realmIdFingerprint) return 'live' as const;
+    const full = await resolveActiveConnection(db, conn.partnerId);
+    if (!full || full.id !== conn.id) return 'gone' as const;
+    return (full.realmId ?? null) === (conn.realmId ?? null) ? 'live' as const : 'moved' as const;
+  }, 'accounting.connectionRecheck');
+  const label = accountingProviderDisplayName(conn.provider);
+  if (verdict === 'reauth') {
+    throw new AccountingMappingError('reauth_required', 409, `${label} needs to be reconnected`);
+  }
+  if (verdict === 'moved') {
+    throw new AccountingMappingError('not_connected', 404, `${label} was reconnected to a different company; this sync was stopped`);
+  }
+  if (verdict === 'gone') {
+    throw new AccountingMappingError('not_connected', 404, notConnectedMessage(conn.provider));
+  }
 }
 
 /**

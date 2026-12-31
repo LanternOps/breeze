@@ -105,7 +105,10 @@ export const conversionFriendly = (_code: string, _message: string, body?: unkno
 
 async function readJson<T>(response: Response, fallback: string): Promise<T> {
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(conversionErrorMessage(body) ?? extractApiError(body, fallback));
+  if (!response.ok) {
+    // The status rides along, so that a caller can tell a refusal from a fault.
+    throw Object.assign(new Error(conversionErrorMessage(body) ?? extractApiError(body, fallback)), { status: response.status });
+  }
   return unwrap<T>(body);
 }
 

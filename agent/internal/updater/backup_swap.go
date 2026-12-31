@@ -81,11 +81,12 @@ func swapCompanionBinary(pair *BinaryPair) error {
 }
 
 type rollbackSwapJournal struct {
-	SchemaVersion int                        `json:"schemaVersion"`
-	DirectiveID   string                     `json:"directiveId"`
-	State         string                     `json:"state"`
-	Next          int                        `json:"next"`
-	Artifacts     []rollbackSwapJournalEntry `json:"artifacts"`
+	SchemaVersion   int                        `json:"schemaVersion"`
+	DirectiveID     string                     `json:"directiveId"`
+	DirectiveDigest string                     `json:"directiveDigest"`
+	State           string                     `json:"state"`
+	Next            int                        `json:"next"`
+	Artifacts       []rollbackSwapJournalEntry `json:"artifacts"`
 }
 
 type rollbackSwapJournalEntry struct {
@@ -106,6 +107,12 @@ func copyRollbackFile(source, target string, mode os.FileMode) error {
 		return err
 	}
 	defer func() { _ = src.Close() }()
+	return copyRollbackHandle(src, target, mode)
+}
+
+// copyRollbackHandle copies from an open file to a new target file, synced
+// before it is closed. The target must not exist.
+func copyRollbackHandle(src *os.File, target string, mode os.FileMode) error {
 	dst, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode.Perm())
 	if err != nil {
 		return err
@@ -204,10 +211,10 @@ func swapRollbackArtifactsMode(set RollbackSwapSet, afterRename func(int) error,
 }
 
 func prepareRollbackArtifacts(set RollbackSwapSet) (rollbackSwapJournal, error) {
-	if strings.TrimSpace(set.DirectiveID) == "" || set.JournalPath == "" || len(set.Artifacts) == 0 {
+	if strings.TrimSpace(set.DirectiveID) == "" || !validDirectiveDigest(set.DirectiveDigest) || set.JournalPath == "" || len(set.Artifacts) == 0 {
 		return rollbackSwapJournal{}, fmt.Errorf("rollback swap set is incomplete")
 	}
-	journal := rollbackSwapJournal{SchemaVersion: 1, DirectiveID: set.DirectiveID, State: "prepared"}
+	journal := rollbackSwapJournal{SchemaVersion: 1, DirectiveID: set.DirectiveID, DirectiveDigest: set.DirectiveDigest, State: "prepared"}
 	token := rollbackPathToken(set.DirectiveID)
 	seen := make(map[string]struct{}, len(set.Artifacts))
 	cleanupPrepared := true
@@ -249,8 +256,8 @@ func prepareRollbackArtifacts(set RollbackSwapSet) (rollbackSwapJournal, error) 
 		if !stagedInfo.Mode().IsRegular() {
 			return rollbackSwapJournal{}, fmt.Errorf("staged rollback component %s is not a regular file", artifact.Component)
 		}
-		base := filepath.Join(filepath.Dir(livePath), ".breeze-rollback-"+token+"-"+fmt.Sprint(index))
-		entry := rollbackSwapJournalEntry{Component: artifact.Component, LivePath: livePath, BackupPath: base + ".old", NewPath: base + ".new"}
+		backupPath, newPath := rollbackRecoveryPaths(livePath, token, index)
+		entry := rollbackSwapJournalEntry{Component: artifact.Component, LivePath: livePath, BackupPath: backupPath, NewPath: newPath}
 		if err := copyRollbackFile(livePath, entry.BackupPath, liveInfo.Mode()); err != nil {
 			return rollbackSwapJournal{}, fmt.Errorf("backup %s: %w", artifact.Component, err)
 		}
@@ -308,97 +315,6 @@ func applyPreparedRollbackArtifacts(journalPath string, journal rollbackSwapJour
 		_ = os.Remove(entry.NewPath)
 	}
 	if err := os.Remove(journalPath); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return syncRollbackDir(journalPath)
-}
-
-// CommitRollbackSwap makes a health-verified target set permanent and removes
-// the retained old-set recovery material.
-func CommitRollbackSwap(journalPath string) error {
-	payload, err := os.ReadFile(journalPath)
-	if err != nil {
-		return err
-	}
-	var journal rollbackSwapJournal
-	if err := json.Unmarshal(payload, &journal); err != nil {
-		return err
-	}
-	if journal.SchemaVersion != 1 || journal.State != "swapped" {
-		return fmt.Errorf("rollback journal is not ready to commit")
-	}
-	journal.State = "committed"
-	if err := writeRollbackJournal(journalPath, journal); err != nil {
-		return err
-	}
-	for _, entry := range journal.Artifacts {
-		_ = os.Remove(entry.BackupPath)
-		_ = os.Remove(entry.NewPath)
-	}
-	if err := os.Remove(journalPath); err != nil {
-		return err
-	}
-	return syncRollbackDir(journalPath)
-}
-
-// RecoverRollbackSwap deterministically resolves an interrupted journal to a
-// complete set: committed journals retain the target set; all earlier states
-// restore every old component before removing recovery material.
-func RecoverRollbackSwap(journalPath string) error {
-	return recoverRollbackSwapPlatform(journalPath)
-}
-
-func readRollbackJournal(journalPath string) (rollbackSwapJournal, error) {
-	info, err := os.Lstat(journalPath)
-	if err != nil {
-		return rollbackSwapJournal{}, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return rollbackSwapJournal{}, fmt.Errorf("rollback journal is not a regular file")
-	}
-	payload, err := os.ReadFile(journalPath)
-	if err != nil {
-		return rollbackSwapJournal{}, err
-	}
-	var journal rollbackSwapJournal
-	if err := json.Unmarshal(payload, &journal); err != nil {
-		return rollbackSwapJournal{}, fmt.Errorf("decode rollback journal: %w", err)
-	}
-	if journal.SchemaVersion != 1 || strings.TrimSpace(journal.DirectiveID) == "" || len(journal.Artifacts) == 0 {
-		return rollbackSwapJournal{}, fmt.Errorf("invalid rollback journal")
-	}
-	return journal, nil
-}
-
-func recoverRollbackSwapInline(journalPath string) error {
-	journal, err := readRollbackJournal(journalPath)
-	if err != nil {
-		return err
-	}
-	if journal.State != "committed" {
-		for index, entry := range journal.Artifacts {
-			backupInfo, err := os.Lstat(entry.BackupPath)
-			if err != nil || !backupInfo.Mode().IsRegular() {
-				return fmt.Errorf("rollback backup %d unavailable", index)
-			}
-			recoveryPath := entry.LivePath + ".breeze-recover-" + rollbackPathToken(journal.DirectiveID)
-			_ = os.Remove(recoveryPath)
-			if err := copyRollbackFile(entry.BackupPath, recoveryPath, backupInfo.Mode()); err != nil {
-				return err
-			}
-			if err := replaceRollbackFile(recoveryPath, entry.LivePath); err != nil {
-				return err
-			}
-			if err := syncRollbackDir(entry.LivePath); err != nil {
-				return err
-			}
-		}
-	}
-	for _, entry := range journal.Artifacts {
-		_ = os.Remove(entry.BackupPath)
-		_ = os.Remove(entry.NewPath)
-	}
-	if err := os.Remove(journalPath); err != nil {
 		return err
 	}
 	return syncRollbackDir(journalPath)

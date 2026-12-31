@@ -5,13 +5,14 @@ import { getBinariesVersion, getBinarySource } from './binarySource';
  * Which agent build a BINARY_SOURCE=local server can actually serve (#7516).
  *
  * Local mode holds ONE build per (component, os, arch): the files in the
- * binaries volume, mirrored to S3 under unversioned keys. The download route
- * streams (or presigns) those bytes for every request, because the agent's
- * download URL carries no version in local mode (agentVersions.ts,
- * downloadUrlVersionPin). So an upgrade offer naming any OTHER version is
- * unsatisfiable by construction: the agent fetches the offered version's
- * checksum, downloads the volume's bytes, and fails checksum verification —
- * on every heartbeat, forever.
+ * binaries volume, mirrored to S3 under unversioned keys. Another release is
+ * servable only from its kept S3 copy (#12843), which a server without S3, or
+ * a release synced before kept copies existed, does not have; the download URL
+ * is pinned to it then (agentVersions.ts downloadUrlVersionPin, #13329). Before
+ * that pin, an upgrade offer naming any OTHER version was unsatisfiable by
+ * construction: the agent fetched the offered version's checksum, downloaded
+ * the volume's bytes, and failed checksum verification — on every heartbeat,
+ * forever. Without a kept copy it now gets a 409 on every heartbeat instead.
  *
  * That is the normal deploy-before-promote window under AGENT_AUTO_PROMOTE=false
  * (new binaries deployed, fleet target still the previous release), and on

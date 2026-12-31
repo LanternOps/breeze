@@ -108,12 +108,15 @@ const UPSERTED = {
 };
 
 describe('upsertConnection writes the key table (#11808 W1)', () => {
-  it('upsertConnection still writes the legacy column', async () => {
+  it('upsertConnection writes no legacy key column', async () => {
     const { db, ops } = txDb({ upserted: UPSERTED });
     await svc.upsertConnection(db, 'partner-1', { baseUrl: 'https://api.ui.com', apiKey: 'abcd-1234' });
     const upsert = ops.find((o) => o.op === 'insert' && o.table === unifiIntegrations)!;
-    expect(upsert.values.apiKeyEncrypted).toBe('enc-key');
-    expect(upsert.conflict.set.apiKeyEncrypted).toBe('enc-key');
+    expect(upsert.values).not.toHaveProperty('apiKeyEncrypted');
+    expect(upsert.conflict.set).not.toHaveProperty('apiKeyEncrypted');
+    // The key itself goes to the key table only.
+    const keyInsert = ops.find((o) => o.op === 'insert' && o.table === unifiIntegrationKeys)!;
+    expect(keyInsert.values.apiKeyEncrypted).toBe('enc-key');
     expect(ops.every((o) => o.onTx)).toBe(true);
   });
 

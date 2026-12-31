@@ -169,6 +169,12 @@ export interface DnsPolicyDomain {
   addedBy?: string;
 }
 
+/** A domain dropped from a policy and not yet removed from the provider. */
+export interface DnsPolicyPendingRemoval {
+  domain: string;
+  removedAt: string;
+}
+
 export const dnsFilterIntegrations = pgTable('dns_filter_integrations', {
   id: uuid('id').primaryKey().defaultRandom(),
   orgId: uuid('org_id').notNull().references(() => organizations.id),
@@ -244,6 +250,10 @@ export const dnsPolicies = pgTable('dns_policies', {
   type: dnsPolicyTypeEnum('type').notNull(),
   domains: jsonb('domains').$type<DnsPolicyDomain[]>().notNull().default([]),
   categories: jsonb('categories').$type<string[]>().notNull().default([]),
+  // Written only by the policy edit paths, cleared only by the policy sync
+  // job: the sync removes from the provider what this lists, never what a
+  // queued job names (services/dnsPolicyPendingRemovals.ts).
+  pendingRemovals: jsonb('pending_removals').$type<DnsPolicyPendingRemoval[]>().notNull().default([]),
   syncStatus: dnsPolicySyncStatusEnum('sync_status').notNull().default('pending'),
   lastSynced: timestamp('last_synced'),
   syncError: text('sync_error'),

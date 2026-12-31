@@ -65,7 +65,7 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
   const rows = useMemo(() => {
     return connections.map((item, index) => ({
       id: item.id ?? `${item.localAddr ?? 'conn'}-${index}`,
-      protocol: item.protocol?.toUpperCase() ?? 'Unknown',
+      protocol: item.protocol?.toUpperCase() ?? t('recordWords.unknown'),
       localAddr: item.localAddr ?? '0.0.0.0',
       localPort: item.localPort ?? '-',
       local: `${item.localAddr ?? '0.0.0.0'}:${item.localPort ?? '-'}`,
@@ -76,7 +76,7 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
       process: item.processName || '-',
       pid: item.pid ?? '-'
     }));
-  }, [connections]);
+  }, [connections, t]);
 
   const filteredRows = useMemo(() => {
     return rows.filter(row => {

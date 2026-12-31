@@ -3,6 +3,7 @@ import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
 import { restoreJobs } from '../../db/schema';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 
 // #6974: application-level restores (MSSQL database, Hyper-V VM import) are
 // dispatched async (#6437). Give each a `restore_jobs` row linked to its
@@ -15,7 +16,12 @@ export type DbRestoreEngine = 'mssql' | 'hyperv';
 
 export type DbRestoreDispatchResult =
   | { ok: true; command: { id: string; status: string }; restoreJobId: string }
-  | { ok: false; error: string };
+  | {
+    ok: false;
+    error: string;
+    /** Set when the device's organization or partner is not active. */
+    refusal?: 'tenant_inactive';
+  };
 
 function runInOrg<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() =>
@@ -119,7 +125,9 @@ export async function dispatchTrackedDbRestore(opts: {
         : 'missing_command_id',
     );
     await markRestoreJobFailedSafe(orgId, job.id, error);
-    return { ok: false, error };
+    return isTenantInactiveRefusal(queued)
+      ? { ok: false, error, refusal: 'tenant_inactive' }
+      : { ok: false, error };
   }
 
   const command = queued.command;

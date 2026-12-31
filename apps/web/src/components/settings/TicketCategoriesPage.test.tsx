@@ -149,6 +149,16 @@ describe('TicketCategoriesPage', () => {
         expect.objectContaining({ method: 'PATCH' })
       );
     });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Category "Hardware" is now inactive' }));
+  });
+
+  it('says that the SLA targets of a category count, not that they will some day', async () => {
+    mockGetCategories([]);
+    render(<TicketCategoriesPage />);
+    await screen.findByTestId('ticket-categories-empty');
+    const page = screen.getByTestId('ticket-categories-page');
+    expect(page).toHaveTextContent('The SLA targets of a category count for its tickets');
+    expect(page).not.toHaveTextContent('SLA engine');
   });
 
   // --- New tests ---
@@ -529,6 +539,7 @@ describe('reorder buttons', () => {
       expect(String(putCall![0])).toBe('/ticket-categories/reorder');
       expect(JSON.parse(String(putCall![1]!.body))).toEqual({ ids: ['r2', 'p1'] });
     });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Order saved' }));
   });
 
   it('disables the up arrow on the first sibling and down arrow on the last', async () => {

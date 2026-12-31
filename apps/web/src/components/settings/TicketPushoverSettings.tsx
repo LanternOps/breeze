@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { useUnsavedForm } from './unsavedForms';
 
 const KEY_PATTERN = /^[A-Za-z0-9]{30}$/;
 
@@ -13,6 +14,7 @@ export default function TicketPushoverSettings() {
   const { t } = useTranslation('settings');
   const [keySet, setKeySet] = useState<boolean | null>(null);
   const [draft, setDraft] = useState('');
+  useUnsavedForm(draft.trim() !== '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [success, setSuccess] = useState<string | undefined>();

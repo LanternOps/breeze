@@ -38,7 +38,7 @@ describe('physical ingest lock order vs the device lifecycle trigger (#5998 revi
     while (target < home) target = (await createSite({ orgId: f.orgId })).id;
     const integrationId = crypto.randomUUID(), c1 = crypto.randomUUID();
     await sys(async () => {
-      await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted) VALUES (${integrationId}::uuid, ${f.partnerId}::uuid, 'k')`);
+      await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id) VALUES (${integrationId}::uuid, ${f.partnerId}::uuid)`);
       await db.execute(sql`INSERT INTO unifi_collectors (id, integration_id, org_id, site_id, unifi_host_id, collector_device_id, controller_url, local_api_key_encrypted)
         VALUES (${c1}::uuid, ${integrationId}::uuid, ${f.orgId}::uuid, ${home}::uuid, 'host:1', ${f.deviceId}::uuid, 'https://host-1', 'k')`);
       await db.execute(sql`INSERT INTO unifi_site_mappings (integration_id, org_id, site_id, unifi_host_id, unifi_site_id)

@@ -263,6 +263,29 @@ describe('AI transcript retention wiring', () => {
     vi.unstubAllEnvs();
   });
 
+  it('the worker ignores a job payload that asks for larger batches', async () => {
+    vi.resetModules();
+    const { db } = await import('../db');
+    const select = db.select as unknown as ReturnType<typeof vi.fn>;
+    const execute = db.execute as unknown as ReturnType<typeof vi.fn>;
+    // One org, no policy rows: only the technician phase runs, in report mode.
+    select.mockImplementationOnce(() => ({ from: vi.fn(async () => [{ id: ORG_A, partnerId: null }]) }));
+    execute.mockReset();
+    execute.mockResolvedValue([{ n: 0 }]);
+    const mod = await load();
+    const worker = mod.createAiTranscriptRetentionWorker() as unknown as {
+      processor: (job: { data: Record<string, unknown> }) => Promise<{ mode: string; orgsScanned: number }>;
+    };
+    const summary = await worker.processor({ data: { batchSize: 1_000_000, maxBatches: 1_000_000 } });
+    expect(summary.orgsScanned).toBe(1);
+    expect(execute).toHaveBeenCalled();
+    const cap = mod.__testOnly.BATCH_SIZE * mod.__testOnly.MAX_BATCHES;
+    for (const [query] of execute.mock.calls) {
+      const { params } = dialect.sqlToQuery(query);
+      expect(params).toContain(cap + 1);
+    }
+  });
+
   it.each([
     ['unset', undefined, {}, 'report'],
     ['unset, payload cannot turn it on', undefined, { forceReport: false }, 'report'],

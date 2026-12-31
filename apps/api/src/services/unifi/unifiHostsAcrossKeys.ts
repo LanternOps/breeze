@@ -35,12 +35,26 @@ export interface HostsAcrossKeys {
   complete: boolean;
 }
 
+export type HostsAcrossKeysResult =
+  | { ok: true; list: HostsAcrossKeys }
+  /** Every key failed: the first key's own error plus each key's outcome. */
+  | { ok: false; cause: Error; keys: HostsKeyOutcome[] };
+
 /**
  * Reads hosts and sites with every key (`mapping` mode), merges them, and tags
  * each host and site with the keys that list it. When every key fails, the
  * first key's own error is thrown, so a caller keeps its single-key error path.
+ * Callers that need the per-key outcomes of a total failure use
+ * `tryReadHostsAcrossKeys` instead.
  */
 export async function readHostsAcrossKeys(keys: UnifiSyncKey[], baseUrl: string): Promise<HostsAcrossKeys> {
+  const result = await tryReadHostsAcrossKeys(keys, baseUrl);
+  if (!result.ok) throw result.cause;
+  return result.list;
+}
+
+/** Same read as `readHostsAcrossKeys`, but a total failure is returned, not thrown. */
+export async function tryReadHostsAcrossKeys(keys: UnifiSyncKey[], baseUrl: string): Promise<HostsAcrossKeysResult> {
   const unreadable = new Set(keys.filter((k) => k.apiKey === null).map((k) => k.id));
   const reads = await readKeys(
     keys.map((key) => ({
@@ -51,9 +65,16 @@ export async function readHostsAcrossKeys(keys: UnifiSyncKey[], baseUrl: string)
     })),
     { mode: 'mapping' },
   );
+  const outcomes: HostsKeyOutcome[] = reads.map((r) => (r.ok
+    ? { id: r.keyId, label: r.label, ok: true, authFailure: false, httpStatus: null, unreadable: false }
+    : { id: r.keyId, label: r.label, ok: false, error: r.error, authFailure: r.authFailure, httpStatus: r.httpStatus, unreadable: unreadable.has(r.keyId) }));
   const firstFailure = reads.find((r) => !r.ok);
   if (firstFailure && !firstFailure.ok && reads.every((r) => !r.ok)) {
-    throw firstFailure.cause instanceof Error ? firstFailure.cause : new Error(firstFailure.error);
+    return {
+      ok: false,
+      cause: firstFailure.cause instanceof Error ? firstFailure.cause : new Error(firstFailure.error),
+      keys: outcomes,
+    };
   }
   const merged = mergeKeyReads(reads);
   const list = buildMappingHostList(merged.hosts, merged.siteRead?.sites ?? [], {
@@ -61,11 +82,12 @@ export async function readHostsAcrossKeys(keys: UnifiSyncKey[], baseUrl: string)
     siteKeyIds: merged.siteKeyIds,
   });
   return {
-    hosts: list.hosts as MappingHostRowWithKeys[],
-    omitted: list.omitted,
-    keys: reads.map((r) => (r.ok
-      ? { id: r.keyId, label: r.label, ok: true, authFailure: false, httpStatus: null, unreadable: false }
-      : { id: r.keyId, label: r.label, ok: false, error: r.error, authFailure: r.authFailure, httpStatus: r.httpStatus, unreadable: unreadable.has(r.keyId) })),
-    complete: reads.every((r) => r.ok),
+    ok: true,
+    list: {
+      hosts: list.hosts as MappingHostRowWithKeys[],
+      omitted: list.omitted,
+      keys: outcomes,
+      complete: reads.every((r) => r.ok),
+    },
   };
 }

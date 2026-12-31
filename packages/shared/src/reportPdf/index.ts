@@ -1,4 +1,4 @@
-export { buildReportPdf, parseHexColor } from './reportPdf';
+export { buildReportPdf, parseHexColor, reportDeviceGroupLine } from './reportPdf';
 export type { ReportBranding, BuildOpts } from './reportPdf';
 export {
   REPORT_META_SEPARATOR,

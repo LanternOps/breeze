@@ -66,8 +66,16 @@ const switchPoll = (): SnmpMetricResult[] => [
   metric('1.3.6.1.2.1.2.2.1.16', '1', 8192, '2026-12-03T10:00:00.000Z'),
 ];
 
-function run(metrics: SnmpMetricResult[], receivedAt: Date) {
-  return processPollResults({ type: 'process-poll-results', deviceId: snmpDeviceId, protocol: 2, metrics }, receivedAt);
+// Each result answers the poll the device is waiting on, as the poll worker
+// records it when it sends one.
+async function run(metrics: SnmpMetricResult[], receivedAt: Date) {
+  const pollId = `snmp-${snmpDeviceId}-${randomUUID()}`;
+  await (getTestDb() as any).execute(sql`UPDATE snmp_devices SET pending_poll_id = ${pollId} WHERE id = ${snmpDeviceId}`);
+  return processPollResults({ type: 'process-poll-results', deviceId: snmpDeviceId, pollId, protocol: 2, metrics }, receivedAt);
+}
+
+function printerRows(metrics: SnmpMetricResult[]) {
+  return metrics.map((m) => ({ oid: m.oid, baseOid: m.baseOid!, instance: m.instance!, value: String(m.value), error: null }));
 }
 
 const KEY_COLUMN: Record<string, string> = { snmp_devices: 'id', snmp_metrics: 'device_id' };
@@ -198,12 +206,17 @@ describe('printer readings at SNMP poll ingest (#13018 W01b)', () => {
     }
   });
 
-  it('two results for one enrollment at the same moment both succeed', async () => {
+  it('two concurrent printer writes for one enrollment at the same moment both succeed', async () => {
     const errors = vi.spyOn(console, 'error');
     const pollA = printerPoll({ levels: { '1.1': 400, '1.2': 80 }, capacities: { '1.1': 1000, '1.2': 100 }, lifeCount: 1000 });
     const pollB = printerPoll({ levels: { '1.2': 79, '1.1': 399 }, capacities: { '1.2': 100, '1.1': 1000 }, lifeCount: 1001 });
-    const results = await Promise.all([run(pollA, T('2026-12-03T10:00:00Z')), run(pollB, T('2026-12-03T10:00:00Z'))]);
-    expect(results).toEqual([{ metricsWritten: 5 }, { metricsWritten: 5 }]);
+    // run() replaces the only pending poll ID. The worker must refuse a superseded result
+    // (snmpPendingPoll.integration.test.ts). Race the two writes after that check instead,
+    // each in the independent system context recordPrinterPoll opens for the worker.
+    const results = await Promise.all([pollA, pollB].map((metrics) => recordPrinterPoll({
+      snmpDeviceId, orgId, observedAt: T('2026-12-03T10:00:00Z'), rows: printerRows(metrics),
+    })));
+    expect(results).toEqual(['written', 'written']);
     expect(await count('network_printers')).toBe(1);
     expect(await count('network_printer_daily_readings')).toBe(1);
     expect(await count('network_printer_supplies')).toBe(2);
@@ -214,8 +227,7 @@ describe('printer readings at SNMP poll ingest (#13018 W01b)', () => {
 
   it('writes nothing when the enrollment is gone', async () => {
     const goneId = randomUUID();
-    const rows = printerPoll({ levels: { '1.1': 400 }, capacities: { '1.1': 1000 }, lifeCount: 1000 })
-      .map((m) => ({ oid: m.oid, baseOid: m.baseOid!, instance: m.instance!, value: String(m.value), error: null }));
+    const rows = printerRows(printerPoll({ levels: { '1.1': 400 }, capacities: { '1.1': 1000 }, lifeCount: 1000 }));
     await expect(recordPrinterPoll({ snmpDeviceId: goneId, observedAt: T('2026-12-03T10:00:00Z'), rows })).resolves.toBe('written');
     for (const table of ['network_printers', 'network_printer_supplies', 'network_printer_daily_readings',
       'network_printer_supply_daily_readings']) {

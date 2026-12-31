@@ -78,6 +78,7 @@ export const BACKUP_PROVIDER_CONFIG_COLUMN: EncryptedColumnSpec = {
   table: 'backup_configs',
   column: 'provider_config',
   kind: 'json',
+  readersPassBinding: true,
   isSecretLeaf: isBackupProviderSecretPath,
   description: 'backup destination credentials inside the provider config (S3 key pair and session token, Azure account key, GCS service-account JSON, B2 application key)',
 };

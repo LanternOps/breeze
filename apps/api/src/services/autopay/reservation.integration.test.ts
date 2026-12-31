@@ -124,7 +124,7 @@ describe('reservation with real PostgreSQL', () => {
       });
       const body = await response.json() as any;
       expect(body.error).toBeUndefined(); result = body.result;
-      expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: `mcp.tool.${toolName}`, orgId: f.invoice.orgId, result: 'success' }));
+      expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: `mcp.tool.${toolName}`, orgId: null, partnerId: f.invoice.partnerId, result: 'success' }));
     }
     expect(result.isError).not.toBe(true);
     expect(result.content).toEqual([expect.objectContaining({ text: expect.stringContaining('https://checkout.stripe.com/c/pay/synthetic') })]);

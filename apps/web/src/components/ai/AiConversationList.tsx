@@ -1,7 +1,7 @@
 import { Loader2, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import WorkspaceSessionChips from "../workspace/WorkspaceSessionChips";
-import { MIN_SEARCH_CHARS, type ConversationRow, type ConversationSurface } from "./useAiConversationSource";
+import { LIST_LIMIT, MIN_SEARCH_CHARS, type ConversationRow, type ConversationSurface } from "./useAiConversationSource";
 
 export interface AiConversationListProps {
   rows: ConversationRow[];
@@ -14,6 +14,8 @@ export interface AiConversationListProps {
   isLoading: boolean;
   isSearching: boolean;
   error: string | null;
+  /** The server has more conversations, or matches, than it sent. */
+  truncated?: boolean;
 }
 
 /**
@@ -33,6 +35,7 @@ export default function AiConversationList({
   isLoading,
   isSearching,
   error,
+  truncated = false,
 }: AiConversationListProps) {
   const { t } = useTranslation("ai");
   const searching = query.length >= MIN_SEARCH_CHARS;
@@ -120,13 +123,19 @@ export default function AiConversationList({
               <span className="mt-1 block empty:hidden">
                 <WorkspaceSessionChips
                   orgId={row.orgId}
-                  deviceLabel={row.deviceId ? t("aiConversationMove.device") : null}
+                  deviceLabel={row.deviceName ?? (row.deviceId ? t("aiConversationMove.device") : null)}
                   m365ConnectionId={null}
                 />
               </span>
             </button>
           );
         })}
+
+        {!busy && truncated && (
+          <p className="px-4 py-3 text-center text-xs text-muted-foreground" data-testid="ai-conversation-truncated">
+            {searching ? t("aiChatSidebar.searchTruncated") : t("aiChatSidebar.listTruncated", { count: LIST_LIMIT })}
+          </p>
+        )}
       </div>
     </div>
   );

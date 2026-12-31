@@ -211,7 +211,7 @@ export function registerConnectionSetupRoutes(router: Hono, deps: ConnectionSetu
     // cancel is the operator's decision, so it is never blocked, but the
     // payment deletes those mappings owed are audited like a disconnect's.
     auditOwedDeletesDiscarded(c, {
-      provider, connectionId: result.connectionId, reason: 'tenant_selection_cancelled', owed: result.owedPaymentDeletes,
+      provider, connectionId: result.connectionId, reason: 'tenant_selection_cancelled', owed: result.owedPaymentDeletes, owedInvoiceVoids: result.owedInvoiceVoids,
     });
     writeRouteAudit(c, {
       orgId: null,

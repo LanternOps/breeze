@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
-const { userRow, userRows, selectWhereSpy, selectLimitSpy, updateSpy, updateWhereSpy, sendPasswordResetSpy, updateRows } = vi.hoisted(() => ({
+const { userRow, userRows, selectWhereSpy, selectLimitSpy, updateSpy, updateWhereSpy, updateRows } = vi.hoisted(() => ({
   userRow: { current: null as any },
   // #11541: when set, a select returns ALL these rows (case-variant duplicates).
   userRows: { current: null as any[] | null },
@@ -9,12 +9,21 @@ const { userRow, userRows, selectWhereSpy, selectLimitSpy, updateSpy, updateWher
   selectLimitSpy: vi.fn(),
   updateSpy: vi.fn(),
   updateWhereSpy: vi.fn(),
-  sendPasswordResetSpy: vi.fn(),
   updateRows: { current: null as Array<{ authEpoch: number; id?: string }> | null },
 }));
 const { auditSpy, activeOrgMock } = vi.hoisted(() => ({ auditSpy: vi.fn().mockResolvedValue(undefined), activeOrgMock: vi.fn() }));
 // Accept-invite and reset re-check the org at consume (W2).
 vi.mock('../../services/tenantStatus', () => ({ getActiveOrgTenant: activeOrgMock }));
+// Whether unsealed invites are refused (the step finished or its time limit passed; read from the database).
+const inviteSealing = vi.hoisted(() => ({ complete: false }));
+vi.mock('../../services/cachedInviteSealingState', () => ({
+  unsealedInvitesRefused: vi.fn(async () => inviteSealing.complete),
+}));
+const refusalAuditSpy = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../services/auditService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/auditService')>()),
+  createAuditLogAsync: refusalAuditSpy,
+}));
 vi.mock('../../services/auditEvents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/auditEvents')>()),
   writeAuditEventAsync: auditSpy,
@@ -22,8 +31,6 @@ vi.mock('../../services/auditEvents', async (importOriginal) => ({
 
 vi.mock('../../db', () => ({
   db: {
-    // W04: forgot-password inner-joins organizations for the partner that owns
-    // the portal user's org (spec §8.2), so the chain must accept innerJoin.
     select: () => { const chain: any = { innerJoin: () => chain, leftJoin: () => chain, where: (w: unknown) => { selectWhereSpy(w); return chain; }, limit: (n: number) => { selectLimitSpy(n); return Promise.resolve(userRows.current ?? (userRow.current ? [userRow.current] : [])); } }; return { from: () => chain }; },
     update: () => ({ set: (v: any) => ({ where: (w: unknown) => {
       updateSpy(v);
@@ -43,7 +50,52 @@ vi.mock('../../db', () => ({
 // route graph) reads its .enumValues at module load, so the full-module mock
 // must provide it or the suite fails to load.
 vi.mock('../../db/schema', () => ({ discoveredAssetTypeEnum: { enumValues: [] }, organizations: { id: 'id', partnerId: 'partnerId' }, partners: { id: 'id', name: 'name' }, portalUsers: { id: 'id', orgId: 'orgId', email: 'email', name: 'name', passwordHash: 'passwordHash', authMethod: 'authMethod', authEpoch: 'authEpoch', receiveNotifications: 'receiveNotifications', status: 'status', browserAccess: 'browserAccess' }, portalBranding: { orgId: 'orgId', enablePasswordReset: 'enablePasswordReset' } }));
-vi.mock('../../services/email', () => ({ getEmailService: () => ({ sendPasswordReset: sendPasswordResetSpy }) }));
+vi.mock('../../services/mailLinks/store', async () => (await import('../../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
+const enqueueSpy = vi.hoisted(() => vi.fn(async (_id: string, _purpose: string) => true));
+vi.mock('../../services/mailLinks/queue', () => ({ enqueueMailLink: enqueueSpy, isMailLinkJob: () => false }));
+// Tokens of earlier versions are looked up in Redis; the rate limits stay in memory here.
+const { redisStore, fakeRedis } = vi.hoisted(() => {
+  const redisStore = new Map<string, string>();
+  return {
+    redisStore,
+    fakeRedis: {
+      eval: async (_script: string, _n: number, key: string) => {
+        const value = redisStore.get(key) ?? null;
+        redisStore.delete(key);
+        return value;
+      },
+      // The session of an accepted invite.
+      smembers: async () => [],
+      del: async () => 0,
+      multi: () => {
+        const chain: Record<string, unknown> = { exec: async () => [] };
+        for (const command of ['setex', 'sadd', 'expire', 'del', 'srem', 'zadd']) chain[command] = () => chain;
+        return chain;
+      },
+    },
+  };
+});
+const portalRedis = vi.hoisted(() => ({ on: false }));
+vi.mock('./schemas', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./schemas')>();
+  return { ...actual, get PORTAL_USE_REDIS() { return portalRedis.on; } };
+});
+vi.mock('../../services/redis', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/redis')>()),
+  getRedis: () => (portalRedis.on ? fakeRedis : null),
+}));
+// The shared response floor, held open by a test to see what waits on it.
+const floorGate = vi.hoisted(() => ({ current: null as Promise<void> | null }));
+vi.mock('../auth/helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../auth/helpers')>()),
+  authResponseFloorPromise: vi.fn(() => floorGate.current ?? Promise.resolve()),
+}));
+// The source address the portal helpers report for a request.
+const clientIp = vi.hoisted(() => ({ current: '203.0.113.10' }));
+vi.mock('./helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./helpers')>()),
+  getClientIp: vi.fn(() => clientIp.current),
+}));
 // W3: the access-policy resolver is mocked at its boundary (the pick stays real).
 const resolvePolicy = vi.hoisted(() => vi.fn());
 vi.mock('../../services/portalAccessPolicy', async (importOriginal) => ({
@@ -55,7 +107,9 @@ import { createHash } from 'crypto';
 import { authRoutes } from './auth';
 import { issuePortalCapabilityToken } from './capabilityTokens';
 import { PORTAL_LOGIN_CANDIDATE_CAP } from './loginCandidates';
-import { portalInviteTokens, portalRateLimitBuckets, portalResetTokens } from './helpers';
+import { FORGOT_PASSWORD_RATE_LIMIT } from './schemas';
+import { portalRateLimitBuckets } from './helpers';
+import { fakeMailLinkFailure, fakeMailLinks, resetFakeMailLinks } from '../../testUtils/fakeMailLinkStore';
 import { pickEffectivePortalAccessPolicy } from '../../services/portalAccessPolicy';
 
 const NO_ROW = { entraEnabled: null, googleEnabled: null, passwordMode: null, selfRegistrationMode: null, ssoNewPersonMode: null, ssoSessionMaxHours: null };
@@ -91,6 +145,8 @@ const mintReset = (over: Partial<{ authEpoch: number }> = {}) => issuePortalCapa
   purpose: 'reset', portalUserId: USER_ID, orgId: ORG_ID, email: userRow.current.email, authEpoch: over.authEpoch ?? userRow.current.authEpoch,
 });
 const sha = (raw: string) => createHash('sha256').update(raw).digest('hex');
+/** The reset requests stored in this test whose mail will be sent. Every request of the route leaves one row. */
+const resetMails = () => fakeMailLinks.filter((link) => link.purpose === 'portal_password_reset' && link.mail.send === 1);
 const invited = (over: Record<string, unknown> = {}) => ({
   id: USER_ID, orgId: ORG_ID, email: 'cust@acme.example', name: null, passwordHash: null, authMethod: 'password',
   receiveNotifications: true, status: 'invited', authEpoch: 4, browserAccess: 'granted', hasExternalIdentity: false, ...over,
@@ -103,9 +159,12 @@ beforeEach(() => {
   updateRows.current = null;
   userRow.current = null;
   userRows.current = null;
-  portalInviteTokens.clear();
-  portalResetTokens.clear();
+  redisStore.clear();
+  portalRedis.on = false;
+  resetFakeMailLinks();
   portalRateLimitBuckets.clear();
+  floorGate.current = null;
+  clientIp.current = '203.0.113.10';
   resolvePolicy.mockImplementation(async (orgId: string) => policyFor(orgId, 'allowed'));
 });
 
@@ -289,7 +348,8 @@ describe('POST /auth/accept-invite', () => {
   // Review Focus 2: invite emailed the day before deploy, clicked after.
   it('accept-invite: a legacy {portalUserId} invite still activates an invited row once', async () => {
     userRow.current = invited();
-    portalInviteTokens.set(sha('legacy-invite'), { payload: JSON.stringify({ portalUserId: USER_ID }), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
+    portalRedis.on = true;
+    redisStore.set(`portal:invite:${sha('legacy-invite')}`, JSON.stringify({ portalUserId: USER_ID }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       expect((await post({ token: 'legacy-invite', password: 'Str0ngPass!' })).status).toBe(200);
@@ -299,6 +359,38 @@ describe('POST /auth/accept-invite', () => {
     }
     expect(updateSpy).toHaveBeenCalledTimes(1);
     expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ status: 'active' }));
+  });
+
+  it('accept-invite: once invite sealing has finished, an unsealed legacy invite is refused like an unknown token', async () => {
+    inviteSealing.complete = true;
+    try {
+      userRow.current = invited();
+      portalRedis.on = true;
+    redisStore.set(`portal:invite:${sha('legacy-invite')}`, JSON.stringify({ portalUserId: USER_ID }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let unsealed: Response;
+      try {
+        unsealed = await makeApp().request('/auth/accept-invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'User-Agent': 'portal-refusal-ua/1.0' },
+          body: JSON.stringify({ token: 'legacy-invite', password: 'Str0ngPass!' }),
+        });
+      } finally {
+        warn.mockRestore();
+      }
+      expect(unsealed.status).toBe(400);
+      expect(refusalAuditSpy).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'portal.auth.capability.refused',
+        // The request's metadata reaches the row (no trusted client IP in this harness).
+        userAgent: 'portal-refusal-ua/1.0',
+        details: { purpose: 'invite', refusal: 'unsealed', door: 'consume' },
+      }));
+      const unknown = await post({ token: 'never-issued', password: 'Str0ngPass!' });
+      expect(await unsealed.json()).toEqual(await unknown.json());
+      expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      inviteSealing.complete = false;
+    }
   });
 });
 
@@ -316,16 +408,17 @@ describe('POST /auth/reset-password (W2)', () => {
     const token = await mintReset({ authEpoch: 4 });
     const res = await reset({ token, password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it('reset-password: legacy {userId} token → 400 Invalid or expired reset token', async () => {
     userRow.current = invited({ status: 'active', passwordHash: 'old-hash' });
-    portalResetTokens.set(sha('legacy-reset'), { payload: JSON.stringify({ userId: USER_ID }), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
+    portalRedis.on = true;
+    redisStore.set(`portal:reset:${sha('legacy-reset')}`, JSON.stringify({ userId: USER_ID }));
     const res = await reset({ token: 'legacy-reset', password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
@@ -342,7 +435,7 @@ describe('POST /auth/reset-password (W2)', () => {
     const token = await mintReset();
     const res = await reset({ token, password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     // The UPDATE is guarded by id, auth_method AND the validated epoch.
     const { PgDialect } = await import('drizzle-orm/pg-core');
     const where = new PgDialect().sqlToQuery(updateWhereSpy.mock.calls[0]![0] as never);
@@ -375,8 +468,8 @@ describe('POST /auth/forgot-password', () => {
     // Only browser-granted password logins are candidates, so a stale row
     // without access can neither take the token nor block it.
     expect(q.params).toEqual(expect.arrayContaining(['authMethod', 'password', 'browserAccess', 'granted']));
-    expect(portalResetTokens.size).toBe(1);
-    expect(sendPasswordResetSpy).toHaveBeenCalledWith(expect.objectContaining({ to: 'Mixed.Case@Acme.Example' }));
+    expect(resetMails()).toEqual([expect.objectContaining({ mail: expect.objectContaining({ email: 'Mixed.Case@Acme.Example', portalUserId: USER_ID, orgId: ORG_ID }) })]);
+    expect(enqueueSpy.mock.calls).toEqual([[fakeMailLinks[0]!.id, 'portal_password_reset']]);
   });
 
   // Two password logins in ONE org that differ only by case: no principled
@@ -391,8 +484,7 @@ describe('POST /auth/forgot-password', () => {
     const res = await forgot({ email: 'cust@acme.example' });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(control);
-    expect(portalResetTokens.size).toBe(0);
-    expect(sendPasswordResetSpy).not.toHaveBeenCalled();
+    expect(resetMails()).toEqual([]);
   });
 
   it('case-only duplicates fail closed on the orgId-scoped lookup too (#11541)', async () => {
@@ -405,8 +497,7 @@ describe('POST /auth/forgot-password', () => {
     const res = await forgot({ email: 'cust@acme.example', orgId: ORG_ID });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(control);
-    expect(portalResetTokens.size).toBe(0);
-    expect(sendPasswordResetSpy).not.toHaveBeenCalled();
+    expect(resetMails()).toEqual([]);
   });
 
   it('more candidates than the cap (all in distinct orgs) fail closed with the uniform response', async () => {
@@ -419,8 +510,7 @@ describe('POST /auth/forgot-password', () => {
     const res = await forgot({ email: 'cust@acme.example' });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(control);
-    expect(portalResetTokens.size).toBe(0);
-    expect(sendPasswordResetSpy).not.toHaveBeenCalled();
+    expect(resetMails()).toEqual([]);
     expect(selectLimitSpy).toHaveBeenCalledWith(PORTAL_LOGIN_CANDIDATE_CAP + 1);
   });
 
@@ -431,15 +521,120 @@ describe('POST /auth/forgot-password', () => {
     ];
     const res = await forgot({ email: 'cust@acme.example' });
     expect(res.status).toBe(200);
-    expect(portalResetTokens.size).toBe(1);
-    expect(sendPasswordResetSpy).toHaveBeenCalledTimes(1);
+    expect(resetMails()).toHaveLength(1);
   });
 
   it('does not mint or email a reset for an Entra identity', async () => {
     userRow.current = { id: USER_ID, orgId: ORG_ID, email: 'entra@acme.example', authMethod: 'entra' };
     const res = await forgot({ email: 'entra@acme.example', orgId: ORG_ID });
     expect(res.status).toBe(200);
-    expect(sendPasswordResetSpy).not.toHaveBeenCalled();
+    expect(resetMails()).toEqual([]);
+  });
+});
+
+describe('POST /auth/forgot-password — limits', () => {
+  const activeRow = () => invited({ status: 'active', passwordHash: 'old-hash' });
+
+  it('a source repeating requests for one address is refused, another source is not', async () => {
+    for (let i = 0; i < FORGOT_PASSWORD_RATE_LIMIT.maxAttempts; i++) {
+      clientIp.current = '203.0.113.50';
+      expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+    }
+    clientIp.current = '203.0.113.50';
+    expect((await forgot({ email: 'cust@acme.example' })).status).toBe(429);
+    clientIp.current = '203.0.113.51';
+    expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+  });
+
+  it('requests for one address from many sources are answered, and the mails stay capped per address', async () => {
+    userRow.current = activeRow();
+    const total = FORGOT_PASSWORD_RATE_LIMIT.maxAttempts + 3;
+    const statuses: number[] = [];
+    for (let i = 0; i < total; i++) {
+      clientIp.current = `198.51.100.${i + 1}`;
+      statuses.push((await forgot({ email: 'cust@acme.example' })).status);
+    }
+    expect(statuses).toEqual(Array(total).fill(200));
+    expect(resetMails()).toHaveLength(FORGOT_PASSWORD_RATE_LIMIT.maxAttempts);
+  });
+
+  it('requests for an unknown address use none of the address mail budget', async () => {
+    for (let i = 0; i < FORGOT_PASSWORD_RATE_LIMIT.maxAttempts + 2; i++) {
+      clientIp.current = `198.51.100.${i + 1}`;
+      expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+    }
+    userRow.current = activeRow();
+    clientIp.current = '203.0.113.77';
+    expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+    expect(resetMails()).toHaveLength(1);
+  });
+});
+
+describe('POST /auth/forgot-password — response time', () => {
+  const activeRow = () => invited({ status: 'active', passwordHash: 'old-hash' });
+  const PENDING = Symbol('pending');
+  const settleWithin = <T,>(p: T | Promise<T>, ms: number) =>
+    Promise.race([Promise.resolve(p), new Promise<typeof PENDING>((r) => setTimeout(() => r(PENDING), ms))]);
+
+  it.each([
+    ['an eligible address', true],
+    ['an unknown address', false],
+  ])('answers %s only after the shared minimum time; the mail is made elsewhere', async (_label, eligible) => {
+    userRow.current = eligible ? activeRow() : null;
+    let releaseFloor!: () => void;
+    floorGate.current = new Promise<void>((r) => { releaseFloor = r; });
+
+    const pending = forgot({ email: 'cust@acme.example' });
+    expect(await settleWithin(pending, 50)).toBe(PENDING);
+    releaseFloor();
+    const res = await settleWithin(pending, 1000);
+    expect(res).not.toBe(PENDING);
+    expect((res as Response).status).toBe(200);
+    expect(resetMails()).toHaveLength(eligible ? 1 : 0);
+  });
+
+  it('a refused request also answers only after the shared minimum time', async () => {
+    clientIp.current = '203.0.113.60';
+    for (let i = 0; i < FORGOT_PASSWORD_RATE_LIMIT.maxAttempts; i++) await forgot({ email: 'nobody@acme.example' });
+    let releaseFloor!: () => void;
+    floorGate.current = new Promise<void>((r) => { releaseFloor = r; });
+    const pending = forgot({ email: 'nobody@acme.example' });
+    expect(await settleWithin(pending, 50)).toBe(PENDING);
+    releaseFloor();
+    const res = await settleWithin(pending, 1000);
+    expect((res as Response).status).toBe(429);
+  });
+
+  it('eligible and unknown addresses leave a request of the same form and one job each', async () => {
+    userRow.current = activeRow();
+    await forgot({ email: 'cust@acme.example' });
+    userRow.current = null;
+    await forgot({ email: 'nobody@acme.example' });
+    const form = (link: (typeof fakeMailLinks)[number]) => Object.entries(link.mail).map(([key, value]) => [key, typeof value]);
+    expect(fakeMailLinks).toHaveLength(2);
+    expect(form(fakeMailLinks[1]!)).toEqual(form(fakeMailLinks[0]!));
+    expect(enqueueSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request that could not be stored is answered 503 for both, a job that could not be queued is not', async () => {
+    fakeMailLinkFailure.error = new Error('postgres down for cust@acme.example');
+    userRow.current = activeRow();
+    const eligible = await forgot({ email: 'cust@acme.example' });
+    userRow.current = null;
+    const unknown = await forgot({ email: 'nobody@acme.example' });
+    expect([eligible.status, unknown.status]).toEqual([503, 503]);
+    expect(await eligible.text()).toBe(await unknown.text());
+    fakeMailLinkFailure.error = null;
+    enqueueSpy.mockResolvedValueOnce(false);
+    expect((await forgot({ email: 'nobody@acme.example' })).status).toBe(200);
+  });
+
+  it('eligible and unknown addresses get the same body', async () => {
+    userRow.current = activeRow();
+    const sent = await (await forgot({ email: 'cust@acme.example' })).text();
+    userRow.current = null;
+    const unknown = await (await forgot({ email: 'nobody@acme.example' })).text();
+    expect(sent).toBe(unknown);
   });
 });
 
@@ -455,8 +650,7 @@ describe('access policy on forgot-password, reset and accept-invite (W3)', () =>
     userRow.current = activeRow();
     const res = await forgot({ email: 'cust@acme.example', orgId: ORG_ID });
     expect(res.status).toBe(200);
-    expect(portalResetTokens.size).toBe(1);
-    expect(sendPasswordResetSpy).toHaveBeenCalledTimes(1);
+    expect(resetMails()).toHaveLength(1);
     expect(resolvePolicy).toHaveBeenCalledWith(ORG_ID);
   });
 
@@ -469,16 +663,14 @@ describe('access policy on forgot-password, reset and accept-invite (W3)', () =>
     const res = await forgot({ email: 'cust@acme.example', orgId: ORG_ID });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(control);
-    expect(portalResetTokens.size).toBe(0);
-    expect(sendPasswordResetSpy).not.toHaveBeenCalled();
+    expect(resetMails()).toEqual([]);
   });
 
   it('forgot-password issues no token for a password row without browser access', async () => {
     userRow.current = activeRow({ browserAccess: 'none' });
     const res = await forgot({ email: 'cust@acme.example', orgId: ORG_ID });
     expect(res.status).toBe(200);
-    expect(portalResetTokens.size).toBe(0);
-    expect(sendPasswordResetSpy).not.toHaveBeenCalled();
+    expect(resetMails()).toEqual([]);
   });
 
   it('reset token consumed under sso_only → 400 Invalid or expired reset token, hash unchanged', async () => {
@@ -487,7 +679,7 @@ describe('access policy on forgot-password, reset and accept-invite (W3)', () =>
     ssoOnly();
     const res = await reset({ token, password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(updateSpy).not.toHaveBeenCalled();
     // The token was burned: a later retry is the same 400, even once password is allowed again.
     resolvePolicy.mockImplementation(async (orgId: string) => policyFor(orgId, 'allowed'));

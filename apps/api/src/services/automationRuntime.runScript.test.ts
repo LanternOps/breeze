@@ -71,6 +71,7 @@ vi.mock('./notificationSenders', () => ({
 }));
 
 import { db } from '../db';
+import { TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
 import { createAutomationRunRecord, executeRunScriptAction, normalizeAutomationActions } from './automationRuntime';
 
 const EXECUTION_ID = '11111111-2222-4333-8444-555555555555';
@@ -314,7 +315,7 @@ describe('executeRunScriptAction — dispatch via scriptDispatch core (#3409 PR0
     expect(updatedValues).toEqual([]);
   });
 
-  it('logs failure with the core error when the device is offline (reject policy)', async () => {
+  it('writes no execution row when an offline device is skipped (reject policy)', async () => {
     dispatchMock.mockResolvedValue({
       ok: false,
       code: 'device_offline',
@@ -327,11 +328,7 @@ describe('executeRunScriptAction — dispatch via scriptDispatch core (#3409 PR0
       buildContext(),
     );
 
-    expect(result.outcome.status).toBe('failed');
-    expect(result.log.details).toMatchObject({
-      error: 'Device is offline, cannot execute command',
-      scriptId: 'script-1',
-    });
+    expect(result.outcome.status).toBe('skipped');
     // No status write to make — the core never inserted an execution row for
     // an offline device (the reject policy is checked before any insert).
     expect(updatedValues).toEqual([]);
@@ -485,5 +482,29 @@ describe('run_script honours a device maintenance window (#4919)', () => {
     );
 
     expect(result.outcome.status).toBe('failed');
+  });
+});
+
+/**
+ * An automation run admitted before its tenant stopped being active keeps
+ * running: each remaining device's script is refused at dispatch and recorded
+ * as that device's failure, with the refusal as the reason. Never a throw.
+ */
+describe('run_script for a device whose organization or partner is not active', () => {
+  it('throws the tenant refusal, so the device loop records the device as tenant not active', async () => {
+    dispatchMock.mockResolvedValueOnce({
+      ok: false,
+      code: 'tenant_inactive',
+      error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+    });
+
+    const outcome = executeRunScriptAction(
+      { type: 'run_script', scriptId: 'script-1' },
+      0,
+      buildContext(),
+    );
+
+    await expect(outcome).rejects.toBeInstanceOf(TenantInactiveCommandRefusedError);
+    await expect(outcome).rejects.toMatchObject({ code: 'TENANT_INACTIVE' });
   });
 });

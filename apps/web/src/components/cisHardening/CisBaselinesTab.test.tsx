@@ -1,12 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CisBaselinesTab from './CisBaselinesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { Baseline } from './types';
 
+const ALL = [{ resource: '*', action: '*' }];
+const user: { permissions: { resource: string; action: string }[]; canManagePartnerWide?: boolean } = { permissions: ALL };
+
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: { user: typeof user }) => unknown) => selector({ user }),
+  registerOrgIdProvider: vi.fn()
 }));
 
 // runAction's feedback channel. Same resolved module the component's
@@ -36,8 +42,16 @@ vi.mock('../../stores/orgStore', () => ({
     selector ? selector(orgStoreState) : orgStoreState
 }));
 
+vi.mock('./CisBaselineDrawer', () => ({
+  default: ({ baselineId, checkId, onClose }: { baselineId: string; checkId: string | null; onClose: () => void }) => (
+    <button type="button" data-testid="drawer-of" onClick={onClose}>{baselineId} / {checkId ?? 'none'}</button>
+  )
+}));
+
 vi.mock('./CisBaselineForm', () => ({
-  default: () => null
+  default: ({ baseline: edited, onSaved }: { baseline: Baseline | null; onSaved: () => void }) => (
+    <button type="button" data-testid="form-save" onClick={onSaved}>{edited?.name ?? 'new'}</button>
+  )
 }));
 
 // The shared partner-wide capability gate (#2135). Mocked rather than driven
@@ -87,7 +101,7 @@ function mockList(rows: Baseline[]): void {
   fetchWithAuthMock.mockResolvedValue({
     ok: true,
     status: 200,
-    json: async () => ({ data: rows })
+    json: async () => ({ data: rows, pagination: { total: rows.length } })
   } as unknown as Response);
 }
 
@@ -102,7 +116,7 @@ function mockScanFlow(scan: { ok: boolean; status: number; body: unknown } = {
     Promise.resolve(
       url.startsWith('/cis/scan')
         ? ({ ok: scan.ok, status: scan.status, json: async () => scan.body } as unknown as Response)
-        : ({ ok: true, status: 200, json: async () => ({ data: [baseline] }) } as unknown as Response)
+        : ({ ok: true, status: 200, json: async () => ({ data: [baseline], pagination: { total: 1 } }) } as unknown as Response)
     )
   );
 }
@@ -120,7 +134,7 @@ describe('CisBaselinesTab org scoping', () => {
     fetchWithAuthMock.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ data: [] })
+      json: async () => ({ data: [], pagination: { total: 0 } })
     } as unknown as Response);
   });
 
@@ -171,7 +185,7 @@ describe('CisBaselinesTab org scoping', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
     expect(screen.queryByText('No baselines configured.')).not.toBeInTheDocument();
-    expect(screen.getByText('Loading baselines...')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading baselines...' })).toBeInTheDocument();
   });
 
   // Negative control for the test above: pins the refetch to the org CHANGING,
@@ -252,6 +266,47 @@ describe('CisBaselinesTab org scoping', () => {
     );
   });
 
+  // `POST /cis/scan` answers 202 also when no device was eligible; only
+  // `jobId` tells the two apart.
+  it.each([
+    ['without a reason (an older API)', { message: 'CIS scan queued' }],
+    ['with the reason code', { message: 'No CIS scan was queued', reason: 'no_eligible_devices' }],
+  ])('says in its own words that no device was eligible, %s', async (_name, extra) => {
+    mockScanFlow({ ok: true, status: 202, body: { jobId: null, baselineId: 'baseline-1', deviceCount: 0, ...extra } });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast.type).toBe('warning');
+    expect(toast.message).toMatch(/no scan was started for CIS Windows L1.*eligible/i);
+    expect(toast.message).not.toMatch(/queued/i);
+    expect(toast.detail).toBeUndefined();
+  });
+
+  it.each([
+    [1, 'Scan queued for CIS Windows L1 on 1 device'],
+    [12, 'Scan queued for CIS Windows L1 on 12 devices'],
+    [undefined, 'Scan queued for CIS Windows L1'],
+  ])('says for how many devices the scan was queued: %s', async (deviceCount, message) => {
+    mockScanFlow({ ok: true, status: 202, body: { message: 'CIS scan queued', jobId: 'job-1', baselineId: 'baseline-1', deviceCount } });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message }));
+  });
+
+  it('claims neither when the answer does not say whether a job was made', async () => {
+    mockScanFlow({ ok: true, status: 202, body: null });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringMatching(/does not say whether a scan was queued/i) });
+  });
+
   // Negative control: the confirmation must be tied to the response, not fired
   // optimistically on click.
   it('does not claim success when the scan request fails', async () => {
@@ -264,6 +319,45 @@ describe('CisBaselinesTab org scoping', () => {
 
     await waitFor(() => expect(screen.getByText('Baseline is inactive')).toBeInTheDocument());
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  // The refresh of the page is what reads the list again after a save, and the
+  // rows of before stay on screen until its answer.
+  it('reads the list again after a save, and opens no form and no scan from the rows of before', async () => {
+    const answers: ((rows: Baseline[]) => void)[] = [];
+    fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => {
+      answers.push((rows) => resolve({ ok: true, status: 200, json: async () => ({ data: rows, pagination: { total: rows.length } }) } as unknown as Response));
+    }));
+    function Page() {
+      const [refresh, setRefresh] = useState(0);
+      return <CisBaselinesTab refreshKey={refresh} onMutate={() => setRefresh((n) => n + 1)} />;
+    }
+    render(<Page />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!([baseline]));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit: / }));
+    fireEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+
+    expect(screen.getByRole('button', { name: /^Edit: / })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /trigger scan/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Edit: / }));
+    expect(screen.queryByTestId('form-save')).toBeNull();
+
+    await act(async () => answers[1]!([{ ...baseline, name: 'Renamed' }]));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit: / }));
+    expect(screen.getByTestId('form-save')).toHaveTextContent('Renamed');
+  });
+
+  it('drops the error of a scan when the organization changes', async () => {
+    mockScanFlow({ ok: false, status: 400, body: { error: 'Baseline is inactive' } });
+    const { rerender } = render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await screen.findByText('Baseline is inactive');
+    orgStoreState.currentOrgId = 'org-2';
+    rerender(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByText('Baseline is inactive')).toBeNull());
   });
 
   it('disables New Baseline without an org-required hint while context loads', async () => {
@@ -437,7 +531,7 @@ describe('CisBaselinesTab scan scope (#9606)', () => {
       Promise.resolve(
         url.startsWith('/cis/scan')
           ? ({ ok: true, status: 202, json: async () => ({ message: 'CIS scan queued' }) } as unknown as Response)
-          : ({ ok: true, status: 200, json: async () => ({ data: [partnerWideBaseline] }) } as unknown as Response)
+          : ({ ok: true, status: 200, json: async () => ({ data: [partnerWideBaseline], pagination: { total: 1 } }) } as unknown as Response)
       )
     );
   }
@@ -490,5 +584,119 @@ describe('CisBaselinesTab scan scope (#9606)', () => {
 
     await waitFor(() => expect(scanBodies()).toHaveLength(1));
     expect(scanBodies()[0]).toEqual({ baselineId: 'baseline-1' });
+  });
+});
+
+describe('what a row of the baselines offers', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/cis-hardening');
+    fetchWithAuthMock.mockReset();
+    orgStoreState.currentOrgId = 'org-1';
+    orgStoreState.allOrgs = false;
+    orgStoreState.organizations = TWO_ORGS;
+    ownerScopeState.isPartnerScope = false;
+    user.permissions = ALL;
+    delete user.canManagePartnerWide;
+  });
+  const draw = () => render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+
+  it('says why an inactive baseline cannot be scanned', async () => {
+    mockList([{ ...baseline, isActive: false }]);
+    draw();
+    const scan = await screen.findByTestId('cis-baseline-scan-baseline-1');
+    expect(scan).toBeDisabled();
+    expect(scan).toHaveAccessibleName(/This baseline is inactive, so it cannot be scanned/);
+    expect(scan.parentElement).toHaveAttribute('title', expect.stringContaining('This baseline is inactive'));
+  });
+
+  it('gives an active baseline a scan without that reason', async () => {
+    mockList([baseline]);
+    draw();
+    const scan = await screen.findByTestId('cis-baseline-scan-baseline-1');
+    expect(scan).toBeEnabled();
+    expect(scan).toHaveAccessibleName('Trigger Scan: CIS Windows L1');
+  });
+
+  it('offers no scan, edit or new baseline that the server would refuse', async () => {
+    user.permissions = [{ resource: 'devices', action: 'read' }];
+    mockList([baseline]);
+    draw();
+    await screen.findByText('CIS Windows L1');
+    expect(screen.queryByTestId('cis-baseline-scan-baseline-1')).toBeNull();
+    expect(screen.queryByTestId('cis-baseline-edit-baseline-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /New Baseline/ })).toBeNull();
+  });
+
+  it.each([
+    ['devices:write scans', 'write', 'cis-baseline-scan-baseline-1', 'cis-baseline-edit-baseline-1'],
+    ['devices:execute edits', 'execute', 'cis-baseline-edit-baseline-1', 'cis-baseline-scan-baseline-1'],
+  ])('asks for the permission of each route: %s', async (_name, action, offered, hidden) => {
+    user.permissions = [{ resource: 'devices', action }];
+    mockList([baseline]);
+    draw();
+    expect(await screen.findByTestId(offered)).toBeEnabled();
+    expect(screen.queryByTestId(hidden)).toBeNull();
+  });
+
+  it('says who can edit a baseline of all organizations', async () => {
+    mockList([partnerWideBaseline]);
+    draw();
+    const edit = await screen.findByTestId('cis-baseline-edit-baseline-2');
+    expect(edit).toBeDisabled();
+    expect(edit).toHaveAccessibleName(/Only a user who manages all organizations can edit this baseline/);
+  });
+
+  it('lets a user who manages all organizations edit it', async () => {
+    ownerScopeState.isPartnerScope = true;
+    mockList([partnerWideBaseline]);
+    draw();
+    expect(await screen.findByTestId('cis-baseline-edit-baseline-2')).toBeEnabled();
+  });
+
+  it('refuses it when the server says that the user may not, whatever the scope', async () => {
+    ownerScopeState.isPartnerScope = true;
+    user.canManagePartnerWide = false;
+    mockList([partnerWideBaseline]);
+    draw();
+    expect(await screen.findByTestId('cis-baseline-edit-baseline-2')).toBeDisabled();
+  });
+
+  it('names the organization of a baseline while all are in view, and only then', async () => {
+    orgStoreState.currentOrgId = null;
+    orgStoreState.allOrgs = true;
+    mockList([{ ...baseline, orgId: 'org-2' }]);
+    const { unmount } = draw();
+    expect(await screen.findByRole('link', { name: 'Globex' })).toBeInTheDocument();
+    unmount();
+    orgStoreState.currentOrgId = 'org-2';
+    orgStoreState.allOrgs = false;
+    draw();
+    await screen.findByText('CIS Windows L1');
+    expect(screen.queryByText('Globex')).toBeNull();
+  });
+
+  it('lists only the active baselines, as the card that links here counts them', async () => {
+    window.history.replaceState(null, '', '#baselines&active=true');
+    mockList([baseline]);
+    draw();
+    await screen.findByText('CIS Windows L1');
+    expect(new URL(listUrl(), 'http://x').searchParams.get('active')).toBe('true');
+    expect(screen.getByTestId('cis-baselines-filter-active')).toHaveValue('true');
+    fireEvent.change(screen.getByTestId('cis-baselines-filter-active'), { target: { value: 'all' } });
+    await waitFor(() => expect(window.location.hash).toBe('#baselines'));
+  });
+
+  it('opens a baseline from its name and keeps the search under it', async () => {
+    window.history.replaceState(null, '', '#baselines&q=l1');
+    mockList([baseline]);
+    draw();
+    const link = await screen.findByRole('link', { name: 'CIS Windows L1' });
+    expect(link).toHaveAttribute('href', '#baselines&baseline=baseline-1');
+    fireEvent.click(link);
+    expect(await screen.findByTestId('drawer-of')).toHaveTextContent('baseline-1 / none');
+    expect(window.location.hash).toBe('#baselines&q=l1&baseline=baseline-1');
+    fireEvent.click(screen.getByTestId('drawer-of'));
+    await waitFor(() => expect(screen.queryByTestId('drawer-of')).toBeNull());
+    expect(window.location.hash).toBe('#baselines&q=l1');
   });
 });

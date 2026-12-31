@@ -86,6 +86,21 @@ async function dynamicGroup(f: Fixture, rule: unknown): Promise<string> {
   return res.body.data.id as string;
 }
 
+/**
+ * The body of a save that confirms the review change it makes. The save is
+ * scripted to hold the group row, so it cannot answer a 409 first: an
+ * unscripted preflight of the same save (refused, nothing written) lists the
+ * changes, and the scripted save is sent with that confirmation.
+ */
+async function bodyConfirmingReview(f: Fixture, id: string, path: string, body: Record<string, unknown>) {
+  const preflight = await call(f, 'PATCH', path, body);
+  expect(preflight.status, JSON.stringify(preflight.body)).toBe(409);
+  expect(preflight.body.code).toBe('GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED');
+  const changes = preflight.body.changes as Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number }>;
+  expect(changes.length).toBeGreaterThan(0);
+  return { ...body, confirmReviewChange: changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision })) };
+}
+
 /** The db host starts to match the web rule, so a queued evaluation has members to add. */
 async function dbHostMatchesWeb(f: Fixture) {
   await withSystemDbAccessContext(() => db.update(devices)
@@ -99,8 +114,9 @@ describe('a save and a queued evaluation of the same group', () => {
       const id = await dynamicGroup(f, WEB_RULE);
       await dbHostMatchesWeb(f);
 
+      const confirmed = await bodyConfirmingReview(f, id, `/groups/${id}`, { filterConditions: WINDOWS_RULE });
       const evaluation = await first(() => processOrgGroupEvaluation({ groupId: id, reason: 'refresh' }));
-      const saving = call(f, 'PATCH', `/groups/${id}`, { filterConditions: WINDOWS_RULE });
+      const saving = call(f, 'PATCH', `/groups/${id}`, confirmed);
       await someoneWaitsOnTheGroupRow();
       script.release();
 
@@ -124,7 +140,8 @@ describe('a save and a queued evaluation of the same group', () => {
     for (let round = 0; round < 2; round++) {
       const id = await dynamicGroup(f, WEB_RULE);
 
-      const saving = await first(() => call(f, 'PATCH', `/groups/${id}`, { filterConditions: WINDOWS_RULE }));
+      const confirmed = await bodyConfirmingReview(f, id, `/groups/${id}`, { filterConditions: WINDOWS_RULE });
+      const saving = await first(() => call(f, 'PATCH', `/groups/${id}`, confirmed));
       const evaluation = processOrgGroupEvaluation({ groupId: id, reason: 'refresh' });
       await someoneWaitsOnTheGroupRow();
       script.release();

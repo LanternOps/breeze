@@ -100,6 +100,45 @@ export async function getScopedRole(roleId: string, scopeContext: ScopeContext):
 }
 
 /**
+ * The role a full-partner member may give someone in one organization of the
+ * partner (#12683 spec D3): a global organization template (`scope =
+ * 'organization'`, `is_system`, no partner, no org) or a custom role of that
+ * organization (`scope = 'organization'`, not system, `org_id = orgId`).
+ * Everything else is null: partner-scope roles, another org's custom roles,
+ * and any system row that names a partner or an org.
+ *
+ * Unlike `getScopedRole`, the system branch checks the row's own axis in
+ * code. `getScopedRole` relies on RLS hiding foreign system rows, which holds
+ * only on the request path; this resolver gives the same answer under a
+ * system context too.
+ */
+export async function getOrgRoleForPartnerCaller(
+  roleId: string,
+  target: { orgId: string },
+): Promise<AssignableRoleRow | null> {
+  const [role] = await db
+    .select({
+      id: roles.id,
+      scope: roles.scope,
+      name: roles.name,
+      description: roles.description,
+      isSystem: roles.isSystem,
+      parentRoleId: roles.parentRoleId,
+      partnerId: roles.partnerId,
+      orgId: roles.orgId
+    })
+    .from(roles)
+    .where(eq(roles.id, roleId))
+    .limit(1);
+
+  if (!role || role.scope !== 'organization') return null;
+  if (role.isSystem) {
+    return role.partnerId === null && role.orgId === null ? (role as AssignableRoleRow) : null;
+  }
+  return role.orgId === target.orgId ? (role as AssignableRoleRow) : null;
+}
+
+/**
  * SR2-10 Fix 1: the STRICT role resolver shared by SSO config-time
  * (`routes/sso.ts` `validateProviderDefaultRole`) and SSO JIT-time
  * (`routes/sso.ts` callback pre-check and `revalidateSsoDefaultRole`).

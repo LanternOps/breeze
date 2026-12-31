@@ -238,7 +238,8 @@ func (s *SecurityScanner) ScanWithContext(ctx context.Context, scanType string, 
 // attempted" and "attempted and failed" apart.
 func (s *SecurityScanner) autoQuarantine(threats []Threat) {
 	dir := s.quarantineDir()
-	done := map[string]string{} // path -> quarantinedTo ("" = attempted and failed)
+	type outcome struct{ quarantinedTo, problem string } // problem: attempted and failed
+	done := map[string]outcome{}                         // by path
 	for i := range threats {
 		th := &threats[i]
 		if th.RuleSetID != "" && !th.autoQuarantine {
@@ -250,36 +251,39 @@ func (s *SecurityScanner) autoQuarantine(threats []Threat) {
 			log.Warn("auto-quarantine not attempted: the file is in a protected location", "path", th.Path, "name", th.Name, "error", err.Error())
 			continue
 		}
-		if dest, seen := done[th.Path]; seen {
-			th.QuarantinedTo, th.QuarantineFailed = dest, dest == ""
-			continue
-		}
-		if th.hashFailed {
-			log.Warn("skipping auto-quarantine: the file could not be hashed when it matched", "path", th.Path, "name", th.Name)
-			done[th.Path], th.QuarantineFailed = "", true
-			continue
-		}
-		if th.SHA256 != "" {
-			cur, err := fileSHA256(th.Path)
-			if err != nil {
-				log.Warn("skipping auto-quarantine: file unreadable at quarantine time", "path", th.Path, "name", th.Name, "error", err.Error())
-				done[th.Path], th.QuarantineFailed = "", true
-				continue
+		result, seen := done[th.Path]
+		if !seen {
+			result.quarantinedTo, result.problem = autoQuarantineFile(*th, dir)
+			if result.problem != "" {
+				log.Warn("auto-quarantine failed", "path", th.Path, "name", th.Name, "error", result.problem)
 			}
-			if cur != th.SHA256 {
-				log.Warn("skipping auto-quarantine: file changed since it was scanned", "path", th.Path, "name", th.Name)
-				done[th.Path], th.QuarantineFailed = "", true
-				continue
-			}
+			done[th.Path] = result
 		}
-		dest, qErr := QuarantineThreat(*th, dir)
-		if qErr != nil {
-			log.Warn("auto-quarantine failed", "path", th.Path, "name", th.Name, "error", qErr.Error())
-			done[th.Path], th.QuarantineFailed = "", true
-			continue
-		}
-		done[th.Path], th.QuarantinedTo = dest, dest
+		th.QuarantinedTo, th.QuarantineError = result.quarantinedTo, result.problem
+		th.QuarantineFailed = result.problem != ""
 	}
+}
+
+// autoQuarantineFile moves the file of one threat when it is still the file
+// that was scanned. It returns the quarantined copy, or why the file stays.
+func autoQuarantineFile(th Threat, dir string) (quarantinedTo, problem string) {
+	if th.hashFailed {
+		return "", "the file could not be hashed when it matched"
+	}
+	if th.SHA256 != "" {
+		cur, err := fileSHA256(th.Path)
+		if err != nil {
+			return "", fmt.Sprintf("the file cannot be read: %v", err)
+		}
+		if cur != th.SHA256 {
+			return "", "the file changed since it was scanned"
+		}
+	}
+	dest, err := QuarantineThreat(th, dir)
+	if err != nil {
+		return "", err.Error()
+	}
+	return dest, ""
 }
 
 // RuleCacheDirOrDefault is where compiled YARA rules are cached.

@@ -17,6 +17,7 @@ import { partnerDeviceRoutes } from '../../routes/partnerApi/devices';
 import { partnerOrganizationRoutes } from '../../routes/partnerApi/organizations';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
+import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -49,14 +50,20 @@ describe('partner export transaction watermark serialization', () => {
     const lockHardeningMigration = readFileSync(LOCK_HARDENING_MIGRATION_FILE, 'utf8');
     const lockKeyCollisionMigration = readFileSync(LOCK_KEY_COLLISION_MIGRATION_FILE, 'utf8');
     const db = getTestDb();
-    await expect(db.execute(sql.raw(migration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(completionMigration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
-    await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
+    try {
+      await expect(db.execute(sql.raw(migration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(completionMigration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(canonicalMutationMigration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(lockHardeningMigration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
+      await expect(db.execute(sql.raw(lockKeyCollisionMigration))).resolves.toBeDefined();
+    } finally {
+      // The files above put functions back at superseded bodies. Replaying the
+      // oldest re-applies every later migration that redefines them (#13920).
+      await replayMigration('2026-07-18-partner-export-org-locks.sql');
+    }
     expect(migration).toMatch(/1000201/);
     expect(migration).toMatch(/ORDER BY org_id/);
     expect(migration).toMatch(/pg_advisory_xact_lock_shared/);

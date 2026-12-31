@@ -1,7 +1,7 @@
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { organizations, partners } from '../db/schema';
+import { devices, organizations, partners } from '../db/schema';
 import { getRedis } from './redis';
 
 export class TenantInactiveError extends Error {
@@ -52,6 +52,36 @@ export function buildAutomationEligibleOrgPredicate(orgIdColumn: PgColumn): SQL 
     SELECT 1 FROM ${organizations} AS automation_eligible_org
      WHERE automation_eligible_org.id = ${orgIdColumn}
        AND automation_eligible_org.status::text IN (${statuses})
+  )`;
+}
+
+/**
+ * `EXISTS`-shaped predicate for scheduled agent work (discovery scans, SNMP
+ * polls, network checks): true exactly for the tenants `getAgentTenantState`
+ * answers `active` for. An undeleted org in `active` or `trial` under an
+ * undeleted partner in `active`.
+ *
+ * A `draining` (offboarding) tenant is excluded: the agent socket refuses it
+ * at upgrade, its agents only see the narrowed drain surface, and offboarding
+ * itself sends nothing through these schedulers. Schedulers add this
+ * predicate so a suspended, offboarding or deleted tenant gets no new
+ * scheduled work over a socket opened before the change; each dispatch
+ * handler re-reads `getAgentTenantState` before it sends.
+ */
+export const AGENT_ACTIVE_ORG_STATUSES = ['active', 'trial'] as const;
+export const AGENT_ACTIVE_PARTNER_STATUSES = ['active'] as const;
+
+export function buildAgentTenantActivePredicate(orgIdColumn: PgColumn): SQL {
+  const orgStatuses = sql.join(AGENT_ACTIVE_ORG_STATUSES.map((status) => sql`${status}`), sql`, `);
+  const partnerStatuses = sql.join(AGENT_ACTIVE_PARTNER_STATUSES.map((status) => sql`${status}`), sql`, `);
+  return sql`EXISTS (
+    SELECT 1 FROM ${organizations} AS agent_active_org
+      JOIN ${partners} AS agent_active_partner ON agent_active_partner.id = agent_active_org.partner_id
+     WHERE agent_active_org.id = ${orgIdColumn}
+       AND agent_active_org.deleted_at IS NULL
+       AND agent_active_partner.deleted_at IS NULL
+       AND agent_active_org.status::text IN (${orgStatuses})
+       AND agent_active_partner.status::text IN (${partnerStatuses})
   )`;
 }
 
@@ -125,7 +155,15 @@ export async function getSessionAllowedPartner(partnerId: string): Promise<{ id:
   });
 }
 
-export async function getActiveOrgTenant(orgId: string): Promise<{ orgId: string; partnerId: string } | null> {
+/**
+ * The org and its owning partner when both are active, else null. `orgType`
+ * (always set by this function; optional in the type so narrower stubs still
+ * fit) lets a caller refuse a Breeze-managed org (`quick_support`,
+ * `unassigned_pool`) from the same read, without a second lookup.
+ */
+export async function getActiveOrgTenant(
+  orgId: string
+): Promise<{ orgId: string; partnerId: string; orgType?: string } | null> {
   return readAsSystem(async () => {
     const [org] = await db
       .select({
@@ -133,6 +171,7 @@ export async function getActiveOrgTenant(orgId: string): Promise<{ orgId: string
         orgStatus: organizations.status,
         orgDeletedAt: organizations.deletedAt,
         partnerId: organizations.partnerId,
+        orgType: organizations.type,
       })
       .from(organizations)
       .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
@@ -143,7 +182,7 @@ export async function getActiveOrgTenant(orgId: string): Promise<{ orgId: string
     const activePartner = await getActivePartner(org.partnerId);
     if (!activePartner) return null;
 
-    return { orgId: org.orgId, partnerId: org.partnerId };
+    return { orgId: org.orgId, partnerId: org.partnerId, orgType: org.orgType };
   });
 }
 
@@ -242,6 +281,59 @@ const AGENT_TENANT_CACHE_DRAINING = 'drain';
  */
 export type AgentTenantState = 'active' | 'draining';
 
+/**
+ * The tenant rule itself, without the read: the organization's and its
+ * partner's statuses → agent tenant state. `getAgentTenantState` applies it to
+ * one org read; other readers (device-keyed checks) apply the SAME function so
+ * there is one rule, not a second status list. A missing organization or
+ * partner row, a soft-deleted partner, and any status not named here answer
+ * null. Organization soft-delete is the caller's WHERE clause, as before.
+ */
+export function agentTenantStateFromStatuses(input: {
+  orgStatus: string | null | undefined;
+  partnerStatus: string | null | undefined;
+  partnerDeletedAt: Date | string | null | undefined;
+}): AgentTenantState | null {
+  const { orgStatus, partnerStatus, partnerDeletedAt } = input;
+  if (!orgStatus || !partnerStatus || partnerDeletedAt) return null;
+
+  const orgUsable = isUsableOrgStatus(orgStatus);
+  if (orgUsable && partnerStatus === 'active') return 'active';
+
+  const orgDraining =
+    orgStatus === 'offboarding'
+    && (partnerStatus === 'active' || partnerStatus === 'offboarding');
+  const partnerDraining = partnerStatus === 'offboarding' && orgUsable;
+  if (orgDraining || partnerDraining) return 'draining';
+
+  return null;
+}
+
+/**
+ * The same rule for a row that also reports the organization's soft-delete
+ * marker, for readers that join the organization without filtering it (the
+ * live agent connection re-check). A soft-deleted organization answers null,
+ * exactly as the organization read in `getAgentTenantState` finds no row.
+ */
+export function agentTenantStateFromRow(input: {
+  orgStatus: string | null | undefined;
+  orgDeletedAt: Date | string | null | undefined;
+  partnerStatus: string | null | undefined;
+  partnerDeletedAt: Date | string | null | undefined;
+}): AgentTenantState | null {
+  if (input.orgDeletedAt) return null;
+  return agentTenantStateFromStatuses(input);
+}
+
+/**
+ * True only for the fully active state (organization active or trial under an
+ * active partner) — the rule the agent socket upgrade applies. A draining
+ * tenant authenticates on a narrowed surface but is not active.
+ */
+export function isTenantStateActive(state: AgentTenantState | null): boolean {
+  return state === 'active';
+}
+
 export async function getAgentTenantState(orgId: string): Promise<AgentTenantState | null> {
   const cacheKey = `${AGENT_TENANT_OK_CACHE_PREFIX}${orgId}`;
   const redis = getRedis();
@@ -268,18 +360,8 @@ export async function getAgentTenantState(orgId: string): Promise<AgentTenantSta
       .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
       .limit(1);
 
-    if (!row || row.partnerDeletedAt) return null;
-
-    const orgUsable = isUsableOrgStatus(row.orgStatus);
-    if (orgUsable && row.partnerStatus === 'active') return 'active';
-
-    const orgDraining =
-      row.orgStatus === 'offboarding'
-      && (row.partnerStatus === 'active' || row.partnerStatus === 'offboarding');
-    const partnerDraining = row.partnerStatus === 'offboarding' && orgUsable;
-    if (orgDraining || partnerDraining) return 'draining';
-
-    return null;
+    if (!row) return null;
+    return agentTenantStateFromStatuses(row);
   });
 
   if (state && redis) {
@@ -296,6 +378,125 @@ export async function getAgentTenantState(orgId: string): Promise<AgentTenantSta
   }
 
   return state;
+}
+
+/**
+ * The tenant state of a device's organization, read fresh under system scope
+ * (no cache: a command admitted on a stale positive would outlive the change
+ * that should have refused it). One query. `found: false` when no device row
+ * has this id, so the caller keeps its own not-found answer; a device whose
+ * organization is soft-deleted or has no partner row answers state null, as
+ * `getAgentTenantState` does. A read error propagates, as it does there.
+ */
+export async function readAgentTenantStateForDevice(
+  deviceId: string,
+): Promise<{ found: false } | { found: true; orgId: string; state: AgentTenantState | null }> {
+  return readAsSystem(async () => {
+    const [row] = await db
+      .select({
+        orgId: devices.orgId,
+        orgStatus: organizations.status,
+        partnerStatus: partners.status,
+        partnerDeletedAt: partners.deletedAt,
+      })
+      .from(devices)
+      .leftJoin(organizations, and(eq(organizations.id, devices.orgId), isNull(organizations.deletedAt)))
+      .leftJoin(partners, eq(partners.id, organizations.partnerId))
+      .where(eq(devices.id, deviceId))
+      .limit(1);
+    if (!row) return { found: false as const };
+    return { found: true as const, orgId: row.orgId, state: agentTenantStateFromStatuses(row) };
+  });
+}
+
+/**
+ * The tenant state of each organization, read fresh under system scope in one
+ * query (no cache, as `readAgentTenantStateForDevice`). Every id asked for is
+ * answered: an organization with no row, or a soft-deleted one, answers null.
+ * A read error propagates.
+ */
+export async function readAgentTenantStatesForOrgs(
+  orgIds: readonly string[],
+): Promise<Map<string, AgentTenantState | null>> {
+  const ids = [...new Set(orgIds)];
+  const states = new Map<string, AgentTenantState | null>(ids.map((id) => [id, null]));
+  if (ids.length === 0) return states;
+  await readAsSystem(async () => {
+    const rows = await db
+      .select({
+        orgId: organizations.id,
+        orgStatus: organizations.status,
+        partnerStatus: partners.status,
+        partnerDeletedAt: partners.deletedAt,
+      })
+      .from(organizations)
+      .leftJoin(partners, eq(partners.id, organizations.partnerId))
+      .where(and(inArray(organizations.id, ids), isNull(organizations.deletedAt)));
+    for (const row of rows) states.set(row.orgId, agentTenantStateFromStatuses(row));
+  });
+  return states;
+}
+
+/**
+ * Whether each partner accepts new work for its organizations: the same rule
+ * applied to an active organization under that partner, so there is no second
+ * status list. Read fresh under system scope in one query. A partner with no
+ * row answers false. A read error propagates.
+ */
+export async function readPartnersAcceptingWork(
+  partnerIds: readonly string[],
+): Promise<Map<string, boolean>> {
+  const ids = [...new Set(partnerIds)];
+  const accepts = new Map<string, boolean>(ids.map((id) => [id, false]));
+  if (ids.length === 0) return accepts;
+  await readAsSystem(async () => {
+    const rows = await db
+      .select({
+        partnerId: partners.id,
+        partnerStatus: partners.status,
+        partnerDeletedAt: partners.deletedAt,
+      })
+      .from(partners)
+      .where(inArray(partners.id, ids));
+    for (const row of rows) {
+      accepts.set(row.partnerId, isTenantStateActive(agentTenantStateFromStatuses({
+        orgStatus: 'active',
+        partnerStatus: row.partnerStatus,
+        partnerDeletedAt: row.partnerDeletedAt,
+      })));
+    }
+  });
+  return accepts;
+}
+
+/**
+ * The tenant state of each device's organization, read fresh under system
+ * scope in one query: the batch form of `readAgentTenantStateForDevice`. A
+ * device with no row is left out of the map, so the caller keeps its own
+ * not-found answer. A read error propagates.
+ */
+export async function readAgentTenantStatesForDevices(
+  deviceIds: readonly string[],
+): Promise<Map<string, AgentTenantState | null>> {
+  const ids = [...new Set(deviceIds)];
+  const states = new Map<string, AgentTenantState | null>();
+  if (ids.length === 0) return states;
+  await readAsSystem(async () => {
+    const rows = await db
+      .select({
+        deviceId: devices.id,
+        orgId: devices.orgId,
+        orgStatus: organizations.status,
+        partnerStatus: partners.status,
+        partnerDeletedAt: partners.deletedAt,
+      })
+      .from(devices)
+      .leftJoin(organizations, and(eq(organizations.id, devices.orgId), isNull(organizations.deletedAt)))
+      .leftJoin(partners, eq(partners.id, organizations.partnerId))
+      .where(inArray(devices.id, ids));
+    for (const row of rows) states.set(row.deviceId, agentTenantStateFromStatuses(row));
+  });
+  return states;
 }
 
 /**

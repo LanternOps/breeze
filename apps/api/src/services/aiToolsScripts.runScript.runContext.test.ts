@@ -55,6 +55,13 @@ vi.mock('./commandQueue', () => ({
 vi.mock('./tenantVariableResolution', () => ({
   loadTenantVariableScope: vi.fn().mockResolvedValue({ orgIds: new Set() }),
 }));
+// Who may choose is covered with real roles in runAsChoice.integration.test.ts.
+const { mayChoose } = vi.hoisted(() => ({ mayChoose: vi.fn(async () => true) }));
+vi.mock('./scriptRunAsAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRunAsAuthority')>()),
+  callerMayChooseRunAs: mayChoose,
+}));
+
 vi.mock('../db', () => ({
   // These handlers run as under the per-call transaction: `inToolDbPhase`
   // (#7918) joins it rather than opening a context of its own.
@@ -154,6 +161,13 @@ describe('run_script forwards an assistant-chosen run context to dispatchScriptT
     expect(dispatchScriptToDevice).toHaveBeenCalledWith(
       expect.objectContaining({ runAs: 'user' }),
     );
+  });
+
+  it('runs nothing for a caller who may not choose another identity than the saved one', async () => {
+    mayChoose.mockResolvedValueOnce(false);
+    const out = JSON.parse(await runScriptTool().handler({ scriptId: SCRIPT_ID, deviceIds: [DEVICE_A], runAs: 'user' }, makeAuth()));
+    expect(out).toMatchObject({ code: 'RUN_AS_REQUIRES_SCRIPTS_WRITE' });
+    expect(dispatchScriptToDevice).not.toHaveBeenCalled();
   });
 
   it('with no runAs supplied, calls dispatchScriptToDevice with runAs: undefined — the tool must not invent one', async () => {

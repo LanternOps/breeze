@@ -12,6 +12,7 @@ const {
   listForOrgMock,
   syncOrgLinksMock,
   getOrgLinkMapMock,
+  linkCallerMock,
   writeRouteAuditMock,
   selectWhereArgs
 } = vi.hoisted(() => ({
@@ -40,6 +41,9 @@ const {
   listForOrgMock: vi.fn(),
   syncOrgLinksMock: vi.fn(),
   getOrgLinkMapMock: vi.fn(),
+  // The caller (the request's AuthContext) passed as the last argument of the
+  // link calls; the mocks above receive the remaining arguments.
+  linkCallerMock: vi.fn(),
   writeRouteAuditMock: vi.fn()
 }));
 
@@ -51,8 +55,14 @@ vi.mock('../../services/ticketFormService', async () => {
   return {
     ...actual,
     listTicketFormsForOrg: listForOrgMock,
-    syncTicketFormOrgLinks: syncOrgLinksMock,
-    getTicketFormOrgLinkMap: getOrgLinkMapMock
+    syncTicketFormOrgLinks: (...args: unknown[]) => {
+      linkCallerMock(args[3]);
+      return syncOrgLinksMock(...args.slice(0, 3));
+    },
+    getTicketFormOrgLinkMap: (...args: unknown[]) => {
+      linkCallerMock(args[1]);
+      return getOrgLinkMapMock(args[0]);
+    }
   };
 });
 vi.mock('../../services/ticketService', async () => {
@@ -259,6 +269,7 @@ describe('POST /ticket-forms — visibleOrgIds', () => {
     });
     expect(res.status).toBe(201);
     expect(syncOrgLinksMock).toHaveBeenCalledWith('f-2', [ORG_A, ORG_B], 'p-1');
+    expect(linkCallerMock).toHaveBeenCalledWith(expect.objectContaining({ scope: 'partner', partnerId: 'p-1' }));
     const body = await res.json();
     expect(body.data.visibleOrgIds).toEqual([ORG_A, ORG_B]);
   });
@@ -594,6 +605,15 @@ describe('PUT /ticket-forms/:id — visibleOrgIds', () => {
 });
 
 describe('GET /ticket-forms — management list', () => {
+  it('passes the request caller to the link map, so it lists only links the caller may see', async () => {
+    dbRowsMock.mockResolvedValue([{ id: 'form-limited', orgId: null, partnerId: 'p-1', name: 'Limited form' }]);
+    getOrgLinkMapMock.mockResolvedValue(new Map());
+    linkCallerMock.mockClear();
+    const res = await makeApp().request('/ticket-forms');
+    expect(res.status).toBe(200);
+    expect(linkCallerMock).toHaveBeenCalledWith(expect.objectContaining({ scope: 'partner', partnerId: 'p-1' }));
+  });
+
   it('carries visibleOrgIds from getTicketFormOrgLinkMap (present when links exist, null otherwise)', async () => {
     dbRowsMock.mockResolvedValue([
       { id: 'f-1', orgId: null, partnerId: 'p-1', name: 'All-orgs form' },

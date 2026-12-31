@@ -6,6 +6,7 @@ import { db, withDbTransaction } from '../db';
 import {
   alerts,
   devices,
+  discoveredAssets,
   networkBaselines,
   networkChangeEvents,
   sites
@@ -83,6 +84,55 @@ function changeEventInSiteScope(
 ): boolean {
   if (!perms?.allowedSiteIds) return true;
   return canAccessSite(perms, event.siteId);
+}
+
+type ChangeAddress = Pick<
+  typeof networkChangeEvents.$inferSelect,
+  'orgId' | 'siteId' | 'ipAddress' | 'macAddress'
+>;
+
+/** One spelling of a MAC address; null for none. */
+const compactMac = (mac: string | null) => mac?.toLowerCase().replace(/[^0-9a-z]/g, '') || null;
+
+/**
+ * The asset each change is about: the one asset of its organization and site
+ * that has its address now. An asset with another MAC address took the address
+ * over, and of several none can be named; both give null. One read for the page.
+ */
+async function assetIdsOfChanges(
+  changes: ChangeAddress[],
+  auth: AuthContext
+): Promise<(change: ChangeAddress) => string | null> {
+  if (changes.length === 0) return () => null;
+  const assets = await db
+    .select({
+      id: discoveredAssets.id,
+      orgId: discoveredAssets.orgId,
+      siteId: discoveredAssets.siteId,
+      ipAddress: discoveredAssets.ipAddress,
+      macAddress: discoveredAssets.macAddress
+    })
+    .from(discoveredAssets)
+    .where(
+      and(
+        auth.orgCondition(discoveredAssets.orgId) ?? undefined,
+        inArray(discoveredAssets.orgId, [...new Set(changes.map((change) => change.orgId))]),
+        inArray(discoveredAssets.siteId, [...new Set(changes.map((change) => change.siteId))]),
+        inArray(discoveredAssets.ipAddress, [...new Set(changes.map((change) => change.ipAddress))])
+      )
+    );
+  const keyOf = (row: { orgId: string; siteId: string; ipAddress: string | null }) =>
+    `${row.orgId}|${row.siteId}|${row.ipAddress}`;
+  const byAddress = new Map<string, typeof assets>();
+  for (const asset of assets) {
+    byAddress.set(keyOf(asset), [...(byAddress.get(keyOf(asset)) ?? []), asset]);
+  }
+  return (change) => {
+    const [asset, another] = byAddress.get(keyOf(change)) ?? [];
+    if (!asset || another) return null;
+    const [now, then] = [compactMac(asset.macAddress), compactMac(change.macAddress)];
+    return now && then && now !== then ? null : asset.id;
+  };
 }
 
 networkChangeRoutes.use('*', authMiddleware);
@@ -197,10 +247,13 @@ networkChangeRoutes.get(
       .limit(limit)
       .offset(offset);
 
+    const assetIdOf = await assetIdsOfChanges(rows.map(({ event }) => event), auth);
+
     return c.json({
       data: rows.map(({ event, baselineSubnet }) => ({
         ...mapNetworkChangeRow(event),
-        baselineSubnet
+        baselineSubnet,
+        assetId: assetIdOf(event)
       })),
       pagination: {
         limit,

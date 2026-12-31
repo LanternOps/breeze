@@ -861,7 +861,7 @@ describe('accountingConnectionService', () => {
 
       const out = await resetConnectionForRealmChange(db, 'c1', 'p1');
 
-      expect(out).toEqual({ mappingsDeleted: 2, owedPaymentDeletes: { count: 0, remoteEntityIds: [] } });
+      expect(out).toEqual({ mappingsDeleted: 2, owedPaymentDeletes: { count: 0, remoteEntityIds: [] }, owedInvoiceVoids: { count: 0, remoteEntityIds: [], invoiceIds: [] } });
       const del = new PgDialect().sqlToQuery(deleteWhereMock.mock.calls.at(-1)![0] as SQL);
       expect(del.params).toEqual(['c1', 'p1']);
       // Every ref the settings PATCH writes names an account / tax code IN the old
@@ -1015,16 +1015,18 @@ describe('owed QuickBooks payment deletes on disconnect / realm change (review w
     { id: 'map-2', remoteEntityId: '182/146' },
   ];
 
-  function dbWithOwedDeletes(owed: Array<{ id: string; remoteEntityId: string | null }>) {
+  function dbWithOwedDeletes(
+    owed: Array<{ id: string; remoteEntityId: string | null }>, voids: Array<{ invoiceId: string; remoteEntityId: string | null }> = [],
+  ) {
     const seen: { where?: unknown } = {};
     return {
       seen,
       db: {
-        select: () => ({
+        select: (fields: Record<string, unknown>) => ({
           from: () => ({
             where: (cond: unknown) => {
               seen.where = cond;
-              return Promise.resolve(owed);
+              return Promise.resolve('invoiceId' in fields ? voids : owed);
             },
           }),
         }),
@@ -1079,6 +1081,20 @@ describe('owed QuickBooks payment deletes on disconnect / realm change (review w
 
       expect(result.owedPaymentDeletes.count).toBe(2);
       expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(['disconnect', 'another company'] as const)('%s: owed invoice voids are counted and reported the same way (#15344)', async (how) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { db } = dbWithOwedDeletes([], [{ invoiceId: 'inv-1', remoteEntityId: '145' }, { invoiceId: 'inv-2', remoteEntityId: null }]);
+      const { deleteConnection, resetConnectionForRealmChange } = await import('./accountingConnectionService');
+      const result = how === 'disconnect' ? await deleteConnection(db, 'p1', 'quickbooks') : await resetConnectionForRealmChange(db, 'c1', 'p1');
+      expect(result.owedInvoiceVoids).toEqual({ count: 2, remoteEntityIds: ['145'], invoiceIds: ['inv-1', 'inv-2'] });
+      expect(result.owedPaymentDeletes.count).toBe(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/invoice void/), expect.objectContaining({ count: 2, invoiceIds: ['inv-1', 'inv-2'] }));
     } finally {
       warn.mockRestore();
     }

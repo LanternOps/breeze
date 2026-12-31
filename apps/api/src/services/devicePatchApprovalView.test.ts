@@ -35,6 +35,11 @@ vi.mock('../db/schema', () => ({
 vi.mock('./featureConfigResolver', () => ({ resolvePatchConfigPolicyForDevice: vi.fn() }));
 vi.mock('./configPolicyPatching', () => ({ loadPolicyLocalPatchConfig: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('./patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('./patchHolds/match')>('./patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
 
 import { db } from '../db';
 import { resolvePatchConfigPolicyForDevice } from './featureConfigResolver';
@@ -69,13 +74,13 @@ function chain(resolveAt: 'where' | 'limit', rows: unknown[]) {
 }
 
 /** The device's effective policy links ring "Workstations Ring" with the given ring auto-approve. */
-function mockRingPolicy(ringAutoApprove: Record<string, unknown>, ringDeferralDays = 0, ringPartnerId = PARTNER) {
+function mockRingPolicy(ringAutoApprove: Record<string, unknown>, ringDeferralDays = 0, ringPartnerId = PARTNER, sources: string[] = ['os']) {
   vi.mocked(resolvePatchConfigPolicyForDevice).mockResolvedValue({ configPolicyId: 'cp-1' } as never);
   vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue({
     configPolicyId: 'cp-1', configPolicyName: 'Workstations', orgId: ORG, featureLinkId: 'fl-1',
     featurePolicyId: RING, sourcePolicyId: 'cp-1', inherited: false,
     // Policy-level auto-approve OFF — the Config tab's "Auto Approve: No" (#7625 symptom 2).
-    settings: { sources: ['os'], autoApprove: false, autoApproveSeverities: [], autoApproveDeferralDays: 0, apps: [] },
+    settings: { sources, autoApprove: false, autoApproveSeverities: [], autoApproveDeferralDays: 0, apps: [] },
     ring: {
       classification: 'valid_ring', valid: true, ringId: RING, ringName: 'Workstations Ring',
       categoryRules: [], categories: [], excludeCategories: [], autoApprove: ringAutoApprove,
@@ -93,6 +98,8 @@ function mockEvaluatorReads(pending: unknown[], approvals: unknown[] = []) {
 }
 
 beforeEach(() => {
+  loadHeldMock.mockReset();
+  loadHeldMock.mockResolvedValue(new Map());
   vi.mocked(db.select).mockReset();
   vi.mocked(resolvePatchConfigPolicyForDevice).mockReset();
   vi.mocked(loadPolicyLocalPatchConfig).mockReset();
@@ -144,7 +151,8 @@ describe('loadDevicePatchApprovalView (#7625)', () => {
   it('shows a feature release the ring blocks as excluded (blocked_by_feature_update_policy)', async () => {
     mockRingPolicy({ enabled: true, severities: ['critical'], deferralDays: 0 });
     mockEvaluatorReads(
-      [row({ patchId: P1, title: 'Windows 11, version 25H2', category: 'feature', severity: 'unknown' })],
+      // Its device reported both the feature category and this title, as agents do.
+      [row({ patchId: P1, title: 'Windows 11, version 25H2', category: 'feature', severity: 'unknown', titleReported: true })],
       [{ patchId: P1, status: 'approved', ringId: null }],
     );
 
@@ -160,6 +168,19 @@ describe('loadDevicePatchApprovalView (#7625)', () => {
     const view = await loadDevicePatchApprovalView(DEV, ORG);
 
     expect(view.byPatchId.get(P1)).toEqual({ state: 'excluded', reason: 'unsupported_user_scope', holdUntil: null });
+  });
+
+  it('shows a third-party update with no known category as needing approval until its device reports (awaiting_device_report)', async () => {
+    mockRingPolicy({ enabled: true, severities: ['critical'], deferralDays: 0, thirdPartyApps: true }, 0, PARTNER, ['os', 'third_party']);
+    mockEvaluatorReads([
+      row({ patchId: P1, source: 'third_party', packageId: 'winget:Contoso.App', category: null, severity: 'unknown' }),
+      row({ patchId: P2, source: 'third_party', packageId: 'winget:Contoso.Other', category: 'application', severity: 'unknown' }),
+    ]);
+
+    const view = await loadDevicePatchApprovalView(DEV, ORG);
+
+    expect(view.byPatchId.get(P1)).toEqual({ state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null });
+    expect(view.byPatchId.get(P2)).toEqual({ state: 'auto_approved', reason: 'ring_auto_approve', holdUntil: null });
   });
 
   it('with no patch policy, nothing auto-approves and the ring is null', async () => {
@@ -210,3 +231,22 @@ describe('loadDevicePatchApprovalView (#7625)', () => {
     expect(view.byPatchId.get(P1)?.state).toBe('auto_approved');
   });
 });
+
+describe('loadDevicePatchApprovalView: version holds (#14133)', () => {
+  it('reports a patch offered at a held version as excluded (held_version) until the hold expires', async () => {
+    const expires = new Date('2027-01-10T00:00:00.000Z');
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [{
+      provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'partner_auto', reasonCode: 'removes_app', expiresAt: expires,
+    }]]]));
+    mockRingPolicy({ enabled: true, severities: ['critical'], deferralDays: 0 }, 0, PARTNER, ['third_party']);
+    mockEvaluatorReads(
+      [row({ patchId: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom', packageId: 'Zoom.Zoom', version: '6.4.1', offeredVersion: '6.4.1' })],
+      [{ patchId: P1, status: 'approved', ringId: null }],
+    );
+
+    const view = await loadDevicePatchApprovalView(DEV, ORG);
+
+    expect(view.byPatchId.get(P1)).toEqual({ state: 'excluded', reason: 'held_version', holdUntil: expires.toISOString() });
+  });
+});
+

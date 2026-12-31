@@ -14,9 +14,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
-const { mfaRef, executeRef } = vi.hoisted(() => ({
+const { mfaRef, executeRef, personPerms } = vi.hoisted(() => ({
   mfaRef: { current: true },
   executeRef: { current: true },
+  personPerms: vi.fn(async (): Promise<unknown> => ({ permissions: [] })),
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -29,10 +30,13 @@ vi.mock('./permissions', () => ({
   },
   hasPermission: vi.fn((_perms: unknown, resource: string, action: string) =>
     resource === 'devices' && action === 'execute' ? executeRef.current : false),
+  getUserPermissions: personPerms,
 }));
 
 import {
+  aiCallerArmRemovalRefusal,
   ARM_INSTALL_EXECUTE_DENIED_MESSAGE,
+  ARM_REMOVE_EXECUTE_DENIED_MESSAGE,
   assertMayArmInstall,
   willBeArmedForInstall,
 } from './softwarePolicyAuthorization';
@@ -179,5 +183,43 @@ describe('assertMayArmInstall', () => {
     executeRef.current = false;
     const res = await runGate(ALLOWED_CTX, ARMED_STORED, { remediationOptions: { autoInstall: false } });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('aiCallerArmRemovalRefusal: a write with no route context that makes a policy uninstall more', () => {
+  const ARMING = { mode: 'allowlist', enforceMode: true, rules: { software: [{ name: 'Zoom' }] }, remediationOptions: { autoUninstall: true } };
+  const person = { user: { id: 'user-1' }, scope: 'organization', orgId: 'org-1', partnerId: null } as any;
+  const DENIED = { error: ARM_REMOVE_EXECUTE_DENIED_MESSAGE, code: 'ARM_REMOVE_EXECUTE_DENIED' };
+
+  beforeEach(() => {
+    mfaRef.current = true;
+    executeRef.current = true;
+    personPerms.mockClear();
+  });
+
+  it('a person with devices.execute and MFA may; without either it is refused', async () => {
+    expect(await aiCallerArmRemovalRefusal(person, null, ARMING)).toBeNull();
+    mfaRef.current = false;
+    expect(await aiCallerArmRemovalRefusal(person, null, ARMING)).toMatchObject({ code: 'MFA_REQUIRED' });
+    executeRef.current = false;
+    expect(await aiCallerArmRemovalRefusal(person, null, ARMING)).toEqual(DENIED);
+  });
+
+  it('a person whose permissions cannot be read is refused', async () => {
+    personPerms.mockResolvedValueOnce(null);
+    expect(await aiCallerArmRemovalRefusal(person, null, ARMING)).toEqual(DENIED);
+  });
+
+  it.each(['ai_agent', 'flow'])('a run of an %s is refused, and nobody is looked up for it', async (kind) => {
+    expect(await aiCallerArmRemovalRefusal({ ...person, principal: { kind } }, null, ARMING)).toEqual(DENIED);
+    expect(personPerms).not.toHaveBeenCalled();
+  });
+
+  it('a write that makes it uninstall no more asks nobody, for a person and for a run', async () => {
+    const stored = { ...ARMING, isActive: true };
+    for (const who of [person, { ...person, principal: { kind: 'ai_agent' } }]) {
+      expect(await aiCallerArmRemovalRefusal(who, stored, { isActive: false })).toBeNull();
+    }
+    expect(personPerms).not.toHaveBeenCalled();
   });
 });

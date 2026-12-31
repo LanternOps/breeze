@@ -336,7 +336,7 @@ async function openTerminalWs(fx: Fixture): Promise<{ handlers: TerminalWsHandle
   // terminalWs sits in an import cycle with agentWs, so its `isAgentConnected`
   // binding is the real one: register a real (fake-transport) agent socket
   // rather than trying to mock the function.
-  __installAgentSocketForTest(fx.agentId, { send: () => {} });
+  __installAgentSocketForTest(fx.agentId, { readyState: 1, send: () => {} });
   consumeWsTicketMock.mockResolvedValue({
     ok: true,
     sessionId: fx.sessionId,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Dialog } from '../shared/Dialog';
@@ -6,6 +6,12 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, useRead } from '../shared/states';
+import { readListBody, rowsIn } from '../security/readListBody';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { domainsProblem, parseDomains, providerLabel } from './dnsView';
 
 type PolicyType = 'blocklist' | 'allowlist';
 
@@ -22,9 +28,15 @@ interface AddDnsPolicyModalProps {
 
 export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyModalProps) {
   const { t } = useTranslation('security');
-  const [integrations, setIntegrations] = useState<IntegrationOption[]>([]);
-  const [loadingIntegrations, setLoadingIntegrations] = useState(true);
-  const [integrationId, setIntegrationId] = useState('');
+  const integrationsRead = useRead('/dns-security/integrations', async (url, signal) => {
+    const body = await readListBody<{ data?: IntegrationOption[]; integrations?: IntegrationOption[] }>(
+      await fetchWithAuth(url, { signal }),
+    );
+    return rowsIn(body.data ?? body.integrations);
+  });
+  const integrations = integrationsRead.data;
+  const [chosenId, setIntegrationId] = useState('');
+  const integrationId = chosenId || integrations?.[0]?.id || '';
   const [name, setName] = useState('');
   const [type, setType] = useState<PolicyType>('blocklist');
   const [description, setDescription] = useState('');
@@ -32,47 +44,19 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const dirty = [name, description, domainsText].some((text) => text.trim() !== '');
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: submitting,
+    onClose,
+  });
+
   const integrationFieldId = useId();
   const nameFieldId = useId();
   const typeFieldId = useId();
   const descFieldId = useId();
   const domainsFieldId = useId();
-
-  const fetchIntegrations = useCallback(async () => {
-    setLoadingIntegrations(true);
-    try {
-      const res = await fetchWithAuth('/dns-security/integrations');
-      if (!res.ok) {
-        if (res.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        setError(t('dnsSecurityAddDnsPolicyModal.messages.loadIntegrationsHttpError', { status: res.status }));
-        return;
-      }
-      const body = await res.json();
-      const list: IntegrationOption[] = ((body.data ?? body.integrations ?? []) as Array<{
-        id: string;
-        name: string;
-        provider: string;
-      }>).map((i) => ({ id: i.id, name: i.name, provider: i.provider }));
-      setIntegrations(list);
-      if (list.length > 0 && !integrationId) {
-        setIntegrationId(list[0]!.id);
-      }
-    } catch (err) {
-      // Match the sibling-tab pattern: silent on AbortError, otherwise
-      // surface to the dialog's inline error UI. (Todd #847 review.)
-      if (err instanceof Error && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : t('dnsSecurityAddDnsPolicyModal.messages.loadIntegrationsFailed'));
-    } finally {
-      setLoadingIntegrations(false);
-    }
-  }, [integrationId]);
-
-  useEffect(() => {
-    void fetchIntegrations();
-  }, [fetchIntegrations]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,24 +65,12 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
       setError(t('dnsSecurityAddDnsPolicyModal.messages.pickIntegrationFirst'));
       return;
     }
+    const names = parseDomains(domainsText);
+    const problem = domainsProblem(names, t);
+    setError(problem);
+    if (problem) return;
+    const domains = names.map((domain) => ({ domain }));
     setSubmitting(true);
-    setError(null);
-
-    // Parse the bulk-paste domains box. Same shape as the per-row table
-    // adder in the parent tab: whitespace/comma separated, de-duped,
-    // length-capped per the server schema (500 chars per entry, 500 max).
-    const seen = new Set<string>();
-    const domains = domainsText
-      .split(/[\s,]+/)
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => {
-        if (!s || s.length > 500) return false;
-        if (seen.has(s)) return false;
-        seen.add(s);
-        return true;
-      })
-      .slice(0, 500)
-      .map((domain) => ({ domain }));
 
     try {
       const result = await runAction({
@@ -135,7 +107,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t('dnsSecurityAddDnsPolicyModal.title')}
       maxWidth="lg"
       className="p-6 max-h-[90vh] overflow-y-auto"
@@ -151,8 +123,20 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
             <label htmlFor={integrationFieldId} className="mb-1 block text-sm font-medium">
               {t('dnsSecurityAddDnsPolicyModal.fields.integration')}
             </label>
-            {loadingIntegrations ? (
-              <p className="text-xs text-muted-foreground">{t('dnsSecurityAddDnsPolicyModal.loadingIntegrations')}</p>
+            <StateRegion label={t('dnsSecurityAddDnsPolicyModal.fields.integration')}>
+            {integrationsRead.error?.kind === 'forbidden' ? (
+              <p role="alert" className="text-xs text-destructive" data-testid="dns-policy-integrations-denied">
+                {t('dnsSecurityAddDnsPolicyModal.messages.integrationsDenied')}
+              </p>
+            ) : integrationsRead.error ? (
+              <ReadFailed
+                message={t('dnsSecurityAddDnsPolicyModal.messages.loadIntegrationsFailed')}
+                onRetry={integrationsRead.reload}
+                testId="dns-policy-integrations-failed"
+                retryTestId="dns-policy-integrations-retry"
+              />
+            ) : integrations === null ? (
+              <p className="text-xs text-muted-foreground" data-state-loading="">{t('dnsSecurityAddDnsPolicyModal.loadingIntegrations')}</p>
             ) : integrations.length === 0 ? (
               <p className="text-xs text-destructive">
                 {t('dnsSecurityAddDnsPolicyModal.noIntegrations')}
@@ -166,11 +150,12 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
               >
                 {integrations.map((it) => (
                   <option key={it.id} value={it.id}>
-                    {it.name} ({it.provider})
+                    {it.name} ({providerLabel(it.provider, t)})
                   </option>
                 ))}
               </select>
             )}
+            </StateRegion>
           </div>
 
           <div>
@@ -244,7 +229,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               {t('dnsSecurityAddDnsPolicyModal.actions.cancel')}
@@ -261,6 +246,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
           </div>
         </form>
       </div>
+      {discardDialog}
     </Dialog>
   );
 }

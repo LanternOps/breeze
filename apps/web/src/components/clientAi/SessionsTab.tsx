@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,10 +9,19 @@ import {
 import { fetchWithAuth } from "../../stores/auth";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import HashLink from "../shared/HashLink";
+import ReadFailed from "../shared/ReadFailed";
+import { readBody, useRead } from "../shared/states";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { parseDateOnly } from "@/lib/dateOnly";
+import { endOfLocalDayIso } from "@/lib/localDate";
+import { replaceUrl } from "@/lib/replaceUrl";
+import { useHashState } from "@/lib/useHashState";
 import { formatCurrency } from "@/lib/i18n/format";
+import { useClientAiOrgs, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
@@ -28,6 +37,12 @@ import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
  */
 
 const PAGE_SIZE = 50;
+
+const sessionHash = (sessionId: string): string => `sessions/${sessionId}`;
+function sessionFromHash(hash: string): string | undefined {
+  // The id goes into request paths, and the API knows only UUIDs: anything else shows the list.
+  return /^sessions\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(hash)?.[1];
+}
 
 /** Row shape of GET /client-ai/admin/sessions (Plan-4 Task 3). */
 interface SessionListRow {
@@ -150,9 +165,18 @@ function ToolStatusBadge({ status }: { status: string }) {
 export default function SessionsTab() {
   const { t } = useTranslation("ai");
   // Filters
-  const [orgs, setOrgs] = useState<{ orgId: string; orgName: string }[]>([]);
-  const [orgUsers, setOrgUsers] = useState<{ id: string; email: string }[]>([]);
-  const [orgFilter, setOrgFilter] = useState("");
+  const { orgs, failed: orgsFailed, reload: reloadOrgs } = useClientAiOrgs();
+  // Only the newest read's answer is shown: a late one belongs to another filter.
+  const readSeq = useRef(0);
+  const [orgFilter, setOrgFilter] = useHeaderOrgFilter();
+  const orgOptions = useOrgFilterOptions(orgs, orgFilter);
+  // The API filter is clientUserId, a portal_users UUID, so free text won't do.
+  const usersRead = useRead(
+    orgFilter ? `/client-ai/admin/orgs/${orgFilter}/users` : null,
+    async (url) =>
+      (await readBody<{ data?: { id: string; email: string }[] }>(await fetchWithAuth(url))).data ?? [],
+  );
+  const orgUsers = usersRead.data ?? [];
   const [userFilter, setUserFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -163,8 +187,8 @@ export default function SessionsTab() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  // Detail drawer
-  const [detailId, setDetailId] = useState<string | null>(null);
+  // The open session is the one the address names (`#sessions/<id>`).
+  const [detailId, setDetailId] = useHashState<string | null>(null, sessionFromHash);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   // Flag/unflag
@@ -173,46 +197,14 @@ export default function SessionsTab() {
   const [unflagOpen, setUnflagOpen] = useState(false);
   const [mutating, setMutating] = useState(false);
 
-  // Org names for the filter select (the Task-2 status endpoint already has them).
+  // A person of the organization before is no filter for this one.
   useEffect(() => {
-    void fetchWithAuth("/client-ai/admin/orgs")
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<{
-              data?: { orgId: string; orgName: string }[];
-            }>)
-          : null,
-      )
-      .then((b) => {
-        if (b?.data)
-          setOrgs(b.data.map(({ orgId, orgName }) => ({ orgId, orgName })));
-      })
-      .catch(() => {});
-  }, []);
-
-  // User filter options once an org is chosen (GET /orgs/:orgId/users, decision 9 —
-  // the API filter is clientUserId, a portal_users UUID, so free-text won't do).
-  useEffect(() => {
-    setOrgUsers([]);
     setUserFilter("");
-    if (!orgFilter) return;
-    let cancelled = false;
-    void fetchWithAuth(`/client-ai/admin/orgs/${orgFilter}/users`)
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<{ data?: { id: string; email: string }[] }>)
-          : null,
-      )
-      .then((b) => {
-        if (!cancelled && b?.data) setOrgUsers(b.data);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    setOffset(0);
   }, [orgFilter]);
 
   const loadSessions = useCallback(async () => {
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
       setLoadError(false);
@@ -222,12 +214,17 @@ export default function SessionsTab() {
       });
       if (orgFilter) qs.set("orgId", orgFilter);
       if (userFilter) qs.set("clientUserId", userFilter);
-      if (fromDate) qs.set("from", fromDate);
-      if (toDate) qs.set("to", `${toDate}T23:59:59.999Z`); // include the whole end day
+      // Whole days as the person has them, like the times in the table.
+      const from = fromDate ? parseDateOnly(fromDate) : null;
+      if (from && !Number.isNaN(from.getTime())) qs.set("from", from.toISOString());
+      const to = endOfLocalDayIso(toDate);
+      if (to) qs.set("to", to);
       if (flaggedOnly) qs.set("flagged", "true");
       const res = await fetchWithAuth(
         `/client-ai/admin/sessions?${qs.toString()}`,
+        { skipOrgIdInjection: !orgFilter },
       );
+      if (seq !== readSeq.current) return;
       if (res.status === 401) {
         void navigateTo("/login", { replace: true });
         return;
@@ -237,40 +234,59 @@ export default function SessionsTab() {
         data: SessionListRow[];
         pagination: { total: number; limit: number; offset: number };
       };
+      if (seq !== readSeq.current) return;
       setRows(body.data ?? []);
       setTotal(body.pagination?.total ?? 0);
     } catch {
-      setLoadError(true);
+      if (seq === readSeq.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [orgFilter, userFilter, fromDate, toDate, flaggedOnly, offset]);
 
+  // For answers that come late: reads the list with the filters in force then.
+  const reloadList = useRef<() => void>(() => {});
   useEffect(() => {
+    reloadList.current = () => void loadSessions();
     void loadSessions();
   }, [loadSessions]);
 
+  // Only the open session's answer is shown: a late one belongs to the session before.
+  const detailSeq = useRef(0);
   const loadDetail = useCallback(async (sessionId: string) => {
+    const seq = ++detailSeq.current;
     try {
       setDetailLoading(true);
       const res = await fetchWithAuth(`/client-ai/admin/sessions/${sessionId}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setDetail((await res.json()) as SessionDetail);
+      const body = (await res.json()) as SessionDetail;
+      if (seq === detailSeq.current) setDetail(body);
     } catch {
-      setDetail(null);
+      if (seq === detailSeq.current) setDetail(null);
     } finally {
-      setDetailLoading(false);
+      if (seq === detailSeq.current) setDetailLoading(false);
     }
   }, []);
 
-  const openDetail = (sessionId: string) => {
-    setDetailId(sessionId);
+  // An answer about one session must not touch the session, or the question, opened meanwhile.
+  const openId = useRef(detailId);
+  useEffect(() => {
+    openId.current = detailId;
     setDetail(null);
-    void loadDetail(sessionId);
+    setFlagOpen(false);
+    setFlagReason("");
+    setUnflagOpen(false);
+    if (detailId) void loadDetail(detailId);
+    else detailSeq.current += 1;
+  }, [detailId, loadDetail]);
+
+  const openDetail = (sessionId: string) => {
+    window.location.hash = sessionHash(sessionId);
+    setDetailId(sessionId);
   };
   const closeDetail = () => {
+    replaceUrl(`${window.location.pathname}${window.location.search}#sessions`);
     setDetailId(null);
-    setDetail(null);
   };
 
   const flagSession = async () => {
@@ -290,9 +306,12 @@ export default function SessionsTab() {
         successMessage: t("sessionsTab.messages.flagged"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
-      setFlagOpen(false);
-      setFlagReason("");
-      await Promise.all([loadDetail(detailId), loadSessions()]);
+      if (openId.current === detailId) {
+        setFlagOpen(false);
+        setFlagReason("");
+        void loadDetail(detailId);
+      }
+      reloadList.current();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.flag"));
     } finally {
@@ -313,8 +332,11 @@ export default function SessionsTab() {
         successMessage: t("sessionsTab.messages.unflagged"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
-      setUnflagOpen(false);
-      await Promise.all([loadDetail(detailId), loadSessions()]);
+      if (openId.current === detailId) {
+        setUnflagOpen(false);
+        void loadDetail(detailId);
+      }
+      reloadList.current();
     } catch (err) {
       handleActionError(err, t("sessionsTab.errors.unflag"));
     } finally {
@@ -338,7 +360,7 @@ export default function SessionsTab() {
             data-testid="ai-office-sessions-org"
           >
             <option value="">{t("sessionsTab.allOrganizations")}</option>
-            {orgs.map((o) => (
+            {orgOptions.map((o) => (
               <option key={o.orgId} value={o.orgId}>
                 {o.orgName}
               </option>
@@ -406,6 +428,24 @@ export default function SessionsTab() {
         </label>
       </div>
 
+      {orgsFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t("sessionsTab.errors.organizations")}
+          onRetry={reloadOrgs}
+          testId="ai-office-sessions-orgs-failed"
+          retryTestId="ai-office-sessions-orgs-retry"
+        />
+      )}
+      {usersRead.error && (
+        <ReadFailed
+          variant="warning"
+          message={t("sessionsTab.errors.users")}
+          onRetry={usersRead.reload}
+          testId="ai-office-sessions-users-failed"
+        />
+      )}
+
       {/* Session table */}
       <div className="rounded-lg border bg-card">
         {loading ? (
@@ -466,10 +506,18 @@ export default function SessionsTab() {
                     <td className="px-4 py-2.5">{s.orgName ?? "—"}</td>
                     <td className="px-4 py-2.5">{s.userEmail ?? "—"}</td>
                     <td className="max-w-[220px] truncate px-4 py-2.5">
-                      {s.title ||
-                        (s.transcriptPurgedAt
-                          ? t("transcriptRetention.removedLabel")
-                          : t("sessionsTab.untitled"))}
+                      <HashLink
+                        hash={sessionHash(s.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className={ENTITY_LINK_CLASS}
+                      >
+                        <span className="min-w-0 truncate">
+                          {s.title ||
+                            (s.transcriptPurgedAt
+                              ? t("transcriptRetention.removedLabel")
+                              : t("sessionsTab.untitled"))}
+                        </span>
+                      </HashLink>
                     </td>
                     <td className="px-4 py-2.5 text-right">{s.turnCount}</td>
                     <td className="px-4 py-2.5 text-right">

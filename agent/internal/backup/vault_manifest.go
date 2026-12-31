@@ -3,21 +3,22 @@ package backup
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/objectkey"
 )
 
 // vaultManifest is what the vault needs from one snapshot manifest: its
 // identity, its timestamp, and every object key it references.
 type vaultManifest struct {
-	id        string
-	timestamp time.Time
+	laterCheckpoint bool
+	id              string
+	timestamp       time.Time
 	// refs holds every non-empty BackupPath, validated.
 	refs map[string]struct{}
 	// externalRefs counts the refs under another snapshot's prefix.
@@ -31,7 +32,7 @@ type vaultManifest struct {
 // vault copy short of an object restore asks for.
 func readManifestReferences(localPath, snapshotID string) (*vaultManifest, error) {
 	m := &vaultManifest{id: snapshotID, refs: map[string]struct{}{}}
-	ts, err := scanManifestReferences(localPath, snapshotID, func(key string, parsed objectkey.Parsed) {
+	snap, err := scanManifestReferences(localPath, snapshotID, func(key string, parsed objectkey.Parsed) {
 		if _, seen := m.refs[key]; !seen {
 			m.refs[key] = struct{}{}
 			if parsed.SnapshotID != snapshotID {
@@ -42,7 +43,8 @@ func readManifestReferences(localPath, snapshotID string) (*vaultManifest, error
 	if err != nil {
 		return nil, err
 	}
-	m.timestamp = ts
+	m.timestamp = snap.Timestamp
+	m.laterCheckpoint = snap.IsLaterCheckpoint()
 	return m, nil
 }
 
@@ -50,8 +52,8 @@ func readManifestReferences(localPath, snapshotID string) (*vaultManifest, error
 // snapshotID's, validates every object key it references and passes each one
 // (repeats included) to visit, which may be nil. It retains no entry, so a
 // million-entry manifest costs only what visit keeps. It returns the
-// manifest's timestamp.
-func scanManifestReferences(localPath, snapshotID string, visit func(key string, parsed objectkey.Parsed)) (time.Time, error) {
+// manifest's metadata.
+func scanManifestReferences(localPath, snapshotID string, visit func(key string, parsed objectkey.Parsed)) (*Snapshot, error) {
 	var keyErr error
 	snap, err := decodeSnapshotManifestFile(localPath, func(f *SnapshotFile) bool {
 		if keyErr != nil || f.BackupPath == "" {
@@ -72,15 +74,15 @@ func scanManifestReferences(localPath, snapshotID string, visit func(key string,
 		return false
 	})
 	if err != nil {
-		return time.Time{}, fmt.Errorf("decode manifest: %w", err)
+		return nil, fmt.Errorf("decode manifest: %w", err)
 	}
 	if keyErr != nil {
-		return time.Time{}, fmt.Errorf("manifest references an invalid object key: %w", keyErr)
+		return nil, fmt.Errorf("manifest references an invalid object key: %w", keyErr)
 	}
 	if snap.ID != snapshotID {
-		return time.Time{}, fmt.Errorf("manifest under %s names snapshot %q", snapshotID, snap.ID)
+		return nil, fmt.Errorf("manifest under %s names snapshot %q", snapshotID, snap.ID)
 	}
-	return snap.Timestamp, nil
+	return snap, nil
 }
 
 // vaultKeyFold maps an object key to the form under which the vault's
@@ -300,7 +302,7 @@ func (v *VaultManager) checkSnapshotDirectories(snapshotID string, primaryItems 
 
 // readVaultManifest reads one vault manifest with its references.
 func (v *VaultManager) readVaultManifest(key, id string) (*vaultManifest, error) {
-	tmpPath, cleanup, err := v.downloadVaultManifest(key)
+	tmpPath, cleanup, err := v.downloadVaultManifest(key, id)
 	if err != nil {
 		return nil, err
 	}
@@ -311,27 +313,29 @@ func (v *VaultManager) readVaultManifest(key, id string) (*vaultManifest, error)
 // scanVaultManifest reads one vault manifest, passing each reference to visit
 // (see scanManifestReferences), and returns its timestamp.
 func (v *VaultManager) scanVaultManifest(key, id string, visit func(string, objectkey.Parsed)) (time.Time, error) {
-	tmpPath, cleanup, err := v.downloadVaultManifest(key)
+	tmpPath, cleanup, err := v.downloadVaultManifest(key, id)
 	if err != nil {
 		return time.Time{}, err
 	}
 	defer cleanup()
-	return scanManifestReferences(tmpPath, id, visit)
+	snap, err := scanManifestReferences(tmpPath, id, visit)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return snap.Timestamp, nil
 }
 
-func (v *VaultManager) downloadVaultManifest(key string) (string, func(), error) {
-	tmp, err := os.CreateTemp("", "vault-retention-manifest-*.json")
+func (v *VaultManager) downloadVaultManifest(key, id string) (string, func(), error) {
+	source, err := manifestsource.OpenManifest(v.vault, id, runManifestOptions(v.scratch, key, nil))
 	if err != nil {
-		return "", nil, fmt.Errorf("temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	_ = tmp.Close()
-	cleanup := func() { _ = os.Remove(tmpPath) }
-	if err := v.vault.Download(key, tmpPath); err != nil {
-		cleanup()
 		return "", nil, err
 	}
-	return tmpPath, cleanup, nil
+	file, err := source.File()
+	if err != nil {
+		source.Close()
+		return "", nil, err
+	}
+	return file.Name(), source.Close, nil
 }
 
 func sortedKeys(set map[string]struct{}) []string {

@@ -27,3 +27,12 @@ func TestTaskScriptsQuoteThePath(t *testing.T) {
 		}
 	}
 }
+
+// Result codes are unsigned 32-bit numbers. [int] throws above 2^31, and the
+// script then leaves the whole event out of the history.
+func TestTaskHistoryScriptKeepsLargeResultCodes(t *testing.T) {
+	script := taskHistoryScript(`\Vendor\Task`, 25)
+	if strings.Contains(script, "[int]$rawResult") || strings.Count(script, "[int64]$rawResult") != 2 {
+		t.Error("task history script must read the result code as [int64]")
+	}
+}

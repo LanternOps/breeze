@@ -16,13 +16,16 @@ const { authRef, selectResult, insertReturning, sendInvite, createContactMock, u
 }));
 // The order of the DB calls a route makes ('select', 'for:<mode>', 'update',
 // 'tx:begin'/'tx:end' around a withDbTransaction, 'purge'), for the tests that
-// pin a read-under-lock shape. `txState.impl` null = withDbTransaction throws,
-// as it did before it was mocked (the invite branding read then falls back).
-const { events, txState } = vi.hoisted(() => ({
+// pin a read-under-lock shape. `txState.impl` is what withDbTransaction does:
+// it runs its callback unless a test says otherwise.
+const { events, delivery, txState } = vi.hoisted(() => ({
   events: [] as string[],
+  /** The order of a link and its mail; 'own:…' is a transaction outside the request's. */
+  delivery: [] as string[],
   txState: { impl: null as null | ((fn: () => Promise<unknown>) => Promise<unknown>) },
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => { c.set('auth', authRef.current); await next(); }),
   requireScope: () => async (_c: any, next: any) => next(),
@@ -30,6 +33,13 @@ vi.mock('../middleware/auth', () => ({
   requireMfa: () => async (_c: any, next: any) => next()
 }));
 vi.mock('../db', () => ({
+  runOutsideDbContext: (fn: () => unknown) => fn(),
+  withSystemDbAccessContext: async (fn: () => Promise<unknown>) => {
+    delivery.push('own:begin');
+    const result = await fn();
+    delivery.push('own:commit');
+    return result;
+  },
   withDbTransaction: vi.fn((fn: () => Promise<unknown>) => {
     if (!txState.impl) throw new Error('withDbTransaction is not wired in this test');
     return txState.impl(fn);
@@ -50,7 +60,7 @@ vi.mock('../db', () => ({
           // `await ...where(x)` also resolves via selectResult().
           then: (resolve: any, reject: any) => selectResult().then(resolve, reject)
           };
-          leaf.for = vi.fn((mode: string) => { events.push(`for:${mode}`); return leaf; });
+          leaf.for = vi.fn((mode: string) => { events.push(`for:${mode}`); delivery.push(`for:${mode}`); return leaf; });
           return leaf;
         })
       }))
@@ -91,12 +101,23 @@ vi.mock('../services/contacts/portalInvite', async () => {
   const actual = await vi.importActual<typeof import('../services/contacts/portalInvite')>('../services/contacts/portalInvite');
   return { ...actual, dropPortalRoleForRemovedLogin: dropPortalRoleMock };
 });
-vi.mock('../routes/portal/capabilityTokens', () => ({ issuePortalCapabilityToken: issueTokenMock }));
+vi.mock('../routes/portal/capabilityTokens', () => ({
+  issuePortalInvite: async (invite: Record<string, unknown>) => {
+    delivery.push('issue');
+    return { token: await (issueTokenMock as (p: unknown) => Promise<string>)({ purpose: 'invite', ...invite }), claim: { id: 'link-1' } };
+  },
+}));
+const settle = vi.hoisted(() => ({ sent: vi.fn(async (_claim: unknown, _outcome: unknown) => undefined), failed: vi.fn(async (_claim: unknown, _err: unknown, _failure?: unknown) => undefined) }));
+vi.mock('../services/mailLinks', () => ({
+  settleMail: settle.sent,
+  settleFailedSend: settle.failed,
+  describeError: (err: unknown) => (err instanceof Error ? err.name : 'unknown'),
+}));
 vi.mock('../routes/portal/helpers', () => ({
   buildPortalUrl: (p: string) => `https://x/portal${p}`,
   purgePortalSessionsForUsers: vi.fn(async () => { events.push('purge'); return 0; }),
 }));
-vi.mock('../services/email', () => ({ getEmailService: () => ({ sendPortalInvite: sendInvite }) }));
+vi.mock('../services/email', () => ({ getEmailService: () => ({ sendPortalInvite: (mail: unknown) => { delivery.push('mail'); return sendInvite(mail); } }) }));
 // W4 (#11381) spec §5.5: which methods the invite email offers comes from the
 // org's effective policy (resolved in a savepoint; its SQL is the integration suites').
 const { resolveMethods } = vi.hoisted(() => ({ resolveMethods: vi.fn() }));
@@ -112,10 +133,15 @@ import { portalUsers as realPortalUsers } from '../db/schema/portal';
 import { authMiddleware } from '../middleware/auth';
 import { registerOrgPortalUsersRoutes } from './orgPortalUsers';
 import { purgePortalSessionsForUsers } from './portal/helpers';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 const ORG_ID = '7c0a1f7e-1111-4222-8333-444455556666';
 const makeApp = () => { const app = new Hono(); app.use('*', authMiddleware as any); registerOrgPortalUsersRoutes(app); return app; };
-beforeEach(() => { vi.clearAllMocks(); events.length = 0; txState.impl = null; resolveMethods.mockReset().mockResolvedValue({ microsoft: false, password: true }); selectResult.mockReset(); selectResult.mockResolvedValue([]); insertReturning.mockReset(); insertReturning.mockResolvedValue([]); issueTokenMock.mockResolvedValue('raw-token'); authRef.current = { scope: 'partner', user: { id: 'u-1', name: 'Tess', email: 'tess@msp.example' }, partnerId: 'p-1', canAccessOrg: () => true }; });
+beforeEach(() => { vi.clearAllMocks(); events.length = 0; delivery.length = 0; txState.impl = (fn) => fn(); resolveMethods.mockReset().mockResolvedValue({ microsoft: false, password: true }); selectResult.mockReset(); selectResult.mockResolvedValue([]); insertReturning.mockReset(); insertReturning.mockResolvedValue([]); issueTokenMock.mockResolvedValue('raw-token'); authRef.current = { scope: 'partner', user: { id: 'u-1', name: 'Tess', email: 'tess@msp.example' }, partnerId: 'p-1', canAccessOrg: () => true }; });
 
 describe('GET /organizations/:id/portal-users', () => {
   it('lists users with an effective status', async () => {
@@ -331,7 +357,10 @@ describe('POST /organizations/:id/portal-users/invite', () => {
     // 'portal' is the role the INVITE grants — inbound email deliberately
     // claims no role at all.
     expect(input).toMatchObject({ orgId: ORG_ID, email: 'fresh@acme.example', name: 'Fresh Cust', roles: ['portal'] });
-    expect(actor).toEqual({ userId: 'u-1' });
+    expect(actor).toMatchObject({ userId: 'u-1' });
+    expect((actor as { reportRecipientAuthority?: { auth: unknown } }).reportRecipientAuthority?.auth).toBe(authRef.current);
+    // The inviting staff member's own authority judges the portal role this adds.
+    expect(actor).toEqual({ userId: 'u-1', reportRecipientAuthority: expect.objectContaining({ auth: expect.objectContaining({ user: expect.objectContaining({ id: 'u-1' }) }) }) });
     expect(valuesSpy).toHaveBeenCalledWith(expect.objectContaining({ contactId: 'ct-made' }));
   });
 
@@ -512,7 +541,9 @@ describe('POST /organizations/:id/portal-users/:userId/resend-invite', () => {
     selectResult
       .mockResolvedValueOnce([{ id: ORG_ID }]) // org
       .mockResolvedValueOnce([{ id: 'pu-1', orgId: ORG_ID, email: 'pending@acme.example', name: null, passwordHash: null, authMethod: 'password', status: 'invited', authEpoch: 1, browserAccess: 'granted', hasExternalIdentity: false }]) // target
-      .mockResolvedValueOnce([{ name: 'Acme Co' }]); // org name
+      .mockResolvedValueOnce([{ name: 'Acme Co' }]) // org name
+      .mockResolvedValueOnce([{ id: 'pu-1' }]) // row lock
+      .mockResolvedValueOnce([{ id: 'pu-1', orgId: ORG_ID, email: 'pending@acme.example', name: null, passwordHash: null, authMethod: 'password', status: 'invited', authEpoch: 1, browserAccess: 'granted', hasExternalIdentity: false }]);
     const res = await resend('pu-1');
     expect(res.status).toBe(200);
     expect(sendInvite).toHaveBeenCalledTimes(1);
@@ -794,11 +825,36 @@ describe('portal account state machine on the MSP routes (W2)', () => {
     selectResult
       .mockResolvedValueOnce([{ id: ORG_ID }])
       .mockResolvedValueOnce([row()])
-      .mockResolvedValueOnce([{ name: 'Acme Co' }]);
+      .mockResolvedValueOnce([{ name: 'Acme Co' }])
+      .mockResolvedValueOnce([{ id: 'pu-1' }])
+      .mockResolvedValueOnce([row()]);
     const res = await resend();
     expect(res.status).toBe(200);
     expect(setSpy).not.toHaveBeenCalled();
     expect(issueTokenMock).toHaveBeenCalledWith(expect.objectContaining({ portalUserId: 'pu-1', authEpoch: 5 }));
+    // Under the row's lock, and committed before the mail leaves.
+    expect(delivery).toEqual(['own:begin', 'for:update', 'issue', 'own:commit', 'mail']);
+  });
+
+  it.each([
+    ['is gone', null],
+    ['has a new generation', row({ authEpoch: 6 })],
+    ['has another address', row({ email: 'other@acme.example' })],
+    ['got an external identity', row({ hasExternalIdentity: true })],
+    ['is active', row({ status: 'active' })],
+  ])('resend answers 409 and sends nothing when the login under its lock %s', async (_what, locked) => {
+    selectResult
+      .mockResolvedValueOnce([{ id: ORG_ID }])
+      .mockResolvedValueOnce([row()])
+      .mockResolvedValueOnce([{ name: 'Acme Co' }])
+      .mockResolvedValueOnce(locked ? [{ id: 'pu-1' }] : [])
+      .mockResolvedValueOnce([locked]);
+    const res = await resend();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PORTAL_ACCOUNT_TRANSITION_REFUSED');
+    expect(issueTokenMock).not.toHaveBeenCalled();
+    expect(sendInvite).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it('bulk invite reports a row that changed under it as skipped, and audits only the rows it invited', async () => {
@@ -892,7 +948,9 @@ describe('identities release B on the MSP portal-user routes (W3)', () => {
     selectResult
       .mockResolvedValueOnce([{ id: ORG_ID }])
       .mockResolvedValueOnce([row({ hasExternalIdentity: false })])
-      .mockResolvedValueOnce([{ name: 'Acme Co' }]);
+      .mockResolvedValueOnce([{ name: 'Acme Co' }])
+      .mockResolvedValueOnce([{ id: 'pu-1' }])
+      .mockResolvedValueOnce([row({ hasExternalIdentity: false })]);
     const res = await resend();
     expect(res.status).toBe(200);
     // The fact comes from an EXISTS correlated to THIS row's id, spelled with
@@ -972,13 +1030,14 @@ describe('invite email sign-in methods (W4, spec §5.5)', () => {
     expect(sent.microsoftUrl).toBeUndefined();
   });
 
-  it('a policy read that fails sends no invite and issues no token (emailSent false)', async () => {
+  it('a policy read that fails sends no invite (emailSent false), which the timer does later', async () => {
     resolveMethods.mockRejectedValue(new Error('db down'));
     const res = await newInvite();
     expect(res.status).toBe(200);
     expect((await res.json()).emailSent).toBe(false);
-    expect(issueTokenMock).not.toHaveBeenCalled();
     expect(sendInvite).not.toHaveBeenCalled();
+    // Certainly not sent, so it does not count as one of the two mails.
+    expect(settle.failed).toHaveBeenCalledWith(expect.anything(), expect.any(Error), { kind: 'refused' });
   });
 });
 
@@ -1058,13 +1117,12 @@ describe('POST /organizations/:id/portal-users/sso-invite (W4)', () => {
       details: { requested: 6, invited: 2, notStranded: 3, refused: 1 },
     }));
     // PU(1): row lock, re-read and write in ONE savepoint; the purge and the
-    // invite (its branding read in a savepoint of its own) only after it.
-    expect(events.slice(0, 13)).toEqual([
+    // invite (in a savepoint of its own) only after it.
+    expect(events.slice(0, 14)).toEqual([
       'select', 'select',                                                      // org existence, org name
       'tx:begin', 'select', 'for:update', 'select', 'update', 'tx:end',       // PU(1) under its lock
       'purge',
-      'tx:begin', 'select', 'tx:end',                                          // branding
-      'tx:begin',                                                              // PU(2) …
+      'tx:begin', 'tx:begin', 'select', 'tx:end', 'tx:end',                    // the mail, its branding read inside
     ]);
   });
 
@@ -1281,5 +1339,60 @@ describe('W7: Google in invites and sso-invite (D12)', () => {
       expect(setSpy).not.toHaveBeenCalled();
       expect(sendInvite).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('the partner\'s Quick Support org', () => {
+  it('refuses a portal invite into it, before any read or write', async () => {
+    selectResult.mockResolvedValueOnce([{ id: ORG_ID }]); // org existence
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+    const res = await makeApp().request(`/organizations/${ORG_ID}/portal-users/invite`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'new@acme.example' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    expect(insertReturning).not.toHaveBeenCalled();
+    expect(sendInvite).not.toHaveBeenCalled();
+  });
+
+  const patchUser = (body: unknown) => makeApp().request(`/organizations/${ORG_ID}/portal-users/pu-1`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const activeRow = { id: 'pu-1', orgId: ORG_ID, email: 'a@acme.example', name: null, passwordHash: 'h', authMethod: 'password', status: 'active', disabledBy: null, authEpoch: 3, browserAccess: 'granted', hasExternalIdentity: false, hasUsableExternalIdentity: false };
+
+  it('still disables an existing portal user there: removing access is not refused', async () => {
+    vi.mocked(managedOrgRefusal).mockImplementation(async () => QUICK_SUPPORT_REFUSAL);
+    try {
+      selectResult.mockResolvedValueOnce([{ id: ORG_ID }]).mockResolvedValueOnce([activeRow]);
+      insertReturning.mockResolvedValueOnce([{ id: 'pu-1', status: 'disabled' }]);
+
+      const res = await patchUser({ status: 'disabled' });
+
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'disabled', disabledBy: 'msp' }));
+      expect(purgePortalSessionsForUsers).toHaveBeenCalledWith(['pu-1']);
+    } finally {
+      vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+    }
+  });
+
+  it.each([
+    ['a reactivation', { status: 'active' }],
+    ['a profile edit', { name: 'Renamed' }],
+    ['a disable that also edits the profile', { status: 'disabled', name: 'Renamed' }],
+  ])('refuses %s there', async (_label, body) => {
+    vi.mocked(managedOrgRefusal).mockImplementation(async () => QUICK_SUPPORT_REFUSAL);
+    try {
+      selectResult.mockResolvedValueOnce([{ id: ORG_ID }]).mockResolvedValueOnce([activeRow]);
+
+      const res = await patchUser(body);
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(setSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(managedOrgRefusal).mockImplementation(async () => null);
+    }
   });
 });

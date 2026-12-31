@@ -4,9 +4,10 @@ import { z } from 'zod';
 import { and, eq, inArray, like, desc, sql, gte, lte, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { discoveredAssets, snmpTemplates, snmpDevices, snmpMetrics, snmpAlertThresholds } from '../db/schema';
 import { writeRouteAudit } from '../services/auditEvents';
+import { isPgForeignKeyViolation } from '../utils/pgErrors';
 import { loadSnmpDashboard } from '../services/snmpDashboard';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 
@@ -246,8 +247,17 @@ snmpRoutes.delete(
     if (template.isBuiltIn) return c.json({ error: 'Built-in templates cannot be deleted.' }, 400);
     if (!canMutateTemplate(auth, template)) return c.json({ error: 'Access denied' }, 403);
 
-    const [removed] = await db.delete(snmpTemplates)
-      .where(eq(snmpTemplates.id, templateId)).returning();
+    let removed: typeof snmpTemplates.$inferSelect | undefined;
+    try {
+      [removed] = await withDbTransaction(() => db.delete(snmpTemplates)
+        .where(eq(snmpTemplates.id, templateId)).returning());
+    } catch (err) {
+      if (!isPgForeignKeyViolation(err)) throw err;
+      return c.json({
+        error: 'This template is still used by SNMP devices. Choose another template for them first.',
+        code: 'TEMPLATE_IN_USE',
+      }, 409);
+    }
     if (!removed) {
       return c.json({ error: 'Failed to delete SNMP template.' }, 500);
     }

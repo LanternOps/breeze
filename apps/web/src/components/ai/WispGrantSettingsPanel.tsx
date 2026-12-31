@@ -13,7 +13,7 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
   const { t } = useTranslation('ai');
   const {
     budget, setBudget, tick, setTick, saving, save, budgetMax, tickMin,
-    unattendedReadsOn, unattendedReadsSaving, toggleUnattendedReads,
+    unattendedReadsOn, unattendedReadsSaving, toggleUnattendedReads, eventLogsListed, eventLogsUnconfirmed, confirmEventLogs,
     summaryRefineOn, summaryRefineSaving, toggleSummaryRefine,
     assessmentAutonomy, assessmentAutonomySaving, assessmentAutonomySelectable, setAssessmentAutonomy,
   } = settings;
@@ -80,8 +80,23 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
           <li>{t('wisp.settings.unattendedReads.registryKey')}</li>
           <li>{t('wisp.settings.unattendedReads.registryValue')}</li>
           <li>{t('wisp.settings.unattendedReads.securityLog')}</li>
+          {eventLogsListed && <li>{t('wisp.settings.unattendedReads.eventLogs')}</li>}
           <li>{t('wisp.settings.unattendedReads.deviceNote')}</li>
         </ul>
+        {eventLogsListed && <p className="text-muted-foreground">{t('wisp.settings.unattendedReads.eventLogsNote')}</p>}
+        {eventLogsUnconfirmed && (
+          <div className="space-y-1 rounded border p-2" role="note" data-testid="wisp-unattended-event-logs-new">
+            <p>{t('wisp.settings.unattendedReads.eventLogsNew')}</p>
+            <button
+              type="button"
+              data-testid="wisp-unattended-event-logs-confirm"
+              onClick={confirmEventLogs}
+              className="rounded border px-2 py-1 hover:bg-muted"
+            >
+              {t('wisp.settings.unattendedReads.eventLogsConfirm')}
+            </button>
+          </div>
+        )}
         <p className="text-muted-foreground">{t('wisp.settings.unattendedReads.applies')}</p>
       </section>
       {/* #12956, settings rule 7: its own section, outside the Save form. Autosaves; a level not built yet is shown and cannot be chosen. */}

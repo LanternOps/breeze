@@ -11,7 +11,7 @@
 //   - go: the identical command plus -count=1, because the test cache would
 //     otherwise replay the passed packages and run only the failed ones.
 // It never retries what it cannot see (no parsed failures: install error, DB
-// not ready, a crash before the summary), a build failure, a Go data race,
+// not ready, a crash before the summary), shared schema drift, a build failure, a Go data race,
 // a Go package that hit `go test -timeout`, or a signal-killed run. A test
 // that fails on both attempts fails the job.
 //
@@ -72,15 +72,20 @@ const VITEST_FAIL = /^\s*FAIL\s+(\S.*?)\s*$/;
 // the parsed failures would not explain the whole exit code. Text match
 // anywhere (console noise included): a false hit only blocks quarantine.
 const VITEST_UNHANDLED = /Unhandled (?:Errors?|Rejection)/;
+// The integration guard (#12773) compares a file's starting and ending
+// catalogs. Retrying on the same database could bless the leaked schema.
+const SHARED_SCHEMA_DRIFT = /This file left \d+ shared schema object\(s\) different from how it found them \(#12773\)/;
 
 function parseVitest(output) {
   const failures = [];
   const seen = new Set();
   let inSummary = false;
   let unattributed = false;
+  let schemaDrift = false;
   for (const raw of output.split('\n')) {
     const line = raw.replace(ANSI, '').replace(/\r$/, '');
     if (VITEST_UNHANDLED.test(line)) unattributed = true;
+    if (SHARED_SCHEMA_DRIFT.test(line)) schemaDrift = true;
     if (VITEST_SECTION.test(line)) {
       inSummary = true;
       continue;
@@ -93,7 +98,7 @@ function parseVitest(output) {
     const head = m[1].split(' > ')[0];
     failures.push({ id: m[1], file: head.replace(/\s+\[.*\]$/, '').trim(), pkg: null });
   }
-  return { failures, buildFailed: false, raceDetected: false, timedOut: false, unattributed };
+  return { failures, buildFailed: false, raceDetected: false, timedOut: false, unattributed, ...(schemaDrift && { schemaDrift }) };
 }
 
 // `go test -json` events. A failing subtest also fails its parent; the parent
@@ -232,7 +237,7 @@ export function parseFailures(runner, output) {
 export function decide({ first, second, quarantine = new Set(), changedFiles = null, paths = {} }) {
   const none = { flaky: [], quarantined: [] };
   if (first.code === 0) return { exitCode: 0, retry: false, ...none };
-  if (first.code === null || first.buildFailed || first.raceDetected || first.timedOut || first.failures.length === 0) {
+  if (first.code === null || first.buildFailed || first.raceDetected || first.timedOut || first.schemaDrift || first.failures.length === 0) {
     return { exitCode: first.code ?? 1, retry: false, ...none };
   }
   if (!second) return { exitCode: first.code, retry: true, ...none };
@@ -240,7 +245,7 @@ export function decide({ first, second, quarantine = new Set(), changedFiles = n
     return { exitCode: 0, retry: true, flaky: [...new Set(first.failures.map((f) => f.id))], quarantined: [] };
   }
   const failed = { exitCode: second.code ?? 1, retry: true, ...none };
-  if (second.code === null || second.buildFailed || second.raceDetected || second.unattributed || first.unattributed) return failed;
+  if (second.code === null || second.buildFailed || second.raceDetected || second.schemaDrift || second.unattributed || first.unattributed) return failed;
   if (changedFiles === null || quarantine.size === 0 || second.failures.length === 0) return failed;
   const blocking = second.failures.filter((f) => !isQuarantined(f, quarantine) || failureTouched(f, changedFiles, paths));
   if (blocking.length) return failed;
@@ -393,6 +398,34 @@ function parseCli(argv) {
   return { ...opts, command };
 }
 
+// setup.ts writes one line per file. Keep missing or corrupt measurements
+// distinct from zero, including when Vitest exits before its duration summary.
+function hookTotals(path) {
+  const totals = { resetMs: 0, resets: 0, catalogMs: 0, snapshots: 0 };
+  try {
+    for (const line of readFileSync(path, 'utf8').trim().split('\n')) {
+      const row = JSON.parse(line);
+      for (const key of Object.keys(totals)) {
+        if (!Number.isFinite(row[key]) || row[key] < 0) throw new Error('bad hook timing');
+        totals[key] += row[key];
+      }
+    }
+    return { ...totals, resetMs: Math.round(totals.resetMs), catalogMs: Math.round(totals.catalogMs) };
+  } catch {
+    return { resetMs: null, resets: null, catalogMs: null, snapshots: null };
+  }
+}
+
+function integrationProfile(path, output, label, attempt) {
+  // Vitest's tests duration includes the hooks above. Do not add them again.
+  const summary = /^\s*Duration\s+(\d+(?:\.\d+)?m?s)\s+\(([^)\n]+)\)/m.exec(output.replace(ANSI, ''));
+  const ms = (value) => value ? Math.round(parseFloat(value) * (value.endsWith('ms') ? 1 : 1000)) : null;
+  const phases = summary?.[2] ?? '';
+  const importMs = ms(/\bimport\s+(\d+(?:\.\d+)?m?s)\b/.exec(phases)?.[1]);
+  const testsMs = ms(/\btests\s+(\d+(?:\.\d+)?m?s)\b/.exec(phases)?.[1]);
+  return { schema: 1, label, attempt, ...hookTotals(path), importMs, testsMs, durationMs: ms(summary?.[1]) };
+}
+
 // Runs one attempt with stdin inherited, teeing stdout/stderr to temp files.
 // For go, stdout is `-json` events: each event's Output is re-printed so the
 // log reads like plain `go test -v`.
@@ -441,7 +474,9 @@ function runAttempt(command, { cwd, runner, label, attempt = 1, stallMinutes = n
     };
 
     const watch = stallMinutes !== null;
-    const child = spawn(command[0], command.slice(1), { cwd, stdio: ['inherit', 'pipe', 'pipe'], detached: watch });
+    const profilePath = ledgerRunner(runner, label) === 'vitest-integration' ? join(dir, 'profile.jsonl') : null;
+    const env = profilePath ? { ...process.env, BREEZE_INTEGRATION_PROFILE: profilePath } : process.env;
+    const child = spawn(command[0], command.slice(1), { cwd, env, stdio: ['inherit', 'pipe', 'pipe'], detached: watch });
     // In its own group the child no longer receives the terminal's or the
     // runner's signals with us, so forward them to the whole group. One
     // SIGKILL fallback per attempt, however many signals arrive: anything
@@ -533,6 +568,10 @@ function runAttempt(command, { cwd, runner, label, attempt = 1, stallMinutes = n
       const finish = () => {
         if (++closed < 2) return;
         const output = `${readFileSync(outPath, 'utf8')}\n${readFileSync(errPath, 'utf8')}`;
+        if (profilePath) {
+          const profile = integrationProfile(profilePath, output, label, attempt);
+          process.stdout.write(`integration-profile: ${JSON.stringify(profile)}\n`);
+        }
         rmSync(dir, { recursive: true, force: true });
         // A stalled run is a failure whatever the child exited with on SIGTERM.
         const exit = spawnError ? 127 : signal || interrupted || stalled ? null : code;
@@ -560,6 +599,7 @@ export function noRetryReason(first, { budgetSkipped = false } = {}) {
   if (first.buildFailed) return 'build_failed';
   if (first.raceDetected) return 'race';
   if (first.timedOut) return 'go_timeout';
+  if (first.schemaDrift) return 'schema_drift';
   if (first.failures.length === 0) return 'no_parsed_failures';
   if (budgetSkipped) return 'budget';
   return null;
@@ -576,6 +616,7 @@ const reportAttempt = (a) => {
     raceDetected: Boolean(a.raceDetected),
     timedOut: Boolean(a.timedOut),
     stalled: Boolean(a.stalled),
+    ...(a.schemaDrift && { schemaDrift: true }),
   };
 };
 
@@ -691,6 +732,9 @@ async function main(argv) {
   }
 
   if (first.code !== 0) {
+    if (p1.schemaDrift || secondResult?.schemaDrift) {
+      process.stdout.write(`::error title=Shared schema drift::${label}: the test changed the shared database schema. Fix the leak and rerun on a clean database.\n`);
+    }
     const noRetry = attempts === 2 ? null : noRetryReason(firstResult, { budgetSkipped });
     writeReport({ label, runner, attempts, verdict, first: firstResult, second: secondResult, noRetry });
   }

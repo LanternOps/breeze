@@ -3,16 +3,25 @@ import type { Context, Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
+import type { z } from 'zod';
 import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { runWithRequestStatementBudget } from '../../db/requestStatementBudget';
 import { getDbRequestStatementTimeoutMs } from '../../db/requestStatementTimeout';
-import { organizations, partners, portalBranding, portalUsers } from '../../db/schema';
+import { portalBranding, portalUsers } from '../../db/schema';
 import { getDummyPasswordHash, hashPassword, isPasswordStrong, verifyPassword } from '../../services/password';
-import { getEmailService } from '../../services/email';
+import { enqueueMailLink, mailLinkError, requestMailLink } from '../../services/mailLinks';
+import { noPortalPasswordReset, type PortalPasswordResetRequest } from '../../services/portalPasswordResetMail';
 import { getRedis } from '../../services/redis';
+import { warnRedisStoreError } from '../../services/redisStoreWarning';
+import { captureException } from '../../services/sentry';
 import { getActiveOrgTenant } from '../../services/tenantStatus';
 import { rateLimitIpKey } from '../../services/clientIp';
-import { portalAccountRateLimitKey } from '../../services/portal/rateLimit';
+import { authResponseFloorPromise } from '../auth/helpers';
+import {
+  portalAccountRateLimitKey,
+  portalAccountSourceRateLimitKey,
+  releaseRateLimitAttempt,
+} from '../../services/portal/rateLimit';
 import { resolveOrgTimezone } from '../../services/portal/timezone';
 import {
   loginSchema,
@@ -31,6 +40,7 @@ import {
 import {
   portalSessions,
   normalizeEmail,
+  capabilityRequestMeta,
   getClientIp,
   setPortalSessionCookies,
   clearPortalSessionCookies,
@@ -40,12 +50,10 @@ import {
   clearRateLimitKeys,
   buildPortalUserPayload,
   validatePortalCookieCsrfRequest,
-  buildPortalUrl,
   purgePortalSessionsForUsers,
 } from './helpers';
 import {
   consumePortalCapabilityToken,
-  issuePortalCapabilityToken,
   validatePortalCapability,
 } from './capabilityTokens';
 import { PortalAccountTransitionError, isPasswordEligible, planPortalAccountTransition } from '../../services/portalAccountState';
@@ -65,6 +73,7 @@ import { purgeClientAiSessionsForUsers } from '../../services/clientAiSessionSto
 import { portalSessionRevokedSql, revokePortalSessionDurably } from '../../services/portal/sessionRevocation';
 import { ANONYMOUS_ACTOR_ID, writeAuditEventAsync } from '../../services/auditEvents';
 import { portalLoginEmailEquals, portalLoginEmailMatchIsAmbiguous } from '../../services/portalLoginEmail';
+import { withPoolLane } from '../../middleware/poolLane';
 
 export const authRoutes = new Hono();
 const ALLOW_IN_MEMORY_PORTAL_STATE = !PORTAL_USE_REDIS;
@@ -111,6 +120,10 @@ async function purgeCachedPortalSession(token: string, userId: string, reason: s
 function isPortalAuthGateExemptPath(path: string): boolean {
   return path.endsWith('/auth/logout');
 }
+
+// The one body for every reset link the portal will not honour; the portal page
+// keys its "request a new link" offer on `code`, never on the wording.
+const PORTAL_RESET_LINK_INVALID = { error: 'Invalid or expired reset token', code: 'reset_link_invalid' } as const;
 
 const PORTAL_AUTH_AUDIT_ACTIONS = new Map<string, string>([
   ['/auth/login', 'portal.auth.login'],
@@ -191,6 +204,10 @@ async function isPortalPasswordResetEnabled(orgId: string): Promise<boolean> {
 const portalOrgNameSql = () => sql<string | null>`(select o.name from organizations o where o.id = ${portalUsers.orgId})`;
 
 export async function portalAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => portalAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function portalAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   sweepPortalState();
 
   const authHeader = c.req.header('Authorization');
@@ -210,18 +227,19 @@ export async function portalAuthMiddleware(c: Context, next: Next) {
 
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
-    if (!redis) {
-      if (process.env.NODE_ENV === 'production') {
-        return c.json({ error: 'Service temporarily unavailable' }, 503);
-      }
-    } else {
-      const raw = await redis.get(PORTAL_REDIS_KEYS.session(token));
-      if (raw) {
-        try {
-          sessionData = parseStoredPortalSession(JSON.parse(raw));
-        } catch (err) {
-          console.error('[portal] Failed to parse Redis session data:', (err as Error).message);
-        }
+    if (!redis) return c.json({ error: 'Service temporarily unavailable' }, 503);
+    let raw: string | null;
+    try {
+      raw = await redis.get(PORTAL_REDIS_KEYS.session(token));
+    } catch (error) {
+      warnRedisStoreError('[portal] Session lookup failed', error);
+      return c.json({ error: 'Service temporarily unavailable' }, 503);
+    }
+    if (raw) {
+      try {
+        sessionData = parseStoredPortalSession(JSON.parse(raw));
+      } catch (err) {
+        console.error('[portal] Failed to parse Redis session data:', (err as Error).message);
       }
     }
   }
@@ -512,9 +530,16 @@ authRoutes.post('/auth/login', zValidator('json', loginSchema), async (c) => {
   const normalizedEmail = normalizeEmail(email);
   const clientIp = getClientIp(c);
   const ipRateKey = `portal:login:ip:${rateLimitIpKey(clientIp)}`;
+  const accountSourceRateKey = portalAccountSourceRateLimitKey('login', normalizedEmail, rateLimitIpKey(clientIp));
   const accountRateKey = portalAccountRateLimitKey('login', normalizedEmail);
 
-  for (const rateKey of [ipRateKey, accountRateKey]) {
+  // Three buckets. The per-source and per-(address, source) buckets count
+  // every request. The per-address bucket (email alone, never the orgId) is
+  // the brake on guesses spread over many sources, so it must measure failed
+  // passwords only: the attempt is counted here, before the password is
+  // checked, so concurrent guesses each take their own slot, and it is given
+  // back below once the password proved correct.
+  for (const rateKey of [ipRateKey, accountSourceRateKey, accountRateKey]) {
     const rate = await checkRateLimit(rateKey, LOGIN_RATE_LIMIT);
     if (!rate.allowed) {
       c.header('Retry-After', String(rate.retryAfterSeconds));
@@ -572,12 +597,18 @@ authRoutes.post('/auth/login', zValidator('json', loginSchema), async (c) => {
 
   // Access policy (W3, inv. 8 / 11): an org whose effective policy has
   // switched password sign-in off answers exactly like a wrong password — the
-  // same 401 body, the same two rate-limit buckets already counted above, and
-  // no clear. Checked before the org/status 403s so a refusal never reveals
-  // org or account state either. No DB context is held on this public route.
+  // same 401 body, the same three rate-limit buckets already counted above
+  // (the per-address attempt is not given back), and no clear. Checked before
+  // the org/status 403s so a refusal never reveals org or account state
+  // either. No DB context is held on this public route.
   if (!await isPasswordSignInAllowedForOrg(user.orgId)) {
     return c.json({ error: 'Invalid email or password' }, 401);
   }
+
+  // The password was right: give back the per-address attempt counted above,
+  // so a refusal below for org, account or service state does not count
+  // toward the per-address limit.
+  await releaseRateLimitAttempt(accountRateKey);
 
   // Refuse a churned/archived/suspended org here, with a reason, instead of
   // minting a session the very next request would 403 and purge (#10934: the
@@ -607,7 +638,7 @@ authRoutes.post('/auth/login', zValidator('json', loginSchema), async (c) => {
 
   // accountRateKey is now keyed on email alone, so it already covers every
   // org this address might belong to — nothing further to resolve/clear here.
-  await clearRateLimitKeys([ipRateKey, accountRateKey]);
+  await clearRateLimitKeys([ipRateKey, accountSourceRateKey, accountRateKey]);
 
   return c.json({
     user: buildPortalUserPayload(user),
@@ -621,15 +652,35 @@ authRoutes.post('/auth/login', zValidator('json', loginSchema), async (c) => {
 });
 
 authRoutes.post('/auth/forgot-password', zValidator('json', forgotPasswordSchema), async (c) => {
+  // Every outcome (eligible, unknown or ineligible address, refusal, outage)
+  // answers no sooner than the shared auth response floor, started first and
+  // awaited on the way out, and the reset mail is sent off the request path,
+  // so response time does not show whether an address is a portal login.
+  const floorPromise = authResponseFloorPromise();
+  try {
+    return await forgotPasswordResponse(c, c.req.valid('json'));
+  } finally {
+    await floorPromise;
+  }
+});
+
+async function forgotPasswordResponse(c: Context, body: z.infer<typeof forgotPasswordSchema>) {
   sweepPortalState();
 
-  const { email, orgId } = c.req.valid('json');
+  const { email, orgId } = body;
   const normalizedEmail = normalizeEmail(email);
   const clientIp = getClientIp(c);
   const ipRateKey = `portal:forgot:ip:${rateLimitIpKey(clientIp)}`;
+  const accountSourceRateKey = portalAccountSourceRateLimitKey('forgot', normalizedEmail, rateLimitIpKey(clientIp));
   const accountRateKey = portalAccountRateLimitKey('forgot', normalizedEmail);
 
-  for (const rateKey of [ipRateKey, accountRateKey]) {
+  // The refusal every request can reach is keyed on the source and on the
+  // (address, source) pair, so requests naming someone else's address from
+  // elsewhere never refuse that person. The per-address bucket (email alone,
+  // never the orgId) caps the reset mails an address receives: it counts only
+  // requests that would send one, below, and its limit suppresses the mail
+  // behind the same uniform answer.
+  for (const rateKey of [ipRateKey, accountSourceRateKey]) {
     const rate = await checkRateLimit(rateKey, FORGOT_PASSWORD_RATE_LIMIT);
     if (!rate.allowed) {
       c.header('Retry-After', String(rate.retryAfterSeconds));
@@ -661,27 +712,8 @@ authRoutes.post('/auth/forgot-password', zValidator('json', forgotPasswordSchema
         // The reset token is bound to this generation (W2): a password change
         // or disable after issue invalidates it.
         authEpoch: portalUsers.authEpoch,
-        // The partner that owns this customer's org — the `support` stream's
-        // sender (spec §8.2). PUBLIC, UNAUTHENTICATED ROUTE: the id is derived
-        // from the org the portal_users row points at, never from the request
-        // body, whose only tenant input (`orgId`) is already constrained by the
-        // WHERE below. portal_users.org_id is NOT NULL with an FK to
-        // organizations, so the inner join never drops a row that the old query
-        // would have returned.
-        //
-        // This read MUST stay inside withSystemDbAccessContext. An
-        // unauthenticated request carries no DB access context, and
-        // organizations is org-axis: outside a context the query matches zero
-        // rows SILENTLY under forced RLS rather than raising, so a mocked-DB
-        // test cannot see the breakage. The live proof drives THIS route with
-        // no auth context and asserts the envelope that reaches the transport:
-        // __tests__/integration/portalPasswordResetPartnerLane.integration.test.ts.
-        partnerId: organizations.partnerId,
-        partnerName: partners.name,
       })
       .from(portalUsers)
-      .innerJoin(organizations, eq(organizations.id, portalUsers.orgId))
-      .leftJoin(partners, eq(partners.id, organizations.partnerId))
       .where(
         orgId
           ? and(eq(portalUsers.orgId, orgId), portalLoginEmailEquals(normalizedEmail), eq(portalUsers.authMethod, 'password'), eq(portalUsers.browserAccess, 'granted'))
@@ -711,40 +743,33 @@ authRoutes.post('/auth/forgot-password', zValidator('json', forgotPasswordSchema
     && user.browserAccess === 'granted'
     && await isPortalPasswordResetEnabled(user.orgId)
     && await isPasswordSignInAllowedForOrg(user.orgId);
-  const resetToken = user && resetEligible
-    ? await issuePortalCapabilityToken({ purpose: 'reset', portalUserId: user.id, orgId: user.orgId, email: user.email, authEpoch: user.authEpoch })
-    : null;
-  if (user && resetEligible && !resetToken) {
-    // Redis went away after the pre-check. The response stays the uniform
-    // success (no enumeration), so record that no email went out.
-    console.error('[portal] password reset token not issued (state backend unavailable)', { orgId: user.orgId });
+  const withinMailCap = user !== undefined && resetEligible
+    && (await checkRateLimit(accountRateKey, FORGOT_PASSWORD_RATE_LIMIT)).allowed;
+  if (user && resetEligible && !withinMailCap) {
+    // Operator signal only; the response is the same uniform 200.
+    console.warn('[portal] password reset not sent: the address reached its reset mail limit', { orgId: user.orgId });
   }
-  if (user && resetToken) {
-    const orgQuery = orgId ? `&orgId=${encodeURIComponent(orgId)}` : '';
-    const resetUrl = buildPortalUrl(`/reset-password?token=${encodeURIComponent(resetToken)}${orgQuery}`);
-    const emailService = getEmailService();
-
-    if (emailService) {
-      try {
-        await emailService.sendPasswordReset({
-          to: user.email,
-          resetUrl,
-          purpose: 'portal.password_reset',
-          // External (#12249): anyone can ask for a reset of any address.
-          trigger: 'external',
-          partnerId: user.partnerId ?? null,
-          partnerName: user.partnerName ?? null,
-        });
-      } catch (error) {
-        console.error('[portal] Failed to send password reset email:', error);
-      }
-    } else {
-      console.warn('[PortalAuth] Email service not configured; password reset email was not sent');
-    }
+  // Every address leaves a request of the same form; the link is made, and mailed,
+  // by the worker. So the answer does not wait for a mail provider, and a lost job
+  // or a killed process does not lose the mail (services/mailLinks).
+  const orgPage = orgId ?? '';
+  const request: PortalPasswordResetRequest = user && resetEligible && withinMailCap
+    ? { send: 1, email: user.email, portalUserId: user.id, orgId: user.orgId, authEpoch: user.authEpoch, orgPage }
+    : noPortalPasswordReset(normalizedEmail, orgPage);
+  let requestId: string;
+  try {
+    requestId = await requestMailLink({ purpose: 'portal_password_reset', address: normalizedEmail, mail: { ...request } });
+  } catch (error) {
+    // Nothing was accepted, so do not say it was: identical for every address.
+    const reported = mailLinkError('portal password reset request not stored', error);
+    console.error(reported.message);
+    captureException(reported);
+    return c.json({ error: 'Service temporarily unavailable' }, 503);
   }
+  await enqueueMailLink(requestId, 'portal_password_reset');
 
   return c.json({ success: true, message: 'If this email exists, a reset link will be sent.' });
-});
+}
 
 authRoutes.post('/auth/reset-password', zValidator('json', resetPasswordSchema), async (c) => {
   sweepPortalState();
@@ -776,16 +801,16 @@ authRoutes.post('/auth/reset-password', zValidator('json', resetPasswordSchema),
   // address, same auth_epoch (a password change or disable since issue
   // invalidates it), a password login, not disabled. A legacy {userId} token
   // from before W2 is refused here with the same generic 400.
-  const consumed = await consumePortalCapabilityToken('reset', token);
+  const consumed = await consumePortalCapabilityToken('reset', token, capabilityRequestMeta(c));
   if (!consumed) {
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+    return c.json(PORTAL_RESET_LINK_INVALID, 400);
   }
   const check = await validatePortalCapability('reset', consumed);
   if (!check.ok) {
     if (check.reason === 'org_unavailable') {
       return c.json({ error: PORTAL_ORG_UNAVAILABLE_MESSAGE, code: PORTAL_ORG_UNAVAILABLE_CODE }, 403);
     }
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+    return c.json(PORTAL_RESET_LINK_INVALID, 400);
   }
   const resetUser = check.user;
   const storedUserId = resetUser.id;
@@ -807,7 +832,7 @@ authRoutes.post('/auth/reset-password', zValidator('json', resetPasswordSchema),
       .returning({ id: portalUsers.id })
   );
   if (updated.length !== 1) {
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+    return c.json(PORTAL_RESET_LINK_INVALID, 400);
   }
 
   await clearRateLimitKeys([ipRateKey, tokenRateKey]);
@@ -868,7 +893,7 @@ authRoutes.post('/auth/accept-invite', zValidator('json', acceptInviteSchema), a
   // password-eligible, browser access granted, org active. Every refusal is
   // the generic invite 400 except an unavailable org, which only a holder of
   // an otherwise valid token can see.
-  const consumed = await consumePortalCapabilityToken('invite', token);
+  const consumed = await consumePortalCapabilityToken('invite', token, capabilityRequestMeta(c));
   if (!consumed) {
     return c.json({ error: 'Invalid or expired invite' }, 400);
   }

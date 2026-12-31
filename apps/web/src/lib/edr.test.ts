@@ -36,3 +36,9 @@ describe('fetchHuntressIncidents', () => {
     expect(url).not.toContain('orgId=');
   });
 });
+
+it('an answer without a list is a failed read, not "no threats"', async () => {
+  fetchWithAuth.mockResolvedValue(ok({}));
+  await expect(fetchS1Threats()).rejects.toThrow('no list');
+  await expect(fetchHuntressIncidents()).rejects.toThrow('no list');
+});

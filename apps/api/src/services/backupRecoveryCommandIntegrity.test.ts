@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
-  db: {},
+  db: { select: vi.fn() },
   hasDbAccessContext: () => true,
   withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
   withDbAccessContext: async (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
@@ -10,9 +10,11 @@ vi.mock('../db', () => ({
 
 import {
   RECOVERY_INTEGRITY_COMMAND_TYPES,
+  defaultRecoveryCommandIntegrityDeps,
   deliverRecoveryCommandIntegrity,
   type RecoveryCommandIntegrityDeps,
 } from './backupRecoveryCommandIntegrity';
+import { db } from '../db';
 import type { RestoreIntegrity } from './backupRestoreIntegrity';
 import type { StoredRestoreAuthorization } from './backupRestoreAuthorization';
 import { RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE, RESTORE_INTEGRITY_MESSAGES } from './backupRestoreGate';
@@ -48,9 +50,9 @@ function makeDeps(overrides: Partial<RecoveryCommandIntegrityDeps> = {}) {
     lookupDeviceOrg: vi.fn(async () => ORG),
     lookupDeviceIntegrityProtocol: vi.fn(async () => 2 as number | null | undefined),
     inOrgContext: vi.fn(async (_orgId: string, fn: () => Promise<unknown>) => fn()) as unknown as RecoveryCommandIntegrityDeps['inOrgContext'],
-    findSnapshotIds: vi.fn(async (_orgId: string, ref: string) => (ref === SNAP || ref === SNAPSHOT_DB_ID ? [SNAPSHOT_DB_ID] : [])),
+    findSnapshots: vi.fn(async (_orgId: string, ref: string) => (ref === SNAP || ref === SNAPSHOT_DB_ID ? [{ snapshotDbId: SNAPSHOT_DB_ID, coverageKind: null }] : [])),
     findRecovery: vi.fn(async (_orgId: string, recoveryId: string) =>
-      (recoveryId === RECOVERY ? { snapshotDbId: SNAPSHOT_DB_ID, deviceId: DEVICE } : null)),
+      (recoveryId === RECOVERY ? { snapshotDbId: SNAPSHOT_DB_ID, deviceId: DEVICE, coverageKind: null } : null)),
     findAuthorizations: vi.fn(async () => [] as StoredRestoreAuthorization[]),
     resolve: vi.fn(async (id: string) => (id === SNAPSHOT_DB_ID ? attested : null)),
     recordIntegrity: vi.fn(),
@@ -69,6 +71,25 @@ const ctx = (type: string, overrides: Record<string, unknown> = {}) => ({
 const rebuildPayload = () => ({ recoveryId: RECOVERY, token: 'enc:v1:token', server: 'https://api.example', identity: 'original' });
 
 describe('integrity on bare-metal recovery commands', () => {
+  it.each([
+    ['bmr_recover', { snapshotId: SNAP }],
+    ['bmr_recover', { recoveryId: RECOVERY }],
+    ['bare_metal_rebuild', rebuildPayload()],
+  ] as const)('refuses queued %s for an attested checkpoint at delivery (%j)', async (type, payload) => {
+    const row = { snapshotDbId: SNAPSHOT_DB_ID, deviceId: DEVICE, coverageKind: 'seed_checkpoint' };
+    const query = {
+      from: () => query, leftJoin: () => query, where: () => query, limit: async () => [row],
+    };
+    vi.mocked(db.select).mockReturnValueOnce(query as unknown as ReturnType<typeof db.select>);
+    const deps = makeDeps({
+      findSnapshots: defaultRecoveryCommandIntegrityDeps.findSnapshots,
+      findRecovery: defaultRecoveryCommandIntegrityDeps.findRecovery,
+    });
+    await expect(deliverRecoveryCommandIntegrity(payload, ctx(type), deps)).rejects.toThrow(/listed files only/i);
+    expect(deps.recordIntegrity).toHaveBeenCalledWith(type, 'refused', 'checkpoint_selective_only');
+    expect(deps.findAuthorizations).not.toHaveBeenCalled();
+  });
+
   it('covers bmr_recover and bare_metal_rebuild', () => {
     expect([...RECOVERY_INTEGRITY_COMMAND_TYPES].sort()).toEqual(['bare_metal_rebuild', 'bmr_recover']);
   });
@@ -78,7 +99,7 @@ describe('integrity on bare-metal recovery commands', () => {
     const payload = { recoveryToken: 'enc:v1:token', serverUrl: 'https://api.example', snapshotId: ref };
     const out = await deliverRecoveryCommandIntegrity(payload, ctx('bmr_recover'), deps);
     expect(out).toEqual({ ...payload, integrity: attestedBlock });
-    expect(deps.findSnapshotIds).toHaveBeenCalledWith(ORG, ref);
+    expect(deps.findSnapshots).toHaveBeenCalledWith(ORG, ref);
     expect(deps.inOrgContext).toHaveBeenCalledWith(ORG, expect.any(Function));
     expect(deps.recordIntegrity).toHaveBeenCalledWith('bmr_recover', 'attested', 'server_verified');
   });
@@ -165,7 +186,7 @@ describe('integrity on bare-metal recovery commands', () => {
     ['an ambiguous reference', { snapshotId: 'dup' }],
     ['an unknown recovery', { recoveryId: '99999999-9999-4999-8999-999999999999' }],
   ])('with %s the command is refused: its integrity cannot be decided', async (_name, payload) => {
-    const deps = makeDeps({ findSnapshotIds: vi.fn(async () => ['a', 'b']) });
+    const deps = makeDeps({ findSnapshots: vi.fn(async () => ['a', 'b'].map(snapshotDbId => ({ snapshotDbId, coverageKind: null }))) });
     const type = 'recoveryId' in payload ? 'bare_metal_rebuild' : 'bmr_recover';
     await expect(deliverRecoveryCommandIntegrity(payload, ctx(type), deps))
       .rejects.toThrow(RESTORE_INTEGRITY_MESSAGES.snapshot_unresolved);

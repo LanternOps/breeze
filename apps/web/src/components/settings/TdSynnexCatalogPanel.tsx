@@ -6,9 +6,11 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
-import { computeMarginBreakdown, priceFromCostMarkup, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
+import { computeMarginBreakdown, markupApplies, startPrice, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
 
 const MASKED = '********';
@@ -72,7 +74,8 @@ interface ImportForm {
   unitPrice: string;
   costBasis: string;
   markupPercent: string;
-  taxable: boolean;
+  /** What the user chose; null = the partner setting for hardware applies. */
+  taxable: boolean | null;
 }
 
 const EMPTY_CONFIG: ConfigForm = {
@@ -109,23 +112,20 @@ function configFromStatus(status: IntegrationStatus | null): ConfigForm {
 function productImportDefaults(
   product: TdSynnexProduct,
   defaultMarkupPct: number | null,
-  autoTaxHardware: boolean,
+  currency: string,
 ): ImportForm {
   const cost = product.cost ?? '';
-  const costNum = Number(cost);
-  // Apply the partner's default markup (over cost) to pre-fill the sell
-  // price when we have a numeric cost. Fall back to cost == price otherwise.
-  const hasMarkup = defaultMarkupPct != null && cost !== '' && Number.isFinite(costNum);
-  const unitPrice = hasMarkup ? String(priceFromCostMarkup(costNum, defaultMarkupPct)) : cost;
+  // A cost in another currency than the partner's gives no start price.
+  const comparable = marginGuard(product.currency, currency);
   return {
     name: product.name,
     sku: product.sku ?? product.manufacturerPartNumber ?? '',
     description: product.description ?? '',
-    unitPrice,
+    // This feed has no list price: without a markup the cost is the start price.
+    unitPrice: comparable ? startPrice(cost, null, defaultMarkupPct, currency) : '',
     costBasis: cost,
-    markupPercent: hasMarkup ? String(defaultMarkupPct) : '',
-    // Distributor imports are hardware; default taxable to the partner policy.
-    taxable: autoTaxHardware,
+    markupPercent: comparable && markupApplies(cost, defaultMarkupPct) ? String(defaultMarkupPct) : '',
+    taxable: null,
   };
 }
 
@@ -140,6 +140,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
+  // Set while the stored settings were not read: no form then, only Retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -155,24 +157,35 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
   // price (no conversion). No 'USD' fallback; null = unknown → no preview.
   const [partnerCurrency, setPartnerCurrency] = useState<string | null>(null);
   // Partner policy: do newly imported (hardware) items default to taxable?
-  const [autoTaxHardware, setAutoTaxHardware] = useState(true);
+  // null = not read, and then the server decides.
+  const [autoTaxHardware, setAutoTaxHardware] = useState<boolean | null>(null);
   const endpointReady = config.searchPath.trim().length > 0;
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
+  // `quiet` refreshes only the status beside a form that is already filled: it
+  // keeps unsaved edits, and a failure leaves what was read before.
+  const loadStatus = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await fetchWithAuth('/catalog/distributors/td-synnex/status');
       if (res.status === 401) {
         UNAUTHORIZED();
         return;
       }
-      if (!res.ok) throw new Error(t('tdSynnexCatalogPanel.failed'));
-      const body = (await res.json()) as { data: IntegrationStatus };
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(errBody?.error ?? '');
+      }
+      const body = (await res.json()) as { data?: IntegrationStatus } | null;
+      if (!body?.data) throw new Error('');
       setStatus(body.data);
-      setConfig(configFromStatus(body.data));
+      if (!quiet) setConfig(configFromStatus(body.data));
+      setLoadError(null);
     } catch (err) {
       console.error('[td-synnex] status load failed', err);
-      showToast({ message: t('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToLoad'), type: 'error' });
+      // The server's own reason, or nothing: the title already says what failed.
+      const message = err instanceof Error ? err.message : '';
+      if (quiet) showToast({ message: message || t('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToLoad'), type: 'error' });
+      else setLoadError(message);
     } finally {
       setLoading(false);
     }
@@ -259,7 +272,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
       setConfig(configFromStatus(result.data));
     } catch (err) {
       handleActionError(err, 'TD SYNNEX connection test failed.');
-      void loadStatus();
+      void loadStatus(true);
     } finally {
       setTesting(false);
     }
@@ -291,8 +304,11 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
 
   const openImport = (product: TdSynnexProduct) => {
     setDraftProduct(product);
-    setImportForm(productImportDefaults(product, defaultMarkupPct, autoTaxHardware));
+    setImportForm(productImportDefaults(product, defaultMarkupPct, partnerCurrency ?? ''));
   };
+
+  // Distributor imports are hardware: the partner setting applies until the user chooses.
+  const taxable = importForm?.taxable ?? autoTaxHardware;
 
   const importProduct = useCallback(async () => {
     if (!draftProduct || !importForm) return;
@@ -317,7 +333,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
               unitPrice,
               costBasis: toMoney(importForm.costBasis),
               markupPercent: toMoney(importForm.markupPercent),
-              taxable: importForm.taxable,
+              ...(taxable === null ? {} : { taxable }),
             },
           }),
         }),
@@ -333,13 +349,27 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
     } finally {
       setImporting(false);
     }
-  }, [draftProduct, importForm, onImported]);
+  }, [draftProduct, importForm, taxable, onImported]);
 
-  if (loading) {
-    return <p className="text-sm text-muted-foreground" data-testid="td-synnex-loading">{t('tdSynnexCatalogPanel.loadingTDSYNNEX')}</p>;
+  if (loading || loadError !== null) {
+    return (
+      <StateRegion key="region" label={t('tdSynnexCatalogPanel.tDSYNNEX')}>
+        {loading ? (
+          <p className="text-sm text-muted-foreground" data-testid="td-synnex-loading" data-state-loading="">{t('tdSynnexCatalogPanel.loadingTDSYNNEX')}</p>
+        ) : (
+          <ErrorState
+            title={t('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToLoad')}
+            message={loadError || undefined}
+            onRetry={() => void loadStatus()}
+            testId="td-synnex-load-error"
+          />
+        )}
+      </StateRegion>
+    );
   }
 
   return (
+    <StateRegion key="region" label={t('tdSynnexCatalogPanel.tDSYNNEX')}>
     <section className="space-y-4 border-t pt-6" data-testid="td-synnex-panel">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -568,7 +598,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                 {t('tdSynnexCatalogPanel.markupPercent')}<input value={importForm.markupPercent} onChange={(e) => setImportForm((f) => f && ({ ...f, markupPercent: e.target.value }))} inputMode="decimal" className="mt-1 w-full rounded-md border bg-background px-2.5 py-1.5 text-sm" data-testid="td-synnex-import-markup" />
               </label>
               <label className="flex items-end gap-2 text-sm">
-                <input type="checkbox" checked={importForm.taxable} onChange={(e) => setImportForm((f) => f && ({ ...f, taxable: e.target.checked }))} data-testid="td-synnex-import-taxable" />
+                <input type="checkbox" ref={(el) => { if (el) el.indeterminate = taxable === null; }} checked={taxable ?? false} onChange={(e) => setImportForm((f) => f && ({ ...f, taxable: e.target.checked }))} data-testid="td-synnex-import-taxable" />
                 {t('tdSynnexCatalogPanel.taxable')}</label>
               <div className="md:col-span-2" data-testid="td-synnex-import-enrich">
                 <p className="text-xs font-medium">{t('tdSynnexCatalogPanel.cleanUpNameAmpDescriptionWithAI')}</p>
@@ -589,8 +619,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
               </label>
             </div>
             {(() => {
-              const breakdown = computeMarginBreakdown(toMoney(importForm.costBasis), toMoney(importForm.unitPrice));
-              if (!breakdown || partnerCurrency === null) return null;
+              if (partnerCurrency === null || toMoney(importForm.costBasis) === null) return null;
+              // Also while the price is blank: it says why nothing was filled in.
               if (!marginGuard(draftProduct.currency, partnerCurrency)) {
                 return (
                   <p className="text-xs font-medium text-muted-foreground" data-testid="td-synnex-import-margin-unavailable">
@@ -598,6 +628,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                   </p>
                 );
               }
+              const breakdown = computeMarginBreakdown(toMoney(importForm.costBasis), toMoney(importForm.unitPrice));
+              if (!breakdown) return null;
               const negative = breakdown.profit < 0;
               return (
                 <p
@@ -634,5 +666,6 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
         )}
       </div>
     </section>
+    </StateRegion>
   );
 }

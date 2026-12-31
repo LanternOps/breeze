@@ -197,6 +197,23 @@ describe('TdSynnexEcExpressPanel', () => {
     expect(within(card).getByText('CA')).toBeTruthy();
   });
 
+  it.each([
+    ['a cost of 0 starts from the list price', { cost: 0 }, 'USD', '150.00'],
+    ['the start price has the minor unit of the currency', { cost: 1333, currency: 'JPY' }, 'JPY', '1666.00'],
+    ['a list price in another currency fills in no price', { currency: 'CAD' }, 'USD', ''],
+    ['a price whose currency cannot be compared is not filled in', { currency: 'USD' }, undefined, ''],
+    ['a feed without a currency counts as the currency of the partner', { currency: null }, 'USD', '125.00'],
+  ])('%s', async (_name, over, currencyCode, expected) => {
+    lookupResponse = jsonResponse({ data: [{ ...product, ...over }] });
+    meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode });
+    render(<TdSynnexEcExpressPanel />);
+    await screen.findByTestId('td-synnex-ec-panel');
+    fireEvent.change(screen.getByTestId('td-synnex-ec-lookup-query'), { target: { value: 'SNX-1' } });
+    fireEvent.click(screen.getByTestId('td-synnex-ec-lookup'));
+    const card = await screen.findByTestId('td-synnex-ec-result-SNX-1');
+    expect((within(card).getByTestId('td-synnex-ec-sell-price') as HTMLInputElement).value).toBe(expected);
+  });
+
   it('pre-fills the sell price from the partner default markup and shows the margin calc', async () => {
     lookupResponse = jsonResponse({ data: [product] });
     meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode: 'USD' });
@@ -235,6 +252,27 @@ describe('TdSynnexEcExpressPanel', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it.each([
+    ['taxed', () => jsonResponse({ autoTaxHardware: true, currencyCode: 'USD' }), { taxable: true }],
+    ['not taxed', () => jsonResponse({ autoTaxHardware: false, currencyCode: 'USD' }), { taxable: false }],
+    ['not readable', () => jsonResponse({ error: 'no' }, 500), {}],
+    ['not sent', () => jsonResponse({ currencyCode: 'USD' }), {}],
+  ])('hardware %s: the import sends the partner setting only when it was read', async (_name, me, expected) => {
+    meResponse = me();
+    lookupResponse = jsonResponse({ data: [product] });
+    render(<TdSynnexEcExpressPanel />);
+    await screen.findByTestId('td-synnex-ec-panel');
+    fireEvent.change(screen.getByTestId('td-synnex-ec-lookup-query'), { target: { value: 'SNX-1' } });
+    fireEvent.click(screen.getByTestId('td-synnex-ec-lookup'));
+    const card = await screen.findByTestId('td-synnex-ec-result-SNX-1');
+    fireEvent.change(within(card).getByTestId('td-synnex-ec-sell-price'), { target: { value: '125.00' } });
+    fireEvent.click(within(card).getByTestId('td-synnex-ec-import'));
+    const post = () => fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex-ec/import');
+    await waitFor(() => expect(post()).toBeTruthy());
+    const { item } = JSON.parse((post()![1] as { body: string }).body) as { item: { taxable?: boolean } };
+    expect('taxable' in item ? { taxable: item.taxable } : {}).toEqual(expected);
+  });
+
   describe('feed currency (multi-currency wave 3)', () => {
     const importBody = () => {
       const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex-ec/import');
@@ -270,6 +308,7 @@ describe('TdSynnexEcExpressPanel', () => {
 
     it('posts the feed currency uppercased, never coerced to USD', async () => {
       const card = await lookupAndImport({ ...product, currency: 'cad' });
+      fireEvent.change(within(card).getByTestId('td-synnex-ec-sell-price'), { target: { value: '125.00' } });
       fireEvent.click(within(card).getByTestId('td-synnex-ec-import'));
       await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/catalog/distributors/td-synnex-ec/import', expect.objectContaining({ method: 'POST' })));
       expect(importBody().product.currency).toBe('CAD');
@@ -283,5 +322,70 @@ describe('TdSynnexEcExpressPanel', () => {
       expect(Object.prototype.hasOwnProperty.call(body.product, 'currency')).toBe(true);
       expect(body.product.currency).toBeNull();
     });
+  });
+});
+
+describe('TdSynnexEcExpressPanel: settings that were not read', () => {
+  const puts = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+  const stored = {
+    data: {
+      ...statusPayload.data,
+      credentials: { email: '********', password: '********', customerNo: '********' },
+    },
+  };
+  let status: Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    status = jsonResponse({ error: 'Boom' }, 500);
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('/orgs/partners/me')) return Promise.resolve(jsonResponse({}));
+      if (url.includes('/config')) return Promise.resolve(jsonResponse(stored));
+      if (url.includes('/test')) return Promise.resolve(jsonResponse({ error: 'no' }, 422));
+      return Promise.resolve(status);
+    });
+  });
+
+  it('shows the error with Retry and no form, and Retry brings the stored values', async () => {
+    render(<TdSynnexEcExpressPanel />);
+    expect(await screen.findByTestId('td-synnex-ec-load-error')).toHaveTextContent('Boom');
+    expect(screen.queryByTestId('td-synnex-ec-save')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-ec-customer-no')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-ec-status-label')).toBeNull();
+
+    status = jsonResponse(stored);
+    fireEvent.click(screen.getByTestId('td-synnex-ec-load-error-retry'));
+    expect(await screen.findByTestId('td-synnex-ec-customer-no')).toHaveValue('********');
+    expect(screen.getByTestId('td-synnex-ec-enabled')).toBeChecked();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('treats a 200 without settings as a failed read', async () => {
+    status = jsonResponse({});
+    render(<TdSynnexEcExpressPanel />);
+    expect(await screen.findByTestId('td-synnex-ec-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('td-synnex-ec-save')).toBeNull();
+  });
+
+  it('sends only the credential that was changed', async () => {
+    status = jsonResponse(stored);
+    render(<TdSynnexEcExpressPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-ec-email'), { target: { value: 'new@msp.test' } });
+    fireEvent.click(screen.getByTestId('td-synnex-ec-save'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({
+      enabled: true, region: 'US', credentials: { email: 'new@msp.test' },
+    });
+  });
+
+  it('keeps unsaved edits when the read after a failed test fails', async () => {
+    status = jsonResponse(stored);
+    render(<TdSynnexEcExpressPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-ec-email'), { target: { value: 'new@msp.test' } });
+    status = jsonResponse({ error: 'Boom' }, 500);
+    fireEvent.click(screen.getByTestId('td-synnex-ec-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('td-synnex-ec-test')).toBeEnabled());
+    expect(screen.getByTestId('td-synnex-ec-email')).toHaveValue('new@msp.test');
   });
 });

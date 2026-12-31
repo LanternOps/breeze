@@ -32,6 +32,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { BACKUP_APP_CACHE_EXCLUSIONS } from '@breeze/shared';
 import './setup';
 import { getTestDb } from './setup';
 import {
@@ -53,7 +54,7 @@ import {
   configPolicyBackupSettings,
   configPolicyAssignments,
 } from '../../db/schema/configurationPolicies';
-import { backupConfigs, backupJobs } from '../../db/schema/backup';
+import { backupConfigs, backupJobs, backupProfiles } from '../../db/schema/backup';
 import {
   resolveBackupConfigForDevice,
   resolveAllBackupAssignedDevices,
@@ -78,6 +79,8 @@ async function seedBackupPolicy(opts: {
   /** Override the legacy top-level `paths` column independently of `targets`. */
   legacyPaths?: string[];
   targets?: Record<string, unknown>;
+  /** Profile-linked link (#14580 cases): the settings row names this profile. */
+  backupProfileId?: string;
   assignment: {
     level: 'organization' | 'site' | 'device_group' | 'device' | 'partner';
     targetId: string;
@@ -91,13 +94,16 @@ async function seedBackupPolicy(opts: {
     .insert(configurationPolicies)
     .values({ orgId, name: `${opts.name} ${sfx}` })
     .returning({ id: configurationPolicies.id });
-  const [link] = await tdb
+  // One transaction: the deferred backup link/settings parity trigger checks a
+  // profile-linked link against its settings row at commit.
+  const link = await tdb.transaction(async (tx) => {
+  const [inserted] = await tx
     .insert(configPolicyFeatureLinks)
-    .values({ configPolicyId: policy!.id, featureType: 'backup' })
+    .values({ configPolicyId: policy!.id, featureType: 'backup', featurePolicyId: opts.backupProfileId ?? null })
     .returning({ id: configPolicyFeatureLinks.id });
 
-  await tdb.insert(configPolicyBackupSettings).values({
-    featureLinkId: link!.id,
+  await tx.insert(configPolicyBackupSettings).values({
+    featureLinkId: inserted!.id,
     orgId,
     schedule: { frequency: 'daily', time: '03:00' },
     retention: {},
@@ -105,6 +111,9 @@ async function seedBackupPolicy(opts: {
     backupMode: 'file',
     targets: opts.targets ?? (opts.paths ? { paths: opts.paths } : {}),
     destinationConfigId: backupConfigId,
+    backupProfileId: opts.backupProfileId ?? null,
+  });
+  return inserted;
   });
 
   await tdb.insert(configPolicyAssignments).values({
@@ -413,7 +422,8 @@ describe('#6001 file-mode dispatch never ships an empty path list', () => {
     const targets = await resolveBackupTargets('file', { paths: [WINDOWS_PATH] }, deviceId);
     expect(targets).toHaveLength(1);
     expect(targets[0]!.commandType).toBe('backup_run');
-    expect(targets[0]!.payload).toEqual({ paths: [WINDOWS_PATH] });
+    // #14580: application caches are skipped unless the policy turns it off.
+    expect(targets[0]!.payload).toEqual({ paths: [WINDOWS_PATH], excludes: [...BACKUP_APP_CACHE_EXCLUSIONS] });
   });
 
   it('dispatch builds a non-empty backup_run payload from the winning link', async () => {
@@ -542,3 +552,87 @@ async function loadBackupConfig(): Promise<typeof backupConfigs.$inferSelect> {
     .where(eq(backupConfigs.id, backupConfigId));
   return cfg!;
 }
+
+describe('#14580 a dispatched file backup skips application caches unless the policy turns it off', () => {
+  async function dispatchedExcludes(linkId: string): Promise<unknown> {
+    const jobId = await seedLegacyJob(linkId);
+    const cfg = await loadBackupConfig();
+    const prepared = await withSystemDbAccessContext(() =>
+      __testOnly.prepareBackupDispatchTargets(
+        { type: 'dispatch-backup', jobId, configId: backupConfigId, orgId, deviceId },
+        cfg
+      )
+    );
+    expect(prepared.status).toBe('ok');
+    const command = prepared.status === 'ok' ? prepared.prepared[0]!.command : null;
+    return (command?.payload as { excludes?: unknown }).excludes;
+  }
+
+  it('a settings row saved before the setting existed carries the built-in list after its own patterns', async () => {
+    const linkId = await seedBackupPolicy({
+      name: 'Pre-14580 row',
+      targets: { paths: [WINDOWS_PATH], excludes: ['*.log'] },
+      assignment: { level: 'organization', targetId: orgId },
+    });
+    expect(await dispatchedExcludes(linkId)).toEqual(['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS]);
+  });
+
+  it("a settings row with the setting off carries only the policy's own patterns", async () => {
+    const linkId = await seedBackupPolicy({
+      name: 'Caches backed up',
+      targets: { paths: [WINDOWS_PATH], excludes: ['*.log'], skipAppCaches: false },
+      assignment: { level: 'organization', targetId: orgId },
+    });
+    expect(await dispatchedExcludes(linkId)).toEqual(['*.log']);
+  });
+});
+
+describe('#14580 a profile-linked link carries the setting through both resolvers', () => {
+  async function seedProfileLink(targets: Record<string, unknown>): Promise<void> {
+    const [profile] = await getTestDb()
+      .insert(backupProfiles)
+      .values({
+        orgId,
+        name: `Files ${sfx} ${Math.random()}`,
+        selections: { file: { enabled: true, paths: [WINDOWS_PATH], excludes: ['*.log'] } },
+      })
+      .returning({ id: backupProfiles.id });
+    await seedBackupPolicy({
+      name: 'Profile link',
+      backupProfileId: profile!.id,
+      targets,
+      assignment: { level: 'organization', targetId: orgId },
+    });
+  }
+
+  async function fileSpecTargets() {
+    const manual = await withDbAccessContext(orgContext, () => resolveBackupConfigForDevice(deviceId));
+    const swept = await withSystemDbAccessContext(() => resolveAllBackupAssignedDevices(orgId));
+    const fromManual = manual?.selectionSpecs?.find((spec) => spec.backupMode === 'file')?.targets;
+    const fromSweep = swept
+      .find((entry) => entry.deviceId === deviceId)
+      ?.selectionSpecs?.find((spec) => spec.backupMode === 'file')?.targets;
+    return { fromManual, fromSweep };
+  }
+
+  it('off on the link: both resolvers put skipAppCaches=false on the file spec', async () => {
+    await seedProfileLink({ skipAppCaches: false });
+    const { fromManual, fromSweep } = await fileSpecTargets();
+    for (const targets of [fromManual, fromSweep]) {
+      expect(targets).toEqual({ paths: [WINDOWS_PATH], excludes: ['*.log'], skipAppCaches: false });
+    }
+    // And the worker then sends only the profile's own patterns.
+    const dispatched = await resolveBackupTargets('file', fromSweep!, deviceId);
+    expect(dispatched[0]!.payload.excludes).toEqual(['*.log']);
+  });
+
+  it('absent on the link: the file spec has no key, and the worker adds the built-in list', async () => {
+    await seedProfileLink({});
+    const { fromManual, fromSweep } = await fileSpecTargets();
+    for (const targets of [fromManual, fromSweep]) {
+      expect(targets).toEqual({ paths: [WINDOWS_PATH], excludes: ['*.log'] });
+    }
+    const dispatched = await resolveBackupTargets('file', fromSweep!, deviceId);
+    expect(dispatched[0]!.payload.excludes).toEqual(['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS]);
+  });
+});

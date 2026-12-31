@@ -41,7 +41,8 @@ import (
 // opens over it without taking it down (prompt_native.go draw,
 // noticeKeptUp). A notice the agent's card limiter made list-only
 // (prompt_show rateLimited) is one notification and never a dialog, unless it
-// is already in its last useful minute (deliverRateLimitedNotice). A held
+// is already in its last useful minute or offers an action beyond OK
+// (deliverRateLimitedNotice). A held
 // notice that then waits for the screen tells the agent visible:false once
 // (reportNotVisible). A notice's deadline is otherwise its list
 // lifetime, made for Assist's list (24 h), and never a dialog's. Untagged
@@ -415,8 +416,8 @@ func announcementText(p ipc.PromptShow) string {
 // prompt_presented, visible only when the notification was shown and the
 // session accepts notifications now (Windows quiet hours, nobody present or
 // full screen silence it). A notification the OS refuses is not retried. A
-// notice inside its last useful minute never gets here (draw keeps its own
-// rules). The notice is remembered as ended, so a later update is recorded;
+// notice inside its last useful minute or with an action beyond OK never
+// gets here (draw keeps its own rules). The notice is remembered as ended, so a later update is recorded;
 // a repeat of the same or an older rev raises nothing.
 func (r *nativePromptRenderer) deliverRateLimitedNotice(p ipc.PromptShow) {
 	m, err := buildNativePromptModel(p, r.now(), nil)

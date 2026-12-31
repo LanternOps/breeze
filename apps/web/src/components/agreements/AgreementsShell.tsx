@@ -33,7 +33,7 @@ export default function AgreementsShell({ tab, children }: AgreementsShellProps)
       <p className="text-sm text-muted-foreground" data-testid="agreements-shell-description">
         {t('contracts.templatesTab.description')}
       </p>
-      <nav className="flex gap-1 border-b" aria-label={t('agreements.tabs.templates')}>
+      <nav className="flex gap-1 border-b" aria-label={t('agreements.tabs.label')}>
         {TABS.map((item) => {
           const active = item.id === tab;
           return (

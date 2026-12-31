@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { canonicalizeHrefForSchemeCheck } from '@breeze/shared';
 
 export interface RichTextEditorProps {
   /** Current HTML value (already constrained to the sanitizer subset). */
@@ -23,7 +24,11 @@ export interface RichTextEditorProps {
 // accepted here and then silently stripped server-side; a custom isAllowedUri is
 // the only way to actually reject them in the editor.
 function isHttpOrHttpsUri(uri: string): boolean {
-  const trimmed = uri.trim();
+  // Browsers drop tabs, newlines and other characters at or below U+0020 when
+  // they parse a URL, so `java\tscript:` is a `javascript:` link. The scheme is
+  // read from the same canonical form the server's sanitizer uses, so the
+  // editor and the server accept and refuse the same links.
+  const trimmed = canonicalizeHrefForSchemeCheck(uri);
   // Protocol-relative (`//evil.example`) carries no scheme but still navigates
   // off-origin under the page's own scheme. The server rejects it
   // (richTextSanitize.ts allowProtocolRelative:false), so reject it here too —

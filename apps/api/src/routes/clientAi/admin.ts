@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
 import { readWithPartnerAxisVisibility } from '../../db/partnerAxisRead';
 import { clientAiOrgPolicies, clientAiTenantMappings } from '../../db/schema/clientAi';
-import { partners } from '../../db/schema/orgs';
+import { organizations, partners } from '../../db/schema/orgs';
 import { authMiddleware, requireMfa, requirePermission } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { PERMISSIONS } from '../../services/permissions';
@@ -24,13 +24,13 @@ import { lockPortalEntraOrgMappings } from '../../services/portalEntraTenantProo
 import { auditPortalPasswordFallback } from '../../services/portalPasswordFallback';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { putPolicySchema, putTenantMappingSchema } from './schemas';
+import { onlyRetryablePatternCheckIssues } from '@breeze/shared/validators';
 import { clientAiAdminOrgRoutes } from './adminOrgs';
 import { clientAiAdminSessionRoutes } from './adminSessions';
 import { clientAiAdminUsageRoutes } from './adminUsage';
 import { clientAiAdminTemplateRoutes } from './adminTemplates';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 /**
  * MSP-facing admin surface for Breeze AI for Office (spec §9, consumed by the
  * Plan-4 dashboard): tenant mapping + per-org policy. Mirrors routes/m365.ts:
@@ -131,9 +131,11 @@ clientAiAdminRoutes.put(
     }
     const orgId = resolveScopedOrgId(auth, c.req.param('orgId'));
     if (!orgId) return c.json({ error: 'Organization not found' }, 404);
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const { entraTenantId } = c.req.valid('json');
     const now = new Date();
 
@@ -244,7 +246,13 @@ clientAiAdminRoutes.get('/orgs/:orgId/policy', requireOrgsRead, async (c) => {
   if (!orgId) return c.json({ error: 'Organization not found' }, 404);
 
   const policy = await getOrgPolicy(orgId);
-  return c.json({ policy });
+  // The editor says whose policy it changes.
+  const [org] = await db
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .limit(1);
+  return c.json({ policy, orgName: org?.name ?? null });
 });
 
 /**
@@ -275,7 +283,15 @@ clientAiAdminRoutes.put(
   '/orgs/:orgId/policy',
   requireOrgsWrite,
   requireMfa(),
-  zValidator('json', putPolicySchema),
+  zValidator('json', putPolicySchema, (result, c) => {
+    // DLP custom-rule checks share a per-turn time budget across requests.
+    // A refusal only because it was spent says nothing about the patterns:
+    // answer "try again", not a validation error.
+    if (!result.success && onlyRetryablePatternCheckIssues(result.error.issues)) {
+      c.header('Retry-After', '1');
+      return c.json({ error: 'Pattern checks are busy. Try again in a moment.', code: 'pattern_check_busy' }, 503);
+    }
+  }),
   async (c) => {
     const auth = c.get('auth');
     if (!canMutateOrgWideGovernance(auth)) {
@@ -283,6 +299,8 @@ clientAiAdminRoutes.put(
     }
     const orgId = resolveScopedOrgId(auth, c.req.param('orgId'));
     if (!orgId) return c.json({ error: 'Organization not found' }, 404);
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const body = c.req.valid('json');
     const now = new Date();

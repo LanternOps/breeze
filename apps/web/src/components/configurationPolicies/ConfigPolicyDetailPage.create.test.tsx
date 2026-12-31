@@ -185,6 +185,16 @@ afterEach(() => {
 });
 
 describe('create mode on the page shell (C1)', () => {
+  it('a person who may not write policies is told so, with a way back, and gets no form', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'read' }], canManagePartnerWide: true };
+    render(<ConfigPolicyDetailPage />);
+    expect(await screen.findByTestId('config-policy-record-forbidden')).toHaveTextContent(
+      'Your role can read configuration policies but not create them.',
+    );
+    expect(screen.getByTestId('config-policy-record-forbidden-action')).toHaveAttribute('href', '/configuration-policies');
+    expect(screen.queryByTestId('config-policy-feature-panel')).toBeNull();
+  });
+
   it('nothing is created until the first feature save', async () => {
     await renderCreate();
     fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Workstations' } });
@@ -195,6 +205,22 @@ describe('create mode on the page shell (C1)', () => {
     await act(async () => {});
     expect(writes()).toEqual([]);
     expect(screen.getByTestId('patch-tab-editor')).toHaveAttribute('data-policy-id', '');
+  });
+
+  it('asks before a typed name is lost, and no longer once the policy exists', async () => {
+    const asksToStay = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    await renderCreate();
+    expect(asksToStay()).toBe(false);
+    fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Workstations' } });
+    expect(asksToStay()).toBe(true);
+    fireEvent.click(screen.getByTestId('config-policy-rail-tab-patch'));
+    fireEvent.click(await screen.findByTestId('patch-save'));
+    await waitFor(() => expect(screen.queryByTestId('config-policy-create-header')).toBeNull());
+    await waitFor(() => expect(asksToStay()).toBe(false));
   });
 
   it('the first save creates the policy inactive, then saves the feature', async () => {
@@ -214,6 +240,18 @@ describe('create mode on the page shell (C1)', () => {
     expect(window.location.hash).toBe('#patch');
     await waitFor(() => expect(screen.queryByTestId('config-policy-create-header')).toBeNull());
     expect(screen.getByTestId('config-policy-status-pill')).toHaveTextContent('Inactive');
+  });
+
+  it('the open editor stays mounted while the page becomes the record of the new policy (#14904)', async () => {
+    mockApi();
+    render(<ConfigPolicyDetailPage />);
+    fireEvent.change(await screen.findByTestId('config-policy-create-name'), { target: { value: 'New policy' } });
+    const editor = screen.getByTestId('patch-tab-editor');
+    fireEvent.input(screen.getByTestId('patch-field'), { target: { value: 'edited' } });
+    fireEvent.click(screen.getByTestId('patch-save'));
+    expect(await screen.findByTestId('config-policy-record-header')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-create-header')).toBeNull();
+    expect(screen.getByTestId('patch-tab-editor')).toBe(editor);
   });
 
   it('a failed feature save leaves an inactive policy and says so', async () => {

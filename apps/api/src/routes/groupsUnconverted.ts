@@ -41,7 +41,8 @@ import {
 } from '../jobs/savedFilterConversion';
 import { deviceGroupIdsTakenByAnyOwner } from '../services/deviceGroupOwnership';
 import { PG_UUID_REGEX } from '../utils/uuid';
-import { readOrgRuleGroups, type OrgRuleGroup } from '../services/groupFilterRefs';
+import { orgRuleIndex, readOrgRuleGroups, type OrgRuleIndex } from '../services/groupFilterRefs';
+import { storedRuleForResponse } from '../services/deviceGroupFilterShape';
 
 /** At most this many unconverted rows are examined per request. */
 export const UNCONVERTED_LIST_MAX_ROWS = 500;
@@ -81,6 +82,7 @@ export interface UnconvertedSavedFilter {
   orgId: string;
   name: string;
   description: string | null;
+  /** The stored rule; null when it nests deeper than `MAX_STORED_RULE_DEPTH` (listed `invalid_filter`). */
   conditions: unknown;
   reason: SavedFilterSkipReason;
   details: string[];
@@ -154,15 +156,18 @@ export async function listUnconvertedSavedFilters(
   const partnerOf = new Map(orgs.map((org) => [org.id, org.partnerId]));
   // One read for every row: is the id already a device group, of any owner.
   const takenIds = await deviceGroupIdsTakenByAnyOwner(rows.map((row) => row.id));
-  const rulesByOrg = new Map<string, readonly OrgRuleGroup[]>();
+  // One rule-group read and one reference graph per organization, shared by its rows.
+  const indexByOrg = new Map<string, OrgRuleIndex>();
 
   const listed: UnconvertedSavedFilter[] = [];
   for (const row of rows) {
-    const { updatedAtRaw, ...item } = row;
-    let orgRules = rulesByOrg.get(row.orgId);
-    if (!orgRules) {
-      orgRules = await readOrgRuleGroups(row.orgId);
-      rulesByOrg.set(row.orgId, orgRules);
+    const { updatedAtRaw, ...stored } = row;
+    // A rule too deep to serialize is listed with its rule as null (`invalid_filter`).
+    const item = { ...stored, conditions: storedRuleForResponse(stored.conditions) };
+    let orgIndex = indexByOrg.get(row.orgId);
+    if (!orgIndex) {
+      orgIndex = orgRuleIndex(await readOrgRuleGroups(row.orgId));
+      indexByOrg.set(row.orgId, orgIndex);
     }
     // A savepoint per row, the catch outside it: one row whose classification
     // throws deterministically is listed as such and does not fail the
@@ -170,7 +175,7 @@ export async function listUnconvertedSavedFilters(
     let classification: SavedFilterClassification;
     try {
       classification = await withDbTransaction(() => classifySavedFilter(row, partnerOf.get(row.orgId) ?? null, {
-        orgRules, idTaken: takenIds.has(row.id),
+        orgIndex, idTaken: takenIds.has(row.id),
       }));
     } catch (error) {
       if (isTransientClassificationError(error)) throw error;

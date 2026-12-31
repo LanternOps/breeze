@@ -124,6 +124,14 @@ export async function groupRow(id: string) {
   return row;
 }
 
+/**
+ * `confirmReviewChange` for a save that moves `groupIds` into or out of review
+ * (#13824 C7), bound to each group's current revision.
+ */
+export async function confirmReview(groupIds: string[], direction: 'enter' | 'exit') {
+  return Promise.all(groupIds.map(async (groupId) => ({ groupId, direction, revision: (await groupRow(groupId))!.filterRevision })));
+}
+
 export async function groupByName(orgId: string, name: string) {
   return withSystemDbAccessContext(() => db.select().from(deviceGroups)
     .where(and(eq(deviceGroups.orgId, orgId), eq(deviceGroups.name, name))));

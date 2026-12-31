@@ -28,6 +28,7 @@ import { rateLimitRetryAfterMs, rateLimitSourceOf } from '../../services/account
 import { getAccountingProvider } from '../../services/accounting/providerRegistry';
 import type { AccountingProviderId } from '../../services/accounting/types';
 import { writeRouteAudit } from '../../services/auditEvents';
+import { auditOwedDeletesDiscarded } from './owedDeletesAudit';
 import { captureException, captureMessage } from '../../services/sentry';
 
 /**
@@ -133,29 +134,17 @@ export async function finalizeConnection(c: RouteCtx, input: {
   const realmChanged = prior.known && prior.realmId !== null && prior.realmId !== realmId;
   if (realmChanged) {
     try {
-      const { mappingsDeleted, owedPaymentDeletes } = await withSystemDbAccessContext(
+      const { mappingsDeleted, owedPaymentDeletes, owedInvoiceVoids } = await withSystemDbAccessContext(
         () => resetConnectionForRealmChange(db, connection.id, partnerId),
       );
       // Same rule as the disconnect route: the reset cannot be blocked (the new
-      // grant is already live), and the remote ids of the payment deletes it
-      // discards are all a human has left to reconcile with. They name Payments
-      // in the OLD company file, which is exactly why they cannot simply be
+      // grant is already live), and the ids of the payment deletes and invoice
+      // voids it discards are all a human has left to reconcile with. They name
+      // documents in the OLD company file, which is exactly why they cannot simply be
       // retained.
-      if (owedPaymentDeletes.count > 0) {
-        writeRouteAudit(c, {
-          orgId: null,
-          action: 'accounting.connection.owed_deletes_discarded',
-          resourceType: 'accounting_connection',
-          resourceId: connection.id,
-          result: 'failure',
-          details: {
-            provider,
-            reason: 'realm_changed',
-            count: owedPaymentDeletes.count,
-            remoteEntityIds: owedPaymentDeletes.remoteEntityIds,
-          },
-        });
-      }
+      auditOwedDeletesDiscarded(c, {
+        provider, connectionId: connection.id, reason: 'realm_changed', owed: owedPaymentDeletes, owedInvoiceVoids,
+      });
       console.warn(`[accounting] ${label} realm changed on reconnect; mappings and CDC cursor cleared`, {
         partnerId, provider, mappingsDeleted,
       });

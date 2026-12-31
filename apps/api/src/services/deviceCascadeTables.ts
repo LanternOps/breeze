@@ -165,6 +165,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // #11736: snapshots reference the checkpoint header (ON DELETE RESTRICT), so it goes after backup_snapshots.
   // Its entries table has no device_id and cascades from the header.
   'backup_tree_checkpoints',
+  'backup_seed_series',
   'backup_jobs', 'backup_snapshot_retirements',
   // Application backup & DR
   'sql_instances', 'local_vaults', 'hyperv_vms',
@@ -178,7 +179,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // (ON DELETE SET NULL), so delete the state rows before the episodes.
   'monitor_device_state', 'monitor_episodes',
   'agent_health_observations', 'software_inventory_observations',
-  'device_group_memberships', 'group_membership_log',
+  'device_group_admissions', 'device_group_memberships', 'group_membership_log',
   'device_hardware',
   'device_hardware_components',
   'device_hardware_events',
@@ -234,6 +235,11 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'device_function_assessments',
   // Patches
   'device_patches', 'patch_job_results', 'patch_rollbacks',
+  // Third-party patch outcomes (#14129). The broken-install record names its opening
+  // outcome ((opened_outcome_id, org_id), NO ACTION on delete), so it goes first; it also
+  // cascades from devices. The outcomes carry no device key (history that stays with the
+  // source org on a move), so this list is the only thing that reclaims them.
+  'device_broken_installs', 'patch_install_outcomes',
   // Deployments & software
   'deployment_devices', 'deployment_results', 'software_inventory',
   'software_compliance_status', 'software_policy_audit', 'software_remediation_requests',
@@ -277,6 +283,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Endpoint messaging (#8742 W02): receipts before deliveries (receipts ->
   // deliveries FK, ON DELETE CASCADE either way).
   'endpoint_message_receipts', 'endpoint_message_deliveries',
+  // BitLocker restart event receipts (#12321).
+  'restart_bitlocker_event_receipts',
   // Endpoint live chat (#8743 W03): messages before conversations (messages ->
   // conversations FK, ON DELETE CASCADE either way).
   'endpoint_conversation_messages', 'endpoint_conversations',

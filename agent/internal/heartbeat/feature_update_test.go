@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/config"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/winupdate"
 )
@@ -149,9 +148,7 @@ func TestProductVersionFor(t *testing.T) {
 // outcome changes; the steady-state re-assert drops to DEBUG. Enforcement
 // itself (the registry call) still runs on every beat.
 func TestApplyFeatureUpdateConfig_LogsInfoOnlyOnChange(t *testing.T) {
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	orig := applyTargetRelease
 	t.Cleanup(func() { applyTargetRelease = orig })
@@ -241,9 +238,7 @@ func TestApplyFeatureUpdateConfig_LogsInfoOnlyOnChange(t *testing.T) {
 // An admin-owned GPO pin is left as-found; its version lives only in Reason,
 // so a change to it must still be reported at INFO.
 func TestApplyFeatureUpdateConfig_AdminGPOChangeLogsInfo(t *testing.T) {
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	orig := applyTargetRelease
 	t.Cleanup(func() { applyTargetRelease = orig })

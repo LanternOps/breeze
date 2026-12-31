@@ -9,9 +9,11 @@ import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { apiKeys, users } from '../db/schema';
 import { getRedis, rateLimiter } from '../services';
 import { getActiveOrgTenant } from '../services/tenantStatus';
+import { managedOrgRefusalForType } from '../services/unassignedPool/protectedOrg';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from '../services/apiKeyAuthorization';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
+import { withPoolLane } from './poolLane';
 
 export interface ApiKeyContext {
   apiKey: {
@@ -124,6 +126,10 @@ export function isApiKeyCreatorEpochStale(
  * 7. Sets the API key context for route handlers
  */
 export async function apiKeyAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => apiKeyAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function apiKeyAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const apiKeyHeader = c.req.header('X-API-Key');
 
   if (!apiKeyHeader) {
@@ -197,6 +203,14 @@ export async function apiKeyAuthMiddleware(c: Context, next: Next) {
   const ownerTenant = await getActiveOrgTenant(apiKey.orgId);
   if (!ownerTenant) {
     throw new HTTPException(401, { message: 'API key owner is not active' });
+  }
+
+  // Keys are refused at mint, update and rotate in an org Breeze manages (the
+  // partner's Quick Support org, the holding org). A key that already exists
+  // there (minted before that refusal) is refused here too, for human and
+  // service-principal keys alike.
+  if (managedOrgRefusalForType(ownerTenant.orgType)) {
+    throw new HTTPException(401, { message: 'API key owner organization is managed by Breeze' });
   }
 
   // SR2-15 (PR 5): service-principal keys (principalType === 'service') skip

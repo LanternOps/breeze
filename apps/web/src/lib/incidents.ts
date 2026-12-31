@@ -1,9 +1,13 @@
 import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { runAction } from './runAction';
 import type { EdrDetectionDto } from '@breeze/shared';
 import type { S1Threat, HuntressIncident } from './edr';
 
 export type IncidentSeverity = 'p1' | 'p2' | 'p3' | 'p4';
+export type IncidentStatus = 'detected' | 'analyzing' | 'contained' | 'recovering' | 'closed';
+/** What the status route takes. Closing has a route of its own, with a summary. */
+export type IncidentStep = Exclude<IncidentStatus, 'detected' | 'closed'>;
 
 export interface CreateIncidentInput {
   orgId: string;
@@ -83,21 +87,49 @@ export function edrDetectionToIncident(d: EdrDetectionDto): CreateIncidentInput 
 
 export async function promoteToIncident(
   input: CreateIncidentInput,
-  opts: { suppressErrorToast?: (status: number, code: string | undefined) => boolean } = {},
+  opts: {
+    errorFallback?: string;
+    suppressErrorToast?: (status: number, code: string | undefined) => boolean;
+  } = {},
 ): Promise<{ id: string }> {
   return runAction<{ id: string }>({
     suppressErrorToast: opts.suppressErrorToast,
     request: () =>
-      fetchWithAuth('/incidents', {
+      fetchForOrg(input.orgId, '/incidents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       }),
-    errorFallback: 'Failed to create incident',
-    // No successMessage: the caller navigates to /incidents/{id} on success,
-    // and that view transition unmounts the ToastContainer before a toast
-    // would render (it would be silently dropped). The navigation is the
-    // confirmation.
+    errorFallback: opts.errorFallback ?? 'Failed to create incident',
+    // No successMessage: the caller tells. One that navigates to
+    // /incidents/{id} cannot toast, for that view transition unmounts the
+    // ToastContainer before the toast would render; the navigation is its
+    // confirmation. One that stays links to the incident.
     parseSuccess: (data) => data as { id: string },
   });
 }
+
+/** What the toast says of an action on an incident. */
+interface OutcomeCopy {
+  success: string;
+  failed: string;
+}
+
+const postToIncident = (id: string, path: 'status' | 'notes' | 'close', body: unknown, copy: OutcomeCopy): Promise<unknown> =>
+  runAction({
+    request: () =>
+      fetchWithAuth(`/incidents/${encodeURIComponent(id)}/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    errorFallback: copy.failed,
+    successMessage: copy.success,
+  });
+
+export const changeIncidentStatus = (id: string, status: IncidentStep, copy: OutcomeCopy) => postToIncident(id, 'status', { status }, copy);
+
+export const addIncidentNote = (id: string, text: string, copy: OutcomeCopy) => postToIncident(id, 'notes', { text }, copy);
+
+export const closeIncident = (id: string, texts: { summary: string; lessonsLearned?: string }, copy: OutcomeCopy) =>
+  postToIncident(id, 'close', texts, copy);

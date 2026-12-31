@@ -1,8 +1,8 @@
 /**
- * The exported recipient operations (full-control W18 PR B, #6789) with the AI
- * tool's options: Decision 5's delivery gate on every add and convert, and
- * convert limited to an address already in config.emailRecipients. The REST
- * paths (no options) stay covered by recipients.test.ts, unchanged.
+ * The exported recipient operations (full-control W18 PR B, #6789), shared by
+ * the route and the AI tool: the delivery gate on every add and convert, and
+ * convert limited to an address already in config.emailRecipients. The route
+ * wiring is covered by recipients.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -98,6 +98,11 @@ vi.mock('../../services/permissions', () => ({
     (perms?.permissions ?? []).some((p: any) => (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*')),
 }));
 vi.mock('./helpers', () => ({ getReportWithOrgCheck: state.getReport }));
+vi.mock('./recipientRestamp', () => ({
+  lockReportForRecipientChange: vi.fn(async () => true),
+  restampAfterRecipientChange: vi.fn(async () => true),
+  restampForRecipientChange: vi.fn(async () => 'restamped'),
+}));
 vi.mock('../../services/contacts/crud', () => ({ createContact: state.createContact }));
 vi.mock('../../services/contacts/audit', () => ({ contactCreateAuditEvent: vi.fn(), writeContactAudit: vi.fn() }));
 
@@ -139,11 +144,15 @@ describe('addReportRecipient with the tool delivery gate (Decision 5)', () => {
     expect(state.inserted).toEqual([]);
   });
 
-  it('plain definition: allowed with export + MFA; without the option (REST) reports:write alone suffices', async () => {
+  it('plain definition: allowed with export + MFA; reports:write alone is refused with or without the option', async () => {
     state.getReport.mockResolvedValue(plain);
     state.results = [[{ id: CONTACT_ID }], [{ id: CONTACT_ID }]];
     expect((await addReportRecipient(REPORT_ID, auth, ALL, { contactId: CONTACT_ID }, { requireDeliveryGate: true })).ok).toBe(true);
-    expect((await addReportRecipient(REPORT_ID, auth, WRITE_ONLY, { contactId: CONTACT_ID })).ok).toBe(true);
+    expect((await addReportRecipient(REPORT_ID, auth, ALL, { contactId: CONTACT_ID })).ok).toBe(true);
+    expect(await addReportRecipient(REPORT_ID, auth, WRITE_ONLY, { contactId: CONTACT_ID }))
+      .toMatchObject({ ok: false, status: 403 });
+    expect(await addReportRecipient(REPORT_ID, auth, WRITE_ONLY, { contactId: CONTACT_ID }, { requireDeliveryGate: true }))
+      .toMatchObject({ ok: false, status: 403 });
   });
 
   it('a contact from another org is NOT_FOUND and nothing is written', async () => {
@@ -171,7 +180,7 @@ describe('addReportRecipient with the tool delivery gate (Decision 5)', () => {
     expect(await addReportRecipient(REPORT_ID, auth, ALL, { contactId: CONTACT_ID }, { requireDeliveryGate: true }))
       .toEqual({ ok: false, status: 409, body: { error: 'report_type_system_managed', type: 'ai_org_narrative' } });
     state.getReport.mockResolvedValue({ ...plain, type: 'ar_aging' });
-    expect(await convertReportRecipient(REPORT_ID, auth, ALL, { email: 'a@x.test' }, 'user-1', { requireDeliveryGate: true, requireLegacyAddress: true }))
+    expect(await convertReportRecipient(REPORT_ID, auth, ALL, { email: 'a@x.test' }, 'user-1'))
       .toEqual({ ok: false, status: 409, body: { error: 'report_type_partner_only_delivery', type: 'ar_aging' } });
     expect(state.inserted).toEqual([]);
   });
@@ -207,7 +216,7 @@ describe('convertReportRecipient with the tool options (Decision 5)', () => {
   it('an address not in config.emailRecipients is refused under the lock, and nothing is written', async () => {
     state.getReport.mockResolvedValue(plain);
     state.lockedConfig = { emailRecipients: ['someone@x.test'] };
-    expect(await convertReportRecipient(REPORT_ID, auth, ALL, { email: 'Dana@X.test' }, 'user-1', { requireDeliveryGate: true, requireLegacyAddress: true }))
+    expect(await convertReportRecipient(REPORT_ID, auth, ALL, { email: 'Dana@X.test' }, 'user-1'))
       .toEqual({ ok: false, status: 409, body: RECIPIENT_NOT_A_LEGACY_ADDRESS });
     expect(state.locks).toEqual(['update']);
     expect(state.createContact).not.toHaveBeenCalled();
@@ -220,7 +229,7 @@ describe('convertReportRecipient with the tool options (Decision 5)', () => {
     state.lockedConfig = { emailRecipients: [' dana@x.test ', 'other@x.test'] };
     state.results = [[]];
     state.createContact.mockResolvedValue({ id: CONTACT_ID, name: null, email: 'dana@x.test', isPrimary: false, roles: [] });
-    const out = await convertReportRecipient(REPORT_ID, auth, ALL, { email: 'Dana@X.test' }, 'user-1', { requireDeliveryGate: true, requireLegacyAddress: true });
+    const out = await convertReportRecipient(REPORT_ID, auth, ALL, { email: 'Dana@X.test' }, 'user-1');
     expect(out.ok && out.value.createdContact?.id).toBe(CONTACT_ID);
     expect(out.ok && out.value.orgId).toBe(ORG_ID);
     expect(state.updated).toEqual([expect.objectContaining({ config: { emailRecipients: ['other@x.test'] } })]);
@@ -228,7 +237,7 @@ describe('convertReportRecipient with the tool options (Decision 5)', () => {
 
   it('without reports:export the gate refuses before the transaction opens', async () => {
     state.getReport.mockResolvedValue(plain);
-    expect(await convertReportRecipient(REPORT_ID, auth, WRITE_ONLY, { email: 'a@x.test' }, 'user-1', { requireDeliveryGate: true, requireLegacyAddress: true }))
+    expect(await convertReportRecipient(REPORT_ID, auth, WRITE_ONLY, { email: 'a@x.test' }, 'user-1'))
       .toEqual({ ok: false, status: 403, body: GATE_BODY });
     expect(state.transactions).toBe(0);
   });

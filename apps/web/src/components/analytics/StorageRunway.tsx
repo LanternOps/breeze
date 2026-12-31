@@ -5,14 +5,17 @@ import {
   STORAGE_RUNWAY_WINDOWS,
   type StorageRunwayResponse,
   type StorageRunwayRow,
-  type StorageRunwayWindowParam,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { useHashState } from '../../lib/useHashState';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
+import { throwIfNotOk } from '../../lib/httpError';
 import { formatNumber } from '../../lib/i18n/format';
 import { formatStorage } from '../devices/storage/storageSize';
 import { EntityLink } from '../shared/EntityLink';
 import { EmptyState } from '../shared/EmptyState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
 import {
   daysBetween,
@@ -21,8 +24,8 @@ import {
   formatPaceMonthly,
   utcToday,
 } from '../devices/storage/storageCardModel';
+import { DEFAULT_ANALYTICS_VIEW, keepInAddress, parseAnalyticsHash, type AnalyticsView, type RunwayWindow } from './analyticsHash';
 
-type RunwayWindow = StorageRunwayWindowParam;
 const WINDOWS = STORAGE_RUNWAY_WINDOWS;
 const PAGE_SIZE = 25;
 /** Inside this many days a projected date also says how many days are left (spec §8.2). */
@@ -32,7 +35,7 @@ const FRESH_FORECAST_DAYS = 1;
 
 type LoadState =
   | { status: 'loading' }
-  | { status: 'error' }
+  | { status: 'error'; error: LoadError }
   | { status: 'loaded'; response: StorageRunwayResponse };
 
 // --- Response validation -------------------------------------------------
@@ -109,17 +112,24 @@ export function parseStorageRunwayResponse(json: unknown): StorageRunwayResponse
 
 /**
  * Fleet list of volumes projected to fill, soonest first, from the nightly
- * stored forecasts (disk space over time, #13090). The window and the page are
- * component state: the Analytics page already owns the hash for its tab.
+ * stored forecasts (disk space over time, #13090). The window and the page
+ * stand in the hash beside the Analytics page's own part (`analyticsHash.ts`).
  */
 export default function StorageRunway({ refreshToken }: { refreshToken: number }): JSX.Element {
   const { t } = useTranslation(['reports', 'common']);
-  const [windowDays, setWindowDays] = useState<RunwayWindow>('90');
-  const [page, setPage] = useState(1);
+  // Null until the address was read, so its window and page are the first asked for.
+  const [view, setView] = useHashState<Pick<AnalyticsView, 'within' | 'page'> | null>(null, parseAnalyticsHash);
+  const { within: windowDays, page } = view ?? DEFAULT_ANALYTICS_VIEW;
+  const viewRead = view !== null;
+  const show = useCallback((change: Partial<Pick<AnalyticsView, 'within' | 'page'>>) => {
+    keepInAddress(change);
+    setView(parseAnalyticsHash(window.location.hash));
+  }, [setView]);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const requestRef = useRef<CancellableRequest | null>(null);
 
   const load = useCallback(async () => {
+    if (!viewRead) return;
     // A newer load supersedes the one in flight; its late response is dropped.
     requestRef.current?.cancel();
     const request = createCancellableRequest();
@@ -130,36 +140,33 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
         `/analytics/storage-runway?withinDays=${windowDays}&page=${page}&limit=${PAGE_SIZE}`,
         { signal: request.signal },
       );
-      if (!response.ok) throw new Error(`Storage runway request failed with ${response.status}`);
+      throwIfNotOk(response);
       const parsed = parseStorageRunwayResponse(await response.json());
       if (request.cancelled) return;
       // Rows can leave the list between page loads (a nightly run, a device
       // moved): an emptied later page goes back to the first instead of
       // showing a blank table.
       if (parsed.data.length === 0 && page > 1) {
-        setPage(1);
+        show({ page: 1 });
         return;
       }
       setState({ status: 'loaded', response: parsed });
     } catch (err) {
       if (request.cancelled) return;
       console.error('[StorageRunway] failed to load the storage runway', err);
-      setState({ status: 'error' });
+      setState({ status: 'error', error: loadErrorFromThrown(err) ?? { kind: 'error', retryable: true } });
     } finally {
       request.settle();
     }
     // refreshToken is a dependency only so the page's refresh reruns the load.
-  }, [windowDays, page, refreshToken]);
+  }, [viewRead, windowDays, page, show, refreshToken]);
 
   useEffect(() => {
     void load();
     return () => requestRef.current?.cancel();
   }, [load]);
 
-  const chooseWindow = (option: RunwayWindow) => {
-    setWindowDays(option);
-    setPage(1);
-  };
+  const chooseWindow = (option: RunwayWindow) => show({ within: option, page: 1 });
 
   const today = utcToday();
 
@@ -322,7 +329,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
                 type="button"
                 data-testid="storage-runway-prev"
                 disabled={!hasPrevious}
-                onClick={() => setPage(pagination.page - 1)}
+                onClick={() => show({ page: pagination.page - 1 })}
                 className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('analytics.storageRunway.previous')}
@@ -331,7 +338,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
                 type="button"
                 data-testid="storage-runway-next"
                 disabled={!hasNext}
-                onClick={() => setPage(pagination.page + 1)}
+                onClick={() => show({ page: pagination.page + 1 })}
                 className="h-9 rounded-md border px-3 text-sm font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('analytics.storageRunway.next')}
@@ -382,19 +389,12 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
             </div>
           </div>
         ) : state.status === 'error' ? (
-          <div
-            data-testid="storage-runway-error"
-            className="flex flex-col items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-6 text-center"
-          >
-            <p className="text-sm text-destructive">{t('analytics.storageRunway.loadError')}</p>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              {t('common:actions.retry')}
-            </button>
-          </div>
+          <LoadErrorState
+            error={state.error}
+            title={t('analytics.storageRunway.loadError')}
+            onRetry={() => void load()}
+            testId="storage-runway-error"
+          />
         ) : (
           renderList(state.response)
         )}

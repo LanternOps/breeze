@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 import '@/lib/i18n';
 import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
@@ -12,6 +13,7 @@ import { CreateVulnTicketModal } from './CreateVulnTicketModal';
 import { usePermissions } from '../../lib/permissions';
 import { handleActionError } from '../../lib/runAction';
 import { formatPercent } from '@/lib/i18n/format';
+import { formatDate } from '@/lib/dateTimeFormat';
 import {
   bulkAcceptVulnRisk,
   bulkMitigateVulns,
@@ -21,7 +23,11 @@ import {
   reopenVuln,
   type CveDevicesPayload,
 } from '../../lib/api/vulnerabilities';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 
 const ACTION_BTN =
   'inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
@@ -55,9 +61,10 @@ export function CveDrawer({
   onActionComplete: () => void;
 }) {
   const { t } = useTranslation('vulnerabilities');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [payload, setPayload] = useState<CveDevicesPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<LoadError | null>(null);
+  // What `payload` was read for: it outlives a failed refresh of the same record only.
+  const readFor = useRef<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<'remediate' | 'accept' | 'mitigate' | 'ticket' | 'reopen' | null>(null);
   const [modal, setModal] = useState<'remediate' | 'accept' | 'mitigate' | null>(null);
@@ -75,18 +82,33 @@ export function CveDrawer({
   const canMitigate = can('devices', 'write');
   const canCreateTicket = can('tickets', 'write');
 
+  // Only the last read's answer is shown.
+  const reads = useRef(0);
   const load = useCallback(async () => {
-    setError(null);
+    const mine = ++reads.current;
+    if (readFor.current !== cveId) setFailure(null);
     try {
       const p = await fetchCveDevices(cveId);
+      if (mine !== reads.current) return;
       setPayload(p);
+      readFor.current = cveId;
+      setFailure(null);
       // Pre-select only OPEN findings — they're the actionable ones; accepted/mitigated/patched rows start unchecked.
       setSelected(new Set(p.findings.filter((f) => f.status === 'open').map((f) => f.deviceVulnerabilityId)));
     } catch (err) {
-      setPayload(null);
-      setError(err instanceof Error ? err.message : stableT('cveDrawer.errors.load'));
+      if (mine !== reads.current) return;
+      const next = loadErrorFromThrown(err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!next) return;
+      if (readFor.current !== cveId || next.kind === 'forbidden' || next.kind === 'notFound') {
+        readFor.current = null;
+        setPayload(null);
+      }
+      // What was ticked may have changed on the server: it is ticked anew once read.
+      setSelected(new Set());
+      setFailure(next);
     }
-  }, [cveId, stableT]);
+  }, [cveId]);
 
   useEffect(() => {
     void load();
@@ -106,12 +128,12 @@ export function CveDrawer({
   const selectedDeviceCount = new Set(selectedFindings.map((f) => f.deviceId)).size;
 
   // All/none toggle for the pre-checked findings list — deselecting a large
-  // pre-selection one checkbox at a time is unreasonable.
-  const allSelected = payload !== null && payload.findings.length > 0 && payload.findings.every((f) => selected.has(f.deviceVulnerabilityId));
-  const toggleAll = () => {
-    if (!payload) return;
-    setSelected(allSelected ? new Set() : new Set(payload.findings.map((f) => f.deviceVulnerabilityId)));
-  };
+  // pre-selection one checkbox at a time is unreasonable. It covers the open
+  // findings only: the actions are sent for every ticked one, and an accepted
+  // or patched finding is ticked only by a deliberate click on its own row.
+  const openIds = (payload?.findings ?? []).filter((f) => f.status === 'open').map((f) => f.deviceVulnerabilityId);
+  const allSelected = openIds.length > 0 && openIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected(new Set(allSelected ? [] : openIds));
 
   const runBulk = useCallback(
     async (kind: 'remediate' | 'accept' | 'mitigate' | 'ticket', action: () => Promise<unknown>, fallback: string) => {
@@ -166,17 +188,15 @@ export function CveDrawer({
   return (
     <Drawer open onClose={onClose} title={title} width="max-w-xl" dataTestId="vuln-cve-drawer" closeDisabled={busy !== null}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {error && (
-          <div
-            data-testid="vuln-drawer-error"
-            className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-          >
-            <p>{error}</p>
-            <button type="button" data-testid="vuln-drawer-retry" className="mt-2 text-sm font-medium underline" onClick={() => void load()}>
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
+        <StateRegion label={cveId} className="empty:hidden">
+          {!failure && !payload && <LoadingState layout="block" testId="vuln-drawer-loading" />}
+          {failure && !payload && (
+            <LoadErrorState error={failure} onRetry={() => { setFailure(null); void load(); }} title={t('cveDrawer.errors.load')} testId="vuln-drawer-error" />
+          )}
+          {failure && payload && (
+            <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="vuln-drawer-stale" retryTestId="vuln-drawer-stale-retry" />
+          )}
+        </StateRegion>
 
         {payload && (
           <>
@@ -194,9 +214,9 @@ export function CveDrawer({
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.knownExploited')}</dt>
                 <dd>{payload.cve.knownExploited ? <KevBadge /> : t('common:labels.no')}</dd>
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.published')}</dt>
-                <dd>{payload.cve.publishedAt ? new Date(payload.cve.publishedAt).toLocaleDateString() : '—'}</dd>
+                <dd>{payload.cve.publishedAt ? formatDate(payload.cve.publishedAt) : '—'}</dd>
                 <dt className="text-muted-foreground">{t('cveDrawer.meta.modified')}</dt>
-                <dd>{payload.cve.modifiedAt ? new Date(payload.cve.modifiedAt).toLocaleDateString() : '—'}</dd>
+                <dd>{payload.cve.modifiedAt ? formatDate(payload.cve.modifiedAt) : '—'}</dd>
               </dl>
               {referenceUrls(payload.cve.references).length > 0 && (
                 <ul className="space-y-1 text-xs">
@@ -222,7 +242,7 @@ export function CveDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t('cveDrawer.sections.devices', { count: payload.findings.length })}
                 </h3>
-                {payload.findings.length > 0 && (
+                {openIds.length > 0 && (
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
                     <input
                       type="checkbox"
@@ -262,7 +282,9 @@ export function CveDrawer({
                       className="h-4 w-4 rounded border"
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{f.deviceName}</span>
+                      <span className="flex min-w-0 font-medium">
+                        <EntityLink kind="device" id={f.deviceId} name={f.deviceName} />
+                      </span>
                       <span className="block truncate text-xs text-muted-foreground">{f.orgName ?? ''}</span>
                     </span>
                     <FindingStatus status={f.status} acceptedUntil={f.acceptedUntil} />
@@ -372,7 +394,7 @@ export function CveDrawer({
           onSubmit={(bulkPayload) => {
             setModalError(null);
             if (modal === 'remediate') {
-              void runBulk('remediate', () => remediateVuln(selectedIds), t('cveDrawer.errors.scheduleRemediation'));
+              void runBulk('remediate', () => remediateVuln(selectedIds, undefined, selectedFindings.map((f) => f.deviceId)), t('cveDrawer.errors.scheduleRemediation'));
             } else if (modal === 'accept') {
               void runBulk(
                 'accept',

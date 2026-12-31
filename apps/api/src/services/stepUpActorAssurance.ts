@@ -34,6 +34,20 @@ export async function lockActorAssurance(
     mfaEpoch: users.mfaEpoch,
     status: users.status,
   }).from(users).where(eq(users.id, auth.user.id)).limit(1).for('share');
+  return actorAssuranceHolds(actor, auth, binding);
+}
+
+/**
+ * The predicate `lockActorAssurance` applies to the actor row it locked, for a
+ * writer that has to take the actor's `users` row in a different lock order
+ * (the member move, #12683 spec D6 step 2, locks both people's rows together).
+ * The caller must hold a lock on `actor` for the result to stay true.
+ */
+export function actorAssuranceHolds(
+  actor: { authEpoch: number; mfaEpoch: number; status: string } | undefined,
+  auth: Pick<AuthContext, 'token'>,
+  binding: Pick<StepUpGrantBinding, 'authEpoch' | 'mfaEpoch'>,
+): boolean {
   return actor?.status === 'active'
     && actor.authEpoch === binding.authEpoch
     && actor.mfaEpoch === binding.mfaEpoch

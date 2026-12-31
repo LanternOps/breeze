@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const shared = vi.hoisted(() => ({
@@ -162,6 +163,29 @@ describe('c2c backup worker queue validation', () => {
     }));
     expect(enqueueC2cSync).toHaveBeenCalledWith('job-1', 'config-1', 'org-1');
     vi.useRealTimers();
+  });
+
+  it.each([[1200], [['12:00']], [{ at: '12:00' }]])('skips and names a configuration whose schedule time is %j', async (time) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-24T12:01:00.000Z'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const id = randomUUID();
+    const config = (configId: string, schedule: unknown) => ({ id: configId, orgId: 'org-1', isActive: true, schedule });
+    const rows = [
+      config('config-a', { frequency: 'daily', time: '12:00' }), config(id, { frequency: 'daily', time }),
+      config('config-b', { frequency: 'daily', time: '12:00' }), config('config-none', null),
+    ];
+    vi.mocked(createC2cSyncJobIfIdle).mockResolvedValue({ job: { id: 'job-1' } as any, created: true });
+    createC2cWorker();
+    for (let tick = 0; tick < 2; tick += 1) {
+      vi.mocked(db.select).mockImplementationOnce(() => createSelectWhereChain(rows) as any);
+      expect(await shared.processorRef({ data: { type: 'check-schedules' } })).toEqual({ enqueued: 2 });
+    }
+    expect(vi.mocked(enqueueC2cSync).mock.calls.slice(0, 2).map((call) => call[1])).toEqual(['config-a', 'config-b']);
+    expect(error.mock.calls).toEqual([[
+      `[Schedules] cloud_backup_config ${id}: the stored schedule cannot be evaluated (malformed_schedule); it does not run until it is corrected`,
+    ]]);
+    error.mockRestore();
   });
 
   it.each([

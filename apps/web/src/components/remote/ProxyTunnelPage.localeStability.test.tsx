@@ -9,7 +9,7 @@ import { fetchWithAuth } from '@/stores/auth';
 // each feeds an effect. A `languageChanged` (fired after hydration for every
 // saved non-English locale) therefore restarted the status poll AND minted a
 // fresh http-ticket, pointing the iframe at a new URL under a loaded session.
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const TUNNEL_ID = 'tunnel-123';

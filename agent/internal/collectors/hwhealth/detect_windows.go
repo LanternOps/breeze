@@ -5,9 +5,13 @@ package hwhealth
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
-func wellKnownDirs() []string {
+// wellKnownDirs lists the vendors' own install folders. The three in the drive
+// root are searched only for the tool they are named after.
+func wellKnownDirs(names []string) []string {
 	dirs := []string{}
 	for _, key := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
 		root := os.Getenv(key)
@@ -25,5 +29,11 @@ func wellKnownDirs() []string {
 			dirs = append(dirs, filepath.Join(root, suffix))
 		}
 	}
-	return append(dirs, `C:\storcli`, `C:\perccli`, `C:\MegaCli`)
+	for _, dir := range []string{`C:\storcli`, `C:\perccli`, `C:\MegaCli`} {
+		tool := strings.ToLower(filepath.Base(dir))
+		if slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(strings.ToLower(name), tool) }) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }

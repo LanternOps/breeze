@@ -21,7 +21,7 @@ Every tool is addressed as `<slug>__<name>`, where the slug is yours (`hudu__get
 
 <Steps>
 
-1. Go to **AI → Tool Sources** and choose **Add source**.
+1. Go to **Settings → AI → Tool Sources** and choose **Add source**.
 
 2. Give it a display name. The slug is derived from the name and stays editable until you save — lowercase letters and digits, up to 24 characters.
 
@@ -62,6 +62,8 @@ On a source's detail page each tool shows its proposed tier, its effective tier,
 - **Review needed** — the upstream definition changed since you last looked. The tool keeps working at the tier you set, and the flag clears when you set its tier again (confirming the new definition is still worth that approval bar). Toggling it off and on does not clear it.
 - **Removed upstream** — the server no longer lists it. It cannot be re-enabled; it reappears on its own if the server offers it again.
 - **Name not usable** — the tool's name cannot be addressed as `<slug>__<name>` (too long, or characters Breeze cannot route). It can never resolve, so it cannot be enabled.
+
+To enable several tools, tick them and choose **Enable selected**. Breeze asks once: how many tools you are enabling, which of them can change something in the connected system, and which are set to read-only in Breeze. Read-only here is the tier someone set. Breeze does not check what a call does at the provider, so for an OpenAPI source the question also shows each tool's method and path. If a colleague changes one of the tools while the question is open, Breeze enables nothing, says what changed and asks again. A tool that is already enabled, or that needs review, cannot be ticked.
 
 **Enable all reads** turns on every Tier-1 tool at once; **Disable all** is the fast way back.
 
@@ -109,7 +111,7 @@ Breeze skips an operation rather than guess at how to call it. Skipped operation
 
 ### Refreshing
 
-Breeze does not poll the document. After the vendor changes their API, open the source and choose **Re-discover tools**.
+Breeze does not poll the document. After the vendor changes their API, choose **Re-discover tools** in the menu of its row, or on its page.
 
 ## Troubleshooting
 

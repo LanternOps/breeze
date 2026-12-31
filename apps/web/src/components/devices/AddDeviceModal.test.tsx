@@ -120,6 +120,16 @@ describe('AddDeviceModal', () => {
     vi.unstubAllGlobals();
   });
 
+  it('initialSiteId selects that site instead of the first', () => {
+    render(<AddDeviceModal isOpen onClose={vi.fn()} initialSiteId={SITE_B.id} />);
+    expect((screen.getByLabelText('Site') as HTMLSelectElement).value).toBe(SITE_B.id);
+  });
+
+  it('an initialSiteId that is not one of the org sites falls back to the first site', () => {
+    render(<AddDeviceModal isOpen onClose={vi.fn()} initialSiteId="site-other-999" />);
+    expect((screen.getByLabelText('Site') as HTMLSelectElement).value).toBe(SITE_A.id);
+  });
+
   it('renders site selector with org sites', () => {
     render(<AddDeviceModal isOpen onClose={vi.fn()} />);
 

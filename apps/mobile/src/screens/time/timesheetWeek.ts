@@ -73,6 +73,20 @@ export function dayLabel(dateOnly: string): string {
   return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
 }
 
+/** `09:05` on the phone's clock, or nothing for a value that is no date. */
+export function startTimeLabel(startedAt: string): string {
+  const date = new Date(startedAt);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** `Mon 8 Jun, 09:05`, or nothing for a value that is no date. */
+export function dayTimeLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${dayLabel(toDateOnly(date))}, ${startTimeLabel(iso)}`;
+}
+
 export function weekRangeLabel(weekStart: string): string {
   const start = fromDateOnly(weekStart);
   const end = fromDateOnly(shiftWeek(weekStart, 0));

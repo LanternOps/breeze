@@ -59,7 +59,7 @@
  */
 import { wallClockIn } from '@breeze/shared';
 
-import { isCronDue } from '../cronDue';
+import { cronScheduleFault, isCronDue } from '../cronDue';
 
 const MINUTE_MS = 60_000;
 
@@ -97,6 +97,10 @@ export function occurrenceKey(at: Date, timeZone: string): string {
  * evaluations for a schedule that has no occurrence in the window; a schedule
  * that fires daily or more often matches within its own period, which for
  * every supported cadence is far inside the window.
+ *
+ * A schedule that cannot be evaluated (`cronScheduleFault`) has no occurrence:
+ * null, like one with none in the window. A caller that reports the difference
+ * asks `cronScheduleFault` first.
  */
 export function latestCronOccurrence(
   cron: string,
@@ -104,6 +108,7 @@ export function latestCronOccurrence(
   now: Date,
   lookbackMinutes: number = SWEEP_OCCURRENCE_LOOKBACK_MINUTES,
 ): { at: Date; key: string } | null {
+  if (cronScheduleFault(cron, timeZone)) return null;
   const flooredMs = Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS;
   // `<=` so the current minute itself is a candidate: a tick landing exactly
   // on the occurrence must not have to wait for the next one.
@@ -164,6 +169,7 @@ export class CronOccurrenceCache {
     now: Date,
     lookbackMinutes: number = SWEEP_OCCURRENCE_LOOKBACK_MINUTES,
   ): { at: Date; key: string } | null {
+    if (cronScheduleFault(cron, timeZone)) return null;
     const cacheKey = JSON.stringify([lookbackMinutes, timeZone, cron]);
     const flooredMs = Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS;
     const windowStartMs = flooredMs - lookbackMinutes * MINUTE_MS;

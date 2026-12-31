@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+}));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/authScope", async () => {
   const actual =
@@ -9,6 +12,7 @@ vi.mock("@/lib/authScope", async () => {
   return {
     ...actual,
     getJwtClaims: vi.fn(() => ({ scope: "organization", partnerId: "p-1", orgId: "org-1" })),
+    useJwtClaims: () => ({ status: 'resolved', claims: { scope: "organization", partnerId: "p-1", orgId: "org-1" } }),
   };
 });
 vi.mock("../../stores/orgStore", () => {

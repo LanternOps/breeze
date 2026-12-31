@@ -5,9 +5,10 @@
 // do, call this, and translate the result into a response. Keeping this pure
 // is what makes the R1-R11 table exhaustively unit-testable without a DB.
 import type { FileIndexStatus } from './backupSnapshotFileIndex';
-import { BACKUP_SNAPSHOT_FILE_MEMBERSHIP_CAPABILITY, hasMembershipCapability } from './backupObjectKey';
+import { BACKUP_SNAPSHOT_MANIFEST_SEGMENTS_CAPABILITY, BACKUP_SNAPSHOT_FILE_MEMBERSHIP_CAPABILITY, hasMembershipCapability } from './backupObjectKey';
 
 export type NegotiationInput = {
+  manifestFormatVersion: number | null;
   clientCapabilities: readonly string[] | undefined;
   previouslyNegotiated: readonly string[] | null;
   referencedFiles: number | null;
@@ -24,6 +25,7 @@ export type NegotiationInput = {
 };
 
 type NegotiationErrorCode =
+  | 'client_manifest_segments_required'
   | 'client_capability_required'
   | 'capability_downgrade'
   | 'snapshot_storage_identity_unknown'
@@ -36,6 +38,8 @@ export type NegotiationResult =
   | { ok: false; status: 409; error: NegotiationErrorCode; message: string; retryAfterSeconds?: number; details?: Record<string, unknown>; enqueueHydration: boolean };
 
 export const RECOVERY_REFUSAL_MESSAGES: Record<NegotiationErrorCode, string> = {
+  client_manifest_segments_required:
+    'Download the current recovery media from Breeze and boot again. This version cannot read a segmented snapshot manifest.',
   client_capability_required:
     'This backup references files stored with earlier snapshots. The recovery media you booted is too old to read them — download the current recovery media from Breeze and boot again.',
   capability_downgrade:
@@ -88,6 +92,9 @@ export function snapshotRequiresMembershipCapability(referencedFiles: number | n
 }
 
 export function negotiateRecoveryCapabilities(input: NegotiationInput): NegotiationResult {
+  if (input.manifestFormatVersion === 4 && !input.clientCapabilities?.includes(BACKUP_SNAPSHOT_MANIFEST_SEGMENTS_CAPABILITY)) {
+    return refuse('client_manifest_segments_required');
+  }
   const clientHasCap = hasMembershipCapability(input.clientCapabilities);
   const needs = snapshotRequiresMembershipCapability(input.referencedFiles);
 

@@ -86,12 +86,15 @@ const backupPath = z.string().max(4096).refine(
 export const backupToolSchemas: Record<string, z.ZodType> = {
   // Backup & DR tool modules
   query_backups: z.object({
-    action: z.enum(['list_configs', 'list_jobs', 'list_policies']),
+    orgId: uuid.optional(),
+    seriesId: uuid.optional(),
+    action: z.enum(['list_configs', 'list_jobs', 'list_policies', 'list_seed_series', 'list_seed_outstanding']),
     status: z.enum(['pending', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled', 'partial']).optional(),
     deviceId: uuid.optional(),
     configId: uuid.optional(),
     limit: z.number().int().min(1).max(100).optional(),
-  }),
+  }).refine(input => input.action !== 'list_seed_outstanding' || !!input.seriesId,
+    { message: 'seriesId is required for list_seed_outstanding', path: ['seriesId'] }),
 
   get_backup_status: z.object({
     deviceId: uuid.optional(),
@@ -110,8 +113,9 @@ export const backupToolSchemas: Record<string, z.ZodType> = {
   restore_snapshot: z.object({
     snapshotId: uuid,
     deviceId: uuid,
-    // #12638: refused here, before an approval is asked for.
-    targetPath: backupPath.refine((path) => !isVolumeRootRestoreTarget(path), { message: VOLUME_ROOT_TARGET_REFUSAL }).optional(),
+    // #12638: refused here, before an approval is asked for. The device is not
+    // known here: what only macOS reads as a root is left to the handler (#12747).
+    targetPath: backupPath.refine((path) => !isVolumeRootRestoreTarget(path, 'linux'), { message: VOLUME_ROOT_TARGET_REFUSAL }).optional(),
     selectedPaths: z.array(backupPath).max(1000).optional(),
   }),
 

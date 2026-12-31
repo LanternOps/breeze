@@ -45,6 +45,19 @@ function probe(overrides: Partial<BaseCandidateProbe> = {}): BaseCandidateProbe 
 }
 
 describe('classifyMissingBaseReason', () => {
+  it.each(['pending', 'running', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'])(
+    'preserves ordinary base eligibility for %s', (jobStatus) => {
+      expect(classifyMissingBaseReason(probe({ jobStatus }), { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY }))
+        .toBe(['completed', 'completed_with_errors'].includes(jobStatus) ? 'no_prior_snapshot' : 'base_job_not_completed');
+    },
+  );
+
+  it('rejects checkpoint coverage even with an ordinary completed job', () => {
+    expect(classifyMissingBaseReason(probe({ coverageKind: 'seed_checkpoint' }), {
+      storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY,
+    })).toBe('base_job_not_completed');
+  });
+
   it('reports no_prior_snapshot when the device has never been backed up', () => {
     expect(classifyMissingBaseReason(null, { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY })).toBe(
       'no_prior_snapshot',
@@ -228,5 +241,41 @@ describe('BACKUP_FULL_RUN_REASONS covers every classifyMissingBaseReason output'
     const reason = classifyMissingBaseReason(candidate, ctx);
     expect(reason).toBe(expected);
     expect(isBackupFullRunReason(reason)).toBe(true);
+  });
+});
+
+it('excludes pending and dropped selection completions even with a completed job', () => {
+  for (const state of [{ seedPromotedAt: null }, { seedDroppedAt: now, seedPromotedAt: now }]) {
+    expect(classifyMissingBaseReason(probe({coverageKind: 'selection_complete', ...state}),
+      { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY })).toBe('base_job_not_completed');
+  }
+});
+
+// The closing backup of a series can be `partial`: it kept or missed files it
+// could not read. It still holds everything the series covered.
+describe('closing backup of a series', () => {
+  const ctx = { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY } as const;
+  const closing = { coverageKind: 'selection_complete', seedPromotedAt: now, jobStatus: 'partial' } as const;
+
+  it.each(['pending', 'running', 'failed', 'cancelled', 'checkpointed', 'completed', 'completed_with_errors', 'partial'])(
+    'accepts a promoted one with job status %s only when it left a restore point', (jobStatus) => {
+      expect(classifyMissingBaseReason(probe({ ...closing, jobStatus }), ctx))
+        .toBe(['completed', 'completed_with_errors', 'partial'].includes(jobStatus) ? 'no_prior_snapshot' : 'base_job_not_completed');
+    },
+  );
+
+  it.each<[string, Partial<BaseCandidateProbe>, string]>([
+    ['ordinary partial', { coverageKind: null }, 'base_job_not_completed'],
+    ['ordinary partial with a promotion date', { coverageKind: null, seedPromotedAt: now }, 'base_job_not_completed'],
+    ['part', { coverageKind: 'seed_checkpoint' }, 'base_job_not_completed'],
+    ['not promoted', { seedPromotedAt: null }, 'base_job_not_completed'],
+    ['dropped', { seedDroppedAt: now }, 'base_job_not_completed'],
+    ['expired', { expiresAt: new Date('2026-09-20T11:59:00Z') }, 'base_expired'],
+    ['retired', { retired: true }, 'base_retired'],
+    ['other destination', { storageIdentity: 'local::/srv/old' }, 'storage_identity_changed'],
+    ['other root', { keyLayout: 'prefixed_flat', keyPrefix: 'msp/acme' }, 'key_root_changed'],
+    ['other type', { backupType: 'system_image' }, 'backup_type_mismatch'],
+  ])('keeps every other condition for a partial one (%s)', (_name, change, expected) => {
+    expect(classifyMissingBaseReason(probe({ ...closing, ...change }), ctx)).toBe(expected);
   });
 });

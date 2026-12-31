@@ -75,7 +75,7 @@ const REFUSAL_MESSAGES: Record<McpIntentRefusalCode, string> = {
   too_many_pending_actions:
     'Too many actions from this connection are already waiting for approval. Wait for them to be decided, or cancel some with cancel_action.',
   rate_limited: 'Too many actions were filed for approval in the last hour. Try again later.',
-  no_eligible_approvers: 'Nobody can approve this action in this organization, so it was not filed.',
+  no_eligible_approvers: 'Nobody who may approve this action holds the permission to, so it was not filed.',
   no_eligible_approvers_site_ceiling:
     'Nobody who can approve this action has access to every site it affects, so it was not filed.',
   invalid_params: 'Invalid params',

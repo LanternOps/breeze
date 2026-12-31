@@ -3,7 +3,7 @@
 // of recent fully-green CI runs.
 //
 //   node .github/scripts/test-timings.mjs refresh [--runs 10 | --run-ids <id,id>]
-//        [--out .github/ci-timings/integration.json] [--repo LanternOps/breeze]
+//        [--out .github/ci-timings/integration.json] [--repo LanternOps/breeze] [--profile path.json]
 //
 // `--runs N` takes the newest N merge_group CI runs that succeeded with all
 // integration shards green. `--run-ids` takes explicit runs (any event).
@@ -28,6 +28,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { jobProfile, profileSummary, runProfile } from './integration-profile.mjs';
 import { REPO_ROOT, STALE_BELOW, TIMINGS_PATH, integrationTestFiles, loadTimings, partition, planLoads, quantile } from './shard-partition.mjs';
 
 export class TimingLogError extends Error {
@@ -94,7 +95,7 @@ export function processGroups(lines) {
   return groups;
 }
 
-export function parseJobLog(text, { root = 'apps/api', jobIndex } = {}) {
+export function parseJobLog(text, { root = 'apps/api', jobIndex, onProcess } = {}) {
   const lines = integrationStepLines(text);
   if (!lines.some(({ body }) => body.includes('run-integration-pair.py ') || body.startsWith('##[group]integration-process '))) {
     return parseProcess(lines, root); // Historical single-process runs.
@@ -113,6 +114,7 @@ export function parseJobLog(text, { root = 'apps/api', jobIndex } = {}) {
       files[file] = seconds;
     }
   }
+  for (const group of groups) onProcess?.(group);
   return { files, count: Object.keys(files).length };
 }
 
@@ -201,13 +203,24 @@ export function serializeTable(table) {
 
 function runJobs(gh, repo, id) {
   return gh(['api', `repos/${repo}/actions/runs/${id}/jobs?per_page=100`, '--paginate', '--jq',
-    '.jobs[] | {id, name, conclusion, steps: [(.steps // [])[] | {name, conclusion, started_at, completed_at}]}'])
+    '.jobs[] | {id, name, conclusion, head_sha, run_attempt, created_at, started_at, completed_at, steps: [(.steps // [])[] | {name, conclusion, started_at, completed_at}]}'])
     .split('\n').filter(line => line.trim()).map(line => JSON.parse(line));
 }
 
 // One run's samples, or a reason it is not usable.
-function sampleRun(gh, repo, { id, createdAt }, log) {
-  const shards = runJobs(gh, repo, id).filter(job => SHARD_JOB.test(job.name) && job.conclusion === 'success');
+function sampleRun(gh, repo, { id, createdAt }, log, onProfile) {
+  const jobs = runJobs(gh, repo, id);
+  const profiles = [];
+  // Fetch only this job. gh run view can download the entire workflow's
+  // archive, which can fail mid-transfer on large CI runs.
+  const readLog = job => {
+    const endpoint = `repos/${repo}/actions/jobs/${job.id}/logs`;
+    try { return gh(['api', '--allow-escape-sequences', endpoint]); } catch (error) {
+      if (!/unknown flag.*allow-escape-sequences/.test(error.message)) throw error;
+      return gh(['api', endpoint]); // Older gh. Logs are parsed, never echoed.
+    }
+  };
+  const shards = jobs.filter(job => SHARD_JOB.test(job.name) && job.conclusion === 'success');
   const counts = new Set(shards.map(job => Number(job.name.match(SHARD_JOB)[2])));
   const indexes = [...new Set(shards.map(job => Number(job.name.match(SHARD_JOB)[1])))].sort((a, b) => a - b);
   if (!shards.length) return { skip: 'no green integration shards' };
@@ -218,7 +231,11 @@ function sampleRun(gh, repo, { id, createdAt }, log) {
   let failures = 0;
   for (const job of shards) {
     try {
-      Object.assign(files, parseJobLog(gh(['run', 'view', '-R', repo, '--job', String(job.id), '--log']), { jobIndex: Number(job.name.match(SHARD_JOB)[1]) }).files);
+      const jobIndex = Number(job.name.match(SHARD_JOB)[1]);
+      const groups = [];
+      const onProcess = onProfile && (group => groups.push(group));
+      Object.assign(files, parseJobLog(readLog(job), { jobIndex, onProcess }).files);
+      if (onProfile) profiles.push(jobProfile(job, jobIndex, groups));
     } catch (error) {
       if (!(error instanceof TimingLogError)) throw error;
       failures++;
@@ -231,18 +248,26 @@ function sampleRun(gh, repo, { id, createdAt }, log) {
   // A partial run would leave some files with fewer samples than the table
   // implies, so it is not a sample at all.
   if (failures) return { skip: `${failures} of ${shards.length} shard logs did not parse` };
+  if (onProfile) {
+    const changes = jobs.find(job => job.name === 'Detect Code Changes');
+    let changesLog = '';
+    if (changes) {
+      try { changesLog = readLog(changes); } catch { log(`run ${id}: selection log unavailable`); }
+    }
+    onProfile(runProfile({ id, createdAt, files, jobs, shards: profiles, changesLog }));
+  }
   const overhead = shardOverhead(shards);
   if (!Object.keys(overhead).length) log(`run ${id}: no shard-only steps found, so this run adds no overhead sample`);
   return { sample: { id, createdAt, files, overhead } };
 }
 
 // The new table (an object). `present`: the integration files at HEAD.
-export function refresh({ gh, repo, runs, runIds, present, log = m => process.stderr.write(`${m}\n`) }) {
+export function refresh({ gh, repo, runs, runIds, present, onProfile, log = m => process.stderr.write(`${m}\n`) }) {
   const collected = [];
   if (runIds?.length) {
     for (const id of runIds) {
       const createdAt = gh(['api', `repos/${repo}/actions/runs/${id}`, '--jq', '.created_at']).trim() || null;
-      const { sample, skip } = sampleRun(gh, repo, { id, createdAt }, log);
+      const { sample, skip } = sampleRun(gh, repo, { id, createdAt }, log, onProfile);
       if (skip) throw new TimingLogError(`run ${id}: ${skip}`);
       collected.push(sample);
     }
@@ -252,7 +277,7 @@ export function refresh({ gh, repo, runs, runIds, present, log = m => process.st
       '--limit', String(Math.max(50, want * 4)), '--json', 'databaseId,createdAt']));
     for (const run of listed) {
       if (collected.length >= want) break;
-      const { sample, skip } = sampleRun(gh, repo, { id: run.databaseId, createdAt: run.createdAt }, log);
+      const { sample, skip } = sampleRun(gh, repo, { id: run.databaseId, createdAt: run.createdAt }, log, onProfile);
       if (skip) { log(`run ${run.databaseId}: skipped, ${skip}`); continue; }
       log(`run ${run.databaseId}: ${Object.keys(sample.files).length} files`);
       collected.push(sample);
@@ -272,11 +297,12 @@ function parseArgs(argv) {
     if (flag === '--runs') opts.runs = Number(value);
     else if (flag === '--run-ids') opts.runIds = value.split(',').map(Number);
     else if (flag === '--out' || flag === '--file') opts.out = value;
+    else if (flag === '--profile') opts.profile = value;
     else if (flag === '--repo') opts.repo = value;
     else throw new Error(`unknown flag ${flag}`);
   }
   if (opts.command !== 'refresh' && opts.command !== 'coverage') {
-    throw new Error('usage: test-timings.mjs refresh [--runs N | --run-ids a,b] [--out path] [--repo owner/name]\n'
+    throw new Error('usage: test-timings.mjs refresh [--runs N | --run-ids a,b] [--out path] [--profile path.json] [--repo owner/name]\n'
       + '       test-timings.mjs coverage [--file path]   (prints JSON; default file is the committed table)');
   }
   if (opts.runs !== undefined && !(Number.isInteger(opts.runs) && opts.runs > 0)) throw new Error('--runs must be a positive integer');
@@ -345,8 +371,14 @@ function main() {
     console.log(JSON.stringify(c));
     return;
   }
-  const table = refresh({ gh, repo: opts.repo, runs: opts.runs, runIds: opts.runIds, present: new Set(present) });
+  const profiles = [];
+  const onProfile = opts.profile ? run => profiles.push(run) : undefined;
+  const table = refresh({ gh, repo: opts.repo, runs: opts.runs, runIds: opts.runIds, present: new Set(present), onProfile });
   for (const line of writeTable(table, { present, out: opts.out })) console.log(line);
+  if (opts.profile) {
+    writeFileSync(opts.profile, serializeTable({ schema: 1, runs: profiles }));
+    console.log(profileSummary(profiles));
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

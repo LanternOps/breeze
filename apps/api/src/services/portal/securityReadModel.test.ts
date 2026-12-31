@@ -276,6 +276,23 @@ describe('securityReadModel', () => {
     }
   });
 
+  it('does not count a restored threat as cleared: the file is back on the device', async () => {
+    posture.trend.mockResolvedValue([]);
+    const seen = { detectedAt: new Date('2026-08-30T00:00:00Z'), resolvedAt: new Date('2026-09-01T00:00:00Z') };
+    state.rows.push(
+      [{ ...seen, status: 'allowed' }, { ...seen, status: 'removed' }],
+      [],
+      [],
+      [],
+    );
+
+    const { threatEvents } = await securityOverview(ORG_ID, { days: 30, timezone: 'UTC', now: NOW });
+
+    const total = (kind: 'detected' | 'resolved') => threatEvents.weeks.reduce((sum, week) => sum + week[kind], 0);
+    expect(total('detected')).toBe(2);
+    expect(total('resolved')).toBe(1);
+  });
+
   it('treats a catalog lookup failure as unknown instead of failing the overview', async () => {
     catalog.lookup.mockRejectedValue(new Error('catalog gap'));
     state.rows.push([], [], [], [{

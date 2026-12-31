@@ -215,13 +215,40 @@ describe('topology interface retention', () => {
   it('provisions leaves ahead with forced RLS through the worker tick', async () => {
     const now = Date.now(); // one instant for the tick and the leaf it must create (#7409)
     const ahead = new Date(now + 7 * DAY).toISOString().slice(0, 10).replaceAll('-', '');
-    // The migration already provisions +7, so remove it (owner connection:
-    // breeze_app has no DDL) to make the tick prove it creates the leaf.
-    await getTestDb().execute(sql`DROP TABLE IF EXISTS ${sql.identifier(`topology_interface_samples_raw_p${ahead}`)}`);
-    const tick = await runTopologyTelemetryMaintenanceTick(new Date(now));
-    expect(tick.failed).toBe(0);
-    const [leaf] = await system(() => db.execute<{ rls: boolean; forced: boolean; policies: number }>(sql`SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
-      (SELECT count(*)::int FROM pg_policies p WHERE p.tablename = c.relname) AS policies FROM pg_class c WHERE c.relname = ${`topology_interface_samples_raw_p${ahead}`}`));
-    expect(leaf).toEqual({ rls: true, forced: true, policies: 4 });
+    const name = `topology_interface_samples_raw_p${ahead}`;
+    const leaf = sql.identifier(name);
+    const saved = sql.identifier(`saved_raw_${crypto.randomUUID()}`);
+    const owner = getTestDb();
+    // The tick opens its own transaction. Move the pre-provisioned leaf aside
+    // first, since its stored policies can predate the ones a new leaf gets.
+    const bound = await owner.transaction(async tx => {
+      const [original] = await tx.execute<{ bounds: string | null }>(sql`
+        SELECT pg_get_expr(relpartbound, oid) AS bounds FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relname = ${name}`);
+      if (!original) return null;
+      if (!original.bounds) throw new Error(`${name} is not a partition`);
+      await tx.execute(sql`ALTER TABLE public.topology_interface_samples_raw DETACH PARTITION public.${leaf}`);
+      await tx.execute(sql`ALTER TABLE public.${leaf} RENAME TO ${saved}`);
+      return original.bounds;
+    });
+    try {
+      const tick = await runTopologyTelemetryMaintenanceTick(new Date(now));
+      expect(tick).toMatchObject({ failed: 0, incomplete: false });
+      expect(tick.created).toBeGreaterThan(0);
+      const [security] = await system(() => db.execute<{ rls: boolean; forced: boolean; policies: number }>(sql`
+        SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+          (SELECT count(*)::int FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
+        FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ${name}`));
+      expect(security).toEqual({ rls: true, forced: true, policies: 4 });
+    } finally {
+      await owner.transaction(async tx => {
+        await tx.execute(sql`DROP TABLE IF EXISTS public.${leaf}`);
+        if (bound) {
+          await tx.execute(sql`ALTER TABLE public.${saved} RENAME TO ${leaf}`);
+          // Use the original FOR VALUES clause rendered by PostgreSQL.
+          await tx.execute(sql`ALTER TABLE public.topology_interface_samples_raw ATTACH PARTITION public.${leaf} ${sql.raw(bound)}`);
+        }
+      });
+    }
   });
 });

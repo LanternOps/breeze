@@ -7,7 +7,12 @@ import {
   invoices, invoiceLineDevices, contractHourPeriods, contractDocuments, serviceDeliverables,
   quotes,
 } from '../db/schema';
-import { ContractServiceError, actorCan, type ContractActor, type ContractLineAudit } from './contractTypes';
+import { ContractServiceError, actorCan, requireOrgAccess, type ContractActor, type ContractLineAudit } from './contractTypes';
+import {
+  contractAccessConditions, contractListConditions, contractListSort, type ContractListFilter, type ContractListSort,
+} from './contractListQuery';
+import { contractEstimateJoin, startRuleGroupCounts, type RuleGroupCounts } from './contractEstimateSql';
+import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
 import type { ContractLineInput, HourBlockEstimate, InvoiceLineDeviceCountedAs, UpdateContractInput } from '@breeze/shared';
 import {
   ALLOWANCE_LINE_TYPES, BILLABLE_DEVICE_ROLES, fromCents, isRepresentableInCurrency, minorUnitExponent,
@@ -57,12 +62,6 @@ import type { InvoiceActor } from './invoiceTypes';
 import { applyAllowance, billsOverage, overageValue, type ResolvedQuantity } from './contractAllowance';
 
 export type ContractActorT = ContractActor;
-
-function requireOrgAccess(actor: ContractActor, orgId: string): void {
-  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(orgId)) {
-    throw new ContractServiceError('Organization access denied', 403, 'ORG_DENIED');
-  }
-}
 
 /**
  * SITE AXIS (sub-org, app-layer only — Postgres RLS does NOT defend it).
@@ -612,38 +611,39 @@ export type ContractListRow = ContractRow & {
 export interface ContractSourceQuote { id: string; quoteNumber: string | null }
 export type ContractListRowWithSource = ContractListRow & { sourceQuote: ContractSourceQuote | null };
 
-export async function listContracts(query: {
-  orgId?: string; status?: string; limit?: number;
-  /** #10361: only the contracts a given quote's accept created (quote detail). */
-  sourceQuoteId?: string;
-}, actor: ContractActor): Promise<ContractListRowWithSource[]> {
-  const conds = [];
-  if (query.orgId) { requireOrgAccess(actor, query.orgId); conds.push(eq(contracts.orgId, query.orgId)); }
-  if (query.status) conds.push(eq(contracts.status, query.status as never));
-  if (query.sourceQuoteId) conds.push(eq(contracts.sourceQuoteId, query.sourceQuoteId));
-  // Defense-in-depth: when the actor has a restricted org list, add an explicit app-level filter
-  // so the query never depends solely on RLS (consistent with other billing list endpoints).
-  // null accessibleOrgIds = system/admin context — no extra filter needed.
-  if (actor.accessibleOrgIds !== null) {
-    conds.push(inArray(contracts.orgId, actor.accessibleOrgIds));
+export async function listContracts(
+  query: ContractListFilter & { limit?: number; cursor?: string; sort?: ContractListSort; dir?: ListSortDirection },
+  actor: ContractActor,
+): Promise<ContractListRowWithSource[]> {
+  const conds = contractListConditions(query, actor);
+  // Empty site allowlist: no contract is reachable, so answer without a query.
+  if (actor.allowedSiteIds?.length === 0) return [];
+  const sort = contractListSort(query);
+  // The estimate is computed on read, so sorting by it joins the SQL twin of
+  // withEstimatedPeriodValues; every other order reads the table alone.
+  const byEstimate = query.sort === 'estimate';
+  // One evaluation of the device groups for the cursor, the order and the rows. The
+  // whole list comes first, so the cursor row has the value it is sorted by.
+  const ruleGroups = byEstimate ? startRuleGroupCounts() : undefined;
+  const estimates = byEstimate
+    ? await contractEstimateJoin(and(...contractListConditions(query, actor)) ?? sql`true`, actor, ruleGroups) : undefined;
+  // Deterministic keyset: (sort value,) createdAt, id. The cursor is the last
+  // row's id; its position is read back, and only when this caller may see it.
+  if (query.cursor) {
+    const cursorRow = and(...contractAccessConditions(query, actor), eq(contracts.id, query.cursor))!;
+    const position = db.select(cursorSelection(contracts, sort)).from(contracts).$dynamic();
+    const [at] = await (byEstimate ? position.leftJoin(...await contractEstimateJoin(cursorRow, actor, ruleGroups)) : position)
+      .where(cursorRow).limit(1);
+    if (at) conds.push(afterCursor(contracts, sort, query.cursor, at));
   }
-  // Site axis in SQL, NOT after the fetch (#6110 finding 2). The post-fetch drop
-  // below still runs, but on its own it filtered the page AFTER `limit` had
-  // already been applied — a restricted actor could get an empty (or short) page
-  // while reachable contracts sat just past the cut. Narrowing here makes
-  // ordering and limit apply to the rows the actor can actually see.
-  if (actor.allowedSiteIds) {
-    // Empty allowlist = no site is reachable = no contract is. Answer without a
-    // query; an `IN ()` list would not even be valid SQL.
-    if (actor.allowedSiteIds.length === 0) return [];
-    const siteList = sql.join(actor.allowedSiteIds.map((s) => sql`${s}`), sql`, `);
-    conds.push(sql`EXISTS (SELECT 1 FROM contract_lines cl WHERE cl.contract_id = ${contracts.id} AND cl.site_id IN (${siteList}))`);
-  }
-  const rows = await db.select().from(contracts)
-    .where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(contracts.createdAt))
-    .limit(Math.min(query.limit ?? 50, 100));
-  return withSourceQuotes(await withEstimatedPeriodValues(rows, actor), actor);
+  const where = conds.length ? and(...conds) : undefined;
+  const limit = Math.min(query.limit ?? 50, 100);
+  const rows = estimates
+    ? (await db.select({ contract: contracts }).from(contracts)
+      .leftJoin(...estimates)
+      .where(where).orderBy(...listOrderBy(contracts, sort)).limit(limit)).map((r) => r.contract)
+    : await db.select().from(contracts).where(where).orderBy(...listOrderBy(contracts, sort)).limit(limit);
+  return withSourceQuotes(await withEstimatedPeriodValues(rows, actor, ruleGroups?.counts), actor);
 }
 
 /**
@@ -690,7 +690,12 @@ async function withSourceQuotes<T extends ContractRow>(
  * can reach is OMITTED, and one with an unreachable line has its estimate
  * withheld (null) and is flagged.
  */
-async function withEstimatedPeriodValues(rows: ContractRow[], actor: ContractActor): Promise<ContractListRow[]> {
+async function withEstimatedPeriodValues(
+  rows: ContractRow[],
+  actor: ContractActor,
+  /** Rule-based groups this request has counted already (null = not evaluated): not evaluated again. */
+  counted: RuleGroupCounts['counts'] = new Map(),
+): Promise<ContractListRow[]> {
   if (rows.length === 0) return [];
 
   // Enrich each row with estimatedPeriodValue (live counts for per_device/per_seat
@@ -720,9 +725,16 @@ async function withEstimatedPeriodValues(rows: ContractRow[], actor: ContractAct
     try {
       const lines = byContract.get(c.id) ?? [];
       const groupIds = groupIdsOf(lines);
-      if (groupIds.length > 0) await orgSnapshot(c.orgId, dc, groupIds);
+      const toEvaluate = groupIds.filter((id) => !counted.has(id));
+      if (groupIds.some((id) => counted.get(id) === null)) {
+        throw new ContractServiceError('Device group could not be evaluated', 500, 'GROUP_EVALUATION_FAILED');
+      }
+      if (toEvaluate.length > 0) await orgSnapshot(c.orgId, dc, toEvaluate);
       for (const l of lines) {
-        const r = await resolveLineQty(c.orgId, l, dc, sc);
+        const known = l.lineType === 'per_device_group' && l.deviceGroupId ? counted.get(l.deviceGroupId) : undefined;
+        const r: Awaited<ReturnType<typeof resolveLineQty>> = typeof known === 'number'
+          ? { ...applyAllowance(known, l, 'included_units'), live: true }
+          : await resolveLineQty(c.orgId, l, dc, sc);
         if (r.unresolved) unresolved = true;
         cents += lineCents(r, l.unitPrice, l, c.currencyCode);
       }

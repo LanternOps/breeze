@@ -10,6 +10,7 @@ import type { AuthContext } from '../../middleware/auth';
 import type { Context } from 'hono';
 import { deviceIdParamSchema, scanRequestSchema, listScansQuerySchema } from './schemas';
 import { getPagination, paginate, parseDateRange, matchDateRange } from './helpers';
+import { toScanListItem, undeliveredCommandIds } from './scanListItem';
 import { z } from 'zod';
 import { cancelDeviceScan, startDeviceScan } from '../../services/securityScanStart';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -128,7 +129,7 @@ scansRoutes.get(
     if (orgCondition) conditions.push(orgCondition);
 
     const [device] = await db
-      .select({ id: devices.id, hostname: devices.hostname, orgId: devices.orgId, siteId: devices.siteId })
+      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName, orgId: devices.orgId, siteId: devices.siteId })
       .from(devices)
       .where(and(...conditions))
       .limit(1);
@@ -158,25 +159,10 @@ scansRoutes.get(
       scans = scans.filter((scan) => matchDateRange(scan.startedAt, dateRange.start, dateRange.end));
     }
 
-    const mapped = scans.map((scan) => ({
-      id: scan.id,
-      deviceId: device.id,
-      deviceName: device.hostname,
-      orgId: device.orgId,
-      scanType: scan.scanType,
-      status: scan.status,
-      startedAt: scan.startedAt?.toISOString() ?? null,
-      finishedAt: scan.completedAt?.toISOString() ?? null,
-      threatsFound: scan.threatsFound ?? 0,
-      durationSeconds: scan.duration ?? null,
-      // The sweep this scan belongs to, and the rule-set errors it reported
-      // (e.g. `rule_set_changed` when a pinned set was republished) (#10049).
-      sweepId: scan.sweepId ?? null,
-      ruleSetErrors: Array.isArray(scan.ruleSetErrors) ? scan.ruleSetErrors : null,
-      // #10057 gap 2: set on a Scan now; while `queued` it is waiting for a slot.
-      queueExpiresAt: scan.queueExpiresAt?.toISOString() ?? null
-    }));
+    const { data: shown, ...paging } = paginate(scans, page, limit);
+    const undelivered = await undeliveredCommandIds(shown.map((scan) => ({ ...scan, deviceId: device.id })));
+    const data = shown.map((scan) => toScanListItem(scan, device, undelivered));
 
-    return c.json(paginate(mapped, page, limit));
+    return c.json({ data, ...paging });
   }
 );

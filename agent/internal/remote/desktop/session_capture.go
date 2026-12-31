@@ -2,12 +2,16 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/pion/webrtc/v4/pkg/media"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 const (
@@ -160,7 +164,7 @@ func (s *Session) shouldForceSecureKeyframe(lastSecureKeyframe time.Time) bool {
 
 func (s *Session) maybeResendCachedFrameOnSecureDesktop(cap ScreenCapturer, frameDuration time.Duration) bool {
 	dsn, ok := cap.(DesktopSwitchNotifier)
-	if !ok || !dsn.OnSecureDesktop() {
+	if !ok || !dsn.OnSecureDesktop() || s.capturerSwapped.Load() {
 		return false
 	}
 
@@ -249,6 +253,448 @@ func shouldForceStaticKeyframe(enc *VideoEncoder, onSecure bool, consecutiveSkip
 	return sinceLast >= staticDesktopKeyframeEvery
 }
 
+// Fresh frames: a picture for a viewer that asks, also on a still screen.
+//
+// The capture path sends nothing while the screen does not change, so
+// ForceKeyframe alone, which marks the next encoded frame, leaves a viewer
+// without a picture until something moves. A request (request_keyframe,
+// PLI/FIR) and the time after a monitor switch therefore ask the capture
+// goroutine for one freshly ENCODED frame of the current picture. The cached
+// encoded frame is never used for it (see maybeResendCachedFrameOnIdle).
+const (
+	// freshKeyframeInterval is the least time between two answered requests: at
+	// most two keyframes a second for a session, whoever asks and how often. An
+	// IDR re-codes the whole picture, so on a slow line a viewer that keeps
+	// losing packets and asking again must not be answered every time.
+	freshKeyframeInterval = 500 * time.Millisecond
+	// freshKeyframeTimeout ends the work on a request whose keyframe could not
+	// be written.
+	freshKeyframeTimeout = time.Second
+	// freshRetryEvery is how often an open request marks the next frame as a
+	// keyframe again (an encoder may drop the marked one, as OpenH264's rate
+	// control does) and asks for a repaint again. Not on every frame: an encoder
+	// that holds frames would return one keyframe for each mark.
+	freshRetryEvery = 250 * time.Millisecond
+	// freshLineMargin and freshKeyframeMaxPause bound freshPause: two answers
+	// are at least this many times apart what the line needs for the first one.
+	freshLineMargin       = 1.5
+	freshKeyframeMaxPause = 5 * time.Second
+	// freshWarnEvery is the least time between two warnings about a request
+	// that could not be answered.
+	freshWarnEvery = time.Minute
+	// repaintFrameWindow is how long a frame may be the work of a repaint for a
+	// fresh frame, and so no sign that the picture changed.
+	repaintFrameWindow = time.Second
+
+	// An answer is a keyframe squeezed into the rate control's budget, so it is
+	// coarser than the picture before it. The unchanged picture is encoded
+	// again refineCount times over about 2 s to win that back, where the
+	// encoder does not do it by itself (qualityRefresh). On a slower line than
+	// refineMinBitrate it gains next to nothing.
+	refineCount      = 30
+	refineEvery      = 66 * time.Millisecond
+	refineMinBitrate = 1_000_000
+
+	// After monitor_switched the picture is sent at 0, 400, 800 and 1200 ms. A
+	// viewer takes a frame for the new monitor's only some time after the
+	// message, and on a still screen no other frame would follow.
+	monitorResendEvery  = 400 * time.Millisecond
+	monitorResendCount  = 4
+	monitorResendWindow = 1500 * time.Millisecond
+)
+
+// requestDesktopRepaint is forceDesktopRepaint; a var so tests can see it.
+var requestDesktopRepaint = forceDesktopRepaint
+
+// onOrdinaryDesktop reports whether the ordinary desktop is on the screen right
+// now, and that this could be read. Only Windows has others. A var for tests.
+var onOrdinaryDesktop = func() bool {
+	return runtime.GOOS != "windows" || isOrdinaryDesktop(getCurrentInputDesktopName())
+}
+
+// freshFrames is the state of the fresh frames. Capture goroutine only.
+type freshFrames struct {
+	// keyframe: a request was taken and its keyframe is not written yet. It is
+	// given up at deadline.
+	keyframe bool
+	deadline time.Time
+	// notBefore is when the next request may be taken.
+	notBefore time.Time
+	// markedAt and markedOn are the last ForceKeyframe for this request, and
+	// repaintAt its last repaint.
+	markedAt  time.Time
+	markedOn  *VideoEncoder
+	repaintAt time.Time
+	// encoderDropped: the encoder's older pictures were dropped for this request.
+	encoderDropped bool
+	// repaintedAt is the last repaint for any request, warnedAt the last
+	// warning about one that was given up.
+	repaintedAt time.Time
+	warnedAt    time.Time
+
+	// refine is how many more times the picture of the last answer is encoded,
+	// the next time at refineAt.
+	refine   int
+	refineAt time.Time
+
+	// picture: a re-send after a monitor switch is due and not written yet. Any
+	// frame does; it need not be a keyframe.
+	picture bool
+	// switchedAt is the monitorSwitchedAt the re-sends count from, resends how
+	// many of them have come due, and otherFrame whether a frame that was not a
+	// re-send was written since the last one came due.
+	switchedAt int64
+	resends    int
+	otherFrame bool
+
+	// notActivity: the last written frame came soon after a repaint for one of
+	// these, so it is no sign that something changed on the screen.
+	notActivity bool
+
+	// kept is the last frame a tight-loop (DXGI) capturer delivered on the CPU
+	// path, and keptFrom that capturer. Such a capturer delivers every change
+	// once, so while it reports nothing new this is the current picture.
+	kept     *image.RGBA
+	keptFrom ScreenCapturer
+}
+
+// requestFreshFrame asks for one freshly encoded keyframe of the current
+// picture, not before due. Requests that are still open fold into one, at the
+// earliest time. Safe from any goroutine.
+func (s *Session) requestFreshFrame(due time.Time) {
+	want := due.UnixNano()
+	for {
+		open := s.freshFrameDue.Load()
+		if open != 0 && open <= want {
+			return
+		}
+		if s.freshFrameDue.CompareAndSwap(open, want) {
+			return
+		}
+	}
+}
+
+// takeFreshFrameRequest clears the open request if it is due.
+func (s *Session) takeFreshFrameRequest(now time.Time) bool {
+	due := s.freshFrameDue.Load()
+	// When the swap fails, an earlier request has just replaced this one; the
+	// next iteration takes it.
+	return due != 0 && due <= now.UnixNano() && s.freshFrameDue.CompareAndSwap(due, 0)
+}
+
+// wantFreshFrame runs once per capture iteration, before the capture, and
+// reports whether the picture must be encoded and sent even if it has not
+// changed. It stays true until noteFreshFrameWritten sees the frame go out or
+// the time for it is over. Capture goroutine only.
+func (s *Session) wantFreshFrame(enc *VideoEncoder) bool {
+	f := &s.fresh
+	now := time.Now()
+	s.advanceMonitorResend(now)
+
+	if f.keyframe && now.After(f.deadline) {
+		if f.warnedAt.IsZero() || now.Sub(f.warnedAt) >= freshWarnEvery {
+			f.warnedAt = now
+			slog.Warn("No keyframe could be sent for the viewer's request",
+				"session", s.id, "backend", enc.BackendName())
+		}
+		f.keyframe = false
+		f.notBefore = now.Add(freshKeyframeInterval)
+	}
+	switch {
+	case f.keyframe:
+		// A request that came in meanwhile is answered by the same keyframe,
+		// which is still to be written.
+		s.takeFreshFrameRequest(now)
+	case !now.Before(f.notBefore) && s.takeFreshFrameRequest(now):
+		s.openKeyframeRequest(now)
+	}
+	if f.keyframe && (f.markedOn != enc || now.Sub(f.markedAt) >= freshRetryEvery) {
+		if err := enc.ForceKeyframe(); err != nil {
+			logEncoderError("Failed to force the requested keyframe", err, "session", s.id)
+		}
+		f.markedOn, f.markedAt = enc, now
+	}
+	return f.keyframe || f.picture || s.refineNow(enc, now)
+}
+
+// refineNow claims one encode of the refinement when it is due. The attempt
+// counts whatever the encoder makes of it. A request that is waiting for its
+// time ends the refinement: its keyframe needs the line.
+func (s *Session) refineNow(enc *VideoEncoder, now time.Time) bool {
+	f := &s.fresh
+	if f.refine == 0 {
+		return false
+	}
+	if s.freshFrameDue.Load() != 0 || enc.Bitrate() < refineMinBitrate {
+		f.refine = 0
+		return false
+	}
+	if now.Before(f.refineAt) {
+		return false
+	}
+	f.refine--
+	f.refineAt = now.Add(refineEvery)
+	return true
+}
+
+// openKeyframeRequest starts the work on one keyframe.
+func (s *Session) openKeyframeRequest(now time.Time) {
+	f := &s.fresh
+	f.keyframe = true
+	f.deadline = now.Add(freshKeyframeTimeout)
+	f.markedOn = nil
+	f.repaintAt = time.Time{}
+	f.encoderDropped = false
+}
+
+// freshPause is how long the next request waits after an answer of size bytes:
+// as long as the line needs for it at bitrate, with a margin. Keyframes that
+// come faster than that only make it lose more, and the viewer ask again.
+func freshPause(size, bitrate int) time.Duration {
+	if bitrate <= 0 {
+		return freshKeyframeInterval
+	}
+	need := time.Duration(freshLineMargin * float64(size*8) / float64(bitrate) * float64(time.Second))
+	return min(max(need, freshKeyframeInterval), freshKeyframeMaxPause)
+}
+
+// noteScreenChanged records a frame that shows a real change, or a change of
+// monitor or desktop: a new still period starts with it (see answerPictureLoss).
+func (s *Session) noteScreenChanged() {
+	s.fresh.refine = 0
+	s.idleAnswered.Store(false)
+}
+
+// fromRepaint reports whether a frame delivered now may be the work of a
+// repaint for a fresh frame.
+func (f *freshFrames) fromRepaint(now time.Time) bool {
+	return now.Sub(f.repaintedAt) < repaintFrameWindow
+}
+
+// advanceMonitorResend makes the re-sends after a monitor switch due. One is
+// left out when another frame went out since the one before it.
+func (s *Session) advanceMonitorResend(now time.Time) {
+	f := &s.fresh
+	at := s.monitorSwitchedAt.Load()
+	if at == 0 || s.capturerSwapped.Load() {
+		return // the loop still has to take the new capturer
+	}
+	if at != f.switchedAt {
+		f.switchedAt, f.resends = at, 0
+		f.otherFrame = false // the viewer takes frames up to now for the old monitor's
+	}
+	since := now.Sub(time.Unix(0, at))
+	if since > monitorResendWindow {
+		f.resends = monitorResendCount
+		f.picture = false
+		return
+	}
+	due := false
+	for f.resends < monitorResendCount && since >= time.Duration(f.resends)*monitorResendEvery {
+		f.resends++
+		due = true
+	}
+	if !due {
+		return
+	}
+	if !f.otherFrame {
+		f.picture = true
+		f.repaintAt = time.Time{}
+	}
+	f.otherFrame = false
+}
+
+// noteFreshFrameWritten records a frame written to the video track. Only this
+// completes a request: the encoder may hold or drop what it is given, and the
+// write may fail.
+func (s *Session) noteFreshFrameWritten(h264Data []byte) {
+	f := &s.fresh
+	now := time.Now()
+	// One repaint can bring more than one frame.
+	f.notActivity = now.Sub(f.repaintAt) < freshRetryEvery
+	if f.picture {
+		f.picture = false
+	} else {
+		f.otherFrame = true
+	}
+	switch {
+	case !f.keyframe:
+	case h264ContainsIDR(h264Data):
+		f.keyframe = false
+		f.notBefore = now.Add(freshKeyframeInterval)
+		if enc := s.encoder.Load(); enc != nil {
+			f.notBefore = now.Add(freshPause(len(h264Data), enc.Bitrate()))
+			if !enc.RefreshesQuality() {
+				f.refine, f.refineAt = refineCount, now.Add(refineEvery)
+			}
+		}
+	default:
+		// An older frame that was still in the encoder (AMF and the hardware MFT
+		// give each frame out with the next one). The keyframe needs one more
+		// frame behind it: do not wait for the next repaint.
+		f.repaintAt = time.Time{}
+	}
+}
+
+// keepsDesktop runs after each capture, before anything is encoded or sent. The
+// capture may just have found that another desktop is on the screen; the switch
+// is then handled first, which drops what is left of the old one. It reports false when that replaced the encoder, and the
+// iteration has to end. Capture goroutine only.
+func (s *Session) keepsDesktop(enc *VideoEncoder) bool {
+	s.handleDesktopSwitch()
+	return s.encoder.Load() == enc
+}
+
+// unchangedPicture returns the current picture from a capturer that has just
+// reported "no new frame", or nil after asking the desktop to repaint when
+// there is no way to get it. A kept picture is used only on the ordinary
+// desktop. A refinement is not worth a repaint.
+func (s *Session) unchangedPicture(cap ScreenCapturer) *image.RGBA {
+	if lp, ok := cap.(LatestFrameProvider); ok {
+		img, err := lp.CaptureLatest()
+		if err != nil {
+			slog.Warn("Latest frame unavailable for the viewer's request", "session", s.id, "error", err.Error())
+			return nil
+		}
+		return img
+	}
+	f := &s.fresh
+	if f.kept != nil && !onOrdinaryDesktop() {
+		s.dropKeptFrame()
+	}
+	if f.kept != nil && f.keptFrom == cap {
+		// The capturer may have started over at another size, or fallen back
+		// to GDI, since.
+		h, tight := cap.(TightLoopHint)
+		if w, ht, err := cap.GetScreenBounds(); err == nil && tight && h.TightLoop() &&
+			w == f.kept.Rect.Dx() && ht == f.kept.Rect.Dy() {
+			img := f.kept
+			f.kept, f.keptFrom = nil, nil // retireFrame keeps it again
+			return img
+		}
+	}
+	if f.keyframe || f.picture {
+		s.repaintForFreshFrame()
+	}
+	return nil
+}
+
+// repaintForFreshFrame asks the desktop to repaint, so that DXGI delivers a
+// frame, every freshRetryEvery while a fresh frame is due. On a desktop
+// without windows a repaint may bring none; the mouse is not nudged here,
+// because that would act on the desktop of the person at the device.
+func (s *Session) repaintForFreshFrame() {
+	f := &s.fresh
+	if now := time.Now(); now.Sub(f.repaintAt) >= freshRetryEvery {
+		f.repaintAt, f.repaintedAt = now, now
+		requestDesktopRepaint()
+	}
+}
+
+// retireFrame disposes of a CPU frame after encoding: a tight-loop capturer's
+// is kept for unchangedPicture, any other goes back to the pool.
+func (s *Session) retireFrame(cap ScreenCapturer, img *image.RGBA, tightLoop bool) {
+	s.dropKeptFrame()
+	if tightLoop {
+		s.fresh.kept, s.fresh.keptFrom = img, cap
+		return
+	}
+	captureImagePool.Put(img)
+}
+
+func (s *Session) dropKeptFrame() {
+	captureImagePool.Put(s.fresh.kept)
+	s.fresh.kept, s.fresh.keptFrom = nil, nil
+}
+
+// takeCapturerSwap takes a pending monitor switch, exactly once whichever loop
+// gets to it: it closes the old capturers (this goroutine is outside a capture
+// here), points the encoder at the new one and opens a keyframe request for
+// its picture. Capture goroutine only.
+func (s *Session) takeCapturerSwap() (newCap ScreenCapturer, swapped bool) {
+	if !s.capturerSwapped.CompareAndSwap(true, false) {
+		return nil, false
+	}
+	s.mu.Lock()
+	var closing []ScreenCapturer
+	var held []ScreenCapturer
+	for _, oc := range s.oldCapturers {
+		if s.cursorStreamNeeds(oc) {
+			held = append(held, oc) // doCleanup closes it
+		} else {
+			closing = append(closing, oc)
+		}
+	}
+	s.oldCapturers = held
+	newCap = s.capturer
+	s.mu.Unlock()
+	for _, oc := range closing {
+		if err := oc.Close(); err != nil {
+			slog.Warn("Failed to close the old monitor's capturer", "session", s.id, "error", err.Error())
+		}
+	}
+
+	s.dropKeptFrame()
+	s.clearCachedEncodedFrame()
+	s.noteScreenChanged()
+	s.gpuEncodeErrors = 0
+	s.frameIdx = 0 // reset so first frames after switch are logged
+
+	tightLoop := false
+	if h, ok := newCap.(TightLoopHint); ok {
+		tightLoop = h.TightLoop()
+	}
+	if enc := s.encoder.Load(); enc != nil {
+		// What the encoder keeps, or has not given out yet, shows the old monitor.
+		enc.DropOldPictures()
+		// Also from the ticker loop: the DXGI loop may take over next, and it
+		// would not see this swap any more.
+		if tp, ok := newCap.(TextureProvider); ok {
+			enc.SetD3D11Device(tp.GetD3D11Device(), tp.GetD3D11Context())
+		}
+		if w, h, err := newCap.GetScreenBounds(); err != nil {
+			slog.Warn("No bounds for the new monitor; the encoder follows its first frame",
+				"session", s.id, "error", err.Error())
+		} else if w, h = AlignEven(w, h); w > 0 && h > 0 {
+			if tightLoop {
+				// DXGI frames have exactly this size. Elsewhere (macOS) they can
+				// differ, and followFrameGeometry adopts the first frame's size.
+				s.adoptCaptureSize(newCap, w, h)
+			}
+			// followFrameGeometry then finds the encoder at the right size.
+			if ew, eh := enc.Dimensions(); ew == w && eh == h {
+				// An encoder that runs at this size stays as it is. One that is
+				// not running (the MFT, after a failed start) starts now and not
+				// with the first frame, so that the loop sees whether it is hardware.
+				if err := enc.SetDimensions(w, h); err != nil {
+					slog.Warn("Failed to set encoder dimensions after monitor switch", "session", s.id, "error", err.Error())
+				}
+			} else {
+				s.ensureEncoderDimensions(enc, w, h)
+			}
+		}
+	}
+	// Not held back by notBefore: this is the switch, not one more request.
+	s.openKeyframeRequest(time.Now())
+	// The first repaint (in switchMonitor) may have been consumed by a stale
+	// capture iteration on the old capturer.
+	requestDesktopRepaint()
+	return newCap, true
+}
+
+// cursorStreamNeeds reports whether closing cap would end the cursor stream:
+// cursorStreamLoop reads the pointer from the capturer the session started
+// with, and on Linux that needs its connection. Windows reads the pointer
+// without the capturer's resources.
+func (s *Session) cursorStreamNeeds(cap ScreenCapturer) bool {
+	if cap == nil || cap != s.cursorSource {
+		return false
+	}
+	_, hasCursor := cap.(CursorProvider)
+	_, dxgi := cap.(TightLoopHint)
+	return hasCursor && !dxgi
+}
+
 // captureLoop continuously captures and sends encoded H264 frames.
 // Dispatches between DXGI tight-loop and ticker-paced modes. Mode switches
 // return to this function instead of calling each other recursively, avoiding
@@ -318,12 +764,6 @@ func (s *Session) captureLoopDXGI() captureMode {
 	consecutiveSkips := 0
 	wasIdle := false
 
-	// Post-switch repaint counter: after a monitor switch, keep forcing desktop
-	// repaints so the browser decoder receives enough frames at the new resolution
-	// to fully initialize. Without this, a static display goes idle after 2-3
-	// frames, which may not be enough for the decoder to stabilize.
-	postSwitchRepaints := 0
-	var lastPostSwitchRepaint time.Time
 	var lastRepaintTime time.Time
 	var lastSecureKeyframe time.Time
 	var lastIdleKeyframe time.Time
@@ -382,7 +822,7 @@ func (s *Session) captureLoopDXGI() captureMode {
 					s.mu.RLock()
 					capturer := s.capturer
 					s.mu.RUnlock()
-					go s.StopWithReason(noVideoStopReason(capturer, s.displayWake))
+					go rtcguard.Func1("session stop", s.StopWithReason)(noVideoStopReason(capturer, s.displayWake))
 					return captureModeStopped
 				}
 				wd.recordAttempt(lastWriteNanos)
@@ -421,47 +861,12 @@ func (s *Session) captureLoopDXGI() captureMode {
 		}
 
 		// Monitor switch: re-read capturer and reinitialize GPU pipeline state.
-		if s.capturerSwapped.CompareAndSwap(true, false) {
-			// Close old capturers now that we're safely outside captureAndSendFrameGPU.
-			s.mu.Lock()
-			pending := s.oldCapturers
-			s.oldCapturers = nil
-			newCap := s.capturer
-			s.mu.Unlock()
-			for _, oc := range pending {
-				oc.Close()
-			}
+		if newCap, ok := s.takeCapturerSwap(); ok {
 			tp, hasTP = newCap.(TextureProvider)
 			gpuDisabled = false
 			hwChecked = false
 			consecutiveSkips = 0
 			wasIdle = false
-			s.gpuEncodeErrors = 0
-			s.frameIdx = 0 // reset so first frames after switch are logged
-			// Pass new D3D11 device to encoder
-			if enc := s.encoder.Load(); hasTP && enc != nil {
-				enc.SetD3D11Device(tp.GetD3D11Device(), tp.GetD3D11Context())
-			}
-			// Update encoder dimensions for the new monitor
-			if enc := s.encoder.Load(); enc != nil {
-				if w, h, err := newCap.GetScreenBounds(); err == nil {
-					aw, ah := AlignEven(w, h)
-					s.adoptCaptureSize(newCap, aw, ah)
-					if dimErr := enc.SetDimensions(w, h); dimErr != nil {
-						slog.Warn("Failed to set encoder dimensions after monitor switch", "session", s.id, "error", dimErr.Error())
-					}
-					if kfErr := enc.ForceKeyframe(); kfErr != nil {
-						slog.Warn("Failed to force keyframe after monitor switch", "session", s.id, "error", kfErr.Error())
-					}
-				}
-			}
-			// Second repaint nudge — the first (in handleControlMessage) may
-			// have been consumed by a stale capture iteration on the old capturer.
-			forceDesktopRepaint()
-			// Keep forcing repaints for ~2s so the browser decoder gets enough
-			// frames at the new resolution to fully stabilize. Critical for
-			// static displays where DXGI produces zero dirty rects naturally.
-			postSwitchRepaints = 5 // a few nudges to seed dirty rects
 		}
 
 		// Check for desktop switch (Default ↔ Winlogon) and adjust offsets/keyframe
@@ -591,18 +996,17 @@ func (s *Session) captureLoopDXGI() captureMode {
 			if handled {
 				frameSent = sent
 				sleepDur := frameDuration
-				if !frameSent {
+				if sent && s.fresh.notActivity {
+					// A frame for the viewer's request says nothing about activity on
+					// the screen: like the idle catch-up, it leaves the idle
+					// tracking alone, so it causes no second keyframe and no
+					// bitrate reset.
+				} else if !frameSent {
 					if onSecure {
 						frameSent = s.maybeResendCachedFrameOnSecureDesktop(currentCap, frameDuration)
 					}
 					consecutiveSkips++
-					// After a monitor switch, keep nudging the display so
-					// DXGI picks up dirty rects on an otherwise static screen.
-					if postSwitchRepaints > 0 && time.Since(lastPostSwitchRepaint) >= 400*time.Millisecond {
-						postSwitchRepaints--
-						forceDesktopRepaint()
-						lastPostSwitchRepaint = time.Now()
-					} else if consecutiveSkips >= idleThreshold {
+					if consecutiveSkips >= idleThreshold {
 						sleepDur = idleSleep // idle mode: poll less often
 					}
 					// Minimum framerate floor: on normal desktops, resend the
@@ -712,7 +1116,7 @@ func (s *Session) captureLoopTicker() captureMode {
 					lastNonCaptureStall = now
 					if reason := s.handleNonCaptureStall(kind, action, &stallBudget, lastWriteNanos, now); reason != "" {
 						// Same goroutine rationale as the re-attach budget below.
-						go s.StopWithReason(reason)
+						go rtcguard.Func1("session stop", s.StopWithReason)(reason)
 						return captureModeStopped
 					}
 				}
@@ -724,7 +1128,7 @@ func (s *Session) captureLoopTicker() captureMode {
 						s.mu.RLock()
 						capturer := s.capturer
 						s.mu.RUnlock()
-						go s.StopWithReason(noVideoStopReason(capturer, s.displayWake))
+						go rtcguard.Func1("session stop", s.StopWithReason)(noVideoStopReason(capturer, s.displayWake))
 						return captureModeStopped
 					}
 					wd.recordAttempt(lastWriteNanos)
@@ -754,6 +1158,12 @@ func (s *Session) captureLoopTicker() captureMode {
 					}
 				}
 			}
+
+			// Monitor switch: close the old capturers and point the encoder at
+			// the new one. Before the tight-loop check below, so that a swap
+			// never waits behind a change of loop; one that arrives after this
+			// line is taken by whichever loop runs next.
+			s.takeCapturerSwap()
 
 			// Check for desktop switch (Default ↔ Winlogon) and adjust offsets/keyframe.
 			// Also check if the capturer regained DXGI — switch back to tight loop.
@@ -876,12 +1286,24 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 		return
 	}
 
+	// Does the viewer need a picture, changed or not?
+	fresh := s.wantFreshFrame(enc)
+
 	// 1. Capture screen
 	t0 := time.Now()
 	img, err := cap.Capture()
 	if err != nil {
 		slog.Warn("Screen capture error (CPU path)", "session", s.id, "error", err.Error())
 		return
+	}
+	delivered := img != nil
+	if !s.keepsDesktop(enc) {
+		captureImagePool.Put(img)
+		s.metrics.RecordSkip()
+		return
+	}
+	if !delivered && fresh {
+		img = s.unchangedPicture(cap)
 	}
 	if img == nil {
 		// DXGI: no new frame available (AccumulatedFrames==0)
@@ -894,10 +1316,12 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 		s.metrics.RecordSkip()
 		return
 	}
-	s.metrics.RecordCapture(time.Since(t0))
-	// Capture-alive signal for the no-video watchdog: the capturer delivered a
-	// frame, whatever the differ and encoder do with it next.
-	s.lastCaptureUnixNano.Store(time.Now().UnixNano())
+	if delivered {
+		s.metrics.RecordCapture(time.Since(t0))
+		// Capture-alive signal for the no-video watchdog: the capturer delivered a
+		// frame, whatever the differ and encoder do with it next.
+		s.lastCaptureUnixNano.Store(time.Now().UnixNano())
+	}
 
 	s.frameIdx++
 	if enableFramePixelDiagnostics && (s.frameIdx <= 5 || s.frameIdx%300 == 0) {
@@ -944,8 +1368,15 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 	// On secure desktop, avoid CRC skipping so the encoder keeps receiving
 	// frames even when UI is static; otherwise video can appear "stuck" until
 	// the next input event changes pixels.
+	changed := delivered && !s.fresh.fromRepaint(time.Now())
+	if dxgiActive && delivered {
+		s.fresh.refine = 0 // a new picture, whatever brought it
+	}
 	if !dxgiActive && !onSecure {
-		if !s.differ.HasChanged(img.Pix) {
+		changed = s.differ.HasChanged(img.Pix)
+		// An unchanged picture whose input offset is stale still has to reach
+		// followFrameGeometry (#15082), and so does one the viewer asked for.
+		if !changed && !fresh && !s.fallbackOffsetStale(cap) {
 			captureImagePool.Put(img)
 			// Static screen: bump the capture-alive heartbeat so the no-video
 			// watchdog does not kill a healthy idle session. Linux/X11 has no
@@ -964,11 +1395,15 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 		}
 	}
 
+	if changed {
+		s.noteScreenChanged()
+	}
+
 	// A frame of another size than the stream is a resolution change (#11754):
 	// resize the encoder (and run the geometry transition) before encoding,
 	// never hand the encoder a frame it is not configured for.
 	if !s.followFrameGeometry(cap, enc, img.Rect.Dx(), img.Rect.Dy()) {
-		captureImagePool.Put(img)
+		s.retireFrame(cap, img, dxgiActive)
 		s.metrics.RecordDrop()
 		// The differ recorded this frame as sent. Forget it, or a static
 		// screen never offers the frame again once the resize can be retried.
@@ -979,14 +1414,15 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 	// 3. Cursor compositing — skip for DXGI since the viewer renders its own cursor.
 	// This saves a full-frame read+write pass at high resolutions.
 	if !dxgiActive && desiredPF == PixelFormatRGBA {
-		s.cursor.CompositeCursor(img)
+		origin, _ := gdiFallbackOrigin(cap)
+		s.cursor.CompositeCursor(img, origin)
 	}
 
 	// 4. Encode to H264 via MFT (RGBA→NV12→H264 internally)
 	t1 := time.Now()
 	h264Data, err := enc.Encode(img.Pix)
 	encodeTime := time.Since(t1)
-	captureImagePool.Put(img)
+	s.retireFrame(cap, img, dxgiActive)
 
 	if err != nil {
 		s.cpuEncodeErrors++
@@ -1024,6 +1460,13 @@ func (s *Session) deliverEncodedFrame(enc *VideoEncoder, h264Data []byte, encode
 	s.metrics.RecordEncode(encodeTime, len(h264Data))
 	s.metrics.RecordConvert(enc.LastConvertDuration())
 
+	// The monitor was switched since this frame was captured. The keyframe after
+	// the swap does not refer to it.
+	if s.capturerSwapped.Load() {
+		s.metrics.RecordDrop()
+		return false
+	}
+
 	// Drop oversized P-frames (MFT keyframe bursts) — same guard as GPU path.
 	// Never drop IDR keyframes: the decoder MUST receive them or all subsequent
 	// P-frames decode against a stale reference, causing persistent corruption.
@@ -1050,6 +1493,7 @@ func (s *Session) deliverEncodedFrame(enc *VideoEncoder, h264Data []byte, encode
 	s.cacheEncodedFrame(h264Data)
 	s.noteVideoWrite()
 	s.noteSampleWrite()
+	s.noteFreshFrameWritten(h264Data)
 	s.metrics.RecordSend(len(h264Data))
 	return true
 }
@@ -1060,6 +1504,15 @@ func (s *Session) deliverEncodedFrame(enc *VideoEncoder, h264Data []byte, encode
 // sent like any other frame. Encoders that do not hold frames return nothing,
 // so this is a no-op for them. It reports whether a frame was sent.
 func (s *Session) catchUpIdleEncoder(enc *VideoEncoder, frameDuration time.Duration) bool {
+	if f := &s.fresh; (f.keyframe || f.picture) && !onOrdinaryDesktop() {
+		// Like the kept picture, see unchangedPicture. Once for each request:
+		// it makes the encoder start a new stream.
+		if !f.encoderDropped {
+			f.encoderDropped = true
+			enc.DropOldPictures()
+		}
+		return false
+	}
 	t0 := time.Now()
 	h264Data, err := enc.CatchUpIdle()
 	if err != nil {
@@ -1090,11 +1543,23 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 		return false, false, false // handled=false so CPU path can be tried
 	}
 
+	// The kept picture and the refinement belong to the CPU path: a texture is
+	// not kept.
+	s.dropKeptFrame()
+	s.fresh.refine = 0
+	fresh := s.wantFreshFrame(enc)
 	t0 := time.Now()
 	texture, err := tp.CaptureTexture()
 	if err != nil {
 		slog.Warn("GPU capture error", "session", s.id, "error", err.Error())
 		return false, true, false
+	}
+	if texture != 0 {
+		defer tp.ReleaseTexture()
+	}
+	if !s.keepsDesktop(enc) {
+		s.metrics.RecordSkip()
+		return true, false, false
 	}
 	if texture == 0 {
 		// A frame pushed out by the idle catch-up is still an idle iteration
@@ -1104,12 +1569,17 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 			cap := s.capturer
 			s.mu.RUnlock()
 			_ = s.maybeResendCachedFrameOnSecureDesktop(cap, frameDuration)
+			if fresh {
+				s.repaintForFreshFrame()
+			}
 		}
 		s.metrics.RecordSkip()
 		return true, false, false
 	}
-	defer tp.ReleaseTexture()
 	s.metrics.RecordCapture(time.Since(t0))
+	if !s.fresh.fromRepaint(time.Now()) {
+		s.noteScreenChanged()
+	}
 
 	t1 := time.Now()
 	h264Data, err := enc.EncodeTexture(texture)
@@ -1177,6 +1647,11 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 		return true, false, false
 	}
 
+	if s.capturerSwapped.Load() { // as in deliverEncodedFrame
+		s.metrics.RecordDrop()
+		return true, false, false
+	}
+
 	sample := media.Sample{
 		Data:     h264Data,
 		Duration: s.sampleDuration(frameDuration),
@@ -1190,6 +1665,7 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 	s.cacheEncodedFrame(h264Data)
 	s.noteVideoWrite()
 	s.noteSampleWrite()
+	s.noteFreshFrameWritten(h264Data)
 	s.metrics.RecordSend(len(h264Data))
 	return true, false, true
 }
@@ -1206,6 +1682,11 @@ func (s *Session) handleDesktopSwitch() {
 	if !ok || !dsn.ConsumeDesktopSwitch() {
 		return
 	}
+
+	// What was kept shows the desktop that was just left.
+	s.dropKeptFrame()
+	s.clearCachedEncodedFrame()
+	s.noteScreenChanged()
 
 	s.geometryMu.Lock()
 	defer s.geometryMu.Unlock()
@@ -1274,9 +1755,10 @@ func (s *Session) handleDesktopSwitch() {
 
 	// Force keyframe so the viewer shows the new desktop content immediately
 	if enc := s.encoder.Load(); enc != nil {
-		// Drop any stale pre-switch compressed frames so the next delivered
-		// frame reflects the new desktop (Default <-> Winlogon) immediately.
-		enc.Flush()
+		// Drop any stale pre-switch frames, compressed or kept to be encoded
+		// again, so the next delivered frame reflects the new desktop
+		// (Default <-> Winlogon) immediately.
+		enc.DropOldPictures()
 		_ = enc.ForceKeyframe()
 	}
 }

@@ -40,8 +40,10 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
  * by the store's next fetchOrganizations (orgStore.ts:259-261). The uuid shape
  * is validated before the store is touched.
  */
-export function useOrgIdFromHash(): void {
+export function useOrgIdFromHash(enabled = true): void {
   useIsomorphicLayoutEffect(() => {
+    // Off for a list pinned inside another page (#14310): the switcher is not its scope.
+    if (!enabled) return undefined;
     const apply = () => {
       const id = readOrgIdFromHash(window.location.hash);
       if (!id) return;
@@ -55,5 +57,5 @@ export function useOrgIdFromHash(): void {
     apply();
     window.addEventListener('hashchange', apply);
     return () => window.removeEventListener('hashchange', apply);
-  }, []);
+  }, [enabled]);
 }

@@ -569,6 +569,29 @@ func TestRun_StrictRestoreFailsOnMissingObject(t *testing.T) {
 	}
 }
 
+// A link that gives way to content selected below it stops the rebuild and is
+// named: a machine without its /usr/lib link may not boot. A file restore of
+// the same snapshot completes with a note.
+func TestRun_StopsWhenALinkGivesWayToItsContent(t *testing.T) {
+	dir := t.TempDir()
+	sys := newFakeSystem(dir, 100*GiB)
+	p := seedSnapshot(t, "snap-1", testLayout())
+	var man backup.Snapshot
+	key := "snapshots/snap-1/manifest.json"
+	if err := json.Unmarshal(p.files[key], &man); err != nil {
+		t.Fatal(err)
+	}
+	man.Files = append(man.Files, backup.SnapshotFile{SourcePath: "/usr/lib", Kind: backup.KindSymlink, LinkTarget: "lib64", ModTime: time.Now().UTC()})
+	p.files[key], _ = json.Marshal(man)
+	res, err := Run(context.Background(), Options{SnapshotID: "snap-1", Provider: p, Target: Target{Kind: TargetDisk, Path: "/dev/sdb"}, Identity: IdentityNew, StateDir: dir, StagingRoot: filepath.Join(dir, "mnt"), System: sys})
+	if err == nil || res.Status != "failed" || res.PhaseReached != PhaseRestore || !strings.HasSuffix(res.Error, ": /usr/lib") {
+		t.Fatalf("res = %+v err=%v", res, err)
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), "could not recreate the link /usr/lib:") {
+		t.Fatalf("warnings = %q", res.Warnings)
+	}
+}
+
 // TestRun_ResumeReusesRestoreProgress proves the restore phase resumes from
 // the persistent work root instead of re-downloading every file: run 1 hits a
 // missing object (strict restore fails after every other file landed), run 2

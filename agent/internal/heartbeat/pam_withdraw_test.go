@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/config"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/pamdecline"
 )
 
@@ -92,7 +91,7 @@ func (s *withdrawServer) count() int {
 
 func newWithdrawHeartbeat(t *testing.T, serverURL string) (*Heartbeat, *pamdecline.Store, *withdrawClock) {
 	t.Helper()
-	h := NewWithVersion(&config.Config{AgentID: "agent-8971", ServerURL: serverURL, AuthToken: "token-8971"}, "test", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-8971", ServerURL: serverURL, AuthToken: "token-8971"}, "test", nil, nil)
 	clock := &withdrawClock{t: time.Date(2027, 1, 10, 10, 0, 0, 0, time.UTC)}
 	store := pamdecline.NewStore("", clock.now)
 	h.pamDeclines = store
@@ -319,9 +318,7 @@ func TestRunPamWithdrawDrainWakesOnKickAndStops(t *testing.T) {
 // capturePamLog sends the agent log to a buffer at debug level for one test.
 func capturePamLog(t *testing.T) *syncBuffer {
 	t.Helper()
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	return buf
 }
 

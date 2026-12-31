@@ -13,7 +13,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
@@ -78,7 +78,7 @@ async function seed() {
     device(env.organization.id, env.site.id, 'visible-device'),
     device(env.organization.id, hiddenSite.id, 'hidden-device'),
     device(other.organization.id, other.site.id, 'other-org-device'),
-  ]).returning({ id: devices.id });
+  ]).returning({ id: devices.id, orgId: devices.orgId });
   if (!visible || !hidden || !foreign) throw new Error('device fixture insert failed');
 
   const capturedAt = new Date();
@@ -201,6 +201,30 @@ describe('security fleet reads — site ceiling', () => {
     }
   });
 
+  runDb('a run of the visible site is in the trend when one device had a reading, also one that scores as a missing one', async () => {
+    const { env, visible, get } = await seed();
+    await setSiteScope(env.user.id, env.organization.id, [env.site.id]);
+    const gap = { dataGap: 'nothing was sent', evidence: {} };
+    const silent = {
+      patch_compliance: gap, encryption: { ...gap, evidence: { reportedStatus: 'Unknown' } }, av_health: gap, firewall: gap,
+      open_ports: gap, password_policy: gap, os_currency: { evidence: { osVersion: '11' } }, admin_exposure: gap,
+    };
+    const points = async (openPortsScore: number, factors: Record<string, unknown>) => {
+      await getTestDb().update(securityPostureSnapshots).set({
+        overallScore: 65, patchComplianceScore: 100, encryptionScore: 50, avHealthScore: 40, firewallScore: 50,
+        openPortsScore, passwordPolicyScore: 60, osCurrencyScore: 100, adminExposureScore: 70,
+        factorDetails: { ...silent, ...factors },
+      }).where(eq(securityPostureSnapshots.deviceId, visible.id));
+      return (await get('/trends?period=7d')).body.data.dataPoints.length;
+    };
+    expect(await points(60, {})).toBe(0);
+    expect(await points(75, {})).toBe(0);
+    expect(await points(70, {})).toBe(1);
+    expect(await points(60, { patch_compliance: { evidence: {} } })).toBe(1);
+    expect(await points(60, { encryption: { ...gap, evidence: { reportedStatus: 'unsupported' } } })).toBe(1);
+    expect(await points(60, { password_policy: { ...gap, evidence: { failingLeftOut: 1 } } })).toBe(1);
+  });
+
   runDb('an empty site list yields no fleet rows, aggregates or trend points', async () => {
     const { env, get } = await seed();
     await setSiteScope(env.user.id, env.organization.id, []);
@@ -209,9 +233,9 @@ describe('security fleet reads — site ceiling', () => {
     expect((await get('/threats')).body.data).toEqual([]);
     expect((await get('/posture')).body.data).toEqual([]);
     expect((await get('/dashboard')).body.data).toMatchObject({
-      totalDevices: 0, totalThreatsDetected: 0, securityScore: 0, trend: [],
+      totalDevices: 0, totalThreatsDetected: 0, securityScore: null, trend: [],
     });
-    expect((await get('/score-breakdown')).body.data).toMatchObject({ overallScore: 0, devicesAudited: 0 });
+    expect((await get('/score-breakdown')).body.data).toMatchObject({ overallScore: null, devicesAudited: 0 });
     expect((await get('/trends?period=7d')).body.data.dataPoints).toEqual([]);
   });
 
@@ -228,6 +252,35 @@ describe('security fleet reads — site ceiling', () => {
 
     const trends = await get('/trends?period=7d');
     expect(trends.body.data.dataPoints.map((p: { overall: number }) => p.overall)).toEqual([50]);
+  });
+
+  runDb('a search by display name stays inside the organization and the site limit (#14760)', async () => {
+    const { env, visible, hidden, foreign, get } = await seed();
+    const name = `Front Desk ${randomUUID().slice(0, 8)}`;
+    // The same name on all three devices, so only the scope can tell them apart.
+    await getTestDb().update(devices).set({ displayName: name })
+      .where(inArray(devices.id, [visible.id, hidden.id, foreign.id]));
+    await getTestDb().insert(securityThreats).values({
+      orgId: foreign.orgId, deviceId: foreign.id, provider: 'windows_defender',
+      threatName: 'foreign-active', severity: 'critical', status: 'detected',
+      filePath: '/foreign/path', detectedAt: new Date(),
+    });
+    const search = `search=${encodeURIComponent(name.toLowerCase())}`;
+    const paths = [`/status?${search}`, `/threats?${search}`, `/admin-audit?${search}`];
+
+    await setSiteScope(env.user.id, env.organization.id, [env.site.id]);
+    for (const path of paths) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      expect(deviceIdsOf(res.body.data), path).toEqual([visible.id]);
+    }
+
+    await setSiteScope(env.user.id, env.organization.id, null);
+    for (const path of paths) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      expect(deviceIdsOf(res.body.data), path).toEqual([visible.id, hidden.id].sort());
+    }
   });
 
   runDb('AI posture and findings summaries apply the same ceiling', async () => {

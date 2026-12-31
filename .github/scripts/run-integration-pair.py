@@ -9,12 +9,26 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit, urlunsplit
 
 
 ANSI = re.compile(rb"\x1b\[[0-9;]*m")
 FAILED_LINE = re.compile(r"^\s*(?:FAIL\s|(?:×|✗)\s|❯\s.*\(.*\d+ failed\b)".encode())
 # retry-shard escalates its forwarded signal to detached workers after one second.
 CANCEL_GRACE_SECONDS = 2
+# The second test stack: same databases and credentials as the job's, other ports.
+SECOND_STACK = {
+    "DATABASE_URL": ("postgresql://breeze_test:breeze_test@localhost:5433/breeze_test", 5434),
+    "DATABASE_URL_APP": ("postgresql://breeze_app:breeze_test@localhost:5433/breeze_test", 5434),
+    "REDIS_URL": ("redis://:breeze_test@localhost:6380", 6381),
+}
+
+
+def with_port(url, port):
+    parts = urlsplit(url)
+    userinfo = parts.netloc.rpartition("@")[0]
+    netloc = f"{userinfo}@{parts.hostname}:{port}" if userinfo else f"{parts.hostname}:{port}"
+    return urlunsplit(parts._replace(netloc=netloc))
 
 
 class Shard:
@@ -26,11 +40,10 @@ class Shard:
         env = os.environ.copy()
         env["BREEZE_INTEGRATION_PAIR"] = "1"
         if suffix == "b":
-            env.update(
-                DATABASE_URL="postgresql://breeze_test:breeze_test@localhost:5434/breeze_test",
-                DATABASE_URL_APP="postgresql://breeze_app:breeze_test@localhost:5434/breeze_test",
-                REDIS_URL="redis://localhost:6381",
-            )
+            env.update({
+                key: with_port(os.environ.get(key) or default, port)
+                for key, (default, port) in SECOND_STACK.items()
+            })
         self.log = stack.enter_context(tempfile.TemporaryFile())
         self.child = subprocess.Popen(
             args + [f"--shard={self.number}/32"], env=env, start_new_session=True,

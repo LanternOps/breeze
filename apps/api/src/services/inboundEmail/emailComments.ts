@@ -1,13 +1,31 @@
+import type { TicketAuthorRole } from '@breeze/shared';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets } from '../../db/schema';
 import { noteAssistStaffActivity } from '../assistRequests/activity';
-import { announceCustomerComment } from '../ticketService';
+import { announceCustomerComment, writeRequesterRepliedOutbox } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
+import { touchTicketForPublicReply } from '../ticketReplyActivity';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
+
+export function emailAuthorRole(input: {
+  ticket: { submittedBy: string | null; requesterContactId: string | null };
+  senderPortalUserId: string | null;
+  senderContactId: string | null;
+  fromEmail?: string;
+  technicianEmail?: string;
+}): TicketAuthorRole {
+  const { ticket, senderPortalUserId, senderContactId } = input;
+  if ((senderPortalUserId != null && senderPortalUserId === ticket.submittedBy)
+    || (senderContactId != null && senderContactId === ticket.requesterContactId)) return 'requester';
+
+  const from = input.fromEmail?.trim().toLowerCase();
+  return from && from === input.technicianEmail?.trim().toLowerCase() ? 'technician' : 'participant';
+}
 
 export interface EmailCommentInput {
   ticketId: string;
+  authorRole: TicketAuthorRole;
   senderPortalUserId?: string | null;
   authorName: string; // stored portal-user name preferred over spoofable display name — caller resolves
   content: string;
@@ -25,6 +43,8 @@ export interface EmailCommentInput {
    * a second outbox row would announce the carrier note as a reply.
    */
   emitEvent?: boolean;
+  /** Only inbound replies opt in. Linking an existing email does not announce a new reply. */
+  announceRequesterReply?: boolean;
 }
 
 // Shared email-authored comment semantics. Inserted directly (NOT via addTicketComment,
@@ -43,6 +63,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   // #8972 W1: a merged tombstone is read-only (409 TICKET_MERGED), checked under the lock.
   assertTicketNotMerged(await lockTicketForWrite(db, ticketId));
   const inserted = await db.insert(ticketComments).values({
+    channel: 'email', authorRole: input.authorRole,
     ticketId,
     userId: null,
     portalUserId: senderPortalUserId ?? null,
@@ -57,6 +78,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   }).returning();
   const comment = inserted[0];
   if (!comment) throw new Error('failed to insert inbound comment');
+  await touchTicketForPublicReply(db, ticketId);
   await noteAssistStaffActivity(db, ticketId);
   if (!emitEvent) return { commentId: comment.id };
 
@@ -85,6 +107,12 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
     originPrincipalKind: comment.originPrincipalKind,
     originPrincipalId: comment.originPrincipalId,
   });
+  if (input.announceRequesterReply) {
+    await writeRequesterRepliedOutbox({
+      orgId: ticket.orgId, ticketId, commentId: comment.id,
+      previousTicketId: null, channel: 'email', liveUserId: null,
+    });
+  }
 
   return { commentId: comment.id };
 }

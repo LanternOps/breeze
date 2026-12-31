@@ -7,7 +7,7 @@
  * its publication is the flow's live one).
  */
 import { and, eq } from 'drizzle-orm';
-import { flowDocumentV1Schema, type FlowDocumentV1 } from '@breeze/shared';
+import { flowDocumentSchema, type FlowDocument } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';
 import { flowRuns, flowRunSteps, flowVersions } from '../../../db/schema';
 import type { FlowRunRow, FlowVersionRow } from '../../../db/schema/flowRuns';
@@ -16,7 +16,7 @@ export interface ReleasedBuiltinStep {
   run: FlowRunRow;
   version: FlowVersionRow;
   /** The publication's definition of the parked step. */
-  step: FlowDocumentV1['steps'][number];
+  step: FlowDocument['steps'][number];
   stepRowId: string;
   /** The parked step row's for-each item index (null outside a for-each). */
   itemIndex: number | null;
@@ -39,7 +39,7 @@ export async function loadReleasedBuiltinStep(runId: string, intentId: string): 
       .where(and(eq(flowRunSteps.runId, runId), eq(flowRunSteps.actionIntentId, intentId)))
       .limit(1);
     if (!row) return null;
-    const doc = flowDocumentV1Schema.safeParse(version.definition);
+    const doc = flowDocumentSchema.safeParse(version.definition);
     if (!doc.success) return null;
     const step = doc.data.steps.find((s) => s.id === row.stepId);
     return step ? { run, version, step, stepRowId: row.id, itemIndex: row.itemIndex } : null;

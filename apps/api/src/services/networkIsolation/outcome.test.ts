@@ -59,6 +59,7 @@ describe('isolation transition alerts', () => {
       title: 'Network isolation failed', message: 'Network isolation failed. Review the incident before retrying.',
       context: { source: 'network_isolation', isolationId: row.id, generation: 2, state: 'failed', failureCode },
       triggeredAt: at,
+      noticesDueAt: expect.anything(),
     });
   });
 
@@ -73,6 +74,22 @@ describe('isolation transition alerts', () => {
     expect(mocks.insert.mock.results[0]!.value.values).toHaveBeenCalledWith(expect.objectContaining({
       severity: 'critical', title,
       context: { source: 'network_isolation', isolationId: row.id, generation: 2, state, releaseKind: kind },
+    }));
+  });
+
+  it('names an end before the server expiry in the self-release alert, not the dead-man safeguard', async () => {
+    const next = await change('self_released', null, 'expired');
+    expect(mocks.insert.mock.results[0]!.value.values).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'critical', title: 'Network isolation self-released',
+      message: 'Network isolation ended on the device before its expiry time. This happens when the device clock runs ahead, or when it moved back across a restart. Check the device clock, acknowledge the release, then isolate the device again if it is still needed.',
+      context: { source: 'network_isolation', isolationId: row.id, generation: next.generation, state: 'self_released', releaseKind: 'expired' },
+    }));
+  });
+
+  it('keeps the dead-man wording for a dead-man self-release', async () => {
+    await change('self_released', null, 'dead_man');
+    expect(mocks.insert.mock.results[0]!.value.values).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Network isolation released through the dead-man safeguard. Acknowledge the release before starting a new isolation.',
     }));
   });
 
@@ -160,7 +177,7 @@ describe('isolation alert notifications', () => {
       monitorId: null, kind: null,
       isolationId: row.id, generation: 2, incidentId: row.incidentId, state,
       ...(failureCode ? { failureCode } : {}), ...(releaseKind ? { releaseKind } : {}),
-    }, 'network-isolation-result', { siteId });
+    }, 'network-isolation-result', { siteId, eventId: alertId });
   });
 
   it.each(['failed', 'self_released', 'released_locally'] as const)('does not publish an alert when %s rolls back', async state => {
@@ -176,7 +193,7 @@ describe('isolation alert notifications', () => {
     await change('failed', 'apply_error');
     await commit();
     expect(mocks.publish).toHaveBeenCalledWith('alert.triggered', row.orgId, expect.anything(),
-      'network-isolation-result', { siteId: undefined });
+      'network-isolation-result', { siteId: undefined, eventId: alertId });
   });
 
   it('logs ids and captures alert publication failure without throwing or suppressing the device event', async () => {
@@ -199,5 +216,21 @@ describe('isolation alert notifications', () => {
     await expect(change('failed', 'apply_error')).rejects.toThrow('isolation_alert_insert_missing');
     expect(callbacks).toHaveLength(0);
     expect(mocks.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('isolation outcome on the incident action', () => {
+  it('keeps the device and site the action was placed on when it writes the outcome', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const set = vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => []) })) }));
+    const withUpdate = { insert: mocks.insert, update: vi.fn(() => ({ set })) } as unknown as EpisodeTx;
+    row = { ...row, incidentActionId: '00000000-0000-4000-8000-000000000005' };
+    const prev = toEpisodeSnapshot(row);
+    await synchronizeEpisodeOutcome(withUpdate, row, prev, { ...prev, state: 'verified', generation: 2 }, at);
+    const written = (set.mock.calls[0] as unknown as [{ result: unknown }])[0].result;
+    const q = new PgDialect().sqlToQuery(written as never);
+    expect(q.sql).toContain(`'deviceId'`);
+    expect(q.sql).toContain(`'siteId'`);
+    expect(q.params.some((p) => typeof p === 'string' && p.includes('"state":"verified"'))).toBe(true);
   });
 });

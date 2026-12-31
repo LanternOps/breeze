@@ -202,6 +202,11 @@ func linuxHop(attrs map[uint16][]byte, family byte, keys map[int]string, index i
 	}
 	return h, nil
 }
+
+// linuxRouteCloned is RTM_F_CLONED: the kernel derived this route for one remote
+// host (path MTU, redirect). It is a trace of traffic, not configuration.
+const linuxRouteCloned = 0x200
+
 func parseLinuxRoutes(messages []syscall.NetlinkMessage, keys map[int]string) ([]RouteRow, error) {
 	out := []RouteRow{}
 	var failures []error
@@ -216,6 +221,9 @@ func parseLinuxRoutes(messages []syscall.NetlinkMessage, keys map[int]string) ([
 		header := m.Data[:12]
 		family := header[0]
 		if family != syscall.AF_INET && family != syscall.AF_INET6 {
+			continue
+		}
+		if binary.NativeEndian.Uint32(header[8:])&linuxRouteCloned != 0 {
 			continue
 		}
 		attrs, e := linuxAttrs(m.Data[12:])
@@ -473,6 +481,10 @@ func (r *LinuxReader) Resolvers(ctx context.Context, _ Context) (ResolverSection
 	}
 	return s, nil
 }
+
+// linuxNeighborNoARP is NUD_NOARP: an address that needs no resolution.
+const linuxNeighborNoARP = 0x40
+
 func (r *LinuxReader) Neighbors(ctx context.Context, scope Context) (Section[NeighborRow], error) {
 	keys, e := r.keys(ctx)
 	if e != nil {
@@ -515,6 +527,13 @@ func (r *LinuxReader) Neighbors(ctx context.Context, scope Context) (Section[Nei
 				state = pair.name
 				break
 			}
+		}
+		if nativeState&linuxNeighborNoARP != 0 {
+			// The kernel makes such an entry by itself for each host the computer
+			// talks to over a link that resolves no addresses (WireGuard, tun, a
+			// link with ARP off). It is no neighbor, and the list would be a
+			// record of the traffic.
+			continue
 		}
 		var mac, zone *string
 		if raw := attrs[2]; len(raw) == 6 {

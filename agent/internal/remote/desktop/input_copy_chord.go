@@ -1,5 +1,7 @@
 package desktop
 
+import "github.com/breeze-rmm/agent/internal/remote/rtcguard"
+
 // Copy chords: after the agent injects one, the clipboard watcher reads the
 // host clipboard at once instead of at its next poll, so a quick paste on the
 // viewer cannot push the operator's older clipboard over the fresh copy
@@ -7,7 +9,7 @@ package desktop
 
 // isCopyChord reports whether ev, injected now, is Ctrl/Cmd+C, Ctrl/Cmd+X or
 // Ctrl+Insert, counting modifiers already held via key_down. It mirrors the
-// viewer's isCopyChord (apps/viewer/src/lib/inputSafety.ts). Call it before
+// viewer's isCopyChord (packages/remote-desktop-ui/src/inputSafety.ts). Call it before
 // prepare, which drops held modifiers from a key_press. Worker goroutine only.
 //
 // A false positive costs a few cheap clipboard reads; a false negative leaves
@@ -48,12 +50,12 @@ type copyChordNotifier interface {
 // It runs on the input worker, so it only spawns: the worker must never wait
 // on Session.mu.
 func (s *Session) onCopyChordInjected() {
-	go func() {
+	go rtcguard.Func("copy chord notice", func() {
 		s.mu.RLock()
 		n := s.clipboardNotifier
 		s.mu.RUnlock()
 		if n != nil {
 			n.CopyChordInjected()
 		}
-	}()
+	})()
 }

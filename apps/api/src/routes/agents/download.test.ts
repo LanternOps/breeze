@@ -64,7 +64,7 @@ vi.mock('../../services/promotedAgentVersion', () => ({
   getRegisteredComponentVersion: vi.fn(async () => null),
 }));
 
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -73,6 +73,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { downloadRoutes } from './download';
+import {
+  extractPowerShellFunction,
+  extractShellFunction,
+  hasPwsh,
+  runPowerShellBusyRetry,
+  runShellBusyRetry,
+} from '../../__tests__/helpers/installBusyRetryHarness';
 import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubHelperUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl } from '../../services/binarySource';
 import { isS3Configured, getPresignedUrl, getObjectStream } from '../../services/s3Storage';
 import { getPromotedComponentVersion, getRegisteredComponentVersion } from '../../services/promotedAgentVersion';
@@ -636,7 +643,7 @@ describe('component downloads honour an explicit ?version= pin (issue #5159)', (
       const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
 
       expect(res.status).toBe(200);
-      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`, expect.any(AbortSignal));
       expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
     });
 
@@ -665,7 +672,7 @@ describe('component downloads honour an explicit ?version= pin (issue #5159)', (
       const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
 
       expect(res.status).toBe(409);
-      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`, expect.any(AbortSignal));
     });
 
     it('500s a stream-delivery kept copy on an object-storage fault', async () => {
@@ -940,7 +947,7 @@ describe('watchdog object-storage copies are served on the control-plane origin,
     expect(res.headers.get('content-disposition')).toContain('breeze-watchdog-windows-amd64.exe');
     expect(Buffer.from(await res.arrayBuffer()).equals(WATCHDOG_BYTES)).toBe(true);
     // The same key the presign path used: the agent store's prefix (#7515).
-    expect(getObjectStream).toHaveBeenCalledWith('agent/breeze-watchdog-windows-amd64.exe');
+    expect(getObjectStream).toHaveBeenCalledWith('agent/breeze-watchdog-windows-amd64.exe', expect.any(AbortSignal));
     expect(getPresignedUrl).not.toHaveBeenCalled();
   });
 
@@ -1580,7 +1587,7 @@ describe('GET /install.ps1 — generated Windows installer', () => {
         expect(index, code).toBeGreaterThanOrEqual(0);
         return index;
       };
-      const download = at('Invoke-WebRequest -Uri $downloadUrl -OutFile $exe');
+      const download = at('Save-BreezeDownload -Uri $downloadUrl -OutFile $exe');
       const runAgent = at('& $exe @enrollArgs');
       expect(at('New-Item -ItemType Directory -Path $d')).toBeLessThan(at('icacls $d'));
       expect(at('icacls $d')).toBeLessThan(download);
@@ -2103,6 +2110,75 @@ describe('install.sh functional pre-flight behavior', () => {
     }
   });
 
+  it.each(['trusted', 'legacy'] as const)(
+    'a macOS install ends with the permissions to grant, naming the programs where they are (%s dir)',
+    async (where) => {
+      const pkg = Buffer.from('xar!synthetic-pkg');
+      const publisher = 'Developer ID Installer: LanternOps LLC (D8W6N2JYMA)';
+      const legacyDir = join(tmp, 'usr-local-bin');
+      const trustedDir = join(tmp, 'Library-Breeze-bin');
+      mkdirSync(legacyDir);
+      mkdirSync(trustedDir);
+      const agentBin = join(where === 'trusted' ? trustedDir : legacyDir, 'breeze-agent');
+      const opened = join(tmp, 'something-opened');
+      const shim = (name: string, body: string) =>
+        writeFileSync(join(shimDir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      shim('uname', '[ "$1" = "-s" ] && echo Darwin || echo arm64');
+      shim('pkgutil', `echo "    1. ${publisher}"`);
+      shim('spctl', 'exit 0');
+      shim('launchctl', 'exit 0');
+      shim('open', `touch "${opened}"`);
+      shim('osascript', `touch "${opened}"`);
+      shim('installer', `printf '#!/bin/sh\\nexit 0\\n' > "${agentBin}" && chmod 755 "${agentBin}"`);
+      const original = readFileSync(scriptFile, 'utf8');
+      expect(original).toContain('INSTALL_DIR="/usr/local/bin"');
+      expect(original).toContain('MACOS_TRUSTED_BIN_DIR="/Library/Breeze/bin"');
+      writeFileSync(
+        scriptFile,
+        original
+          .replace('INSTALL_DIR="/usr/local/bin"', `INSTALL_DIR="${legacyDir}"`)
+          .replace('MACOS_TRUSTED_BIN_DIR="/Library/Breeze/bin"', `MACOS_TRUSTED_BIN_DIR="${trustedDir}"`),
+      );
+
+      const server = createServer((req, res) => {
+        if (req.url?.startsWith('/api/v1/agent-versions/latest')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ version: '1.2.3', checksum: 'a'.repeat(64) }));
+          return;
+        }
+        if (req.url?.includes('/download/darwin/arm64/pkg')) {
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'X-Breeze-Artifact-SHA256': createHash('sha256').update(pkg).digest('hex'),
+            'X-Breeze-MacOS-Team-ID': 'D8W6N2JYMA',
+            'X-Breeze-MacOS-Signing-Identity-Base64': Buffer.from(publisher).toString('base64'),
+          });
+          res.end(pkg);
+          return;
+        }
+        res.writeHead(404).end();
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address() as AddressInfo;
+      try {
+        const { code, killed, output } = await runScript(['--server', `http://127.0.0.1:${port}`, '--token', 'tok']);
+        expect(killed).toBe(false);
+        expect(code, output).toBe(0);
+        const ending = output.slice(output.indexOf('Breeze agent installation complete!'));
+        expect(ending).toMatch(/Full Disk Access: +breeze-desktop-helper, breeze-agent/);
+        expect(ending).toMatch(/Screen Recording: +breeze-desktop-helper$/m);
+        expect(ending).toMatch(/Accessibility: +breeze-desktop-helper$/m);
+        expect(ending).toContain('System Settings > Privacy & Security');
+        expect(ending).toContain(`${join(legacyDir, 'breeze-desktop-helper')}\n`);
+        expect(ending).toContain(`${agentBin}\n`);
+        expect(ending.trimEnd()).toMatch(/https:\/\/docs\.breezermm\.com\/agents\/macos-permissions\/$/);
+        expect(existsSync(opened)).toBe(false);
+      } finally {
+        server.close();
+      }
+    },
+  );
+
   it('rejects a missing enrollment token with guidance', async () => {
     const { code, output } = await runScript(['--server', 'http://127.0.0.1:1']);
     expect(code).not.toBe(0);
@@ -2405,5 +2481,101 @@ describe('local-mode version guard follows the binaries pairing', () => {
   it("refuses a request for the server's own version, which has no binaries", async () => {
     const res = await downloadRoutes.request('/download/linux/amd64?version=0.118.2');
     expect(res.status).toBe(409);
+  });
+});
+
+describe('install scripts wait and retry when a download route answers 503 (busy)', () => {
+  // The binary download routes refuse with 503 + Retry-After while the server
+  // is already serving its maximum number of downloads at once. The scripts
+  // retry that answer only, a fixed number of times, honouring Retry-After up
+  // to a short maximum, then fail with a message that says what happened.
+  async function installSh(): Promise<string> {
+    return (await downloadRoutes.request('/install.sh')).text();
+  }
+
+  describe('install.sh fetch_with_busy_retry, executed', () => {
+    it('waits the Retry-After the server asks for and succeeds once the server has room', async () => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      const r = runShellBusyRetry(fn, [
+        { status: 503, retryAfter: '7' },
+        { status: 503, retryAfter: '7' },
+        { status: 200 },
+      ]);
+      expect(r).toMatchObject({ result: '200', calls: 3, sleeps: [7, 7] });
+      expect(r.stderr).toContain('busy');
+    });
+
+    it('stops after 5 attempts and caps each wait at 30 seconds', async () => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      const r = runShellBusyRetry(fn, Array.from({ length: 8 }, () => ({ status: 503, retryAfter: '999' })));
+      expect(r).toMatchObject({ result: '503', calls: 5, sleeps: [30, 30, 30, 30] });
+    });
+
+    it('waits 10 seconds when the 503 carries no Retry-After', async () => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      expect(runShellBusyRetry(fn, [{ status: 503 }, { status: 200 }])).toMatchObject({
+        result: '200', calls: 2, sleeps: [10],
+      });
+    });
+
+    it.each([404, 500, 429])('does not retry HTTP %i', async (status) => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      expect(runShellBusyRetry(fn, [{ status, retryAfter: '5' }, { status: 200 }])).toMatchObject({
+        result: String(status), calls: 1, sleeps: [],
+      });
+    });
+  });
+
+  it('install.sh fetches the macOS package, the agent and breeze-backup through it, and names a final 503', async () => {
+    const script = await installSh();
+    expect(script).toContain('HTTP_CODE="$(fetch_with_busy_retry "$PKG_URL" "$TMPPKG" "$PKG_HEADERS")" || true');
+    expect(script).toContain('HTTP_CODE="$(fetch_with_busy_retry "$DOWNLOAD_URL" "$TMPFILE")" || true');
+    expect(script).toContain('BACKUP_HTTP_CODE="$(fetch_with_busy_retry "$BACKUP_DOWNLOAD_URL" "$BACKUP_TMPFILE")" || true');
+    expect(script).not.toMatch(/curl -fsSL[^\n]*-o "\$(TMPPKG|TMPFILE|BACKUP_TMPFILE)"/);
+    expect(script.match(/stayed busy serving other downloads \(HTTP 503\)/g)?.length).toBe(3);
+    expect(() => execFileSync('bash', ['-n'], { input: script })).not.toThrow();
+  });
+
+  // Each case starts its own pwsh, which loads modules and compiles the stub
+  // classes. About 0.2 s warm; the first case has passed 5 s on a loaded CI
+  // runner (#14003).
+  describe.skipIf(!hasPwsh)('install.ps1 Save-BreezeDownload, executed', { timeout: 30_000 }, () => {
+    const fn = () => extractPowerShellFunction(generateWindowsInstallScript('https://rmm.example.com'), 'Save-BreezeDownload');
+
+    it.each(['pwsh7', 'ps51'] as const)('waits the Retry-After and succeeds once the server has room (%s error shape)', (shape) => {
+      const r = runPowerShellBusyRetry(fn(), [
+        { status: 503, retryAfter: '7' },
+        { status: 503, retryAfter: '7' },
+        { status: 200 },
+      ], shape);
+      expect(r).toMatchObject({ result: 'ok', calls: 3, sleeps: [7, 7] });
+    });
+
+    it('stops after 5 attempts, caps each wait at 30 seconds and says the server stayed busy', () => {
+      const r = runPowerShellBusyRetry(fn(), Array.from({ length: 8 }, () => ({ status: 503, retryAfter: '999' })), 'pwsh7');
+      expect(r.calls).toBe(5);
+      expect(r.sleeps).toEqual([30, 30, 30, 30]);
+      expect(r.result).toContain('stayed busy serving other downloads (HTTP 503) after 5 attempts');
+    });
+
+    it('waits 10 seconds when the 503 carries no Retry-After', () => {
+      expect(runPowerShellBusyRetry(fn(), [{ status: 503 }, { status: 200 }], 'ps51')).toMatchObject({
+        result: 'ok', calls: 2, sleeps: [10],
+      });
+    });
+
+    it('rethrows any other failure untouched, without retrying', () => {
+      const r = runPowerShellBusyRetry(fn(), [{ status: 404 }, { status: 200 }], 'pwsh7');
+      expect(r.calls).toBe(1);
+      expect(r.sleeps).toEqual([]);
+      expect(r.result).toContain('404');
+    });
+  });
+
+  it('install.ps1 downloads the agent through Save-BreezeDownload and still starts with the function the copy-paste command checks for', () => {
+    const script = generateWindowsInstallScript('https://rmm.example.com');
+    expect(script).toMatch(/^function Install-BreezeAgent[ \t]*\{/);
+    expect(script).toContain('Save-BreezeDownload -Uri $downloadUrl -OutFile $exe');
+    expect(script).not.toContain('Invoke-WebRequest -Uri $downloadUrl');
   });
 });

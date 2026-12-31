@@ -51,6 +51,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -95,7 +96,7 @@ const catalogRow = (n: number, over: Record<string, unknown> = {}) => ({
 
 describe('vulnerabilities', () => {
   it('one keyset query: org, device set as one uuid[] param, open status, (device_id, id) ascending, limit pageSize+1', async () => {
-    const { sql, params } = await firstQuery(vulnerabilitiesAdapter, req({}, { pageSize: 100 }));
+    const { sql, params } = await firstQuery(vulnerabilitiesAdapter, req({}, { pageSize: 100, maxRows: 200_000 }));
     expect(sql).toContain('from "device_vulnerabilities"');
     expect(sql).toMatch(/"device_vulnerabilities"\."org_id" = \$\d+/);
     expect(params).toContain('org-1');
@@ -127,7 +128,7 @@ describe('vulnerabilities', () => {
       .mockResolvedValueOnce([finding(1), finding(2, { deviceId: D2 })])
       .mockResolvedValueOnce([]);
     readCatalog.mockResolvedValue([catalogRow(1), catalogRow(2)]);
-    const pager = await vulnerabilitiesAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await vulnerabilitiesAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.rows).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();
@@ -149,7 +150,7 @@ describe('vulnerabilities', () => {
     // Use pageSize 2 with 3 fetched so the LAST page row (finding 2) has no catalog row.
     runExportQuery.mockResolvedValueOnce([finding(1), finding(2), finding(3)]);
     readCatalog.mockResolvedValue([catalogRow(1), catalogRow(3)]);
-    const pager = await vulnerabilitiesAdapter.createPager(req({}, { pageSize: 2 }));
+    const pager = await vulnerabilitiesAdapter.createPager(req({}, { pageSize: 2, maxRows: 200_000 }));
     const page = await pager(null);
     expect(page.rows.map((r) => r.id)).toEqual([id(101)]);
     expect(page.nextCursor).not.toBeNull();

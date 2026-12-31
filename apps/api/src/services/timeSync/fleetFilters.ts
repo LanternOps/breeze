@@ -3,6 +3,7 @@ import {
   TIME_SYNC_DOMAIN_ROLES,
   TIME_SYNC_FINDING_CODES,
   TIME_SYNC_HEALTH,
+  optionalQueryBoolean,
 } from '@breeze/shared';
 // Pure zod schema, kept apart from fleet.ts so AI-tool schema modules do not
 // pull the DB schema in at import time.
@@ -19,4 +20,11 @@ export const fleetTimeFiltersSchema = z
     limit: z.coerce.number().int().min(1).max(100).default(50),
   })
   .strict();
-export type FleetTimeFilters = z.input<typeof fleetTimeFiltersSchema>;
+// The filters of the report. `noDomain` asks for the devices that report no AD
+// domain; it is not part of the schema above, which is an AI tool's input.
+export const fleetReportFiltersSchema = fleetTimeFiltersSchema.extend({
+  noDomain: optionalQueryBoolean,
+});
+export type FleetTimeFilters = z.input<typeof fleetTimeFiltersSchema> & {
+  noDomain?: boolean;
+};

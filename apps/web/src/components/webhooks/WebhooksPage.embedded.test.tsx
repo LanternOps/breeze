@@ -35,7 +35,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input: string | URL | Request) => {
     const url = String(input);
-    if (url.endsWith('/deliveries')) return jsonResponse({ data: [] });
+    if (url.includes('/deliveries')) return jsonResponse({ data: [], pagination: { total: 0 } });
     return jsonResponse({ data: [WEBHOOK] });
   });
 });
@@ -57,6 +57,13 @@ describe('WebhooksPage heading level', () => {
     // The action stays with the panel header.
     expect(screen.getByRole('button', { name: /new webhook/i })).toBeInTheDocument();
   });
+});
+
+it('details and history stand one below the other until the window is wide enough for both', async () => {
+  render(<WebhooksPage />);
+  const pair = await screen.findByTestId('webhook-details-and-history');
+  expect(pair).toHaveClass('2xl:grid-cols-[1.1fr_0.9fr]');
+  expect(pair.className).not.toMatch(/\b(lg|xl):grid-cols/);
 });
 
 describe('WebhooksPage modals are real dialogs (Escape closes)', () => {

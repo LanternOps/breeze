@@ -4,8 +4,9 @@
  *
  * `configComplianceAlerts.integration.test.ts` hands each published event to the
  * bridge after the evaluation's transaction has committed. Production does not:
- * the `scan-config-policy-compliance` job runs the whole scan in one system
- * transaction (policyEvaluationWorker `commitThenEnqueue`), and `publishEvent`
+ * the `scan-config-policy-compliance` job commits each batch of devices in its
+ * own system transaction and publishes that batch's events afterwards (#13957;
+ * before that, one transaction for the whole scan), and `publishEvent`
  * delivers local subscribers synchronously, on their own connection
  * (eventBus.publish → runOutsideDbContext → invokeLocalHandlers). So this suite
  * drives the real job body and the real event bus with the real
@@ -294,8 +295,8 @@ describe('compliance alerts through the scheduled scan', () => {
 
 /**
  * #10401 — one device's evaluation failing at the SQL level must not freeze
- * every other device. The scan runs the whole fleet in one system transaction;
- * a statement error there aborts it, and postgres.js re-throws the error at
+ * every other device. A batch of the scan runs many devices in one system
+ * transaction (before #13957, the whole fleet); a statement error there aborts it, and postgres.js re-throws the error at
  * COMMIT even though the per-device catch swallowed it. Nothing the scan wrote
  * persisted and no event went out, so every open compliance alert stayed open,
  * on every tenant, for as long as the failing device kept failing.

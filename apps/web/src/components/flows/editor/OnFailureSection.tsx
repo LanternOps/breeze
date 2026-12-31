@@ -2,6 +2,9 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowFormOnFailure } from '@breeze/shared';
 import { useChannelTypeLabel } from '../../automations/channelTypeLabel';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion } from '../../shared/states';
+import type { useFlowLookup } from '../flowLookups';
 import type { ChannelOption } from './ActionsSection';
 
 /**
@@ -20,14 +23,17 @@ export function OnFailureSection({
   onFailure,
   onChange,
   channels,
+  channelsRead,
   readOnly = false,
 }: {
   onFailure: FlowFormOnFailure;
   onChange: (onFailure: FlowFormOnFailure) => void;
   channels: ChannelOption[];
+  /** The read of `channels`: only a list that was read can be empty. */
+  channelsRead?: Pick<ReturnType<typeof useFlowLookup<'channels'>>, 'loaded' | 'failed' | 'denied' | 'reload'>;
   readOnly?: boolean;
 }) {
-  const { t } = useTranslation('flows');
+  const { t } = useTranslation(['flows', 'common']);
   const channelTypeLabel = useChannelTypeLabel();
   const selected = onFailure.mode === 'notify' ? Array.from(new Set(onFailure.channelIds)) : [];
   const notice = onFailure.mode === 'notify' ? onFailure.notice : 'summary';
@@ -74,7 +80,22 @@ export function OnFailureSection({
           channels.length === 0,
         )}
       </div>
-      {channels.length === 0 && <p className="text-xs text-muted-foreground">{t('flowEditor.form.onFailure.noChannels')}</p>}
+      <StateRegion label={t('flowEditor.form.onFailure.notify')}>
+        {channelsRead?.denied ? (
+          <p role="alert" className="text-xs text-muted-foreground" data-testid="flow-form-onfailure-channels-denied">
+            {t('flowEditor.form.onFailure.channelsFailed')} {t('common:shared.accessDenied.message')}
+          </p>
+        ) : channelsRead?.failed ? (
+          <ReadFailed
+            message={t('flowEditor.form.onFailure.channelsFailed')}
+            onRetry={channelsRead.reload}
+            testId="flow-form-onfailure-channels-failed"
+            retryTestId="flow-form-onfailure-channels-retry"
+          />
+        ) : channels.length === 0 && channelsRead?.loaded !== false ? (
+          <p className="text-xs text-muted-foreground" data-testid="flow-form-onfailure-no-channels">{t('flowEditor.form.onFailure.noChannels')}</p>
+        ) : null}
+      </StateRegion>
       {onFailure.mode === 'notify' && (
         <fieldset className="space-y-1 pl-6" data-testid="flow-form-onfailure-channels">
           {channels.map((c) => {

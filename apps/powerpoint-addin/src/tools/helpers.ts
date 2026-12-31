@@ -42,3 +42,22 @@ export function optionalNonNegativeInt(
     throw new ToolInputError(`${key} must be a non-negative integer`);
   return value;
 }
+
+/**
+ * Read an optional array-of-strings wire field (e.g. the `shapeIds` the
+ * approval card pins). Returns undefined when absent.
+ */
+export function optionalStringArray(input: Record<string, unknown>, key: string): string[] | undefined {
+  const value = input[key];
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string'))
+    throw new ToolInputError(`${key} must be an array of strings`);
+  return value as string[];
+}
+
+/** Same set of ids, in any order. */
+export function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((id) => set.has(id));
+}

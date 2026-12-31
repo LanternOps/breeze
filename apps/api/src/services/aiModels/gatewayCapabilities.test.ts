@@ -192,7 +192,7 @@ describe('gatewayCapabilities', () => {
     expect(readVerification({ breeze_verification: { passed: 'yes' } })).toBeNull();
     expect(readVerification({ breeze_verification: { ...rec(), extra: 1 } })).toBeNull();
     expect(readVerification({ breeze_verification: { ...rec(), endpointFingerprint: 'nothex' } })).toBeNull();
-    expect(readVerification({ breeze_verification: { ...rec(), summary: 'x'.repeat(201) } })).toBeNull();
+    expect(readVerification({ breeze_verification: { ...rec(), summary: 'x'.repeat(2501) } })).toBeNull();
     expect(readVerification(null)).toBeNull();
     expect(readVerification({ breeze_verification: rec() })).toEqual(rec());
   });

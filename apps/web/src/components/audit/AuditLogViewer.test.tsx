@@ -7,6 +7,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // Stand-in for the filter panel: one button applies a known filter set, and it
@@ -41,6 +43,7 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 
 describe('AuditLogViewer', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/audit');
     fetchMock.mockReset();
     vi.mocked(showToast).mockReset();
     fetchMock.mockResolvedValue(jsonResponse({ data: [], pagination: { total: 0, totalPages: 1 } }));
@@ -114,7 +117,8 @@ describe('AuditLogViewer', () => {
   it('reopens the filter panel seeded with the applied filters (#9941)', async () => {
     render(<AuditLogViewer />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const filtersToggle = () => screen.getByRole('button', { name: /filters/i });
+    // Not "Clear filters" of the no-match state.
+    const filtersToggle = () => screen.getByRole('button', { name: /^filters/i });
 
     fireEvent.click(filtersToggle());
     expect(JSON.parse(screen.getByTestId('mock-initial-filters').textContent!)).toBeNull();
@@ -129,6 +133,7 @@ describe('AuditLogViewer', () => {
       userEmail: 'dana@example.com',
       actions: ['login'],
       resources: ['device'],
+      results: [],
       search: 'abc',
     });
   });
@@ -201,15 +206,38 @@ describe('AuditLogViewer', () => {
       ...extra,
     });
 
-    it('colours badges by the first segment of the dotted code', async () => {
+    it('draws the same neutral action badge for every kind of action (#15916)', async () => {
+      const actions = [
+        'user.login', 'device.update', 'script.execute', 'automation.run', 'agent.enroll', 'backup.restore.create',
+        'alert.resolve', 'organization.update', 'site.create', 'policy.update', 'ai.tool.execute', 'mcp.tool.call',
+        'partner.update', 'enrollment_key.create', 'zzz.unknown', 'session_initiated',
+      ];
       fetchMock.mockResolvedValue(
-        jsonResponse({ entries: [row('user.login'), row('script.execute')], pagination: { total: 2, totalPages: 1 } }),
+        jsonResponse({ entries: actions.map((action) => row(action)), pagination: { total: actions.length, totalPages: 1 } }),
       );
       render(<AuditLogViewer />);
-      await screen.findAllByTestId('audit-action-badge');
-      const [login, script] = screen.getAllByTestId('audit-action-badge');
-      expect(login.className).not.toBe(script.className);
-      expect(script.className).not.toContain('slate');
+      const badges = await screen.findAllByTestId('audit-action-badge');
+      expect(badges).toHaveLength(actions.length);
+      expect(new Set(badges.map((badge) => badge.className)).size).toBe(1);
+      expect(badges[0]).toHaveClass(
+        'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium border-border bg-muted text-foreground/70',
+        { exact: true },
+      );
+    });
+
+    it('leaves the state colour to the result chip beside the action badge (#15916)', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          entries: [row('alert.resolve', { result: 'success' }), row('user.login', { result: 'failure' })],
+          pagination: { total: 2, totalPages: 1 },
+        }),
+      );
+      render(<AuditLogViewer />);
+      const [alertBadge, userBadge] = await screen.findAllByTestId('audit-action-badge');
+      expect(alertBadge.className).toBe(userBadge.className);
+      const [success, failure] = screen.getAllByTestId('audit-result');
+      expect(success).toHaveClass('border-success/30', 'bg-success/15', 'text-success-ink');
+      expect(failure).toHaveClass('border-destructive/30', 'bg-destructive/15', 'text-destructive-ink');
     });
 
     it('labels the resource type and the UniFi action with the shared catalogs (#11605)', async () => {

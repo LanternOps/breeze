@@ -32,7 +32,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { setupTestEnvironment } from './db-utils';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { devices, devicePatches, patches } from '../../db/schema';
+import { devices, devicePatches, patches, thirdPartyPackageCatalog } from '../../db/schema';
 import { patchesRoutes } from '../../routes/agents/patches';
 
 type EnrichInput = { title: string; vendor: string | null; severity: string | null; category?: string | null };
@@ -45,12 +45,14 @@ const gate = vi.hoisted(() => ({
   current: null as null | ((input: EnrichInput) => Promise<void>),
   /** When set, enrichment reports a curated catalog match with these values. */
   curated: null as null | { title: string; vendor: string; severity: string; category: string },
+  /** The real catalog row id the curated match reports (the marker has a foreign key). */
+  curatedId: null as null | string,
 }));
 
 vi.mock('../../services/thirdPartyEnrichment', () => ({
   enrichFromCatalog: vi.fn(async (input: EnrichInput) => {
     if (gate.current) await gate.current(input);
-    if (gate.curated) return { ...gate.curated, matchedCatalogId: 'itest-catalog-13150' };
+    if (gate.curated) return { ...gate.curated, matchedCatalogId: gate.curatedId };
     return {
       title: input.title,
       vendor: input.vendor,
@@ -101,7 +103,7 @@ async function insertDevice(
 function mountRoutes(orgId: string, agentId: string): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId, role: 'agent' } as never);
+    c.set('agent', { orgId, agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', patchesRoutes);
@@ -116,10 +118,10 @@ function request(app: Hono, path: string, body: unknown): Promise<Response> {
   }));
 }
 
-/** One agent request in its own request transaction, as agentAuthMiddleware runs it. */
+/** One agent report, as agentAuthMiddleware passes it on: the route opens its own contexts (#13958). */
 function report(orgId: string, agentId: string, path: string, body: unknown): Promise<Response> {
   const app = mountRoutes(orgId, agentId);
-  return withDbAccessContext(agentRequestContext(orgId), () => request(app, `/agents/${agentId}${path}`, body));
+  return request(app, `/agents/${agentId}${path}`, body);
 }
 
 function uniqueKey(label: string): string {
@@ -162,10 +164,24 @@ async function probeRowLock(patchId: string): Promise<'acquired' | 'locked'> {
   }
 }
 
+
+/** This device's own reported description and reboot flag for `externalId`. */
+async function reportedOnDevice(deviceId: string, externalId: string) {
+  const [row] = await getTestDb()
+    .select({
+      description: devicePatches.reportedDescription,
+      requiresReboot: devicePatches.reportedRequiresReboot,
+    })
+    .from(devicePatches)
+    .innerJoin(patches, eq(devicePatches.patchId, patches.id))
+    .where(and(eq(devicePatches.deviceId, deviceId), eq(patches.externalId, externalId)));
+  return row ?? null;
+}
 describe('agent patch reports — shared catalog row locks (real Postgres, #13150)', () => {
   beforeEach(() => {
     gate.current = null;
     gate.curated = null;
+    gate.curatedId = null;
   });
 
   it('two reports with the same patches in opposite orders both land (no deadlock)', async () => {
@@ -238,9 +254,9 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     const before = await catalogRow(key);
     expect(before).not.toBeNull();
 
-    // The second device reports the same, unchanged patch. Its request
-    // transaction is held open after the handler returns, as the agent request
-    // transaction is until the whole request commits.
+    // The second device reports the same, unchanged patch. An outer context,
+    // which the route's own context joins, keeps the report's transaction open
+    // after the handler returns, so the probe runs while it is uncommitted.
     let finishRequest!: () => void;
     const held = new Promise<void>((resolve) => { finishRequest = resolve; });
     let handlerDone!: (res: Response) => void;
@@ -268,6 +284,36 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     expect(await deviceIsLinked(second.id, key)).toBe(true);
   });
 
+  it('a report that fails part way leaves the device and the catalog as they were, sweep included (#13958)', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const dev = await insertDevice(orgId, env.site.id);
+    const [held, added, failing] = [uniqueKey('a-held'), uniqueKey('b-added'), uniqueKey('c-failing')];
+    const patch = (key: string) => ({ name: key, source: 'third_party', externalId: key, packageId: key, version: '1.0.0' });
+    expect((await report(orgId, dev.agentId, '/patches/pending', { source: 'third_party', patches: [patch(held)] })).status).toBe(200);
+
+    // The next full scan no longer lists `held`, so its sweep marks it
+    // missing; it stores `added`, then fails on the last entry.
+    let reached = false;
+    gate.current = async (input) => {
+      if (input.title !== failing) return;
+      reached = true;
+      throw new Error('ingest failed');
+    };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await report(orgId, dev.agentId, '/patches/pending', { full: true, source: 'third_party', patches: [patch(added), patch(failing)] });
+    gate.current = null;
+    errors.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect(reached).toBe(true);
+    const rows = await getTestDb().select({ key: patches.externalId, status: devicePatches.status })
+      .from(devicePatches).innerJoin(patches, eq(devicePatches.patchId, patches.id))
+      .where(eq(devicePatches.deviceId, dev.id));
+    expect(rows).toEqual([{ key: held, status: 'pending' }]);
+    expect(await catalogRow(added)).toBeNull();
+  });
+
   it.each([
     ['pending', '/patches/pending'],
     ['installed', '/patches/installed'],
@@ -291,7 +337,7 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     expect(await deviceIsLinked(dev.id, key)).toBe(true);
   });
 
-  it('a report that changes a catalog column still updates the row', async () => {
+  it('a changed description lands on the device row and leaves the shared row unwritten', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const orgId = env.organization.id;
     const dev = await insertDevice(orgId, env.site.id);
@@ -307,12 +353,13 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     const after = await catalogRow(key);
 
     expect(after?.id).toBe(before?.id);
-    expect(after?.description).toBe('second text');
-    expect(after?.xmin).not.toBe(before?.xmin);
-    expect(Date.parse(after!.updated_at)).toBeGreaterThanOrEqual(Date.parse(before!.updated_at));
+    // Per device: the shared row is neither written nor locked.
+    expect(after?.description).toBeNull();
+    expect(after?.xmin).toBe(before?.xmin);
+    expect(await reportedOnDevice(dev.id, key)).toEqual({ description: 'second text', requiresReboot: null });
   });
 
-  it('a boolean column change goes through the guarded UPDATE, and repeating it writes nothing', async () => {
+  it('a changed reboot flag lands on the device row and leaves the shared row unwritten', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const orgId = env.organization.id;
     const dev = await insertDevice(orgId, env.site.id);
@@ -329,14 +376,15 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     };
 
     expect((await report(orgId, dev.agentId, '/patches/pending', patch(false))).status).toBe(200);
-    expect((await requiresReboot()).requires_reboot).toBe(false);
+    const created = await requiresReboot();
+    expect(created.requires_reboot).toBe(false);
+    expect((await reportedOnDevice(dev.id, key))?.requiresReboot).toBe(false);
 
     expect((await report(orgId, dev.agentId, '/patches/pending', patch(true))).status).toBe(200);
     const changed = await requiresReboot();
-    expect(changed.requires_reboot).toBe(true);
-
-    expect((await report(orgId, dev.agentId, '/patches/pending', patch(true))).status).toBe(200);
-    expect((await requiresReboot()).xmin).toBe(changed.xmin);
+    expect(changed.requires_reboot).toBe(false);
+    expect(changed.xmin).toBe(created.xmin);
+    expect((await reportedOnDevice(dev.id, key))?.requiresReboot).toBe(true);
     expect(await deviceIsLinked(dev.id, key)).toBe(true);
   });
 
@@ -347,8 +395,8 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     const key = uniqueKey('curated');
     const body = { source: 'third_party', patches: [{ name: 'Agent Title', source: 'third_party', externalId: key, packageId: key, version: '1.0.0' }] };
     const read = async () => {
-      const rows = await getTestDb().execute<{ xmin: string; title: string; vendor: string | null; severity: string; category: string | null }>(
-        sql`SELECT xmin::text AS xmin, title, vendor, severity::text AS severity, category FROM patches WHERE external_id = ${key}`,
+      const rows = await getTestDb().execute<{ xmin: string; title: string; vendor: string | null; severity: string; category: string | null; curated_catalog_id: string | null }>(
+        sql`SELECT xmin::text AS xmin, title, vendor, severity::text AS severity, category, curated_catalog_id FROM patches WHERE external_id = ${key}`,
       );
       return rows[0]!;
     };
@@ -359,11 +407,16 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     expect(plain.severity).toBe('unknown');
     expect(plain.category).toBeNull();
 
-    // Curated: rewrites identity, fills the unset classification.
+    // Curated: rewrites identity, fills the unset classification, marks the row.
+    const [entry] = await getTestDb()
+      .insert(thirdPartyPackageCatalog)
+      .values({ source: 'third_party', packageId: key, vendor: 'Curated Vendor', friendlyName: 'Curated Title' })
+      .returning({ id: thirdPartyPackageCatalog.id });
+    gate.curatedId = entry!.id;
     gate.curated = { title: 'Curated Title', vendor: 'Curated Vendor', severity: 'important', category: 'Security' };
     expect((await report(orgId, dev.agentId, '/patches/pending', body)).status).toBe(200);
     const curated = await read();
-    expect(curated).toMatchObject({ title: 'Curated Title', vendor: 'Curated Vendor', severity: 'important', category: 'Security' });
+    expect(curated).toMatchObject({ title: 'Curated Title', vendor: 'Curated Vendor', severity: 'important', category: 'Security', curated_catalog_id: entry!.id });
     expect(curated.xmin).not.toBe(plain.xmin);
 
     // Same curated report again: nothing changes, nothing is written.
@@ -381,7 +434,7 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
   it.each([
     ['pending', '/patches/pending'],
     ['installed', '/patches/installed'],
-  ] as const)('%s: a NULL column is filled, a new os type is appended, and repeats write nothing', async (_label, path) => {
+  ] as const)('%s: the version lands on the device row only, a new os type is appended, and repeats write nothing', async (_label, path) => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const orgId = env.organization.id;
     const win = await insertDevice(orgId, env.site.id, 'windows');
@@ -404,8 +457,15 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
 
     expect((await report(orgId, win.agentId, path, body('4.2.0'))).status).toBe(200);
     const filled = await read();
-    expect(filled.version).toBe('4.2.0');
-    expect(filled.xmin).not.toBe(created.xmin);
+    // The version is this device's report: its own row carries it, the shared
+    // row is not written.
+    expect(filled.version).toBeNull();
+    expect(filled.xmin).toBe(created.xmin);
+    const [winRow] = await getTestDb().execute<{ available_version: string | null; installed_version: string | null }>(
+      sql`SELECT dp.available_version, dp.installed_version FROM device_patches dp
+          JOIN patches p ON p.id = dp.patch_id WHERE p.external_id = ${key} AND dp.device_id = ${win.id}`,
+    );
+    expect(path === '/patches/pending' ? winRow?.available_version : winRow?.installed_version).toBe('4.2.0');
 
     expect((await report(orgId, mac.agentId, path, body('4.2.0'))).status).toBe(200);
     const appended = await read();
@@ -433,7 +493,7 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
         patches: [row(dup, first), row(other, 'x'), row(dup, second)],
       });
       expect(res.status).toBe(200);
-      expect((await catalogRow(dup))?.description).toBe(second);
+      expect((await reportedOnDevice(dev.id, dup))?.description).toBe(second);
     }
     const links = await getTestDb()
       .select({ id: devicePatches.id })

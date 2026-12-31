@@ -17,6 +17,7 @@ import type { AdmissionDecision } from '../services/admission/admissionRuntime';
 import { agentAdmission } from './agentAdmission';
 
 const AGENT = 'a'.repeat(64);
+const AGENT_BEARER = `Bearer brz_${'0123456789abcdef'.repeat(4)}`;
 let server: ServerType | null = null;
 
 afterEach(() => {
@@ -54,6 +55,7 @@ function handshake(port: number): Promise<string> {
       'Host: 127.0.0.1',
       'Upgrade: websocket',
       'Connection: Upgrade',
+      `Authorization: ${AGENT_BEARER}`,
       'Sec-WebSocket-Version: 13',
       'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
       '',

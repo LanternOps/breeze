@@ -218,6 +218,9 @@ export const backupInlineSettingsSchema = z
     // Hyper-V staging location (#13125 W03). Top-level, not in targets: the
     // API stores it as targets.stagingDir and drops any raw targets.stagingDir.
     stagingDir: hypervStagingDirSchema.optional(),
+    // "Skip application caches" for file backups (#14580). Top-level, stored
+    // as targets.skipAppCaches. Absent means on.
+    skipAppCaches: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     const schema = targetsMap[data.backupMode];
@@ -247,6 +250,8 @@ export const backupProfileLinkedInlineSettingsSchema = z.object({
   // Hyper-V staging location (#13125 W03), used when the profile backs up
   // Hyper-V. Declared so this stripping object keeps it.
   stagingDir: hypervStagingDirSchema.optional(),
+  // "Skip application caches" (#14580), used when the profile backs up files.
+  skipAppCaches: z.boolean().optional(),
 });
 
 // ── Backup profiles (docs/superpowers/specs/backup/2026-07-13-backup-profiles-design.md)

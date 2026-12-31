@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
@@ -246,7 +247,7 @@ func (p *LocalProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 		return UploadDigest{}, fmt.Errorf("backup object %s: %w", remotePath, err)
 	}
 
-	srcFile, err := os.Open(localPath)
+	srcFile, err := literalpath.Open(localPath)
 	if err != nil {
 		return UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
@@ -509,6 +510,17 @@ func (p *LocalProvider) Download(remotePath, localPath string) error {
 // syscall that never returns — os.File I/O is not cancellable — so a hard-hung
 // share still blocks the caller.
 func (p *LocalProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
+	return p.downloadBounded(ctx, remotePath, localPath, -1)
+}
+
+func (p *LocalProvider) DownloadLimited(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
+	if maxBytes < 0 {
+		return ErrDownloadLimit
+	}
+	return p.downloadBounded(ctx, remotePath, localPath, maxBytes)
+}
+
+func (p *LocalProvider) downloadBounded(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -565,8 +577,14 @@ func (p *LocalProvider) DownloadContext(ctx context.Context, remotePath, localPa
 		_ = target.Close()
 		return err
 	}
-	_, copyErr := io.Copy(DownloadProgressWriter(ctx, target), reader)
+	copyErr := CopyDownload(DownloadProgressWriter(ctx, target), reader, maxBytes)
 	closeErr := target.Close()
+	if maxBytes >= 0 && (copyErr != nil || closeErr != nil) {
+		_ = os.Remove(localPath)
+		if errors.Is(copyErr, ErrDownloadLimit) {
+			return copyErr
+		}
+	}
 	if copyErr != nil {
 		_ = os.Remove(localPath)
 		return fmt.Errorf("copy backup object: %w", copyErr)

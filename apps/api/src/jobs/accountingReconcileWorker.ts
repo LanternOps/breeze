@@ -87,7 +87,7 @@ import {
 } from '../services/accounting/accountingPaymentPull';
 import { connectionOwesUnresolvedPaymentDelete, listOwedPaymentMappings } from '../services/accounting/accountingPaymentPush';
 import { reconcileWindowTruncatedError, reconcileWindowTruncatedMessage } from '../services/accounting/accountingPaymentMessages';
-import { enqueueAccountingPaymentPush, enqueueAccountingPaymentDelete } from './accountingSyncWorker';
+import { enqueueAccountingPaymentPush, enqueueAccountingPaymentDelete, sweepOwedInvoiceWork } from './accountingSyncWorker';
 import { drainAccountingFees } from '../services/accounting/accountingFeePush';
 import { reapStalePendingTenants } from '../services/accounting/accountingTenantSelection';
 
@@ -746,6 +746,21 @@ export async function processReconcileSweep(): Promise<{
       else pendingOpsFailed++;
     }
 
+    // Pass 2b (#15344): invoice pushes and voids that are still owed. Its own
+    // try, like the passes around it; a failure is thrown at the end so that
+    // BullMQ repeats the sweep.
+    let owedInvoices = { enqueued: 0, failed: 0, gaveUp: 0 };
+    let owedInvoicesFailed = false;
+    try {
+      owedInvoices = await sweepOwedInvoiceWork();
+    } catch (err) {
+      owedInvoicesFailed = true;
+      console.error('[AccountingReconcileWorker] sweep pass 2b (owed invoices) failed', err instanceof Error ? err.message : err);
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+        service: 'accountingReconcileWorker', accounting_reconcile_phase: 'sweep.owedInvoices',
+      });
+    }
+
     // Pass 3 (Xero W02): reap pending_tenant rows older than 1 hour. They hold the
     // partner's one-connection slot (a half-finished Xero connect blocks a
     // QuickBooks connect), so they must not live forever. Best-effort: a failure
@@ -776,15 +791,16 @@ export async function processReconcileSweep(): Promise<{
       `connections=${connections.length}`, `enqueued=${enqueued}`, `failed=${failed}`, `deferred=${deferred}`,
       `pendingOps=${owed.length}`, `pendingOpsEnqueued=${pendingOpsEnqueued}`, `pendingOpsFailed=${pendingOpsFailed}`,
       `pendingTenantsReaped=${pendingTenantsReaped}`, `pendingTenantsKept=${pendingTenantsKept}`,
+      `owedInvoicesEnqueued=${owedInvoices.enqueued}`, `owedInvoicesFailed=${owedInvoices.failed}`, `owedInvoicesGivenUp=${owedInvoices.gaveUp}`,
     );
 
-    if (connectionsReadFailed || owedReadFailed) {
+    if (connectionsReadFailed || owedReadFailed || owedInvoicesFailed) {
       // Both passes above already ran with whatever they had (empty on a
       // failed read) — this throw only decides whether BullMQ retries the
       // sweep, it does not gate either pass's work.
       throw new Error(
         `accounting reconcile sweep had a failed DB read (connectionsReadFailed=${connectionsReadFailed}, `
-        + `owedReadFailed=${owedReadFailed})`,
+        + `owedReadFailed=${owedReadFailed}, owedInvoicesFailed=${owedInvoicesFailed})`,
       );
     }
 

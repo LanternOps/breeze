@@ -3,12 +3,15 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { QUOTE_ACCEPT_ON_BEHALF_METHODS, autoVariablesNeedingQuote, type QuoteAcceptOnBehalfMethod } from '@breeze/shared';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, ActionError } from '../../lib/runAction';
-import { showToast } from '../shared/Toast';
+import { runAction } from '../../lib/runAction';
 import { Dialog } from '../shared/Dialog';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
+import { listAllContracts } from '../../lib/listAllContracts';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { listContractTemplates, type ContractTemplateWithLatest } from '../../lib/api/contractTemplates';
-import { listContracts, getContract, type ContractSummary, type ContractDetail } from '../../lib/api/contracts';
+import { getContract, type ContractSummary, type ContractDetail } from '../../lib/api/contracts';
 import {
   recordSignedAgreement,
   AGREEMENT_UPLOAD_ALLOWED_TYPES,
@@ -62,6 +65,9 @@ interface Props {
   /** Contract embed / contract workspace: the contract is fixed. */
   lockedContractId?: string;
   onRecorded: (signedAgreementId: string) => void;
+  /** No answer came: the agreement may be recorded, and one cannot be deleted. The
+   *  page closes the dialog and reads its list again, so nobody records it twice. */
+  onResultUnknown: () => void;
 }
 
 const inputCls =
@@ -72,13 +78,14 @@ const inputCls =
  *  delete — so the dialog says so before the click and refuses to record
  *  without a reference: a record with no evidence behind it is a claim. */
 export default function RecordSignedAgreementDialog({
-  open, onClose, lockedOrgId, lockedContractId, onRecorded,
+  open, onClose, lockedOrgId, lockedContractId, onRecorded, onResultUnknown,
 }: Props) {
   const { t } = useTranslation('billing');
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [orgsFailed, setOrgsFailed] = useState(false);
   const [contractFailed, setContractFailed] = useState(false);
   const [contractsFailed, setContractsFailed] = useState(false);
+  const [contractsLoading, setContractsLoading] = useState(false);
   const [pickedOrgId, setPickedOrgId] = useState('');
   // Contract-only embed: the org comes from the contract itself.
   const [contractOrgId, setContractOrgId] = useState('');
@@ -174,20 +181,25 @@ export default function RecordSignedAgreementDialog({
 
   // Optional contract picker for the chosen org.
   useEffect(() => {
-    if (!open || !orgId || lockedContractId) { setContracts([]); return; }
+    // Those of the organization before must not be offered while the new ones are read.
+    setContracts([]);
+    setContractsFailed(false);
+    const reading = Boolean(open && orgId && !lockedContractId);
+    setContractsLoading(reading);
+    if (!reading) return;
     let cancelled = false;
     void (async () => {
       try {
-        const res = await listContracts({ orgId });
-        if (res.status === 401) return UNAUTHORIZED();
-        const body = (await res.json().catch(() => null)) as { data?: ContractSummary[] } | null;
+        const list = await listAllContracts(orgId);
         if (cancelled) return;
+        setContracts(list);
+      } catch (err) {
+        if ((err as { status?: number }).status === 401) return UNAUTHORIZED();
         // A failed load must not read as "this org has no contracts". Not
         // blocking: an unlinked signed agreement can be linked later.
-        setContractsFailed(!res.ok || !body);
-        setContracts(res.ok ? body?.data ?? [] : []);
-      } catch {
-        if (!cancelled) { setContracts([]); setContractsFailed(true); }
+        if (!cancelled) setContractsFailed(true);
+      } finally {
+        if (!cancelled) setContractsLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -241,10 +253,18 @@ export default function RecordSignedAgreementDialog({
   // An attached signed copy is frozen as-is: no variables are rendered, so none
   // are asked for — nor while a signed copy is required anyway.
   const needsVariables = !file && signedCopyFor.length === 0 && variableFields.length > 0;
-  const variablesFilled = !needsVariables || variableFields.every((f) => (values[f.name] ?? '').trim().length > 0);
   const today = localToday();
-  const ready = Boolean(orgId && version && reference.trim() && signerName.trim()
-    && signedDate && signedDate <= today && !fileError && !needsSignedCopy && variablesFilled);
+  // What still keeps the button off, by the names on the form.
+  const missing = [
+    !orgId && t('agreements.recordSigned.organization'),
+    !version && t('agreements.recordSigned.template'),
+    !reference.trim() && t('agreements.recordSigned.reference'),
+    !signerName.trim() && t('agreements.recordSigned.signerName'),
+    !(signedDate && signedDate <= today) && t('agreements.recordSigned.signedAt'),
+    (fileError || needsSignedCopy) && t('agreements.recordSigned.signedCopy'),
+    ...(needsVariables ? variableFields.filter((f) => !(values[f.name] ?? '').trim()).map((f) => f.label) : []),
+  ].filter((field): field is string => typeof field === 'string');
+  const ready = missing.length === 0;
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? t('agreements.recordSigned.orgFallback');
 
   const onFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -295,19 +315,19 @@ export default function RecordSignedAgreementDialog({
           if (auto.length > 0) return t('agreements.recordSigned.needsSignedCopy', { names: auto.join(', ') });
           return t('agreements.recordSigned.unresolved', { names: names.join(', ') });
         },
-        parseSuccess: (data) => (data as { data: { signedAgreementId: string } }).data.signedAgreementId,
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: (data) => (requireApiAnswer(data) as { data: { signedAgreementId: string } }).data.signedAgreementId,
         successMessage: t('agreements.recordSigned.success'),
         onUnauthorized: UNAUTHORIZED,
       });
       onRecorded(signedAgreementId);
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('agreements.recordSigned.error') });
+      if (reportActionError(err, t('agreements.recordSigned.error'))) onResultUnknown();
     } finally {
       setSubmitting(false);
     }
   }, [submitting, ready, version, orgId, lockedContractId, contractId, file, variableFields, values, signerName,
-    signerEmail, signedDate, method, reference, onRecorded, autoNames, t]);
+    signerEmail, signedDate, method, reference, onRecorded, onResultUnknown, autoNames, t]);
 
   return (
     <Dialog
@@ -377,11 +397,11 @@ export default function RecordSignedAgreementDialog({
             <select
               value={lockedContractId ?? contractId}
               onChange={(e) => setContractId(e.target.value)}
-              disabled={submitting || Boolean(lockedContractId)}
+              disabled={submitting || contractsLoading || Boolean(lockedContractId)}
               data-testid="agreements-record-contract"
               className={inputCls}
             >
-              <option value="">{t('agreements.recordSigned.contractNone')}</option>
+              <option value="">{contractsLoading ? t('common:states.loading') : t('agreements.recordSigned.contractNone')}</option>
               {lockedContractId && <option value={lockedContractId}>{lockedContractName || lockedContractId}</option>}
               {contracts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
@@ -510,7 +530,11 @@ export default function RecordSignedAgreementDialog({
           {t('agreements.recordSigned.consequence', { org: orgName })}
         </p>
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="mt-4">
+          <MissingFieldsHint id="agreements-record-missing" fields={missing} testId="agreements-record-missing" />
+        </div>
+
+        <div className="mt-4 flex justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
@@ -523,6 +547,7 @@ export default function RecordSignedAgreementDialog({
             type="button"
             onClick={() => void submit()}
             disabled={submitting || !ready}
+            aria-describedby={ready ? undefined : 'agreements-record-missing'}
             data-testid="agreements-record-submit"
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
           >

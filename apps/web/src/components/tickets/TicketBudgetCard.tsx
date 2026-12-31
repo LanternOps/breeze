@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { handleActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { approvalFriendly, type ApprovalSummary, type ApprovalTrigger } from '../../lib/ticketApproval';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
@@ -67,6 +68,7 @@ interface Props {
 
 export default function TicketBudgetCard({ ticketId, summary, onChanged, readOnly = false }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const { can } = usePermissions();
   const canWrite = can('tickets', 'write') && !readOnly;
 

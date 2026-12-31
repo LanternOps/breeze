@@ -55,7 +55,7 @@ export default function WakeOnLanTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, 'wake_on_lan');
   };
 

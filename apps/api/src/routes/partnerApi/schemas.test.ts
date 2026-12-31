@@ -32,7 +32,7 @@ describe('partner export schemas', () => {
     expect(partnerTicketExportRecordSchema.shape.source.parse('assist')).toBe('assist');
   });
 
-  it('defines the exact resource names for all fifteen public routes', () => {
+  it('defines the exact resource names for every public route', () => {
     expect(PARTNER_EXPORT_RESOURCES).toEqual([
       'organizations',
       'sites',
@@ -44,6 +44,7 @@ describe('partner export schemas', () => {
       'configuration-assignments',
       'scripts',
       'automations',
+      'flows',
       'backup-configurations',
       'custom-fields',
       'custom-field-values',

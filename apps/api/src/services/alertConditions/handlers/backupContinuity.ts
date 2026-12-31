@@ -1,3 +1,4 @@
+import { laterCheckpointSql, unpromotedPartSql } from '../../backupSeedProtection';
 /**
  * Backup continuity condition handler (#5291 W04).
  *
@@ -7,7 +8,8 @@
  * depend on another worker's schedule rather than on the raw job history.
  *
  * `backup_status` (pgEnum) is 'pending' | 'running' | 'completed' | 'failed' |
- * 'cancelled' | 'partial' | 'completed_with_errors'. Success is 'completed' or
+ * 'cancelled' | 'partial' | 'completed_with_errors' | 'checkpointed'.
+ * A checkpoint is seeding in progress. Success is 'completed' or
  * 'completed_with_errors' (#5396: a restore point that had file failures under
  * the partial threshold — it has its own `completed_with_errors` check so an
  * operator can choose to page on it). 'partial' is treated as a non-success
@@ -15,7 +17,8 @@
  * no_successful_backup check, and it is also NOT counted as a "failure" for
  * consecutive_failures; see below).
  */
-import { desc, eq, sql } from 'drizzle-orm';
+import { intentionalSeedStop } from '../../backupSeedOutcome';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupJobs } from '../../../db/schema';
 import type { ConditionHandler } from '../registry';
@@ -53,6 +56,9 @@ export const backupContinuityHandler: ConditionHandler = {
 
   async evaluate(condition: unknown, deviceId: string): Promise<ConditionResult> {
     const cond = condition as BackupContinuityCondition;
+    const byTime = sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`;
+    // Give the age check a stable first row even when two jobs finish together.
+    const order = cond.check === 'no_successful_backup' ? sql`${byTime}, ${backupJobs.id} DESC` : byTime;
 
     const jobs = await db
       .select({
@@ -61,8 +67,9 @@ export const backupContinuityHandler: ConditionHandler = {
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
-      .where(eq(backupJobs.deviceId, deviceId))
-      .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`,
+        cond.check === 'no_successful_backup' ? sql`NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}` : undefined))
+      .orderBy(order)
       .limit(jobLimit(cond));
 
     // A device that has never had a backup job at all is a "no backup
@@ -71,6 +78,19 @@ export const backupContinuityHandler: ConditionHandler = {
     // never set up to back up in the first place. That's a job for a
     // backup-config presence check, not this monitor.
     if (jobs.length === 0) {
+      // Only deliberate seed stops so far: backups are configured, and none
+      // has succeeded.
+      if (cond.check === 'no_successful_backup') {
+        const [stopped] = await db
+          .select({ id: backupJobs.id })
+          .from(backupJobs)
+          .where(eq(backupJobs.deviceId, deviceId))
+          .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+          .limit(1);
+        if (stopped) {
+          return { passed: true, description: 'No successful backup found: every backup so far was deferred or stopped' };
+        }
+      }
       return { passed: false, description: 'No backup jobs found for this device (no backup configured)' };
     }
 
@@ -93,7 +113,7 @@ export const backupContinuityHandler: ConditionHandler = {
         return { passed: false, description: 'Last successful backup has no timestamp' };
       }
 
-      const ageHours = Math.floor((Date.now() - successAt.getTime()) / MS_PER_HOUR);
+      const ageHours = Math.floor((Date.now() - new Date(successAt).getTime()) / MS_PER_HOUR);
       const passed = ageHours > maxAgeHours;
       return {
         passed,
@@ -109,7 +129,7 @@ export const backupContinuityHandler: ConditionHandler = {
       // outcome yet, and a cancelled run is a deliberate stop, not evidence
       // either way. Failed/partial newest runs are owned by the other checks.
       const latest = jobs.find(
-        (j) => j.status !== 'running' && j.status !== 'pending' && j.status !== 'cancelled'
+        (j) => j.status !== 'running' && j.status !== 'pending' && j.status !== 'cancelled' && j.status !== 'checkpointed'
       );
       const passed = latest?.status === 'completed_with_errors';
       return {
@@ -139,16 +159,11 @@ export const backupContinuityHandler: ConditionHandler = {
     const failureCount = cond.failureCount ?? 1;
     let consecutive = 0;
     for (const job of jobs) {
-      if (job.status === 'cancelled' || job.status === 'partial' || job.status === 'running' || job.status === 'pending') {
-        continue;
-      }
+      if (SUCCESS_STATUSES.has(job.status)) break;
       if (job.status === 'failed') {
         consecutive += 1;
         if (consecutive >= failureCount) break;
-        continue;
       }
-      // 'completed' / 'completed_with_errors' — a success breaks the streak.
-      break;
     }
 
     const passed = consecutive >= failureCount;

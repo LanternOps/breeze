@@ -3,6 +3,7 @@ vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()),
   findPartnerOwnedGroupIds: vi.fn(async () => [] as string[]),
 }));
+import { fakeMailLinks, fakeMailLinkStore, resetFakeMailLinks } from '../testUtils/fakeMailLinkStore';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
@@ -16,6 +17,7 @@ const { avatarStore } = vi.hoisted(() => ({
   avatarStore: new Map<string, { mime: 'image/png' | 'image/jpeg' | 'image/webp'; data: Buffer }>(),
 }));
 
+vi.mock('../services/mailLinks/store', async () => (await import('../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
 vi.mock('../services/avatarStorage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/avatarStorage')>();
   const FIXED_MTIME = 1_700_000_000_000;
@@ -132,6 +134,7 @@ vi.mock('../db', () => ({
   // context. Default to system so route tests exercise the real service.
   getCurrentDbAccessContext: vi.fn(() => ({ scope: 'system', orgId: null, accessibleOrgIds: null })),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(() => ({
@@ -198,6 +201,7 @@ vi.mock('../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: ['workstation', 'server', 'printer', 'unknown'] },
   ticketPushPreferences: {
     userId: { __column: 'ticket_push_preferences.user_id' },
+    repliesEnabled: { __column: 'ticket_push_preferences.replies_enabled' },
     assignedEnabled: { __column: 'ticket_push_preferences.assigned_enabled' },
     slaScope: { __column: 'ticket_push_preferences.sla_scope' },
     updatedAt: { __column: 'ticket_push_preferences.updated_at' },
@@ -291,6 +295,22 @@ vi.mock('../services/roleAssignment', async (importOriginal) => {
   return { ...actual, assertCanManageTarget: assertCanManageTargetMock };
 });
 
+// Account-wide authority gate. Passes by default; tests reject it to exercise
+// the refusal mapping and assert nothing after it was written.
+const { assertNoMembershipOutsideScopeMock, listAccountMembershipsMock } = vi.hoisted(() => ({
+  assertNoMembershipOutsideScopeMock: vi.fn().mockResolvedValue(undefined),
+  // No membership anywhere by default: a disabled, passwordless account is a removed one.
+  listAccountMembershipsMock: vi.fn(async () => ({ orgIds: [] as string[], partnerIds: [] as string[] })),
+}));
+vi.mock('../services/membershipOutsideScope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/membershipOutsideScope')>();
+  return {
+    ...actual,
+    assertNoMembershipOutsideScope: assertNoMembershipOutsideScopeMock,
+    listAccountMemberships: listAccountMembershipsMock,
+  };
+});
+
 vi.mock('../services/pendingEmail', () => ({
   requestPendingEmailChange: requestPendingEmailChangeMock
 }));
@@ -331,9 +351,11 @@ vi.mock('../services/authLifecycle', async (importOriginal) => {
   };
 });
 
+import { MembershipOutsideScopeError } from '../services/membershipOutsideScope';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { eq } from 'drizzle-orm';
 import { inArray } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { users, userPasskeys, organizations, partnerUsers } from '../db/schema';
 import { getRedis } from '../services/redis';
 import { clearPermissionCache, getUserPermissions } from '../services/permissions';
@@ -349,6 +371,13 @@ function joinChain(rows: unknown[]): any {
     innerJoin: vi.fn(() => joinChain(rows)),
     where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve(rows)) }))
   };
+}
+
+// The preference patch a PATCH /me bound into its UPDATE (the last string
+// parameter of the merge expression).
+function boundPreferencePatch(setMock: { mock: { calls: any[][] } }): unknown {
+  const { params } = new PgDialect().sqlToQuery(setMock.mock.calls[0]![0].preferences);
+  return JSON.parse(params.filter((p): p is string => typeof p === 'string').at(-1)!);
 }
 
 describe('user routes', () => {
@@ -387,6 +416,7 @@ describe('user routes', () => {
   }
 
   beforeEach(() => {
+    resetFakeMailLinks();
     vi.clearAllMocks();
     avatarStore.clear();
     // clearAllMocks only clears call history — it does NOT drain queued
@@ -871,6 +901,67 @@ describe('user routes', () => {
       expect(txInsert).not.toHaveBeenCalled();
     });
 
+    it('refuses a partner invite of an existing customer-organization member with 409, inserting nothing', async () => {
+      const existing = {
+        id: '11111111-1111-1111-1111-111111111111',
+        email: 'member@example.com',
+        name: 'Member',
+        status: 'active',
+        passwordHash: 'hash',
+        partnerId: 'partner-123',
+        orgId: '33333333-3333-3333-3333-333333333333'
+      };
+      const accountLock = vi.fn().mockResolvedValue([existing]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([
+                { id: '22222222-2222-2222-2222-222222222222', scope: 'partner', name: 'Tech', description: null, isSystem: true, partnerId: null, orgId: null }
+              ])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ parentRoleId: null }]) }) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) })
+        } as any)
+        // Tombstone pre-read: the address is visible in the caller's tenant
+        // and is a live account, not a tombstone.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([existing]) }) })
+        } as any);
+
+      const txSelect = vi
+        .fn()
+        // existing user by email
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: existing.id }]) }) }) })
+        // the account row, locked and read in full
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: accountLock }) }) }) })
+        // no partner link yet
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) })
+        // an organization membership exists
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'org-link' }]) }) }) });
+      const txInsert = vi.fn().mockReturnValue({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) })
+      });
+      vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select: txSelect, insert: txInsert } as any));
+
+      const res = await app.request('/users/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'member@example.com', name: 'Member', roleId: '22222222-2222-2222-2222-222222222222', orgAccess: 'none' })
+      });
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/customer organization/);
+      expect(accountLock).toHaveBeenCalledWith('update');
+      expect(txInsert).not.toHaveBeenCalled();
+      expect(sendInviteMock).not.toHaveBeenCalled();
+    });
+
     it('should invite a partner user with selected orgs', async () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
@@ -1098,6 +1189,30 @@ describe('user routes', () => {
     // tenant (invisible to the caller's own ambient RLS context) must be
     // indistinguishable from a genuine new invite — no insert, no distinct
     // status code, no distinct body shape.
+    it('reports the delivery fields a real invite would, without an email service, for an email another tenant holds', async () => {
+      const ROLE_ID = '22222222-2222-2222-2222-222222222222';
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: ROLE_ID, scope: 'partner', name: 'Admin', description: null, isSystem: true, partnerId: null, orgId: null }]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ parentRoleId: null }]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'foreign-user' }]) }) }) } as any);
+      getEmailServiceMock.mockReturnValue(null);
+
+      const res = await app.request('/users/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'foreign-tenant-user@example.com', name: 'Foreign Tenant User', roleId: ROLE_ID, orgAccess: 'none' }),
+      });
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.inviteEmailSent).toBe(false);
+      expect(body.inviteUrl).toMatch(/\/accept-invite\?token=[A-Za-z0-9_-]{48}$/);
+      expect(sendInviteMock).not.toHaveBeenCalled();
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
     it('answers with the same 201 success shape when the email is claimed by a different tenant, without writing anything', async () => {
       const ROLE_ID = '22222222-2222-2222-2222-222222222222';
       vi.mocked(db.select)
@@ -1124,7 +1239,9 @@ describe('user routes', () => {
       const body = await res.json();
       expect(body.email).toBe('foreign-tenant-user@example.com');
       expect(body.status).toBe('invited');
-      expect(body.inviteEmailSent).toBe(false);
+      // What a real invite reports here (an email service is configured), with a UUID id.
+      expect(body.inviteEmailSent).toBe(true);
+      expect(body.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
     });
 
@@ -1156,7 +1273,7 @@ describe('user routes', () => {
 
       expect(res.status).toBe(201);
       const body = await res.json();
-      expect(body.inviteEmailSent).toBe(false);
+      expect(body.inviteEmailSent).toBe(true);
     });
 
     it('rejects a selected-org invite naming an organization outside the caller partner before any write', async () => {
@@ -1305,7 +1422,8 @@ describe('user routes', () => {
       // the invite creates a link (otherwise the route 409s before asserting).
       const txSelect = vi.fn()
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'revive@example.com', status: 'disabled', passwordHash: null }]) }) }) })
-        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) });
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'revive@example.com', status: 'disabled', passwordHash: null }]) }) }) }) })
+        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: vi.fn().mockResolvedValue([]) })) }) }) });
       const txUpdate = vi.fn(() => ({ set: (values: Record<string, unknown>) => { capturedTxSets.push(values); return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'revive@example.com', name: 'Revived', status: 'invited' }]) }) }; } }));
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
       vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select: txSelect, update: txUpdate, insert: txInsert } as any));
@@ -1338,7 +1456,8 @@ describe('user routes', () => {
       const capturedTxSets: Array<Record<string, unknown>> = [];
       const txSelect = vi.fn()
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'returning@example.com', status: 'disabled', passwordHash: null, isPlatformAdmin: true, emailVerifiedAt: new Date('2026-01-01T00:00:00Z') }]) }) }) })
-        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) });
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'returning@example.com', status: 'disabled', passwordHash: null, isPlatformAdmin: true, emailVerifiedAt: new Date('2026-01-01T00:00:00Z') }]) }) }) }) })
+        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: vi.fn().mockResolvedValue([]) })) }) }) });
       const txUpdate = vi.fn(() => ({ set: (values: Record<string, unknown>) => { capturedTxSets.push(values); return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'returning@example.com', name: 'Returning', status: 'invited' }]) }) }; } }));
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
       vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select: txSelect, update: txUpdate, insert: txInsert } as any));
@@ -1355,6 +1474,69 @@ describe('user routes', () => {
       expect(reset).toMatchObject({ isPlatformAdmin: false, emailVerifiedAt: null });
     });
 
+    it.each([
+      ['U-7d: a member of a customer organization', { orgIds: ['33333333-3333-3333-3333-333333333333'], partnerIds: [] }, 409, /customer organization/],
+      ['U-7e: a member of the partner itself', { orgIds: [], partnerIds: ['partner-123'] }, 409, /already exists in this scope/],
+      ['U-7f: a member only of another partner', { orgIds: [], partnerIds: ['partner-456'] }, 201, undefined],
+    ])('a partner invite leaves a disabled, passwordless account unchanged - %s', async (_label, memberships, status, error) => {
+      const DISABLED = '47474747-4747-4747-4747-474747474747';
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '22222222-2222-2222-2222-222222222222', scope: 'partner', name: 'Admin', description: null, isSystem: true, partnerId: null, orgId: null }]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ parentRoleId: null }]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED, status: 'disabled', passwordHash: null }]) }) }) } as any);
+      // Read before the factor sweep, and again under the account lock in the
+      // transaction.
+      listAccountMembershipsMock.mockResolvedValueOnce(memberships).mockResolvedValueOnce(memberships);
+
+      // A disabled SSO account: no password, its membership kept.
+      const accountLock = vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', status: 'disabled', passwordHash: null, orgId: '33333333-3333-3333-3333-333333333333', partnerId: 'partner-123' }]);
+      const txSelect = vi.fn()
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED }]) }) }) })
+        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: accountLock })) }) }) });
+      const txUpdate = vi.fn(() => ({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', name: 'SSO', status: 'invited', orgId: null }]) }) }) }));
+      const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
+      vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select: txSelect, update: txUpdate, insert: txInsert } as any));
+
+      // The sweep is observed, not run: it would clear this account's factors.
+      const realReset = (await vi.importActual<typeof import('../services/mfaFactorReset')>('../services/mfaFactorReset')).resetAllFactorsAndInvalidate;
+      resetAllFactorsAndInvalidateMock.mockImplementation(async () => ({
+        mfaEpoch: 3, cleanup: { redisOk: true, permissionCacheOk: true, oauthOk: true }, remoteSessionsTerminated: 0, pendingSweepOk: true,
+        inventory: { wasEnabled: false, previousMethod: null, hadTotp: false, hadSms: false, hadRecoveryCodes: false, hadPhone: false, passkeys: [], passkeysDeleted: 0 },
+      }));
+      let res: Response;
+      try {
+        res = await app.request('/users/invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'sso@example.com', name: 'SSO', roleId: '22222222-2222-2222-2222-222222222222', orgAccess: 'none' })
+        });
+      } finally {
+        resetAllFactorsAndInvalidateMock.mockImplementation(realReset);
+      }
+
+      expect(res.status).toBe(status);
+      const body = await res.json();
+      if (error) {
+        expect(body.error).toMatch(error);
+      } else {
+        // The answer for an email another tenant holds.
+        // Built like a real invite's body: a UUID id and the delivery fields
+        // this deployment reports (an email service is configured here).
+        expect(body).toEqual({
+          id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+          email: 'sso@example.com', name: 'SSO', status: 'invited',
+          roleId: '22222222-2222-2222-2222-222222222222', inviteEmailSent: true,
+        });
+        expect(body.id).not.toBe(DISABLED);
+      }
+      expect(resetAllFactorsAndInvalidateMock).not.toHaveBeenCalled();
+      expect(accountLock).toHaveBeenCalledWith('update');
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(txInsert).not.toHaveBeenCalled();
+      expect(sendInviteMock).not.toHaveBeenCalled();
+    });
+
     it('U-7b: an existing ACTIVE user (multi-scope add) is not pre-flight reset', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '22222222-2222-2222-2222-222222222222', scope: 'partner', name: 'Admin', description: null, isSystem: true, partnerId: null, orgId: null }]) }) }) } as any)
@@ -1362,8 +1544,9 @@ describe('user routes', () => {
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) }) } as any)
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', status: 'active', passwordHash: 'hash' }]) }) }) } as any);
       const txSelect = vi.fn()
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', email: 'active@example.com', status: 'active', passwordHash: 'hash' }]) }) }) })
-        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) });
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', email: 'active@example.com', status: 'active', passwordHash: 'hash', orgId: null }]) }) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', email: 'active@example.com', status: 'active', passwordHash: 'hash', orgId: null }]) }) }) }) })
+        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: vi.fn().mockResolvedValue([]) })) }) }) });
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
       vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select: txSelect, insert: txInsert } as any));
 
@@ -1435,10 +1618,7 @@ describe('user routes', () => {
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ select: txSelect }));
       return forUpdate;
     }
-    function inviteTokenWrites() {
-      const redis = getRedis() as unknown as { setex: ReturnType<typeof vi.fn> };
-      return redis.setex.mock.calls.filter(([key]) => String(key).startsWith('invite:'));
-    }
+    const inviteTokenWrites = () => fakeMailLinks;
     function resend() {
       return app.request('/users/resend-invite', {
         method: 'POST',
@@ -1446,6 +1626,29 @@ describe('user routes', () => {
         body: JSON.stringify({ userId: INVITEE })
       });
     }
+
+    it('refuses to resend when the invitee holds a membership outside the caller scope, issuing no token', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(mockInvitee(inviteeRow))
+        .mockReturnValueOnce(mockInviteRole(partnerRole))
+        .mockReturnValueOnce(mockParentRole())
+        .mockReturnValueOnce(mockRolePermissions([{ resource: 'users', action: 'read' }]));
+      const forUpdate = mockResendTransaction(INVITE_ROLE);
+      assertNoMembershipOutsideScopeMock.mockRejectedValueOnce(new MembershipOutsideScopeError('partner'));
+
+      const res = await resend();
+
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.error).toMatch(/outside this partner/);
+      expect(body.inviteUrl).toBeUndefined();
+      expect(forUpdate).toHaveBeenCalled();
+      expect(assertNoMembershipOutsideScopeMock).toHaveBeenCalledWith(
+        expect.anything(), INVITEE, { scope: 'partner', partnerId: 'partner-123' }
+      );
+      expect(inviteTokenWrites()).toHaveLength(0);
+      expect(sendInviteMock).not.toHaveBeenCalled();
+    });
 
     it('resends an invite whose role the caller may assign', async () => {
       vi.mocked(db.select)
@@ -1467,13 +1670,16 @@ describe('user routes', () => {
         { scope: 'partner', partnerId: 'partner-123' },
         { roleId: INVITE_ROLE, isSystem: false, siteIds: undefined }
       );
-      expect(inviteTokenWrites().length).toBeGreaterThan(0);
+            // One link, which names the invitee, and the outcome of its mail.
+      expect(inviteTokenWrites()).toEqual([expect.objectContaining({
+        purpose: 'staff_invite', claims: { userId: INVITEE }, outcome: { kind: 'sent' },
+        mail: expect.objectContaining({ scope: { scope: 'partner', partnerId: 'partner-123' } }),
+      })]);
       expect(sendInviteMock).toHaveBeenCalledTimes(1);
       // The membership row is locked (and its role re-read) before the new
       // token is written.
       expect(forUpdate).toHaveBeenCalledWith('update');
-      const redis = getRedis() as unknown as { setex: ReturnType<typeof vi.fn> };
-      expect(forUpdate.mock.invocationCallOrder[0]!).toBeLessThan(redis.setex.mock.invocationCallOrder[0]!);
+      expect(forUpdate.mock.invocationCallOrder[0]!).toBeLessThan(fakeMailLinkStore.createMailLink.mock.invocationCallOrder[0]!);
     });
 
     it('resend-invite applies the same role check as creating an invite', async () => {
@@ -1753,6 +1959,56 @@ describe('user routes', () => {
       expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-123', expected);
     });
 
+    describe('siteRestricted', () => {
+      const SITE = '33333333-3333-4333-8333-333333333333';
+      const perms = (overrides: Record<string, unknown>) => ({
+        permissions: [{ resource: 'devices', action: 'read' }],
+        partnerId: null,
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'organization',
+        ...overrides,
+      }) as any;
+      const readMe = (query = '') =>
+        app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+
+      it.each([
+        ['a person limited to one site', perms({ orgId: 'org-9', allowedSiteIds: [SITE] }), true],
+        ['a person limited to an empty set of sites', perms({ orgId: 'org-9', allowedSiteIds: [] }), true],
+        ['a person of an organization without the limit', perms({ orgId: 'org-9' }), false],
+        ['a person of the MSP with full access', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'all' }), false],
+        ['a person of the MSP with selected organizations', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'selected', allowedOrgIds: ['org-9'] }), false],
+        ['a platform administrator', perms({ scope: 'system', permissions: [{ resource: '*', action: '*' }] }), false],
+        ['a person without a role', null, false],
+      ])('%s', async (_who, resolved, expected) => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(resolved);
+
+        const res = await readMe();
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(JSON.parse(text).siteRestricted).toBe(expected);
+        // The boolean only: neither the sites nor the field that holds them.
+        expect(text).not.toContain(SITE);
+        expect(text).not.toContain('allowedSiteIds');
+      });
+
+      it('takes nothing from the request', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(perms({ orgId: 'org-9', allowedSiteIds: [SITE] }));
+        const res = await readMe('?siteRestricted=false');
+        expect((await res.json() as { siteRestricted: boolean }).siteRestricted).toBe(true);
+      });
+
+      it('fails when the permissions cannot be read, and gives no answer about sites', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockRejectedValueOnce(new Error('permissions unavailable'));
+        const res = await readMe();
+        expect(res.status).toBe(500);
+        expect(await res.text()).not.toContain('siteRestricted');
+      });
+    });
+
     // The web app hides billing nav and action buttons off this list. If /me
     // stops surfacing the user's grants, gated controls would render for users
     // who lack the permission (server still 403s, but it's a UX regression).
@@ -1830,6 +2086,64 @@ describe('user routes', () => {
       });
       expect(eq).toHaveBeenCalledWith({ __column: 'partners.id' }, 'partner-123');
       expect(eq).not.toHaveBeenCalledWith({ __column: 'partners.id' }, 'other-partner');
+    });
+
+    // The web learns the partner's Service Management mode from here for
+    // organization users: GET /orgs/partners/me is for partner users.
+    describe('serviceManagementMode', () => {
+      const selectAnswer = (rows: unknown[]) => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      }) as any;
+      const as = (shape: Record<string, unknown>) =>
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', { ...shape, user: { id: 'user-123', email: 'admin@example.com' } });
+          return next();
+        });
+      const readMe = async (partnerRow: Record<string, unknown> | null, query = '') => {
+        vi.mocked(db.select).mockReset()
+          .mockReturnValueOnce(selectAnswer([meRow()]))
+          .mockReturnValue(selectAnswer(partnerRow ? [partnerRow] : []));
+        const res = await app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(200);
+        return await res.json() as Record<string, unknown>;
+      };
+
+      it.each(['native', 'external', 'off'])('answers %s to an organization user', async (mode) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe({ serviceManagementMode: mode })).serviceManagementMode).toBe(mode);
+      });
+
+      it('answers it to a partner user too', async () => {
+        expect((await readMe({ serviceManagementMode: 'off' })).serviceManagementMode).toBe('off');
+      });
+
+      it.each([
+        ['a value it does not know', { serviceManagementMode: 'brand_new' }],
+        ['no partner row', null],
+      ])('answers native for %s', async (_case, row) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe(row)).serviceManagementMode).toBe('native');
+      });
+
+      it('takes the partner from the session, never from the request, and answers nothing else of it', async () => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        vi.mocked(eq).mockClear();
+        const body = await readMe(
+          { serviceManagementMode: 'off', serviceManagementPsaConnectionId: 'conn-1', name: 'Acme MSP' },
+          '?partnerId=other-partner',
+        );
+        expect(body.serviceManagementMode).toBe('off');
+        expect(vi.mocked(eq).mock.calls.flat()).toContain('partner-123');
+        expect(vi.mocked(eq).mock.calls.flat()).not.toContain('other-partner');
+        expect(JSON.stringify(body)).not.toMatch(/conn-1|Acme MSP/);
+      });
+
+      it('leaves the field out for a session without a partner', async () => {
+        as({ scope: 'system', partnerId: null, orgId: null });
+        expect(await readMe({ serviceManagementMode: 'off' })).not.toHaveProperty('serviceManagementMode');
+      });
     });
 
     it.each([
@@ -2044,6 +2358,7 @@ describe('user routes', () => {
         body: JSON.stringify({ preferences: { blob: big } })
       });
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('PREFERENCES_TOO_LARGE');
     });
 
     it.each([
@@ -2124,9 +2439,7 @@ describe('user routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-          preferences: mergedPreferences,
-        }));
+        expect(boundPreferencePatch(setMock)).toEqual({ locale });
         expect(await res.json()).toMatchObject({ preferences: { locale } });
       },
     );
@@ -2179,11 +2492,58 @@ describe('user routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-        preferences: mergedPreferences
-      }));
+      expect(boundPreferencePatch(setMock)).toEqual({ font: 'system', timeFormat: '24h' });
       const body = await res.json();
       expect(body.preferences).toEqual(mergedPreferences);
+    });
+
+    it.each([
+      ['lists', { devices: { v: 1 } }],
+      ['dashboardGroups', { v: 1, groupIds: ['6f1c1d36-3a4b-4c55-9a51-111111111111'] }],
+    ])('does not write the server-owned %s key sent in the body', async (key, value) => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ email: 'test@example.com', passwordHash: 'hash', preferences: {} }])
+          })
+        })
+      } as any);
+      const setMock = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'user-123', name: 'Test User' }]) })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+
+      const res = await app.request('/users/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ preferences: { theme: 'light', [key]: value } })
+      });
+
+      expect(res.status).toBe(200);
+      expect(boundPreferencePatch(setMock)).toEqual({ theme: 'light' });
+    });
+
+    it('does not write the lists key sent in the body (both server-owned keys at once)', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ email: 'test@example.com', passwordHash: 'hash', preferences: {} }])
+          })
+        })
+      } as any);
+      const setMock = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'user-123', name: 'Test User' }]) })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+
+      const res = await app.request('/users/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ preferences: { theme: 'light', lists: { devices: { v: 1 } }, dashboardGroups: { v: 1, groupIds: [] } } })
+      });
+
+      expect(res.status).toBe(200);
+      expect(boundPreferencePatch(setMock)).toEqual({ theme: 'light' });
     });
   });
 
@@ -2988,6 +3348,77 @@ describe('user routes', () => {
   });
 
   describe('POST /users/:id/role', () => {
+    it('refuses when the target holds a membership outside the caller scope, writing no epoch or family revoke', async () => {
+      queueScopedUserRow({
+        id: '11111111-1111-1111-1111-111111111111',
+        email: 'target@example.com',
+        name: 'Target User',
+        status: 'active',
+        roleId: 'role-current',
+        roleName: 'Viewer',
+        roleIsSystem: false,
+        orgAccess: 'all',
+        orgIds: null
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([
+                {
+                  id: '44444444-4444-4444-4444-444444444444',
+                  scope: 'partner',
+                  name: 'Operator',
+                  description: null,
+                  isSystem: false,
+                  parentRoleId: null,
+                  partnerId: 'partner-123',
+                  orgId: null
+                }
+              ])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ parentRoleId: null }])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([])
+            })
+          })
+        } as any);
+      const capturedUpdates: Array<Record<string, unknown>> = [];
+      const txUpdate = vi.fn((_table: any) => ({
+        set: (values: Record<string, unknown>) => {
+          capturedUpdates.push(values);
+          return { where: () => ({ returning: () => Promise.resolve([{ id: 'link-1' }]) }) };
+        }
+      }));
+      vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn({ update: txUpdate }));
+      assertNoMembershipOutsideScopeMock.mockRejectedValueOnce(new MembershipOutsideScopeError('partner'));
+
+      const res = await app.request('/users/11111111-1111-1111-1111-111111111111/role', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roleId: '44444444-4444-4444-4444-444444444444' })
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/outside this partner/);
+      expect(assertNoMembershipOutsideScopeMock).toHaveBeenCalledWith(
+        expect.anything(), '11111111-1111-1111-1111-111111111111', { scope: 'partner', partnerId: 'partner-123' }
+      );
+      expect(capturedUpdates.some((v) => 'authEpoch' in v)).toBe(false);
+      expect(capturedUpdates.some((v) => 'revokedReason' in v)).toBe(false);
+      expect(runPostCommitCleanup).not.toHaveBeenCalled();
+    });
+
     it('should assign a partner role', async () => {
       queueScopedUserRow({
         id: '11111111-1111-1111-1111-111111111111',
@@ -3265,6 +3696,9 @@ describe('user routes', () => {
         where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(returned) })
       });
       vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+      // The membership update runs in its own transaction; route it to the
+      // same doubles.
+      vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(db));
       return setSpy;
     }
     function post(body: unknown, id = TARGET) {
@@ -3309,6 +3743,33 @@ describe('user routes', () => {
       }));
       expect(clearPermissionCache).toHaveBeenCalledWith(TARGET);
       expect(vi.mocked(terminateUserRemoteSessions)).toHaveBeenCalledWith(TARGET);
+    });
+
+    it('refuses with 403, and ends no sessions, when the user also has access outside this partner', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(mockScopedTarget(targetRow('selected', [ORG_A])))
+        .mockReturnValueOnce(mockTargetRole())
+        .mockReturnValueOnce(mockParentRole())
+        .mockReturnValueOnce(mockRolePermissions([]));
+      captureUpdate();
+      assertNoMembershipOutsideScopeMock.mockImplementation(async () => {
+        throw new MembershipOutsideScopeError('partner');
+      });
+      let res: Response;
+      try {
+        res = await post({ orgAccess: 'all' });
+      } finally {
+        assertNoMembershipOutsideScopeMock.mockImplementation(async () => undefined);
+      }
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/outside this partner/);
+      expect(assertNoMembershipOutsideScopeMock).toHaveBeenCalledWith(
+        expect.anything(), TARGET, { scope: 'partner', partnerId: 'partner-123' }
+      );
+      expect(vi.mocked(terminateUserRemoteSessions)).not.toHaveBeenCalled();
+      expect(clearPermissionCache).not.toHaveBeenCalled();
+      expect(createAuditLogAsyncMock).not.toHaveBeenCalled();
     });
 
     it("switches to 'all' and stores org_ids as NULL", async () => {
@@ -3517,6 +3978,27 @@ describe('user routes', () => {
       );
       return { txDelete, txSelect, txUpdate, capturedUpdates, calls };
     }
+
+    it('refuses removal when the target holds a membership outside the caller scope, writing nothing after the gate', async () => {
+      const { calls } = mockRemoveMembershipTx({ deletedRows: [{ id: 'link-1' }] });
+      assertNoMembershipOutsideScopeMock.mockRejectedValueOnce(new MembershipOutsideScopeError('partner'));
+
+      const res = await app.request('/users/11111111-1111-1111-1111-111111111111', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/outside this partner/);
+      expect(assertNoMembershipOutsideScopeMock).toHaveBeenCalledWith(
+        expect.anything(), '11111111-1111-1111-1111-111111111111', { scope: 'partner', partnerId: 'partner-123' }
+      );
+      // The gate runs after the membership write in the same transaction and
+      // aborts it: no epoch bump, family revoke or neutralize follows.
+      expect(calls).toEqual(['delete-membership']);
+      expect(runPostCommitCleanup).not.toHaveBeenCalled();
+      expect(terminateUserRemoteSessions).not.toHaveBeenCalled();
+    });
 
     it('removes a partner user, advances their epoch + revokes refresh families in-tx, then runs post-commit cleanup', async () => {
       const { capturedUpdates } = mockRemoveMembershipTx({ deletedRows: [{ id: 'link-1' }] });
@@ -3766,6 +4248,24 @@ describe('user routes', () => {
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ select: txSelect, update: txUpdate, delete: txDelete }));
       return { capturedUpdates, calls, txDelete };
     }
+
+    it('refuses when the target holds a membership outside the caller scope, clearing nothing', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(mockScopedUser(true));
+      userIsMfaProtectedMock.mockResolvedValue(true);
+      const { calls, capturedUpdates } = mockFactorChangeTx({ inventory: { mfaEnabled: true, mfaMethod: 'totp', mfaSecret: 'enc' } });
+      assertNoMembershipOutsideScopeMock.mockRejectedValueOnce(new MembershipOutsideScopeError('partner'));
+
+      const res = await app.request(`/users/${TARGET}/mfa/reset`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/outside this partner/);
+      expect(assertNoMembershipOutsideScopeMock).toHaveBeenCalledWith(
+        expect.anything(), TARGET, { scope: 'partner', partnerId: 'partner-123' }
+      );
+      // Gate runs after the membership lock, before any epoch/factor write.
+      expect(calls).toEqual(['lock-membership']);
+      expect(capturedUpdates).toHaveLength(0);
+    });
 
     it('U-1: resets a passkey-only target even when users.mfaEnabled is false (inventory gate, not the column)', async () => {
       vi.mocked(db.select).mockReturnValueOnce(mockScopedUser(true));
@@ -4430,7 +4930,7 @@ describe('user routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'owned' } });
+      expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' } });
     });
 
     it('exempts PATCH /me/ticket-push-preferences for a non-all partner admin', async () => {
@@ -4439,7 +4939,7 @@ describe('user routes', () => {
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn(() => ({
           onConflictDoUpdate: vi.fn(() => ({
-            returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, slaScope: 'any' }])),
+            returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' }])),
           })),
         })),
       } as never);
@@ -4526,17 +5026,17 @@ describe('GET /me/ticket-push-preferences', () => {
     const app = new Hono().route('/users', userRoutes);
     const res = await app.request('/users/me/ticket-push-preferences');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'owned' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' } });
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
   });
 
   it('returns the stored row', async () => {
     vi.mocked(db.select).mockReturnValueOnce({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ assignedEnabled: false, slaScope: 'any' }]) }) }),
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ assignedEnabled: false, repliesEnabled: false, slaScope: 'any' }]) }) }),
     } as never);
     const app = new Hono().route('/users', userRoutes);
     const res = await app.request('/users/me/ticket-push-preferences');
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: false, slaScope: 'any' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: false, repliesEnabled: false, slaScope: 'any' } });
   });
 });
 
@@ -4557,14 +5057,28 @@ describe('PATCH /me/ticket-push-preferences', () => {
   });
   it('400 on invalid scope', async () => { expect((await patch({ slaScope: 'all' })).status).toBe(400); });
 
+  it('disables replies alone on insert and conflict', async () => {
+    const returning = vi.fn().mockResolvedValue([{ assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' }]);
+    const onConflictDoUpdate = vi.fn().mockReturnValue({ returning });
+    const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as never);
+    const res = await patch({ repliesEnabled: false });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' } });
+    const set = { repliesEnabled: false, updatedAt: expect.any(Date) };
+    expect(values).toHaveBeenCalledWith({ userId: 'user-123', ...set });
+    expect(onConflictDoUpdate).toHaveBeenCalledWith(expect.objectContaining({ set }));
+    expect(returning).toHaveBeenCalledWith(expect.objectContaining({ repliesEnabled: expect.anything() }));
+  });
+
   it('upserts only the provided fields for auth.user.id and audits', async () => {
     const valuesMock = vi.fn((_v: Record<string, unknown>) => ({
-      onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, slaScope: 'any' }])) })),
+      onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' }])) })),
     }));
     vi.mocked(db.insert).mockReturnValueOnce({ values: valuesMock } as never);
     const res = await patch({ slaScope: 'any' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'any' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'any' } });
     expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-123', slaScope: 'any' }));
     expect(valuesMock.mock.calls[0]![0]).not.toHaveProperty('assignedEnabled');
     expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({

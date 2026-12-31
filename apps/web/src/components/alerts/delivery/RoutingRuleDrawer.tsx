@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_KINDS } from '@breeze/shared';
 import { Drawer } from '../../shared/Drawer';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion } from '../../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadError';
 import type { ChannelChoice } from './useDeliveryResource';
 import { isPartnerRail, type EscalationPolicy, type EditableRoutingRule } from './deliveryActions';
 
@@ -14,7 +17,7 @@ export type RoutingDrawerValues = {
   channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; ownerScope: 'organization' | 'partner';
 };
 
-export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, orgId, channels, policies, saving, onSave, onCancel }: {
+export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, orgId, channels, policies, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** 'default' edits only channels + escalation of the Everything else row. */
   mode: 'rule' | 'default';
@@ -29,6 +32,8 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   saving: boolean;
   onSave: (values: RoutingDrawerValues) => void;
   onCancel: () => void;
+  /** Says whether something was changed that is not saved. */
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation('alerts');
   const [values, setValues] = useState<RoutingDrawerValues>(() => ({
@@ -37,25 +42,32 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
     channelIds: rule?.channelIds ?? initialChannelIds ?? [], escalationPolicyId: rule?.escalationPolicyId ?? initialEscalationPolicyId ?? null,
     enabled: rule?.enabled ?? true, ownerScope,
   }));
+  const [initial] = useState(values);
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
-  const [sitesError, setSitesError] = useState(false);
+  const [sitesError, setSitesError] = useState<LoadError | null>(null);
   const [sitesAttempt, setSitesAttempt] = useState(0);
 
   useEffect(() => {
     setSites([]);
-    setSitesError(false);
+    setSitesError(null);
     if (!open || mode !== 'rule' || values.ownerScope !== 'organization' || !orgId) return;
     let cancelled = false;
     fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${orgId}`)
       .then((list) => { if (!cancelled) setSites(list); })
-      .catch(() => { if (!cancelled) setSitesError(true); });
+      .catch((err: unknown) => { if (!cancelled) setSitesError(loadErrorFromThrown(err)); });
     return () => { cancelled = true; };
   }, [open, mode, values.ownerScope, orgId, sitesAttempt]);
 
   const toggle = (key: 'severities' | 'monitorKinds' | 'siteIds' | 'channelIds', id: string) =>
     setValues((v) => ({ ...v, [key]: v[key].includes(id) ? v[key].filter((x) => x !== id) : [...v[key], id] }));
   const compatiblePolicies = policies.filter((p) => values.ownerScope === 'partner' ? isPartnerRail(p) : true);
-  const canSave = mode === 'default' || (values.name.trim().length > 0 && values.channelIds.length > 0);
+  const missing = mode === 'default' ? [] : [
+    ...(values.name.trim() ? [] : [t('deliveryPage.nameMissing')]),
+    ...(values.channelIds.length > 0 ? [] : [t('deliveryPage.routing.channelMissing')]),
+  ];
+  const missingId = useId();
   const title = mode === 'default' ? t('deliveryPage.routing.editDefault') : rule ? t('deliveryPage.routing.editRule') : t('deliveryPage.routing.newRule');
 
   return (
@@ -98,19 +110,26 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
                 </Chip>
               ))}
             </ChipGroup>
+            <StateRegion label={t('deliveryPage.routing.sites')}>
             {values.ownerScope === 'organization' && (sites.length > 0 || sitesError) && (
               <ChipGroup label={t('deliveryPage.routing.sites')} hint={t('deliveryPage.routing.leaveEmptyForAll')}>
-                {sitesError && (
-                  <div role="alert" data-testid="routing-sites-error" className="flex items-center gap-2 text-xs text-destructive">
-                    {t('deliveryPage.routing.sitesLoadFailed')}
-                    <button type="button" data-testid="routing-sites-retry" onClick={() => setSitesAttempt((attempt) => attempt + 1)} className="rounded-md border px-2 py-1 text-xs">{t('common:actions.retry')}</button>
-                  </div>
+                {sitesError?.kind === 'forbidden' && (
+                  <p role="alert" data-testid="routing-sites-refused" className="text-xs text-destructive">{t('common:shared.accessDenied.message')}</p>
+                )}
+                {sitesError && sitesError.kind !== 'forbidden' && (
+                  <ReadFailed
+                    message={t('deliveryPage.routing.sitesLoadFailed')}
+                    onRetry={() => setSitesAttempt((attempt) => attempt + 1)}
+                    testId="routing-sites-error"
+                    retryTestId="routing-sites-retry"
+                  />
                 )}
                 {sites.map((s) => (
                   <Chip key={s.id} active={values.siteIds.includes(s.id)} onClick={() => toggle('siteIds', s.id)} testId={`routing-rule-site-${s.id}`}>{s.name}</Chip>
                 ))}
               </ChipGroup>
             )}
+            </StateRegion>
           </>
         )}
         <div>
@@ -140,9 +159,10 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
           </label>
         )}
       </div>
-      <div className="flex items-center justify-end gap-2 border-t px-5 py-4" data-testid="routing-rule-drawer-footer">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-4" data-testid="routing-rule-drawer-footer">
+        {missing.length > 0 && <p id={missingId} data-testid="routing-rule-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
         <button type="button" onClick={onCancel} data-testid="routing-rule-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{t('common:actions.cancel')}</button>
-        <button type="button" onClick={() => onSave(values)} disabled={!canSave || saving} data-testid="routing-rule-drawer-save"
+        <button type="button" onClick={() => onSave(values)} disabled={missing.length > 0 || saving} aria-describedby={missing.length > 0 ? missingId : undefined} data-testid="routing-rule-drawer-save"
           className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>
       </div>
     </Drawer>

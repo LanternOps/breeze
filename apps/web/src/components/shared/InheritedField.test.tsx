@@ -87,3 +87,8 @@ describe('InheritedField', () => {
     expect(screen.getByLabelText('Low priority — response SLA')).toBe(input);
   });
 });
+
+it('asks the phone for a keyboard with a decimal sign when the caller wants one', () => {
+  render(<InheritedField id="fee" label="Fee" value="" onChange={() => {}} inheritedValue="3" inheritedSource="Partner default" inputMode="decimal" />);
+  expect(screen.getByLabelText('Fee')).toHaveAttribute('inputmode', 'decimal');
+});

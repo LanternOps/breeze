@@ -10,8 +10,7 @@ import MfaPolicyOffBanner from '../components/auth/MfaPolicyOffBanner';
 import AuthOverlay from '../components/auth/AuthOverlay';
 import AdminSessionManager from '../components/auth/AdminSessionManager';
 import AccountInactiveGuard from '../components/auth/AccountInactiveGuard';
-import AiChatSidebar from '../components/ai/AiChatSidebar';
-import HelpPanel from '../components/help/HelpPanel';
+import DockShell from '../components/layout/DockShell';
 import GlobalShortcuts from '../components/layout/GlobalShortcuts';
 import OnboardingTour from '../components/onboarding/OnboardingTour';
 import ToastContainer from '../components/shared/Toast';
@@ -47,9 +46,15 @@ const accentClass = getAccentClass(currentPath);
   <AuthOverlay client:load transition:persist />
   <AccountInactiveGuard client:load transition:persist />
   <AdminSessionManager client:load transition:persist />
-  <div class="flex h-screen overflow-hidden">
+  {/* The frame and the column clip rather than hide (#14038): a hidden box
+      is still a scroll container that script can scroll, and scrollIntoView
+      scrolls every ancestor, so the top bar could be shifted out of view with
+      no scrollbar to bring it back. Browsers without overflow: clip keep
+      overflow: hidden. A clipped flex item is no scroll container, so the
+      column needs min-w-0 to stay as wide as the space left by the sidebar. */}
+  <div class="flex h-screen overflow-hidden supports-[overflow:clip]:overflow-clip">
     <Sidebar currentPath={currentPath} client:load transition:persist />
-    <div class="flex flex-1 flex-col overflow-hidden">
+    <div class="flex min-w-0 flex-1 flex-col overflow-hidden supports-[overflow:clip]:overflow-clip">
       <Header client:load transition:persist />
       <main class="relative flex-1 overflow-y-auto p-4 md:p-6">
         {accentClass && <div class={`h-0.5 -mt-4 md:-mt-6 -mx-4 md:-mx-6 mb-4 md:mb-6 ${accentClass}`} aria-hidden="true" />}
@@ -69,8 +74,7 @@ const accentClass = getAccentClass(currentPath);
       </main>
     </div>
   </div>
-  <AiChatSidebar client:load transition:persist />
-  <HelpPanel client:load transition:persist />
+  <DockShell client:load transition:persist />
   {/* Keyboard shortcuts (g-chords, /, ?, [), the recents recorder and the
       shortcuts cheat sheet — see GlobalShortcuts.tsx. */}
   <GlobalShortcuts client:load transition:persist />

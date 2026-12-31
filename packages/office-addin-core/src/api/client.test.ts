@@ -138,6 +138,18 @@ describe('apiFetch wrappers', () => {
     await expect(listSessions(undefined, fetchImpl as unknown as typeof fetch)).resolves.toEqual([]);
   });
 
+  it('sendMessage returns the write approval the server reports at the turn\'s start', async () => {
+    const ask = vi.fn(async () => jsonResponse(202, { accepted: true, writeApproval: 'ask' }));
+    expect(await sendMessage('sess-1', { content: 'hi' }, ask as unknown as typeof fetch)).toEqual({
+      accepted: true,
+      writeApproval: 'ask',
+    });
+    const older = vi.fn(async () => jsonResponse(202, { accepted: true }));
+    expect(await sendMessage('sess-1', { content: 'hi' }, older as unknown as typeof fetch)).toEqual({ accepted: true });
+    const junk = vi.fn(async () => jsonResponse(202, { accepted: true, writeApproval: 'sometimes' }));
+    expect(await sendMessage('sess-1', { content: 'hi' }, junk as unknown as typeof fetch)).toEqual({ accepted: true });
+  });
+
   it('surfaces server rejection codes (budget_exceeded) as ApiError', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(403, { error: 'budget_exceeded' }));
     const err = await sendMessage('sess-1', { content: 'hi' }, fetchImpl as unknown as typeof fetch).catch(

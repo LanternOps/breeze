@@ -114,7 +114,7 @@ function verifiedNetworkFromStdout(stdout: string | undefined): unknown {
   return parsed && typeof parsed === 'object' ? (parsed as { verifiedNetwork?: unknown }).verifiedNetwork : undefined;
 }
 
-/** The agent's guard refusals (raw strings: AGENT_COMMAND_ERROR_CODES is pinned to the Go list, W02c). */
+/** The agent's guard refusals, both listed in AGENT_COMMAND_ERROR_CODES (routes/agents/schemas.ts). */
 const isDiscoveryRefusalCode = (code: string | undefined): code is 'network_mismatch' | 'network_changed' =>
   code === 'network_mismatch' || code === 'network_changed';
 

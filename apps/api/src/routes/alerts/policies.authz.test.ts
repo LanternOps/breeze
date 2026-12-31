@@ -75,6 +75,11 @@ vi.mock('../../db', () => {
 vi.mock('../../services/delivery/railOwnership', () => ({ partnerIdForOrg: vi.fn(async () => '99999999-9999-4999-8999-999999999999') }));
 vi.mock('../../db/schema', () => ({ escalationPolicies: {} }));
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+// The channel check is covered against real rows in channelWriteScope.test.ts.
+vi.mock('../../services/delivery/routingRuleWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/delivery/routingRuleWrites')>()),
+  assertChannelsWritable: vi.fn(async () => undefined),
+}));
 vi.mock('./helpers', () => ({
   getPagination: vi.fn(() => ({ page: 1, limit: 50, offset: 0 })),
   ensureOrgAccess: vi.fn(() => true),

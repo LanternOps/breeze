@@ -3,7 +3,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: () => {} }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

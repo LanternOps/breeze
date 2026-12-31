@@ -129,7 +129,7 @@ describe('DeviceComplianceTab', () => {
 
   it('surfaces the server-provided error message on a non-ok response', async () => {
     fetchWithAuthMock.mockResolvedValue(
-      makeJsonResponse({ error: 'Access to this device denied' }, false, 403)
+      makeJsonResponse({ error: 'Compliance is being evaluated' }, false, 503)
     );
 
     render(<DeviceComplianceTab deviceId="dev-1" />);
@@ -138,10 +138,10 @@ describe('DeviceComplianceTab', () => {
       expect(screen.getByTestId('device-compliance-error')).toBeInTheDocument();
     });
     // The specific server reason is shown, not a generic fallback.
-    expect(screen.getByText('Access to this device denied')).toBeInTheDocument();
+    expect(screen.getByText('Compliance is being evaluated')).toBeInTheDocument();
   });
 
-  it('falls back to a status-coded message when the error body is unparseable', async () => {
+  it('names what failed when the error body is unparseable', async () => {
     fetchWithAuthMock.mockResolvedValue({
       ok: false,
       status: 500,
@@ -154,6 +154,26 @@ describe('DeviceComplianceTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('device-compliance-error')).toBeInTheDocument();
     });
-    expect(screen.getByText('Failed to load compliance status (500)')).toBeInTheDocument();
+    expect(screen.getByText('Failed to load compliance status')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceComplianceTab, the policy of a check', () => {
+  const row = (id: string, configPolicyId: string | null) => ({
+    id, policyId: null, configPolicyId, configItemName: `Check ${id}`, deviceId: 'dev-1', status: 'compliant',
+    details: {}, lastCheckedAt: null, updatedAt: null,
+  });
+
+  it('names the policy, opens that policy, and says so when no name came', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: [row('a', 'link-1'), row('b', 'link-2')],
+      ruleInfo: { 'link-1': [{ configPolicyId: 'pol-9', configPolicyName: 'Workstation baseline', featureLinkId: 'link-1' }] },
+    }));
+    render(<DeviceComplianceTab deviceId="dev-1" />);
+
+    expect(await screen.findByRole('link', { name: 'Workstation baseline' })).toHaveAttribute('href', '/configuration-policies/pol-9');
+    const unnamed = screen.getByText('Check b').closest('tr')!;
+    expect(unnamed).toHaveTextContent('Unknown');
+    expect(unnamed.querySelector('a')).toBeNull();
   });
 });

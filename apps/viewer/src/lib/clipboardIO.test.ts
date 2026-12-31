@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const plugin = vi.hoisted(() => ({
   readText: vi.fn(),
@@ -11,7 +11,7 @@ const imageApi = vi.hoisted(() => ({ newImage: vi.fn() }));
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => plugin);
 vi.mock('@tauri-apps/api/image', () => ({ Image: { new: imageApi.newImage } }));
 
-import { createTauriClipboardIO, type ImageCodec } from './clipboardIO';
+import { canvasImageCodec, createTauriClipboardIO, type ImageCodec } from './clipboardIO';
 
 function fakeCodec(): ImageCodec & { encodePng: ReturnType<typeof vi.fn>; decodeToRgba: ReturnType<typeof vi.fn> } {
   return {
@@ -76,5 +76,62 @@ describe('createTauriClipboardIO', () => {
     const io = createTauriClipboardIO(fakeCodec());
     plugin.writeText.mockRejectedValueOnce(new Error('denied'));
     await expect(io.writeText('x')).rejects.toThrow('denied');
+  });
+});
+
+/** An ImageBitmap as browsers behave: close() drops the pixels and the size reads 0. */
+function closableBitmap(width: number, height: number) {
+  const bitmap = {
+    width,
+    height,
+    close: vi.fn(() => {
+      bitmap.width = 0;
+      bitmap.height = 0;
+    }),
+  };
+  return bitmap;
+}
+
+/** The viewer's tests run without a DOM: just enough canvas for the codec, as strict about sizes as a browser. */
+function stubCanvas(ctx: Partial<Record<'drawImage' | 'getImageData', unknown>> | null = {}) {
+  const canvas = { width: 0, height: 0, getContext: vi.fn() };
+  const context = ctx && {
+    drawImage: vi.fn((image: { width: number }) => {
+      if (image.width === 0) throw new DOMException('The image source is detached', 'InvalidStateError');
+    }),
+    getImageData: vi.fn((_x: number, _y: number, width: number, height: number) => {
+      if (width === 0 || height === 0) throw new DOMException('The source width is 0', 'IndexSizeError');
+      return { data: new Uint8ClampedArray(width * height * 4).fill(7), width, height };
+    }),
+    ...ctx,
+  };
+  canvas.getContext.mockReturnValue(context);
+  vi.stubGlobal('document', { createElement: () => canvas });
+  return canvas;
+}
+
+describe('canvasImageCodec.decodeToRgba (#14988)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('returns the pixels and size of a bitmap whose size reads 0 once it is closed', async () => {
+    const bitmap = closableBitmap(3, 2);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
+    const canvas = stubCanvas();
+    const out = await canvasImageCodec.decodeToRgba(new Uint8Array([1]), 'png');
+    expect(out).toEqual({ rgba: new Uint8Array(24).fill(7), width: 3, height: 2 });
+    expect([canvas.width, canvas.height]).toEqual([3, 2]);
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['there is no 2D canvas', null],
+    ['drawing fails', { drawImage: () => { throw new Error('draw'); } }],
+    ['reading the pixels fails', { getImageData: () => { throw new Error('read'); } }],
+  ])('closes the bitmap when %s', async (_what, ctx) => {
+    const bitmap = closableBitmap(3, 2);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
+    stubCanvas(ctx);
+    await expect(canvasImageCodec.decodeToRgba(new Uint8Array([1]), 'png')).rejects.toThrow();
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
   });
 });

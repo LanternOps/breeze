@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Cloud, Plus, Trash2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '@/lib/i18n';
 import type { FeatureTabProps } from './types';
 import { FEATURE_META } from './types';
 import { useFeatureLink } from './useFeatureLink';
@@ -59,20 +61,16 @@ const defaults: OneDriveHelperSettings = {
   libraries: [],
 };
 
-const targetingOptions: { value: TargetingMode; label: string }[] = [
-  { value: 'everyone', label: 'Everyone' },
-  { value: 'graph_group', label: 'Entra (Graph) group' },
-  { value: 'local_ad_group', label: 'Local / AD group' },
-];
+const TARGETING_MODES: TargetingMode[] = ['everyone', 'graph_group', 'local_ad_group'];
 
 // Mirrors the server-side zod superRefine on onedriveLibraryMappingSchema so an
 // invalid targeting row blocks Save client-side instead of eating a 400.
 function libraryError(lib: LibraryMapping): string | null {
   if (lib.targetingMode === 'graph_group' && !lib.groupId?.trim() && !lib.groupName?.trim()) {
-    return 'Graph group targeting requires a group ID or group name.';
+    return i18n.t('policies:configurationPolicies.featureTabs.oneDriveHelperTab.graphGroupRequired');
   }
   if (lib.targetingMode === 'local_ad_group' && !lib.groupName?.trim()) {
-    return 'Local/AD group targeting requires a group name.';
+    return i18n.t('policies:configurationPolicies.featureTabs.oneDriveHelperTab.localGroupRequired');
   }
   return null;
 }
@@ -118,6 +116,7 @@ function siteHint(siteUrl?: string | null): string | null {
 }
 
 export default function OneDriveHelperTab({ policyId, existingLink, onLinkChanged, parentLink, orgId }: FeatureTabProps) {
+  const { t } = useTranslation('policies');
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
   const change = useChangeForPolicy(isInherited);
@@ -183,8 +182,8 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
   // can never match. Trimmed-to-empty optional fields collapse to null so the
   // stored shape matches a field the tech never filled in.
   const trimOrNull = (v?: string | null) => {
-    const t = v?.trim();
-    return t ? t : null;
+    const trimmed = v?.trim();
+    return trimmed ? trimmed : null;
   };
   const toPayload = (s: OneDriveHelperSettings) => ({
     silentAccountConfig: s.silentAccountConfig,
@@ -226,7 +225,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, 'onedrive_helper');
   };
 
@@ -251,22 +250,22 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
         <div className="space-y-3">
           <ToggleRow
             testId="onedrive-toggle-silent"
-            title="Silent account configuration"
-            description="Sign the user into OneDrive automatically with their Windows (Entra) identity — no prompt."
+            title={t('configurationPolicies.featureTabs.oneDriveHelperTab.silentTitle')}
+            description={t('configurationPolicies.featureTabs.oneDriveHelperTab.silentDescription')}
             checked={settings.silentAccountConfig}
             onChange={(v) => update('silentAccountConfig', v)}
           />
           <ToggleRow
             testId="onedrive-toggle-fod"
-            title="Files On-Demand"
-            description="Keep files online-only until opened, saving local disk space."
+            title={t('configurationPolicies.featureTabs.oneDriveHelperTab.filesOnDemandTitle')}
+            description={t('configurationPolicies.featureTabs.oneDriveHelperTab.filesOnDemandDescription')}
             checked={settings.filesOnDemand}
             onChange={(v) => update('filesOnDemand', v)}
           />
           <ToggleRow
             testId="onedrive-toggle-kfm"
-            title="Known Folder Move (KFM)"
-            description="Silently redirect Desktop, Documents, and Pictures into OneDrive."
+            title={t('configurationPolicies.featureTabs.oneDriveHelperTab.kfmTitle')}
+            description={t('configurationPolicies.featureTabs.oneDriveHelperTab.kfmDescription')}
             checked={settings.kfmSilentOptIn}
             onChange={(v) => update('kfmSilentOptIn', v)}
           />
@@ -275,7 +274,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
           {settings.kfmSilentOptIn && (
             <div className="ml-4 space-y-4 rounded-md border border-muted bg-muted/30 px-4 py-4">
               <div>
-                <h3 className="text-sm font-semibold">Redirected folders</h3>
+                <h3 className="text-sm font-semibold">{t('configurationPolicies.featureTabs.oneDriveHelperTab.redirectedFolders')}</h3>
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {KFM_FOLDERS.map((folder) => (
                     <label key={folder} className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm cursor-pointer">
@@ -286,7 +285,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                         onChange={() => toggleFolder(folder)}
                         className="h-4 w-4 rounded border-border"
                       />
-                      {folder}
+                      {t(/* i18n-dynamic */ `configurationPolicies.featureTabs.oneDriveHelperTab.folders.${folder}`)}
                     </label>
                   ))}
                 </div>
@@ -301,30 +300,30 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                   className="h-4 w-4 rounded border-border"
                 />
                 <div>
-                  <p className="text-sm font-medium">Block opt-out</p>
-                  <p className="text-xs text-muted-foreground">Prevent users from moving their known folders back out of OneDrive.</p>
+                  <p className="text-sm font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.blockOptOut')}</p>
+                  <p className="text-xs text-muted-foreground">{t('configurationPolicies.featureTabs.oneDriveHelperTab.blockOptOutDescription')}</p>
                 </div>
               </label>
 
               <div>
-                <label className="text-sm font-medium">Tenant association ID</label>
+                <label className="text-sm font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantLabel')}</label>
                 <input
                   type="text"
                   data-testid="onedrive-tenant-association"
                   value={settings.tenantAssociationId ?? ''}
                   onChange={(e) => update('tenantAssociationId', e.target.value)}
-                  placeholder="Tenant GUID (optional — scopes KFM to your tenant)"
+                  placeholder={t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantPlaceholder')}
                   className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
-                <p className="mt-1 text-xs text-muted-foreground">Restricts KFM to accounts in this tenant. Leave blank to allow any.</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t('configurationPolicies.featureTabs.oneDriveHelperTab.tenantHint')}</p>
               </div>
             </div>
           )}
 
           <ToggleRow
             testId="onedrive-toggle-restart"
-            title="Restart OneDrive on change"
-            description="Restart the OneDrive client after applying policy changes so they take effect immediately."
+            title={t('configurationPolicies.featureTabs.oneDriveHelperTab.restartTitle')}
+            description={t('configurationPolicies.featureTabs.oneDriveHelperTab.restartDescription')}
             checked={settings.restartOnChange}
             onChange={(v) => update('restartOnChange', v)}
           />
@@ -334,8 +333,8 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
         <div className="space-y-3 border-t pt-6">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-semibold">SharePoint libraries</h3>
-              <p className="text-xs text-muted-foreground">Auto-mount these document libraries for targeted users.</p>
+              <h3 className="text-sm font-semibold">{t('configurationPolicies.featureTabs.oneDriveHelperTab.libraries')}</h3>
+              <p className="text-xs text-muted-foreground">{t('configurationPolicies.featureTabs.oneDriveHelperTab.librariesDescription')}</p>
             </div>
             <button
               type="button"
@@ -345,7 +344,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
               className="inline-flex items-center gap-2 rounded-md border border-primary/40 px-3 py-2 text-sm font-medium text-primary transition hover:bg-primary/10"
             >
               <Plus className="h-4 w-4" />
-              Add library
+              {t('configurationPolicies.featureTabs.oneDriveHelperTab.addLibrary')}
             </button>
           </div>
 
@@ -355,7 +354,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
           {settings.libraries.length === 0 && (
             <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-              No libraries mapped yet.
+              {t('configurationPolicies.featureTabs.oneDriveHelperTab.noLibraries')}
             </p>
           )}
 
@@ -383,14 +382,14 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
                           onChange={(e) => updateLibrary(idx, { enabled: e.target.checked })}
                           className="h-4 w-4 rounded border-border"
                         />
-                        Enabled
+                        {t('common:states.enabled')}
                       </label>
                       <button
                         type="button"
                         data-testid={`onedrive-lib-remove-${idx}`}
                         onClick={() => removeLibrary(idx)}
                         className="inline-flex items-center justify-center rounded-md border border-destructive/40 p-2 text-destructive transition hover:bg-destructive/10"
-                        aria-label="Remove library"
+                        aria-label={t('configurationPolicies.featureTabs.oneDriveHelperTab.removeLibrary')}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -399,28 +398,30 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="text-xs font-medium">Targeting</label>
+                      <label className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.targeting')}</label>
                       <select
                         data-testid={`onedrive-lib-targeting-${idx}`}
                         value={lib.targetingMode}
                         onChange={(e) => updateLibrary(idx, { targetingMode: e.target.value as TargetingMode })}
                         className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                       >
-                        {targetingOptions.map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
+                        {TARGETING_MODES.map((mode) => (
+                          <option key={mode} value={mode}>
+                            {t(/* i18n-dynamic */ `configurationPolicies.featureTabs.oneDriveHelperTab.targetingModes.${mode}`)}
+                          </option>
                         ))}
                       </select>
                     </div>
 
                     {lib.targetingMode === 'graph_group' && (
                       <div>
-                        <label className="text-xs font-medium">Group ID</label>
+                        <label className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.groupId')}</label>
                         <input
                           type="text"
                           data-testid={`onedrive-lib-groupid-${idx}`}
                           value={lib.groupId ?? ''}
                           onChange={(e) => updateLibrary(idx, { groupId: e.target.value })}
-                          placeholder="Entra group object ID"
+                          placeholder={t('configurationPolicies.featureTabs.oneDriveHelperTab.groupIdPlaceholder')}
                           className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         />
                       </div>
@@ -428,13 +429,15 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
                     {(lib.targetingMode === 'graph_group' || lib.targetingMode === 'local_ad_group') && (
                       <div>
-                        <label className="text-xs font-medium">Group name</label>
+                        <label className="text-xs font-medium">{t('configurationPolicies.featureTabs.oneDriveHelperTab.groupName')}</label>
                         <input
                           type="text"
                           data-testid={`onedrive-lib-groupname-${idx}`}
                           value={lib.groupName ?? ''}
                           onChange={(e) => updateLibrary(idx, { groupName: e.target.value })}
-                          placeholder={lib.targetingMode === 'local_ad_group' ? 'AD / local group name' : 'Entra group display name'}
+                          placeholder={lib.targetingMode === 'local_ad_group'
+                            ? t('configurationPolicies.featureTabs.oneDriveHelperTab.localGroupPlaceholder')
+                            : t('configurationPolicies.featureTabs.oneDriveHelperTab.entraGroupPlaceholder')}
                           className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         />
                       </div>

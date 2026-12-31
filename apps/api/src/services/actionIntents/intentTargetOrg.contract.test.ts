@@ -6,12 +6,14 @@
  * Otherwise its intent silently lands in the session org while it changes another.
  */
 import { getTableColumns } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { aiTools } from '../aiTools';
+import { TOOL_TIERS, googleToolDefinitions, m365ToolDefinitions } from '../aiAgentSdkTools';
 import { TIER3_ACTIONS, TIER3_FOUR_EYES_ACTIONS, TIER3_INPUT_AWARE_ACTIONS, TIER3_INPUT_AWARE_TOOLS, TIER3_SUPERVISED_ACTIONS } from '../aiGuardrails';
 import { AI_DESIGN_INTENT_TOOLS } from './aiDesignIntentTarget';
 import { DEVICE_TARGETED, INTENT_ROW_LEFT, INTENT_ROW_PARTNER_WIDE, INTENT_ROW_TARGET } from './intentRowTarget';
-import { INTENT_ORG_ARGUMENT, ORG_ARGUMENT_NOT_TARGET } from './intentTargetOrg';
+import { devicesBindOrg } from './intentDeviceTarget';
+import { CHAT_ONLY_INTENT_ORG_ARGUMENT, INTENT_ORG_ARGUMENT, ORG_ARGUMENT_NOT_TARGET } from './intentTargetOrg';
 
 const ORG_ARGS = ['orgId', 'org_id'] as const;
 
@@ -189,5 +191,62 @@ describe('intent target row contract (#11222)', () => {
       .filter(([key, reason]) => !key.includes(':') && actionEnum(key) !== null && reason !== DEVICE_TARGETED)
       .map(([key]) => key);
     expect(tooCoarse).toEqual([]);
+  });
+});
+
+/**
+ * A tool with a `deviceArgs` field is placed by its device when nothing else places it, so a
+ * device tool may be "left" by the row registry. What must not happen is a Tier-3 tool that
+ * takes a device in an argument it does not declare: neither the gate nor release would see it.
+ */
+describe('intent target device contract', () => {
+  const DEVICE_ARG = /device_?ids?$/i;
+  /** Tier-3 tools whose device argument is not what the approval is about, each with its reason. */
+  const DEVICE_ARG_NOT_DECLARED: Readonly<Record<string, string>> = {
+    diagnose_connectivity: 'the origin device is pinned into the approved effect with the investigation\'s site, and re-checked at release',
+  };
+
+  it('no exception outlives its reason: each names a Tier-3 tool with an undeclared device argument', () => {
+    for (const name of Object.keys(DEVICE_ARG_NOT_DECLARED)) {
+      expect(hasTier3(name), name).toBe(true);
+      expect(Object.keys(schemaProps(name)).some((arg) => DEVICE_ARG.test(arg) && !aiTools.get(name)!.deviceArgs?.includes(arg)), name).toBe(true);
+    }
+  });
+
+  it('every Tier-3 tool with a top-level device id argument declares it in deviceArgs', () => {
+    const undeclared = [...aiTools.keys()].filter((name) => hasTier3(name) && !(name in DEVICE_ARG_NOT_DECLARED)
+      && Object.keys(schemaProps(name)).some((arg) => DEVICE_ARG.test(arg) && !aiTools.get(name)!.deviceArgs?.includes(arg)));
+    expect(undeclared).toEqual([]);
+  });
+
+  it('every action left to its device is placed by it', () => {
+    const left = Object.entries(INTENT_ROW_LEFT).filter(([, reason]) => reason === DEVICE_TARGETED);
+    expect(left.length).toBeGreaterThan(25);
+    for (const [key] of left) {
+      const [toolName, action] = key.split(':');
+      expect(devicesBindOrg(toolName!, { action }, null), key).toBe(true);
+    }
+  });
+});
+
+/** Tools that exist only in the chat never enter `aiTools`, so everything above misses them. */
+describe('intent target contract for chat-only tools', () => {
+  beforeAll(() => {
+    for (const flag of ['M365_ENABLED', 'GOOGLE_WORKSPACE_ENABLED']) vi.stubEnv(flag, 'true');
+  });
+  afterAll(() => { vi.unstubAllEnvs(); });
+
+  const chatOnlyTier3 = () => [...m365ToolDefinitions(() => ({}) as never, undefined), ...googleToolDefinitions(() => ({}) as never, undefined)]
+    .map((definition) => ({ name: definition.name, args: Object.keys(definition.inputSchema) }))
+    .filter(({ name }) => !aiTools.has(name) && (TOOL_TIERS as Record<string, number>)[name] === 3);
+
+  it('the list is exactly the Tier-3 chat-only tools with an org argument', () => {
+    expect(chatOnlyTier3().length).toBeGreaterThan(8);
+    const withOrg = chatOnlyTier3().filter(({ args }) => ORG_ARGS.some((arg) => args.includes(arg))).map(({ name }) => name);
+    expect(withOrg.sort()).toEqual(Object.keys(CHAT_ONLY_INTENT_ORG_ARGUMENT).sort());
+  });
+
+  it('none names a Breeze device: only a registered tool can declare one', () => {
+    expect(chatOnlyTier3().filter(({ args }) => args.some((arg) => /^device_?ids?$/i.test(arg)))).toEqual([]);
   });
 });

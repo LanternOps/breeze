@@ -13,7 +13,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { withSystemDbAccessContext } from '../../db';
+import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   discoveryJobs,
   discoveryProfiles,
@@ -22,7 +22,7 @@ import {
   users,
 } from '../../db/schema';
 import { processResults } from '../../jobs/discoveryWorker';
-import { processExecuteScan } from '../../jobs/networkBaselineWorker';
+import { processExecuteScan, processScheduleScans, runManualBaselineScan } from '../../jobs/networkBaselineWorker';
 import {
   BASELINE_BLOCKED_REASON,
   computeBaselineAuthorityFingerprint,
@@ -38,6 +38,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
+import { jobState, leaveCompletedJob, leaveFailedJob } from './helpers/failedJob';
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
@@ -498,17 +499,12 @@ describe('review follow-ups against real PostgreSQL', () => {
     const recurring = await gate(target, null);
     expect(recurring.allowed).toBe(false);
 
-    // ...while the interactive path runs it.
-    const result = await withSystemDbAccessContext(() =>
-      processExecuteScan({
-        type: 'execute-baseline-scan',
-        baselineId: target.baseline.id,
-        orgId: target.org.id,
-        siteId: target.site.id,
-        subnet: target.baseline.subnet,
-        trigger: 'manual',
-      }),
-    );
+    // ...while the interactive path runs it, in the requesting operator's own
+    // org-scoped DB context (the request writes the discovery job itself).
+    const result = await runOutsideDbContext(() => withDbAccessContext(
+      { scope: 'organization', orgId: target.org.id, accessibleOrgIds: [target.org.id] },
+      () => runManualBaselineScan(target.baseline.id),
+    ));
 
     expect(result.queued).toBe(true);
     expect(result.discoveryJobId).not.toBeNull();
@@ -521,4 +517,42 @@ describe('review follow-ups against real PostgreSQL', () => {
       .limit(1);
     expect(must(after, 'baseline after manual scan').scheduleBlockedReason).toBeNull();
   });
+
+  it('a queued payload that claims a manual trigger is refused: no discovery job, no blocked-reason write', async () => {
+    const seed = getTestDb();
+    const before = await seed.select({ id: discoveryJobs.id }).from(discoveryJobs)
+      .where(eq(discoveryJobs.orgId, fixture.org.id));
+
+    const result = await withSystemDbAccessContext(() =>
+      processExecuteScan({
+        type: 'execute-baseline-scan',
+        baselineId: fixture.baseline.id,
+        orgId: fixture.org.id,
+        siteId: fixture.site.id,
+        subnet: fixture.baseline.subnet,
+        trigger: 'manual',
+      }),
+    );
+
+    expect(result).toEqual({ queued: false, discoveryJobId: null });
+    const after = await seed.select({ id: discoveryJobs.id }).from(discoveryJobs)
+      .where(eq(discoveryJobs.orgId, fixture.org.id));
+    expect(after).toHaveLength(before.length);
+    const [row] = await seed
+      .select({ scheduleBlockedReason: networkBaselines.scheduleBlockedReason })
+      .from(networkBaselines)
+      .where(eq(networkBaselines.id, fixture.baseline.id))
+      .limit(1);
+    expect(must(row, 'baseline after refused payload').scheduleBlockedReason).toBeNull();
+  });
+
+  it.each([['failed', leaveFailedJob], ['completed', leaveCompletedJob]] as const)(
+    'a due scan is queued although its last job %s and is still kept',
+    async (_end, leaveJob) => {
+      const jobId = `baseline-scan-${fixture.baseline.id}`;
+      await leaveJob('network-baseline', 'execute-baseline-scan', jobId, { type: 'execute-baseline-scan' });
+      expect(await withSystemDbAccessContext(() => processScheduleScans())).toMatchObject({ enqueued: 1, blocked: 0 });
+      expect(await jobState('network-baseline', jobId)).toBe('waiting');
+    },
+  );
 });

@@ -45,6 +45,7 @@ import {
 } from '../../db/schema';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { resolveDeviceHelperSettings } from '../../routes/agents/helpers';
+import { endpointMessagingMayBeEnabled } from '../../services/helperSettings';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -268,5 +269,52 @@ describe('helper policy resolution (dual-axis + disabled precedence)', () => {
     );
 
     expect(settings).toBeNull();
+  });
+});
+
+describe('endpoint messaging org-level check', () => {
+  async function addHelperPolicy(
+    owner: { orgId: string | null; partnerId: string | null },
+    inlineSettings: Record<string, unknown>,
+    status: 'active' | 'inactive' = 'active',
+  ) {
+    await withSystemDbAccessContext(async () => {
+      const [policy] = await db
+        .insert(configurationPolicies)
+        .values({ name: `emo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, status, ...owner })
+        .returning({ id: configurationPolicies.id });
+      if (!policy) throw new Error('policy insert failed');
+      await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy.id, featureType: 'helper', inlineSettings });
+    });
+  }
+  const check = (orgIds: string[]) => withSystemDbAccessContext(() => endpointMessagingMayBeEnabled(orgIds));
+
+  runDb('is false with no helper policy, or only ones that leave messaging off', async () => {
+    const { orgId, partnerId } = await seedBase();
+    expect(await check([orgId])).toBe(false);
+    await addHelperPolicy({ orgId, partnerId: null }, { enabled: true, endpointMessaging: { enabled: false } });
+    // The per-device resolver needs a JSON true; a string does not turn it on.
+    await addHelperPolicy({ orgId, partnerId: null }, { enabled: true, endpointMessaging: { enabled: 'true' } });
+    await addHelperPolicy({ orgId: null, partnerId }, { enabled: true, endpointMessaging: { enabled: true } }, 'inactive');
+    expect(await check([orgId])).toBe(false);
+  });
+
+  runDb('is true for an active org policy, or a partner-wide policy of the org partner, that turns messaging on', async () => {
+    const own = await seedBase();
+    await addHelperPolicy({ orgId: own.orgId, partnerId: null }, { enabled: true, endpointMessaging: { enabled: true } });
+    expect(await check([own.orgId])).toBe(true);
+
+    const viaPartner = await seedBase();
+    await addHelperPolicy({ orgId: null, partnerId: viaPartner.partnerId }, { enabled: true, endpointMessaging: { enabled: true } });
+    expect(await check([viaPartner.orgId])).toBe(true);
+  });
+
+  runDb('does not count another organization or another partner policy', async () => {
+    const target = await seedBase();
+    const other = await seedBase();
+    await addHelperPolicy({ orgId: other.orgId, partnerId: null }, { enabled: true, endpointMessaging: { enabled: true } });
+    await addHelperPolicy({ orgId: null, partnerId: other.partnerId }, { enabled: true, endpointMessaging: { enabled: true } });
+    expect(await check([target.orgId])).toBe(false);
+    expect(await check([target.orgId, other.orgId])).toBe(true);
   });
 });

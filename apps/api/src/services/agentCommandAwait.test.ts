@@ -5,8 +5,13 @@ vi.mock('../routes/agentWs', () => ({
   sendCommandToAgent: vi.fn(),
 }));
 
+import { randomUUID } from 'node:crypto';
 import { sendCommandToAgentAwaitResult, resolvePendingAgentCommand, cancelPendingAgentCommandsByPrefix } from './agentCommandAwait';
 import { sendCommandToAgent } from '../routes/agentWs';
+import { applyClusterWaiterMessage } from './clusterWaiters';
+import { CLUSTER_WAITER_RECEIVED_METRIC } from './clusterWaitersMetrics';
+import { metricsRegistry } from './metricsRegistry';
+import { tunnelHttpCommandPrefix } from './tunnelHttpCommandId';
 
 const mockSendCommandToAgent = vi.mocked(sendCommandToAgent);
 
@@ -120,5 +125,73 @@ describe('agentCommandAwait', () => {
     expect(mockSendCommandToAgent).toHaveBeenCalledTimes(1);
     resolvePendingAgentCommand('http-req-T3-x', { status: 'completed' });
     await expect(p).resolves.toEqual({ status: 'completed' });
+  });
+});
+
+// #13656 W2d: what a cancel from another API process may look like for this
+// waiter set. Only the tunnel Close shape: `http-req-<canonical uuid>-` with
+// `tunnel_closed` (routes/tunnels.ts; the integration suite sends the real
+// TUNNEL_CLOSED_ERROR). Anything else is rejected, counted, and settles nothing.
+describe('a cancel from another API process', () => {
+  const fromPeer = (prefix: string, code: string) =>
+    JSON.stringify({ v: 1, op: 'cancel', origin: 'instance-peer', ns: 'agent-command', prefix, code });
+  async function rejected(): Promise<number> {
+    const metric = await metricsRegistry.getSingleMetric(CLUSTER_WAITER_RECEIVED_METRIC)!.get();
+    return metric.values.find((v) => v.labels.ns === 'agent-command' && v.labels.op === 'cancel' && v.labels.result === 'rejected')?.value ?? 0;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    mockSendCommandToAgent.mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a tunnel Close prefix with tunnel_closed cancels that tunnel\'s waiters only', async () => {
+    const prefix = tunnelHttpCommandPrefix(randomUUID());
+    const closing = sendCommandToAgentAwaitResult('agent-1', { id: `${prefix}${randomUUID()}`, type: 'http_request', payload: {} }, 60_000);
+    const otherId = `${tunnelHttpCommandPrefix(randomUUID())}${randomUUID()}`;
+    const other = sendCommandToAgentAwaitResult('agent-1', { id: otherId, type: 'http_request', payload: {} }, 60_000);
+    applyClusterWaiterMessage(fromPeer(prefix, 'tunnel_closed'));
+    await expect(closing).resolves.toEqual({ status: 'failed', error: 'tunnel_closed' });
+    expect(resolvePendingAgentCommand(otherId, { status: 'completed' })).toBe(true);
+    await expect(other).resolves.toEqual({ status: 'completed' });
+  });
+
+  it('any other prefix or code is rejected and counted, and no waiter settles', async () => {
+    const tunnel = randomUUID();
+    const id = `${tunnelHttpCommandPrefix(tunnel)}${randomUUID()}`;
+    let settled: unknown = 'pending';
+    void sendCommandToAgentAwaitResult('agent-1', { id, type: 'http_request', payload: {} }, 60_000).then((r) => { settled = r; });
+    const cases: Array<[string, string, string]> = [
+      ['bare tunnel prefix, no tunnel id', 'http-req-', 'tunnel_closed'],
+      ['tunnel id not a uuid', 'http-req-T1-', 'tunnel_closed'],
+      ['tunnel id prefix of the uuid', `http-req-${tunnel.slice(0, 8)}`, 'tunnel_closed'],
+      ['uuid without the closing dash', `http-req-${tunnel}`, 'tunnel_closed'],
+      ['upper-case uuid', `http-req-${tunnel.toUpperCase()}-`, 'tunnel_closed'],
+      ['another namespace\'s prefix', `probe-${tunnel}-`, 'tunnel_closed'],
+      ['an unknown code', tunnelHttpCommandPrefix(tunnel), 'timeout'],
+      ['longer than the exact shape', `${tunnelHttpCommandPrefix(tunnel)}${id.slice(-36)}`, 'tunnel_closed'],
+      ['a full command id', id, 'tunnel_closed'],
+    ];
+    for (const [label, prefix, code] of cases) {
+      const before = await rejected();
+      applyClusterWaiterMessage(fromPeer(prefix, code));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled, label).toBe('pending');
+      expect(await rejected(), label).toBe(before + 1);
+    }
+    // The waiter is still there for its own result.
+    expect(resolvePendingAgentCommand(id, { status: 'completed' })).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toEqual({ status: 'completed' });
+  });
+
+  it('a local cancel is unchanged: any prefix and any error string', async () => {
+    const waiting = sendCommandToAgentAwaitResult('agent-1', { id: 'http-req-T9-a', type: 'http_request', payload: {} }, 60_000);
+    expect(cancelPendingAgentCommandsByPrefix('http-req-', 'Free text error')).toBe(1);
+    await expect(waiting).resolves.toEqual({ status: 'failed', error: 'Free text error' });
   });
 });

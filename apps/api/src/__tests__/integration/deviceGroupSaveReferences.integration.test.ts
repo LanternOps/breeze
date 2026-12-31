@@ -33,6 +33,18 @@ async function dynamicGroup(f: Fixture, rule: unknown, name = unique('g')): Prom
   return res.body.data.id as string;
 }
 
+/** A PATCH; a 409 asking to confirm a review change is answered once with that confirmation. */
+async function patchConfirmingReview(f: Fixture, path: string, body: Record<string, unknown>) {
+  const first = await call(f, 'PATCH', path, body);
+  if (first.status !== 409 || first.body.code !== 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED') return first;
+  const changes = first.body.changes as Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number }>;
+  expect(changes.length).toBeGreaterThan(0);
+  return call(f, 'PATCH', path, {
+    ...body,
+    confirmReviewChange: changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision })),
+  });
+}
+
 /** Inserts dynamic groups directly, with no evaluation, as many as a test needs. */
 async function insertReferencingGroups(f: Fixture, groupId: string, count: number): Promise<string[]> {
   if (count === 0) return [];
@@ -118,7 +130,7 @@ describe('device group save: the referencing-group limit', () => {
     const child = await dynamicGroup(f, WINDOWS_RULE);
     const refs = await insertReferencingGroups(f, child, 50);
 
-    const res = await call(f, 'PATCH', `/groups/${child}`, { filterConditions: WEB_RULE });
+    const res = await patchConfirmingReview(f, `/groups/${child}`, { filterConditions: WEB_RULE });
     expect(res.status).toBe(200);
     const rows = await withSystemDbAccessContext(() => db.select({ groupId: deviceGroupMemberships.groupId, deviceId: deviceGroupMemberships.deviceId })
       .from(deviceGroupMemberships).where(inArray(deviceGroupMemberships.groupId, refs)));

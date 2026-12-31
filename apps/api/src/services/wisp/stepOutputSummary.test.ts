@@ -206,3 +206,97 @@ describe('summarizeStepResult — hostile and awkward results', () => {
     expect(out).toContain('Wrote C:\\temp\\new.txt (Done)');
   });
 });
+
+// A result over the chat's size limit is stored as { artifact: { handle, bytes,
+// contentType, head, tail }, compacted: "<the whole result, as a string>" }
+// (artifacts/toolResultCapture.ts). Read as an unknown object, it posted
+// `artifact: 5 fields; compacted: {"status":"completed","stdout":"{\"events…`.
+describe('summarizeStepResult — a captured (large) result', () => {
+  const captured = (inner: unknown) => {
+    const compacted = typeof inner === 'string' ? inner : JSON.stringify(inner);
+    return {
+      artifact: {
+        handle: '00000000-0000-4000-8000-0000000000aa', bytes: compacted.length, contentType: 'application/json',
+        head: compacted.slice(0, 200), tail: compacted.slice(-200),
+      },
+      compacted,
+    };
+  };
+
+  it('describes the result inside, exactly as it would without the capture', () => {
+    const plain = agent({ events: [
+      { logName: 'Application', timeCreated: '2026-11-15T20:13:46Z', eventId: 1000, message: 'Faulting application name: app.exe' },
+    ], total: 1, page: 1, limit: 50, totalPages: 1 });
+    const out = summarizeStepResult(captured(plain), 1500);
+    expect(out).toBe(summarizeStepResult(plain, 1500));
+    expect(out).toBe('1 event from the Application log, 2026-11-15 20:13:46 UTC. 20:13:46 event 1000: Faulting application name: app.exe');
+    expect(out).not.toMatch(/artifact|compacted|[{}]/);
+  });
+
+  it('keeps the outcome of the result inside, and shows captured plain text as written', () => {
+    expect(summarizeStepResult(captured({ status: 'completed', exitCode: 5, stdout: 'Access is denied.' }), 1500))
+      .toBe('Exited with code 5. Access is denied.');
+    expect(summarizeStepResult(captured('The service was restarted.'), 1500)).toBe('The service was restarted.');
+  });
+
+  it('describes a result the chat already compacted: a parsed stdout, a _chat note, a dropped-items marker', () => {
+    const inner = {
+      status: 'completed', exitCode: 0, stdoutChars: 90_000,
+      stdout: { events: [
+        { logName: 'System', timeCreated: '2026-11-15T20:13:46Z', eventId: 7036, message: 'The Spooler service entered the stopped state.' },
+        '[57 more items omitted]',
+      ], total: 58 },
+      stdoutTruncation: { itemsDropped: 57, note: 'Output compacted to fit chat budget.' },
+      _chat: { outputCompacted: true, originalChars: 90_000 },
+    };
+    const expected = '1 of 58 events from the System log, 2026-11-15 20:13:46 UTC. 20:13:46 event 7036: The Spooler service entered the stopped state.';
+    expect(summarizeStepResult(inner, 1500)).toBe(expected);
+    expect(summarizeStepResult({ ...captured(''), compacted: inner }, 1500)).toBe(expected);
+  });
+
+  it('says a digest or an envelope without its result was too large, never its field names', () => {
+    const tooLarge = 'The output was too large to show here. The full output is on the run page.';
+    expect(summarizeStepResult({ summarized: true, _chat: { outputCompacted: true }, summary: { toolName: 'x', keys: ['a'] }, preview: '{"events":[{' }, 1500)).toBe(tooLarge);
+    expect(summarizeStepResult({ artifact: captured('x').artifact }, 1500)).toBe(tooLarge);
+  });
+
+  it('a tool\'s own `artifact` field is still an ordinary field', () => {
+    expect(summarizeStepResult({ artifact: 'build-12', status: 'completed' }, 1500)).toBe('artifact: build-12; status: completed');
+  });
+
+  it('is bounded for a hostile envelope: nested captures are not followed for ever', () => {
+    let nested: unknown = { status: 'completed', stdout: 'deep' };
+    for (let i = 0; i < 12; i += 1) nested = captured(nested);
+    const started = performance.now();
+    const out = summarizeStepResult(nested, 1500);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(out).not.toMatch(/[{}]|compacted/);
+  });
+});
+
+describe('summarizeStepResult — service lists', () => {
+  const svc = (name: string, status: string, startupType: string, displayName = name) => ({ name, displayName, status, startupType, account: 'LocalSystem' });
+
+  it('counts them by state and names the ones that should be running and are not', () => {
+    const out = summarizeStepResult(agent({ services: [
+      svc('Spooler', 'Running', 'Automatic', 'Print Spooler'), svc('BITS', 'Stopped', 'Manual'),
+      svc('BackupCtl', 'Stopped', 'Automatic', 'Backup Controller'), svc('W32Time', 'Running', 'Manual'),
+    ], total: 214, page: 1, limit: 4, totalPages: 54 }), 1500);
+    expect(out).toBe('4 of 214 services: 2 Running, 2 Stopped. Set to start automatically but not running: Backup Controller (BackupCtl)');
+  });
+
+  it('says so when every automatic service runs, and when the list is empty', () => {
+    expect(summarizeStepResult(agent({ services: [svc('Spooler', 'Running', 'Automatic')] }), 1500))
+      .toBe('1 service: 1 Running. Every service set to start automatically is running.');
+    expect(summarizeStepResult(agent({ services: [] }), 1500)).toBe('No services were listed.');
+  });
+
+  it('holds the cap for tens of thousands of hostile entries', () => {
+    const services = Array.from({ length: 20_000 }, (_, i) => svc(`s${i}`, `state${i}`, 'Automatic', 'n'.repeat(500)));
+    const started = performance.now();
+    const out = summarizeStepResult(agent({ services }), 600);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(Array.from(out).length).toBeLessThanOrEqual(600);
+    expect(out).toMatch(/^20000 services: /);
+  });
+});

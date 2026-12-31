@@ -57,6 +57,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: vi.fn(async () => 0),
   scheduleSoftwareInstallRemediation: scheduleInstallMock,
 }));
@@ -165,7 +166,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
   it('loads applicability once per pass for the evaluated devices (device org + os)', async () => {
     applicabilityMock.mockResolvedValueOnce(applicability({}));
     primePass(MANAGED_POLICY, ['device-1', 'device-2']);
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
     expect(applicabilityMock).toHaveBeenCalledTimes(1);
     expect(applicabilityMock.mock.calls[0]![1]).toEqual([
       { deviceId: 'device-1', orgId: 'org-of-device-1', osType: 'windows' },
@@ -179,7 +180,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     }));
     primePass(MANAGED_POLICY, ['device-1']);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(upserted()[0]).toMatchObject({ deviceId: 'device-1', status: 'compliant', violations: [] });
     expect(result.violations).toBe(0);
@@ -193,12 +194,12 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     primePass(MANAGED_POLICY, ['device-1']);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: [HUNTRESS], attempt: 1 }],
-      4,
+      4,      expect.any(Date),
     );
     const row = upserted()[0]!;
     expect((row.violations as Array<{ rule?: { catalogId?: string } }>).map((v) => v.rule?.catalogId)).toEqual([HUNTRESS]);
@@ -216,7 +217,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
       installRemediationAttempts: 3,
     }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(scheduleInstallMock).not.toHaveBeenCalled();
     expect(upserted()[0]).toMatchObject({ status: 'compliant', installRemediationAttempts: 0 });
@@ -227,12 +228,12 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     primePass(MANAGED_POLICY, ['device-1']);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(scheduleInstallMock).toHaveBeenCalledWith(
       POLICY_ID,
       [{ deviceId: 'device-1', catalogIds: [HUNTRESS, OTHER], attempt: 1 }],
-      4,
+      4,      expect.any(Date),
     );
   });
 
@@ -241,7 +242,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     applicabilityMock.mockResolvedValueOnce(applicability({ 'device-1': { [OTHER]: 'org_not_mapped' } }));
     primePass(MANAGED_POLICY, ['device-1', 'device-2']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(recordCoverageMock).toHaveBeenCalledTimes(1);
     expect(recordCoverageMock).toHaveBeenCalledWith({
@@ -273,7 +274,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
       ['device-2', []],
     ]));
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     const presence = new Map(evaluateSpy.mock.calls.map(([deviceId, p]) => [deviceId, [...(p?.missingCatalogIds ?? [])].sort()]));
     expect(presence.get('device-1')).toEqual([OTHER]);
@@ -284,7 +285,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     applicabilityMock.mockResolvedValueOnce(applicability({}));
     primePass(MANAGED_POLICY, ['device-1']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, deviceIds: ['device-1'] });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, deviceIds: ['device-1'], generation: 4 });
 
     expect(recordCoverageMock.mock.calls[0]![0]).toMatchObject({ prune: null });
   });
@@ -293,7 +294,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     resolveDeviceIdsMock.mockResolvedValueOnce([]);
     primeSelects([[MANAGED_POLICY]]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(pruneAllMock).toHaveBeenCalledWith(POLICY_ID);
     expect(recordCoverageMock).not.toHaveBeenCalled();
@@ -305,7 +306,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     primePass(MANAGED_POLICY, ['device-1']);
     recordCoverageMock.mockRejectedValueOnce(new Error('db down'));
 
-    await expect(processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID })).resolves.toMatchObject({ devicesEvaluated: 1 });
+    await expect(processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 })).resolves.toMatchObject({ devicesEvaluated: 1 });
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });
@@ -314,7 +315,7 @@ describe('processCheckPolicy — managed (security agents) policy applicability'
     primePass({ ...MANAGED_POLICY, managedByLinkId: null }, ['device-1']);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 4 });
 
     expect(applicabilityMock).not.toHaveBeenCalled();
     expect(scheduleInstallMock).toHaveBeenCalled();

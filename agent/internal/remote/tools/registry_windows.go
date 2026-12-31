@@ -3,14 +3,15 @@
 package tools
 
 import (
-	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 func listRegistryKeysOS(hive, path string, startTime time.Time) CommandResult {
@@ -123,6 +124,7 @@ func listRegistryValuesOS(hive, path string, startTime time.Time) CommandResult 
 		}
 
 		value.Data = formatValue(buf, valType)
+		value.Exact = registryValueIsExact(buf, typeToString(valType))
 		values = append(values, value)
 	}
 
@@ -148,8 +150,12 @@ func getRegistryValueOS(hive, path, name string, startTime time.Time) CommandRes
 	defer key.Close()
 
 	val, valType, err := key.GetValue(name, nil)
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return NewErrorResult(fmt.Errorf("failed to read value: %w", err), time.Since(startTime).Milliseconds())
+	}
 	if err != nil {
-		return NewErrorResult(fmt.Errorf("value not found: %w", err), time.Since(startTime).Milliseconds())
+		// The API takes this answer, and no other, as "there is no such value".
+		return NewErrorResult(errorCodef(wire.ErrCodePathNotFound, "value not found: %w", err), time.Since(startTime).Milliseconds())
 	}
 
 	if val > maxRegistryValueReadBytes {
@@ -163,9 +169,10 @@ func getRegistryValueOS(hive, path, name string, startTime time.Time) CommandRes
 	}
 
 	value := RegistryValue{
-		Name: name,
-		Type: typeToString(valType),
-		Data: formatValue(buf, valType),
+		Name:  name,
+		Type:  typeToString(valType),
+		Data:  formatValue(buf, valType),
+		Exact: registryValueIsExact(buf, typeToString(valType)),
 	}
 	if sanitized, _ := sanitizeRegistryValues([]RegistryValue{value}); len(sanitized) == 1 {
 		value = sanitized[0]
@@ -198,14 +205,7 @@ func setRegistryValueOS(hive, path, name, valueType, data string, startTime time
 		fmt.Sscanf(data, "%d", &val)
 		err = key.SetQWordValue(name, val)
 	case "REG_MULTI_SZ":
-		values := []string{}
-		for _, line := range strings.Split(data, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if trimmed != "" {
-				values = append(values, trimmed)
-			}
-		}
-		err = key.SetStringsValue(name, values)
+		err = key.SetStringsValue(name, multiStringLines(data))
 	case "REG_BINARY":
 		hexData := strings.ReplaceAll(data, " ", "")
 		if len(hexData)%2 != 0 {
@@ -275,18 +275,13 @@ func createRegistryKeyOS(hive, path string, startTime time.Time) CommandResult {
 		return NewErrorResult(err, time.Since(startTime).Milliseconds())
 	}
 
-	key, _, err := registry.CreateKey(root, path, registry.ALL_ACCESS)
+	key, existed, err := registry.CreateKey(root, path, registry.ALL_ACCESS)
 	if err != nil {
 		return NewErrorResult(fmt.Errorf("failed to create key: %w", err), time.Since(startTime).Milliseconds())
 	}
 	key.Close()
 
-	result := map[string]any{
-		"path":    path,
-		"created": true,
-	}
-
-	return NewSuccessResult(result, time.Since(startTime).Milliseconds())
+	return NewSuccessResult(createdKeyAnswer(path, existed), time.Since(startTime).Milliseconds())
 }
 
 func deleteRegistryKeyOS(hive, path string, startTime time.Time) CommandResult {
@@ -369,15 +364,7 @@ func formatValue(buf []byte, valType uint32) string {
 	case registry.SZ, registry.EXPAND_SZ:
 		return decodeUTF16LE(buf)
 	case registry.MULTI_SZ:
-		decoded := decodeUTF16LE(buf)
-		parts := strings.Split(decoded, "\x00")
-		cleaned := make([]string, 0, len(parts))
-		for _, part := range parts {
-			if part != "" {
-				cleaned = append(cleaned, part)
-			}
-		}
-		return strings.Join(cleaned, "\n")
+		return strings.Join(multiStringEntries(buf), "\n")
 	case registry.DWORD:
 		if len(buf) >= 4 {
 			val := uint32(buf[0]) | uint32(buf[1])<<8 | uint32(buf[2])<<16 | uint32(buf[3])<<24
@@ -393,25 +380,4 @@ func formatValue(buf []byte, valType uint32) string {
 		return strings.ToUpper(fmt.Sprintf("% X", buf))
 	}
 	return fmt.Sprintf("%v", buf)
-}
-
-func decodeUTF16LE(buf []byte) string {
-	if len(buf) < 2 {
-		return ""
-	}
-
-	if len(buf)%2 != 0 {
-		buf = buf[:len(buf)-1]
-	}
-
-	u16 := make([]uint16, 0, len(buf)/2)
-	for i := 0; i < len(buf); i += 2 {
-		u16 = append(u16, binary.LittleEndian.Uint16(buf[i:i+2]))
-	}
-
-	for len(u16) > 0 && u16[len(u16)-1] == 0 {
-		u16 = u16[:len(u16)-1]
-	}
-
-	return string(utf16.Decode(u16))
 }

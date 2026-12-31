@@ -19,6 +19,15 @@ func isSecureDesktop(desktopName string) bool {
 	return !strings.EqualFold(desktopName, "Default")
 }
 
+// desktopCheckSignals reports whether a desktop check that found the capture
+// thread on the input desktop tells the session of a desktop switch. That is so
+// when the desktop is of another kind than assumed, and once for a capturer
+// that started on the GDI fallback on the ordinary desktop: the check has just
+// tried DXGI again, and the session then gives the encoder its new device.
+func desktopCheckSignals(onSecure, wasSecure, startedOnFallback bool) bool {
+	return onSecure != wasSecure || (startedOnFallback && !onSecure)
+}
+
 // defaultAttachRetryInterval is how long checkDesktopSwitch leaves a failed
 // switch to the Default desktop alone before trying again. See
 // gdiAlreadyFollowsInputDesktop.
@@ -47,4 +56,10 @@ func gdiAlreadyFollowsInputDesktop(gdiActive bool, followsDesktop, inputName str
 		return false
 	}
 	return isSecureDesktop(inputName) || sinceAttachFailure < defaultAttachRetryInterval
+}
+
+// isOrdinaryDesktop reports whether name is that of the normal user desktop.
+// Unlike !isSecureDesktop it is false for a name that could not be read.
+func isOrdinaryDesktop(name string) bool {
+	return name != "" && !isSecureDesktop(name)
 }

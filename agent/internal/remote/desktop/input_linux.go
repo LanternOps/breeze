@@ -137,7 +137,7 @@ func (h *LinuxInputHandler) SendMouseScroll(x, y int, delta int) error {
 }
 
 // sendMouseScroll clicks the XTEST scroll buttons x11ScrollClicksFor picks:
-// 4/5 vertical as before W2c, 6/7 for a W2c deltaX.
+// 4/5 (up/down) vertical, 6/7 (left/right) for a W2c deltaX.
 func (h *LinuxInputHandler) sendMouseScroll(x, y, delta, deltaX int) error {
 	inj := h.injector()
 	if inj == nil {

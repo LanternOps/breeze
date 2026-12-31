@@ -6,6 +6,7 @@ import { authMiddleware, requireMfa, requireScope, requirePermission } from '../
 import { PERMISSIONS } from '../../services/permissions';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { checkDeviceRemoteToolsPolicy, REMOTE_TOOLS_DISABLED_BY_POLICY } from '../../services/aiRemoteToolsPolicy';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import {
   normalizeStartupItems,
   resolveStartupItem,
@@ -125,6 +126,7 @@ bootMetricsRoutes.post(
         { userId: auth.user.id, timeoutMs: 30000 }
       );
 
+      if (isTenantInactiveRefusal(result)) return tenantInactiveRefusalResponse(c);
       return c.json(result);
     } catch (err) {
       console.error(`[BootMetrics] POST collect-boot-metrics failed for device ${deviceId}:`, err);
@@ -272,6 +274,7 @@ bootMetricsRoutes.post(
         { userId: auth.user.id, timeoutMs: 30000 }
       );
 
+      if (isTenantInactiveRefusal(result)) return tenantInactiveRefusalResponse(c);
       return c.json(result);
     } catch (err) {
       console.error(`[BootMetrics] POST disable startup item failed for device ${deviceId}:`, err);
@@ -374,6 +377,7 @@ bootMetricsRoutes.post(
         { userId: auth.user.id, timeoutMs: 30000 }
       );
 
+      if (isTenantInactiveRefusal(result)) return tenantInactiveRefusalResponse(c);
       return c.json(result);
     } catch (err) {
       console.error(`[BootMetrics] POST enable startup item failed for device ${deviceId}:`, err);

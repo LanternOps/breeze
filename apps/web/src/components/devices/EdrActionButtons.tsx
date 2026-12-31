@@ -9,6 +9,7 @@ import {
   type EdrEndpoint,
 } from "@/lib/edrProviders";
 import { ActionError, handleActionError } from "@/lib/runAction";
+import { useRecordOrgId } from "@/hooks/useRecordOrg";
 import "@/lib/i18n";
 
 /** Mirrors `EDR_ACTIONS_DISABLED_REASON` (apps/api/src/services/edrProviders/actions.ts). */
@@ -36,6 +37,7 @@ type Props = {
 
 export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }: Props) {
   const { t } = useTranslation("devices");
+  const orgId = useRecordOrgId();
   const [busy, setBusy] = useState<SupportedAction | null>(null);
   const [pending, setPending] = useState<SupportedAction | null>(null);
   const [reason, setReason] = useState("");
@@ -59,7 +61,7 @@ export default function EdrActionButtons({ endpoint, deviceName, onActionTaken }
         successMessage: (r) =>
           outcomeUnknown(r) ? "" : t("deviceEdrGenericSection.actions.requested", { action: label(action), device: deviceName }),
         suppressErrorToast: (status, code) => status === 409 && code === "action_in_progress",
-      }).then((r) => {
+      }, orgId).then((r) => {
         if (outcomeUnknown(r)) setConfirming(true);
       });
       onActionTaken();

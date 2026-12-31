@@ -8,6 +8,10 @@ import {
   revalidateLogReadAuthority,
   type LogReadAuthorityEnvelope,
 } from '../services/logReadAuthority';
+import {
+  openPatternDetectionSamples,
+  sealPatternDetectionSamples,
+} from '../services/logCorrelationSampleSeal';
 import * as dbModule from '../db';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -122,10 +126,12 @@ export async function processLogCorrelationJob(data: CorrelationJobData): Promis
         allowedDeviceIds: live.allowedDeviceIds,
         allowedSiteIds: live.allowedSiteIds,
       });
+      // BullMQ retains this return value in Redis; the sample log lines go in
+      // sealed and are opened only by getLogCorrelationDetectionJob.
       return {
         mode: 'pattern',
         detected: Boolean(detection),
-        result: detection,
+        result: sealPatternDetectionSamples(detection, live.authority.fingerprint),
         queuedAt: data.queuedAt,
       };
     }
@@ -302,6 +308,21 @@ export async function enqueueAdHocPatternCorrelationDetection(options: {
   return String(job.id);
 }
 
+/**
+ * A pattern job's retained result with its sample lines opened for the
+ * envelope the job was queued under. The caller (the result route) still
+ * revalidates that authority and the current device ceiling before returning
+ * anything.
+ */
+function openRetainedPatternResult(data: CorrelationJobData, returnvalue: unknown): unknown {
+  if (data?.type !== 'pattern' || !returnvalue || typeof returnvalue !== 'object') return returnvalue;
+  const fingerprint = data.authority?.fingerprint;
+  if (typeof fingerprint !== 'string') return returnvalue;
+  const stored = returnvalue as { result?: unknown };
+  if (stored.result == null) return returnvalue;
+  return { ...stored, result: openPatternDetectionSamples(stored.result, fingerprint) };
+}
+
 export async function getLogCorrelationDetectionJob(jobId: string): Promise<LogCorrelationDetectionJobSnapshot | null> {
   const queue = getLogCorrelationQueue();
   const job = await queue.getJob(jobId);
@@ -316,7 +337,7 @@ export async function getLogCorrelationDetectionJob(jobId: string): Promise<LogC
     name: job.name,
     state,
     data: job.data,
-    result: job.returnvalue,
+    result: openRetainedPatternResult(job.data, job.returnvalue),
     failedReason: job.failedReason ?? null,
     attemptsMade: job.attemptsMade,
     processedOn: job.processedOn ?? null,

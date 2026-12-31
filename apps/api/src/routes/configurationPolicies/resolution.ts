@@ -15,6 +15,8 @@ import {
 } from '../../services/configurationPolicy';
 import { getPolicyBaselineDefaults } from '../../services/policyBaselineDefaults';
 import { diffSchema, deviceIdParamSchema } from './schemas';
+import { describeAppliedRestrictions } from '../../services/effectiveConfigRestrictions';
+import { projectEffectiveConfigForAuth } from '../../services/configPolicyLinkProjection';
 
 export const resolutionRoutes = new Hono();
 const requireConfigPolicyRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
@@ -66,6 +68,9 @@ export async function loadPolicyOwners(result: EffectiveConfiguration): Promise<
   for (const entry of result.inheritanceChain) {
     if (entry.level !== 'default') ids.add(entry.policyId);
   }
+  for (const feature of Object.values(result.restrictOnlyFeatures ?? {})) {
+    if (feature) ids.add(feature.sourcePolicyId);
+  }
 
   const owners: Record<string, PolicyOwner> = {};
   if (ids.size === 0) return owners;
@@ -112,11 +117,15 @@ resolutionRoutes.get(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await resolveEffectiveConfig(deviceId, auth, { includeBaseline: true });
-    if (!result) return c.json({ error: 'Device not found or access denied' }, 404);
+    const resolved = await resolveEffectiveConfig(deviceId, auth, { includeBaseline: true });
+    if (!resolved) return c.json({ error: 'Device not found or access denied' }, 404);
+    const result = await projectEffectiveConfigForAuth(resolved, auth);
 
     const policyOwners = await loadPolicyOwners(result);
-    return c.json({ ...result, policyOwners });
+    // A row that only restricts the device: who restricts, through which
+    // group, and the settings the device actually gets.
+    const restrictions = await describeAppliedRestrictions(result);
+    return c.json({ ...result, policyOwners, restrictions });
   }
 );
 
@@ -151,6 +160,9 @@ resolutionRoutes.post(
     }
     if (!result) return c.json({ error: 'Device not found or access denied' }, 404);
 
-    return c.json(result);
+    return c.json({
+      current: result.current && await projectEffectiveConfigForAuth(result.current, auth),
+      proposed: result.proposed && await projectEffectiveConfigForAuth(result.proposed, auth),
+    });
   }
 );

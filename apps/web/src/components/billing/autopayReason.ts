@@ -1,3 +1,4 @@
+import type { InvoiceDetail } from './invoiceTypes';
 import type { ControlMarker } from '@breeze/shared';
 const pendingKeys = {
   skip: 'autopay.reasons.control_pending:skip',
@@ -36,6 +37,7 @@ const refusedKeys: Record<string, string> = {
   checkout_session_unrevoked: 'autopay.chargeRefused.checkout_session_unrevoked',
   retry_not_due: 'autopay.chargeRefused.retry_not_due', not_payable: 'autopay.chargeRefused.not_payable',
   nothing_to_pay: 'autopay.chargeRefused.nothing_to_pay', enrollment_inactive: 'autopay.chargeRefused.enrollment_inactive',
+  balance_not_representable: 'autopay.chargeRefused.balance_not_representable',
   schedule_inactive: 'autopay.chargeRefused.schedule_inactive', schedule_required: 'autopay.chargeRefused.schedule_inactive',
   excluded_contract: 'autopay.chargeRefused.excluded_contract', no_eligible_notice: 'autopay.chargeRefused.no_eligible_notice',
   // The route's own fence answers INVALID_STATE with this message as `error`.
@@ -84,4 +86,25 @@ export function chargeNowFailureKey(body: unknown): string | undefined {
   if (reasonKeys[reason]) return reasonKeys[reason];
   if (outcome === 'deferred' || outcome === 'refused' || code === 'INVALID_STATE') return 'autopay.chargeRefused.generic';
   return undefined;
+}
+
+/** Statuses in which the API lets an invoice be left out of automatic payments. */
+const EXCLUDABLE = new Set(['draft', 'sent', 'partially_paid', 'overdue']);
+
+/**
+ * Why the "Exclude this invoice" box is off, or null when it is on. The API only
+ * answers `canExclude`; the reasons follow the facts it weighs, and what they do
+ * not explain is said in general words.
+ */
+export function excludeBlockedReason(
+  detail: Pick<InvoiceDetail, 'invoice' | 'autopay'>, canWrite: boolean,
+): 'permission' | 'closed' | 'processing' | 'unapplied' | 'pending' | 'other' | null {
+  const { invoice, autopay } = detail;
+  if (!canWrite) return 'permission';
+  if (!autopay || autopay.canExclude) return null;
+  if (!EXCLUDABLE.has(invoice.status)) return 'closed';
+  if (autopay.processing) return 'processing';
+  if (autopay.unapplied) return 'unapplied';
+  if (autopay.reason?.startsWith('control_pending:')) return 'pending';
+  return 'other';
 }

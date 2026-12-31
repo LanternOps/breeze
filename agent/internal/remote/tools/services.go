@@ -1,27 +1,27 @@
 package tools
 
 import (
-	"fmt"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/branding"
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 func validateServiceName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
-		return "", fmt.Errorf("service name is required")
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name is required")
 	}
 	if trimmed != name {
-		return "", fmt.Errorf("service name must not include leading or trailing whitespace")
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name must not include leading or trailing whitespace")
 	}
 	if _, truncated := truncateStringBytes(trimmed, maxServiceFieldBytes); truncated {
-		return "", fmt.Errorf("service name exceeds maximum length of %d bytes", maxServiceFieldBytes)
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name exceeds maximum length of %d bytes", maxServiceFieldBytes)
 	}
 	if strings.Contains(trimmed, "..") || strings.ContainsAny(trimmed, "/\x00\r\n\t") || !onlySystemdEscapes(trimmed) {
-		return "", fmt.Errorf("service name contains invalid characters")
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "service name contains invalid characters")
 	}
 	return trimmed, nil
 }
@@ -53,7 +53,7 @@ func stopProtectedService(goos, name string) error {
 		protected = strings.EqualFold(name, branding.WatchdogServiceName)
 	}
 	if protected {
-		return fmt.Errorf("cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
+		return errorCodef(wire.ErrCodeProtectedService, "cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead")
 	}
 	return nil
 }
@@ -187,7 +187,7 @@ func StopService(payload map[string]any) CommandResult {
 
 	if isAgentService(name) {
 		return NewErrorResult(
-			fmt.Errorf("cannot stop the Breeze agent service — the device will go offline and become unreachable"),
+			errorCodef(wire.ErrCodeProtectedService, "cannot stop the Breeze agent service — the device will go offline and become unreachable"),
 			time.Since(startTime).Milliseconds(),
 		)
 	}

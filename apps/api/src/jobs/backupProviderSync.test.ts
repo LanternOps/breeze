@@ -111,6 +111,8 @@ vi.mock('../services/bullmqUtils', () => ({
 }));
 
 import { selectDueConnections, syncConnectionById, processSyncConnection } from './backupProviderSync';
+import { SYNC_ERROR_TEXT } from '../services/backupProviders/syncErrorText';
+import { decryptProviderCredentials } from '../services/backupProviders/credentials';
 import { makeRealJob } from './__helpers__/realBullJob';
 
 const CONNECTION_ID = '00000000-0000-4000-8000-0000000000c1';
@@ -336,6 +338,31 @@ describe('syncConnectionById — failure handling', () => {
     const rejected = await syncConnectionById(CONNECTION_ID).then(() => null, (e: unknown) => e);
     expect(rejected).toBeInstanceOf(UnrecoverableError);
     expect(listCustomers).not.toHaveBeenCalled();
+    const errorWrite = updatePayloads.find((u) => u.payload.lastSyncStatus === 'error');
+    expect(errorWrite!.payload).toMatchObject({ status: 'reauth_required', lastSyncError: SYNC_ERROR_TEXT.accountUnknown });
+    // The job's own text goes to the log with the failed job.
+    expect(String((rejected as Error).message)).toContain('has no vendor root id');
+  });
+
+  it('stores the vendor answer as it is, and a sentence for an internal failure', async () => {
+    const storedError = () => updatePayloads.find((u) => u.payload.lastSyncStatus === 'error')?.payload.lastSyncError;
+
+    listCustomers.mockRejectedValueOnce(new FakeProviderRequestError('Cove login was rejected: wrong token', true));
+    await expect(syncConnectionById(CONNECTION_ID)).rejects.toThrow();
+    expect(storedError()).toBe('Cove login was rejected: wrong token');
+
+    updatePayloads.length = 0;
+    selectCall = 0;
+    persistVendorSnapshot.mockRejectedValueOnce(new Error('Failed query: insert into "backup_provider_devices" params: a,b'));
+    await expect(syncConnectionById(CONNECTION_ID)).rejects.toThrow('Failed query');
+    expect(storedError()).toBe(SYNC_ERROR_TEXT.internal);
+  });
+
+  it('says to enter the credentials again when the stored ones cannot be read', async () => {
+    vi.mocked(decryptProviderCredentials).mockImplementationOnce(() => { throw new Error('unable to authenticate data'); });
+    await expect(syncConnectionById(CONNECTION_ID)).rejects.toThrow('unable to authenticate data');
+    const errorWrite = updatePayloads.find((u) => u.payload.lastSyncStatus === 'error');
+    expect(errorWrite!.payload.lastSyncError).toBe(SYNC_ERROR_TEXT.credentialsUnreadable);
   });
 
   it('marks the sync PARTIAL (never failed) when alert evaluation throws after the commit', async () => {
@@ -344,7 +371,7 @@ describe('syncConnectionById — failure handling', () => {
     expect(persistVendorSnapshot).toHaveBeenCalledTimes(1);
     const partial = updatePayloads.find((u) => u.payload.lastSyncStatus === 'partial');
     expect(partial).toBeDefined();
-    expect(String(partial!.payload.lastSyncError)).toContain('alert bus down');
+    expect(partial!.payload.lastSyncError).toBe(SYNC_ERROR_TEXT.alertsNotUpdated);
   });
 
   it('evaluates alerts only AFTER the inventory transaction has committed', async () => {

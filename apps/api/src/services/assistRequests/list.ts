@@ -2,12 +2,14 @@ import type { AssistRequestSummary } from '@breeze/shared';
 import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, ticketComments, tickets, users } from '../../db/schema';
+import { commentAuthorRoleSql } from '../ticketCommentProvenance';
+import { startedBy, starterNameSql } from './startedBy';
 import { ownedRequestConditions, type RequestDevice, type RequestPrincipal } from './access';
 
-type RequestDetail = AssistRequestSummary & { activitySeq: string; ticketId: string };
+type RequestDetail = AssistRequestSummary & { activitySeq: string; ticketId: string; startedBy: ReturnType<typeof startedBy> };
 
 async function summaries(device: RequestDevice, principal: RequestPrincipal, condition: SQL, limit: number) {
-  const providerReplyAt = sql`case when ${ticketComments.authorType} is distinct from 'assist' then ${ticketComments.createdAt} end`;
+  const providerReplyAt = sql`case when ${commentAuthorRoleSql(ticketComments, tickets)} <> 'requester' then ${ticketComments.createdAt} end`;
   const latest = db.select({
     authorName: ticketComments.authorName,
     userId: ticketComments.userId,
@@ -21,6 +23,7 @@ async function summaries(device: RequestDevice, principal: RequestPrincipal, con
   const lastActivity = sql`greatest(${tickets.updatedAt}, ${latest.activityAt}, ${assistRequests.createdAt})`;
   const rows = await db.select({
     id: assistRequests.id, ticketId: assistRequests.ticketId, number: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
+    starterName: starterNameSql(sql`true`),
     subject: tickets.subject, status: tickets.status, createdAt: assistRequests.createdAt,
     lastActivityAt: lastActivity.mapWith(assistRequests.createdAt), lastReplyAt: latest.replyAt,
     lastReplyBy: sql<string | null>`case when ${latest.replyAt} is not null then coalesce(${latest.authorName}, ${users.name}) end`,
@@ -31,6 +34,7 @@ async function summaries(device: RequestDevice, principal: RequestPrincipal, con
     .where(and(ownedRequestConditions(device, principal), condition, isNull(tickets.deletedAt)))
     .orderBy(desc(lastActivity), desc(assistRequests.id)).limit(limit);
   return rows.map((row): RequestDetail => ({
+    startedBy: startedBy(row.starterName),
     ticketId: row.ticketId, activitySeq: row.activitySeq.toString(),
     id: row.id, number: row.number, subject: row.subject,
     state: row.status === 'pending' ? 'waiting' : row.status === 'resolved' || row.status === 'closed' ? 'done' : 'open',

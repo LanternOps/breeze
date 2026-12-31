@@ -25,9 +25,10 @@ export function reminderDraft(effective: ReminderEffective, scope: 'partner' | '
     overdueReminderEveryDays: own(effective.overdueReminderEveryDays),
   };
 }
+const reminderDaysInvalid = (text: string) => text !== '' &&
+  (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > 31);
 export function reminderDraftInvalid(value: ReminderDraft): boolean {
-  return dayKeys.some(key => value[key] !== '' &&
-    (!/^\d+$/.test(value[key]) || Number(value[key]) < 1 || Number(value[key]) > 31));
+  return dayKeys.some(key => reminderDaysInvalid(value[key]));
 }
 export function reminderPatch(value: ReminderDraft) {
   if (reminderDraftInvalid(value)) throw new RangeError('Invalid reminder interval');
@@ -69,13 +70,12 @@ export default function RemindersSettingsSection({ scope, value, inherited, onCh
         data-testid={`autopay-reminders-${id}`} label={t(/* i18n-dynamic */ `reminders.${id}`)} value={value[key]}
         onChange={text => onChange({ ...value, [key]: text })} disabled={disabled}
         inheritedValue={inherited[key].value === null ? t('reminders.noRepeat') : String(inherited[key].value)}
-        inheritedSource={source(key)} type="number" min={1} max={31} step="1" />)}
+        inheritedSource={source(key)} type="number" min={1} max={31} step="1"
+        error={reminderDaysInvalid(value[key]) ? t('reminders.invalid') : undefined} />)}
     </div>
     <p className="text-xs text-muted-foreground" data-testid="autopay-reminders-repeat-help">
       {scope === 'org' ? t('reminders.orgRepeatHelp') : t('reminders.partnerRepeatHelp')}
     </p>
     <p className="text-xs text-muted-foreground">{t('reminders.cadenceHelp')}</p>
-    {reminderDraftInvalid(value) && <p role="alert" className="text-sm text-destructive"
-      data-testid="autopay-reminders-validation">{t('reminders.invalid')}</p>}
   </section>;
 }

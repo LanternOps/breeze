@@ -1,6 +1,7 @@
 /**
  * Incident actions for full partner admins (routes/preAssignment.ts):
  *   - the per-partner deploy-key enrollment switch;
+ *   - the per-partner technician-triage switch (#8318 §9, wave H);
  *   - expire every device a given deploy key parked that is still parked.
  * Both run in fresh system contexts bound to ONE partner id the route
  * resolved (the ledger and the holding org are invisible to a request
@@ -17,6 +18,7 @@ import { consumeStepUpGrant, type StepUpGrantBinding } from '../mfaStepUpGrant';
 import type { AuthContext } from '../../middleware/auth';
 import { lockLiveUserSession } from './assignParkedDeviceSteps';
 import { preAssignmentPlatformEnabled } from './switches';
+import { lockPartnerHoldingArea } from './holdingAreaLock';
 
 const inSystemContext = <T>(fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn));
@@ -55,6 +57,51 @@ export async function setDeployKeyEnrollmentSwitch(input: {
     await tx
       .update(partners)
       .set({ deployKeyEnrollmentEnabled: input.enabled, updatedAt: new Date() })
+      .where(eq(partners.id, input.partnerId));
+    return { previous: current.enabled, enabled: input.enabled };
+  }));
+}
+
+/**
+ * Sets `partners.holding_area_technician_access` (#8318 §9.1): whether
+ * technicians limited to selected orgs may triage this partner's holding
+ * area. Null when the partner does not exist. Same step-up handling as the
+ * deploy-key switch above: with `stepUp` (turning it ON while two-factor
+ * authentication is enabled) the actor's assurance and live session are
+ * locked and the grant consumed inside this transaction, and
+ * 'STEP_UP_REQUIRED' writes nothing. Turning it OFF needs none.
+ *
+ * Unlike the deploy-key switch it does not need the platform flag: it opens
+ * no way into the holding area, it only widens who works it.
+ *
+ * Takes the partner's holding-area lock BEFORE the partners row (the lock
+ * order in holdingAreaLock.ts): assignment and reattach re-read the switch
+ * after that lock, so once this commits OFF no technician action that started
+ * after it can still see ON.
+ */
+export async function setHoldingAreaTechnicianAccess(input: {
+  partnerId: string;
+  enabled: boolean;
+  stepUp: { grantId: string; binding: StepUpGrantBinding; auth: AuthContext } | null;
+}): Promise<{ previous: boolean; enabled: boolean } | 'STEP_UP_REQUIRED' | null> {
+  return inSystemContext(() => db.transaction(async (tx) => {
+    await lockPartnerHoldingArea(tx, input.partnerId);
+    const [current] = await tx
+      .select({ enabled: partners.holdingAreaTechnicianAccess })
+      .from(partners)
+      .where(eq(partners.id, input.partnerId))
+      .limit(1)
+      .for('update');
+    if (!current) return null;
+    if (input.stepUp) {
+      const { grantId, binding, auth } = input.stepUp;
+      const assured = await lockActorAssurance(tx, auth, binding)
+        && await lockLiveUserSession(tx, { userId: auth.user.id, sid: binding.sid });
+      if (!assured || !(await consumeStepUpGrant(grantId, binding))) return 'STEP_UP_REQUIRED';
+    }
+    await tx
+      .update(partners)
+      .set({ holdingAreaTechnicianAccess: input.enabled, updatedAt: new Date() })
       .where(eq(partners.id, input.partnerId));
     return { previous: current.enabled, enabled: input.enabled };
   }));

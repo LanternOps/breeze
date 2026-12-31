@@ -80,10 +80,9 @@ export function closeLocalSpan(timer: SpanTimer, stop: SpanStop): SpanResult {
 /**
  * Translates a span that ends after the server's clock back into the past.
  *
- * `createTimeEntrySchema.startedAt` is refined `notFarFuture` with 5 minutes of
- * tolerance, and the drain treats the resulting 400 as permanent — so a phone
- * running three hours fast would have every offline entry parked for manual
- * re-entry. BOTH bounds move by the same amount: clamping one alone would
+ * The server refuses a start in the future, with 5 minutes of tolerance, and
+ * the drain treats the resulting 400 as permanent — so a phone running three
+ * hours fast would have every offline entry parked for manual re-entry. BOTH bounds move by the same amount: clamping one alone would
  * silently rewrite the duration, which is the exact class of bug this whole
  * design exists to make unrepresentable.
  */

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { execFile, spawnSync } from 'node:child_process';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 // Per-area job gating (2026-09-18). The `changes` classifier emits one boolean
 // per application AREA on top of code/docs/agent/app, and the heavy jobs that
@@ -54,6 +55,23 @@ const classify = (paths, script = new URL('./classify-pr-paths.sh', import.meta.
   assert.equal(run.status, 0, spawnFailure(run));
   return Object.fromEntries(run.stdout.trim().split('\n').map((l) => l.split('=')));
 };
+// Classifies each path on its own, as its own changed-file list. The scans below
+// probe thousands: the shell starts each classifier, on every core, because a
+// spawn from Node costs more than the classifier itself. One timeout covers a
+// whole batch, so it is longer than SPAWN's.
+const classifyEach = async (paths, ...args) => {
+  const script = new URL('./classify-pr-paths.sh', import.meta.url).pathname;
+  const each = 'set -eo pipefail; script=$1; n=$2; shift 2; args=("${@:1:n}"); shift "$n"\n'
+    + 'for path; do printf "%s\\n" "$path" | bash "$script" ${args[@]+"${args[@]}"}; echo; done';
+  const size = Math.max(1, Math.ceil(paths.length / availableParallelism()));
+  const chunks = Array.from({ length: Math.ceil(paths.length / size) }, (_, i) => paths.slice(i * size, (i + 1) * size));
+  const outputs = await Promise.all(chunks.map((chunk) =>
+    promisify(execFile)('bash', ['-c', each, '_', script, String(args.length), ...args, ...chunk], { ...SPAWN, timeout: 180000, maxBuffer: 64 * 1024 * 1024 })));
+  const verdicts = outputs.flatMap(({ stdout }) => stdout.trim().split('\n\n'))
+    .map((block) => Object.fromEntries(block.split('\n').map((l) => l.split('='))));
+  assert.equal(verdicts.length, paths.length, 'one verdict per path');
+  return new Map(paths.map((path, i) => [path, verdicts[i]]));
+};
 const areasOf = (out) => Object.fromEntries(AREAS.map((a) => [a, out[a]]));
 const expectAreas = (on) => Object.fromEntries(AREAS.map((a) => [a, on === 'all' || on.includes(a) ? 'true' : 'false']));
 
@@ -100,10 +118,12 @@ for (const [paths, on] of [
   // dockerfileWorkspaceManifests / dockerfileOpensslUpgrade / image-scan suites.
   [['apps/m365-graph-read-executor/Dockerfile'], ['m365', 'api']],
   [['apps/excel-addin/package.json'], ['addins', 'api']],
-  // Rust / Tauri apps. desktopWs_inputSchema.test.ts (test-api) reads apps/viewer/src.
+  // Rust / Tauri apps. apps/viewer/src also still sets the api area.
   [['apps/helper/src-tauri/src/main.rs'], ['rust']],
   [['apps/viewer/src-tauri/src/main.rs'], ['rust']],
-  [['apps/viewer/src/lib/protocol.ts'], ['rust', 'api']],
+  [['apps/viewer/src/App.tsx'], ['rust', 'api']],
+  // desktopWs_inputSchema.test.ts (test-api) reads DesktopViewer.tsx and paste.ts there; packages/** sets every area.
+  [['packages/remote-desktop-ui/src/components/DesktopViewer.tsx'], ['api', 'web', 'portal', 'addins', 'm365', 'rust']],
   [['Cargo.lock'], ['rust']],
   [['rust-toolchain.toml'], ['rust']],
   // Mobile has its own gate (mobile-native-changes); no area job reads it except
@@ -377,7 +397,6 @@ test('cross-area scan finds the known references (guards against a vacuous scan)
     'api agent/installer',
     'api agent/installer/breeze.wxs',
     'api apps/web/src/components/ai-risk/tierConfig',
-    'api apps/viewer/src',
     'api apps/portal/src',
     'portal apps/api/src/routes/portal/tickets.ts',
     'web apps/api/src/services/accounting/types.ts',
@@ -387,8 +406,9 @@ test('cross-area scan finds the known references (guards against a vacuous scan)
   }
 });
 
-test('every cross-area reference sets the reading area when the referenced path changes', () => {
+test('every cross-area reference sets the reading area when the referenced path changes', async () => {
   const missing = [];
+  const reads = [];
   for (const { area, target, at } of crossAreaRefs()) {
     // A changed-file list only ever names files: probe the path itself when it
     // names one, and something beneath it when it may be a directory (or an
@@ -398,9 +418,11 @@ test('every cross-area reference sets the reading area when the referenced path 
       ? [`${target}/probe.ts`]
       : existsSync(abs) ? [target] : ['.ts', '.tsx', '.js', '.mjs'].map((ext) => `${target}${ext}`).filter((p) => existsSync(join(REPO_ROOT, p)));
     if (probes.length === 0) missing.push(`${area} ← ${target} (${at}): referenced path does not exist; fix the scanner`);
-    for (const probe of probes) {
-      if (classify([probe])[area === 'agent' ? 'agent_code' : area] !== 'true') missing.push(`${area} ← ${probe} (${at})`);
-    }
+    for (const probe of probes) reads.push({ area, probe, at });
+  }
+  const flagsOf = await classifyEach([...new Set(reads.map((read) => read.probe))]);
+  for (const { area, probe, at } of reads) {
+    if (flagsOf.get(probe)[area === 'agent' ? 'agent_code' : area] !== 'true') missing.push(`${area} ← ${probe} (${at})`);
   }
   assert.deepEqual(missing, [], 'add a cross-area rule to classify-pr-paths.sh for each of these');
 });
@@ -483,7 +505,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const thinArms = new Set([...summary.matchAll(/^ {14}([a-z0-9-]+)\) \[\[ "\$\{\w+_RESULT\}" != "skipped" \]\] \|\| \w+_RESULT=success ;;$/gmu)].map((m) => m[1]));
 const thinOpt = (name) => (thinArms.has(name) ? `(?:${escape(` && !contains(needs.changes.outputs.thin_skip, ',${name},')`)})?` : '');
 test('W05: the thin clause is allowed only on a job CI Success can count as satisfied', () => {
-  assert.equal(thinArms.size, 28);
+  assert.equal(thinArms.size, 29);
   assert.equal(thinOpt('smoke-test'), '');
   assert.ok(new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-shared')}$`, 'mu').test(job('test-shared')));
   assert.ok(!new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-shared')}$`, 'mu')
@@ -534,9 +556,23 @@ test('ci-success needs test-document-ui and asserts it in both branches (#9414)'
   assert.match(summary, /\[\[ "\$\{TEST_DOCUMENT_UI_RESULT\}" != "success" \]\]/u);
   assert.match(summary, /\[\[ "\$\{TEST_DOCUMENT_UI_RESULT\}" != "skipped" \]\]/u);
 });
+// #9557 W1: @breeze/remote-desktop-ui holds the viewer's Tauri-free libraries; same
+// app-gated shape as test-document-ui.
+test('test-remote-desktop-ui runs the package suite and typecheck, gated on code AND app (#9557)', () => {
+  assert.match(job('test-remote-desktop-ui'), new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-remote-desktop-ui')}$`, 'mu'));
+  assert.match(job('test-remote-desktop-ui'), /^        run: pnpm --filter @breeze\/remote-desktop-ui exec vitest run$/mu);
+  assert.match(job('test-remote-desktop-ui'), /^        run: pnpm --filter=@breeze\/remote-desktop-ui typecheck$/mu);
+  assert.doesNotMatch(job('test-remote-desktop-ui'), /^    if: .*outputs\.(api|web|portal|addins|m365|rust) ==/mu);
+});
+test('ci-success needs test-remote-desktop-ui and asserts it in both branches (#9557)', () => {
+  assert.match(workflow, /^  ci-success:\n(?:.*\n)*?    needs: \[[^\]]*\btest-remote-desktop-ui\b[^\]]*\]/mu);
+  assert.match(summary, /^          TEST_REMOTE_DESKTOP_UI_RESULT: \$\{\{ needs\.test-remote-desktop-ui\.result \}\}$/mu);
+  assert.match(summary, /\[\[ "\$\{TEST_REMOTE_DESKTOP_UI_RESULT\}" != "success" \]\]/u);
+  assert.match(summary, /\[\[ "\$\{TEST_REMOTE_DESKTOP_UI_RESULT\}" != "skipped" \]\]/u);
+});
 test('jobs that must never be area-gated are not', () => {
   for (const name of ['changes', 'lint', 'typecheck', 'security-audit', 'workspace-runtime', 'docs-check', 'ci-success',
-    'auth-browser-transition-browser-contract', 'test-document-ui', 'test-viewer', 'test-helper', 'test-mobile']) {
+    'auth-browser-transition-browser-contract', 'test-document-ui', 'test-remote-desktop-ui', 'test-viewer', 'test-helper', 'test-mobile']) {
     assert.doesNotMatch(job(name), /^    if: .*outputs\.(api|web|portal|addins|m365|rust) ==/mu, name);
   }
 });
@@ -850,17 +886,12 @@ test('integration gate: the reference scan finds the known cross-directory reads
   }
 });
 
-test('integration gate: every repo path integration-reachable code references is integration=true on a PR', () => {
-  const missing = [];
-  // #12526: ~28k references name only ~3.5k distinct paths. Classifying each
-  // reference spawned the classifier ~28k times (~400 s of a 600 s step), so the
-  // verdict is memoized per probe; every referencing line is still reported.
-  const integrationOf = new Map();
-  for (const { target, at } of integrationRefs()) {
-    const probe = probeFor(target);
-    if (!integrationOf.has(probe)) integrationOf.set(probe, classifyPrGate([probe]).integration);
-    if (integrationOf.get(probe) !== 'true') missing.push(`${target} (${at})`);
-  }
+test('integration gate: every repo path integration-reachable code references is integration=true on a PR', async () => {
+  // #12526: ~28k references name only ~3.5k distinct paths, so each path is
+  // classified once; every referencing line is still reported.
+  const refs = integrationRefs().map((ref) => ({ ...ref, probe: probeFor(ref.target) }));
+  const flagsOf = await classifyEach([...new Set(refs.map((ref) => ref.probe))], '--pull-request');
+  const missing = refs.filter(({ probe }) => flagsOf.get(probe).integration !== 'true').map(({ target, at }) => `${target} (${at})`);
   assert.deepEqual(missing, [], 'the integration suite reads these; classify them integration=true in classify-pr-paths.sh');
 });
 

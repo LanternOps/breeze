@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import WorkspaceTab from "./WorkspaceTab";
-import { MAX_TABS, type TabState } from "@/stores/workspaceStore";
+import { MAX_TABS, newTabTitle, type TabState } from "@/stores/workspaceStore";
 import { ActionMenu } from "../shared/ActionMenu";
 import { useTranslation } from "react-i18next";
 
@@ -44,7 +44,7 @@ export default function WorkspaceTabBar({
         <WorkspaceTab
           key={tab.id}
           id={tab.id}
-          title={tab.title}
+          title={newTabTitle(tab)}
           isActive={tab.id === activeTabId}
           unreadCount={tab.unreadCount}
           hasApprovalPending={tab.hasApprovalPending}

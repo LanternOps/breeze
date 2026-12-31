@@ -35,7 +35,9 @@ export function helperOwnedSessionConditions(principalKey?: string) {
 }
 
 export function assistDeviceBinding(device: RequestDevice) {
-  return db.select({ partnerId: organizations.partnerId }).from(devices)
+  return db.select({
+    partnerId: organizations.partnerId, status: devices.status, agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
+  }).from(devices)
     .innerJoin(organizations, eq(organizations.id, devices.orgId))
     .where(and(eq(devices.id, device.id), eq(devices.agentId, device.agentId),
       eq(devices.ownershipEpoch, device.ownershipEpoch), eq(devices.orgId, device.orgId)));

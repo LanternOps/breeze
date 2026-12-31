@@ -65,6 +65,33 @@ describe('mergeSavedLogSearchFilters', () => {
   });
 });
 
+describe('a saved search with a relative range', () => {
+  const now = new Date('2026-06-10T12:00:00.000Z');
+
+  it('covers the last hours before it runs, not before it was saved', () => {
+    expect(mergeSavedLogSearchFilters({ lastHours: 24 }, {}, now).timeRange)
+      .toEqual({ start: '2026-06-09T12:00:00.000Z', end: '2026-06-10T12:00:00.000Z' });
+    expect(mergeSavedLogSearchFilters({ lastHours: 24 }, {}, new Date('2026-06-17T12:00:00.000Z')).timeRange)
+      .toEqual({ start: '2026-06-16T12:00:00.000Z', end: '2026-06-17T12:00:00.000Z' });
+  });
+
+  it('runs up to now when only a start was saved', () => {
+    expect(mergeSavedLogSearchFilters({ timeRange: { start: '2026-06-01T00:00:00.000Z' } }, {}, now).timeRange)
+      .toEqual({ start: '2026-06-01T00:00:00.000Z', end: '2026-06-10T12:00:00.000Z' });
+  });
+
+  it('keeps fixed times as they were saved, and a range in the request wins', () => {
+    const fixed = { start: '2026-06-01T00:00:00.000Z', end: '2026-06-02T00:00:00.000Z' };
+    expect(mergeSavedLogSearchFilters({ timeRange: fixed }, {}, now).timeRange).toEqual(fixed);
+    expect(mergeSavedLogSearchFilters({ lastHours: 24 }, { timeRange: fixed }, now).timeRange).toEqual(fixed);
+  });
+
+  it('covers the last 24 hours when no range was saved, so that every page can cover the same time', () => {
+    expect(mergeSavedLogSearchFilters({ level: ['error'] }, {}, now).timeRange)
+      .toEqual({ start: '2026-06-09T12:00:00.000Z', end: '2026-06-10T12:00:00.000Z' });
+  });
+});
+
 describe('sanitizeCorrelationPattern', () => {
   it('accepts simple text patterns', () => {
     expect(sanitizeCorrelationPattern(' connection reset ', false)).toBe('connection reset');

@@ -16,6 +16,8 @@ vi.mock('../services/eventBus', () => ({ getEventBus: () => ({ subscribe: vi.fn(
 // (automationWorker.monitorBinding.test.ts, automationWorker.monitorPause.test.ts)
 // mock the same two modules for the same reason; mirrored here.
 vi.mock('../services/automationRuntime', () => ({
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),

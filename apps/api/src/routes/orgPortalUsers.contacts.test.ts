@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   storeToken: vi.fn(),
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => { c.set('auth', h.authRef.current); await next(); }),
   requireScope: () => async (_c: any, next: any) => next(),
@@ -77,7 +78,15 @@ vi.mock('../services/contacts/portalInvite', async () => {
 vi.mock('../services/contacts/loginLink', () => ({ linkLoginToContact: h.linkMock }));
 // W2 (#11379): invite links are purpose-bound capability tokens, bound to the
 // row's auth_epoch at issue time.
-vi.mock('./portal/capabilityTokens', () => ({ issuePortalCapabilityToken: h.storeToken }));
+vi.mock('./portal/capabilityTokens', () => ({
+  issuePortalInvite: async (invite: Record<string, unknown>) => ({ token: await h.storeToken({ purpose: 'invite', ...invite }), claim: { id: 'link-1' } }),
+}));
+const settle = vi.hoisted(() => ({ sent: vi.fn(async () => undefined), failed: vi.fn(async () => undefined) }));
+vi.mock('../services/mailLinks', () => ({
+  settleMail: settle.sent,
+  settleFailedSend: settle.failed,
+  describeError: (err: unknown) => (err instanceof Error ? err.name : 'unknown'),
+}));
 vi.mock('./portal/helpers', () => ({
   buildPortalUrl: (p: string) => `https://x/portal${p}`,
   purgePortalSessionsForUsers: vi.fn(async () => 0),
@@ -96,6 +105,7 @@ import { authMiddleware } from '../middleware/auth';
 import { registerOrgPortalUsersRoutes } from './orgPortalUsers';
 import { purgePortalSessionsForUsers } from './portal/helpers';
 import { ContactGoneError, ContactEmailChangedError, PortalLoginChangedError } from '../services/contacts/portalInvite';
+import { ContactReceivesScheduledReportsError } from '../services/contacts/reportRecipientAddress';
 import { PORTAL_ACCOUNT_TRANSITION_REFUSED, PortalAccountTransitionError } from '../services/portalAccountState';
 
 /** What the state module throws for a stored status outside its known set (fail closed). */
@@ -150,6 +160,9 @@ describe('POST …/invite with contactId', () => {
     expect(h.bindMock).toHaveBeenCalledTimes(1);
     const [, input] = h.bindMock.mock.calls[0]!;
     expect(input).toMatchObject({ orgId: ORG_ID, normalizedEmail: 'ada@acme.test', contact: { id: C1 }, actor: { userId: 'u-1' } });
+    // The inviting staff member's own authority judges the portal role the bind adds.
+    expect((input as { actor: { reportRecipientAuthority?: { auth: unknown } } }).actor.reportRecipientAuthority?.auth)
+      .toBe(h.authRef.current);
     expect(bindDepth).toBe(1);
     expect(h.linkMock).not.toHaveBeenCalled();
     expect(h.sendInvite).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@acme.test' }));
@@ -256,6 +269,15 @@ describe('POST …/invite with contactId', () => {
     expect(h.sendInvite).not.toHaveBeenCalled();
   });
 
+  it('403s with its code, sending nothing, when the portal role would add the contact to a scheduled report', async () => {
+    h.loadMock.mockResolvedValueOnce([contactRow(C1, 'ada@acme.test')]);
+    h.bindMock.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const res = await post('invite', { email: 'ada@acme.test', contactId: C1 });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('contact_receives_scheduled_reports');
+    expect(h.sendInvite).not.toHaveBeenCalled();
+  });
+
   it('400s PORTAL_INVITE_EMAIL_MISMATCH when the contact email changes between load and bind', async () => {
     h.loadMock.mockResolvedValueOnce([contactRow(C1, 'ada@acme.test')]);
     h.bindMock.mockRejectedValueOnce(new ContactEmailChangedError());
@@ -338,6 +360,45 @@ describe('POST …/invite without contactId (stable codes on the existing 409s)'
     expect(await res.json()).toEqual({ error: 'This portal user is in an unknown state.', code: 'PORTAL_ACCOUNT_TRANSITION_REFUSED' });
     expect(h.insertReturning).not.toHaveBeenCalled();
     expect(h.linkMock).not.toHaveBeenCalled();
+    expect(h.sendInvite).not.toHaveBeenCalled();
+  });
+});
+
+describe('a staff invite and the scheduled-report recipient rule', () => {
+  it('hands the inviter as the recipient authority to the bind (single and batch)', async () => {
+    h.loadMock.mockResolvedValueOnce([contactRow(C1, 'ada@acme.test')]);
+    h.bindMock.mockResolvedValueOnce(invited('pu-1', 'ada@acme.test'));
+    await post('invite', { email: 'ada@acme.test', contactId: C1 });
+    const [, single] = h.bindMock.mock.calls[0]!;
+    expect(single.actor).toMatchObject({ userId: 'u-1' });
+    expect(single.actor.reportRecipientAuthority?.auth).toBe(h.authRef.current);
+
+    h.selectResult.mockResolvedValueOnce([{ id: ORG_ID }]);
+    h.loadMock.mockResolvedValueOnce([contactRow(C2, 'two@acme.test')]);
+    h.bindMock.mockResolvedValueOnce(invited('pu-2', 'two@acme.test'));
+    await post('invite-contacts', { contactIds: [C2] });
+    const [, batch] = h.bindMock.mock.calls[1]!;
+    expect(batch.actor.reportRecipientAuthority?.auth).toBe(h.authRef.current);
+  });
+
+  it('answers 403 with the recipient code when the portal role would add a report recipient the inviter may not add', async () => {
+    h.loadMock.mockResolvedValueOnce([contactRow(C1, 'ada@acme.test')]);
+    h.bindMock.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const res = await post('invite', { email: 'ada@acme.test', contactId: C1 });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('contact_receives_scheduled_reports');
+    expect(h.sendInvite).not.toHaveBeenCalled();
+  });
+
+  it('hands the inviter to the contact link of a plain-email invite, and answers its refusal with 403', async () => {
+    h.selectResult.mockReset();
+    h.selectResult.mockResolvedValueOnce([{ id: ORG_ID }]).mockResolvedValueOnce([]).mockResolvedValue([]);
+    h.linkMock.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const res = await post('invite', { email: 'fresh@acme.test' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('contact_receives_scheduled_reports');
+    const [, input] = h.linkMock.mock.calls[0]!;
+    expect(input.actor.reportRecipientAuthority?.auth).toBe(h.authRef.current);
     expect(h.sendInvite).not.toHaveBeenCalled();
   });
 });
@@ -484,23 +545,23 @@ describe('POST …/invite-contacts', () => {
     ]);
   });
 
-  it('reports emailSent:false when no invite token can be stored (Redis down)', async () => {
+  it('reports emailSent:false when no invite link can be stored', async () => {
     h.loadMock.mockResolvedValueOnce([contactRow(C1, 'one@acme.test')]);
     h.bindMock.mockResolvedValueOnce(invited('pu-1', 'one@acme.test'));
-    h.storeToken.mockResolvedValueOnce(null);
+    h.storeToken.mockRejectedValueOnce(new Error('insert failed'));
     const { data } = await (await post('invite-contacts', { contactIds: [C1] })).json();
     expect(data.results[0]).toMatchObject({ outcome: 'invited', emailSent: false });
     expect(h.sendInvite).not.toHaveBeenCalled();
   });
 
-  it('a Redis failure storing one invite token does not 500 the batch after others were mailed', async () => {
+  it('a failure storing one invite link does not 500 the batch after others were mailed', async () => {
     // Phase 2 runs after the binds; a throw there would roll back logins whose
     // invite links already went out. The failed contact reports emailSent:false.
     h.loadMock.mockResolvedValueOnce([contactRow(C1, 'one@acme.test'), contactRow(C2, 'two@acme.test')]);
     h.bindMock
       .mockResolvedValueOnce(invited('pu-1', 'one@acme.test'))
       .mockResolvedValueOnce(invited('pu-2', 'two@acme.test'));
-    h.storeToken.mockResolvedValueOnce('raw-1').mockRejectedValueOnce(new Error('redis down'));
+    h.storeToken.mockResolvedValueOnce('raw-1').mockRejectedValueOnce(new Error('insert failed'));
 
     const res = await post('invite-contacts', { contactIds: [C1, C2] });
 

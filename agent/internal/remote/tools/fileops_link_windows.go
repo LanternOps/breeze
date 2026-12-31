@@ -38,3 +38,15 @@ func isSharingViolation(err error) bool {
 	}
 	return errno == syscall.Errno(32) || errno == syscall.Errno(33)
 }
+
+// isFolderLinkEntry reports whether info, from Lstat, is a junction or another
+// link to a folder that Go does not report through os.ModeSymlink: a folder by
+// its attributes that Go does not call one. A placeholder folder of a cloud
+// service holds its own entries, and Go does call it a folder.
+func isFolderLinkEntry(info os.FileInfo) bool {
+	if info == nil || info.IsDir() || !isReparsePoint(info) {
+		return false
+	}
+	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return ok && data.FileAttributes&syscall.FILE_ATTRIBUTE_DIRECTORY != 0
+}

@@ -1,13 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockDb, alertDeviceMock } = vi.hoisted(() => ({
+const { mockDb, alertDeviceMock, sweepDeviceMock } = vi.hoisted(() => ({
   mockDb: { select: vi.fn() },
+  sweepDeviceMock: vi.fn((_orgId: string, _monitorId: string): string | undefined => undefined),
   alertDeviceMock: vi.fn(async (_check: { orgId: string; assetId: string | null; monitorId: string }): Promise<string | null> => 'device-1'),
 }));
 
 vi.mock('../../../db', () => ({ db: mockDb }));
 vi.mock('../../monitors/networkCheckAlertDevice', () => ({
   resolveNetworkCheckAlertDeviceForMonitor: alertDeviceMock,
+  sweepAlertDeviceFor: sweepDeviceMock,
 }));
 
 vi.mock('../../../db/schema', () => ({
@@ -79,6 +81,19 @@ describe('networkCheckHandler (#5291 W04)', () => {
   describe('one alert device per check per org (#6353)', () => {
     it('exports the device-independent-evaluation capability W05e gates on', () => {
       expect(NETWORK_CHECK_DEVICE_INDEPENDENT_EVALUATION).toBe(true);
+    });
+
+    it('takes the alert device the sweep chose, asked for the DEVICE org, without choosing again (#14572)', async () => {
+      sweepDeviceMock.mockReturnValueOnce('device-1');
+      setReads([{ id: 'nm-1', assetId: null }], offline(2), [{ orgId: 'org-b' }]);
+      const condition = { type: 'network_check', monitorId: MONITOR_ID, consecutiveFailures: 2 };
+      expect((await networkCheckHandler.evaluate(condition, DEVICE_ID)).passed).toBe(true);
+      expect(sweepDeviceMock).toHaveBeenCalledWith('org-b', MONITOR_ID);
+
+      sweepDeviceMock.mockReturnValueOnce('device-2');
+      setReads([{ id: 'nm-1', assetId: null }], offline(2), [{ orgId: 'org-b' }]);
+      expect((await networkCheckHandler.evaluate(condition, DEVICE_ID)).passed).toBe(false);
+      expect(alertDeviceMock).not.toHaveBeenCalled();
     });
 
     it('breaches on the alert device, resolved through the shared legacy rule for the DEVICE org', async () => {

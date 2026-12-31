@@ -185,6 +185,39 @@ describe('workspace agent routes', () => {
     expect(h.credentialService.decryptForDevice).not.toHaveBeenCalled();
   });
 
+  it('refuses the watchdog credential a share credential and every crawl route, before any service read', async () => {
+    const h = makeHarness({ ...agent, role: 'watchdog' });
+    const credential = await h.app.request(`/sources/${SOURCE_ID}/credential`, { method: 'POST' });
+    expect(credential.status).toBe(403);
+    expect(await credential.json()).toEqual({ error: 'agent credential required' });
+    const config = await h.app.request('/crawl-config');
+    expect(config.status).toBe(403);
+    const start = await h.app.request('/runs', jsonRequest({ sourceId: SOURCE_ID }));
+    expect(start.status).toBe(403);
+    const events = await h.app.request(`/sources/${SOURCE_ID}/events`, jsonRequest({ events: [] }));
+    expect(events.status).toBe(403);
+    expect(h.credentialService.decryptForDevice).not.toHaveBeenCalled();
+    expect(h.sourcesService.listForDevice).not.toHaveBeenCalled();
+    expect(h.sourcesService.get).not.toHaveBeenCalled();
+    expect(h.crawlRunsService.start).not.toHaveBeenCalled();
+  });
+
+  it('refuses an identity with no role or an unknown role the share credential', async () => {
+    for (const role of ['', 'helper', 'AGENT']) {
+      const h = makeHarness({ ...agent, role });
+      const credential = await h.app.request(`/sources/${SOURCE_ID}/credential`, { method: 'POST' });
+      expect(credential.status, role).toBe(403);
+      expect(h.credentialService.decryptForDevice).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still serves the main agent credential its share credential', async () => {
+    const h = makeHarness({ ...agent, role: 'agent' });
+    const credential = await h.app.request(`/sources/${SOURCE_ID}/credential`, { method: 'POST' });
+    expect(credential.status).toBe(200);
+    expect(h.credentialService.decryptForDevice).toHaveBeenCalledWith(ORG_ID, SOURCE_ID, DEVICE_ID);
+  });
+
   it('honors the kill switch without querying sources', async () => {
     process.env.WORKSPACE_CRAWL_ENABLED = 'false';
     const h = makeHarness();

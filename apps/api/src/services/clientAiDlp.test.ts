@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { applyDlp, DLP_MAX_CELL_CHARS } from './clientAiDlp';
 
 const ORG = '0a1b2c3d-1111-4222-8333-444455556666';
@@ -22,13 +22,18 @@ describe('applyDlp — config handling', () => {
     expect(r.redactions).toEqual([{ rule: 'creditCard', count: 1, location: 'text' }]);
   });
 
-  it('degrades an invalid stored config to defaults (never to off)', async () => {
-    const r = await applyDlp({
-      text: `card ${VISA}`,
-      dlpConfig: { creditCards: 'nope' }, // strict-parse failure
-      orgId: ORG,
-    });
-    expect(r.text).toContain('[REDACTED:creditCard]');
+  it('blocks on a stored config it cannot use (never falls back to defaults or off)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const r = await applyDlp({
+        text: `card ${VISA}`,
+        dlpConfig: { creditCards: 'nope' }, // strict-parse failure
+        orgId: ORG,
+      });
+      expect(r).toEqual({ action: 'block', blockReason: 'dlp_config_unusable', redactions: [] });
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it('passes clean payloads through untouched', async () => {
@@ -137,22 +142,25 @@ describe('applyDlp — custom rule matching engine (RE2, not V8 backtracking)', 
     10_000,
   );
 
-  it('an RE2-incompatible stored pattern (e.g. lookaround) is skipped, not blocked — other rules keep working', async () => {
-    const r = await applyDlp({
-      text: `card ${VISA} and EMP-123456`,
-      dlpConfig: {
-        customRules: [
-          // Passes JS-regex compile and the shared heuristic doesn't ban
-          // lookaround, but RE2 can't compile it — legacy/out-of-band row.
-          { id: RULE_ID, name: 'legacy lookaround', pattern: '(?=E)EMP-\\d+', action: 'block' },
-        ],
-      },
-      orgId: ORG,
-    });
-    // The lookaround rule never ran (would have blocked); builtins still did.
-    expect(r.action).toBe('allow');
-    expect(r.text).toContain('[REDACTED:creditCard]');
-    expect(r.redactions.some((e) => e.rule === 'legacy lookaround')).toBe(false);
+  it('a stored lookaround pattern (refused by the static guards) blocks instead of silently dropping the rule', async () => {
+    // Legacy/out-of-band row: the write-time gate refuses lookaround today.
+    // Falling back to the defaults would drop this block rule without notice.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const r = await applyDlp({
+        text: `card ${VISA} and EMP-123456`,
+        dlpConfig: {
+          customRules: [
+            { id: RULE_ID, name: 'legacy lookaround', pattern: '(?=E)EMP-\\d+', action: 'block' },
+          ],
+        },
+        orgId: ORG,
+      });
+      expect(r).toEqual({ action: 'block', blockReason: 'dlp_config_unusable', redactions: [] });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it('legitimate custom patterns (SSN/card/email/API-key shapes) still match correctly', async () => {

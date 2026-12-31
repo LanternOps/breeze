@@ -89,6 +89,14 @@ describe('deleteDraftFlow', () => {
     expect(JSON.stringify(event)).not.toContain('never-audited');
   });
 
+  it('auditDetails (a bulk batchId, #7947) join the audit details; the service keys win', async () => {
+    queueClean();
+    expect(await deleteDraftFlow(orgAuth, FLOW, 2, { auditDetails: { batchId: 'b-1', definitionVersion: 99 } })).toEqual({ ok: true });
+    expect(vi.mocked(writeAuditEvent).mock.calls[0]![1]).toMatchObject({
+      details: { batchId: 'b-1', definitionVersion: 2, ownerScope: 'organization' },
+    });
+  });
+
   it('a partner-wide draft is audited against the partner', async () => {
     queueClean(draft({ orgId: null, partnerId: PARTNER }));
     expect(await deleteDraftFlow(fullPartner, FLOW, 2)).toEqual({ ok: true });

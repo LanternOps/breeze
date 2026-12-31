@@ -130,6 +130,16 @@ describe('requireFreshMfaStepUp', () => {
     });
   });
 
+  it('returns the caller-chosen rejection status for an invalid code', async () => {
+    consumeMFAToken.mockResolvedValue(false);
+    const c = makeContext();
+    await requireFreshMfaStepUp(c, USER_ID, '000000', 'auth:mfa-stepup', { rejectionStatus: 400 });
+    expect(c.json).toHaveBeenCalledWith(
+      { error: 'Invalid credentials', message: 'Invalid credentials', code: 'invalid_credentials' },
+      400,
+    );
+  });
+
   it.each([
     {
       scope: 'organization',

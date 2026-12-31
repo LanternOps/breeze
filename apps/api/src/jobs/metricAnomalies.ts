@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, metricAnomalyEpisodes } from '../db/schema';
@@ -13,6 +13,7 @@ import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { registerEpisodeCloseAlertHandler } from '../services/metricAnomalyEpisodeAlerts';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const METRIC_ANOMALIES_QUEUE = 'metric-anomalies';
 const SCAN_CRON_PATTERN = '*/10 * * * *';
@@ -137,12 +138,15 @@ async function findAnomalyOrgRows(): Promise<Array<{ orgId: string }>> {
   const deviceOrgs = await db
     .select({ orgId: devices.orgId })
     .from(devices)
-    .where(sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`)
+    .where(and(
+      sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`,
+      orgIsLiveTenant(devices.orgId),
+    ))
     .groupBy(devices.orgId);
   const openEpisodeOrgs = await db
     .select({ orgId: metricAnomalyEpisodes.orgId })
     .from(metricAnomalyEpisodes)
-    .where(sql`${metricAnomalyEpisodes.status} = 'open'`)
+    .where(and(sql`${metricAnomalyEpisodes.status} = 'open'`, orgIsLiveTenant(metricAnomalyEpisodes.orgId)))
     .groupBy(metricAnomalyEpisodes.orgId);
 
   const seen = new Set<string>();
@@ -216,6 +220,23 @@ async function processScanOrgs(
 }
 
 async function processDetectOrgRange(data: DetectOrgRangeJobData): Promise<MetricAnomalyResult> {
+  // The sweep queued this org while it was live; it may not be any more. A
+  // short context of its own, closed before detection opens its per-stage ones.
+  const live = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() => isLiveTenantOrg(db, data.orgId))
+  );
+  if (!live) {
+    return {
+      orgId: data.orgId,
+      from: new Date(data.from).toISOString(),
+      to: new Date(data.to).toISOString(),
+      statements: 0,
+      skipped: true,
+      skippedReason: 'tenant_inactive',
+      stages: [],
+      episodesClosed: 0,
+    };
+  }
   return detectMetricAnomaliesRange({
     orgId: data.orgId,
     from: new Date(data.from),

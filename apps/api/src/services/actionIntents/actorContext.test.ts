@@ -147,6 +147,9 @@ vi.mock('../../middleware/auth', () => ({
   ),
 }));
 
+const { quickSupport } = vi.hoisted(() => ({ quickSupport: { isLive: vi.fn(async (_partnerId: string, _orgId: string) => false) } }));
+vi.mock('../quickSupportOrg', () => ({ isLiveQuickSupportOrgOf: quickSupport.isLive }));
+
 const { mcpOrigin } = vi.hoisted(() => ({ mcpOrigin: { rebuild: vi.fn() } }));
 vi.mock('../mcpPrincipalAuth', () => ({ rebuildMcpOriginAuthContext: mcpOrigin.rebuild }));
 
@@ -270,6 +273,22 @@ describe('buildAuthContextForIntent — user-owned intents', () => {
     const result = await buildAuthContextForIntent(baseIntent({ partnerId: 'partner-1' }));
 
     expect(result).toBeNull();
+  });
+
+  it('a selected-access requester still reaches the partner\'s own Quick Support org, which no list can name', async () => {
+    const perms = { permissions: [], partnerId: 'partner-1', orgId: 'org-1', roleId: 'role-1', scope: 'partner', allowedOrgIds: ['org-99'] };
+    dbState.selectUsersResults.push([activeUser]);
+    permState.getUserPermissions.mockResolvedValueOnce({ ...perms, orgAccess: 'selected' });
+    quickSupport.isLive.mockResolvedValueOnce(true);
+    expect((await buildAuthContextForIntent(baseIntent({ partnerId: 'partner-1' })))?.accessibleOrgIds).toEqual(['org-1']);
+    expect(quickSupport.isLive).toHaveBeenCalledWith('partner-1', 'org-1');
+
+    // A member with no organization access is not asked about.
+    quickSupport.isLive.mockClear();
+    dbState.selectUsersResults.push([activeUser]);
+    permState.getUserPermissions.mockResolvedValueOnce({ ...perms, orgAccess: 'none' });
+    expect(await buildAuthContextForIntent(baseIntent({ partnerId: 'partner-1' }))).toBeNull();
+    expect(quickSupport.isLive).not.toHaveBeenCalled();
   });
 
   it('builds a partner-scoped AuthContext when selected access still covers intent.orgId', async () => {
@@ -1338,6 +1357,55 @@ describe('buildAuthContextForIntent — named partner-axis release (W16 Decision
     expect([...PARTNER_AXIS_RELEASE_ACTIONS.entries()]).toEqual([
       ['manage_ai_agent_schedules', ['create', 'update', 'delete']],
       ['manage_org_portal_settings', ['set_sensitive_access']],
+      ['delete_tenant', 'every_call'],
+      ['manage_invoices', ['issue', 'void', 'record_payment', 'void_payment']],
+      ['manage_contracts', ['activate', 'cancel', 'generate_invoice']],
+      ['manage_quotes', ['send']],
+      ['manage_pax8_orders', ['submit']],
+      ['manage_accounting_sync', ['push', 'push_bulk']],
+      ['manage_organizations', ['create_org', 'update_org']],
+      ['manage_ticket_config', ['delete_domain']],
+      ['manage_ticket_forms', ['delete']],
+      ['manage_ticket_checklist_templates', ['delete']],
+      ['manage_ticket_response_templates', ['delete']],
+      ['manage_notification_channels', ['delete']],
+      ['manage_compliance_policies', ['deactivate']],
+      ['manage_security_policies', ['create']],
     ]);
+  });
+
+  it('tenant deletion (no action argument) is released on the partner axis for every call', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce(partnerPerms);
+    const result = await buildAuthContextForIntent(scheduleIntent({
+      actionName: 'delete_tenant',
+      arguments: { tenant_id: 'partner-1', confirmation_phrase: 'x' },
+    } as never));
+    expect(result?.scope).toBe('partner');
+    expect(result?.partnerOrgAccess).toBe('all');
+    expect(result?.accessibleOrgIds).toEqual(['org-1']);
+  });
+
+  it('tenant deletion by a member narrowed to selected carries selected, so the handler refuses it', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce({ ...partnerPerms, orgAccess: 'selected', allowedOrgIds: ['org-1'] });
+    const result = await buildAuthContextForIntent(scheduleIntent({ actionName: 'delete_tenant', arguments: {} } as never));
+    expect(result?.scope).toBe('partner');
+    expect(result?.partnerOrgAccess).toBe('selected');
+  });
+
+  it('a partner-axis release reads the requester permissions fresh, never from the permission cache', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce(partnerPerms);
+    const result = await buildAuthContextForIntent(scheduleIntent({ actionName: 'delete_tenant', arguments: {} } as never));
+    expect(result?.partnerOrgAccess, 'the context is built (a null here would make this test vacuous)').toBe('all');
+    expect(permState.getUserPermissions).toHaveBeenCalledWith(
+      'user-1',
+      { partnerId: 'partner-1', orgId: 'org-1' },
+      { bypassCache: true },
+    );
+  });
+
+  it('a release off the partner axis keeps the cached permission read', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce(orgPerms);
+    await buildAuthContextForIntent(scheduleIntent({ actionName: 'run_script', arguments: {} } as never));
+    expect(permState.getUserPermissions).toHaveBeenCalledWith('user-1', { partnerId: 'partner-1', orgId: 'org-1' });
   });
 });

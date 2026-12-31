@@ -156,7 +156,7 @@ describe('makeReplaySender', () => {
   });
 
   it('shifts a future-dated span into the past and persists the shift on the write', async () => {
-    // The phone is 3h fast. Unshifted this is a permanent 400 (notFarFuture),
+    // The phone is 3h fast. Unshifted this is a permanent 400 (start in the future),
     // and the drain would park the technician's real work for manual re-entry.
     const deps = senders();
     const queued = write({
@@ -282,7 +282,7 @@ describe('makeReplaySender — suggestion writes', () => {
 
   it('replays a confirm with the SERVER session bounds, never shifted', async () => {
     // The decisive case: `create` shifts a future-dated span into the past to
-    // survive the server's notFarFuture refine. A confirm must NOT — these
+    // survive the server's limit on a start in the future. A confirm must NOT — these
     // bounds describe remote_session rows the server itself recorded, so
     // shifting them would bill a window that never happened.
     const deps = suggestionSenders();

@@ -1,6 +1,8 @@
 import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { throwIfNotOk } from './httpError';
-import { runAction } from './runAction';
+import { runAction, type RunActionOptions } from './runAction';
+import { showToast } from '../components/shared/Toast';
 
 export type S1ThreatActionType = 'kill' | 'quarantine' | 'rollback';
 
@@ -11,6 +13,7 @@ export interface S1Threat {
   integrationId: string;
   deviceId: string | null;
   deviceName: string | null;
+  deviceDisplayName?: string | null;
   threatName: string | null;
   classification: string | null;
   severity: string | null;
@@ -32,6 +35,7 @@ export interface HuntressIncident {
   integrationId: string;
   deviceId: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
   huntressIncidentId: string;
   severity: string | null;
   category: string | null;
@@ -85,10 +89,7 @@ export async function fetchS1Threats(filters: S1ThreatFilters = {}): Promise<{ r
   // "you may not see this" from "this broke, try again" (#2472).
   throwIfNotOk(res);
   const body = await res.json();
-  if (!Array.isArray(body?.data)) {
-    console.warn('[edr] /s1/threats returned non-array data');
-    return { rows: [], total: 0 };
-  }
+  if (!Array.isArray(body?.data)) throw new Error('[edr] /s1/threats: the answer holds no list');
   return { rows: body.data as S1Threat[], total: Number(body?.pagination?.total ?? body.data.length) };
 }
 
@@ -102,10 +103,7 @@ export async function fetchHuntressIncidents(
   // "you may not see this" from "this broke, try again" (#2472).
   throwIfNotOk(res);
   const body = await res.json();
-  if (!Array.isArray(body?.data)) {
-    console.warn('[edr] /huntress/incidents returned non-array data');
-    return { rows: [], total: 0 };
-  }
+  if (!Array.isArray(body?.data)) throw new Error('[edr] /huntress/incidents: the answer holds no list');
   return { rows: body.data as HuntressIncident[], total: Number(body?.total ?? body.data.length) };
 }
 
@@ -129,7 +127,7 @@ export async function isolateDevice(
 ): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth('/s1/isolate', {
+      fetchForOrg(orgId, '/s1/isolate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, deviceIds: [deviceId], isolate }),
@@ -141,15 +139,39 @@ export async function isolateDevice(
   });
 }
 
-export async function runS1ThreatAction(orgId: string, threatId: string, action: S1ThreatActionType): Promise<void> {
-  await runAction({
+/**
+ * Asks SentinelOne to act on one threat. The route answers 200 with `warnings`,
+ * which this gives back, when the request went out but something about it did not work.
+ */
+export async function requestS1ThreatAction(
+  orgId: string,
+  threatId: string,
+  action: S1ThreatActionType,
+  options: Pick<RunActionOptions<unknown>, 'errorFallback' | 'suppressErrorToast'>,
+): Promise<string[]> {
+  const answer = await runAction<{ warnings?: unknown } | null>({
+    ...options,
     request: () =>
-      fetchWithAuth('/s1/threat-action', {
+      fetchForOrg(orgId, '/s1/threat-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, action, threatIds: [threatId] }),
       }),
-    errorFallback: `Failed to ${action} threat`,
-    successMessage: `Threat ${action} requested`,
   });
+  return Array.isArray(answer?.warnings) ? answer.warnings.filter((w): w is string => typeof w === 'string' && w !== '') : [];
+}
+
+/** One action on one threat, and what the toast says of it. */
+export async function runS1ThreatAction(
+  orgId: string,
+  threatId: string,
+  action: S1ThreatActionType,
+  messages: { success: string; warning: string; error: string },
+): Promise<void> {
+  const warnings = await requestS1ThreatAction(orgId, threatId, action, { errorFallback: messages.error });
+  showToast(
+    warnings.length > 0
+      ? { type: 'warning', message: messages.warning, detail: warnings.join(' ') }
+      : { type: 'success', message: messages.success },
+  );
 }

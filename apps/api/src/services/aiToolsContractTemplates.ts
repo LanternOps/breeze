@@ -274,8 +274,9 @@ export function registerContractTemplateTools(aiTools: Map<string, AiTool>): voi
             linked: (typeof input.linked === 'string' ? input.linked : 'unlinked') as 'all' | 'linked' | 'unlinked',
           });
           return bounded({
-            // W14-D6: no signer email, no acceptance reference.
-            documents: rows.slice(0, MAX_DOCUMENTS_LISTED).map(({ signerEmail: _e, acceptanceReference: _r, ...row }) => row),
+            // W14-D6: no signer email, no acceptance reference. No contract name either:
+            // it is not read for this tool, and a null beside a contractId would mislead.
+            documents: rows.slice(0, MAX_DOCUMENTS_LISTED).map(({ signerEmail: _e, acceptanceReference: _r, contractName: _n, ...row }) => row),
             total: rows.length,
             ...(rows.length > MAX_DOCUMENTS_LISTED ? { truncated: true } : {}),
           });

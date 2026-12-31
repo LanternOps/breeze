@@ -3,7 +3,7 @@
  * involved (and none should be added).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import InvoiceLineDevices from './InvoiceLineDevices';
 import type { InvoiceLine, InvoiceLineDevice } from './invoiceTypes';
@@ -60,6 +60,17 @@ describe('InvoiceLineDevices (#3205 W07)', () => {
     await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
     await waitFor(() => expect(screen.getByTestId('invoice-line-device-e1')).toBeTruthy());
     expect(screen.getByTestId('invoice-line-device-e2')).toBeTruthy();
+  });
+
+  it('links a billed device to its page, and leaves a removed one as text', async () => {
+    fetchSpy.mockResolvedValue(response({ recorded: true, total: 2, nextCursor: null, devices: [
+      device(), device({ id: 'e2', deviceId: null, hostname: 'gone-01' }),
+    ] }));
+    render(<InvoiceLineDevices invoiceId="i1" line={line()} />);
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    expect(await screen.findByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
+    expect(screen.getByTestId('invoice-line-device-e2')).toHaveTextContent('gone-01');
+    expect(screen.queryByRole('link', { name: 'gone-01' })).toBeNull();
   });
 
   it('shows the device-removed marker for a null deviceId', async () => {
@@ -155,5 +166,45 @@ describe('InvoiceLineDevices (#3205 W07)', () => {
     await waitFor(() => expect(screen.queryByTestId('invoice-line-devices-l1')).toBeNull());
     expect(window.location.hash).toContain('editor');
     expect(window.location.hash).not.toContain('devices=');
+  });
+
+  const failure = () => ({ ok: false, status: 500, json: vi.fn().mockResolvedValue({}) }) as unknown as Response;
+
+  it('offers Retry when the devices could not be read, and reads again', async () => {
+    fetchSpy.mockResolvedValueOnce(failure());
+    render(<InvoiceLineDevices invoiceId="i1" line={line()} />);
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    const error = await screen.findByTestId('invoice-line-devices-error-l1');
+    fetchSpy.mockResolvedValueOnce(response({ recorded: true, total: 1, nextCursor: null, devices: [device()] }));
+    await userEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('invoice-line-device-e1')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-line-devices-error-l1')).toBeNull();
+  });
+
+  it('reads again when the line is closed and opened after a failure', async () => {
+    fetchSpy.mockResolvedValueOnce(failure());
+    render(<InvoiceLineDevices invoiceId="i1" line={line()} />);
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    await screen.findByTestId('invoice-line-devices-error-l1');
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    fetchSpy.mockResolvedValueOnce(response({ recorded: true, total: 1, nextCursor: null, devices: [device()] }));
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    expect(await screen.findByTestId('invoice-line-device-e1')).toBeInTheDocument();
+  });
+
+  it('keeps the devices already shown when a later page fails, and Retry reads that page', async () => {
+    fetchSpy.mockResolvedValueOnce(response({ recorded: true, total: 2, nextCursor: 'c1', devices: [device()] }));
+    render(<InvoiceLineDevices invoiceId="i1" line={line()} />);
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    await screen.findByTestId('invoice-line-device-e1');
+    fetchSpy.mockResolvedValueOnce(failure());
+    await userEvent.click(screen.getByTestId('invoice-line-devices-showing-l1'));
+    const error = await screen.findByTestId('invoice-line-devices-error-l1');
+    expect(screen.getByTestId('invoice-line-device-e1')).toBeInTheDocument();
+    fetchSpy.mockResolvedValueOnce(response({ recorded: true, total: 2, nextCursor: null, devices: [device({ id: 'e2', hostname: 'beta-02' })] }));
+    await userEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('invoice-line-device-e2')).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-line-device-e1')).toBeInTheDocument();
+    expect(String(fetchSpy.mock.calls[2]![0])).toContain('cursor=c1');
   });
 });

@@ -23,6 +23,7 @@
  * service behind a spy that can fail one org. All tenants are synthetic.
  */
 import './setup';
+import { processAtScanTime } from './scheduleClock';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -208,7 +209,7 @@ const cursorOf = async (flowId: string) =>
   (await system(() => db.select({ k: flows.scheduleLastOccurrenceKey }).from(flows).where(eq(flows.id, flowId))))[0]!.k;
 
 function legacyAdmit(automationId: string, slot: Date, over: Record<string, unknown> = {}) {
-  return automationWorker.processTriggerSchedule({
+  return processAtScanTime(automationWorker.processTriggerSchedule, {
     type: 'trigger-schedule', automationId, slotKey: formatScheduleTriggerKey(slot), scanAt: plus(slot, 4_000).toISOString(), ...over,
   });
 }

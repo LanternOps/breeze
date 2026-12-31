@@ -179,6 +179,8 @@ vi.mock('./modelBlocked', () => ({ notifyModelBlocked }));
 
 const isDeviceInMaintenanceWindow = vi.hoisted(() => vi.fn());
 vi.mock('../deploymentEngine', () => ({ isDeviceInMaintenanceWindow }));
+const checkDeviceMaintenanceWindow = vi.hoisted(() => vi.fn());
+vi.mock('../featureConfigResolver', () => ({ checkDeviceMaintenanceWindow }));
 
 const publishEvent = vi.hoisted(() => vi.fn());
 vi.mock('../eventBus', () => ({ publishEvent }));
@@ -212,6 +214,14 @@ vi.mock('./agentCircuit', () => ({
   isTerminalRunStatus: (status: string) => status !== 'queued' && status !== 'running',
 }));
 
+// Which groups a device executes in is the member reader's own judgement
+// (integration-covered). Here the device executes in exactly `executes`, so
+// these tests pin deviceMatchesAnyGroup's org pin and its reading of the answer.
+const executionGroups = vi.hoisted(() => ({ executes: [] as string[] }));
+const executionGroupsAmong = vi.hoisted(() => vi.fn(async (_deviceId: string, groupIds: readonly string[]) =>
+  groupIds.filter((id) => executionGroups.executes.includes(id))));
+vi.mock('../executionGroupMembers', () => ({ executionGroupsAmong }));
+
 import { makeResolvedModel } from '../aiModels/__fixtures__/resolvedModel';
 import {
   createAndEnqueueAgentRun,
@@ -233,6 +243,14 @@ const dialect = new PgDialect();
 function compiled(cond: SQL | undefined): string {
   if (!cond) return '';
   return dialect.sqlToQuery(cond).sql;
+}
+
+/** A configuration policy's window status that suppresses nothing. */
+function policyWindow(active: boolean) {
+  return {
+    active, suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false,
+    rebootIfPending: false, windowEndsAt: active ? new Date(Date.now() + 3_600_000) : null,
+  };
 }
 
 function triggers(over: Partial<AiAgentTriggers> = {}): AiAgentTriggers {
@@ -351,6 +369,7 @@ let enqueueAgentRunJob: ReturnType<typeof vi.fn<AgentRunEnqueuer>>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  executionGroups.executes = [];
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
   dbMockState.rowQueues = {};
   dbMockState.selects = [];
@@ -372,6 +391,7 @@ beforeEach(() => {
   readOrgPartnerId.mockResolvedValue(PARTNER_ID);
   resolveModel.mockResolvedValue(makeResolvedModel('platform', { surface: 'ai_agents' }));
   isDeviceInMaintenanceWindow.mockResolvedValue(false);
+  checkDeviceMaintenanceWindow.mockResolvedValue(policyWindow(false));
   publishEvent.mockResolvedValue('event-id');
   isCircuitOpen.mockResolvedValue(false);
   recordRunTerminal.mockResolvedValue(undefined);
@@ -488,18 +508,21 @@ describe('evaluateAgentTriggerFilters', () => {
   describe('deviceGroupIds', () => {
     it('absent deviceGroupIds = unrestricted (no membership query)', async () => {
       expect(await evaluateAgentTriggerFilters(triggers(), ctx, DEVICE_ID, ORG_ID)).toBe(true);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     it('empty deviceGroupIds = denied (no membership query)', async () => {
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     it('device is a member of a listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_A];
       expect(
         await evaluateAgentTriggerFilters(
           triggers({ deviceGroupIds: [GROUP_A, GROUP_B] }), ctx, DEVICE_ID, ORG_ID,
@@ -508,14 +531,15 @@ describe('evaluateAgentTriggerFilters', () => {
     });
 
     it('device is not a member of any listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_B }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_B];
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
     });
 
-    it('device has no group memberships at all', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[]];
+    it('device executes in no group at all', async () => {
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
@@ -525,31 +549,39 @@ describe('evaluateAgentTriggerFilters', () => {
       expect(
         await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, null, ORG_ID),
       ).toBe(false);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     // AI patch agent W04 (#5750): a reactive patch run is device-less with a
     // focus hint; the group filter judges the FOCUS device, not "no device".
     it('deviceId null with ctx.focusDeviceId checks the focus device', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_A];
       expect(
         await evaluateAgentTriggerFilters(
           triggers({ deviceGroupIds: [GROUP_A] }), { ...ctx, focusDeviceId: DEVICE_ID }, null, ORG_ID,
         ),
       ).toBe(true);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(true);
+      expect(executionGroupsAmong).toHaveBeenCalledWith(DEVICE_ID, [GROUP_A]);
     });
 
-    it('is org-pinned: the membership query filters by device_id AND org_id', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
-      await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID);
+    it('is org-pinned: the device read filters by id AND org_id, and a device of another org matches no group', async () => {
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }], []];
+      executionGroups.executes = [GROUP_A];
+      expect(await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID)).toBe(true);
 
-      const call = dbMockState.selects.find((s) => s.table === 'device_group_memberships');
+      const call = dbMockState.selects.find((s) => s.table === 'devices');
       expect(call).toBeDefined();
       const sql = compiled(call?.where);
-      expect(sql).toContain('device_id');
+      expect(sql).toContain('"id"');
       expect(sql).toContain('org_id');
       expect(sql).toMatch(/\band\b/i);
+      expect(executionGroupsAmong).toHaveBeenCalledTimes(1);
+
+      // The org pin returned no row: the group is never judged for this device.
+      expect(await evaluateAgentTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID)).toBe(false);
+      expect(executionGroupsAmong).toHaveBeenCalledTimes(1);
     });
   });
 });
@@ -652,18 +684,21 @@ describe('evaluateAnomalyTriggerFilters', () => {
   describe('deviceGroupIds (reused from evaluateAgentTriggerFilters via deviceMatchesAnyGroup)', () => {
     it('absent deviceGroupIds = unrestricted (no membership query)', async () => {
       expect(await evaluateAnomalyTriggerFilters(triggers(), ctx, DEVICE_ID, ORG_ID)).toBe(true);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
 
     it('device is a member of a listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_A }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_A];
       expect(
         await evaluateAnomalyTriggerFilters(triggers({ deviceGroupIds: [GROUP_A, GROUP_B] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(true);
     });
 
     it('device is not a member of any listed group', async () => {
-      dbMockState.rowQueues.device_group_memberships = [[{ groupId: GROUP_B }]];
+      dbMockState.rowQueues.devices = [[{ id: DEVICE_ID }]];
+      executionGroups.executes = [GROUP_B];
       expect(
         await evaluateAnomalyTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, DEVICE_ID, ORG_ID),
       ).toBe(false);
@@ -673,7 +708,8 @@ describe('evaluateAnomalyTriggerFilters', () => {
       expect(
         await evaluateAnomalyTriggerFilters(triggers({ deviceGroupIds: [GROUP_A] }), ctx, null, ORG_ID),
       ).toBe(false);
-      expect(dbMockState.selects.some((s) => s.table === 'device_group_memberships')).toBe(false);
+      expect(executionGroupsAmong).not.toHaveBeenCalled();
+      expect(dbMockState.selects.some((s) => s.table === 'devices')).toBe(false);
     });
   });
 });
@@ -782,25 +818,74 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
     expect(result).toMatchObject({ created: true });
   });
 
-  it('maintenance_window when the device is inside one', async () => {
-    resolveEffectiveAgentSystem.mockResolvedValue(
+  describe('maintenance windows', () => {
+    const respecting = () => resolveEffectiveAgentSystem.mockResolvedValue(
       snapshot({ triggers: triggers({ respectMaintenanceWindows: true }) }),
     );
-    isDeviceInMaintenanceWindow.mockResolvedValue(true);
-    expect(await createAndEnqueueAgentRun(input())).toEqual({
-      created: false,
-      skipped: 'maintenance_window',
-    });
-    expect(isDeviceInMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
-  });
 
-  it('does not consult maintenance windows when the run has no device', async () => {
-    resolveEffectiveAgentSystem.mockResolvedValue(
-      snapshot({ triggers: triggers({ respectMaintenanceWindows: true }) }),
-    );
-    seedAdmissionReads();
-    await createAndEnqueueAgentRun(input({ deviceId: null }));
-    expect(isDeviceInMaintenanceWindow).not.toHaveBeenCalled();
+    it('skips when only a standalone window is open', async () => {
+      respecting();
+      isDeviceInMaintenanceWindow.mockResolvedValue(true);
+      expect(await createAndEnqueueAgentRun(input())).toEqual({
+        created: false,
+        skipped: 'maintenance_window',
+      });
+      expect(isDeviceInMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+      expect(dbMockState.insertValues).toEqual([]);
+    });
+
+    // policyWindow() leaves every suppress option off: an open window counts whatever it suppresses.
+    it('skips when only a configuration policy window is open, whatever it suppresses', async () => {
+      respecting();
+      checkDeviceMaintenanceWindow.mockImplementation(async () => {
+        // Same pooled connection as the rest of the admission.
+        expect(dbMockState.systemContextDepth).toBe(1);
+        return policyWindow(true);
+      });
+      expect(await createAndEnqueueAgentRun(input())).toEqual({
+        created: false,
+        skipped: 'maintenance_window',
+      });
+      expect(checkDeviceMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+      expect(dbMockState.insertValues).toEqual([]);
+    });
+
+    it('runs when neither kind of window is open', async () => {
+      respecting();
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input())).toMatchObject({ created: true });
+      expect(isDeviceInMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+      expect(checkDeviceMaintenanceWindow).toHaveBeenCalledWith(DEVICE_ID);
+    });
+
+    it('asks neither check when the setting is off', async () => {
+      isDeviceInMaintenanceWindow.mockResolvedValue(true);
+      checkDeviceMaintenanceWindow.mockResolvedValue(policyWindow(true));
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input())).toMatchObject({ created: true });
+      expect(isDeviceInMaintenanceWindow).not.toHaveBeenCalled();
+      expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+    });
+
+    it('asks neither check when the run has no device', async () => {
+      respecting();
+      seedAdmissionReads();
+      expect(await createAndEnqueueAgentRun(input({ deviceId: null }))).toMatchObject({ created: true });
+      expect(isDeviceInMaintenanceWindow).not.toHaveBeenCalled();
+      expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['standalone', isDeviceInMaintenanceWindow],
+      ['policy', checkDeviceMaintenanceWindow],
+    ])('a failed %s check ends the admission: no run row, nothing enqueued', async (_kind, check) => {
+      respecting();
+      seedAdmissionReads();
+      check.mockRejectedValue(new Error('window read failed'));
+      await expect(createAndEnqueueAgentRun(input())).rejects.toThrow('window read failed');
+      expect(dbMockState.insertValues).toEqual([]);
+      expect(enqueueAgentRunJob).not.toHaveBeenCalled();
+    });
   });
 
   it('cooldown when a recent run exists for the same agent/org/device', async () => {

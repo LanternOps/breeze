@@ -122,15 +122,15 @@ export default function RailSectionFlyout({ sectionId, label, icon: Icon, active
           }
         }}
         className={cn(
-          'flex h-7 w-full items-center justify-center rounded-md transition-colors',
+          'flex h-9 w-full items-center justify-center rounded-md transition-colors',
           active
             ? 'bg-primary/10 text-primary hover:bg-primary/15'
-            : 'text-muted-foreground/70 hover:bg-muted hover:text-foreground',
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
           open && !active && 'bg-muted text-foreground',
         )}
       >
         <span aria-hidden="true">
-          <Icon className="h-4 w-4" />
+          <Icon className="h-5 w-5" />
         </span>
       </button>
       {open && (
@@ -146,7 +146,7 @@ export default function RailSectionFlyout({ sectionId, label, icon: Icon, active
             if ((event.target as HTMLElement).closest('a[href]')) setOpen(false);
           }}
         >
-          <div className="px-2 pb-1.5 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <div className="px-3 pb-1.5 pt-1 text-[13px]/5 font-semibold text-foreground">
             {label}
           </div>
           <div className="space-y-0.5">{renderLinks()}</div>

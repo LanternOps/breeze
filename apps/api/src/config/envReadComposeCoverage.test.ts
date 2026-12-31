@@ -226,3 +226,40 @@ describe('#7470 regression: audit + command-queue variables reach the api contai
     });
   }
 });
+
+describe('backup storage session object rate (#14857)', () => {
+  const name = 'BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND';
+
+  it('documents the default in the example and registers the API setting', () => {
+    expect(readFileSync(path.join(REPO_ROOT, '.env.example'), 'utf8').includes(`${name}=500`)).toBe(true);
+    expect(operatorFacing.get(name)).toBe('documented in deploy/environment.mdx');
+  });
+
+  it.each(Object.values(COMPOSE_FILES))('passes the setting to the API in %s', (file) => {
+    const compose = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    expect(apiContainerEnvKeys(compose).has(name)).toBe(true);
+    expect(compose.includes(`${name}: \${${name}:-}`)).toBe(true);
+  });
+});
+
+// #15467: documented on the disk cleanup page and passed by neither file, so a
+// value in .env did nothing.
+describe('automatic disk scan settings reach the api container (#15467)', () => {
+  const NAMES = [
+    ['FILESYSTEM_ANALYSIS_DISK_THRESHOLD', '85'],
+    ['FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES', '1440'],
+    ['FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS', '200'],
+  ] as const;
+
+  it.each(NAMES)('%s is mapped, listed and documented', (name, fallback) => {
+    expect(operatorFacing.get(name)).toBe('documented in deploy/environment.mdx');
+    for (const file of Object.values(COMPOSE_FILES)) {
+      const compose = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(apiContainerEnvKeys(compose).has(name), file).toBe(true);
+      expect(compose.includes(`${name}: \${${name}:-}`), file).toBe(true);
+    }
+    for (const file of ['.env.example', 'deploy/.env.example']) {
+      expect(readFileSync(path.join(REPO_ROOT, file), 'utf8').includes(`# ${name}=${fallback}`), file).toBe(true);
+    }
+  });
+});

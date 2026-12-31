@@ -214,3 +214,34 @@ func TestSoftwareMFT_IdleCatchUpPushesHeldFramesOut(t *testing.T) {
 	}
 	t.Logf("after flush: %d catch-up outputs, %d re-submits", caught, m.catchUp.refeeds)
 }
+
+// After DropOldPictures nothing of the old monitor is submitted again, neither
+// to push a held frame out nor to refine it, and the next frame is a keyframe.
+func TestSoftwareMFT_DropOldPictures(t *testing.T) {
+	for _, late := range []bool{false, true} { // true: the encoder holds frames
+		m := newSoftwareMFTForTest(t, late)
+		for i := 1; i <= 7; i++ {
+			if _, err := m.Encode(softwareMFTTestFrame(i * 5)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.DropOldPictures()
+		advanceSoftwareMFTClock(m, time.Minute)
+		for range 20 {
+			if out, err := m.CatchUpIdle(); out != nil || err != nil {
+				t.Fatalf("an old picture came out: %d bytes, err %v", len(out), err)
+			}
+		}
+		var first []byte
+		for i := 1; i <= 10 && first == nil; i++ {
+			out, err := m.Encode(softwareMFTTestFrame(100 + i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			first = out
+		}
+		if !h264ContainsIDR(first) {
+			t.Fatalf("the first output (%d bytes) is no keyframe", len(first))
+		}
+	}
+}

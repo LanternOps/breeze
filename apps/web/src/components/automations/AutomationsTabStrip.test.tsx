@@ -164,3 +164,13 @@ describe('AutomationsTabStrip', () => {
     expect(await screen.findByRole('navigation', { name: 'Automations sections' })).toBeTruthy();
   });
 });
+
+it('reads the number again after the Jobs page changed the jobs', async () => {
+  useFeaturesStore.setState({ features: { ...useFeaturesStore.getState().features, flows: true }, loaded: true });
+  mockApi({ flows: true, list: { data: [], jobCounts: { notMoved: 7 } } });
+  render(<AutomationsTabStrip />);
+  await waitFor(() => expect(document.body).toHaveTextContent('7'));
+  mockApi({ flows: true, list: { data: [], jobCounts: { notMoved: 6 } } });
+  act(() => void window.dispatchEvent(new Event('breeze:jobs-changed')));
+  await waitFor(() => expect(document.body).toHaveTextContent('6'));
+});

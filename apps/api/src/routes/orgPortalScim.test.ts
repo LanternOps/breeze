@@ -32,6 +32,7 @@ const h = vi.hoisted(() => {
   return { store, db, ctx, calls, impls, record, authRef: { current: null as any } };
 });
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     if (!h.authRef.current) return c.json({ error: 'Not authenticated' }, 401);
@@ -87,6 +88,11 @@ vi.mock('./portalScim', () => ({ PORTAL_SCIM_BASE_PATH: '/api/v1/scim/portal/v2'
 import { authMiddleware } from '../middleware/auth';
 import { PortalScimTokenError } from '../services/portalScim/tokens';
 import { registerOrgPortalScimRoutes } from './orgPortalScim';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 const ORG_ID = '7c0a1f7e-1111-4222-8333-444455556666';
 const OTHER_ORG_ID = '7c0a1f7e-9999-4222-8333-444455556666';
@@ -247,5 +253,22 @@ describe('gates', () => {
   it('no auth is 401', async () => {
     h.authRef.current = null;
     expect((await makeApp().request(BASE)).status).toBe(401);
+  });
+});
+
+describe('the partner\'s Quick Support org', () => {
+  it('refuses to mint a SCIM token for it', async () => {
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+    const res = await makeApp().request(TOKENS, post({ label: 'Entra' }));
+    expect(res.status).toBe(409);
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    expect(serviceCalls('mintPortalScimToken')).toEqual([]);
+  });
+
+  it('still revokes a SCIM token there', async () => {
+    vi.mocked(managedOrgRefusal).mockResolvedValue(QUICK_SUPPORT_REFUSAL);
+    const res = await makeApp().request(ONE, del());
+    expect(res.status).toBe(204);
+    vi.mocked(managedOrgRefusal).mockResolvedValue(null);
   });
 });

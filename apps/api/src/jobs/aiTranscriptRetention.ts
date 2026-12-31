@@ -24,7 +24,8 @@
  * model, timestamps, turn/token/cost totals, `flagged_at`/`flagged_by`,
  * `options`) and its `ai_tool_executions` rows with input/output tombstoned and
  * `error_message` cleared (OD 1). Its content
- * goes: `ai_messages`, `ai_action_plans`, the content columns on the row
+ * goes: `ai_messages`, `ai_action_plans`, `ai_action_reviews.reason` (#11990;
+ * the rest of that row is codes and counts), the content columns on the row
  * (`title`, `system_prompt`, `context_snapshot`, `workbook_name`,
  * `flag_reason`), the SDK session id (the transcript file is deleted after
  * commit, best effort, as `aiToolOutputRetention` does), and its screenshots
@@ -69,7 +70,7 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureMessage } from '../services/sentry';
 import { deleteSdkTranscript, tombstone, type TranscriptDeleter } from './aiToolOutputRetention';
-import { countEligibleRows, parsePositiveIntEnv, utcWallTime, warnOnRetentionBacklog } from './retentionBatch';
+import { countEligibleRows, jobBatchBound, parsePositiveIntEnv, utcWallTime, warnOnRetentionBacklog } from './retentionBatch';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -138,7 +139,8 @@ function uuidArray(ids: readonly string[]): SQL {
 /**
  * One stub batch, one transaction (plan W4 "Stub batch"): lock up to
  * `batchSize` eligible sessions, delete their messages and plans, expire their
- * screenshots, tombstone their tool executions, then null the session's
+ * screenshots, tombstone their tool executions, clear the reason on their
+ * action reviews, then null the session's
  * content columns and stamp `transcript_purged_at`. Returns the old SDK
  * session ids so the caller deletes the transcript files AFTER commit.
  */
@@ -176,6 +178,10 @@ export async function stubSessionsBatch(
       UPDATE ai_tool_executions
       SET tool_input = ${markerJson}::jsonb, tool_output = ${markerJson}::jsonb, error_message = NULL
       WHERE session_id = ANY(${ids})
+    `);
+    // #11990: the action reviewer's sentence may paraphrase the conversation.
+    await db.execute(sql`
+      UPDATE ai_action_reviews SET reason = NULL WHERE session_id = ANY(${ids}) AND reason IS NOT NULL
     `);
     const updated = await db.execute(sql`
       UPDATE ai_sessions
@@ -473,8 +479,8 @@ export function createAiTranscriptRetentionWorker(): Worker<AiTranscriptRetentio
     QUEUE_NAME,
     // No context wrapper: every read and batch opens its own (retentionBatch.ts).
     async (job: Job<AiTranscriptRetentionJobData>) => runAiTranscriptRetention({
-      batchSize: Math.max(1, job.data?.batchSize ?? BATCH_SIZE),
-      maxBatches: Math.max(1, job.data?.maxBatches ?? MAX_BATCHES),
+      batchSize: jobBatchBound(job.data?.batchSize, BATCH_SIZE),
+      maxBatches: jobBatchBound(job.data?.maxBatches, MAX_BATCHES),
       enforce: AI_TRANSCRIPT_RETENTION_ENFORCE && !job.data?.forceReport,
     }),
     { connection: getBullMQConnection(), concurrency: 1 },

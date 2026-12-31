@@ -234,7 +234,7 @@ export const discoveredAssets = pgTable('discovered_assets', {
   // command id the result handler compare-and-swaps against.
   lastProbeAt: timestamp('last_probe_at', { withTimezone: true }),
   lastProbeStatus: varchar('last_probe_status', { length: 12 }).$type<'pending' | 'ok' | 'failed'>(),
-  lastProbeResponseMs: integer('last_probe_response_ms'),
+  lastProbeResponseMs: real('last_probe_response_ms'),
   lastProbeRef: varchar('last_probe_ref', { length: 80 }),
   lastJobId: uuid('last_job_id').references(() => discoveryJobs.id, { onDelete: 'set null' }),
   discoveryMethods: discoveryMethodEnum('discovery_methods').array().default([]),
@@ -262,7 +262,10 @@ export const discoveredAssets = pgTable('discovered_assets', {
   orgIpUnique: uniqueIndex('discovered_assets_org_ip_unique')
     .on(table.orgId, table.ipAddress)
     .where(sql`${table.ipAddress} is not null`),
-  lastNetworkIdx: index('discovered_assets_last_network_idx').on(table.lastNetworkId).where(sql`last_network_id IS NOT NULL`)
+  lastNetworkIdx: index('discovered_assets_last_network_idx').on(table.lastNetworkId).where(sql`last_network_id IS NOT NULL`),
+  // Device move and deletion: the assets that link a device, read under the
+  // device lock (services/deviceAssetLockOrder.ts).
+  linkedDeviceIdx: index('discovered_assets_linked_device_idx').on(table.linkedDeviceId).where(sql`linked_device_id IS NOT NULL`)
 }));
 
 export interface KnownNetworkDevice {
@@ -274,6 +277,12 @@ export interface KnownNetworkDevice {
   linkedDeviceId?: string | null;
   firstSeen: string;
   lastSeen: string;
+  /**
+   * `stored_scan`: the fields were taken from a stored scan result. A record
+   * without it was taken from the agent's raw result, whose type (and, for an
+   * operator-entered asset, hostname) the stored result does not hold.
+   */
+  fieldsFrom?: 'stored_scan';
 }
 
 export interface DiscoveryProfileAlertSettings {

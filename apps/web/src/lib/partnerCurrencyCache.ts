@@ -27,9 +27,12 @@ import * as Sentry from '@sentry/astro';
 
 export const partnerCurrencyCache: {
   value: string | null;
+  /** `GET /orgs/partners/me`, for readers of the partner record. */
   inflight: Promise<string | null> | null;
+  /** The catalog's own answer. A slot of its own: a refused read of the partner record must not answer for it. */
+  catalogInflight: Promise<string | null> | null;
   generation: number;
-} = { value: null, inflight: null, generation: 0 };
+} = { value: null, inflight: null, catalogInflight: null, generation: 0 };
 
 const listeners = new Set<() => void>();
 
@@ -46,6 +49,7 @@ export function subscribePartnerCurrencyCache(listener: () => void): () => void 
 export function resetPartnerCurrencyCache(): void {
   partnerCurrencyCache.value = null;
   partnerCurrencyCache.inflight = null;
+  partnerCurrencyCache.catalogInflight = null;
   partnerCurrencyCache.generation += 1;
   listeners.forEach((listener) => {
     try {

@@ -84,7 +84,7 @@ export default function WorkloadInventoryTab({
     if (result) onLinkChanged(result, 'workload_inventory');
   };
   const discard = async () => {
-    if (existingLink && (await remove(existingLink.id))) onLinkChanged(null, 'workload_inventory');
+    if (existingLink && (await remove(existingLink.id, { toParent: !!parentLink }))) onLinkChanged(null, 'workload_inventory');
   };
 
   return (

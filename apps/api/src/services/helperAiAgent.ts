@@ -9,6 +9,7 @@
 import type { HelperPermissionLevel } from './helperToolFilter';
 import { getHelperAllowedTools } from './helperToolFilter';
 import { UNTRUSTED_TOOL_OUTPUT_RULE } from './aiAgentSystemPrompt';
+import type { PromptIdentitySupport } from '@breeze/shared/promptCatalog';
 
 interface HelperContext {
   hostname: string;
@@ -22,6 +23,53 @@ interface HelperContext {
   hasClientTools?: boolean;
   partnerName?: string;
   requestsAvailable?: boolean;
+  /**
+   * The partner's support contact (promptIdentity.ts). `null`: looked up, none on
+   * file. Absent: not known (the lookup failed), so the prompt says nothing about it.
+   */
+  support?: PromptIdentitySupport | null;
+}
+
+const ISO_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Control, line-separator, zero-width and direction characters: never meaningful in a phone, email or zone name. */
+const PROMPT_UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g;
+
+/** Partner-set text as one quoted prompt line: it cannot start a line or hide characters. */
+function quoted(value: string): string {
+  return JSON.stringify(value.replace(PROMPT_UNSAFE_CHARS, ' ').replace(/ {2,}/g, ' ').trim());
+}
+
+/**
+ * What the assistant may say about reaching the IT team. Without this section it
+ * answered "how do I talk to them" with guesses. Returns '' when the contact is
+ * not known, so a failed lookup is never reported to the person as "none on file".
+ * It does not point at the app's contact card: policy and the requests rollout
+ * decide whether any tab shows that card.
+ */
+function reachingItTeamSection(support: PromptIdentitySupport | null | undefined, requestsAvailable: boolean): string {
+  if (support === undefined) return '';
+  const lines: string[] = [];
+  if (support?.phone) lines.push(`- Phone: ${quoted(support.phone)}`);
+  if (support?.email) lines.push(`- Email: ${quoted(support.email)}`);
+  if (support?.hours?.days.length) {
+    const days = [...support.hours.days]
+      .sort((a, b) => a.day - b.day || a.open.localeCompare(b.open))
+      .map(d => `${ISO_DAY_NAMES[d.day - 1]} ${d.open}–${d.close}`);
+    lines.push(`- Hours (times in ${quoted(support.hours.timezone)}; closed on days not listed): ${days.join(', ')}`);
+  }
+  if (lines.length === 0) {
+    return '\n## Reaching the IT team\n'
+      + 'No contact details are on file for the IT team. When the person asks how to reach them, say you do not have a phone number or email for them'
+      + (requestsAvailable ? ', and offer a request.' : '.')
+      + ' Do not guess contact details, and do not name other apps, portals or people as a way to reach them.';
+  }
+  return '\n## Reaching the IT team\n'
+    + 'When the person asks how to reach, call, email or talk to their IT team, give these details:\n'
+    + lines.join('\n')
+    + '\n'
+    + (requestsAvailable ? 'Offer a request as well. ' : '')
+    + 'Do not suggest other ways to find the IT team.';
 }
 
 /**
@@ -110,6 +158,9 @@ export function buildHelperSystemPrompt(ctx: HelperContext): string {
   if (ctx.requestsAvailable) {
     parts.push('\nUse propose_request when the issue remains unresolved after a real attempt to help or when the person asks for a person. Set wantsPerson to true when they ask for a person. Write the summary for a technician in the person’s language. Omit secrets, including passwords, keys and codes the person typed. Only the person can send the request by pressing Send. Never say a request was sent or exists.');
   }
+
+  const reaching = reachingItTeamSection(ctx.support, ctx.requestsAvailable === true);
+  if (reaching) parts.push(reaching);
 
   if (ctx.hasClientTools) {
     parts.push(

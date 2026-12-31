@@ -39,8 +39,10 @@ func newMDADM(extra []string, run toolRunner, members map[string]string) Source 
 		tier: TierRAID,
 		detect: func(context.Context) Availability {
 			b, e := os.ReadFile(mdstatPath)
-			p, ok := lookupTool([]string{"mdadm"}, extra)
-			return Availability{Path: p, Available: e == nil && mdNames.Match(b) && ok}
+			if e != nil || !mdNames.Match(b) {
+				return Availability{}
+			}
+			return lookupTool([]string{"mdadm"}, extra)
 		},
 		collect: func(ctx context.Context, a Availability) (Result, error) {
 			b, e := os.ReadFile(mdstatPath)

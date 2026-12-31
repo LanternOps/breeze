@@ -70,6 +70,8 @@ import { sql } from 'drizzle-orm';
 
 import { getBullMQConnection } from '../services/redis';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   resolveRetentionDays,
   retentionEnforceFromEnv,
@@ -154,9 +156,9 @@ export function getAlertRetentionQueue(): Queue {
  */
 export async function runAlertRetention(job: AlertRetentionJobData = {}): Promise<RetentionTargetResult[]> {
   const knobs: RetentionKnobs = {
-    retentionDays: resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS),
-    batchSize: Math.max(1, Math.trunc(job.batchSize ?? BATCH_SIZE) || 1),
-    maxBatches: Math.max(1, Math.trunc(job.maxBatches ?? MAX_BATCHES) || 1),
+    retentionDays: jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS),
+    batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+    maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
     enforce: ENFORCE && !job.forceReport,
   };
 

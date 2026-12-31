@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFilterParams, computeDateRange, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
+import { appendFilterParams, computeDateRange, countActiveFilters, encodeAuditHash, hasActiveFilters, lastSevenDaysIsShorter, parseAuditHash, type ActiveFilters } from './auditFilterParams';
 
 const base: ActiveFilters = { datePreset: 'custom', actions: [], resources: [], search: '' };
 
@@ -94,5 +94,76 @@ describe('appendFilterParams user filter is by identity (#9671)', () => {
 
   it('a picked user counts as an active filter', () => {
     expect(hasActiveFilters({ ...base, datePreset: '7d', userId: '11111111-1111-4111-8111-111111111111' })).toBe(true);
+  });
+});
+
+describe('dates count as a filter', () => {
+  it.each([
+    ['any time', { ...base, datePreset: 'any' as const }, 0],
+    ['a custom range with no date yet', base, 0],
+    ['a custom range with one date', { ...base, endDate: '2026-10-20' }, 1],
+    ['the last 7 days', { ...base, datePreset: '7d' as const }, 1],
+    ['dates and actions', { ...base, datePreset: 'today' as const, actions: ['script', 'device'] }, 2],
+  ])('%s', (_name, filters, count) => {
+    expect(countActiveFilters(filters)).toBe(count);
+    expect(hasActiveFilters(filters)).toBe(count > 0);
+  });
+
+  it('any time sends no dates', () => {
+    const params = new URLSearchParams();
+    appendFilterParams(params, { ...base, datePreset: 'any', actions: ['script'] });
+    expect(params.toString()).toBe('action=script');
+  });
+});
+
+describe('lastSevenDaysIsShorter', () => {
+  it.each([
+    ['no filter', null, true],
+    ['any time', { ...base, datePreset: 'any' as const }, true],
+    ['the last 30 days', { ...base, datePreset: '30d' as const }, true],
+    ['the last 7 days', { ...base, datePreset: '7d' as const }, false],
+    ['today', { ...base, datePreset: 'today' as const }, false],
+    ['a custom range without a start', { ...base, endDate: '2026-10-20' }, true],
+    ['a custom range of a month', { ...base, startDate: '2026-09-20', endDate: '2026-10-20' }, true],
+    ['a custom range of three days', { ...base, startDate: '2026-10-17', endDate: '2026-10-20' }, false],
+  ])('%s', (_name, filters, shorter) => {
+    expect(lastSevenDaysIsShorter(filters)).toBe(shorter);
+  });
+});
+
+describe('the result filter', () => {
+  it('is sent as a list and counts as one filter', () => {
+    const params = new URLSearchParams();
+    const filters: ActiveFilters = { ...base, results: ['failure', 'denied'] };
+    appendFilterParams(params, filters);
+    expect(params.get('result')).toBe('failure,denied');
+    expect(countActiveFilters(filters)).toBe(1);
+    expect(countActiveFilters({ ...base, results: [] })).toBe(0);
+  });
+});
+
+describe('the hash of the trail', () => {
+  const view = {
+    filters: { datePreset: 'custom', startDate: '2026-10-01', endDate: '2026-10-05', userId: 'u1', actions: ['script', 'agent.command'], resources: ['device'], results: ['failure', 'dispatched'], search: 'a,b=c&d' } satisfies ActiveFilters,
+    page: 3,
+  };
+
+  it('gives back the view it was made from', () => {
+    expect(parseAuditHash(encodeAuditHash('', view))).toEqual(view);
+    expect(parseAuditHash('')).toEqual({ filters: null, page: 1 });
+    expect(encodeAuditHash('', { filters: null, page: 1 })).toBe('');
+  });
+
+  it('names a user by id, never by email', () => {
+    const filters: ActiveFilters = { ...base, userId: 'u1', userEmail: 'dana@example.com' };
+    expect(encodeAuditHash('', { filters, page: 1 })).toBe('#user=u1');
+  });
+
+  it('keeps the keys of others', () => {
+    expect(encodeAuditHash('#entry=7&page=2', { filters: null, page: 1 })).toBe('#entry=7');
+  });
+
+  it.each(['range=ever', 'range=custom&from=2026-02-30', 'from=2026-10-01', 'page=0', 'page=x', 'range=%', 'q=', 'result=nonsense'])('reads "%s" as no filter', (hash) => {
+    expect(parseAuditHash(hash)).toEqual({ filters: null, page: 1 });
   });
 });

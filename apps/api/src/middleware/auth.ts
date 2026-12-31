@@ -3,8 +3,9 @@ import { HTTPException } from 'hono/http-exception';
 import { verifyToken, TokenPayload } from '../services/jwt';
 import { getBoundMobileDeviceBlock, mobileDeviceBlockedResponse } from './mobileDeviceBlocked';
 import { getUserPermissions, hasPermission, canAccessOrg, canAccessSite, UserPermissions } from '../services/permissions';
-import { normalizeSiteAllowlist } from '../services/siteAllowlist';
+import { siteAccessCheck } from '../services/siteAllowlist';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
+import { notePermissionsEpoch } from '../services/permissionsEpochSeen';
 import { runPreContextChecks } from './preContextChecks';
 import { chargeUserRateBudget } from './rateLimitBudget';
 import { db, runOutsideDbContext, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext, type DbAccessScope } from '../db';
@@ -32,6 +33,7 @@ import {
   EMPTY_REPORT_HISTORY_REACH,
   type ReportHistoryReach,
 } from '../services/reportHistoryAccess';
+import { withPoolLane } from './poolLane';
 
 /**
  * The transports/actors that can produce an AuthContext.
@@ -68,7 +70,12 @@ export type PrincipalKind =
   // id: consumers that resolve `apiKeyId` against api_keys must check
   // isPartnerServicePrincipal() first. `auth.user` is the principal's owner,
   // borrowed for per-tool RBAC only; it never reaches breeze.user_id.
-  | { kind: 'api_key'; apiKeyId?: string; partnerServicePrincipalId?: string }
+  // `servicePrincipalId` is set only for an org service-principal key
+  // (api_keys.principal_type = 'service') on the MCP endpoint. `auth.user` is
+  // then the user recorded as the key's creator (whoever adopted or last
+  // rotated it), whose role the per-tool check reads; that check also requires
+  // the user to still be an active member (aiGuardrails).
+  | { kind: 'api_key'; apiKeyId?: string; partnerServicePrincipalId?: string; servicePrincipalId?: string }
   | { kind: 'oauth_grant'; grantId?: string }
   | { kind: 'agent'; deviceId?: string }
   | { kind: 'helper'; deviceId?: string }
@@ -292,35 +299,14 @@ export interface AuthContext {
   helperDevicePartnerId?: string | null;
 }
 
+export { siteAccessCheck };
+
 declare module 'hono' {
   interface ContextVariableMap {
     auth: AuthContext;
     permissions: UserPermissions;
     trustState: PartnerTrustState;
   }
-}
-
-/**
- * Build the AuthContext site-axis closure (`canAccessSite`). An `undefined`
- * allowlist means unrestricted — returns true for every site (partner/system
- * scope, or org users with no site restriction). A restricted caller is denied
- * for a null/undefined siteId (e.g. a device with no site assignment). An empty
- * allowlist denies all sites, matching `permissions.canAccessSite` semantics.
- *
- * Single source of truth for the closure, reused by the request path
- * (authMiddleware) and the MCP API-key path (buildAuthFromApiKey) so the two
- * never drift.
- */
-export function siteAccessCheck(
-  allowedSiteIds?: string[]
-): (siteId: string | null | undefined) => boolean {
-  // A malformed (non-array, e.g. null) allowlist denies every site (#6790).
-  const allowed = normalizeSiteAllowlist(allowedSiteIds);
-  return (siteId) => {
-    if (allowed === undefined) return true;
-    if (!siteId) return false;
-    return allowed.includes(siteId);
-  };
 }
 
 /**
@@ -652,6 +638,10 @@ export function withAuthDbAccessContext<T>(auth: AuthContext, fn: () => Promise<
 }
 
 export async function authMiddleware(c: Context, next: Next): Promise<void | Response> {
+  return withPoolLane(c, 'interactive', () => authMiddlewareOnPoolLane(c, next));
+}
+
+async function authMiddlewareOnPoolLane(c: Context, next: Next): Promise<void | Response> {
   // Avoid double-verification when authMiddleware is applied both globally and per-route.
   const existing = c.get('auth') as AuthContext | undefined;
   if (existing) {
@@ -700,7 +690,8 @@ export async function authMiddleware(c: Context, next: Next): Promise<void | Res
         partnerId: users.partnerId,
         isPlatformAdmin: users.isPlatformAdmin,
         authEpoch: users.authEpoch,
-        mfaEpoch: users.mfaEpoch
+        mfaEpoch: users.mfaEpoch,
+        permissionsEpoch: users.permissionsEpoch
       })
       .from(users)
       .where(eq(users.id, payload.sub))
@@ -748,6 +739,8 @@ export async function authMiddleware(c: Context, next: Next): Promise<void | Res
     });
     throw new HTTPException(401, { message: 'Invalid or expired token' });
   }
+  // Every permission check of this request compares its cached rights with this.
+  notePermissionsEpoch(user.id, user.permissionsEpoch);
 
   // A signed mobile installation binding is live authorization state, not
   // route-local metadata. Enforce it here so every ordinary authenticated API

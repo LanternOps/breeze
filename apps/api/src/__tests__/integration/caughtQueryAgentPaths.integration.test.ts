@@ -93,6 +93,7 @@ import {
   elevationRequests,
   onedriveDeviceState,
   partners,
+  organizations,
 } from '../../db/schema';
 import { elevationRequestsRoutes } from '../../routes/agents/elevationRequests';
 import { eventLogsRoutes } from '../../routes/agents/eventlogs';
@@ -330,29 +331,31 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
     expect(socket.sent.map((frame) => frame.type)).toContain('heartbeat_ack');
   });
 
-  runDb('onClose: a failed status read falls back to offline and reports once, not again at commit', async () => {
+  // #13656 W2a: without the row's version nothing proves the agent has not
+  // reconnected already, so a close that cannot read it writes nothing and the
+  // offline detector decides.
+  runDb('onClose: a failed status read writes nothing and reports once, not again at commit', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
-    faults.selectWithField = 'hostname';
+    faults.selectWithField = 'version';
     await socket.handlers.onClose({}, socket.ws);
     faults.selectWithField = null;
     expect(faults.selectHits).toBe(1);
-    expect((await readDevice(device.deviceId)).status).toBe('offline');
+    expect((await readDevice(device.deviceId)).status).toBe('online');
     expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 
-  runDb('onError: a failed status read falls back to offline with no commit failure', async () => {
+  runDb('onError: a failed status read writes nothing, with no commit failure', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
     faults.selectWithField = 'status';
     socket.handlers.onError({}, socket.ws);
-    await vi.waitFor(async () => {
-      expect((await readDevice(device.deviceId)).status).toBe('offline');
-    }, { timeout: 10_000 });
+    await vi.waitFor(() => expect(vi.mocked(captureException)).toHaveBeenCalled(), { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     faults.selectWithField = null;
     expect(faults.selectHits).toBeGreaterThan(0);
-    expect(vi.mocked(captureException)).not.toHaveBeenCalled();
+    expect((await readDevice(device.deviceId)).status).toBe('online');
+    expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -409,7 +412,19 @@ describe('eventlogs catches inside the request transaction (real PostgreSQL)', (
 
   runDb('a failed forwarding-config read answers 200 and keeps the inserted rows', async () => {
     const device = await deviceFixture();
-    const res = await submitWithFailedSelect(device, 'settings');
+    const res = await submitWithFailedSelect(device, 'orgForwarding');
+    expect(res.status, await res.clone().text()).toBe(200);
+    const rows = await getTestDb().select().from(deviceEventLogs).where(eq(deviceEventLogs.deviceId, device.deviceId));
+    expect(rows).toMatchObject([{ toForward: false }]);
+  });
+
+  runDb('a failed write of the forwarding position answers 200 and keeps the inserted rows', async () => {
+    const device = await deviceFixture();
+    await getTestDb().update(organizations).set({
+      settings: { logForwarding: { enabled: true, elasticsearchUrl: 'https://logs.example', indexPrefix: 'logs' } } as never,
+    }).where(eq(organizations.id, device.orgId));
+    await failWritesOn('log_forwarding_cursors', { ops: 'INSERT' });
+    const res = await submit(device, [event(1)]);
     expect(res.status, await res.clone().text()).toBe(200);
     const rows = await getTestDb().select().from(deviceEventLogs).where(eq(deviceEventLogs.deviceId, device.deviceId));
     expect(rows).toHaveLength(1);

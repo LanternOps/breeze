@@ -107,9 +107,15 @@ describe('portal access after a merge (#8972 D1(b), real RLS)', () => {
 
   runDb('the source requester reads the survivor\'s PUBLIC thread only (no internal note, no merge copy)', async () => {
     const s = await seed();
+    await getTestDb().execute(sql`
+      INSERT INTO ticket_comments (ticket_id, author_type, content, is_public)
+      VALUES (${s.survivor}, 'email', 'Unmatched email', true)`);
     const res = await get(s, s.tokenA, `/tickets/${s.survivor}`);
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(body.ticket.comments).toContainEqual(expect.objectContaining({
+      content: 'Unmatched email', authorRole: 'participant', senderPortalUserId: null,
+    }));
     const contents = body.ticket.comments.map((c: { content: string }) => c.content);
     expect(contents).toContain('survivor public reply');
     expect(contents).not.toContain('survivor internal note');

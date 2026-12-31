@@ -294,6 +294,9 @@ export async function applyQuoteSentClaim(
     /** Already locked + validated by the caller (sendQuote does this under
      *  FOR UPDATE before reading content). */
     parentToSupersede?: { id: string; status: SupersedableStatus } | null;
+    /** An email step follows this claim. sendQuote only: the on-behalf accept
+     *  mails nothing, so nothing may be marked as still on its way. */
+    emailFollows?: boolean;
   },
 ): Promise<QuoteSupersedeResult | undefined> {
   assertInTransaction('applyQuoteSentClaim');
@@ -314,6 +317,9 @@ export async function applyQuoteSentClaim(
       // window must not survive onto a sent quote (a leftover send_email_reason
       // would render a false "no email was delivered" banner).
       sendScheduledAt: null, sendJobId: null, sendEmailReason: null,
+      // Committed with the flip, removed when the email step ends. If the server
+      // stops in between, services/quoteSendRecovery.ts finds the mark (#15344).
+      sendEmailPendingSince: opts.emailFollows ? now : null,
       billToName: frozen.billToName,
       billToAddress: frozen.billToAddress,
       billToTaxId: frozen.billToTaxId,
@@ -658,6 +664,7 @@ export async function sendQuote(
     now,
     acceptTokenColumns: acceptTokenIdentityColumns(identity),
     parentToSupersede,
+    emailFollows: true,
   });
 
   if (recipientEmails.length > 0) {
@@ -779,7 +786,7 @@ interface DeferredQuoteEmailSpec {
    * Whether a SUCCESSFUL delivery must write `send_email_reason = NULL`.
    *
    * `false` for a first send: the draft→sent claim already cleared the column,
-   * so a success has nothing to write and must not bump `updated_at`.
+   * so a success only removes the pending mark and must not bump `updated_at`.
    * `true` for a re-send: a successful re-send has to clear the stale failure
    * marker the ORIGINAL send may have left, or the "no email was delivered"
    * banner keeps firing on a quote that was just delivered.
@@ -826,15 +833,12 @@ function makeDeferredQuoteEmail(spec: DeferredQuoteEmailSpec): DeferredQuoteEmai
       );
       // Overlay the values that actually LANDED, rather than re-reading the row
       // (one fewer round-trip) or overlaying what we merely intended. `written`
-      // is null when there was nothing to write AND when the write failed, and
-      // in both of those cases the committed row is still what the database
-      // holds — claiming otherwise would put a `sendEmailReason` in the
+      // is null when the write failed, and then the committed row is still what
+      // the database holds — claiming otherwise would put a `sendEmailReason` in the
       // response that the "no email was delivered" banner then contradicts on
       // the next page load. This attempt's own outcome is still reported
       // faithfully through `emailed` / `emailReason`.
-      const quote = written
-        ? { ...spec.committedQuote, sendEmailReason: written.sendEmailReason, updatedAt: written.updatedAt }
-        : spec.committedQuote;
+      const quote = written ? { ...spec.committedQuote, ...written } : spec.committedQuote;
       return { quote, emailed, emailReason };
     })();
     return inFlight;
@@ -867,17 +871,17 @@ async function persistQuoteSendOutcome(
   emailReason: SendQuoteEmailReason | undefined,
   deliveryContext: DbAccessContext,
   resetReasonOnSuccess: boolean,
-): Promise<{ sendEmailReason: SendQuoteEmailReason | null; updatedAt: Date } | null> {
-  if (!emailReason && !resetReasonOnSuccess) return null;
-  const sendEmailReason = emailReason ?? null;
-  const updatedAt = new Date();
+): Promise<Partial<Pick<QuoteRow, 'sendEmailReason' | 'updatedAt'>> & { sendEmailPendingSince: null } | null> {
+  // The email step has ended, whatever its result: the pending mark goes in the
+  // same write. A successful first send writes nothing else.
+  const written = !emailReason && !resetReasonOnSuccess
+    ? { sendEmailPendingSince: null }
+    : { sendEmailPendingSince: null, sendEmailReason: emailReason ?? null, updatedAt: new Date() };
   try {
     await withDbAccessContext(deliveryContext, () =>
-      db.update(quotes)
-        .set({ sendEmailReason, updatedAt })
-        .where(eq(quotes.id, id)),
+      db.update(quotes).set(written).where(eq(quotes.id, id)),
     );
-    return { sendEmailReason, updatedAt };
+    return written;
   } catch (err) {
     console.error(`[quoteLifecycle] quote ${id} was sent but persisting its email outcome failed:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)));

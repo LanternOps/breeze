@@ -43,7 +43,7 @@ describe('OrgAiApprovalTimeoutCard', () => {
     expect(onSave).toHaveBeenCalledWith({ interactiveTimeoutMinutes: 30 });
   });
 
-  it('choosing Inherit after an org override was set sends {} (clears the key)', () => {
+  it('choosing Inherit after an org override was set sends null (clears the key)', () => {
     const onSave = vi.fn();
     render(
       <OrgAiApprovalTimeoutCard
@@ -59,7 +59,19 @@ describe('OrgAiApprovalTimeoutCard', () => {
     fireEvent.change(screen.getByTestId('org-ai-approval-timeout-select'), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('org-ai-approval-timeout-save'));
 
-    expect(onSave).toHaveBeenCalledWith({});
+    expect(onSave).toHaveBeenCalledWith({ interactiveTimeoutMinutes: null });
+  });
+
+  it('keeps a choice made while an earlier one was saved', () => {
+    const effective = { minutes: 5, source: 'default', inheritedMinutes: 5, inheritedSource: 'default' } as const;
+    const { rerender } = render(<OrgAiApprovalTimeoutCard effective={effective} onSave={vi.fn()} />);
+    const select = screen.getByTestId('org-ai-approval-timeout-select') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: '30' } });
+    fireEvent.click(screen.getByTestId('org-ai-approval-timeout-save'));
+    fireEvent.change(select, { target: { value: '45' } });
+    rerender(<OrgAiApprovalTimeoutCard initialData={{ interactiveTimeoutMinutes: 30 }} effective={effective} onSave={vi.fn()} />);
+    expect(select.value).toBe('45');
+    expect(screen.getByTestId('org-ai-approval-timeout-save')).toBeEnabled();
   });
 
   it('disables Save when nothing changed from the org value', () => {
@@ -78,5 +90,15 @@ describe('OrgAiApprovalTimeoutCard', () => {
     render(<OrgAiApprovalTimeoutCard effective={null} onSave={vi.fn()} />);
 
     expect(screen.getByTestId('org-ai-approval-timeout-select')).not.toHaveTextContent(/partner/i);
+  });
+
+  it('tells the page when a choice is unsaved, and when it was put back', () => {
+    const onDirty = vi.fn();
+    render(<OrgAiApprovalTimeoutCard effective={null} onSave={vi.fn()} onDirty={onDirty} />);
+    const select = screen.getByTestId('org-ai-approval-timeout-select');
+    fireEvent.change(select, { target: { value: '30' } });
+    expect(onDirty.mock.calls).toEqual([[true]]);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onDirty.mock.calls).toEqual([[true], [false]]);
   });
 });

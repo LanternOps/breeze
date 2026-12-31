@@ -19,6 +19,9 @@ export default defineConfig({
     // #8865 W1a: `node dist/scripts/verify-acceptance-hashes.cjs --limit 100` —
     // re-verify stored quote acceptance hashes after a freeze-path deploy.
     'scripts/verify-acceptance-hashes': 'scripts/verify-acceptance-hashes.ts',
+    // #14262: `docker compose exec -T api-2 node dist/scripts/api-drain.cjs drain --wait`
+    // — the operator drain of the API process in that container, on loopback.
+    'scripts/api-drain': 'scripts/api-drain.ts',
   },
   format: ['cjs'],
   // @breeze/api is a deployed application, not a consumed library: package.json

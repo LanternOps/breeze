@@ -64,6 +64,7 @@ describe('ContractDetail — allowance block (#3205 W04)', () => {
     } }));
     renderDetail();
     fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    fireEvent.click(await screen.findByTestId('contract-generate-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
     const warnings = vi.mocked(showToast).mock.calls.filter(([a]) => (a as { type: string }).type === 'warning');
     expect(warnings).toHaveLength(1);

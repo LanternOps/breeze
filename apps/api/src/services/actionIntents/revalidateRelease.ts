@@ -8,6 +8,7 @@ import { getActiveOrgTenant } from '../tenantStatus';
 import { policyDecideEnabled } from '../../config/env';
 import { validateAuthorizationKeys } from './policyDecidable';
 import { buildAuthContextForIntent } from './actorContext';
+import { releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
 import {
   checkAgentReleaseAuthority,
@@ -19,11 +20,12 @@ import { isFlowToolName } from '../flows/toolNames';
 import { isFlowBuiltinIntent } from '../flows/builtins/intentKind';
 import { flowBuiltinTierFor } from '@breeze/shared';
 import { isOrgWideGovernanceIntent } from './orgWideGovernanceTools';
-import { APPROVER_SCOPE_REQUIRED, APPROVER_SCOPE_REQUIRED_MESSAGE, mayHavePartnerWideEffect } from './partnerWideEffect';
+import { APPROVER_SCOPE_REQUIRED, approverRefusal, isPartnerSideAction, mayHavePartnerWideEffect } from './partnerWideEffect';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../siteCeilingAccess';
 import { IntentScopeLostError } from './intentTargetScope';
 import { canonicalizeArguments, computeArgumentDigest } from './canonicalize';
 import { revalidateScriptReviewerEvidence } from './scriptReviewerAutonomy';
+import { refuseForeignTargetRelease } from './intentTargetRelease';
 import { checkSweepScheduleBrake } from '../aiAgents/sweepActMode';
 import { captureException } from '../sentry';
 import {
@@ -60,10 +62,10 @@ import { CALLER_VERIFICATION_REQUIRED_CODE } from '../callerVerification/refusal
  * sessions since #3087, is narrowed to the session/device org, whereas
  * `session.auth` stays the raw login context) — but only AFTER this returns
  * ok, i.e. only once the requester's CURRENT authorization has been
- * re-proven. The rebuilt `auth` and `session.toolAuth` describe the same
- * user + org (accessibleOrgIds === [intent.orgId] === session.orgId), so
- * they are interchangeable for tenant scope; the difference is only that
- * this one reflects live DB state.
+ * re-proven. The two describe the same user, not the same reach: the rebuilt
+ * `auth` is cut to the intent's org, while a partner session's `toolAuth` may
+ * reach several. That is why the target's org is compared here
+ * (`refuseForeignTargetRelease`) and not left to the handler's own reach.
  *
  * Every failure carries the same `errorCode` the worker has always CASed
  * `executing -> failed` with, so audit/metrics semantics are unchanged.
@@ -251,17 +253,18 @@ function isSystemDecided(intent: ActionIntent): boolean {
  * error leaves it to the stale-executing reaper's generic `execution_lost`. A failed
  * read refuses under its own code, so nobody reads it as the approver lacking authority.
  */
-async function refusePartnerWideRelease(
+async function refuseApproverRelease(
   intent: ActionIntent,
 ): Promise<{ ok: false; errorCode: string; details: Record<string, unknown> } | null> {
-  const refusal = { ok: false as const, errorCode: APPROVER_SCOPE_REQUIRED, details: { reason: APPROVER_SCOPE_REQUIRED_MESSAGE } };
   try {
-    const { intentRequiresPartnerAxisApprover, isPartnerAxisApprover } = await import('./partnerAxisApprover');
-    if (!(await intentRequiresPartnerAxisApprover(intent))) return null;
-    if (!intent.decidedByUserId) return refusal;
-    return (await isPartnerAxisApprover(intent.decidedByUserId, intent.orgId)) ? null : refusal;
+    const { isApproverInAudience, resolveApproverAudience } = await import('./partnerAxisApprover');
+    const audience = await resolveApproverAudience(intent);
+    if (!audience) return null;
+    if (intent.decidedByUserId && await isApproverInAudience(audience, intent.decidedByUserId, intent)) return null;
+    const { error, message } = approverRefusal(audience);
+    return { ok: false, errorCode: error, details: { reason: message } };
   } catch (error) {
-    console.error('[revalidateRelease] could not verify a partner-axis approver; refusing the release', error);
+    console.error('[revalidateRelease] could not verify the approver; refusing the release', error);
     captureException(error instanceof Error ? error : new Error(String(error)));
     return {
       ok: false,
@@ -595,11 +598,19 @@ async function revalidateApprovedIntentCore(
     return { ok: false, errorCode: 'org_inactive' };
   }
 
-  // (d') Approver scope on a partner-wide intent: the release-time twin of the decide
-  // gate. Placed before every origin's return below, so no origin skips it.
-  if (mayHavePartnerWideEffect(intent.actionName, intent.arguments)) {
-    const refused = await refusePartnerWideRelease(intent);
+  // (d') Who the second person had to be: the release-time twin of the decide gate.
+  // Placed before every origin's return below, so no origin skips it.
+  if (mayHavePartnerWideEffect(intent.actionName, intent.arguments) || isPartnerSideAction(intent.actionName, intent.arguments)) {
+    const refused = await refuseApproverRelease(intent);
     if (refused) return refused;
+  }
+
+  // (d'') What the action names is still in the org whose people approved it. Before every
+  // origin's return below, so no origin skips it. An external tool, an invoked flow and a
+  // flow built-in have no registry entry: their own bindings are revalidated above.
+  if (!isInvokedFlow && !isExternalTool && !isFlowBuiltinIntent(intent)) {
+    const foreign = await refuseForeignTargetRelease(intent);
+    if (foreign) return foreign;
   }
 
   // (e) Authority re-check. For an AGENT-originated intent there is no user
@@ -699,7 +710,18 @@ async function revalidateApprovedIntentCore(
     }
     return revalidateExternalToolForActor(intent, auth);
   }
-  const permissionDenial = await checkToolPermission(intent.actionName, intent.arguments, auth);
+  // A release that takes the partner axis rebuilt the actor from an uncached
+  // permission read (actorContext.ts); its tool RBAC check reads the same fresh
+  // state, so a grant removed in the last few minutes is not honoured from a
+  // stale per-process cache entry. The fresh read also refreshes that entry.
+  // Loaded on demand, like the approver check: every other release keeps its
+  // import graph.
+  const permissionDenial = releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
+    ? await (await import('../permissions')).runWithUncachedPermissionsFor(
+      auth.user.id,
+      () => checkToolPermission(intent.actionName, intent.arguments, auth),
+    )
+    : await checkToolPermission(intent.actionName, intent.arguments, auth);
   if (permissionDenial) {
     return { ok: false, errorCode: 'rbac_denied', details: { reason: permissionDenial } };
   }

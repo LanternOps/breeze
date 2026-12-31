@@ -203,9 +203,13 @@ describe('org erasure preserves backup storage objects on a shared storage ident
     await insertSnapshot(a, 'FENCE-A1');
     const bKeys = await writeSnapshotObjects(root, 'FENCE-B1', THIRTY_DAYS_MS);
     await insertSnapshot(b, 'FENCE-B1');
-    // B's normal behaviour: an old orphan nobody owns is still reclaimed.
-    await writeAged(root, 'snapshots/FENCE-BORPHAN/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
-    await writeAged(root, 'snapshots/FENCE-BORPHAN/files/o.dat', TEN_DAYS_MS);
+    // B's normal behaviour: what it retired and an unfinished upload nobody owns are still reclaimed.
+    await writeAged(root, 'snapshots/FENCE-BRET/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
+    await exec(sql`
+      INSERT INTO backup_snapshot_retirements (org_id, config_id, device_id, snapshot_id, storage_identity, backup_type, reason)
+      VALUES (${b.orgId}, ${b.configId}, ${b.deviceId}, 'FENCE-BRET', ${b.identity}, 'file', 'expired')
+    `);
+    await writeAged(root, 'snapshots/FENCE-BPART/files/o.dat', TEN_DAYS_MS);
 
     await cascadeDeleteOrg(a.orgId, PERFORMED_BY);
     const orgRows = await exec(sql`SELECT id FROM organizations WHERE id = ${a.orgId}`);
@@ -216,8 +220,8 @@ describe('org erasure preserves backup storage objects on a shared storage ident
     const remaining = await listAll(root);
     for (const key of aKeys) expect(remaining).toContain(key);
     for (const key of bKeys) expect(remaining).toContain(key);
-    expect(remaining).not.toContain('snapshots/FENCE-BORPHAN/manifest.json');
-    expect(remaining).not.toContain('snapshots/FENCE-BORPHAN/files/o.dat');
+    expect(remaining).not.toContain('snapshots/FENCE-BRET/manifest.json');
+    expect(remaining).not.toContain('snapshots/FENCE-BPART/files/o.dat');
   });
 
   runDb('an erased org\'s incremental snapshot keeps the objects it references under an older, row-less prefix', async () => {
@@ -226,11 +230,8 @@ describe('org erasure preserves backup storage objects on a shared storage ident
     const a = await seedOrg(partnerId, root);
     await seedOrg(partnerId, root); // B keeps a config on the identity, so a sweep runs after A is gone
 
-    // A0: a legacy base whose row is long gone (no row, no retirement, no
+    // A0: a legacy base whose row and manifest are long gone (no retirement, no
     // reservation). Its base.dat is still referenced by A2's manifest.
-    await writeAged(root, 'snapshots/FENCE-A0/manifest.json', THIRTY_DAYS_MS, JSON.stringify({
-      files: [{ backupPath: 'snapshots/FENCE-A0/files/base.dat' }],
-    }));
     await writeAged(root, 'snapshots/FENCE-A0/files/base.dat', THIRTY_DAYS_MS);
     const a2Keys = await writeSnapshotObjects(root, 'FENCE-A2', THIRTY_DAYS_MS, ['snapshots/FENCE-A0/files/base.dat']);
     await insertSnapshot(a, 'FENCE-A2');
@@ -764,9 +765,7 @@ describe('referenced keys of fenced snapshots', () => {
     const partnerId = await seedPartner();
     const a = await seedOrg(partnerId, root);
     await seedOrg(partnerId, root);
-    await writeAged(root, 'snapshots/REF-A0/manifest.json', THIRTY_DAYS_MS, JSON.stringify({
-      files: [{ backupPath: 'snapshots/REF-A0/files/base.dat' }],
-    }));
+    // No manifest of its own: only the reference keeps it.
     await writeAged(root, 'snapshots/REF-A0/files/base.dat', THIRTY_DAYS_MS);
     await writeSnapshotObjects(root, 'REF-A2', THIRTY_DAYS_MS, ['snapshots/REF-A0/files/base.dat']);
     await insertSnapshot(a, 'REF-A2');
@@ -781,12 +780,12 @@ describe('referenced keys of fenced snapshots', () => {
     // The fenced manifest becomes unreadable; the stored set still protects
     // the base object, and the run neither fails nor defers.
     await writeAged(root, 'snapshots/REF-A2/manifest.json', THIRTY_DAYS_MS, '{not json');
-    await writeAged(root, 'snapshots/REF-ORPHAN/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
+    await writeAged(root, 'snapshots/REF-PART/files/o.dat', TEN_DAYS_MS);
     const result = await sweepUnreferencedBackupObjects();
     expect(result.blockedIdentities).toBe(0);
     const remaining = await listAll(root);
     expect(remaining).toContain('snapshots/REF-A0/files/base.dat');
-    expect(remaining).not.toContain('snapshots/REF-ORPHAN/manifest.json');
+    expect(remaining).not.toContain('snapshots/REF-PART/files/o.dat');
   });
 
   runDb('an unreadable fenced manifest is retried with backoff and defers reclamation instead of failing sibling sweeps', async () => {

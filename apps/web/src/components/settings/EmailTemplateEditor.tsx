@@ -15,9 +15,12 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { strippedTagsFrom } from '../../lib/richTextWarnings';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import RichTextEditor from '../common/RichTextEditor';
 import { useTranslation } from 'react-i18next';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 import '@/lib/i18n';
 
 export type EmailTemplateOverride = {
@@ -201,6 +204,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
   const [buttonLabel, setButtonLabel] = useState(initial.buttonLabel);
   const [html, setHtml] = useState(initial.html);
   const [saving, setSaving] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const applyStored = (stored: EmailTemplateOverride | undefined) => {
     const next = shownFields(templateId, stored);
@@ -213,6 +217,12 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
   useEffect(() => {
     applyStored(value);
   }, [templateId, value]);
+
+  // Compared as they would be stored: a field put back to its default is no edit.
+  const edited = JSON.stringify(storedFromForm(templateId, { subject, heading, buttonLabel, html }, hasCta));
+  const dirty = edited !== JSON.stringify(storedFromForm(templateId, initial, hasCta));
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: onBack });
 
   const preview = useMemo(() => previewSafeHtml(html), [html]);
 
@@ -250,8 +260,10 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
   const save = () =>
     void persist(storedFromForm(templateId, { subject, heading, buttonLabel, html }, hasCta));
 
-  const reset = () =>
+  const reset = () => {
+    setResetOpen(false);
     void persist({ subject: null, heading: null, buttonLabel: null, html: null });
+  };
 
   return (
     <div className="space-y-4" data-testid="email-template-editor">
@@ -261,7 +273,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         </h2>
         <button
           type="button"
-          onClick={onBack}
+          onClick={requestClose}
           className="text-sm text-primary hover:underline"
           data-testid="email-template-back"
         >
@@ -361,13 +373,24 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         <button
           type="button"
           disabled={saving}
-          onClick={reset}
+          onClick={() => setResetOpen(true)}
           className="rounded-md border px-3 py-1.5 text-sm"
           data-testid="email-template-reset"
         >
           {t('emailTemplates.reset')}
         </button>
       </div>
+      <ConfirmDialog
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        onConfirm={reset}
+        title={t('emailTemplates.reset')}
+        message={hasCta ? t('emailTemplates.resetConfirm') : t('emailTemplates.resetConfirmNoButton')}
+        confirmLabel={t('emailTemplates.reset')}
+        confirmTestId="email-template-reset-confirm"
+        dialogTestId="email-template-reset-dialog"
+      />
+      {discardDialog}
     </div>
   );
 }

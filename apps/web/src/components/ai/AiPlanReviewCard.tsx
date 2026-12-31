@@ -11,6 +11,7 @@ import type { ActionPlanStep } from "@breeze/shared";
 import { cn, formatToolName, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from "@/lib/chatToolApproval";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 const AUTO_REJECT_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -142,6 +143,7 @@ export default function AiPlanReviewCard({
           <p>{t("aiPlanReviewCard.policyRefused")}</p>
           <a
             href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            onClick={(event) => claimSamePageHashClick(event)}
             data-testid="ai-plan-open-approvals"
             className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
           >

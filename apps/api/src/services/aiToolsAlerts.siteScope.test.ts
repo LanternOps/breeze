@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => {
   const dbMock: any = { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() };
   // Channel row + config row (#6379) commit together inside db.transaction.

@@ -528,7 +528,7 @@ export async function installFakeAgent(
   const token = `tok-${randomUUID()}`;
   if (o.socket !== false) {
     const ws = await import('../../routes/agentWs');
-    ws.registerConnection(agentId, { send: (data: string) => frames.push(data) }, {
+    ws.registerConnection(agentId, { readyState: 1, send: (data: string) => frames.push(data) }, {
       partnerId: w.partnerId, trustState: 'trusted', connectionToken: token,
     });
   }

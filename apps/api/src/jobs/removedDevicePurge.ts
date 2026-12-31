@@ -56,7 +56,7 @@ import { and, asc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, organizations } from '../db/schema';
 import { getBullMQConnection, getRedis } from '../services/redis';
-import { createAuditLog } from '../services/auditService';
+import { insertAuditLogInTransaction } from '../services/auditService';
 import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
 import { invalidateOrgDeviceCount } from '../services/agentOrgRateLimit';
 import { captureException } from '../services/sentry';
@@ -66,6 +66,7 @@ import { DeviceLifecycleError, purgeRemovedDevice, type PurgeResult } from '../s
 import { purgeUninstallAttemptableSql } from '../services/devicePurgeUninstallGate';
 import { listDeviceScreenshotStorageKeys } from '../services/screenshotStorage';
 import { removeScreenshotFiles } from '../services/screenshotFiles';
+import { removeSchedules } from './stableSchedule';
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 import { parsePositiveIntEnv } from './retentionBatch';
@@ -104,6 +105,19 @@ export interface RemovedDevicePurgeSummary {
    * on its own, so counting them as backlog would alarm every night forever.
    */
   skippedUninstallNotConfirmed: number;
+  /**
+   * Refused under the lock because backups of the device are under legal hold
+   * or inside an immutability window (a configuration-policy hold, which the
+   * candidate query cannot see). Not a backlog: the purge cannot take them
+   * until the hold is released.
+   */
+  skippedBackupProtected: number;
+  /**
+   * Past the window but kept out of the candidates because a snapshot of the
+   * device is under legal hold or inside its immutability window. Not a
+   * backlog either: they wait for the hold to end.
+   */
+  skippedBackupHeld: number;
   /** Restored or already gone between the SELECT and the lock — not an error. */
   skippedRaced: number;
   failed: number;
@@ -155,6 +169,9 @@ export interface RemovedDevicePurgeCandidate {
   orgId: string;
   /** The cutoff that SELECT applied — re-applied here, under the lock. */
   cutoff: Date;
+  /** What the audit row records beside the ids: the device's name and the policy that allowed the purge. */
+  hostname: string | null;
+  purgeRemovedAfterDays: number;
 }
 
 /**
@@ -219,6 +236,33 @@ export async function purgeOneRemovedDevice(
         // No `force`, ever: an unattended job does not get to decide that an
         // unconfirmed agent is fine to orphan (#11153).
         const purged = await purgeRemovedDevice(tx, candidate.deviceId);
+        // The only record that is left of the device, so it commits with the
+        // deletion. If it cannot be written the device stays, and the next run
+        // tries again.
+        await insertAuditLogInTransaction(tx, {
+          orgId: candidate.orgId,
+          actorType: 'system',
+          // `audit_logs.actor_id` is `uuid NOT NULL`, so the job name cannot go
+          // here. Same convention as every other scheduled writer: the
+          // anonymous system actor, with the job named in `details.job`.
+          actorId: ANONYMOUS_ACTOR_ID,
+          action: 'device.permanent_delete',
+          resourceType: 'device',
+          resourceId: candidate.deviceId,
+          resourceName: candidate.hostname ?? candidate.deviceId,
+          details: {
+            job: 'removed-device-purge',
+            // What distinguishes this row from a human's Permanently Delete.
+            retentionPolicy: true,
+            purgeRemovedAfterDays: candidate.purgeRemovedAfterDays,
+            decommissionedAt: stamp.toISOString(),
+            // #11153 — the job never forces; this is the state that allowed it.
+            force: false,
+            uninstallState: purged.uninstallState,
+          },
+          result: 'success',
+          initiatedBy: 'schedule',
+        });
         return { skip: null, screenshotStorageKeys, uninstallState: purged.uninstallState };
       }));
     if (outcome.skip !== null) return { skip: outcome.skip };
@@ -261,6 +305,8 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
     purged: 0,
     skippedUninstallPending: 0,
     skippedUninstallNotConfirmed: 0,
+    skippedBackupProtected: 0,
+    skippedBackupHeld: 0,
     skippedRaced: 0,
     failed: 0,
     durationMs: 0,
@@ -301,6 +347,15 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
       lt(devices.decommissionedAt, cutoff),
     );
 
+    // A snapshot of the device is under legal hold or inside its immutability
+    // window: kept out of the candidates below, and counted after them.
+    const snapshotHeld = sql`EXISTS (
+            SELECT 1 FROM backup_snapshots bs
+             WHERE bs.device_id = ${devices.id}
+               AND (bs.legal_hold = true
+                 OR (bs.is_immutable = true AND bs.immutable_until IS NOT NULL AND bs.immutable_until > now()))
+          )`;
+
     let candidates: EligibleDevice[];
     try {
       candidates = await inSystemContext('removedDevicePurge.selectEligible', () =>
@@ -314,7 +369,12 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
           // #11153 — only devices the purge could actually take: confirmed, or
           // still pending (refused below as UNINSTALL_PENDING, and back on a
           // later run). See the module doc for why this is not a per-row skip.
-          .where(and(pastWindow, purgeUninstallAttemptableSql()))
+          // A device whose snapshots are under legal hold or inside their
+          // immutability window is refused under the lock (BACKUP_PROTECTED);
+          // left in the oldest-first, capped set it would be re-picked every
+          // night ahead of devices that could go. Policy-level holds are only
+          // visible to the locked check and are counted there.
+          .where(and(pastWindow, purgeUninstallAttemptableSql(), sql`NOT ${snapshotHeld}`))
           // Oldest first: a capped org drains deterministically instead of
           // re-picking an arbitrary slice every night.
           .orderBy(asc(devices.decommissionedAt))
@@ -347,6 +407,26 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
       captureException(err);
     }
 
+    // The devices kept out of the candidates for a held snapshot. Reporting
+    // only, like the count above.
+    try {
+      const [row] = await inSystemContext('removedDevicePurge.countHeld', () =>
+        db
+          .select({ heldCount: sql<number>`count(*)::int` })
+          .from(devices)
+          .where(and(pastWindow, purgeUninstallAttemptableSql(), snapshotHeld)));
+      const held = Number(row?.heldCount ?? 0);
+      if (held > 0) {
+        summary.skippedBackupHeld += held;
+        console.warn(
+          `${LOG_PREFIX} org ${orgId}: ${held} removed device(s) past the ${days}-day window were NOT purged because a backup snapshot of the device is under legal hold or still immutable.`,
+        );
+      }
+    } catch (err) {
+      console.error(`${LOG_PREFIX} Failed to count held-backup devices for org ${orgId}:`, err);
+      captureException(err);
+    }
+
     if (candidates.length === REMOVED_DEVICE_PURGE_MAX_PER_ORG_PER_RUN) {
       summary.orgsCapped += 1;
       console.warn(
@@ -366,6 +446,8 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
           // lock. Recomputing it from a fresh `now()` would let a long run
           // widen its own window as it goes.
           cutoff,
+          hostname: candidate.hostname,
+          purgeRemovedAfterDays: days,
         });
       } catch (err) {
         // One device's failure must not abort the org, let alone the run.
@@ -388,6 +470,13 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
         summary.skippedUninstallNotConfirmed += 1;
         continue;
       }
+      if (code === 'BACKUP_PROTECTED') {
+        summary.skippedBackupProtected += 1;
+        console.warn(
+          `${LOG_PREFIX} org ${orgId}: removed device ${candidate.id} was not purged because its backups are under legal hold or inside an immutability window`,
+        );
+        continue;
+      }
       if (code !== null) {
         // NOT_REMOVED / NOT_FOUND / ORG_CHANGED / NO_LONGER_ELIGIBLE — restored,
         // moved, re-removed or already deleted between the SELECT and the lock.
@@ -398,40 +487,6 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
 
       summary.purged += 1;
       purgedThisOrg += 1;
-
-      try {
-        await createAuditLog({
-          orgId,
-          actorType: 'system',
-          // `audit_logs.actor_id` is `uuid NOT NULL`, so the job name cannot go
-          // here (the plan's `'removed-device-purge'` would fail
-          // string_to_uuid). Same convention as every other scheduled writer:
-          // the anonymous system actor, with the job named in `details.job`.
-          actorId: ANONYMOUS_ACTOR_ID,
-          action: 'device.permanent_delete',
-          resourceType: 'device',
-          resourceId: candidate.id,
-          resourceName: candidate.hostname ?? candidate.id,
-          details: {
-            job: 'removed-device-purge',
-            // What distinguishes this row from a human's Permanently Delete.
-            retentionPolicy: true,
-            purgeRemovedAfterDays: days,
-            decommissionedAt: candidate.decommissionedAt?.toISOString() ?? null,
-            // #11153 — the job never forces; this is the state that allowed it.
-            force: false,
-            uninstallState: outcome.uninstallState,
-          },
-          result: 'success',
-          initiatedBy: 'schedule',
-        });
-      } catch (err) {
-        // The deletion has already committed. Nothing here may turn a completed
-        // destructive operation into a failed one — but it must be loud, since
-        // this row was the only record of it.
-        console.error(`${LOG_PREFIX} audit write failed for purged device ${candidate.id}:`, err);
-        captureException(err);
-      }
     }
 
     if (purgedThisOrg > 0) {
@@ -449,7 +504,7 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
 
   console.log(
     `${LOG_PREFIX} Purged ${summary.purged} removed devices across ${summary.orgsWithPolicy}/${summary.orgsChecked} orgs ` +
-    `(uninstall-pending=${summary.skippedUninstallPending}, uninstall-not-confirmed=${summary.skippedUninstallNotConfirmed}, raced=${summary.skippedRaced}, ` +
+    `(uninstall-pending=${summary.skippedUninstallPending}, uninstall-not-confirmed=${summary.skippedUninstallNotConfirmed}, backup-protected=${summary.skippedBackupProtected}, backup-held=${summary.skippedBackupHeld}, raced=${summary.skippedRaced}, ` +
     `failed=${summary.failed}, orgs-skipped=${summary.orgsFailed}, orgs-capped=${summary.orgsCapped}) in ${summary.durationMs}ms`,
   );
 
@@ -477,6 +532,20 @@ export function createRemovedDevicePurgeWorker(): Worker {
   );
 }
 
+const SCHEDULER_ID = 'removed-device-purge';
+
+export async function scheduleRemovedDevicePurge(queue: Queue = getRemovedDevicePurgeQueue()): Promise<void> {
+  await queue.upsertJobScheduler(
+    SCHEDULER_ID,
+    // Daily at a registry-allocated slot. NOT `every: 24h` — BullMQ anchors
+    // `every` to the Unix epoch, so every 24h job fires at 00:00:00.000 UTC
+    // together (see jobs/scheduleRegistry.ts).
+    { pattern: jobSchedule('removed-device-purge') },
+    { name: 'purge', data: {}, opts: { removeOnComplete: { count: 5 }, removeOnFail: { count: 10 } } },
+  );
+  await removeSchedules(queue, (key) => key !== SCHEDULER_ID);
+}
+
 export async function initializeRemovedDevicePurge(): Promise<void> {
   try {
     purgeWorker = createRemovedDevicePurgeWorker();
@@ -487,27 +556,7 @@ export async function initializeRemovedDevicePurge(): Promise<void> {
       captureException(error);
     });
 
-    const queue = getRemovedDevicePurgeQueue();
-
-    // Drop stale repeatable entries first: a changed cadence would otherwise
-    // leave BOTH registrations live and run the sweep twice a day.
-    const existingJobs = await queue.getRepeatableJobs();
-    for (const job of existingJobs) {
-      await queue.removeRepeatableByKey(job.key);
-    }
-
-    await queue.add(
-      'purge',
-      {},
-      {
-        // Daily at a registry-allocated slot. NOT `every: 24h` — BullMQ anchors
-        // `every` to the Unix epoch, so every 24h job fires at 00:00:00.000 UTC
-        // together (see jobs/scheduleRegistry.ts).
-        repeat: { pattern: jobSchedule('removed-device-purge') },
-        removeOnComplete: { count: 5 },
-        removeOnFail: { count: 10 },
-      },
-    );
+    await scheduleRemovedDevicePurge();
 
     console.log(`${LOG_PREFIX} Retention worker initialized`);
   } catch (error) {

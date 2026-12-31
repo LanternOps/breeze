@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { subjectFromText } from '../index';
+import { cleanAssistSubject } from './assistRequestSubject';
+
+it('removes bidi controls and collapses runs of subject separators', () => {
+  expect(cleanAssistSubject(' \u2066Print\u2069\r\n\tjob\u2028\u2029stuck\u202e ')).toBe('Print job stuck');
+});
 
 describe('subjectFromText', () => {
   it.each([

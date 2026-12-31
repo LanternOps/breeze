@@ -42,11 +42,12 @@ vi.mock('./aiToolsSiteScope', async (importOriginal) => {
 });
 
 const generateDeviceInventoryReport = vi.fn();
+const generateSoftwareInventoryReport = vi.fn(async (..._args: unknown[]) => ({ rows: [], rowCount: 0 }));
 const readDeviceInventoryRows = vi.fn(async (..._args: unknown[]) => [{ deviceId: 'd1' }]);
 const readSoftwareInventoryRows = vi.fn(async (..._args: unknown[]) => [{ softwareName: 'App' }]);
 vi.mock('./reportGenerationService', () => ({
   generateDeviceInventoryReport: (...a: unknown[]) => generateDeviceInventoryReport(...a),
-  generateSoftwareInventoryReport: vi.fn(async () => ({ rows: [], rowCount: 0 })),
+  generateSoftwareInventoryReport: (...a: unknown[]) => generateSoftwareInventoryReport(...a),
   readDeviceInventoryRows: (...args: unknown[]) => readDeviceInventoryRows(...args),
   readSoftwareInventoryRows: (...args: unknown[]) => readSoftwareInventoryRows(...args),
 }));
@@ -96,7 +97,7 @@ describe('dataset adapters', () => {
       allowedDeviceIds: ['d1', 'd2'], allowedSiteIds: ['site-1'], canAccessSite: (id: string) => id === 'site-1',
     } as never;
     const request = { auth: agentAuth, orgId: 'org-1', filters: {}, deviceIds: null,
-      runTargets: ['d1', 'd3'], siteId: 'site-1', pageSize: 500, ...reqDefaults() };
+      runTargets: ['d1', 'd3'], siteId: 'site-1', pageSize: 500, maxRows: 1000, ...reqDefaults() };
 
     it('uses scoped rows without human report authority and intersects every device ceiling', async () => {
       const pager = await DATASET_ADAPTERS[dataset].createPager({ ...request, deviceIds: ['d1', 'd2', 'd3'] });
@@ -146,13 +147,24 @@ describe('dataset adapters', () => {
     });
   });
 
+  // #14914: one row past the cap, so the writer can still tell a cut export.
+  it('software_inventory passes its row cap to the query, for an agent and for a user', async () => {
+    const base = { orgId: 'org-1', filters: {}, deviceIds: null, runTargets: ['d1'], siteId: null, pageSize: 500, maxRows: 1000, ...reqDefaults() };
+    const agent = { orgId: 'org-1', principal: { kind: 'ai_agent', agentId: 'a', runId: 'r' }, allowedDeviceIds: ['d1'] } as never;
+    await (await DATASET_ADAPTERS.software_inventory.createPager({ ...base, auth: agent }))(null);
+    expect(readSoftwareInventoryRows.mock.calls[0]![2]).toBe(1001);
+
+    await (await DATASET_ADAPTERS.software_inventory.createPager({ ...base, auth }))(null);
+    expect(generateSoftwareInventoryReport.mock.calls[0]![3]).toEqual({ rowLimit: 1001 });
+  });
+
   it('event_logs pages with the keyset cursor searchFleetLogs returns', async () => {
     searchFleetLogs
       .mockResolvedValueOnce({ results: [{ log: { id: 'a', timestamp: new Date(0), level: 'info', category: 'system', source: 's', eventId: '1', message: 'm', deviceId: 'd1' }, device: null, site: null }], nextCursor: 'cur-1', hasMore: true })
       .mockResolvedValueOnce({ results: [{ log: { id: 'b', timestamp: new Date(0), level: 'info', category: 'system', source: 's', eventId: '2', message: 'm2', deviceId: 'd1' }, device: null, site: null }], nextCursor: null, hasMore: false });
 
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
 
     const first = await pager(null);
@@ -168,7 +180,7 @@ describe('dataset adapters', () => {
   it('event_logs passes the requested device set through to the builder', async () => {
     searchFleetLogs.mockResolvedValue({ results: [], nextCursor: null, hasMore: false });
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
-      auth, orgId: 'org-1', filters: { level: ['error'] }, deviceIds: ['d1', 'd2'], runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: { level: ['error'] }, deviceIds: ['d1', 'd2'], runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     await pager(null);
     expect(searchFleetLogs.mock.calls[0]![1]).toMatchObject({ deviceIds: ['d1', 'd2'], level: ['error'] });
@@ -176,7 +188,7 @@ describe('dataset adapters', () => {
 
   it('event_logs reads security rows only when the run holds the frozen security_events gate, and notes it otherwise', async () => {
     searchFleetLogs.mockResolvedValue({ results: [], nextCursor: null, hasMore: false });
-    const base = { auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500 };
+    const base = { auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000 };
     const heldReq = { ...base, exportGrants: { datasets: ['event_logs'], sensitiveGates: ['security_events' as const] }, notes: [] as string[] };
     await (await DATASET_ADAPTERS.event_logs.createPager(heldReq))(null);
     expect(searchFleetLogs.mock.calls[0]![1]).toMatchObject({ canReadSensitiveCategory: true });
@@ -191,7 +203,7 @@ describe('dataset adapters', () => {
 
   it('event_logs notes nothing when it exports nothing (an empty device set)', async () => {
     resolveSiteAllowedDeviceIds.mockResolvedValue([]);
-    const r = { auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults() };
+    const r = { auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults() };
     expect(await (await DATASET_ADAPTERS.event_logs.createPager(r))(null)).toEqual({ rows: [], nextCursor: null });
     expect(r.notes).toEqual([]);
   });
@@ -201,7 +213,7 @@ describe('dataset adapters', () => {
     const { SensitiveEventLogAccessError } = await import('./eventLogSensitivity');
     searchFleetLogs.mockImplementation(() => { throw new SensitiveEventLogAccessError(); });
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
-      auth, orgId: 'org-1', filters: { category: ['security'] }, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: { category: ['security'] }, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     await expect(pager(null)).rejects.toThrow(SensitiveEventLogAccessError);
   });
@@ -215,7 +227,7 @@ describe('dataset adapters', () => {
       nextCursor: null, hasMore: false,
     });
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
-      auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     const page = await pager(null);
     expect(searchFleetLogs.mock.calls[0]![1]).toMatchObject({ allowedDeviceIds: ['d-in-scope'] });
@@ -225,7 +237,7 @@ describe('dataset adapters', () => {
   it('event_logs yields an empty artifact when a site-restricted caller has zero in-scope devices', async () => {
     resolveSiteAllowedDeviceIds.mockResolvedValue([]);
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
-      auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     const page = await pager(null);
     expect(page).toEqual({ rows: [], nextCursor: null });
@@ -241,7 +253,7 @@ describe('dataset adapters', () => {
       rowCount: 1,
     });
     const pager = await DATASET_ADAPTERS.device_inventory.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: ['d1'], runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: ['d1'], runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     const page = await pager(null);
     expect(generateDeviceInventoryReport.mock.calls[0]![1]).toMatchObject({
@@ -256,7 +268,7 @@ describe('dataset adapters', () => {
       rowCount: 1,
     });
     const pager = await DATASET_ADAPTERS.device_inventory.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: ['d1'], siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: ['d1'], siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     const page = await pager(null);
     expect(generateDeviceInventoryReport.mock.calls[0]![1]).toMatchObject({
@@ -285,7 +297,7 @@ describe('dataset adapters', () => {
     });
 
     const pager = await DATASET_ADAPTERS.device_inventory.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: ['device-a'], runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: ['device-a'], runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     const page = await pager(null);
 
@@ -311,7 +323,7 @@ describe('dataset adapters', () => {
   it('agent_logs orders by (created_at, id) — the same keyset search_agent_logs and its index use', async () => {
     const orderBy = mockAgentLogsSelect([]);
     const pager = await DATASET_ADAPTERS.agent_logs.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     await pager(null);
     const dialect = new PgDialect();
@@ -329,7 +341,7 @@ describe('dataset adapters', () => {
     };
     mockAgentLogsSelect([row]);
     const pager = await DATASET_ADAPTERS.agent_logs.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 1, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 1, maxRows: 200_000, ...reqDefaults(),
     });
 
     const first = await pager(null);
@@ -344,7 +356,7 @@ describe('dataset adapters', () => {
   it('agent_logs narrows a site-restricted caller to its in-scope devices, empty when none', async () => {
     resolveSiteAllowedDeviceIds.mockResolvedValue([]);
     const pager = await DATASET_ADAPTERS.agent_logs.createPager({
-      auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     });
     const page = await pager(null);
     expect(page).toEqual({ rows: [], nextCursor: null });
@@ -371,7 +383,7 @@ describe('dataset adapters — analysis run frame', () => {
     searchFleetLogs.mockResolvedValue({ results: [], nextCursor: null, hasMore: false });
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
       auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: ['d1', 'd2'],
-      siteId: null, pageSize: 500, ...reqDefaults(),
+      siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     } as never);
     await pager(null);
     expect(searchFleetLogs.mock.calls[0]![1]).toMatchObject({ allowedDeviceIds: ['d1', 'd2'] });
@@ -382,7 +394,7 @@ describe('dataset adapters — analysis run frame', () => {
     searchFleetLogs.mockResolvedValue({ results: [], nextCursor: null, hasMore: false });
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
       auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: ['d1', 'd2'],
-      siteId: null, pageSize: 500, ...reqDefaults(),
+      siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     } as never);
     await pager(null);
     // d1 is in the frame but outside the caller's sites; d3 is in the sites but
@@ -394,7 +406,7 @@ describe('dataset adapters — analysis run frame', () => {
     resolveSiteAllowedDeviceIds.mockResolvedValue(['d9']);
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
       auth: siteAuth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: ['d1'],
-      siteId: null, pageSize: 500, ...reqDefaults(),
+      siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     } as never);
     expect(await pager(null)).toEqual({ rows: [], nextCursor: null });
     expect(searchFleetLogs).not.toHaveBeenCalled();
@@ -403,7 +415,7 @@ describe('dataset adapters — analysis run frame', () => {
   it('event_logs is unrestricted when there is no run frame (direct chat / MCP)', async () => {
     searchFleetLogs.mockResolvedValue({ results: [], nextCursor: null, hasMore: false });
     const pager = await DATASET_ADAPTERS.event_logs.createPager({
-      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(),
+      auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(),
     } as never);
     await pager(null);
     // An absent frame means "no run", NOT "no devices" — the pre-W04 behaviour
@@ -413,7 +425,7 @@ describe('dataset adapters — analysis run frame', () => {
   // W02 Task 8: an exact-device set on the auth (a run admitted with no
   // devices carries `allowedDeviceIds: []`) is "no devices", never "no frame".
   const req = (over: Record<string, unknown>) => ({
-    auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, ...reqDefaults(), ...over,
+    auth, orgId: 'org-1', filters: {}, deviceIds: null, runTargets: null, siteId: null, pageSize: 500, maxRows: 200_000, ...reqDefaults(), ...over,
   }) as never;
 
   it('event_logs exports nothing for a run whose exact-device set is empty and that has no frame', async () => {

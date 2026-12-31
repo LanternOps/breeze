@@ -9,7 +9,7 @@ import { resolveDelivery } from '../../delivery/resolveDelivery';
 import { resolveLegacyDeliveryBaseline } from './legacyDeliveryBaseline';
 import { canManagePartnerWidePolicies } from '../../partnerWideAccess';
 import { canMutateOrgWideGovernance } from '../../siteCeilingAccess';
-import { createMonitorDefinition } from '../monitorService';
+import { createMonitorDefinition, type CreateMonitorOptions } from '../monitorService';
 import { resolveMonitorsForDevice } from '../monitorResolver';
 import { applyOverrides, getMonitorKindSpec } from '../kinds';
 import { resolveLegacyBaseline, type DbExecutor, type LegacyBaseline } from './legacyBaseline';
@@ -110,8 +110,11 @@ export function diffSignatureSets(before: Map<string, string>, after: Map<string
   return deltas;
 }
 
+/** `rolledBackTrial`: the caller always rolls the write back (`CreateMonitorOptions`). */
+export type ConversionWriteOptions = Pick<CreateMonitorOptions, 'rolledBackTrial'>;
+
 /** Shared transactional write core. The caller owns commit/rollback and freshness locking. */
-export async function applyProposalInTx(tx: DbExecutor, proposal: EquivalenceProposal, auth: AuthContext) {
+export async function applyProposalInTx(tx: DbExecutor, proposal: EquivalenceProposal, auth: AuthContext, write: ConversionWriteOptions = {}) {
   if (!canMutateOrgWideGovernance(auth)) throw new ConversionError('partner_wide_denied', 'Full policy scope is required');
   // D29: use caller RLS, and verify EVERY source before touching the global ledger index.
   const sources = await loadPolicySources(proposal.policy.id, tx);
@@ -180,7 +183,9 @@ export async function applyProposalInTx(tx: DbExecutor, proposal: EquivalencePro
       if (!monitor) {
         monitor = await createMonitorDefinition({ ...proposed, ownerScope: policy.orgId ? 'organization' : 'partner',
           orgId: policy.orgId ?? undefined, recurrenceActions: [], pauseResponsesOnEscalation: true,
-        } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: policy.partnerId ?? auth.partnerId }, {}, tx);
+        } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: policy.partnerId ?? auth.partnerId },
+        // The converted source's own channels, carried over.
+        { heldDeliveryChannelIds: proposed.deliveryChannelIds, heldActions: proposed.responses, ...write }, tx);
         visibleDefinitions.push(monitor);
         monitorsCreated++;
       }
@@ -232,7 +237,7 @@ export async function computeEquivalence(proposal: EquivalenceProposal, deviceId
   try {
     const evaluate = () => executor.transaction(async (tx) => {
       for (const id of ids) before.set(id, await signatures(id, tx));
-      await applyProposalInTx(tx, proposal, auth);
+      await applyProposalInTx(tx, proposal, auth, { rolledBackTrial: true });
       for (const id of ids) {
         for (const detail of diffSignatureSets(before.get(id)!, await signatures(id, tx))) {
           if (deltas.length < 200) deltas.push({ deviceId: id, detail }); else omitted++;

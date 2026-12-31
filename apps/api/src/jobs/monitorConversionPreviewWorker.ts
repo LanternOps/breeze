@@ -5,7 +5,7 @@ import { attachWorkerObservability } from './workerObservability';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { buildPolicyConversionPreview, ConversionError } from '../services/monitors/conversion/convert';
 import {
-  authorizePreview, previewFreshness, previewScopeHash, restorePreviewAuth,
+  previewScopeHash, restoreQueuedPreviewAuth,
   type PreviewAccessSnapshot,
 } from '../services/monitors/conversion/previewScope';
 
@@ -36,6 +36,21 @@ export function createMonitorConversionPreviewWorker(): Worker<ConversionPreview
     const writeState = async (state: Record<string, unknown>) => {
       await redis.setex(key, 3600, JSON.stringify({ ...state, scopeHash, sourcesHash, startedAt }));
     };
+    // The job is a request, not authority, and it is checked before any state
+    // is written to the key it names. Freshness is always enforced (a job
+    // without its sources hash is refused, never built unchecked), the scope
+    // hash must be the hash of the job's own snapshot (so no state, running,
+    // failed or done, is ever written under another caller's key), and the
+    // requester's authority is re-derived from the live user row: the snapshot
+    // may only narrow it, and system scope needs a live platform admin. A
+    // refused job writes nothing.
+    if (typeof sourcesHash !== 'string' || sourcesHash.length === 0) {
+      throw new ConversionError('preview_stale', 'Preview job carries no sources hash');
+    }
+    if (typeof scopeHash !== 'string' || previewScopeHash(data.snapshot) !== scopeHash) {
+      throw new ConversionError('partner_wide_denied', 'Preview job scope does not match its snapshot');
+    }
+    const auth = await restoreQueuedPreviewAuth(data.snapshot);
     await writeState({ status: 'running', progress: { checked: 0, total: 0 } });
     try {
       // No withDbAccessContext wrapper here on purpose. buildPolicyConversionPreview
@@ -46,7 +61,6 @@ export function createMonitorConversionPreviewWorker(): Worker<ConversionPreview
       // The freshness check also belongs inside that snapshot: expectedFreshness
       // is re-checked against the same transaction the preview is built from,
       // so a separate pre-read here would only prove a different snapshot.
-      const auth = restorePreviewAuth(data.snapshot);
       const result = await buildPolicyConversionPreview(policyId, {
         userId: auth.scope === 'system' ? null : auth.user.id, auth,
       }, {

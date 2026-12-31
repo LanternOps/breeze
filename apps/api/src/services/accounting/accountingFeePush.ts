@@ -3,7 +3,7 @@ import {and,asc,eq,gt,sql} from 'drizzle-orm';
 import {fromMinorUnits,toMinorUnits} from '@breeze/shared';
 import {db,runOutsideDbContext,withSystemDbAccessContext} from '../../db';
 import {accountingConnections,accountingEntityMappings,invoiceStripePayments,invoices} from '../../db/schema';
-import {getConnectionById,resolveActiveConnection} from './accountingConnectionService';
+import {getConnectionById,resolveActiveConnection,resolveActiveConnectionDestination} from './accountingConnectionService';
 import {assertAccountingInvoicePushCurrency,AccountingCurrencyContractError} from './accountingCurrency';
 import {getAccountingProvider,providerSupports} from './providerRegistry';
 import {getValidAccessToken} from './accountingTokens';
@@ -136,6 +136,13 @@ export async function pushFeeForStripeMapping(id:string):Promise<boolean>{
       const accessToken=await getValidAccessToken(db,conn);
       const payload=structuredClone(owned.entry.payload);
       const beforeCreate=async()=>withSystemDbAccessContext(async()=>{
+        // Re-read the connection right before each create: the token above was
+        // taken from a row read earlier, and a disconnect, a revoked grant or a
+        // reconnect in place to another company may have landed since.
+        const current=await resolveActiveConnectionDestination(db,owned.partnerId);
+        if(!current||current.id!==conn.id||current.status!=='connected'||current.provider!==conn.provider
+          ||current.environment!==conn.environment||current.realmIdFingerprint!==owned.entry.realmFingerprint)
+          throw new Error('Original fee accounting destination changed');
         const row=await lockMapping(id);if(!row)throw new Error('Processing fee journal disappeared');
         const journal=journalOf(row.mapping.feeAccountingJournal),entry=journal.find(e=>e.payload.operationId===owned.entry.payload.operationId);
         if(!entry||entry.state!=='pending'||entry.leaseToken!==owned.entry.leaseToken)throw new Error('Processing fee lease changed');

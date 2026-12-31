@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,8 +24,8 @@ import (
 // the next reconnect flushes it. Before the fix, the handler early-returned
 // when wsClient == nil, orphaning the server-side job as "running" forever.
 func TestHandleBackupResult_NoWSClient_PersistsToOutbox(t *testing.T) {
-	outbox := newBackupResultOutbox(filepath.Join(t.TempDir(), "outbox"))
-	h := &Heartbeat{backupOutbox: outbox} // wsClient intentionally nil
+	outbox := newResultOutbox(filepath.Join(t.TempDir(), "outbox"))
+	h := &Heartbeat{resultOutbox: outbox} // wsClient intentionally nil
 
 	res := backupipc.BackupCommandResult{
 		CommandID: "cmd-nows",
@@ -46,10 +47,10 @@ func TestHandleBackupResult_NoWSClient_PersistsToOutbox(t *testing.T) {
 	}
 
 	var delivered []websocket.CommandResult
-	outbox.Flush(func(r websocket.CommandResult) error {
+	outbox.Replay(func(r websocket.CommandResult) error {
 		delivered = append(delivered, r)
 		return nil
-	})
+	}, nil)
 	if len(delivered) != 1 || delivered[0].CommandID != "cmd-nows" || delivered[0].Status != "completed" {
 		t.Fatalf("outbox flushed %+v, want one completed cmd-nows", delivered)
 	}
@@ -61,8 +62,8 @@ func TestHandleBackupResult_NoWSClient_PersistsToOutbox(t *testing.T) {
 // precisely so a failed run keeps its VSS diagnostics, warning text and partial
 // counters. Both must ride together, and the run must still be `failed`.
 func TestHandleBackupResult_FailedRunKeepsItsBody(t *testing.T) {
-	outbox := newBackupResultOutbox(filepath.Join(t.TempDir(), "outbox"))
-	h := &Heartbeat{backupOutbox: outbox} // wsClient intentionally nil
+	outbox := newResultOutbox(filepath.Join(t.TempDir(), "outbox"))
+	h := &Heartbeat{resultOutbox: outbox} // wsClient intentionally nil
 
 	res := backupipc.BackupCommandResult{
 		CommandID: "cmd-failed",
@@ -79,10 +80,10 @@ func TestHandleBackupResult_FailedRunKeepsItsBody(t *testing.T) {
 	h.handleUserHelperMessage(nil, env)
 
 	var delivered []websocket.CommandResult
-	outbox.Flush(func(r websocket.CommandResult) error {
+	outbox.Replay(func(r websocket.CommandResult) error {
 		delivered = append(delivered, r)
 		return nil
-	})
+	}, nil)
 	if len(delivered) != 1 {
 		t.Fatalf("expected exactly one delivered result, got %+v", delivered)
 	}
@@ -107,17 +108,17 @@ func TestHandleBackupResult_FailedRunKeepsItsBody(t *testing.T) {
 	if body["warning"] != "VSS shadow copy could not be created" {
 		t.Errorf("warning dropped from the failed run: %#v", body)
 	}
-	if body["errorCount"] != float64(3) {
+	if fmt.Sprint(body["errorCount"]) != "3" {
 		t.Errorf("partial counters dropped from the failed run: %#v", body)
 	}
 }
 
-// TestSetWebSocketClient_ReconnectFlushesBackupOutbox proves the flush-on-
+// TestSetWebSocketClient_ReconnectReplaysTheOutbox proves the flush-on-
 // reconnect wiring end-to-end: SetWebSocketClient points ws.OnConnected at
-// flushBackupResultOutbox, so when the read pump parses the server's
+// replayUnacknowledgedResults, so when the read pump parses the server's
 // "connected" welcome frame on (re)connect, the pending outbox entry is
-// redelivered over the fresh connection.
-func TestSetWebSocketClient_ReconnectFlushesBackupOutbox(t *testing.T) {
+// redelivered over the fresh connection, and goes once the server acks it.
+func TestSetWebSocketClient_ReconnectReplaysTheOutbox(t *testing.T) {
 	got := make(chan websocket.CommandResult, 1)
 	upgrader := gwebsocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -139,15 +140,16 @@ func TestSetWebSocketClient_ReconnectFlushesBackupOutbox(t *testing.T) {
 				case got <- res:
 				default:
 				}
+				_ = conn.WriteJSON(map[string]any{"type": "ack", "commandId": res.CommandID})
 			}
 		}
 	}))
 	defer srv.Close()
 
-	outbox := newBackupResultOutbox(filepath.Join(t.TempDir(), "outbox"))
-	outbox.Enqueue(testResult("cmd-reconnect"))
+	outbox := newResultOutbox(filepath.Join(t.TempDir(), "outbox"))
+	outbox.Enqueue(testResult(journalTestCmdID))
 
-	h := &Heartbeat{backupOutbox: outbox}
+	h := &Heartbeat{resultOutbox: outbox}
 	cfg := &websocket.Config{
 		ServerURL:       srv.URL,
 		AgentID:         "a",
@@ -161,32 +163,17 @@ func TestSetWebSocketClient_ReconnectFlushesBackupOutbox(t *testing.T) {
 	if ws.OnConnected == nil {
 		t.Fatal("SetWebSocketClient did not wire OnConnected")
 	}
-	flushDone := make(chan struct{})
-	onConnected := ws.OnConnected
-	ws.OnConnected = func() {
-		onConnected()
-		close(flushDone)
-	}
 
 	go ws.Start()
 	defer ws.Stop()
 
 	select {
 	case res := <-got:
-		if res.CommandID != "cmd-reconnect" {
-			t.Fatalf("server received flushed result %q, want cmd-reconnect", res.CommandID)
+		if res.CommandID != journalTestCmdID {
+			t.Fatalf("server received flushed result %q, want %q", res.CommandID, journalTestCmdID)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the outboxed backup result to be flushed on reconnect")
+		t.Fatal("timed out waiting for the stored result to be replayed on reconnect")
 	}
-	select {
-	case <-flushDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the reconnect outbox flush callback to complete")
-	}
-
-	// Successful flush removes the persisted entry before the callback returns.
-	if entries, err := os.ReadDir(outbox.dir); err != nil || len(entries) != 0 {
-		t.Fatalf("expected outbox drained after successful flush, got %v (err=%v)", entries, err)
-	}
+	waitForEmptyOutbox(t, outbox)
 }

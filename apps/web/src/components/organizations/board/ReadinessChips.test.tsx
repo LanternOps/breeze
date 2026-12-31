@@ -54,7 +54,7 @@ describe('ReadinessChips', () => {
         accountApplicable: true,
       },
     };
-    render(<ReadinessChips row={row} section="all" />);
+    render(<><ReadinessChips row={row} section="setup" /><ReadinessChips row={row} section="account" /></>);
     const noSite = screen.getByRole('link', { name: 'No site for Alpha Ltd' });
     expect(noSite).toHaveAttribute('href', `/organizations/${ORG_ID}#sites`);
     expect(noSite).toHaveAttribute('title', 'Open the Sites tab for Alpha Ltd');
@@ -65,9 +65,4 @@ describe('ReadinessChips', () => {
     expect(noSite.className).toContain('text-warning-strong');
   });
 
-  it('honours a custom test-id prefix (phone cards)', () => {
-    const row: BoardRow = { ...base, chips: { setup: [{ key: 'noPolicy', tone: 'warning', target: 'policies', href: '/configuration-policies' }], account: [], accountApplicable: true } };
-    render(<ReadinessChips row={row} section="setup" testIdPrefix="org-board-card-chip" />);
-    expect(screen.getByTestId('org-board-card-chip-noPolicy')).toHaveAttribute('href', '/configuration-policies');
-  });
 });

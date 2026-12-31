@@ -20,6 +20,10 @@ vi.mock('../db', () => ({
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('./drExecutionService', () => ({ createDrExecutionAndEnqueue: vi.fn() }));
+// A rebuild step also needs backup:write; these callers hold it.
+vi.mock('./aiToolsRestoreAuthorization', () => ({
+  resolveAiCallerPermissions: vi.fn(async () => ({ permissions: [{ resource: '*', action: '*' }] })),
+}));
 
 import { db } from '../db';
 import { createDrExecutionAndEnqueue } from './drExecutionService';
@@ -50,6 +54,8 @@ function auth(allowedDeviceIds?: string[], allowedSiteIds?: string[]): AuthConte
   } as unknown as AuthContext;
 }
 
+const DEV_1 = '11111111-1111-4111-8111-111111111111';
+const DEV_2 = '22222222-2222-4222-8222-222222222222';
 const PLAN = { id: 'plan-1', orgId: 'org-1', name: 'Plan', status: 'active' };
 
 /** The approved definition an execute_dr_plan action intent carries into the handler. */
@@ -65,10 +71,10 @@ function approvedContext(groups: unknown[]) {
 
 /**
  * `select()` (no cols) = plan; `select({id,siteId})` = the org device scan;
- * `select({devices})` = stored plan groups; anything else = the handler's own
- * group read.
+ * `select({devices,restoreConfig})` = stored plan groups; anything else = the
+ * handler's own group read.
  */
-function mockReads(opts: { orgDevices: Array<{ id: string; siteId: string | null }>; storedGroups: Array<{ devices: string[] }> }) {
+function mockReads(opts: { orgDevices: Array<{ id: string; siteId: string | null }>; storedGroups: Array<{ devices: string[]; restoreConfig?: unknown }> }) {
   mockDb.select.mockImplementation((cols?: any) => {
     if (cols === undefined) {
       return { from: () => ({ where: () => ({ limit: () => Promise.resolve([PLAN]) }) }) };
@@ -76,7 +82,7 @@ function mockReads(opts: { orgDevices: Array<{ id: string; siteId: string | null
     if ('id' in cols && 'siteId' in cols && Object.keys(cols).length === 2) {
       return { from: () => ({ where: () => Promise.resolve(opts.orgDevices) }) };
     }
-    if ('devices' in cols && Object.keys(cols).length === 1) {
+    if ('devices' in cols && 'restoreConfig' in cols && Object.keys(cols).length === 2) {
       return { from: () => ({ where: () => Promise.resolve(opts.storedGroups) }) };
     }
     // The plan write path: the plan row lock (FOR UPDATE) finds the plan, and
@@ -107,10 +113,10 @@ describe('execute_dr_plan — stored-device scope', () => {
 
   it('refuses a plan whose stored groups reach a sibling device at the same site', async () => {
     mockReads({
-      orgDevices: [{ id: 'dev-1', siteId: 'site-1' }, { id: 'dev-2', siteId: 'site-1' }],
-      storedGroups: [{ devices: ['dev-2'] }],
+      orgDevices: [{ id: DEV_1, siteId: 'site-1' }, { id: DEV_2, siteId: 'site-1' }],
+      storedGroups: [{ devices: [DEV_2] }],
     });
-    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth(['dev-1'], ['site-1']), approvedContext([{ devices: ['dev-2'] }])));
+    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth([DEV_1], ['site-1']), approvedContext([{ devices: [DEV_2] }])));
     expect(out.error).toBeTruthy();
     expect(out.error).not.toBe('approved_definition_required');
     expect(out.success).toBeUndefined();
@@ -119,10 +125,10 @@ describe('execute_dr_plan — stored-device scope', () => {
 
   it('refuses for a device-LESS run (allowedDeviceIds set, allowedSiteIds undefined)', async () => {
     mockReads({
-      orgDevices: [{ id: 'dev-1', siteId: 'site-1' }, { id: 'dev-2', siteId: 'site-1' }],
-      storedGroups: [{ devices: ['dev-2'] }],
+      orgDevices: [{ id: DEV_1, siteId: 'site-1' }, { id: DEV_2, siteId: 'site-1' }],
+      storedGroups: [{ devices: [DEV_2] }],
     });
-    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth(['dev-1'], undefined), approvedContext([{ devices: ['dev-2'] }])));
+    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth([DEV_1], undefined), approvedContext([{ devices: [DEV_2] }])));
     expect(out.error).toBeTruthy();
     expect(out.error).not.toBe('approved_definition_required');
     expect(createDrExecutionAndEnqueue).not.toHaveBeenCalled();
@@ -130,17 +136,32 @@ describe('execute_dr_plan — stored-device scope', () => {
 
   it('still executes a plan that only reaches the run\'s own device', async () => {
     mockReads({
-      orgDevices: [{ id: 'dev-1', siteId: 'site-1' }, { id: 'dev-2', siteId: 'site-1' }],
-      storedGroups: [{ devices: ['dev-1'] }],
+      orgDevices: [{ id: DEV_1, siteId: 'site-1' }, { id: DEV_2, siteId: 'site-1' }],
+      storedGroups: [{ devices: [DEV_1] }],
     });
-    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth(['dev-1'], ['site-1']), approvedContext([{ devices: ['dev-1'] }])));
+    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth([DEV_1], ['site-1']), approvedContext([{ devices: [DEV_1] }])));
     expect(out.success).toBe(true);
     expect(createDrExecutionAndEnqueue).toHaveBeenCalledOnce();
   });
 
+  // The rebuild host is a device the run uses only in a rehearsal of a rebuild step.
+  it.each([
+    ['failover', 'BARE_METAL_REBUILD', true],
+    ['failback', 'BARE_METAL_REBUILD', true],
+    ['failover', 'hyperv_restore', true],
+    ['rehearsal', 'hyperv_restore', true],
+    ['rehearsal', 'BARE_METAL_REBUILD', false],
+    ['rehearsal', 'bare_metal_rebuild', false],
+  ])('a %s of a %s group whose host is at another site: started = %s', async (executionType, commandType, started) => {
+    const group = { devices: [DEV_1], restoreConfig: { commandType, rebuildHostDeviceId: DEV_2 } };
+    mockReads({ orgDevices: [{ id: DEV_1, siteId: 'site-1' }, { id: DEV_2, siteId: 'site-2' }], storedGroups: [group] });
+    await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType }, auth(undefined, ['site-1']), approvedContext([group]));
+    expect(createDrExecutionAndEnqueue).toHaveBeenCalledTimes(started ? 1 : 0);
+  });
+
   it('unrestricted caller is unchanged', async () => {
-    mockReads({ orgDevices: [], storedGroups: [{ devices: ['dev-2'] }] });
-    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth(undefined, undefined), approvedContext([{ devices: ['dev-2'] }])));
+    mockReads({ orgDevices: [], storedGroups: [{ devices: [DEV_2] }] });
+    const out = JSON.parse(await handlerFor('execute_dr_plan')({ planId: 'plan-1', executionType: 'failover' }, auth(undefined, undefined), approvedContext([{ devices: [DEV_2] }])));
     expect(out.success).toBe(true);
   });
 });
@@ -150,12 +171,12 @@ describe('manage_dr_plan add_group — stored-device scope', () => {
 
   it('refuses to attach a group to a plan already reaching a sibling device', async () => {
     mockReads({
-      orgDevices: [{ id: 'dev-1', siteId: 'site-1' }, { id: 'dev-2', siteId: 'site-1' }],
-      storedGroups: [{ devices: ['dev-2'] }],
+      orgDevices: [{ id: DEV_1, siteId: 'site-1' }, { id: DEV_2, siteId: 'site-1' }],
+      storedGroups: [{ devices: [DEV_2] }],
     });
     const out = JSON.parse(await handlerFor('manage_dr_plan')(
-      { action: 'add_group', planId: 'plan-1', name: 'g', devices: ['dev-1'] },
-      auth(['dev-1'], ['site-1']),
+      { action: 'add_group', planId: 'plan-1', name: 'g', devices: [DEV_1] },
+      auth([DEV_1], ['site-1']),
     ));
     expect(out.error).toBeTruthy();
     expect(mockDb.insert).not.toHaveBeenCalled();
@@ -166,12 +187,12 @@ describe('manage_dr_plan add_group — stored-device scope', () => {
     // add_group's proposed-device check, which expects exactly the
     // submitted ids back — so the org holds only the run's own device here.
     mockReads({
-      orgDevices: [{ id: 'dev-1', siteId: 'site-1' }],
-      storedGroups: [{ devices: ['dev-1'] }],
+      orgDevices: [{ id: DEV_1, siteId: 'site-1' }],
+      storedGroups: [{ devices: [DEV_1] }],
     });
     const out = JSON.parse(await handlerFor('manage_dr_plan')(
-      { action: 'add_group', planId: 'plan-1', name: 'g', devices: ['dev-1'] },
-      auth(['dev-1'], ['site-1']),
+      { action: 'add_group', planId: 'plan-1', name: 'g', devices: [DEV_1] },
+      auth([DEV_1], ['site-1']),
     ));
     expect(out.success).toBe(true);
   });
@@ -183,10 +204,10 @@ describe('DR list reads — device-less analysis run must not take the unfiltere
   it('query_dr_plans filters for a caller with allowedDeviceIds and no allowedSiteIds', async () => {
     mockDb.select.mockImplementation((cols?: any) => {
       if (cols && 'id' in cols && 'siteId' in cols && Object.keys(cols).length === 2) {
-        return { from: () => ({ where: () => Promise.resolve([{ id: 'dev-2', siteId: 'site-1' }]) }) };
+        return { from: () => ({ where: () => Promise.resolve([{ id: DEV_2, siteId: 'site-1' }]) }) };
       }
       if (cols && 'planId' in cols && 'devices' in cols) {
-        return { from: () => ({ where: () => Promise.resolve([{ planId: 'plan-1', devices: ['dev-2'] }]) }) };
+        return { from: () => ({ where: () => Promise.resolve([{ planId: 'plan-1', devices: [DEV_2] }]) }) };
       }
       return {
         from: () => ({
@@ -196,7 +217,7 @@ describe('DR list reads — device-less analysis run must not take the unfiltere
         }),
       };
     });
-    const out = JSON.parse(await handlerFor('query_dr_plans')({}, auth(['dev-1'], undefined)));
+    const out = JSON.parse(await handlerFor('query_dr_plans')({}, auth([DEV_1], undefined)));
     expect(out.plans).toEqual([]);
     expect(JSON.stringify(out)).not.toContain('SECRET-PLAN');
   });

@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+}));
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));
 
@@ -25,7 +28,7 @@ const { getJwtClaimsMock, orgState } = vi.hoisted(() => ({
 vi.mock("@/lib/authScope", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/authScope")>("@/lib/authScope");
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) =>

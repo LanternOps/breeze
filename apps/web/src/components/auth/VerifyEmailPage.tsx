@@ -262,9 +262,10 @@ export default function VerifyEmailPage() {
 
   const errorCopy = {
     invalid: {
-      title: t('verifyEmail.errors.invalid.title', { defaultValue: 'This link is invalid' }),
+      title: t('verifyEmail.errors.invalid.title', { defaultValue: 'This link has expired' }),
       body: t('verifyEmail.errors.invalid.body', {
-        defaultValue: 'The verification link is not recognized. Sign in and request a new one from your account settings.',
+        defaultValue:
+          'This verification link has expired or was replaced by a newer one. If you were signing up, start your sign-up again. If you already have an account, sign in to request a new link.',
       }),
     },
     network: {
@@ -295,6 +296,13 @@ export default function VerifyEmailPage() {
           ? t('verifyEmail.signInToRequestNewLink', { defaultValue: 'Sign in to request a new link' })
           : t('common.goToSignIn', { defaultValue: 'Go to sign in' })}
       </a>
+      {showResendLink && (
+        // A sign-up link that no longer opens leaves its holder with no
+        // account to sign in to; starting over is their way back.
+        <a href="/register-partner" className="block text-center text-sm font-medium text-primary hover:underline">
+          {t('verifyEmail.startSignupAgain', { defaultValue: 'Start sign-up again' })}
+        </a>
+      )}
     </div>
   );
 }

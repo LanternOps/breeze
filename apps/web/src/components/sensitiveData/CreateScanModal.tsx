@@ -1,11 +1,18 @@
 import '@/lib/i18n';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
-import { fetchWithAuth } from '../../stores/auth';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { rowsIn } from '../security/readListBody';
+import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { ActionError, runAction } from '@/lib/runAction';
+import { formatNumber } from '@/lib/i18n/format';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, readBody, useRead } from '../shared/states';
 import { DETECTION_CLASSES } from './constants';
 
 type Policy = {
@@ -15,6 +22,12 @@ type Policy = {
   isActive: boolean;
 };
 
+interface StartedScans {
+  scans?: Array<{ id: string; deviceId: string; orgId: string }>;
+  /** Asked for, but not the person's to scan or no longer there. */
+  skippedDeviceIds?: string[];
+}
+
 type CreateScanModalProps = {
   onClose: () => void;
   onCreated: (scans: Array<{ id: string; deviceId: string; orgId: string }>) => void;
@@ -22,7 +35,6 @@ type CreateScanModalProps = {
 
 export default function CreateScanModal({ onClose, onCreated }: CreateScanModalProps) {
   const { t } = useTranslation('security');
-  const [policies, setPolicies] = useState<Policy[]>([]);
   const [policyId, setPolicyId] = useState('');
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -31,16 +43,15 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
-  useEffect(() => {
-    fetchWithAuth('/sensitive-data/policies')
-      .then(async (res) => {
-        if (res.ok) {
-          const json = await res.json();
-          setPolicies((json.data ?? []).filter((p: Policy) => p.isActive));
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const dirty = deviceIds.length > 0;
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
+
+  const policyRead = useRead('/sensitive-data/policies', async (url, signal) => {
+    const json = await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }));
+    return rowsIn(json.data).filter((p) => p.isActive);
+  });
+  const policies = policyRead.data ?? [];
 
   const toggleClass = (cls: string) => {
     setDetectionClasses((prev) => {
@@ -85,31 +96,23 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
       if (policyId) body.policyId = policyId;
       else if (detectionClasses.length > 0) body.detectionClasses = detectionClasses;
 
-      const res = await fetchWithAuth('/sensitive-data/scan', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const json = await runAction<{ data?: StartedScans }>({
+        request: () => fetchWithAuth('/sensitive-data/scan', { method: 'POST', body: JSON.stringify(body) }),
+        errorFallback: t('sensitiveDataCreateScanModal.errors.createScan'),
+        successMessage: ({ data }) => {
+          const skipped = data?.skippedDeviceIds?.length ?? 0;
+          const outcome = skipped > 0 ? 'skipped' : 'scans';
+          return t(/* i18n-dynamic */ `sensitiveDataCreateScanModal.started.${outcome}`, {
+            scans: formatNumber(data?.scans?.length ?? 0),
+            skipped: formatNumber(skipped),
+          });
+        },
+        onUnauthorized: handleSessionExpired,
       });
-
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(
-          json.error ||
-            t('sensitiveDataCreateScanModal.errors.createScan', {
-              defaultValue: 'Failed to create scan',
-            }),
-        );
-      }
-
-      const json = await res.json();
       onCreated(json.data?.scans ?? []);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t('sensitiveDataCreateScanModal.errors.createScan', {
-              defaultValue: 'Failed to create scan',
-            }),
-      );
+      if (err instanceof ActionError && err.status === 401) return;
+      setError(err instanceof Error ? err.message : t('sensitiveDataCreateScanModal.errors.createScan'));
     } finally {
       setSubmitting(false);
     }
@@ -118,7 +121,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   return (
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={requestClose}
       title={t('sensitiveDataCreateScanModal.title', { defaultValue: 'Create Scan' })}
       className="p-6"
     >
@@ -126,7 +129,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
           <h2 className="text-lg font-semibold">
             {t('sensitiveDataCreateScanModal.title', { defaultValue: 'Create Scan' })}
           </h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
+          <button type="button" onClick={requestClose} className="rounded-md p-1 hover:bg-muted">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -134,12 +137,14 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
         <div className="mt-4 space-y-4">
           {/* Policy selector */}
           <div>
-            <label className="text-sm font-medium">
+            <StateRegion label={t('sensitiveDataCreateScanModal.form.policyOptional')}>
+            <label className="text-sm font-medium" htmlFor="sensitive-scan-policy">
               {t('sensitiveDataCreateScanModal.form.policyOptional', {
                 defaultValue: 'Policy (optional)',
               })}
             </label>
             <select
+              id="sensitive-scan-policy"
               value={policyId}
               onChange={(e) => setPolicyId(e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
@@ -151,6 +156,22 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
               </option>
               {policies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
+            {policyRead.error?.kind === 'forbidden' && (
+              <p role="alert" className="mt-1 text-xs text-destructive" data-testid="sensitive-scan-policies-denied">
+                {t('sensitiveDataCreateScanModal.errors.policiesDenied')}
+              </p>
+            )}
+            {policyRead.error && policyRead.error.kind !== 'forbidden' && (
+              <div className="mt-1">
+                <ReadFailed
+                  message={t('sensitiveDataCreateScanModal.errors.policiesLoadFailed')}
+                  onRetry={policyRead.reload}
+                  testId="sensitive-scan-policies-failed"
+                  retryTestId="sensitive-scan-policies-retry"
+                />
+              </div>
+            )}
+            </StateRegion>
           </div>
 
           {/* Devices */}
@@ -207,7 +228,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
           )}
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+            <button type="button" onClick={requestClose} className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted">
               {t('common:actions.cancel', { defaultValue: 'Cancel' })}
             </button>
             <button
@@ -226,6 +247,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
             </button>
           </div>
         </div>
+      {discardDialog}
     </Dialog>
   );
 }

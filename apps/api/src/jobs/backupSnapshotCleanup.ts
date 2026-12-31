@@ -17,6 +17,7 @@
 import * as dbModule from '../db';
 import { backupSnapshots } from '../db/schema';
 import { cleanupExpiredSnapshots, sweepUnreferencedBackupObjects } from './backupRetention';
+import { recordBackupGcUnrecorded } from '../services/backupMetrics';
 import { captureException } from '../services/sentry';
 
 const { db } = dbModule;
@@ -37,6 +38,7 @@ export type BackupSnapshotCleanupOptions = {
   gcDeadlineMs?: number;
   retentionCursor?: string | null;
   gcCursor?: string | null;
+  onGcCapReached?: (cap: number) => void;
   // Called once per run with where the next run should resume, before the
   // run fails for a per-row delete failure, so a failed run still advances.
   saveCursors?: (cursors: BackupSnapshotCleanupCursors) => Promise<void>;
@@ -64,6 +66,8 @@ export type BackupSnapshotCleanupResult = {
   // D18 W02: abandoned orphan-manifest prefixes reclaimed this run
   // (best-effort observability metric, no DB row to confirm against).
   gcOrphansSwept: number;
+  /** Null: the sweep did not look at every storage. */
+  gcUnrecordedKept: number | null;
   // D18 W02: identities that ran today's (pre-D18) algorithm only this run
   // (legacy helper and/or unresolved NULL-storage_identity rows).
   gcDeferredIdentities: number;
@@ -162,6 +166,7 @@ export async function processCleanupExpiredSnapshots(
   let gcBlockedIdentities = 0;
   let gcRetiredSwept = 0;
   let gcOrphansSwept = 0;
+  let gcUnrecordedKept: number | null = null;
   let gcDeferredIdentities = 0;
   let gcUnreachableIdentities = 0;
   // A sweep that throws keeps the previous place, so the next run retries it.
@@ -170,15 +175,18 @@ export async function processCleanupExpiredSnapshots(
     const gcResult = await sweepUnreferencedBackupObjects({
       deadlineMs: options.gcDeadlineMs,
       resumeCursor: options.gcCursor ?? null,
+      onCapReached: options.onGcCapReached,
     });
     gcDeleted = gcResult.deleted;
     gcSkippedIdentities = gcResult.skippedIdentities;
     gcBlockedIdentities = gcResult.blockedIdentities;
     gcRetiredSwept = gcResult.retiredSwept;
     gcOrphansSwept = gcResult.orphansSwept;
+    gcUnrecordedKept = gcResult.unrecordedKept;
     gcDeferredIdentities = gcResult.deferredIdentities;
     gcUnreachableIdentities = gcResult.unreachableIdentities;
     gcCursor = gcResult.resumeCursor ?? null;
+    if (gcUnrecordedKept !== null) recordBackupGcUnrecorded(gcUnrecordedKept);
   } catch (err) {
     console.error('[BackupWorker] Backup object GC sweep failed — retention run still succeeded:', err);
     captureException(err instanceof Error ? err : new Error(String(err)));
@@ -217,7 +225,7 @@ export async function processCleanupExpiredSnapshots(
   return {
     deleted, skipped, prunedByMaxVersions, failed,
     gcDeleted, gcSkippedIdentities, gcBlockedIdentities,
-    gcRetiredSwept, gcOrphansSwept, gcDeferredIdentities, gcUnreachableIdentities,
+    gcRetiredSwept, gcOrphansSwept, gcUnrecordedKept, gcDeferredIdentities, gcUnreachableIdentities,
     ...(retentionDeferredOrgs > 0 ? { retentionDeferredOrgs } : {}),
   };
 }

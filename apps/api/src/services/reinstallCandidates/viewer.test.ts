@@ -55,8 +55,12 @@ describe('canViewReattachSource', () => {
   it('a parked source is seen by a full partner admin of its partner only', () => {
     expect(canViewReattachSource(viewer(), parkedSource)).toBe(true);
     expect(canViewReattachSource(viewer({ partnerId: 'partner-2' }), parkedSource)).toBe(false);
-    // A technician limited to selected orgs: not until wave H's switch.
+    // A technician limited to selected orgs: only while the partner's
+    // technician-triage switch is on (§9, wave H).
     expect(canViewReattachSource(viewer({ partnerOrgAccess: 'selected' }), parkedSource)).toBe(false);
+    expect(canViewReattachSource(viewer({ partnerOrgAccess: 'selected' }), parkedSource, true)).toBe(true);
+    expect(canViewReattachSource(viewer({ partnerOrgAccess: 'selected', partnerId: 'partner-2' }), parkedSource, true)).toBe(false);
+    expect(canViewReattachSource(viewer({ partnerOrgAccess: 'none' }), parkedSource, true)).toBe(false);
     // An organization user never sees the holding area.
     expect(canViewReattachSource(viewer({ scope: 'organization', partnerOrgAccess: null }), parkedSource)).toBe(false);
   });

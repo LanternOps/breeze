@@ -14,6 +14,10 @@ export function verifyDepsFromBytes(fetchObject: FetchObject): AttestationVerify
   return {
     ...defaultVerifyDeps,
     fetchObject,
+    createPartSizeReader: (provider, orgId) => async key => (await fetchObject({
+      orgId, configId: provider.configId, provider: provider.type, providerConfig: provider.config,
+      key, maxBytes: Number.MAX_SAFE_INTEGER,
+    })).byteLength,
     openObject: async (args) => {
       const bytes = await fetchObject(args);
       if (bytes.byteLength > args.maxBytes) throw new BackupObjectTooLargeError(args.key, bytes.byteLength, args.maxBytes);

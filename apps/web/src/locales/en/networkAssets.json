@@ -1,0 +1,129 @@
+{
+  "object": "network assets",
+  "tableLabel": "Network assets",
+  "columns": {
+    "name": "Name",
+    "organization": "Organization",
+    "site": "Site",
+    "type": "Type",
+    "ip": "IP address",
+    "mac": "MAC address",
+    "manufacturer": "Manufacturer",
+    "model": "Model",
+    "approval": "Approval",
+    "monitoring": "Monitoring",
+    "collection": "Collection",
+    "reachability": "Reachability",
+    "snmp": "SNMP",
+    "checks": "Network checks",
+    "lastSeen": "Last seen",
+    "linkedDevice": "Linked device",
+    "profile": "Profile",
+    "tags": "Tags",
+    "supplies": "Supplies",
+    "lowest": "Lowest supply",
+    "runsOut": "Runs out",
+    "pages": "Pages in 30 days",
+    "lastReading": "Last reading"
+  },
+  "cells": {
+    "orgAndSite": "{{organization}} · {{site}}",
+    "nameInOrg": "{{name}}, {{organization}}",
+    "neverSeen": "Never seen. Added {{when}}",
+    "never": "Never",
+    "checksOf": "{{active}} of {{total}} active",
+    "snmpLine": "SNMP {{version}}, every {{interval}}",
+    "lastPoll": "Last poll {{when}}",
+    "historyMissing": "The supply history is too long to read, so no run-out date is known",
+    "reachabilityLine": "{{state}} · {{source}} · {{when}}",
+    "reachabilityNoSort": "Reachability is worked out when the list is read, so it cannot be sorted or filtered"
+  },
+  "reachability": {
+    "responding": "Responding",
+    "not_responding": "Not responding",
+    "unverified": "Unverified",
+    "sources": {
+      "network_check": "network check",
+      "probe": "check now",
+      "scan": "scan",
+      "unifi": "UniFi",
+      "snmp": "SNMP"
+    }
+  },
+  "approval": {
+    "pending": "Pending",
+    "approved": "Approved",
+    "dismissed": "Dismissed"
+  },
+  "monitoring": {
+    "active": "Active",
+    "paused": "Paused",
+    "none": "Not monitored"
+  },
+  "collection": {
+    "failing": "Failing",
+    "no_agent": "No agent at the site",
+    "no_template": "No template",
+    "partial": "Partial",
+    "never_polled": "Not polled yet",
+    "paused": "Paused",
+    "collecting": "Collecting",
+    "not_configured": "Not configured"
+  },
+  "filters": {
+    "category": "Network assets",
+    "network": "Network",
+    "noAddress": "No address",
+    "outside": "Outside the scanned networks",
+    "linked": "Linked to a device",
+    "unknownProfile": "Unknown profile",
+    "networkOfOrg": "{{range}}, {{organization}}",
+    "printerState": "Printer state",
+    "runsOutWithin": "Runs out within (days)",
+    "searchPlaceholder": "Search name, host name, IP, MAC, manufacturer or model",
+    "searchPrintersPlaceholder": "Search name, organization, site, model, serial number or IP"
+  },
+  "tiles": {
+    "pending": "Pending",
+    "approved": "Approved",
+    "dismissed": "Dismissed",
+    "pendingOfType": "Pending: {{type}}",
+    "configured": "Monitored",
+    "active": "Active",
+    "paused": "Paused",
+    "attention": "Collection needs attention",
+    "unknownCount": "The number could not be loaded"
+  },
+  "actions": {
+    "approve": "Approve",
+    "dismiss": "Dismiss",
+    "overCap": "Choose at most {{count}} assets",
+    "oneCustomer": "Dismiss the assets of one organization at a time",
+    "confirmTitle": "Approve the assets of several organizations?",
+    "confirmLine": "{{organization}}: {{count}}",
+    "confirmNote": "All of them are approved, or none.",
+    "approved_one": "{{count}} asset approved",
+    "approved_other": "{{count}} assets approved",
+    "dismissed_one": "{{count}} asset dismissed",
+    "dismissed_other": "{{count}} assets dismissed",
+    "approvedSome": "{{changed}} of {{total}} assets approved. The others were not changed.",
+    "dismissedSome": "{{changed}} of {{total}} assets dismissed. The others were not changed.",
+    "approvedUncounted": "The selected assets were approved",
+    "dismissedUncounted": "The selected assets were dismissed",
+    "approveFailed": "The selected assets could not be approved",
+    "dismissFailed": "The selected assets could not be dismissed",
+    "approveUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were approved. The list is being read again: check it before you try again.",
+    "dismissUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were dismissed. The list is being read again: check it before you try again."
+  },
+  "pages": {
+    "chooseOrgForTab": "Choose an organization to see this tab",
+    "chooseOrgToAdd": "Choose an organization to add a network asset",
+    "chooseOrgToScan": "Choose an organization to start a scan",
+    "chooseOrgForUse": "Choose an organization to see it",
+    "useUnknown": "Choose an organization to see who uses this template before you delete it",
+    "monitored": "Monitored",
+    "allDiscovered": "All discovered",
+    "emptyDiscovery": "No network assets yet",
+    "emptyMonitoring": "No monitored network assets"
+  }
+}

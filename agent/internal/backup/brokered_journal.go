@@ -39,10 +39,9 @@ func (m *BackupManager) bindBrokeredJournal(ctx context.Context, journal *snapsh
 			mode, resumeErr := issuer.ResumeSnapshot(ctx, journal.snapshotID)
 			switch {
 			case resumeErr == nil && mode == providers.ResumeReadOnlyCompletion:
-				// Nothing will be written: the journal keeps the bindings
-				// of the job that published the snapshot, so its manifest
-				// is adopted — and attested only when it was this job's.
-				log.Info("interrupted snapshot is already published; reporting it", "snapshotId", journal.snapshotID)
+				// Keep the original bindings. Read access alone does not
+				// establish which job published this snapshot.
+				log.Info("The interrupted snapshot is read-only. Breeze will check whether this job published it.", "snapshotId", journal.snapshotID)
 				return true, nil
 			case resumeErr == nil:
 				takeover := mode == providers.ResumeTakeover

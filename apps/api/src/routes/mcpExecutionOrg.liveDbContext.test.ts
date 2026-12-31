@@ -89,7 +89,7 @@ describe('liveResolveDeviceOrg DB context (#8798)', () => {
   it('with no context held, reads the device inside a short context built from the caller\'s auth', async () => {
     const auth = partnerAuth();
 
-    await expect(resolve(auth)).resolves.toEqual({ orgId: DEVICE_ORG });
+    await expect(resolve(auth)).resolves.toEqual({ orgId: DEVICE_ORG, deviceOrgId: DEVICE_ORG });
 
     expect(dbAccessContextFromAuth).toHaveBeenCalledWith(auth);
     const callerContext = vi.mocked(dbAccessContextFromAuth).mock.results[0]!.value;
@@ -105,7 +105,7 @@ describe('liveResolveDeviceOrg DB context (#8798)', () => {
     state.held = true;
     state.active = { ambientRequestContext: true };
 
-    await expect(resolve(partnerAuth())).resolves.toEqual({ orgId: DEVICE_ORG });
+    await expect(resolve(partnerAuth())).resolves.toEqual({ orgId: DEVICE_ORG, deviceOrgId: DEVICE_ORG });
 
     expect(withDbAccessContext).not.toHaveBeenCalled();
     expect(state.seenDuringRead).toEqual([{ ambientRequestContext: true }]);

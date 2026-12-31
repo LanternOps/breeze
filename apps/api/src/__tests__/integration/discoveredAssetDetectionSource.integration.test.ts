@@ -440,7 +440,7 @@ describe('2026-08-20-discovered-asset-detection-source.sql backfill (#3187)', ()
 
     const [integration] = await db
       .insert(unifiIntegrations)
-      .values({ partnerId: partner.id, apiKeyEncrypted: 'test-backfill-key' })
+      .values({ partnerId: partner.id })
       .returning({ id: unifiIntegrations.id });
 
     const [mapping] = await db

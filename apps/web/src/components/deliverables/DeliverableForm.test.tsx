@@ -99,6 +99,20 @@ describe('DeliverableForm contract picker', () => {
     expect(fetcher.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
 
+  it('says that the choice is cut, and where to file it under another contract', () => {
+    const form = (contractsTotal?: number) => (
+      <DeliverableForm fetcher={makeFetcher()} orgId="org-1" contractOptions={OPTIONS} contractsTotal={contractsTotal} onSaved={vi.fn()} onCancel={vi.fn()} />
+    );
+    const { rerender } = render(form(134));
+    const note = screen.getByTestId('deliverable-form-contracts-cut');
+    expect(note).toHaveTextContent("Showing 1 of 134 contracts. For another one, add the deliverable on that contract's page.");
+    expect(screen.getByTestId('deliverable-form-contract')).toHaveAccessibleDescription(note.textContent!);
+    rerender(form(1));
+    expect(screen.queryByTestId('deliverable-form-contracts-cut')).toBeNull();
+    rerender(form());
+    expect(screen.queryByTestId('deliverable-form-contracts-cut')).toBeNull();
+  });
+
   it('POSTs the chosen contract id once the options are loaded', async () => {
     const fetcher = makeFetcher();
     const onSaved = vi.fn();

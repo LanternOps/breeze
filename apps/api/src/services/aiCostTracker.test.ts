@@ -1441,6 +1441,22 @@ describe('updateBudget', () => {
     expect(mockDb.insert).not.toHaveBeenCalled();
     expect(capture.updateSet?.approvalMode).toBe('action_plan');
   });
+
+  it('null puts every column that holds no null back to its default, and clears the others', async () => {
+    const capture = setupBudgetDbMocks({ orgId: 'org-budget-5' });
+
+    await updateBudget('org-budget-5', {
+      enabled: null, monthlyBudgetCents: null, dailyBudgetCents: null, maxTurnsPerSession: null,
+      messagesPerMinutePerUser: null, messagesPerHourPerOrg: null, approvalMode: null,
+      alertThresholdPercents: null, toolRateLimitMultiplier: null,
+    });
+
+    expect(capture.updateSet).toMatchObject({
+      enabled: true, monthlyBudgetCents: null, dailyBudgetCents: null, maxTurnsPerSession: 50,
+      messagesPerMinutePerUser: 20, messagesPerHourPerOrg: 200, approvalMode: 'per_step',
+      alertThresholdPercents: null, toolRateLimitMultiplier: 1,
+    });
+  });
 });
 
 describe('getAggregateUsageSummary (#9667)', () => {

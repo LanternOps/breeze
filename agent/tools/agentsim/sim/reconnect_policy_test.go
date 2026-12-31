@@ -204,3 +204,47 @@ func TestDrainHintLapsClampsAndIsConsumedOnce(t *testing.T) {
 		t.Fatalf("a lapsed hint must not apply, got %s", got)
 	}
 }
+
+// W5c (#14262): the API's draining process sends the hint as a frame before it
+// closes the socket. The simulator honours it the way the agent does
+// (internal/websocket/drain.go parseDrainHint): integers only, first one wins.
+func TestServerDrainFrameSetsTheHint(t *testing.T) {
+	fakeClock(t, 0)
+	cfg := DefaultConfig()
+	cfg.Agents = 1
+	s := sessions(&cfg)[0]
+	s.handle([]byte(`{"type":"drain","reconnectWithinMs":120000,"reason":"api-drain"}`))
+	s.handle([]byte(`{"type":"drain","reconnectWithinMs":5000}`)) // the first hint on a socket wins
+	if got := s.takeDrain(); got != 120*time.Second {
+		t.Fatalf("hint after a drain frame %s, want 120s", got)
+	}
+	for _, bad := range []string{
+		`{"type":"drain"}`,
+		`{"type":"drain","reconnectWithinMs":null}`,
+		`{"type":"drain","reconnectWithinMs":"120000"}`,
+		`{"type":"drain","reconnectWithinMs":1.5}`,
+		`{"type":"drain","reconnectWithinMs":1e3}`,
+		`{"type":"drain","reconnectWithinMs":-1}`,
+		`{"type":"drain","reconnectWithinMs":true}`,
+	} {
+		s.handle([]byte(bad))
+		if got := s.takeDrain(); got != -1 {
+			t.Fatalf("%s set a hint of %s; the agent ignores it", bad, got)
+		}
+	}
+	s.handle([]byte(`{"type":"drain","reconnectWithinMs":3600000}`))
+	if got := s.takeDrain(); got != agentws.MaxDrainWithin {
+		t.Fatalf("hint %s, want the clamp %s", got, agentws.MaxDrainWithin)
+	}
+}
+
+func TestPreW09AgentIgnoresTheServerDrainFrame(t *testing.T) {
+	fakeClock(t, 0)
+	cfg := DefaultConfig()
+	cfg.Agents, cfg.PreW09Fraction = 1, 1
+	s := sessions(&cfg)[0]
+	s.handle([]byte(`{"type":"drain","reconnectWithinMs":120000}`))
+	if got := s.takeDrain(); got != -1 {
+		t.Fatalf("a pre-W09 agent took a hint of %s", got)
+	}
+}

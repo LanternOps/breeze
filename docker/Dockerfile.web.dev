@@ -17,6 +17,7 @@ COPY apps/web/package.json ./apps/web/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/extension-web-sdk/package.json ./packages/extension-web-sdk/
 COPY packages/document-ui/package.json ./packages/document-ui/
+COPY packages/remote-desktop-ui/package.json ./packages/remote-desktop-ui/
 
 # Install all dependencies (including devDependencies for development)
 RUN pnpm install
@@ -26,6 +27,7 @@ COPY apps/web ./apps/web
 COPY packages/shared ./packages/shared
 COPY packages/extension-web-sdk ./packages/extension-web-sdk
 COPY packages/document-ui ./packages/document-ui
+COPY packages/remote-desktop-ui ./packages/remote-desktop-ui
 
 # Set working directory to web
 WORKDIR /app/apps/web

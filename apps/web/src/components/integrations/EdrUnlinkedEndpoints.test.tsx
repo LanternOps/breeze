@@ -17,12 +17,21 @@ const endpoint = {
   health: "healthy", lastSeenAt: "2026-09-15T11:50:00.000Z", breezeDeviceId: null,
 };
 
+const device = { id: "dev-450", hostname: "ZZ-450", displayName: null, osType: "windows", status: "online", siteId: "s1", orgId: "org-1" };
+/** The server's search: the device is far behind the first page, so only a search finds it. */
+function deviceOptions(url: string) {
+  const params = new URL(url, "http://x").searchParams;
+  const found = params.get("search") === "ZZ-450" || params.get("includeIds") === "dev-450";
+  const data = found ? [device] : [{ ...device, id: "dev-1", hostname: "WS-01" }];
+  return res({ data, page: { nextCursor: found ? null : "c", hasMore: !found, total: found ? 1 : 450 } });
+}
+
 function route(endpoints: unknown[] = [endpoint]) {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const method = (init as RequestInit | undefined)?.method ?? "GET";
     if (url.startsWith("/edr/endpoints?")) return res({ data: endpoints });
-    if (url.startsWith("/devices?")) return res({ data: [{ id: "dev-1", hostname: "WS-01", displayName: null }] });
+    if (url.startsWith("/devices/options?")) return deviceOptions(url);
     if (method === "PUT") return res({ data: {} });
     return res({});
   });
@@ -75,19 +84,48 @@ describe("EdrUnlinkedEndpoints", () => {
     );
   });
 
-  it("links an endpoint to a device of its org", async () => {
+  it("finds a device beyond the first page by searching on the server, and links it", async () => {
     render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
-    const select = await screen.findByTestId("edr-endpoint-device-ep-1");
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/devices?orgId=org-1&limit=200"));
-    await screen.findByRole("option", { name: "WS-01" });
-    fireEvent.change(select, { target: { value: "dev-1" } });
-    fireEvent.click(screen.getByTestId("edr-endpoint-link-ep-1"));
+    fireEvent.click(await screen.findByTestId("edr-endpoint-link-ep-1"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Link ws-01 to a device");
+    await screen.findByRole("radio", { name: /WS-01/ });
+    expect(screen.getByTestId("edr-endpoint-link-confirm")).toBeDisabled();
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ZZ-450" } });
+    fireEvent.click(await screen.findByRole("radio", { name: /ZZ-450/ }));
+    const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/devices/options?"));
+    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.every((url) => url.includes("orgId=org-1"))).toBe(true);
+
+    await waitFor(() => expect(screen.getByTestId("edr-endpoint-link-confirm")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("edr-endpoint-link-confirm"));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/edr/endpoints/ep-1/link",
-        expect.objectContaining({ method: "PUT", body: JSON.stringify({ deviceId: "dev-1" }) }),
+        expect.objectContaining({ method: "PUT", body: JSON.stringify({ deviceId: "dev-450" }) }),
       ),
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("reads no devices until somebody links an endpoint", async () => {
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    await screen.findByTestId("edr-endpoint-row-ep-1");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/devices"))).toBe(false);
+  });
+
+  it("keeps the dialog open when the server refuses the link", async () => {
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    fireEvent.click(await screen.findByTestId("edr-endpoint-link-ep-1"));
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "ZZ-450" } });
+    fireEvent.click(await screen.findByRole("radio", { name: /ZZ-450/ }));
+    await waitFor(() => expect(screen.getByTestId("edr-endpoint-link-confirm")).toBeEnabled());
+    fetchMock.mockImplementation(async (input) =>
+      String(input).startsWith("/devices/options?") ? deviceOptions(String(input)) : res({ error: "already linked" }, false, 409));
+    fireEvent.click(screen.getByTestId("edr-endpoint-link-confirm"));
+    await waitFor(() => expect(screen.getByTestId("edr-endpoint-link-confirm")).toBeEnabled());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("renders a read-only list without link controls when canManage is false", async () => {
@@ -101,43 +139,5 @@ describe("EdrUnlinkedEndpoints", () => {
     render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
     expect(await screen.findByTestId("edr-endpoints-error")).toBeInTheDocument();
     expect(screen.queryByTestId("edr-endpoints-empty")).toBeNull();
-  });
-
-  it("shows a truncation hint when more devices exist than were returned", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.startsWith("/edr/endpoints?")) return res({ data: [endpoint] });
-      if (url.startsWith("/devices?"))
-        return res({ data: [{ id: "dev-1", hostname: "WS-01", displayName: null }], pagination: { total: 450, limit: 200, nextCursor: "c" } });
-      return res({});
-    });
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
-    expect(await screen.findByTestId("edr-endpoint-devices-truncated")).toBeInTheDocument();
-  });
-
-  it("does not show the truncation hint when all devices were returned", async () => {
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
-    await screen.findByRole("option", { name: "WS-01" });
-    expect(screen.queryByTestId("edr-endpoint-devices-truncated")).toBeNull();
-  });
-
-  it("does not cache a failed device fetch permanently (retry works)", async () => {
-    let fail = true;
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.startsWith("/edr/endpoints?")) return res({ data: [endpoint] });
-      if (url.startsWith("/devices?")) {
-        return fail ? res({ error: "x" }, false, 500) : res({ data: [{ id: "dev-1", hostname: "WS-01", displayName: null }] });
-      }
-      return res({});
-    });
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
-    const retry = await screen.findByTestId("edr-endpoint-devices-retry-ep-1");
-    expect(errSpy).toHaveBeenCalled();
-    fail = false;
-    fireEvent.click(retry);
-    await screen.findByRole("option", { name: "WS-01" });
-    errSpy.mockRestore();
   });
 });

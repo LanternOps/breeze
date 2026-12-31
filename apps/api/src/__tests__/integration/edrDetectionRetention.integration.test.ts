@@ -2,7 +2,8 @@
  * EDR provider framework W02 (#8164 / #8166) — detection retention against real
  * Postgres. One pass of the prune must delete only terminal (resolved /
  * dismissed / false_positive / mitigated) detections older than 180 days, aged
- * by COALESCE(resolved_at, last_vendor_update_at, updated_at); `open`,
+ * by COALESCE(resolved_at, last_vendor_update_at, updated_at) and never sooner
+ * than 180 days after Breeze last received the row (updated_at); `open`,
  * `in_progress` and `unknown` survive however old. Tombstones follow the same
  * status/age rule.
  */
@@ -46,7 +47,11 @@ const SPECS: Spec[] = [
   // COALESCE precedence: resolved_at wins over a much older updated_at.
   { key: 'resolved-recent-resolvedAt-old-updatedAt', status: 'resolved', resolvedAt: ago(10), updatedAt: ago(400), keep: true },
   // resolved_at NULL falls through to last_vendor_update_at, then updated_at.
-  { key: 'resolved-null-resolvedAt-old-vendorUpdate', status: 'resolved', resolvedAt: null, lastVendorUpdateAt: ago(200), updatedAt: ago(1), keep: false },
+  { key: 'resolved-null-resolvedAt-old-vendorUpdate-old-receipt', status: 'resolved', resolvedAt: null, lastVendorUpdateAt: ago(200), updatedAt: ago(190), keep: false },
+  // Vendor-supplied times far in the past do not prune a row Breeze received recently.
+  { key: 'resolved-null-resolvedAt-old-vendorUpdate-recent-receipt', status: 'resolved', resolvedAt: null, lastVendorUpdateAt: ago(200), updatedAt: ago(1), keep: true },
+  { key: 'resolved-vendor-times-years-ago-recent-receipt', status: 'resolved', resolvedAt: ago(3650), lastVendorUpdateAt: ago(3650), updatedAt: ago(1), keep: true },
+  { key: 'dismissed-181d-received-179d', status: 'dismissed', resolvedAt: ago(181), updatedAt: ago(179), keep: true },
   { key: 'resolved-null-both-old-updatedAt', status: 'resolved', resolvedAt: null, lastVendorUpdateAt: null, updatedAt: ago(200), keep: false },
   { key: 'resolved-null-both-recent-updatedAt', status: 'resolved', resolvedAt: null, lastVendorUpdateAt: null, updatedAt: ago(5), keep: true },
   // Tombstones (detached_at NOT NULL) follow the same status/age rule.

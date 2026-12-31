@@ -63,7 +63,7 @@ func newOrderingTestHeartbeat(t *testing.T, status int, bodies chan<- map[string
 	}))
 	t.Cleanup(server.Close)
 
-	return NewWithVersion(&config.Config{
+	return newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		AuthToken: "token",
 		ServerURL: server.URL,
@@ -319,7 +319,7 @@ func TestSendConfigurationChangesSerializesOverlappingCycles(t *testing.T) {
 	}))
 	defer server.Close()
 
-	h := NewWithVersion(&config.Config{
+	h := newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		AuthToken: "token",
 		ServerURL: server.URL,
@@ -414,7 +414,7 @@ func TestSendPolicyStateRegistryEndpoint(t *testing.T) {
 			}))
 			defer server.Close()
 
-			h := NewWithVersion(&config.Config{
+			h := newFullHeartbeat(t, &config.Config{
 				AgentID:   "agent-1",
 				AuthToken: "token",
 				ServerURL: server.URL,

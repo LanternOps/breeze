@@ -43,14 +43,14 @@
 // cycle with DeviceList is fine: `import type` is erased.) Keep every import in
 // this module type-only. See isCommandQueueable.
 import type { useTranslation } from 'react-i18next';
-import type { DeviceStatus } from './DeviceList';
+import type { DeviceStatus } from './deviceTypes';
 
 /**
  * Can this device still accept a QUEUED agent command?
  *
  * The single source of truth for that question — used by the DeviceList row menu,
  * the grid card (DeviceCard), the bulk bar (DevicesPage) AND the device page
- * action bar (DeviceActions, Run Script only — #13116). Keeping one named
+ * action bar (DeviceActions: Run Script #13116, Reboot #14905). Keeping one named
  * predicate is the point: the false "must be online" premise spread precisely
  * because the check was re-derived by hand in each new surface (DeviceActions →
  * row menu → bulk bar).
@@ -64,13 +64,18 @@ export function isCommandQueueable(status: string): boolean {
   return status !== 'decommissioned';
 }
 
+/** Whether a queued command waits for the device's next check-in, which its label and question then say. */
+export function waitsForCheckIn(status: string): boolean {
+  return status !== 'online' && isCommandQueueable(status);
+}
+
 /**
  * Bulk actions that dispatch an agent command, which the API refuses for a
  * DECOMMISSIONED device (it has no agent, and never will again). Every other
  * status — `offline` included — is queued and runs on reconnect, so those devices
  * deliberately stay in the batch.
  *
- * `shutdown` / `lock` / `reboot_safe_mode` have no bulk button today, but
+ * `shutdown` / `reboot_safe_mode` have no bulk button today, but
  * runBulkAction's switch already routes them through sendBulkCommand, so they are
  * classified up front: wiring a button later must not silently skip the gate.
  *
@@ -92,6 +97,12 @@ export function isCommandQueueable(status: string): boolean {
  * is not. Un-gating this reintroduces the doomed-request bug (#3987 fix wave):
  * select several already-removed devices, hit "Remove Selected", and every one
  * of them 400s into a "Bulk Remove Failed" toast instead of being skipped.
+ *
+ * `wake`, `maintenance-on` and `deploy-software` are here because the API also
+ * refuses them for a removed device: wake and maintenance with a per-device
+ * `DECOMMISSIONED` failure, a deployment with a failed result per device. None
+ * may ever be gated on `online`: wake exists to reach a device that is NOT
+ * running, and the other two act on an offline device as well.
  */
 export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
   'reboot',
@@ -101,6 +112,9 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
   'run-script',
   'send-message',
   'decommission',
+  'wake',
+  'maintenance-on',
+  'deploy-software',
 ]);
 
 /**
@@ -109,14 +123,9 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
  * one set or the other, so a future "gate everything that touches a device" sweep
  * can't quietly break them.
  *
- *   wake            — NOT gated here, on two separate grounds. Keep them apart:
- *                     (a) it must never be gated on `online` — it exists precisely
- *                         to reach a device that is NOT running. That's the trap a
- *                         "gate everything" sweep falls into; pinned by test.
- *                     (b) it is not gated on `decommissioned` either — see the NOTE
- *                         below. That one is a deferral, not a principle.
- *   maintenance-*   — a DB flag, not an agent command. (Also see the NOTE.)
- *   deploy-software — navigates to /software; sends no command from here.
+ *   maintenance-off — takes only a device in maintenance, which a removed one
+ *                     never counts as; `bulkEligibility` (list/deviceActions.ts)
+ *                     holds that rule.
  *   link-*          — DB-only topology linkage; no agent involved.
  *   compare         — navigates to /devices/compare; read-only comparison
  *                     view, sends no commands. (It shows stored metrics where
@@ -132,21 +141,9 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
  *                     status, and removing a retired device from a group is a
  *                     legitimate cleanup. Same per-SELECTION rule as
  *                     move-site, own cap: {@link bulkGroupMembershipBlock}.
- *
- * NOTE (follow-up, deliberately out of scope): the API *also* refuses
- * `decommissioned` for bulk wake (`commands.ts:89`) and for maintenance
- * (`commands.ts:382`). So a decommissioned device in either of those batches is
- * still a doomed target today. It degrades gracefully — the API returns a
- * per-device `DECOMMISSIONED` failure and the UI surfaces a partial-failure toast,
- * rather than the silent no-op #2465 was about — so extending the skip treatment to
- * them is a real but separate behaviour change from what #2465 asked for. Flagged in
- * the PR for the maintainer rather than smuggled in here.
  */
 export const INTENTIONALLY_UNGATED_BULK_ACTIONS: ReadonlySet<string> = new Set([
-  'wake',
-  'maintenance-on',
   'maintenance-off',
-  'deploy-software',
   'link-multiboot',
   'link-vm-host',
   'compare',
@@ -199,11 +196,11 @@ function oneOrgAgentSelectionBlock<T extends MoveSiteCandidate>(
 }
 
 /**
- * Per-request cap of POST /device-groups/:id/devices/remove. MIRRORS
- * `BULK_GROUP_MEMBERSHIP_CAP` in apps/api/src/routes/groups.ts — change both
- * together. Applied to the bulk ADD too (POST /device-groups/:id/devices has no
- * cap of its own), so the two items behave alike; above it they are disabled
- * with a reason, never chunked.
+ * Per-request cap of the device group membership routes (add, remove, create
+ * with devices). EQUALS `BULK_GROUP_MEMBERSHIP_CAP` in @breeze/shared (a
+ * literal here because this module keeps no runtime imports; the parity test
+ * in bulkActionGating.groupMembership.test.ts holds them together). The
+ * device-list bulk items are disabled above it with a reason, never chunked.
  */
 export const BULK_GROUP_MEMBERSHIP_CAP = 500;
 
@@ -332,38 +329,6 @@ export function notQueueableTitle(
   // a plain `string`, so it does NOT narrow `DeviceStatus` and leaves 'online'
   // in the index type. notOnlineTitle already narrows correctly.
   return isCommandQueueable(status) ? undefined : notOnlineTitle(status, t);
-}
-
-/**
- * The one-line reason shown BELOW an open action menu when any item in it is
- * gated (#2630).
- *
- * Why a visible line and not just the `title`: a `title` never renders on touch,
- * and a `disabled` button is removed from the tab order, so a keyboard or
- * screen-reader user cannot focus it to hear the reason. The disabled item is
- * wired to this text via `aria-describedby`. Same pattern as the billing
- * actions (QuoteActions/InvoiceActions), which are test-pinned under #1975.
- *
- * One line is always enough: `notOnlineTitle` is defined for EVERY non-online
- * status, and the only status that also blocks queued commands
- * (`decommissioned`) maps to the same string — so the set of distinct reasons in
- * a menu never exceeds one. The suffix names what is actually unavailable, so an
- * offline device doesn't read as though everything is blocked when only the live
- * session is.
- */
-export function actionGateHint(
-  status: DeviceStatus,
-  t: DeviceTranslation,
-): string | undefined {
-  const reason = notOnlineTitle(status, t);
-  if (!reason) return undefined;
-  // Namespace-qualified: this module has no useTranslation() of its own, so the
-  // i18n key-usage guard (src/lib/i18n/keyUsage.test.ts) would otherwise resolve
-  // these against `common` and fail. The `t` handed in is already bound to
-  // `devices`; the explicit prefix is redundant at runtime and required statically.
-  return isCommandQueueable(status)
-    ? t('devices:deviceActions.gateHint.liveSessionOnly', { reason })
-    : t('devices:deviceActions.gateHint.allCommands', { reason });
 }
 
 /**

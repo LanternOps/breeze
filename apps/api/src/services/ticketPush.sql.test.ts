@@ -37,6 +37,7 @@ describe("anySlaSubscribersQuery — compiled SQL (vacuous-Drizzle trap)", () =>
 describe('userPushTargetsQuery — compiled SQL (vacuous-Drizzle trap)', () => {
   it('filters on user_id IN, notifications_enabled = true and status = active', () => {
     const { sql, params } = userPushTargetsQuery(['u-1', 'u-2']).toSQL();
+    expect(sql.split(' from ')[0]).toContain('"app_version"');
     expect(sql).toMatch(/"mobile_devices"\."user_id" in \(/i);
     expect(sql).toMatch(/"mobile_devices"\."notifications_enabled" = \$\d/);
     expect(sql).toMatch(/"mobile_devices"\."status" = \$\d/);

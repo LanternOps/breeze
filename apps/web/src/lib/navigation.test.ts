@@ -9,6 +9,7 @@ vi.mock('astro:transitions/client', () => ({
 }));
 
 import { navigateTo, navigateToMicrosoftLogin } from './navigation';
+import { guardUnsavedWork } from './unsavedWork';
 
 describe('navigateTo same-origin guard', () => {
   beforeEach(() => {
@@ -117,6 +118,35 @@ describe('navigateTo same-origin guard', () => {
         expect(navigateMock).toHaveBeenCalledWith('/', { history: 'auto' });
       });
     }
+  });
+
+  describe('while the page holds unsaved work', () => {
+    let release = () => {};
+    beforeEach(() => {
+      window.history.pushState({}, '', '/scripts/new');
+      release = guardUnsavedWork({ dirty: () => true, question: () => 'Leave?' });
+    });
+    afterEach(() => {
+      release();
+      window.history.pushState({}, '', '/');
+    });
+
+    // The router would answer a refusal with a full page load, and the browser's own prompt.
+    it('asks once, and never starts the router for a person who stays', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      expect(await navigateTo('/devices')).toBe('stayed');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(navigateMock).not.toHaveBeenCalled();
+    });
+
+    it('goes after Leave, and does not ask for another tab of the same page', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      await navigateTo('/scripts/new#versions');
+      expect(confirm).not.toHaveBeenCalled();
+      await navigateTo('/devices');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(navigateMock).toHaveBeenCalledWith('/devices', { history: 'auto' });
+    });
   });
 
   it('honors the replace option in the history mode', async () => {

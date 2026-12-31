@@ -134,6 +134,22 @@ function compareIdsAsc(a: string, b: string): number {
 }
 
 describe('search_logs keyset pagination — real Postgres (#3329)', () => {
+  it('calls a total an estimate only when part of the range was counted', async () => {
+    const { org, device } = await seedFixture();
+    const end = new Date('2026-01-02T00:00:00.000Z');
+    for (let i = 0; i < 3; i++) {
+      await seedLog({ orgId: org.id, deviceId: device.id, timestamp: new Date(end.getTime() - (i + 1) * 60_000), source: `src-${i}` });
+    }
+    const search = (hours: number) => withDbAccessContext(ctxFor(org.id), () => searchFleetLogs(makeAuth(org.id), {
+      timeRange: { start: new Date(end.getTime() - hours * 3_600_000).toISOString(), end: end.toISOString() },
+      limit: 1,
+      countMode: 'estimated',
+    }));
+    // The sample is the last hour, so an hour is counted in full.
+    expect(await search(1)).toMatchObject({ total: 3, totalMode: 'exact', hasMore: true });
+    expect(await search(2)).toMatchObject({ total: 6, totalMode: 'estimated', hasMore: true });
+  });
+
   it('resolves (not throws) when paging with a cursor the service itself issued', async () => {
     const { org, device } = await seedFixture();
     const base = new Date('2026-01-01T00:00:00.000Z');

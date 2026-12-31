@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -89,9 +90,10 @@ type contentFetchDone struct {
 // size/checksum verification run on up to restoreDownloadConcurrency
 // goroutines; EVERYTHING else runs on the caller's goroutine, in manifest
 // order, exactly as the serial loop did: the resume-journal check and
-// append, the securefs install (so a later manifest entry that maps to the
-// same target still wins), result counters and warnings, and progress
-// callbacks. Workers touch only their own staging file.
+// append, the securefs install (so of two source paths with one place in the
+// target the first one stays, restore_places.go), result counters and
+// warnings, and progress callbacks. Workers touch only their own staging
+// file.
 type contentRestorer struct {
 	provider       providers.BackupProvider
 	files          []SnapshotFile
@@ -120,6 +122,8 @@ type contentRestorer struct {
 	// blockedBeneath names the directory above a relative target that could
 	// not be restricted, or "" (restore.go).
 	blockedBeneath func(relative string) string
+	// places keeps an entry from replacing another one of this restore.
+	places *restorePlaces
 }
 
 // run restores every content file. It returns true when the run was
@@ -199,8 +203,8 @@ func (c *contentRestorer) run(ctx context.Context) (cancelled bool) {
 				}
 			}
 			for head < n {
-				// The wait above can take minutes (plainDownload does not
-				// stop mid-object): a caller stop during it, or between
+				// The wait above can take minutes (a legacy provider may
+				// not stop mid-object): a caller stop during it, or between
 				// installs, installs nothing further.
 				if c.callerCtx != nil && c.callerCtx.Err() != nil {
 					break
@@ -332,13 +336,21 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 	}
 
 	if s.resumed {
-		// Checked now rather than at admission: an earlier entry that maps
-		// to the same target (a case twin restored onto NTFS) has just been
-		// installed, and the serial loop's decision saw its result. In
+		var id securefs.FileID
+		// Checked now rather than at admission: an earlier entry with the
+		// same place (a case twin restored onto NTFS) may hold it. In
 		// attested mode the file on disk must still hold exactly the
 		// attested bytes: a size match alone would keep content that
 		// changed since the earlier run.
-		if resumedFileIntact(c.targetBase, s.relativeTarget, file, c.integrity) {
+		if there, err := securefs.Inspect(c.targetBase, s.relativeTarget); err == nil {
+			if err := c.places.check(placeEntry, s.displayPath, s.relativeTarget)(there); err != nil {
+				c.notInstalled(current, s, err)
+				return
+			}
+			id = there.ID
+		}
+		if resumedFileIntact(ctx, c.targetBase, s.relativeTarget, file, c.integrity) {
+			c.placed(s, id, false)
 			c.result.FilesRestored++
 			c.result.BytesRestored += file.Size
 			if c.progressFn != nil {
@@ -387,14 +399,13 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 	// one that cannot be read, is replaced by the restrictive quarantine
 	// descriptor (restore_sd.go).
 	secPlan := c.secDescs.entryPlan(file)
-	installWarnings, err := securefs.InstallFileWithSecurity(c.targetBase, s.relativeTarget, s.stagingFile, mode, file.ModTime, entryOwner(file, c.applyOwnership), file.WinAttrs, secPlan.applier)
+	at := &securefs.Placement{Check: c.places.check(placeEntry, s.displayPath, s.relativeTarget)}
+	installWarnings, err := securefs.InstallFileWithSecurityProgress(c.targetBase, s.relativeTarget, s.stagingFile, mode, file.ModTime, entryOwner(file, c.applyOwnership), file.WinAttrs, secPlan.applier, restoreReader(ctx, "installing"), at)
 	if err != nil {
-		c.fail(s.displayPath)
-		c.result.Warnings = append(c.result.Warnings, fmt.Sprintf("could not restore %s: %v", s.displayPath, err))
-		_ = os.Remove(s.stagingFile)
-		slog.Warn("failed to install restored file", "target", s.targetPath, "error", err.Error())
+		c.notInstalled(current, s, err)
 		return
 	}
+	c.placed(s, at.Item.ID, !at.Found)
 	for _, warning := range installWarnings {
 		c.result.Warnings = append(c.result.Warnings, fmt.Sprintf("restored %s with reduced fidelity: %v", s.displayPath, warning))
 	}
@@ -413,6 +424,37 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 	}
 }
 
+// placed records the file at its place in the target.
+func (c *contentRestorer) placed(s *contentSlot, id securefs.FileID, fresh bool) {
+	record := fileRecord(s.displayPath, s.file)
+	record.fresh = fresh
+	c.places.put(placeEntry, s.relativeTarget, id, record)
+	c.places.folders(filepath.Dir(s.displayPath), filepath.Dir(s.relativeTarget))
+}
+
+// notInstalled accounts for a file that could not be put in its place. A file
+// with the content of the one that holds the place is no loss.
+func (c *contentRestorer) notInstalled(current int64, s *contentSlot, err error) {
+	_ = os.Remove(s.stagingFile)
+	if taken, ok := errors.AsType[*placeTakenError](err); ok && taken.by.sameContent(fileRecord(s.displayPath, s.file)) {
+		c.places.folders(filepath.Dir(s.displayPath), filepath.Dir(s.relativeTarget))
+		c.result.FilesRestored++
+		c.result.BytesRestored += s.file.Size
+		c.resume.markCompleted(s.file.BackupPath, s.file.Size)
+		if c.progressFn != nil {
+			c.progressFn("restoring", current, c.total, fmt.Sprintf("restored: %s", s.displayPath))
+		}
+		return
+	}
+	c.fail(s.displayPath)
+	warning := c.places.explain(s.displayPath, s.relativeTarget, securefs.ItemFile, err)
+	if warning == "" {
+		warning = fmt.Sprintf("could not restore %s: %v", s.displayPath, err)
+	}
+	c.result.Warnings = append(c.result.Warnings, warning)
+	slog.Warn("failed to install restored file", "target", s.targetPath, "error", err.Error())
+}
+
 func (c *contentRestorer) fail(displayPath string) {
 	c.result.FilesFailed++
 	c.result.FailedFiles = append(c.result.FailedFiles, displayPath)
@@ -428,7 +470,13 @@ func (c *contentRestorer) fail(displayPath string) {
 // left behind on a mid-body error.
 func (c *contentRestorer) fetchAndVerify(ctx context.Context, s contentSlot) contentFetchOutcome {
 	file := s.file
-	check, dlWarnings, err := downloadAndCheckStaged(ctx, c.provider, file, s.stagingFile, c.integrity)
+	// A lost session stops admission. Already started reads may still
+	// finish, but a caller cancellation must interrupt them immediately.
+	transferCtx := c.callerCtx
+	if transferCtx == nil {
+		transferCtx = ctx
+	}
+	check, dlWarnings, err := downloadAndCheckStaged(transferCtx, c.provider, file, s.stagingFile, c.integrity)
 	if err != nil {
 		_ = os.Remove(s.stagingFile)
 		if ctx != nil && ctx.Err() != nil {

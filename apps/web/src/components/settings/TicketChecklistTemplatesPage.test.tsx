@@ -10,13 +10,14 @@ const state = vi.hoisted(() => ({
   isPartnerScope: true,
   defaultOwnerScope: 'organization' as 'organization' | 'partner',
   currentOrgId: 'org-1' as string | null,
+  permissions: [{ resource: '*', action: '*' }],
 }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-      selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
+    (selector: (s: { user: { canManagePartnerWide?: boolean; permissions: typeof state.permissions } }) => unknown) =>
+      selector({ user: { canManagePartnerWide: state.canManagePartnerWide, permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -80,6 +81,7 @@ beforeEach(() => {
   state.isPartnerScope = true;
   state.defaultOwnerScope = 'organization';
   state.currentOrgId = 'org-1';
+  state.permissions = [{ resource: '*', action: '*' }];
   fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
     const method = opts?.method ?? 'GET';
     if (String(url).startsWith('/ticket-checklist-templates') && method === 'GET') {
@@ -214,6 +216,10 @@ describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
     fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
     render(<TicketChecklistTemplatesPage />);
     expect(await screen.findByTestId('checklist-templates-error')).toBeTruthy();
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [] }));
+    fireEvent.click(screen.getByTestId('checklist-templates-error-retry'));
+    expect(await screen.findByTestId('checklist-template-add')).toBeTruthy();
+    expect(screen.queryByTestId('checklist-templates-error')).toBeNull();
   });
 
   describe('duplicate (#9180)', () => {
@@ -250,5 +256,158 @@ describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
       fireEvent.click(await screen.findByTestId('checklist-template-duplicate-tpl-org'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     });
+  });
+
+  describe('steps', () => {
+    const step = (id: string, label: string, sortOrder: number) => ({ id, templateId: 'tpl-org', label, detail: null, sortOrder });
+    const STEPS = [step('i1', 'Back up', 0), step('i2', 'Wipe disk', 1), step('i3', 'Hand over', 2)];
+    const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+    const shown = () => screen.getAllByTestId(/^checklist-template-step-label-/).map((el) => el.textContent);
+
+    const open = async (answer: (method: string, body: Record<string, unknown>) => unknown) => {
+      fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (method === 'GET') return jsonResponse({ data: [templateFrom({ items: STEPS })] });
+        return jsonResponse({ data: answer(method, init?.body ? JSON.parse(String(init.body)) : {}) });
+      });
+      render(<TicketChecklistTemplatesPage />);
+      await screen.findByTestId('checklist-template-item-i1');
+    };
+
+    it('asks before it deletes a step, and names it', async () => {
+      await open(() => null);
+      fireEvent.click(screen.getByTestId('checklist-template-item-remove-i2'));
+      expect(screen.getByTestId('checklist-template-item-delete-dialog')).toHaveTextContent('“Wipe disk” is removed from the template “Laptop refresh”');
+      expect(writes()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('checklist-template-item-delete-confirm'));
+      await waitFor(() => expect(shown()).toEqual(['Back up', 'Hand over']));
+      expect(writes()[0]).toEqual(['/ticket-checklist-templates/items/i2', { method: 'DELETE' }]);
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Step deleted' });
+    });
+
+    it('renames a step', async () => {
+      await open((_method, body) => ({ ...STEPS[1], ...body }));
+      fireEvent.click(screen.getByTestId('checklist-template-item-edit-i2'));
+      const input = screen.getByTestId('checklist-template-item-rename');
+      expect(input).toHaveValue('Wipe disk');
+      fireEvent.change(input, { target: { value: ' Wipe the disk ' } });
+      fireEvent.submit(input);
+
+      await waitFor(() => expect(shown()).toEqual(['Back up', 'Wipe the disk', 'Hand over']));
+      expect(writes()[0]).toMatchObject(['/ticket-checklist-templates/items/i2', { method: 'PATCH', body: '{"label":"Wipe the disk"}' }]);
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Step saved' });
+    });
+
+    it('asks before another step or Cancel drops a half-typed one', async () => {
+      await open(() => null);
+      fireEvent.click(screen.getByTestId('checklist-template-item-edit-i1'));
+      fireEvent.change(screen.getByTestId('checklist-template-item-rename'), { target: { value: 'Back up twice' } });
+      fireEvent.click(screen.getByTestId('checklist-template-item-edit-i2'));
+      expect(screen.getByTestId('checklist-template-item-rename')).toHaveValue('Back up twice');
+      fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+      expect(screen.getByTestId('checklist-template-item-rename')).toHaveValue('Wipe disk');
+      fireEvent.click(screen.getByTestId('checklist-template-item-cancel'));
+      expect(screen.queryByTestId('checklist-template-item-rename')).toBeNull();
+    });
+
+    describe('when somebody else changed the steps', () => {
+      /** The first read shows STEPS; every write is refused; later reads give `later` (null: no such template). */
+      const refuse = async (status: number, error: string, later: typeof STEPS | null | 'fails') => {
+        let written = false;
+        fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+          if ((init?.method ?? 'GET') !== 'GET') { written = true; return jsonResponse({ error }, status); }
+          if (written && later === 'fails') return jsonResponse({ error: 'down' }, 500);
+          return jsonResponse({ data: written && !later ? [] : [templateFrom({ items: written ? (later as typeof STEPS) : STEPS })] });
+        });
+        render(<TicketChecklistTemplatesPage />);
+        await screen.findByTestId('checklist-template-item-i1');
+      };
+      const ADDED = [...STEPS, step('i4', 'Order cable', 3)];
+      const CHANGED = 'That was not done: the steps of “Laptop refresh” changed in the meantime. The list shows them as they are now.';
+
+      it('reads them again after a refused move, says so, and the next move works', async () => {
+        await refuse(400, 'mismatch', ADDED);
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(shown()).toEqual(['Back up', 'Wipe disk', 'Hand over', 'Order cable']));
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: CHANGED }]]);
+        fetchMock.mockImplementation(async () => jsonResponse({ data: null }));
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(shown()).toEqual(['Wipe disk', 'Back up', 'Hand over', 'Order cable']));
+        expect(JSON.parse(String(writes().at(-1)![1]!.body))).toEqual({ itemIds: ['i2', 'i1', 'i3', 'i4'] });
+      });
+
+      it('keeps the new text of a step that is gone, as a new step', async () => {
+        await refuse(404, 'Not found', [STEPS[0]!, STEPS[2]!]);
+        fireEvent.click(screen.getByTestId('checklist-template-item-edit-i2'));
+        fireEvent.change(screen.getByTestId('checklist-template-item-rename'), { target: { value: 'Wipe twice' } });
+        fireEvent.submit(screen.getByTestId('checklist-template-item-form'));
+        expect(await screen.findByTestId('checklist-template-item-label')).toHaveValue('Wipe twice');
+        expect(shown()).toEqual(['Back up', 'Hand over']);
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error',
+          message: 'The step “Wipe disk” was deleted in the meantime. Your text is now in the field for a new step.' }]]);
+      });
+
+      it('closes the question about a step that is gone', async () => {
+        await refuse(404, 'Not found', [STEPS[0]!, STEPS[2]!]);
+        fireEvent.click(screen.getByTestId('checklist-template-item-remove-i2'));
+        fireEvent.click(screen.getByTestId('checklist-template-item-delete-confirm'));
+        await waitFor(() => expect(shown()).toEqual(['Back up', 'Hand over']));
+        await waitFor(() => expect(screen.queryByTestId('checklist-template-item-delete-dialog')).toBeNull());
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: CHANGED }]]);
+      });
+
+      it('takes a template away that is gone', async () => {
+        await refuse(404, 'Not found', null);
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(screen.queryByTestId('checklist-template-item-i1')).toBeNull());
+        expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: 'The template “Laptop refresh” is no longer there.' }]]);
+      });
+
+      it.each([['nothing changed', STEPS], ['the list cannot be read', 'fails' as const]])('gives the reason of the server when %s, and keeps the list', async (_why, later) => {
+        await refuse(409, 'The reason', later);
+        fireEvent.click(screen.getByTestId('checklist-template-item-down-i1'));
+        await waitFor(() => expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'error', message: 'The reason' }]]));
+        expect(shown()).toEqual(['Back up', 'Wipe disk', 'Hand over']);
+      });
+    });
+
+    it('moves a step, and offers no arrow past either end', async () => {
+      await open((_method, body) => (body.itemIds as string[]).map((id, i) => ({ ...STEPS.find((s) => s.id === id)!, sortOrder: i })));
+      expect(screen.getByTestId('checklist-template-item-up-i1')).toBeDisabled();
+      expect(screen.getByTestId('checklist-template-item-down-i3')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('checklist-template-item-up-i3'));
+
+      await waitFor(() => expect(shown()).toEqual(['Back up', 'Hand over', 'Wipe disk']));
+      expect(writes()[0]).toMatchObject(['/ticket-checklist-templates/tpl-org/items/reorder', { method: 'POST', body: '{"itemIds":["i1","i3","i2"]}' }]);
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Order saved' });
+    });
+
+    it('is only shown to a user who may not write tickets', async () => {
+      state.permissions = [{ resource: 'tickets', action: 'read' }];
+      await open(() => null);
+      expect(screen.queryByTestId('checklist-template-item-edit-i1')).toBeNull();
+      expect(screen.queryByTestId('checklist-template-item-remove-i1')).toBeNull();
+      expect(screen.queryByTestId('checklist-template-add')).toBeNull();
+    });
+  });
+
+  it('calls a switched-off template inactive', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [templateFrom({ isActive: false })] }));
+    render(<TicketChecklistTemplatesPage />);
+    expect(await screen.findByTestId('checklist-template-inactive-tpl-org')).toHaveTextContent(/^Inactive$/);
+  });
+
+  it('says that a changed template is saved, and asks before typed text is dropped', async () => {
+    render(<TicketChecklistTemplatesPage />);
+    fireEvent.click(await screen.findByTestId('checklist-template-edit-tpl-org'));
+    fireEvent.change(screen.getByTestId('checklist-template-name'), { target: { value: 'Laptop swap' } });
+    fireEvent.keyDown(screen.getByTestId('checklist-template-name'), { key: 'Escape' });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('checklist-template-name')).toHaveValue('Laptop swap');
+
+    fetchMock.mockImplementationOnce(async () => jsonResponse({ data: templateFrom({ name: 'Laptop swap' }) }));
+    fireEvent.click(screen.getByTestId('checklist-template-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Template saved' }));
   });
 });

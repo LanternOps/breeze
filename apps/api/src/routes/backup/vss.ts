@@ -7,6 +7,7 @@ import { devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { resolveScopedOrgId } from './helpers';
 
 const deviceIdParamSchema = z.object({
@@ -54,6 +55,9 @@ vssRoutes.get(
     timeoutMs: 30000,
   });
 
+  if (isTenantInactiveRefusal(result)) {
+    return tenantInactiveRefusalResponse(c);
+  }
   if (result.status === 'failed') {
     return c.json({ error: result.error || 'Failed to get VSS status' }, 500);
   }

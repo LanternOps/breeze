@@ -4,6 +4,7 @@ import { reportRunOwnerColumns } from '../reportRunOwner';
 import { and, count, desc, eq, ne, notInArray, sql } from 'drizzle-orm';
 import { buildReportPdf, type BuildOpts } from '@breeze/shared/reportPdf';
 import {
+  reportDeviceGroupNotes,
   reportRunRowsToCsv,
   type HardwareLifecycleSummary,
   type PortalRunDto,
@@ -501,7 +502,8 @@ function toDto(row: {
   };
 }
 
-async function acquireInFlight(key: string): Promise<() => Promise<void>> {
+/** One report of a type per org at a time, across API processes. Exported for its two-process test. */
+export async function acquireInFlight(key: string): Promise<() => Promise<void>> {
   const redis = PORTAL_USE_REDIS ? getRedis() : null;
   const token = randomUUID();
 
@@ -869,5 +871,6 @@ export async function renderRunCsv(
   if (!result || !Array.isArray(result.rows)) {
     throw new PortalReportNoTabularDataError();
   }
-  return reportRunRowsToCsv(row.type, result.rows);
+  // The groups are named as in the staff download: the rows are not the whole fleet.
+  return reportRunRowsToCsv(row.type, result.rows, reportDeviceGroupNotes(result.deviceGroups));
 }

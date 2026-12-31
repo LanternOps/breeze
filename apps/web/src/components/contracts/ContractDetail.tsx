@@ -4,17 +4,18 @@ import { navigateTo } from '@/lib/navigation';
 import { getDeviceRoleLabel } from '@/lib/deviceRoles';
 import '@/lib/i18n';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Dialog } from '../shared/Dialog';
-import { currencyLabel, currencyOptions } from '@/lib/currencies';
+import ChangeCurrencyDialog, { type CurrencyChangeMode } from '../billing/ChangeCurrencyDialog';
 import {
   changeContractCurrency,
   contractTransition,
-  deleteContract,
   generateContractInvoice,
   getContractEstimate,
   type ContractCurrencyBlockerDetails,
+  type ContractCurrencyBlockerRow,
   type ContractDetail as ContractDetailData,
   type ContractEstimate,
   type ContractEstimateLine,
@@ -26,7 +27,12 @@ import {
 } from '../../lib/api/contracts';
 import { formatMoney, formatDate } from '../billing/invoiceTypes';
 import { usePermissions } from '../../lib/permissions';
-import SignedAgreementsPage from '../agreements/SignedAgreementsPage';
+import ContractAgreementsSection from './ContractAgreementsSection';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
+import CurrencyBlockerList from './CurrencyBlockerList';
+import DeleteDraftContract from './DeleteDraftContract';
+import GenerateInvoiceConfirm from './GenerateInvoiceConfirm';
+import { InvoiceNameLink, LineGroup, LineSite } from './contractLinks';
 import ContractDeliverablesSection from './ContractDeliverablesSection';
 import DeviceCoverageNotice, { formatUncoveredBreakdown } from './DeviceCoverageNotice';
 import { LINE_TYPE_LABELS } from './lineTypes';
@@ -40,6 +46,10 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 interface Props {
   detail: ContractDetailData;
   onChanged: () => void;
+  /** A new value reads the list of signed agreements again (one was recorded from the header). */
+  agreementsVersion?: number;
+  /** The view that the list opens on: "pending" after sending one. */
+  agreementsView?: StatusView;
 }
 
 // Which lifecycle transitions are offered for each status (mirrors the API's
@@ -70,8 +80,6 @@ const TRANSITION_LABELS: Record<ContractTransition, string> = {
  * the restamp, keyed by the error code, and those ids are rendered as an
  * actionable list instead of being flattened into a generic toast.
  */
-type CurrencyMode = 'clear' | 'reprice';
-
 const BLOCKER_ID_KEYS: Record<string, keyof ContractCurrencyBlockerDetails> = {
   UNBILLED_MONETARY_ROWS: 'draftInvoiceIds',
   ORPHANED_BILLING_PERIOD: 'billingPeriodIds',
@@ -82,7 +90,7 @@ const BLOCKER_ID_KEYS: Record<string, keyof ContractCurrencyBlockerDetails> = {
 /** Codes whose blocking ids are invoices, so the row can link to one. */
 const INVOICE_BLOCKER_CODES = new Set(['UNBILLED_MONETARY_ROWS', 'BROKEN_CONTRACT_LINEAGE']);
 
-interface CurrencyBlockers { code: string; ids: string[] }
+interface CurrencyBlockers { code: string; ids: string[]; rows: ContractCurrencyBlockerRow[] }
 
 /** Reads the blocking row ids off a rejected change-currency call. Returns null
  *  for anything that is not a structured blocker (network error, 401, a 409 with
@@ -94,21 +102,26 @@ function blockersFrom(err: unknown): CurrencyBlockers | null {
   const body = err.body as { details?: ContractCurrencyBlockerDetails } | null | undefined;
   const ids = body?.details?.[key];
   if (!Array.isArray(ids) || ids.length === 0) return null;
-  return { code: err.code, ids: ids.filter((id): id is string => typeof id === 'string') };
+  return { code: err.code, ids: ids.filter((id): id is string => typeof id === 'string'), rows: body?.details?.rows ?? [] };
 }
 
-export default function ContractDetail({ detail, onChanged }: Props) {
-  const { t, i18n } = useTranslation('billing');
+type GenerateAnswer = { data?: { generated?: boolean; emailSent?: boolean; skipped?: string; invoiceId?: string; priceBookGaps?: PriceBookGap[]; uncoveredDevices?: UncoveredDevices | null; overages?: OverageSummary[] } };
+
+export default function ContractDetail({ detail, onChanged, agreementsVersion = 0, agreementsView }: Props) {
+  const { t } = useTranslation('billing');
   const { can } = usePermissions();
   const { contract, lines, periods } = detail;
   const currency = contract.currencyCode;
 
   const [busy, setBusy] = useState(false);
-  const [delOpen, setDelOpen] = useState(false);
   // Cancel is terminal (no transition out of `cancelled`), so it routes through a
   // confirm step — matching the bulk-list Cancel. Pause/resume/activate are
   // reversible and fire immediately.
   const [cancelOpen, setCancelOpen] = useState(false);
+  // The contract that the "Generate invoice now" question names. The request goes
+  // to this one, and the question closes when another contract comes on the page.
+  const [generateFor, setGenerateFor] = useState<string | null>(null);
+  const generating = useRef(false);
   // #9303: Activate confirms first when another live contract in the org bills
   // on the same cadence over an overlapping term (double-billing guard).
   const overlapping = useMemo(() => overlappingSiblings(detail.relatedContracts), [detail.relatedContracts]);
@@ -123,7 +136,7 @@ export default function ContractDetail({ detail, onChanged }: Props) {
   // Currency restamp (ACTIVE contracts only, manage-gated, #3778).
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [targetCurrency, setTargetCurrency] = useState(currency);
-  const [currencyMode, setCurrencyMode] = useState<CurrencyMode | null>(null);
+  const [currencyMode, setCurrencyMode] = useState<CurrencyChangeMode | null>(null);
   const [currencyConfirmed, setCurrencyConfirmed] = useState(false);
   const [currencyBlockers, setCurrencyBlockers] = useState<CurrencyBlockers | null>(null);
 
@@ -176,12 +189,13 @@ export default function ContractDetail({ detail, onChanged }: Props) {
     }
   }, [busy, contract.id, refresh, t]);
 
-  const generateNow = useCallback(async () => {
-    if (busy) return;
+  const generateNow = useCallback(async (contractId: string) => {
+    if (busy || generating.current) return;
+    generating.current = true;
     setBusy(true);
     try {
-      const result = await runAction<{ data?: { generated?: boolean; skipped?: string; invoiceId?: string; priceBookGaps?: PriceBookGap[]; uncoveredDevices?: UncoveredDevices | null; overages?: OverageSummary[] } }>({
-        request: () => generateContractInvoice(contract.id),
+      const result = await runAction<GenerateAnswer>({
+        request: () => generateContractInvoice(contractId),
         errorFallback: t('contracts.contractDetail.errors.generateInvoice'),
         // #9508: a 200 with `generated: false` is a skipped run, not an invoice.
         // An empty message suppresses runAction's success toast; the skip reason
@@ -189,6 +203,8 @@ export default function ContractDetail({ detail, onChanged }: Props) {
         successMessage: (r) => (r?.data?.generated === false
           ? ''
           : t('contracts.contractDetail.toast.invoiceGenerated')),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: (data) => requireApiAnswer(data) as GenerateAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       if (result?.data?.generated === false) {
@@ -204,6 +220,11 @@ export default function ContractDetail({ detail, onChanged }: Props) {
         return;
       }
       const invoiceId = result?.data?.invoiceId;
+      // The invoice was made, but issuing or mailing it failed. (No recipient is no
+      // failure for the server: it answers true then, and the question said so.)
+      if (result?.data?.emailSent === false) {
+        showToast({ type: 'warning', message: t('contracts.contractDetail.toast.notEmailed') });
+      }
       // Multi-currency wave 3 (#3775): a catalog line with no price in the
       // contract's currency was still billed — at the contract's stamped
       // snapshot. That fallback is permitted but never silent: name the lines
@@ -250,11 +271,13 @@ export default function ContractDetail({ detail, onChanged }: Props) {
         refresh();
       }
     } catch (err) {
-      handleActionError(err, t('contracts.contractDetail.errors.generateInvoice'));
+      if (reportActionError(err, t('contracts.contractDetail.errors.generateInvoice'))) refresh();
     } finally {
+      generating.current = false;
       setBusy(false);
+      setGenerateFor(null);
     }
-  }, [busy, contract.id, refresh, t]);
+  }, [busy, refresh, t]);
 
   const openCurrencyDialog = useCallback(() => {
     setTargetCurrency(currency);
@@ -294,25 +317,6 @@ export default function ContractDetail({ detail, onChanged }: Props) {
     }
   }, [busy, contract.id, currency, currencyConfirmed, currencyMode, refresh, t, targetCurrency]);
 
-  const remove = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await runAction({
-        request: () => deleteContract(contract.id),
-        errorFallback: t('contracts.contractDetail.errors.deleteDraft'),
-        successMessage: t('contracts.contractDetail.toast.draftDeleted'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      setDelOpen(false);
-      void navigateTo('/contracts');
-    } catch (err) {
-      handleActionError(err, t('contracts.contractDetail.errors.deleteDraft'));
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, contract.id, t]);
-
   const availableTransitions = TRANSITIONS_FOR_STATUS[contract.status] ?? [];
   const canGenerate = contract.status === 'active';
   // Draft contracts keep today's behaviour: their currency is changed through the
@@ -330,7 +334,7 @@ export default function ContractDetail({ detail, onChanged }: Props) {
     <div className="space-y-6" data-testid="contract-detail">
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* ── header (read-only) + lines + period history ───────────────── */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <RelatedContractsNotice related={detail.relatedContracts} adopt={adoptDraft} />
           <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-header">
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
@@ -451,23 +455,11 @@ export default function ContractDetail({ detail, onChanged }: Props) {
                     <tr key={l.id} className="border-t" data-testid={`contract-detail-line-${l.id}`}>
                       <td className="px-3 py-2">
                         {t(/* i18n-dynamic */ LINE_TYPE_LABELS[l.lineType])}
-                        {l.site
-                          ? <span className="block text-xs text-muted-foreground" data-testid={`contract-detail-line-site-${l.id}`}>{t('contracts.shared.lineScope.site', { name: l.site.name })}</span>
-                          : l.siteName
-                            ? <span className="block text-xs text-muted-foreground" data-testid={`contract-detail-line-site-${l.id}`}>
-                                {t('contracts.shared.lineScope.site', { name: l.siteName })} ({t('contracts.shared.values.siteDeleted')})
-                              </span>
-                            : null}
+                        <LineSite line={l} testId={`contract-detail-line-site-${l.id}`} />
                         {l.lineType === 'per_device_role' && l.deviceRoles
                           ? <span className="block text-xs text-muted-foreground">{l.deviceRoles.map(getDeviceRoleLabel).join(', ')}</span>
                           : null}
-                        {l.lineType === 'per_device_group'
-                          ? <span className="block text-xs text-muted-foreground" data-testid={`contract-detail-line-group-${l.id}`}>
-                              {l.deviceGroup
-                                ? `${l.deviceGroup.name}${l.deviceGroup.type === 'dynamic' ? ` · ${t('contracts.shared.dynamicGroup')}` : ''}`
-                                : t('contracts.shared.deletedGroup', { name: l.deviceGroupName ?? '' })}
-                            </span>
-                          : null}
+                        <LineGroup line={l} testId={`contract-detail-line-group-${l.id}`} />
                         {l.lineType === 'hour_block' && l.hourBlockRetiredAt
                           ? <span className="block text-xs text-muted-foreground">{t('contracts.hourBlock.row.retiredBadge')}</span>
                           : null}
@@ -513,13 +505,10 @@ export default function ContractDetail({ detail, onChanged }: Props) {
                       <td className="px-3 py-2">{formatDate(p.generatedAt)}</td>
                       <td className="px-3 py-2">
                         {p.invoiceId ? (
-                          <a
-                            href={`/billing/invoices/${p.invoiceId}`}
-                            data-testid={`period-invoice-link-${p.id}`}
-                            className="text-primary hover:underline"
-                          >
-                            {t('contracts.contractDetail.billingHistory.viewInvoice')}
-                          </a>
+                          <InvoiceNameLink
+                            id={p.invoiceId} number={p.invoiceNumber} status={p.invoiceStatus}
+                            testId={`period-invoice-link-${p.id}`}
+                          />
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
@@ -532,20 +521,7 @@ export default function ContractDetail({ detail, onChanged }: Props) {
             </table>
           </div>
 
-          {/* Signed agreements filed against this contract. W03 replaced the
-              bespoke ContractDocumentsSection table with the shared list so the
-              contract page and /agreements/signed cannot drift. The
-              `contract-documents-section` testid and the `signed-agreements`
-              anchor (the header pill's target) both live on this wrapper. */}
-          <section id="signed-agreements" data-testid="contract-documents-section" className="rounded-lg border bg-card shadow-xs">
-            <h3 className="border-b px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {t('contracts.contractDetail.documents.title')}
-            </h3>
-            <p className="px-3 py-1 text-xs text-muted-foreground">{t('contracts.contractDetail.documents.subtitle')}</p>
-            <div className="px-3 pb-3">
-              <SignedAgreementsPage key={adoptedTick} lockedContractId={contract.id} />
-            </div>
-          </section>
+          <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} view={agreementsView} />
           <ContractDeliverablesSection
             key={adoptedTick}
             contractId={contract.id}
@@ -608,7 +584,7 @@ export default function ContractDetail({ detail, onChanged }: Props) {
           {can('contracts', 'manage') && canGenerate && (
             <button
               type="button"
-              onClick={() => void generateNow()}
+              onClick={() => setGenerateFor(contract.id)}
               disabled={busy}
               data-testid="generate-now-btn"
               className="inline-flex w-full items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
@@ -631,138 +607,53 @@ export default function ContractDetail({ detail, onChanged }: Props) {
             </button>
           )}
 
-          {/* Delete draft (write-gated, draft-only) */}
-          {can('contracts', 'write') && contract.status === 'draft' && (
-            <button
-              type="button"
-              onClick={() => setDelOpen(true)}
-              data-testid="contract-delete-open"
-              className="inline-flex w-full items-center justify-center rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
-            >
-              {t('contracts.contractDetail.actions.deleteDraft')}
-            </button>
-          )}
+          <DeleteDraftContract contract={contract} onChanged={refresh} />
         </div>
       </div>
 
-      <Dialog
+      <ChangeCurrencyDialog
         open={currencyOpen}
         onClose={() => setCurrencyOpen(false)}
-        title={t('contracts.currency.dialog.title')}
-        maxWidth="lg"
-        className="p-6"
-      >
-        <div className="space-y-4" data-testid="contract-currency-dialog">
-          <div>
-            <h3 className="text-base font-semibold">{t('contracts.currency.dialog.title')}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('contracts.currency.dialog.description', { currency })}
+        busy={busy}
+        currentCurrency={currency}
+        targetCurrency={targetCurrency}
+        onTargetCurrencyChange={setTargetCurrency}
+        mode={currencyMode}
+        onModeChange={setCurrencyMode}
+        confirmed={currencyConfirmed}
+        onConfirmedChange={setCurrencyConfirmed}
+        error={currencyBlockers && (
+          <div data-testid="contract-currency-blockers">
+            <p className="font-medium">
+              {t(/* i18n-dynamic */ `contracts.currency.blockers.${currencyBlockers.code}`)}
             </p>
-          </div>
-
-          <div>
-            <label className="text-sm font-medium" htmlFor="ct-currency">
-              {t('contracts.currency.dialog.currencyLabel')}
-            </label>
-            <select
-              id="ct-currency"
-              value={targetCurrency}
-              onChange={(e) => setTargetCurrency(e.target.value)}
-              data-testid="contract-currency-select"
-              className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
-            >
-              {currencyOptions(currency).map((code) => (
-                <option key={code} value={code}>{currencyLabel(code, i18n.language)}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* clearLines and reprice are mutually exclusive server-side, so the UI
-              models them as one radio group rather than two checkboxes that could
-              be sent together. */}
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t('contracts.currency.dialog.modeLegend')}</legend>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="radio" name="contract-currency-mode" value="clear"
-                checked={currencyMode === 'clear'}
-                onChange={() => setCurrencyMode('clear')}
-                data-testid="contract-currency-mode-clear"
-                className="mt-1"
+            <div className="text-foreground">
+              <CurrencyBlockerList
+                ids={currencyBlockers.ids}
+                rows={currencyBlockers.rows}
+                areInvoices={INVOICE_BLOCKER_CODES.has(currencyBlockers.code)}
+                periods={periods}
               />
-              <span>
-                <span className="font-medium">{t('contracts.currency.dialog.modeClear')}</span>
-                <span className="block text-muted-foreground">{t('contracts.currency.dialog.modeClearHint')}</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="radio" name="contract-currency-mode" value="reprice"
-                checked={currencyMode === 'reprice'}
-                onChange={() => setCurrencyMode('reprice')}
-                data-testid="contract-currency-mode-reprice"
-                className="mt-1"
-              />
-              <span>
-                <span className="font-medium">{t('contracts.currency.dialog.modeReprice')}</span>
-                <span className="block text-muted-foreground">{t('contracts.currency.dialog.modeRepriceHint')}</span>
-              </span>
-            </label>
-          </fieldset>
-
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={currencyConfirmed}
-              onChange={(e) => setCurrencyConfirmed(e.target.checked)}
-              data-testid="contract-currency-confirm-check"
-              className="mt-1"
-            />
-            <span>{t('contracts.currency.dialog.confirm')}</span>
-          </label>
-
-          {currencyBlockers && (
-            <div
-              className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
-              data-testid="contract-currency-blockers"
-            >
-              <p className="font-medium text-destructive">
-                {t(/* i18n-dynamic */ `contracts.currency.blockers.${currencyBlockers.code}`)}
-              </p>
-              <ul className="mt-2 space-y-1">
-                {currencyBlockers.ids.map((id) => (
-                  <li key={id} data-testid={`contract-currency-blocker-${id}`}>
-                    {INVOICE_BLOCKER_CODES.has(currencyBlockers.code) ? (
-                      <a href={`/billing/invoices/${id}`} className="text-primary hover:underline">{id}</a>
-                    ) : (
-                      <span className="font-mono text-xs">{id}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
             </div>
-          )}
-
-          <div className="flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setCurrencyOpen(false)}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-            >
-              {t('common:actions.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void submitCurrency()}
-              disabled={busy || !currencySubmittable}
-              data-testid="contract-currency-submit"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {t('contracts.currency.dialog.submit')}
-            </button>
           </div>
-        </div>
-      </Dialog>
+        )}
+        onSubmit={() => void submitCurrency()}
+        submittable={currencySubmittable}
+        testIdPrefix="contract-currency"
+        copy={{
+          title: t('contracts.currency.dialog.title'),
+          description: t('contracts.currency.dialog.description', { currency }),
+          currencyLabel: t('contracts.currency.dialog.currencyLabel'),
+          modeLegend: t('contracts.currency.dialog.modeLegend'),
+          modeClearLabel: t('contracts.currency.dialog.modeClear'),
+          modeClearHint: t('contracts.currency.dialog.modeClearHint'),
+          modeRepriceLabel: t('contracts.currency.dialog.modeReprice'),
+          modeRepriceHint: t('contracts.currency.dialog.modeRepriceHint'),
+          confirmLabel: t('contracts.currency.dialog.confirm'),
+          submitLabel: t('contracts.currency.dialog.submit'),
+          cancelLabel: t('common:actions.cancel'),
+        }}
+      />
 
       <ActivateOverlapConfirm
         open={activateOverlapOpen}
@@ -783,15 +674,13 @@ export default function ContractDetail({ detail, onChanged }: Props) {
         confirmTestId="contract-cancel-confirm"
       />
 
-      <ConfirmDialog
-        open={delOpen}
-        onClose={() => setDelOpen(false)}
-        onConfirm={() => void remove()}
-        isLoading={busy}
-        title={t('contracts.contractDetail.deleteConfirm.title')}
-        message={t('contracts.contractDetail.deleteConfirm.message')}
-        confirmLabel={t('contracts.contractDetail.deleteConfirm.confirm')}
-        confirmTestId="contract-delete-confirm"
+      <GenerateInvoiceConfirm
+        open={generateFor === contract.id}
+        contract={contract}
+        lines={lines}
+        busy={busy}
+        onClose={() => setGenerateFor(null)}
+        onConfirm={() => { if (generateFor) void generateNow(generateFor); }}
       />
     </div>
   );

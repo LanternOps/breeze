@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { and, eq, isNull, or, type SQL } from 'drizzle-orm';
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../jobs/webhookDeliveryQueue', () => ({ enqueueWebhookAttempt: vi.fn(async () => undefined) }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../services/notificationSenders/webhookSender', () => ({ validateWebhookUrlSafetyWithDns: vi.fn(async () => []), redactUrlForLogs: (value: string) => value }));

@@ -5,8 +5,12 @@ package oemupdates
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 func TestProcExecReportsTheExitCode(t *testing.T) {
@@ -50,5 +54,31 @@ func TestProcExecCapturesBoundedStdout(t *testing.T) {
 func TestProcExecRefusesAnEmptyPath(t *testing.T) {
 	if _, err := (procExec{}).Run(context.Background(), ExecSpec{}); err == nil {
 		t.Fatal("ran an empty path")
+	}
+}
+
+// #14541 item 2: with StdoutFile the child writes the file itself, so a run
+// the agent did not outlive still leaves its output; OnStart names the process.
+func TestProcExecStdoutFileAndOnStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out.txt")
+	if err := os.WriteFile(path, []byte("stale contents that must go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var started procident.Ref
+	res, err := procExec{}.Run(context.Background(), ExecSpec{
+		Path: "/bin/sh", Args: []string{"-c", "printf 'done\\r\\n'; exit 1"},
+		StdoutFile: path, OnStart: func(r procident.Ref) { started = r },
+	})
+	if err != nil || res.ExitCode != 1 || string(res.Stdout) != "done\r\n" || res.StdoutTruncated {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if on, _ := os.ReadFile(path); string(on) != "done\r\n" {
+		t.Fatalf("file = %q", on)
+	}
+	if started.PID <= 0 || started.CreatedMs == 0 {
+		t.Fatalf("OnStart got %+v", started)
+	}
+	if _, err := (procExec{}).Run(context.Background(), ExecSpec{Path: "/bin/sh", StdoutFile: "relative.txt"}); err == nil {
+		t.Fatal("a relative stdout file was accepted")
 	}
 }

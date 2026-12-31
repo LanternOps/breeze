@@ -26,7 +26,7 @@ const AI_KEYS = [
 ];
 const SCRIPT_KEYS = [
   'origin','originHuman','originAiProposal','originImported','originSystem','reviewed','editedSinceReview',
-  'provenanceTitle','reviewSummary','approvedBy','evidenceErased','allOrigins','notReviewed','notReviewedDetail',
+  'provenanceTitle','reviewSummary','approvedBy','evidenceErased','notReviewed','notReviewedDetail',
 ];
 
 describe('script proposal i18n', () => {

@@ -179,6 +179,7 @@ describe('QuoteDetail — send proposal', () => {
     ['no_email_service', 'not configured'],
     ['send_failed', 'could not be delivered'],
     ['pdf_render_failed', 'PDF could not be generated'],
+    ['send_unconfirmed', 'could not confirm that the email went out'],
   ])('the flip shows a distinct WARNING toast for sendEmailReason %s', async (reason, fragment) => {
     const { showToast } = await import('../../shared/Toast');
 

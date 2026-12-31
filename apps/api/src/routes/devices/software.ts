@@ -1,15 +1,17 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, eq, like, sql, asc } from 'drizzle-orm';
+import { and, eq, getTableColumns, like, sql, asc } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
-import { softwareInventory, patches, devicePatches } from '../../db/schema';
+import { deviceSoftwareInventoryState, softwareInventory, patches, devicePatches } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { resolvePatchConfigForDevice } from '../../services/featureConfigResolver';
 import { captureException } from '../../services/sentry';
+import { inventoryStateJoin, softwareLastSeen } from '../../services/softwareInventoryFreshness';
 import { getPagination, getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { softwareQuerySchema } from './schemas';
 import { buildUpdateIndex, annotateSoftwareRow } from './softwareUpdateMatch';
+import { EFFECTIVE_PATCH_PACKAGE_ID_SQL, EFFECTIVE_PATCH_TITLE_SQL } from '../../services/patchReportedAttributes';
 
 export const softwareRoutes = new Hono();
 
@@ -54,8 +56,9 @@ softwareRoutes.get(
     // The core software list is the load-bearing data and is fetched on its
     // own so it can never be taken down by the optional update annotation.
     const software = await db
-      .select()
+      .select({ ...getTableColumns(softwareInventory), lastSeen: softwareLastSeen() })
       .from(softwareInventory)
+      .leftJoin(deviceSoftwareInventoryState, inventoryStateJoin())
       .where(whereCondition)
       .orderBy(asc(softwareInventory.name), asc(softwareInventory.id))
       .limit(limit)
@@ -76,8 +79,16 @@ softwareRoutes.get(
       const { updateRows, patchPolicy } = await withDbTransaction(async () => {
         const updateRows = await db
           .select({
-            title: patches.title,
-            packageId: patches.packageId,
+            // THIS device's own report (services/patchReportedAttributes.ts).
+            title: EFFECTIVE_PATCH_TITLE_SQL,
+            // The id the Update button sends to winget `--id`: only what THIS
+            // device's agent reported, never the shared catalog value (any
+            // tenant's agent may have written that). Null means the update
+            // runs by name.
+            packageId: devicePatches.reportedPackageId,
+            // Display / matching id, used only to tell two packages that
+            // share a name apart (softwareUpdateMatch.ts buildUpdateIndex).
+            matchPackageId: EFFECTIVE_PATCH_PACKAGE_ID_SQL,
             // THIS device's agent-observed version, falling back to the global
             // catalog. #3645 moved agent scan writes off the shared `patches`
             // row (any tenant's agent could shift it), so `patches.version` now

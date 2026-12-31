@@ -13,6 +13,7 @@ import {
 import { formatDate } from '@/components/billing/shared/format';
 import { ActionError, handleActionError } from '@/lib/runAction';
 import { runClientAction } from '@/lib/runClientAction';
+import { usePermissions } from '@/lib/permissions';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -95,6 +96,8 @@ function byDate(a: KeyDate, b: KeyDate): number {
  */
 export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('deliverables');
+  // UX gate; adding, changing and deleting a key date require contracts.write.
+  const canWrite = usePermissions().can('contracts', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [rows, setRows] = useState<KeyDate[] | LoadFailure | null>(null);
   // `'new'` = the add form; a row id = editing that row; null = closed.
@@ -297,16 +300,18 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
           <CalendarClock className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {t('keyDates.title')}
         </h2>
-        <button
-          type="button"
-          data-testid="key-date-add"
-          className={BUTTON}
-          onClick={openAdd}
-          disabled={editing === 'new'}
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          {t('keyDates.add')}
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            data-testid="key-date-add"
+            className={BUTTON}
+            onClick={openAdd}
+            disabled={editing === 'new'}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('keyDates.add')}
+          </button>
+        )}
       </header>
 
       {editing === 'new' && renderForm()}
@@ -357,7 +362,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
                   </p>
                   {row.notes && <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">{row.notes}</p>}
                 </div>
-                {!isContract && (
+                {canWrite && !isContract && (
                   <div className="flex shrink-0 items-center gap-1">
                     {armed ? (
                       <>

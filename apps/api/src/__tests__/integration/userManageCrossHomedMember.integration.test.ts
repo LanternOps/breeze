@@ -9,10 +9,12 @@
  *
  * Drives the real DELETE /users/:id and POST /users/:id/role routes as
  * breeze_app against real Postgres and proves:
- *   - an org-B admin can remove / re-role an org-B member homed in org A,
- *     touching only the org-B membership;
+ *   - an org-B admin can remove / re-role / MFA-reset an org-B member homed in
+ *     org A whose only membership is org B;
  *   - a role change advances the target's auth epoch and revokes their
  *     refresh families even though the admin cannot see the `users` row;
+ *   - when the member still holds an org-A membership too, those account-wide
+ *     actions are refused (userManageMultiMembership covers that rule fully);
  *   - the rank and site-scope checks still refuse a lower-ranked or
  *     site-restricted admin for the same cross-homed member;
  *   - a user with no org-B membership stays 404 to the org-B admin.
@@ -108,9 +110,11 @@ async function membership(userId: string, orgId: string) {
 
 /**
  * Partner with org A (the target's home) and org B (the caller's org). The
- * target holds a membership in BOTH orgs; the caller is an org-B admin.
+ * target is homed in org A and holds an org-B membership; with
+ * `alsoMemberOfHome` it keeps an org-A membership as well. The caller is an
+ * org-B admin.
  */
-async function seedCrossHomed(opts: { callerPerms?: typeof ADMIN_PERMS; targetPerms?: typeof ADMIN_PERMS } = {}) {
+async function seedCrossHomed(opts: { callerPerms?: typeof ADMIN_PERMS; targetPerms?: typeof ADMIN_PERMS; alsoMemberOfHome?: boolean } = {}) {
   const suffix = randomUUID().slice(0, 8);
   const partner = await createPartner();
   const orgA = await createOrganization({ partnerId: partner.id });
@@ -126,7 +130,9 @@ async function seedCrossHomed(opts: { callerPerms?: typeof ADMIN_PERMS; targetPe
   await assignUserToOrganization(caller.id, orgB.id, callerRole.id);
 
   const target = await createUser({ partnerId: partner.id, orgId: orgA.id, email: `target-${suffix}@example.com`, status: 'active' });
-  await assignUserToOrganization(target.id, orgA.id, targetRoleA.id);
+  if (opts.alsoMemberOfHome) {
+    await assignUserToOrganization(target.id, orgA.id, targetRoleA.id);
+  }
   await assignUserToOrganization(target.id, orgB.id, targetRoleB.id);
 
   activeAuthContext = { scope: 'organization', orgId: orgB.id, userId: caller.id };
@@ -143,20 +149,38 @@ afterEach(() => {
 });
 
 describe('org admin manages a member homed in another org', () => {
-  it('DELETE removes only the org-B membership of a member homed in org A', async () => {
-    const { orgA, orgB, target, targetRoleA } = await seedCrossHomed();
+  it('DELETE removes the only membership of a member homed in org A, neutralizing the orphaned account', async () => {
+    const { orgB, target } = await seedCrossHomed();
 
     const app = await buildApp();
     const res = await app.request(`/users/${target.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
 
     expect(await membership(target.id, orgB.id)).toBeNull();
+    expect((await readUser(target.id)).status).toBe('disabled');
+  });
+
+  it('refuses DELETE, role change and MFA reset while the member still belongs to their home org A', async () => {
+    const { partner, orgA, orgB, target, targetRoleA, targetRoleB } = await seedCrossHomed({ alsoMemberOfHome: true });
+    await getTestDb().update(users).set({ mfaEnabled: true, mfaMethod: 'totp', mfaSecret: 'enc:seeded' }).where(eq(users.id, target.id));
+    const newRole = await createRole({ scope: 'organization', orgId: orgB.id, partnerId: partner.id, name: `new-${randomUUID().slice(0, 8)}` });
+    const app = await buildApp();
+
+    expect((await app.request(`/users/${target.id}`, { method: 'DELETE' })).status).toBe(403);
+    expect((await app.request(`/users/${target.id}/role`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ roleId: newRole.id }),
+    })).status).toBe(403);
+    expect((await app.request(`/users/${target.id}/mfa/reset`, { method: 'POST' })).status).toBe(403);
+
+    expect(await membership(target.id, orgB.id)).toEqual({ roleId: targetRoleB.id });
     expect(await membership(target.id, orgA.id)).toEqual({ roleId: targetRoleA.id });
-    expect((await readUser(target.id)).status).toBe('active');
+    expect((await readUser(target.id)).mfaSecret).toBe('enc:seeded');
   });
 
   it('POST /:id/role re-roles the org-B membership and cuts the target off from existing sessions', async () => {
-    const { partner, orgA, orgB, target, targetRoleA } = await seedCrossHomed();
+    const { partner, orgB, target } = await seedCrossHomed();
     const newRole = await createRole({ scope: 'organization', orgId: orgB.id, partnerId: partner.id, name: `new-${randomUUID().slice(0, 8)}` });
     const familyId = randomUUID();
     await getTestDb().insert(refreshTokenFamilies).values({
@@ -175,7 +199,6 @@ describe('org admin manages a member homed in another org', () => {
     expect(res.status).toBe(200);
 
     expect(await membership(target.id, orgB.id)).toEqual({ roleId: newRole.id });
-    expect(await membership(target.id, orgA.id)).toEqual({ roleId: targetRoleA.id });
 
     const after = await readUser(target.id);
     expect(after.authEpoch).toBeGreaterThan(before.authEpoch);
@@ -187,7 +210,7 @@ describe('org admin manages a member homed in another org', () => {
   });
 
   it('refuses a lower-ranked org-B admin for a cross-homed member holding a broader role', async () => {
-    const { partner, orgA, orgB, target, targetRoleA, targetRoleB } = await seedCrossHomed({
+    const { partner, orgB, target, targetRoleB } = await seedCrossHomed({
       callerPerms: [{ resource: 'users', action: 'read' }],
       targetPerms: ADMIN_PERMS,
     });
@@ -205,7 +228,6 @@ describe('org admin manages a member homed in another org', () => {
     expect(role.status).toBe(403);
 
     expect(await membership(target.id, orgB.id)).toEqual({ roleId: targetRoleB.id });
-    expect(await membership(target.id, orgA.id)).toEqual({ roleId: targetRoleA.id });
   });
 
   it('refuses a site-restricted org-B admin for an unrestricted cross-homed member', async () => {

@@ -179,6 +179,7 @@
   "requests.form.cancel": "Annuler",
   "requests.thread.back": "Toutes les demandes",
   "requests.thread.sent": "Vous avez envoyé cette demande · {time} · {number}",
+  "requests.thread.startedBy": "{name} a créé cette demande · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "Votre équipe TI",
@@ -267,5 +268,6 @@
   "requests.shot.error.reconnecting": "Reconnexion à votre compte en cours. Réessayez dans un instant.",
   "requests.shot.error.network": "Impossible de se connecter. Vérifiez votre connexion, puis réessayez.",
   "requests.shot.error.failed": "La capture d’écran n’a pas été envoyée.",
-  "requests.shot.error.capture_failed": "La capture d’écran n’a pas pu être prise. Vous pouvez en coller une ou joindre un fichier à la place."
+  "requests.shot.error.capture_failed": "La capture d’écran n’a pas pu être prise. Vous pouvez en coller une ou joindre un fichier à la place.",
+  "welcome.row.messagesHintNamed": "Quand {partnerName} a quelque chose à vous dire, comme un redémarrage, cela s’affiche ici avec son nom."
 }

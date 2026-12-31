@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { PackageCheck, Loader2, Plus, Pencil } from "lucide-react";
+import { PackageCheck, Loader2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
@@ -13,6 +14,7 @@ import RebootPromptPreview from "./RebootPromptPreview";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { Dialog } from "../../shared/Dialog";
+import { Switch } from "../../shared/Switch";
 import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import UpdateRingForm, {
   DiscardRingChangesDialog,
@@ -57,7 +59,11 @@ type PatchDeploymentSettings = {
   rebootPromptBody: string | null;
   rebootPromptButton: string | null;
   exclusiveWindowsUpdate: boolean;
+  // #13204: suspend BitLocker on the system drive just before each restart
+  // Breeze sends. Turning it on needs devices.execute + MFA (server-enforced).
+  rebootSuspendBitLocker: boolean;
 };
+const BITLOCKER_EXECUTE_REQUIRED = "patch_bitlocker_execute_required";
 const defaults: PatchDeploymentSettings = {
   sources: ["os"],
   scheduleFrequency: "weekly",
@@ -74,6 +80,7 @@ const defaults: PatchDeploymentSettings = {
   rebootPromptBody: null,
   rebootPromptButton: null,
   exclusiveWindowsUpdate: false,
+  rebootSuspendBitLocker: false,
 };
 /**
  * Keys a link stored before the Update Ring owned approval (#8187). The #8188
@@ -245,7 +252,8 @@ export default function PatchTab({
   const rebootOptions = createRebootOptions();
   const offlineBehaviorOptions = createOfflineBehaviorOptions();
   const dayOfWeekOptions = createDayOfWeekOptions();
-  const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const { save, remove, saving, error, errorDetail, clearError } =
+    useFeatureLink(policyId);
   const readOnly = useFeatureReadOnly();
   // The shell's markDirty, reached through a child bridge (see FeatureDirtyBridge).
   const markDirtyRef = useRef<() => void>(() => {});
@@ -259,7 +267,9 @@ export default function PatchTab({
   const [ringsLoading, setRingsLoading] = useState(false);
   // Only a successful load can say a linked ring is missing from the list.
   const [ringsLoaded, setRingsLoaded] = useState(false);
-  const [ringsError, setRingsError] = useState<string>();
+  const [ringsFailed, setRingsFailed] = useState(false);
+  // Rings belong to the partner: an organization user is refused by design.
+  const [ringsDenied, setRingsDenied] = useState(false);
   const [settings, setSettings] = useState<PatchDeploymentSettings>(() => ({
     ...defaults,
     ...settingsFromInline(effectiveLink?.inlineSettings),
@@ -285,7 +295,8 @@ export default function PatchTab({
   };
   const fetchRings = useCallback(async () => {
     setRingsLoading(true);
-    setRingsError(undefined);
+    setRingsFailed(false);
+    setRingsDenied(false);
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
     try {
@@ -293,12 +304,11 @@ export default function PatchTab({
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
       // silently show an empty list (indistinguishable from "no rings") and a
       // linked ring would blank out.
-      if (!response.ok)
-        throw new Error(
-          i18n.t(
-            "policies:configurationPolicies.featureTabs.patchTab.failedToLoadUpdateRings",
-          ),
-        );
+      if (response.status === 403) {
+        setRingsDenied(true);
+        return;
+      }
+      if (!response.ok) throw new Error(`/update-rings answered ${response.status}`);
       const payload = await response.json();
       const raw = Array.isArray(payload.data)
         ? payload.data
@@ -311,9 +321,8 @@ export default function PatchTab({
       setRings(raw.map((r: Record<string, unknown>) => normalizeRing(r)));
       setRingsLoaded(true);
     } catch (err) {
-      setRingsError(
-        err instanceof Error ? err.message : "Failed to load update rings",
-      );
+      console.error("[PatchTab] update rings could not be read:", err);
+      setRingsFailed(true);
     } finally {
       setRingsLoading(false);
     }
@@ -370,6 +379,10 @@ export default function PatchTab({
     if (promptMessage) return promptFieldsVisible ? "" : promptMessage;
     return null;
   };
+  const errorCode = errorDetail?.code;
+  // Only this code is BitLocker-specific. MFA_REQUIRED is raised by the route's
+  // requireMfa() before the BitLocker gate, so it keeps the generic banner.
+  const bitLockerRefused = errorCode === BITLOCKER_EXECUTE_REQUIRED;
   const handleSave = async () => {
     clearError();
     const validation = validateBeforeSave();
@@ -500,7 +513,7 @@ export default function PatchTab({
       icon={<PackageCheck className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={validationError ?? error}
+      error={validationError ?? (bitLockerRefused ? undefined : error)}
       onSave={handleSave}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
@@ -526,8 +539,45 @@ export default function PatchTab({
               "policies:configurationPolicies.featureTabs.patchTab.loadingRings",
             )}
           </div>
+        ) : ringsDenied ? (
+          <div role="status" data-testid="patch-rings-denied" className="mt-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            <p>{i18n.t("policies:configurationPolicies.featureTabs.patchTab.updateRingsDenied")}</p>
+            {selectedRingId && (
+              <p>{i18n.t("policies:configurationPolicies.featureTabs.patchTab.linkedRingKept")}</p>
+            )}
+          </div>
+        ) : ringsFailed ? (
+          // Without the list the picker would read "No ring" for a linked one.
+          <div
+            role="alert"
+            data-testid="patch-rings-error"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            <div>
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.failedToLoadUpdateRings",
+                )}
+              </p>
+              {selectedRingId && (
+                <p>
+                  {i18n.t(
+                    "policies:configurationPolicies.featureTabs.patchTab.linkedRingKept",
+                  )}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              data-feature-dirty-ignore
+              onClick={() => void fetchRings()}
+              className="rounded-md border border-destructive/40 bg-background px-2 py-1 font-medium"
+            >
+              {i18n.t("common:actions.retry")}
+            </button>
+          </div>
         ) : (
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <select
               data-testid="approval-ring-select"
               aria-label={i18n.t(
@@ -535,7 +585,7 @@ export default function PatchTab({
               )}
               value={selectedRingId}
               onChange={(e) => setSelectedRingId(e.target.value)}
-              className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              className="h-10 min-w-0 flex-1 basis-56 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="">
                 {i18n.t(
@@ -600,9 +650,6 @@ export default function PatchTab({
                   { order: selectedRing.ringOrder },
                 )}
           </p>
-        )}
-        {ringsError && (
-          <p className="mt-2 text-xs text-destructive">{ringsError}</p>
         )}
         {ringInvalid ? (
           <div
@@ -814,16 +861,13 @@ export default function PatchTab({
                   "policies:configurationPolicies.featureTabs.patchTab.dayOfMonth",
                 )}
               </label>
-              <input
+              <NumberInput
                 id="patch-schedule-day-of-month"
                 data-testid="patch-schedule-day-of-month"
-                type="number"
                 min={1}
                 max={28}
                 value={settings.scheduleDayOfMonth}
-                onChange={(e) =>
-                  update("scheduleDayOfMonth", Number(e.target.value) || 1)
-                }
+                onValueChange={(n) => update("scheduleDayOfMonth", n)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>
@@ -851,7 +895,7 @@ export default function PatchTab({
               <label
                 key={option.value}
                 className={cn(
-                  "flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
+                  "relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
                   settings.offlineBehavior === option.value
                     ? "border-primary/40 bg-primary/10 text-primary"
                     : "border-muted text-muted-foreground hover:text-foreground",
@@ -864,7 +908,7 @@ export default function PatchTab({
                   data-testid={`patch-offline-behavior-${option.value}`}
                   checked={settings.offlineBehavior === option.value}
                   onChange={() => update("offlineBehavior", option.value)}
-                  className="hidden"
+                  className="sr-only"
                 />
                 <span className="font-medium text-foreground">
                   {option.label}
@@ -890,7 +934,7 @@ export default function PatchTab({
             <label
               key={option.value}
               className={cn(
-                "flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
+                "relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
                 settings.rebootPolicy === option.value
                   ? "border-primary/40 bg-primary/10 text-primary"
                   : "border-muted text-muted-foreground hover:text-foreground",
@@ -902,7 +946,7 @@ export default function PatchTab({
                 value={option.value}
                 checked={settings.rebootPolicy === option.value}
                 onChange={() => update("rebootPolicy", option.value)}
-                className="hidden"
+                className="sr-only"
               />
               <span className="font-medium text-foreground">
                 {option.label}
@@ -923,16 +967,13 @@ export default function PatchTab({
                 "policies:configurationPolicies.featureTabs.patchTab.rebootDelayMinutes",
               )}
             </label>
-            <input
+            <NumberInput
               id="patch-reboot-delay-minutes"
               data-testid="patch-reboot-delay-minutes"
-              type="number"
               min={1}
               max={1440}
               value={settings.rebootDelayMinutes}
-              onChange={(e) =>
-                update("rebootDelayMinutes", Number(e.target.value) || 15)
-              }
+              onValueChange={(n) => update("rebootDelayMinutes", n)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
             <p className="mt-1 text-xs text-muted-foreground">
@@ -995,19 +1036,13 @@ export default function PatchTab({
                       "policies:configurationPolicies.featureTabs.patchTab.rebootMaxDeferrals",
                     )}
                   </label>
-                  <input
+                  <NumberInput
                     id="patch-reboot-max-deferrals"
                     data-testid="patch-reboot-max-deferrals"
-                    type="number"
-                    min={1}
+                    min={0}
                     max={10}
                     value={settings.rebootMaxDeferrals}
-                    onChange={(e) =>
-                      update(
-                        "rebootMaxDeferrals",
-                        Number(e.target.value) || 3,
-                      )
-                    }
+                    onValueChange={(n) => update("rebootMaxDeferrals", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -1025,19 +1060,13 @@ export default function PatchTab({
                       "policies:configurationPolicies.featureTabs.patchTab.rebootDeferralMinutes",
                     )}
                   </label>
-                  <input
+                  <NumberInput
                     id="patch-reboot-deferral-minutes"
                     data-testid="patch-reboot-deferral-minutes"
-                    type="number"
                     min={5}
                     max={1440}
                     value={settings.rebootDeferralMinutes}
-                    onChange={(e) =>
-                      update(
-                        "rebootDeferralMinutes",
-                        Number(e.target.value) || 60,
-                      )
-                    }
+                    onValueChange={(n) => update("rebootDeferralMinutes", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -1147,6 +1176,58 @@ export default function PatchTab({
             <RebootPromptPreview settings={settings} />
           </div>
         )}
+        {/* #13204: stays visible under "never" — it also covers technician
+            and maintenance-window restarts. */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="pr-4">
+              <p className="text-sm font-medium">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerDescription",
+                )}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerPermissionNote",
+                )}
+              </p>
+            </div>
+            <Switch
+              checked={settings.rebootSuspendBitLocker}
+              onToggle={() => {
+                clearError();
+                update(
+                  "rebootSuspendBitLocker",
+                  !settings.rebootSuspendBitLocker,
+                );
+              }}
+              testId="patch-reboot-suspend-bitlocker-toggle"
+              ariaLabel={i18n.t(
+                "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
+              )}
+            />
+          </div>
+          {bitLockerRefused && (
+            <div
+              role="alert"
+              data-testid="patch-bitlocker-execute-required"
+              data-field-error=""
+              className="mt-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerExecuteRequired",
+                )}
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Windows Update source enforcement (#1872) */}

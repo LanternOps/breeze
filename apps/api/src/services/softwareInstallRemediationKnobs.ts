@@ -1,16 +1,17 @@
 /**
- * Env knobs for install remediation (feature #5505, contract D5).
+ * Env knobs for software remediation: install (feature #5505, contract D5)
+ * and the uninstall attempt limit (#14640 W1).
  *
  * RESOLVED PER CALL, DELIBERATELY. Do NOT hoist any of these into
  * `export const X = resolveX()`: that is the defect BACKUP_GC_GRACE_MS shipped
  * (apps/api/src/jobs/backupRetention.ts), where the value froze at module
- * load and an operator setting the variable saw no effect at all. Both
- * resolvers below are cheap (one process.env read plus a Number cast) and run
- * at most twice per compliance pass, so there is nothing to optimise.
+ * load and an operator setting the variable saw no effect at all. The
+ * resolvers below are cheap (one process.env read plus a Number cast) and each
+ * runs once per compliance pass, so there is nothing to optimise.
  *
  * FLOORS APPLY IN EVERY ENVIRONMENT, unlike BACKUP_GC_GRACE_MS's
  * production-only floor. A value below 1 is not a "risky but valid lab
- * setting" for either knob — it is a silent feature kill: 0 installs per pass
+ * setting" for any of these knobs. It is a silent feature kill: 0 installs per pass
  * means the feature appears armed and never acts, and 0 attempts means every
  * device goes straight to 'gave_up'. Both would look like a product bug, not a
  * configuration choice, so they are clamped everywhere.
@@ -21,6 +22,11 @@ const MAX_PER_PASS_DEFAULT = 50;
 
 const MAX_ATTEMPTS_ENV = 'SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS';
 const MAX_ATTEMPTS_DEFAULT = 3;
+
+// #14640 W1 (spec OD-7: 5 attempts, then gave_up): the uninstall verb's
+// consecutive-attempt limit.
+const UNINSTALL_MAX_ATTEMPTS_ENV = 'SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS';
+const UNINSTALL_MAX_ATTEMPTS_DEFAULT = 5;
 
 const KNOB_FLOOR = 1;
 
@@ -73,4 +79,16 @@ export function resolveInstallRemediationMaxPerPass(): number {
  */
 export function resolveInstallRemediationMaxAttempts(): number {
   return resolveCountKnob(MAX_ATTEMPTS_ENV, MAX_ATTEMPTS_DEFAULT);
+}
+
+/**
+ * CONSECUTIVE automatic uninstall attempts for one (policy, device) before the
+ * compliance pass gives up (#14640 W1, spec OD-7). Before this a failing uninstall
+ * was retried at every cooldown, without end. The pass writes
+ * remediation_status = 'gave_up' at the limit, once nothing is in flight; the
+ * counter resets when no armed `unauthorized` violation is left or a person
+ * retries.
+ */
+export function resolveUninstallRemediationMaxAttempts(): number {
+  return resolveCountKnob(UNINSTALL_MAX_ATTEMPTS_ENV, UNINSTALL_MAX_ATTEMPTS_DEFAULT);
 }

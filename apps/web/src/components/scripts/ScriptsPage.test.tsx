@@ -7,7 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ user: null, tokens: null }),
@@ -104,6 +104,9 @@ const baseScript = {
   createdAt: '2026-02-09T10:00:00.000Z',
   updatedAt: '2026-02-09T10:00:00.000Z'
 };
+
+// An open dialog of the page is in the address.
+beforeEach(() => window.history.replaceState(null, '', '/scripts'));
 
 describe('ScriptsPage admission refresh', () => {
   beforeEach(() => {

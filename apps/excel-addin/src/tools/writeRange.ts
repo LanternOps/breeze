@@ -26,7 +26,7 @@ export async function writeRange(input: Record<string, unknown>): Promise<unknow
     );
   assertCellCap(values.length, values[0]!.length, `Write to ${address}`);
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, address);
+    const sheet = await resolveSheet(context, sheetName, address, optionalString(input, 'sheetId'));
     const parsed = parseAddress(stripSheet(address));
     const target = rangeAddress(parsed.startRow, parsed.startCol, values.length, values[0]!.length);
     const range = sheet.getRange(target);

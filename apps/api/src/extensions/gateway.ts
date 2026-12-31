@@ -5,6 +5,7 @@ import type { ExtensionManifestV1 } from '@breeze/extension-sdk';
 import { agentAuthMiddleware } from '../middleware/agentAuth';
 import { authMiddleware, hasSatisfiedMfa } from '../middleware/auth';
 import { helperAuth } from '../middleware/helperAuth';
+import { requireAgentRole } from '../middleware/requireAgentRole';
 import { getUserPermissions, hasPermission } from '../services/permissions';
 import type { ExtensionRequestAuthorization } from '@breeze/extension-sdk';
 import { recordExtensionRequest } from './metrics';
@@ -82,6 +83,20 @@ function skipIfLoaderAuthed(
   };
 }
 
+/**
+ * Extension agent paths serve the main agent only, with the answer core agent
+ * routes give through requireAgentRole. Called inside agent auth and on every
+ * later pass, so a pass that skips authentication still checks the role.
+ */
+async function admitMainAgentOnly(c: Context, next: () => Promise<void>): Promise<void> {
+  let admitted = false;
+  const refused = await requireAgentRole(c, async () => {
+    admitted = true;
+    await next();
+  });
+  if (!admitted && refused) c.res = refused;
+}
+
 export const legacyExtensionAuthMiddleware = skipIfLoaderAuthed(authMiddleware, 'user');
 export const legacyExtensionAgentAuthMiddleware = skipIfLoaderAuthed(agentAuthMiddleware, 'agent');
 export const legacyExtensionHelperAuthMiddleware = skipIfLoaderAuthed(helperAuth, 'helper');
@@ -117,9 +132,10 @@ export function buildExtensionAuthGuard(
   return (c, next) => {
     const relativePath = c.req.path.slice(mountPrefix.length) || '/';
     if (relativePath === '/agent' || relativePath.startsWith('/agent/')) {
-      if (c.get(LOADER_AUTH_KIND) === 'agent') return next();
+      // Serving another credential (the watchdog) here would need a new manifest flag and its own check.
+      if (c.get(LOADER_AUTH_KIND) === 'agent') return admitMainAgentOnly(c, next);
       c.set(LOADER_AUTH_KIND, 'agent');
-      return agentAuthMiddleware(c, next);
+      return agentAuthMiddleware(c, () => admitMainAgentOnly(c, next));
     }
     if (
       manifest.helperRoutes

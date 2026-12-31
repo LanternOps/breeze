@@ -1,4 +1,7 @@
 import './setup';
+import { reconcileOrphanedBackupSnapshots } from '../../services/backupSnapshotReconcile';
+import { v4Fixture } from '../../services/backupManifestSource.testFixture';
+import * as rootedStorage from '../../services/backupRootedStorage';
 
 const sentryMocks = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('../../services/sentry', async (importOriginal) => ({
@@ -15,6 +18,8 @@ import { eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
+  backupSeedSeries,
+  backupSnapshotFiles,
   backupJobs,
   backupSnapshots,
   backupSnapshotRetirements,
@@ -23,12 +28,14 @@ import {
   partners,
   sites,
 } from '../../db/schema';
-import { sweepUnreferencedBackupObjects } from '../../jobs/backupRetention';
+import { cleanupExpiredSnapshots, sweepUnreferencedBackupObjects } from '../../jobs/backupRetention';
 import { markReservationRetired } from '../../services/backupSnapshotIdReservations';
+import { giveUpReservation } from './backupReservationFixtures';
+import { addBackupPolicy, addSnapshot, DAY } from './backupRetentionFixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
-async function writeAged(root: string, relPath: string, ageMs: number, contents = 'x'): Promise<void> {
+async function writeAged(root: string, relPath: string, ageMs: number, contents: string | Buffer = 'x'): Promise<void> {
   const full = join(root, relPath);
   await mkdir(join(full, '..'), { recursive: true });
   await writeFile(full, contents);
@@ -118,6 +125,62 @@ async function insertSnapshotRow(params: {
   });
 }
 
+for (const scenario of ['live', 'retired', 'interrupted']) {
+  runDb(`v4 local reclamation: ${scenario}`, async () => {
+    const dir = await newDestinationDir();
+    const id = 'SEGMENTED';
+    const root = `snapshots/${id}/manifest.json`;
+    const data = `snapshots/${id}/files/data`;
+    const garbage = data + '-garbage';
+    const fixture = v4Fixture(id, Buffer.from(JSON.stringify({ id, files: [{ backupPath: data }] })), 1);
+    const parts = [...fixture.segments.keys()];
+    const seed = await withSystemDbAccessContext(async () => {
+      const tenant = await seedOrgDeviceConfig(randomUUID(), dir);
+      if (scenario === 'live') await insertSnapshotRow({ ...tenant, snapshotId: id });
+      else await db.insert(backupSnapshotRetirements).values({
+        orgId: tenant.orgId, configId: tenant.configId, deviceId: tenant.deviceId,
+        snapshotId: id, storageIdentity: tenant.identity, backupType: 'file', reason: 'expired', retiredAt: new Date(),
+      });
+      return tenant;
+    });
+    const age = 20 * 86400000;
+    await writeAged(dir, data, age);
+    await writeAged(dir, garbage, age);
+    for (const [key, bytes] of fixture.segments) await writeAged(dir, key, age, bytes);
+    await writeAged(dir, root, age, fixture.root);
+    const remove = rootedStorage.deleteRootedObjectKeys;
+    const spy = vi.spyOn(rootedStorage, 'deleteRootedObjectKeys').mockImplementation(async (storage, keys) => {
+      if (scenario === 'interrupted' && keys.includes(root)) {
+        return { deletedKeys: [], failedKeys: keys.map(key => ({ key, error: 'interrupted' })) };
+      }
+      return remove(storage, keys);
+    });
+    try {
+      await sweepUnreferencedBackupObjects();
+      if (scenario === 'live') {
+        expect((await listAll(dir)).sort()).toEqual([root, ...parts, data].sort());
+        return;
+      }
+      if (scenario === 'interrupted') {
+        expect(spy).toHaveBeenCalledWith(expect.anything(), [root]);
+        expect((await listAll(dir)).sort()).toEqual([root, ...parts].sort());
+        return;
+      }
+      const swept = async () => (await withSystemDbAccessContext(() => db.select().from(backupSnapshotRetirements)
+        .where(eq(backupSnapshotRetirements.storageIdentity, seed.identity))))[0]!.sweptAt;
+      expect(await listAll(dir)).toEqual(parts);
+      expect(await swept()).toBeNull();
+      await sweepUnreferencedBackupObjects();
+      expect(await listAll(dir)).toEqual([]);
+      expect(await swept()).toBeNull();
+      await sweepUnreferencedBackupObjects();
+      expect(await swept()).toBeInstanceOf(Date);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+}
+
 runDb('scenario 1: retiring a base with an incremental child reclaims ONLY the base-exclusive object, keeping every shared backupPath the incremental references', async () => {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const root = await newDestinationDir();
@@ -170,6 +233,30 @@ runDb('scenario 1: retiring a base with an incremental child reclaims ONLY the b
   expect(retirementRow!.sweptAt).toBeNull();
 });
 
+runDb('an expired complete backup kept behind partial ones keeps what it needs from the older backup that is retired', async () => {
+  const root = await newDestinationDir();
+  const seed = await withSystemDbAccessContext(() => seedOrgDeviceConfig(randomUUID(), root));
+  const { linkId: link } = await addBackupPolicy({ ...seed, partnerId: '', siteId: '' });
+  const files = { OLD: ['OLD/files/replaced', 'OLD/files/shared'], KEPT: ['OLD/files/shared', 'KEPT/files/own'], PARTIAL: ['PARTIAL/files/new'] };
+  for (const [id, keys] of Object.entries(files)) {
+    await writeAged(root, `snapshots/${id}/manifest.json`, 40 * DAY, JSON.stringify({ files: keys.map(key => ({ backupPath: `snapshots/${key}` })) }));
+    for (const key of keys) await writeAged(root, `snapshots/${key}`, 40 * DAY);
+  }
+  const at = (snapshotId: string) => ({ snapshot: { snapshotId, storageIdentity: seed.identity } });
+  const old = await addSnapshot(seed, 'OLD', { ageDays: 41, expired: true, link, ...at('OLD') });
+  await addSnapshot(seed, 'KEPT', { ageDays: 40, expired: true, link, snapshot: { ...at('KEPT').snapshot, isIncremental: true, parentSnapshotId: old.id } });
+  await addSnapshot(seed, 'PARTIAL', { ageDays: 1, expired: false, status: 'partial', link, ...at('PARTIAL') });
+
+  expect(await cleanupExpiredSnapshots(seed.orgId)).toMatchObject({ deleted: 1, skippedNewestComplete: 1, failed: 0 });
+  await sweepUnreferencedBackupObjects();
+  await sweepUnreferencedBackupObjects();
+
+  expect((await listAll(root)).sort()).toEqual([
+    'snapshots/KEPT/files/own', 'snapshots/KEPT/manifest.json', 'snapshots/OLD/files/shared',
+    'snapshots/PARTIAL/files/new', 'snapshots/PARTIAL/manifest.json',
+  ]);
+});
+
 runDb('scenario 2: a still-retained (non-expired) row is protected regardless of age — including one referenced by an in-progress base pin', async () => {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const root = await newDestinationDir();
@@ -203,28 +290,32 @@ runDb('scenario 2: a still-retained (non-expired) row is protected regardless of
   expect(remaining.sort()).toEqual(['snapshots/PINNED/files/p.dat', 'snapshots/PINNED/manifest.json'].sort());
 });
 
-runDb('scenario 3: an orphan manifest past ORPHAN_WINDOW with no row and no retirement is reclaimed', async () => {
+runDb('scenario 3: past ORPHAN_WINDOW a finished backup without a record is kept, and one this server gave up is reclaimed', async () => {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const root = await newDestinationDir();
   const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
 
   await withSystemDbAccessContext(async () => {
-    await seedOrgDeviceConfig(unique, root);
-    await writeAged(root, 'snapshots/ABANDONED/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
-    await writeAged(root, 'snapshots/ABANDONED/files/a.dat', TEN_DAYS_MS);
+    const seed = await seedOrgDeviceConfig(unique, root);
+    for (const id of ['ABANDONED', 'UNKNOWN']) {
+      await writeAged(root, `snapshots/${id}/manifest.json`, TEN_DAYS_MS, JSON.stringify({ files: [] }));
+      await writeAged(root, `snapshots/${id}/files/a.dat`, TEN_DAYS_MS);
+    }
+    await giveUpReservation(seed, 'ABANDONED', { issuedUntil: new Date() });
   });
 
-  await sweepUnreferencedBackupObjects();
-  expect(await listAll(root)).toEqual([]);
+  expect(await sweepUnreferencedBackupObjects()).toMatchObject({ orphansSwept: 1, unrecordedKept: 1 });
+  expect((await listAll(root)).sort()).toEqual(['snapshots/UNKNOWN/files/a.dat', 'snapshots/UNKNOWN/manifest.json']);
 });
 
-runDb('scenario 3b: ORPHAN_WINDOW\'s lease-derived arm protects an orphan the 9-day default alone would already have swept', async () => {
+runDb('scenario 3b: ORPHAN_WINDOW\'s lease-derived arm protects a given-up backup the 9-day default alone would already have swept', async () => {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const root = await newDestinationDir();
   const NINE_DAYS_PLUS_MS = 9 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000;
 
   await withSystemDbAccessContext(async () => {
-    await seedOrgDeviceConfig(unique, root);
+    const seed = await seedOrgDeviceConfig(unique, root);
+    await giveUpReservation(seed, 'LEASEWINDOW', { issuedUntil: new Date() });
     await writeAged(root, 'snapshots/LEASEWINDOW/manifest.json', NINE_DAYS_PLUS_MS, JSON.stringify({ files: [] }));
   });
 
@@ -518,9 +609,16 @@ async function insertLayoutRow(params: {
   });
 }
 
-/** One identity with a retained flat snapshot and an old orphan prefix the sweep would normally reclaim. */
+/** One identity with a retained flat snapshot and a retired prefix the sweep would normally reclaim. */
 // Snapshot ids are owned once across every organization and destination
 // (backup_snapshot_id_reservations), so each identity keeps its own id.
+async function insertRetirement(seed: { orgId: string; configId: string; deviceId: string; identity: string }, snapshotId: string) {
+  await db.insert(backupSnapshotRetirements).values({
+    orgId: seed.orgId, configId: seed.configId, deviceId: seed.deviceId, snapshotId, storageIdentity: seed.identity,
+    backupType: 'file', reason: 'expired', retiredAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000),
+  });
+}
+
 async function seedLayoutIdentity(unique: string, root: string, kept = 'KEPT') {
   const seed = await withSystemDbAccessContext(async () => {
     const seed = await seedOrgDeviceConfig(unique, root);
@@ -529,6 +627,7 @@ async function seedLayoutIdentity(unique: string, root: string, kept = 'KEPT') {
     await insertSnapshotRow({ ...seed, snapshotId: kept });
     await writeAged(root, 'snapshots/ORPHAN/manifest.json', TEN_DAYS_MS, JSON.stringify({ files: [] }));
     await writeAged(root, 'snapshots/ORPHAN/files/o.dat', TEN_DAYS_MS);
+    await insertRetirement(seed, 'ORPHAN');
     return seed;
   });
   return seed;
@@ -558,12 +657,12 @@ runDb.each([
     error.mockRestore();
   }
 
-  // X: nothing deleted, the orphan included.
+  // X: nothing deleted, the retired one included.
   expect((await listAll(rootX)).sort()).toEqual([
     'snapshots/KEPT/files/k.dat', 'snapshots/KEPT/manifest.json',
     'snapshots/ORPHAN/files/o.dat', 'snapshots/ORPHAN/manifest.json',
   ]);
-  // Y: an ordinary identity still sweeps its orphan.
+  // Y: an ordinary identity still sweeps its retired one.
   expect((await listAll(rootY)).sort()).toEqual(['snapshots/KEPT-Y/files/k.dat', 'snapshots/KEPT-Y/manifest.json']);
 });
 
@@ -887,7 +986,7 @@ async function addLocalConfig(orgId: string, name: string): Promise<{ configId: 
   return { configId: config!.id, dir, identity: `local::${other}` };
 }
 
-runDb('a destination moved to another organization keeps the earlier organization\'s recorded objects and still reclaims an unrecorded orphan', async () => {
+runDb('a destination moved to another organization keeps the earlier organization\'s recorded objects and those no record names, and still reclaims an unfinished upload', async () => {
   const u = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-moved-org`;
   const root1 = await newDestinationDir();
   const root2 = await newDestinationDir();
@@ -903,7 +1002,8 @@ runDb('a destination moved to another organization keeps the earlier organizatio
     await mkdir(dirMoved, { recursive: true });
     await writeSnapshotAged(dirMoved, 'MOVED-LIVE', ['a.dat']);
     await writeSnapshotAged(dirMoved, 'MOVED-RET', ['r.dat']);
-    await writeSnapshotAged(dirMoved, 'MOVED-ORPHAN', ['o.dat']);
+    await writeSnapshotAged(dirMoved, 'MOVED-UNKNOWN', ['o.dat']);
+    await writeAged(dirMoved, 'snapshots/MOVED-PARTIAL/files/p.dat', 20 * DAY_MS);
   });
 
   await sweepUnreferencedBackupObjects();
@@ -911,6 +1011,7 @@ runDb('a destination moved to another organization keeps the earlier organizatio
   expect((await listAll(dirMoved)).sort()).toEqual([
     'snapshots/MOVED-LIVE/files/a.dat', 'snapshots/MOVED-LIVE/manifest.json',
     'snapshots/MOVED-RET/files/r.dat', 'snapshots/MOVED-RET/manifest.json',
+    'snapshots/MOVED-UNKNOWN/files/o.dat', 'snapshots/MOVED-UNKNOWN/manifest.json',
   ]);
 });
 
@@ -930,7 +1031,7 @@ runDb('a snapshot recorded with no configuration is kept in a destination direct
   expect((await listAll(root)).sort()).toEqual(['snapshots/NOCFG-LIVE/files/a.dat', 'snapshots/NOCFG-LIVE/manifest.json']);
 });
 
-runDb('another organization\'s retained, retired and reserved prefixes on the same storage are kept and an unrecorded orphan is reclaimed', async () => {
+runDb('another organization\'s retained, retired and reserved prefixes on the same storage are kept, as is one no record names; an unfinished upload is reclaimed', async () => {
   const u = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-two-orgs`;
   const rootA = await newDestinationDir();
   const rootB = await newDestinationDir();
@@ -941,14 +1042,15 @@ runDb('another organization\'s retained, retired and reserved prefixes on the sa
     await db.insert(backupSnapshotRetirements).values({ orgId: sB.orgId, configId: sB.configId, deviceId: sB.deviceId,
       snapshotId: 'ORG-B-RET', storageIdentity: sB.identity, backupType: 'file', reason: 'expired', retiredAt: new Date(Date.now() - 20 * DAY_MS) });
     await reserveId({ ...sB, snapshotId: 'ORG-B-ABANDONED', state: 'abandoned', updatedAt: new Date(Date.now() - 40 * DAY_MS) });
-    for (const id of ['ORG-B-LIVE', 'ORG-B-RET', 'ORG-B-ABANDONED', 'ORG-A-ORPHAN']) await writeSnapshotAged(rootA, id, ['f.dat']);
+    for (const id of ['ORG-B-LIVE', 'ORG-B-RET', 'ORG-B-ABANDONED', 'UNKNOWN']) await writeSnapshotAged(rootA, id, ['f.dat']);
+    await writeAged(rootA, 'snapshots/PARTIAL/files/f.dat', 20 * DAY_MS);
   });
 
   await sweepUnreferencedBackupObjects();
 
   const remaining = (await listAll(rootA)).sort();
-  for (const id of ['ORG-B-LIVE', 'ORG-B-RET', 'ORG-B-ABANDONED']) expect(remaining, id).toContain(`snapshots/${id}/files/f.dat`);
-  expect(remaining.some((k) => k.startsWith('snapshots/ORG-A-ORPHAN/'))).toBe(false);
+  for (const id of ['ORG-B-LIVE', 'ORG-B-RET', 'ORG-B-ABANDONED', 'UNKNOWN']) expect(remaining, id).toContain(`snapshots/${id}/files/f.dat`);
+  expect(remaining.some((k) => k.startsWith('snapshots/PARTIAL/'))).toBe(false);
 });
 
 runDb('one retained snapshot present in two destination directories is kept in both', async () => {
@@ -1038,8 +1140,8 @@ runDb('another destination\'s recorded manifest keeps the file it references ins
 runDb('a listing that fails part-way deletes nothing and is reported as blocked', async () => {
   const u = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-partial-listing`;
   const root = await newDestinationDir();
-  await withSystemDbAccessContext(async () => { await seedOrgDeviceConfig(u, root); });
-  await writeSnapshotAged(root, 'PART-A-ORPHAN', ['o.dat']);
+  await withSystemDbAccessContext(async () => { await insertRetirement(await seedOrgDeviceConfig(u, root), 'PART-A-RET'); });
+  await writeSnapshotAged(root, 'PART-A-RET', ['o.dat']);
   await writeSnapshotAged(root, 'PART-Z-LOCKED', ['z.dat']);
   await chmod(join(root, 'snapshots', 'PART-Z-LOCKED'), 0o000);
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1051,7 +1153,7 @@ runDb('a listing that fails part-way deletes nothing and is reported as blocked'
     await chmod(join(root, 'snapshots', 'PART-Z-LOCKED'), 0o755);
   }
 
-  expect(await listAll(root)).toContain('snapshots/PART-A-ORPHAN/files/o.dat');
+  expect(await listAll(root)).toContain('snapshots/PART-A-RET/files/o.dat');
   expect(result!.blockedIdentities).toBeGreaterThan(0);
 });
 
@@ -1059,8 +1161,8 @@ runDb('a destination directory that cannot be used is reported as blocked, not s
   const u = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-refused-dir`;
   const root = await newDestinationDir();
   const elsewhere = await mkdtemp(join(tmpdir(), 'breeze-gc-elsewhere-'));
-  await withSystemDbAccessContext(async () => { await seedOrgDeviceConfig(u, root); });
-  await writeSnapshotAged(elsewhere, 'ELSEWHERE-ORPHAN', ['o.dat']);
+  await withSystemDbAccessContext(async () => { await insertRetirement(await seedOrgDeviceConfig(u, root), 'ELSEWHERE-RET'); });
+  await writeSnapshotAged(elsewhere, 'ELSEWHERE-RET', ['o.dat']);
   await rm(root, { recursive: true, force: true });
   await symlink(elsewhere, root);
   sentryMocks.captureException.mockClear();
@@ -1078,7 +1180,7 @@ runDb('a destination directory that cannot be used is reported as blocked, not s
     error.mockRestore();
   }
 
-  expect(await listAll(elsewhere)).toContain('snapshots/ELSEWHERE-ORPHAN/files/o.dat');
+  expect(await listAll(elsewhere)).toContain('snapshots/ELSEWHERE-RET/files/o.dat');
   expect(result.blockedIdentities).toBeGreaterThan(0);
   expect(warnings.some((m) => m.includes('no API-side local storage directory'))).toBe(false);
   expect(errors.some((m) => m.includes('listing failed'))).toBe(true);
@@ -1105,4 +1207,181 @@ runDb('a destination whose directory has not been created is skipped with a warn
   expect(result.skippedIdentities).toBeGreaterThan(0);
   expect(warnings.some((m) => m.includes('no API-side local storage directory'))).toBe(true);
   expect(sentryMocks.captureException).not.toHaveBeenCalled();
+});
+
+async function checkpointSeries(dir: string) {
+  const { orgId, configId, deviceId, identity: storageIdentity } = await seedOrgDeviceConfig(randomUUID(), dir);
+  const key = { orgId, configId, deviceId, storageIdentity };
+  const [series] = await db.insert(backupSeedSeries).values({
+    ...key, phase: 'seeding', layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+  }).returning();
+  const seedSeriesId = series!.id;
+  async function promote(snapshotId: string, seedOrdinal: number, baseSnapshotId: string | null,
+    paths: string[], dropped: number) {
+    const stamp = { ...key, snapshotId, seedSeriesId, seedOrdinal };
+    const [job] = await db.insert(backupJobs).values({
+      ...stamp, baseSnapshotId, status: 'checkpointed',
+      seedResult: { seedFilesDroppedByFilter: dropped, seedFilesDroppedDeleted: 0 },
+    }).returning();
+    const [row] = await db.insert(backupSnapshots).values({
+      ...stamp, jobId: job!.id, coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      fileIndexStatus: 'complete', fileCount: paths.length, captureEndedAt: new Date(Date.now() - 60_000),
+    }).returning();
+    await db.insert(backupSnapshotFiles).values(paths.map(sourcePath => ({
+      snapshotDbId: row!.id, sourcePath, backupPath: sourcePath,
+    })));
+    await db.update(backupSeedSeries).set({ baseSnapshotDbId: row!.id }).where(eq(backupSeedSeries.id, seedSeriesId));
+    return row!;
+  }
+  return { key, seedSeriesId, promote };
+}
+
+runDb.each(['exact', 'hashed'])('retiring a checkpoint preserves 95%% through its v4 successor (%s)', async (mode) => {
+  vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
+  const dir = await newDestinationDir();
+  const shared = Array.from({ length: 19 }, (_, i) => 'snapshots/C/files/' + i);
+  const c = [...shared, 'snapshots/C/files/only'];
+  const s = [...shared, 'snapshots/S/files/added'];
+  const orgId = await withSystemDbAccessContext(async () => {
+    const { key, promote } = await checkpointSeries(dir);
+    await promote('C', 1, null, c, 0);
+    await promote('S', 2, 'C', s, 1);
+    return key.orgId;
+  });
+  const age = 20 * 86_400_000;
+  const publish = async (id: string, paths: string[]) => {
+    const files = paths.map(backupPath => ({ sourcePath: backupPath, backupPath }));
+    const fixture = v4Fixture(id, Buffer.from(JSON.stringify({ id, coverageKind: 'seed_checkpoint', files })), files.length);
+    const root = 'snapshots/' + id + '/manifest.json';
+    for (const [key, bytes] of fixture.segments) await writeAged(dir, key, age, bytes);
+    await writeAged(dir, root, age, fixture.root);
+    return [root, ...fixture.segments.keys()];
+  };
+  for (const key of new Set([...c, ...s])) await writeAged(dir, key, age);
+  const [root, ...parts] = await publish('C', c);
+  const kept = [...s, ...await publish('S', s)];
+  try {
+    expect(await sweepUnreferencedBackupObjects()).toMatchObject({ deleted: 0, blockedIdentities: 0 });
+    expect((await listAll(dir)).sort()).toEqual([...kept, c[19], root, ...parts].sort());
+    expect((await cleanupExpiredSnapshots(orgId)).deleted).toBe(1);
+    await sweepUnreferencedBackupObjects();
+    expect((await listAll(dir)).sort()).toEqual([...kept, ...parts].sort());
+    await sweepUnreferencedBackupObjects();
+    expect((await listAll(dir)).sort()).toEqual(kept.sort());
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+runDb.each(['incomplete', 'mismatch', 'held'])('an older %s checkpoint and a releasable second slice', async state => {
+  const dir = await newDestinationDir();
+  const { first, second, third, key } = await withSystemDbAccessContext(async () => {
+    const { key, promote } = await checkpointSeries(dir);
+    const first = await promote('one', 1, null, ['keep', 'drop', 'later'], 0);
+    const second = await promote('two', 2, 'one', ['keep', 'later'], state === 'mismatch' ? 0 : 1);
+    const third = await promote('three', 3, 'two', ['keep'], 1);
+    await db.update(backupSnapshots).set({
+      legalHold: state === 'held', fileIndexStatus: state === 'incomplete' ? 'none' : 'complete',
+    }).where(eq(backupSnapshots.id, first.id));
+    return { first, second, third, key };
+  });
+  const remaining = () => withSystemDbAccessContext(async () =>
+    (await db.select().from(backupSnapshots).where(eq(backupSnapshots.orgId, key.orgId))).map(row => row.id).sort());
+  const held = state === 'held';
+  expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(held ? 0 : 1);
+  expect(await remaining()).toEqual((held ? [first.id, second.id, third.id] : [first.id, third.id]).sort());
+  if (state === 'incomplete') {
+    await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ fileIndexStatus: 'complete' })
+      .where(eq(backupSnapshots.id, first.id)));
+    expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(1);
+    expect(await remaining()).toEqual([third.id]);
+  } else if (state === 'mismatch') {
+    expect((await cleanupExpiredSnapshots(key.orgId)).seedRetained?.indexMismatch).toBe(1);
+    expect(await remaining()).toEqual([first.id, third.id].sort());
+  }
+});
+
+runDb.each(['seed_checkpoint', 'selection_complete'])('lost v4 %s stays unadopted and is kept', async coverageKind => {
+  const dir = await newDestinationDir();
+  const snapshotId = 'lost';
+  const { job, orgId, configId } = await withSystemDbAccessContext(async () => {
+    const { key, seedSeriesId } = await checkpointSeries(dir);
+    const [job] = await db.insert(backupJobs).values({
+      ...key, seedSeriesId, seedOrdinal: 1, snapshotId, status: 'failed',
+    }).returning();
+    return { job: job!, ...key };
+  });
+  const data = 'snapshots/lost/files/file';
+  const root = 'snapshots/lost/manifest.json';
+  const files = [{ sourcePath: '/file', backupPath: data, size: 1 }];
+  const fixture = v4Fixture(snapshotId, Buffer.from(JSON.stringify({ id: snapshotId, coverageKind, files })), 1);
+  const old = 20 * 86_400_000;
+  await writeAged(dir, data, old);
+  for (const [key, bytes] of fixture.segments) await writeAged(dir, key, old, bytes);
+  await writeAged(dir, root, 60_000, fixture.root);
+  expect(await sweepUnreferencedBackupObjects()).toMatchObject({ deleted: 0, blockedIdentities: 0 });
+  expect((await listAll(dir)).sort()).toEqual([root, data, ...fixture.segments.keys()].sort());
+
+  const result = await reconcileOrphanedBackupSnapshots({ orgId, configId, runInDbContext: withSystemDbAccessContext });
+  expect(result.adopted).toBe(0);
+  expect(result.candidates[0]?.skipReason).toBe(coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job');
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupJobs).where(eq(backupJobs.id, job.id))).toEqual([job]);
+    expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.jobId, job.id))).toEqual([]);
+  });
+  const aged = new Date(Date.now() - old);
+  await utimes(join(dir, root), aged, aged);
+  expect(await sweepUnreferencedBackupObjects()).toMatchObject({ deleted: 0, unrecordedKept: 1 });
+  expect((await listAll(dir)).sort()).toEqual([root, data, ...fixture.segments.keys()].sort());
+  // Given up on record, it goes: files first, then the parts its manifest needed.
+  await giveUpReservation({ orgId, configId, deviceId: job.deviceId!, identity: job.storageIdentity! }, snapshotId, { issuedUntil: aged });
+  expect((await sweepUnreferencedBackupObjects()).orphansSwept).toBe(1);
+  expect(await listAll(dir)).toEqual([...fixture.segments.keys()]);
+  await sweepUnreferencedBackupObjects();
+  expect(await listAll(dir)).toEqual([]);
+});
+
+runDb.each(['superseded', 'protected'])('a held predecessor outlives the %s base but releases after the hold', async phase => {
+  const dir = await newDestinationDir();
+  const { first, key } = await withSystemDbAccessContext(async () => {
+    const { key, seedSeriesId, promote } = await checkpointSeries(dir);
+    const first = await promote('first', 1, null, ['kept'], 0);
+    const base = await promote('base', 2, 'first', ['kept'], 0);
+    await db.update(backupSnapshots).set({ legalHold: true }).where(eq(backupSnapshots.id, first.id));
+    await db.update(backupSeedSeries).set({ phase, closedAt: new Date() }).where(eq(backupSeedSeries.id, seedSeriesId));
+    if (phase === 'protected') {
+      await db.update(backupJobs).set({ status: 'completed' }).where(eq(backupJobs.id, base.jobId));
+      await db.update(backupSnapshots).set({
+        coverageKind: 'selection_complete', timestamp: new Date(Date.now() - 30_000), expiresAt: new Date(0),
+      }).where(eq(backupSnapshots.id, base.id));
+    }
+    await insertSnapshotRow({ ...key, identity: key.storageIdentity, snapshotId: 'later' });
+    return { first, key };
+  });
+  const remaining = () => withSystemDbAccessContext(async () =>
+    (await db.select().from(backupSnapshots).where(eq(backupSnapshots.orgId, key.orgId))).map(row => row.snapshotId).sort());
+  expect(await cleanupExpiredSnapshots(key.orgId)).toMatchObject({ deleted: 1, skippedLegalHold: 1 });
+  expect(await remaining()).toEqual(['first', 'later']);
+  await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ legalHold: false }).where(eq(backupSnapshots.id, first.id)));
+  expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(1);
+  expect(await remaining()).toEqual(['later']);
+});
+
+runDb('leaves a manifest written before the claiming job unadopted', async () => {
+  const dir = await newDestinationDir();
+  const snapshotId = randomUUID();
+  const {job, orgId, configId} = await withSystemDbAccessContext(async () => {
+    const {orgId, deviceId, configId, identity} = await seedOrgDeviceConfig(randomUUID(), dir);
+    const [job] = await db.insert(backupJobs).values({
+      orgId, deviceId, configId, storageIdentity: identity, snapshotId, status: 'failed', createdAt: new Date(),
+    }).returning();
+    return {job: job!, orgId, configId};
+  });
+  await writeAged(dir, `snapshots/${snapshotId}/manifest.json`, 2 * 3600_000, JSON.stringify({id: snapshotId, files: []}));
+  const result = await reconcileOrphanedBackupSnapshots({orgId, configId, runInDbContext: withSystemDbAccessContext});
+  expect(result.candidates).toMatchObject([{snapshotId, adopted: false, skipReason: 'no-matching-job'}]);
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupJobs).where(eq(backupJobs.id, job.id))).toEqual([job]);
+    expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.jobId, job.id))).toEqual([]);
+  });
 });

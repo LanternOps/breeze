@@ -34,7 +34,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { safeErrorMessage } from '../aiModels/safeDbError';
 
-import { db, withDbTransaction } from '../../db';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../../db';
 import { sqlTimestamp } from '../../db/sqlValues';
 import { devices, scripts } from '../../db/schema';
 import { deviceCommands } from '../../db/schema/devices';
@@ -48,6 +48,7 @@ import {
 import type { AuthContext } from '../../middleware/auth';
 import { CommandTypes, queueCommandForExecution } from '../commandQueue';
 import { terminalPayloadErasureSet } from '../sensitiveCommandPayload';
+import { choosesAnotherRunAs, mayChooseRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from '../scriptRunAsAuthority';
 import { captureException } from '../sentry';
 import {
   buildRestorePointRequest,
@@ -57,6 +58,7 @@ import {
 } from '../restorePointRequest';
 import { checkScriptMaintenanceSuppression } from '../scriptMaintenanceGate';
 import { hasTenantVariableBoundParameters } from '../sourcedParameters';
+import { getUserPermissions, hasPermission, PERMISSIONS } from '../permissions';
 import { getFleetFinding } from './query';
 import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from '../restartSuspendFence';
 
@@ -165,6 +167,13 @@ const COMMAND_TYPE_DISPATCH_MAP: Record<RemediationCommandType, string> = {
 
 export const REMEDIATION_CHUNK_SIZE = 500;
 export const REMEDIATION_TIMEOUT_MS = 30 * 60 * 1000;
+/** A restart is sent within this time of the click, or not at all. */
+const REBOOT_DISPATCH_LIMIT_MS = 10 * 60 * 1000;
+
+/** How long after its start a run may still send its commands. */
+export function remediationDispatchLimitMs(run: { actionKind: string; commandType: string | null }): number {
+  return run.actionKind === 'command' && run.commandType === 'reboot' ? REBOOT_DISPATCH_LIMIT_MS : REMEDIATION_TIMEOUT_MS;
+}
 export const REMEDIATION_RESULT_SUMMARY_MAX = 2000;
 
 /**
@@ -186,7 +195,7 @@ function chunkArray<T>(items: T[], size: number): T[][] {
 }
 
 export class RemediationRequestError extends Error {
-  constructor(message: string, public status: 400 | 403 = 400) {
+  constructor(message: string, public status: 400 | 403 = 400, readonly code?: string) {
     super(message);
     this.name = 'RemediationRequestError';
   }
@@ -243,6 +252,10 @@ export function isTerminalRunStatus(status: FleetRunStatus): boolean {
  * `status <> 'cancelled'` because cancellation is an operator decision about
  * the run, not a fact about its targets — a recompute must never resurrect a
  * cancelled run.
+ *
+ * `deriveRunStatus` (runProjection.ts) states the same status rule for the reads
+ * of a caller who sees only some targets. Change both together; an integration
+ * test compares them.
  */
 export async function recalculateRunRollup(runId: string, now: Date = new Date()): Promise<void> {
   await db.transaction(async (tx) => {
@@ -325,9 +338,33 @@ export async function createRemediationRun(
     throw new RemediationRequestError('Finding not found or access denied', 403);
   }
 
+  // A script run executes a saved script on every target, so it needs the
+  // same `scripts:execute` grant as running that script directly
+  // (POST /scripts/:id/execute); the route's `devices:execute` gate alone is
+  // what a command run (reboot, restart_service) needs. Resolved the way
+  // requirePermission resolves it, and checked after the finding read so a
+  // caller who cannot see the finding still gets the same answer.
+  let permissions: Awaited<ReturnType<typeof getUserPermissions>> = null;
+  if (req.actionKind === 'script') {
+    permissions = await getUserPermissions(auth.user.id, {
+      partnerId: auth.partnerId || undefined,
+      orgId: auth.orgId || undefined,
+      scope: auth.scope,
+    });
+    if (
+      !permissions
+      || !hasPermission(permissions, PERMISSIONS.SCRIPTS_EXECUTE.resource, PERMISSIONS.SCRIPTS_EXECUTE.action)
+    ) {
+      throw new RemediationRequestError('Running a script remediation requires the scripts:execute permission', 403);
+    }
+  }
+
   const scriptCheck = req.actionKind === 'script' ? await validateRemediationScript(req.scriptId, finding.orgId) : null;
   if (scriptCheck?.error) {
     throw new RemediationRequestError(scriptCheck.error, 400);
+  }
+  if (req.actionKind === 'script' && choosesAnotherRunAs(req.runAs, scriptCheck?.runAs) && !mayChooseRunAs(permissions)) {
+    throw new RemediationRequestError(RUN_AS_CHOICE_MESSAGE, 403, RUN_AS_CHOICE_CODE);
   }
 
   // Raw membership is still needed to revalidate an explicitly requested id.
@@ -493,9 +530,9 @@ export async function createRemediationRun(
 async function validateRemediationScript(
   scriptId: string,
   findingOrgId: string
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; runAs?: string }> {
   const [script] = await db
-    .select({ id: scripts.id, orgId: scripts.orgId, parameters: scripts.parameters })
+    .select({ id: scripts.id, orgId: scripts.orgId, parameters: scripts.parameters, runAs: scripts.runAs })
     .from(scripts)
     .where(and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
     .limit(1);
@@ -512,7 +549,7 @@ async function validateRemediationScript(
   if (hasServerResolvedParameters(script.parameters)) {
     return { error: REMEDIATION_BOUND_PARAMETER_ERROR };
   }
-  return {};
+  return { runAs: script.runAs };
 }
 
 /**
@@ -572,10 +609,17 @@ async function markTargetFailed(runId: string, deviceId: string, message: string
 
 /**
  * Fans out one BullMQ job's worth (<= REMEDIATION_CHUNK_SIZE) of `pending`
- * targets for `runId`, dispatching each via `queueCommandForExecution`. No
- * DB transaction wraps the loop — each target's outcome (queued/failed) is
- * committed independently as it resolves, so a mid-chunk crash leaves
- * already-dispatched targets correctly marked rather than rolled back.
+ * targets for `runId`, dispatching each via `queueCommandForExecution`.
+ *
+ * The whole chunk runs inside ONE transaction: the worker wraps this call in
+ * `withSystemDbAccessContext`. Each target's claim, command row and outcome
+ * are written through it (a per-target savepoint isolates a failing target),
+ * so a crash or a failed commit rolls the chunk back as a unit and a BullMQ
+ * retry dispatches it again from `pending`. That is only safe because nothing
+ * reaches an agent before the commit: every command is queued with
+ * `deferDelivery` and its socket push is registered with
+ * `runAfterDbContextCommit`, which a rollback drops. An online agent without a
+ * push picks the committed row up at its next heartbeat.
  */
 export async function dispatchRunChunk(runId: string, chunkIndex: number): Promise<void> {
   const [run] = await db.select().from(fleetRemediationRuns).where(eq(fleetRemediationRuns.id, runId)).limit(1);
@@ -586,6 +630,11 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
     // will never be dispatched by anything. Silence here is how that becomes
     // invisible.
     console.warn(`[fleetFindings] dispatchRunChunk: run ${runId} not found (chunk ${chunkIndex} dropped)`);
+    return;
+  }
+  // The job may have waited (workers away, or queued again by the sweep).
+  if (Date.now() - new Date(run.createdAt).getTime() > remediationDispatchLimitMs(run)) {
+    await markRunDispatchFailed(runId, NOT_SENT_IN_TIME_REASON);
     return;
   }
 
@@ -770,7 +819,7 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
     try {
       // Per-target savepoint: the chunk shares one transaction, and the catch below
       // marks this target failed on it and moves to the next (#11225).
-      await withDbTransaction(async () => {
+      const deliver = await withDbTransaction(async (): Promise<(() => Promise<unknown>) | undefined> => {
         let type: string;
         let payload: Record<string, unknown>;
 
@@ -840,12 +889,13 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
         const result = await queueCommandForExecution(target.targetDeviceUuid, type, payload, {
           userId: run.createdBy ?? undefined,
           expectedOrgId: target.orgId,
+          deferDelivery: true,
         });
 
         if (result.error || !result.command) {
           await discardRestorePointRequest(restorePoint);
           await markTargetFailed(runId, target.targetDeviceUuid, result.error ?? 'Failed to queue command');
-          return;
+          return undefined;
         }
         await linkRestorePointCommand(restorePoint, result.command.id);
 
@@ -860,7 +910,13 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
               eq(fleetRemediationRunTargets.targetDeviceUuid, target.targetDeviceUuid)
             )
           );
+        return result.deliver;
       });
+      // Registered after the savepoint settled, so only a target whose writes
+      // stand is pushed, and only once the chunk's transaction commits.
+      if (deliver) {
+        runAfterDbContextCommit(`fleet remediation run ${runId}: deliver command`, deliver);
+      }
     } catch (err) {
       // Everything the dispatcher EXPECTS to go wrong (a queue refusal, a
       // vanished script) is handled above by an explicit markTargetFailed.
@@ -916,12 +972,17 @@ export async function pollRunProgress(runId: string): Promise<void> {
     return;
   }
 
+  const now = new Date();
+  // What has no command by now gets none (dispatchRunChunk refuses it too).
+  if (now.getTime() - new Date(run.createdAt).getTime() > remediationDispatchLimitMs(run)) {
+    await closeUnsentTargets(runId, NOT_SENT_IN_TIME_REASON, now);
+  }
+
   const allTargets = await db
     .select()
     .from(fleetRemediationRunTargets)
     .where(eq(fleetRemediationRunTargets.runId, runId));
 
-  const now = new Date();
   const inFlight = allTargets.filter((t) => t.status === 'pending' || t.status === 'queued');
 
   const commandIds = inFlight.map((t) => t.deviceCommandId).filter((id): id is string => !!id);
@@ -1054,6 +1115,16 @@ export async function pollRunProgress(runId: string): Promise<void> {
 
 /** `skip_reason` (varchar(80)) stamped on a run's still-`pending` targets when `enqueueRemediationDispatch` itself fails. */
 export const DISPATCH_ENQUEUE_FAILED_REASON = 'dispatch_enqueue_failed';
+/** The same, when the time in which the run may send its commands is over. */
+export const NOT_SENT_IN_TIME_REASON = 'not_sent_in_time';
+
+/** Targets that were never claimed for a command. The caller recomputes the run. */
+async function closeUnsentTargets(runId: string, reason: string, now: Date): Promise<void> {
+  await db
+    .update(fleetRemediationRunTargets)
+    .set({ status: 'skipped', skipReason: reason, completedAt: now })
+    .where(and(eq(fleetRemediationRunTargets.runId, runId), eq(fleetRemediationRunTargets.status, 'pending')));
+}
 
 /**
  * Called by the route when `enqueueRemediationDispatch` throws (e.g. a Redis
@@ -1072,11 +1143,7 @@ export async function markRunDispatchFailed(
   reason: string = DISPATCH_ENQUEUE_FAILED_REASON
 ): Promise<void> {
   const now = new Date();
-
-  await db
-    .update(fleetRemediationRunTargets)
-    .set({ status: 'skipped', skipReason: reason, completedAt: now })
-    .where(and(eq(fleetRemediationRunTargets.runId, runId), eq(fleetRemediationRunTargets.status, 'pending')));
+  await closeUnsentTargets(runId, reason, now);
 
   // The two branches this replaced hand-rolled the same derivation the shared
   // helper performs, and reached the same answers:

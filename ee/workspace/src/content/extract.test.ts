@@ -36,6 +36,16 @@ describe('extractContent', () => {
     expect(r.status).toBe('extracted');
   });
 
+  // mailparser 3.15 reads a byte order mark as the end of the headers.
+  it('reads the headers of an .eml that starts with a byte order mark', async () => {
+    const plain = await extractContent('a.eml', EML, 2 * 1024 * 1024);
+    const marked = await extractContent('a.eml', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), EML]), 2 * 1024 * 1024);
+    if (plain.status !== 'extracted' || marked.status !== 'extracted') throw new Error('not extracted');
+    expect(marked.emailMeta?.subject).toBeTruthy();
+    expect(marked.emailMeta).toEqual(plain.emailMeta);
+    expect(marked.text).toBe(plain.text);
+  });
+
   it('parses .eml: searchable text includes subject, participants, and body; emailMeta is structured', async () => {
     const r = await extractContent('new - re PO 4021.eml', EML, 2 * 1024 * 1024);
     expect(r.status).toBe('extracted');
@@ -70,6 +80,26 @@ describe('extractContent', () => {
       from: expect.stringContaining('pdeluca@fairoaksca.gov'),
       subject: 'PO 4021 issued',
     });
+  });
+
+  it('converts an HTML-only mail through html-to-text, not the tag-strip fallback', async () => {
+    const eml = Buffer.from([
+      'From: Sender <sender@example.com>',
+      'To: Reader <reader@example.com>',
+      'Subject: Html only',
+      'Message-ID: <html-only@example.com>',
+      'MIME-Version: 1.0',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<div><p>Hello &amp; welcome</p><ul><li>first</li><li>second</li></ul></div>',
+    ].join('\r\n'));
+    const r = await extractContent('html-only.eml', eml, 2 * 1024 * 1024);
+    expect(r.status).toBe('extracted');
+    if (r.status !== 'extracted') return;
+    // Decoded entities and list bullets only come from the parsed document.
+    expect(r.text).toContain('Hello & welcome');
+    expect(r.text).toMatch(/^ \* first$/m);
+    expect(r.text).toMatch(/^ \* second$/m);
   });
 
   it('skips unknown extensions as binary', async () => {

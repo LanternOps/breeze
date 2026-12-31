@@ -1,5 +1,5 @@
 // Sourced from the shared Zod enums so the UI can't drift from the validators.
-import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType, DeviceLinkSource, RequesterVerification, ContactCreatedVia } from '@breeze/shared';
+import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType, TicketCommentChannel, TicketAuthorRole, DeviceLinkSource, RequesterVerification, ContactCreatedVia } from '@breeze/shared';
 export type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType };
 
 export interface TicketSummary {
@@ -24,6 +24,8 @@ export interface TicketSummary {
   /** Requester display name. The detail endpoint always carries it; the list
    *  endpoint does not yet, so queue rows render it only when present. */
   submitterName?: string | null;
+  /** Number of unread replies on this ticket. */
+  unreadReplies?: number;
   categoryId: string | null;
   dueDate: string | null;
   tags?: string[];
@@ -61,7 +63,10 @@ export interface TicketSummary {
  *  the hostname and the contact hint are requester-supplied or device-attested
  *  text: render them as text only. */
 export interface TicketAssistInfo {
-  entryPoint: 'form' | 'chat';
+  entryPoint: 'form' | 'chat' | 'technician';
+  /** Technician who started the request. An empty name means the technician is unnamed. */
+  startedBy?: { name: string } | null;
+  live?: { name: string; self: boolean } | null;
   wantsPerson: boolean;
   blocking: boolean;
   ownerDisplayName: string | null;
@@ -76,6 +81,10 @@ export interface TicketComment {
   portalUserId: string | null;
   authorName: string | null;
   authorType: string | null;
+  /** Channel through which the comment arrived. */
+  channel?: TicketCommentChannel | null;
+  /** Author’s role in this conversation. */
+  authorRole?: TicketAuthorRole | null;
   /** Who wrote the row: 'user', 'ai_agent', 'service_principal', 'system', …
    *  'system' marks a note Breeze posted itself (#9960). Absent on older payloads. */
   originPrincipalKind?: string | null;

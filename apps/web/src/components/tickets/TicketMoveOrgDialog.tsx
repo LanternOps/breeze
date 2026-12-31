@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
+import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { approvalFriendly } from '../../lib/ticketApproval';
@@ -29,10 +32,14 @@ interface Props {
  */
 export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOrgId, orgs, onMoved }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
   const [moveOrgTargetId, setMoveOrgTargetId] = useState('');
   const [moveBlocked, setMoveBlocked] = useState<MoveBlockedDetails | null>(null);
   const [acceptCurrency, setAcceptCurrency] = useState(false);
   const [moving, setMoving] = useState(false);
+  // State is a render late: the ref makes two quick presses one move.
+  const sending = useRef(false);
 
   // Every open starts clean.
   useEffect(() => {
@@ -42,14 +49,17 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
     setAcceptCurrency(false);
   }, [open]);
 
-  // Returns true on success so the caller decides whether to close. A 409
+  // Returns true when done (or when no answer came: the ticket is read again) so the caller decides whether to close. A 409
   // TICKET_MOVE_CURRENCY_BLOCKED keeps it open with guidance; every other
   // ActionError was already toasted by runAction.
   const handleMoveOrg = useCallback(async (
     targetOrgId: string,
     opts: { acceptCurrencyMismatch?: boolean } = {}
   ): Promise<boolean> => {
+    if (sending.current) return false;
+    sending.current = true;
     setMoving(true);
+    const outcome = watchOutcome(messageText());
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/move-org`, {
@@ -57,6 +67,9 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
           body: JSON.stringify({ orgId: targetOrgId, ...(opts.acceptCurrencyMismatch ? { acceptCurrencyMismatch: true } : {}) })
         }),
         errorFallback: t('ticketWorkbench.move.failed'),
+        successMessage: t('ticketWorkbench.move.moved', { organization: orgs.find((o) => o.id === targetOrgId)?.name ?? '' }),
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: outcome.suppressErrorToast,
         // APPROVAL_REQUEST_PENDING: a request is waiting on the customer (#8196).
         friendly: approvalFriendly(t),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
@@ -66,6 +79,10 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
       onMoved();
       return true;
     } catch (err) {
+      if (outcome.saidNotKnown(t('ticketWorkbench.move.notKnown'))) {
+        onMoved(); // reads the ticket again, wherever it is now
+        return true;
+      }
       if (!(err instanceof ActionError)) throw err;
       if (err.code === 'TICKET_MOVE_CURRENCY_BLOCKED') {
         const details = (err.body as { details?: MoveBlockedDetails } | undefined)?.details;
@@ -73,9 +90,10 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
       }
       return false;
     } finally {
+      sending.current = false;
       setMoving(false);
     }
-  }, [ticketId, onMoved, t]);
+  }, [ticketId, orgs, onMoved, messageText, t]);
 
   const cancel = () => { setMoveBlocked(null); setAcceptCurrency(false); onClose(); };
 

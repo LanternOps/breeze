@@ -39,12 +39,11 @@ import {
   deviceNetwork,
   deviceDisks,
   deviceMemoryModules,
-  deviceMetrics,
   deviceVolumes,
   sites,
   customFieldDefinitions,
 } from '../db/schema';
-import { eq, and, asc, desc, sql, inArray, isNotNull, SQL } from 'drizzle-orm';
+import { eq, and, asc, sql, inArray, isNotNull, SQL } from 'drizzle-orm';
 import { escapeLike } from '../utils/sql';
 import { z } from 'zod';
 import { sqlTextArray } from '../db/sqlValues';
@@ -64,6 +63,7 @@ import { getDeviceReliability, getDeviceReliabilityOffenders } from './reliabili
 import { projectPublicDeviceForCaller } from '../routes/devices/helpers';
 import { readPlacement } from './assetPlacement';
 import { MAX_CATALOG_VOLUMES_PER_DEVICE } from './deviceVolumeHistory';
+import { lookback, recentSamples } from './metricsStore';
 import {
   sanitizeUntrustedText,
   wrapUntrustedData,
@@ -146,6 +146,9 @@ const MEMORY_MODULES_TOOL_LIMIT = 32;
 // #13096 — stored volume forecasts in get_device_details, capped like disks
 // (soonest to fill first) with the real count beside them.
 const VOLUME_FORECASTS_TOOL_LIMIT = 16;
+
+/** How far back get_device_details looks for its recent samples. */
+const RECENT_METRICS_MS = 7 * 24 * 60 * 60 * 1000;
 
 // get_fleet_device_stats (#12418 W01). Read only inside the handler: this
 // module and ./aiTools import each other, and registerDeviceTools can run
@@ -346,10 +349,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         db.select(DEVICE_HARDWARE_READ_COLUMNS).from(deviceHardware).where(eq(deviceHardware.deviceId, deviceId)).limit(1),
         db.select().from(deviceNetwork).where(eq(deviceNetwork.deviceId, deviceId)),
         db.select().from(deviceDisks).where(eq(deviceDisks.deviceId, deviceId)),
-        db.select().from(deviceMetrics)
-          .where(eq(deviceMetrics.deviceId, deviceId))
-          .orderBy(desc(deviceMetrics.timestamp))
-          .limit(5),
+        recentSamples({ deviceId, orgId: device.orgId }, lookback(RECENT_METRICS_MS), { limit: 5 }),
         db.select().from(deviceMemoryModules)
           .where(eq(deviceMemoryModules.deviceId, deviceId))
           .orderBy(asc(deviceMemoryModules.slotIndex), asc(deviceMemoryModules.id)),

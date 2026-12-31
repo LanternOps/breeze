@@ -152,6 +152,11 @@ export interface AgreementRequestPreview {
   versionNumber: number;
 }
 
+/** One request as it is now. Read-only (no runAction). */
+export function getAgreementRequest(id: string): Promise<Response> {
+  return fetchWithAuth(`${BASE}/${id}`);
+}
+
 export function previewAgreementRequest(id: string): Promise<Response> {
   return fetchWithAuth(`${BASE}/${id}/preview`);
 }

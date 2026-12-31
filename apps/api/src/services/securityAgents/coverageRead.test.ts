@@ -3,16 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Queue-driven Drizzle stand-in: each db.select() resolves to the next queued
 // result, whatever chain the caller builds on it.
 const queued: unknown[][] = [];
-const selectMock = vi.fn(() => {
+const selectMock = vi.fn((_projection?: Record<string, unknown>) => {
   const rows = queued.shift() ?? [];
   const c: Record<string, unknown> = {};
   for (const m of ['from', 'leftJoin', 'where', 'groupBy', 'orderBy', 'limit', 'offset']) c[m] = () => c;
   c.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
   return c;
 });
-vi.mock('../../db', () => ({ db: { select: () => selectMock() } }));
+vi.mock('../../db', () => ({ db: { select: (projection?: Record<string, unknown>) => selectMock(projection) } }));
 vi.mock('../edrProviders/read', () => ({ edrOrgCondition: () => undefined }));
 
+import { devices } from '../../db/schema';
 import { readSecurityAgentCoverage } from './coverageRead';
 
 const SCOPE = { auth: {} as never, allowedDeviceIds: null } as never;
@@ -111,5 +112,14 @@ describe('setup path for framework-vendor reasons (#8170)', () => {
     queued.push([], [{ total: 1 }], [row({ vendor: 'bitdefender', reasonCode: 'org_not_mapped' })]);
     const out = await readSecurityAgentCoverage(SCOPE, Q);
     expect(out.rows[0]!.setupPath).toBeNull();
+  });
+});
+
+describe('device name (#14760)', () => {
+  it('gives the hostname of its own beside the merged device name', async () => {
+    prime([row({ reasonCode: null, deviceName: 'Front desk', deviceHostname: 'PC-1' })]);
+    const { rows } = await readSecurityAgentCoverage(SCOPE, Q);
+    expect(selectMock.mock.calls[2]?.[0]).toHaveProperty('deviceHostname', devices.hostname);
+    expect(rows[0]).toMatchObject({ deviceName: 'Front desk', deviceHostname: 'PC-1' });
   });
 });

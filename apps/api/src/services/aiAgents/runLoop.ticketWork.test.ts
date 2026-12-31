@@ -204,7 +204,7 @@ describe('ticket_work pre-tool hook (#12387)', () => {
     const outcome = makeOutcome();
     const intentIds: string[] = [];
     const { pre } = makeHooks(outcome, intentIds);
-    const result = await pre('set_device_context', { deviceId: DEVICE_ID, summary: 'Spooler keeps stopping' });
+    const result = await pre('set_device_context', { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Spooler keeps stopping' });
     expect(result).toEqual({ allowed: false, error: PROPOSAL_RECORDED_TEXT });
     expect(intentMocks.createActionIntent).toHaveBeenCalledTimes(1);
     const [, input] = intentMocks.createActionIntent.mock.calls[0]!;
@@ -220,10 +220,10 @@ describe('ticket_work pre-tool hook (#12387)', () => {
     const intentIds: string[] = [];
     const { pre } = makeHooks(outcome, intentIds);
     for (let i = 0; i < 3; i++) {
-      await pre('execute_command', { deviceId: DEVICE_ID, commandType: 'script', payload: { n: i } });
+      await pre('execute_command', { deviceId: DEVICE_ID, commandType: 'kill_process', payload: { pid: 1000 + i } });
     }
     expect(intentIds).toHaveLength(3);
-    const result = await pre('execute_command', { deviceId: DEVICE_ID, commandType: 'script', payload: { n: 4 } });
+    const result = await pre('execute_command', { deviceId: DEVICE_ID, commandType: 'kill_process', payload: { pid: 1004 } });
     expect(result.allowed).toBe(false);
     expect((result as { error: string }).error).toMatch(/already raised 3 approval requests/);
     expect(intentMocks.createActionIntent).toHaveBeenCalledTimes(3);

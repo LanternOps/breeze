@@ -29,11 +29,26 @@ describe('PsaAlertTicketingActivity', () => {
     expect(screen.getByTestId('psa-ticketing-count-created')).toHaveTextContent('42');
     const url = new URL(fetchMock.mock.calls[0][0], 'https://example.test');
     expect(url.searchParams.get('connectionId')).toBe('c1');
-    expect(url.searchParams.get('createState')).toBe('failed,skipped_no_company,needs_attention');
+    expect(url.searchParams.get('createState')).toBe('failed,skipped_no_company,needs_attention,rejected,skipped_ambiguous_company');
     expect(url.searchParams.get('includeCounts')).toBe('true');
     expect(screen.queryByTestId('psa-ticketing-create-anyway-m2')).not.toBeInTheDocument();
     expect(screen.getByTestId('psa-ticketing-alert-m1')).toHaveAttribute('href', '/alerts/a1');
   });
+  it.each([['rejected', 'Rejected'], ['skipped_ambiguous_company', 'Ambiguous company link']])(
+    'lists a %s row with its reason and offers no action the server refuses',
+    async (createState, label) => {
+      fetchMock.mockResolvedValue(json({
+        data: [{ id: 'm9', alertId: 'a9', createState, lastError: 'Two companies match' }],
+        counts: { [createState]: 1 }, pagination: { total: 1, page: 1, limit: 20 },
+      }));
+      render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
+      const row = (await screen.findByText('Two companies match')).closest('li')!;
+      expect(row).toHaveTextContent(label);
+      expect(screen.queryByTestId('psa-ticketing-mark-handled-m9')).toBeNull();
+      expect(screen.queryByTestId('psa-ticketing-create-anyway-m9')).toBeNull();
+      expect(screen.getByTestId('psa-ticketing-redrive')).toBeDisabled();
+      expect(screen.queryByTestId('psa-ticketing-empty')).toBeNull();
+    });
   it('re-drives only failed and missing-company states and refreshes', async () => {
     render(<PsaAlertTicketingActivity connectionId="c1" canManage />);
     await userEvent.click(await screen.findByTestId('psa-ticketing-redrive'));

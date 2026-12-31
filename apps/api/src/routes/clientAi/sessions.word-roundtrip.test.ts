@@ -178,14 +178,19 @@ describe('Word insert_text mutating round-trip (mcp__word__ seam proof)', () => 
     const handler = makeClientToolHandler('word', 'insert_text', () => session);
     const handlerPromise = handler({ text: 'Hello, world.', location: 'End' });
 
-    // The bridge published the tool_request with the bare tool name + mutating:true.
-    expect(publish).toHaveBeenCalledWith({
-      type: 'tool_request',
-      toolUseId: 'toolu_word_insert',
-      toolName: 'insert_text',
-      input: { text: 'Hello, world.', location: 'End' },
-      mutating: true,
-    });
+    // The bridge published the tool_request with the bare tool name + mutating:true,
+    // carrying the write approval read from the org policy when the write was
+    // requested (no policy row here, so the default 'ask').
+    await vi.waitFor(() =>
+      expect(publish).toHaveBeenCalledWith({
+        type: 'tool_request',
+        toolUseId: 'toolu_word_insert',
+        toolName: 'insert_text',
+        input: { text: 'Hello, world.', location: 'End' },
+        mutating: true,
+        writeApproval: 'ask',
+      }),
+    );
     expect(_pendingCountForTests()).toBe(1); // genuinely parked, awaiting the pane
 
     // 2) The Word add-in POSTs the tool-result for the parked request.
@@ -217,7 +222,7 @@ describe('Word insert_text mutating round-trip (mcp__word__ seam proof)', () => 
     const { session } = makeWordSession();
     const handler = makeClientToolHandler('word', 'insert_text', () => session);
     const handlerPromise = handler({ text: 'x', location: 'Replace' });
-    expect(_pendingCountForTests()).toBe(1);
+    await vi.waitFor(() => expect(_pendingCountForTests()).toBe(1));
 
     // A POST scoped to a DIFFERENT session id can't see THIS session's parked
     // request — loadClientSession resolves it but resolveClientToolResult is

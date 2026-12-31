@@ -224,4 +224,14 @@ describe('org-axis authority narrowing (#3198 W02 addendum B5)', () => {
       }
     },
   );
+
+describe('deviceGroupScope (#13138)', () => {
+  it('only device_inventory, software_inventory, compliance declare deviceGroupScope', () => {
+    const declared = Object.values(REPORT_GENERATORS)
+      .filter((def) => def.deviceGroupScope === true)
+      .map((def) => def.type)
+      .sort();
+    expect(declared).toEqual(['compliance', 'device_inventory', 'software_inventory']);
+  });
+});
 });

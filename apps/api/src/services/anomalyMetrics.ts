@@ -10,7 +10,15 @@ type AnomalyMetricsRecorder = {
   onAgentEnrollment: (result: 'success' | 'denied' | 'error', partnerId?: string | null) => void;
   onCommandDispatch: (type: string, actor: 'user' | 'system', orgId?: string | null) => void;
   onAuthenticatorL4Basis: (basis: string, outcome: AuthenticatorL4Outcome) => void;
+  onAuthRateLimited: (route: AuthRateLimitedRoute) => void;
 };
+
+/**
+ * Unauthenticated account routes whose limiter refusals are counted on their
+ * own: they are not failed logins and must not feed the failed-login alert.
+ */
+export type AuthRateLimitedRoute = 'signup' | 'verify_email';
+export const AUTH_RATE_LIMITED_ROUTES: readonly AuthRateLimitedRoute[] = ['signup', 'verify_email'];
 
 /**
  * #1374 outcome vocabulary for a critical-tier (L4) assurance decision.
@@ -29,6 +37,7 @@ let recorder: AnomalyMetricsRecorder = {
   onAgentEnrollment: noop,
   onCommandDispatch: noop,
   onAuthenticatorL4Basis: noop,
+  onAuthRateLimited: noop,
 };
 
 export function setAnomalyMetricsRecorder(next: Partial<AnomalyMetricsRecorder> | null | undefined): void {
@@ -37,11 +46,17 @@ export function setAnomalyMetricsRecorder(next: Partial<AnomalyMetricsRecorder> 
     onAgentEnrollment: next?.onAgentEnrollment ?? noop,
     onCommandDispatch: next?.onCommandDispatch ?? noop,
     onAuthenticatorL4Basis: next?.onAuthenticatorL4Basis ?? noop,
+    onAuthRateLimited: next?.onAuthRateLimited ?? noop,
   };
 }
 
 export function recordFailedLogin(reason: string, tenantId?: string | null): void {
   recorder.onFailedLogin(reason, tenantId);
+}
+
+/** A sign-up or verify-email request refused by its per-client limiter. */
+export function recordAuthRateLimited(route: AuthRateLimitedRoute): void {
+  recorder.onAuthRateLimited(route);
 }
 
 export function recordAgentEnrollment(

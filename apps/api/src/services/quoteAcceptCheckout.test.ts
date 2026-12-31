@@ -57,8 +57,14 @@ describe('resolveAcceptCheckoutUrl', () => {
       'inv-1',
       { userId: null, partnerId: null, accessibleOrgIds: ['o-1'] },
       { ...publicInvoiceCheckoutUrls(), ip: '203.0.113.9', userAgent: 'UA' },
-      { billingGate: false },
+      { billingGate: false, returnBindingHash: null },
     );
+  });
+
+  it('stores the signing browser\'s return binding with the session', async () => {
+    await resolveAcceptCheckoutUrl(RES, INVOICE_URL, { ...CLIENT, returnBindingHash: 'd'.repeat(64) });
+    expect(mocks.createInvoicePayLink).toHaveBeenCalledWith(
+      'inv-1', expect.anything(), expect.anything(), { billingGate: false, returnBindingHash: 'd'.repeat(64) });
   });
 
   it('does nothing when no invoice was issued (recurring-only / $0)', async () => {

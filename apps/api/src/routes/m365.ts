@@ -19,14 +19,14 @@ import { m365Connections } from '../db/schema/m365';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
-import { encryptSecret } from '../services/secretCrypto';
+import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { resolveScopedOrgId } from './c2c/helpers';
 import { PERMISSIONS } from '../services/permissions';
 import { M365_ENABLED } from '../config/env';
 import { acquireClientCredentialsToken, testGraphAccess, isM365TenantId } from '../services/c2cM365';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { credentialIdentityChanged } from '../services/credentialOriginBinding';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const m365Routes = new Hono();
 
 const requireOrgsRead = requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action);
@@ -51,8 +51,19 @@ const connectSchema = z.object({
   tenantId: z.string().min(1).max(64),
   clientId: z.string().min(1).max(64),
   // Azure AD app client secret. Validated by a live Graph call, then encrypted.
-  clientSecret: z.string().min(1).max(2048),
+  // Left out: keep the stored secret.
+  clientSecret: z.string().min(1).max(2048).optional(),
 });
+
+/** The stored secret in the clear, or null when it cannot be read. */
+function readStoredSecret(row: typeof m365Connections.$inferSelect): string | null {
+  try {
+    return decryptForColumn('m365_connections', 'client_secret', row.clientSecret);
+  } catch (err) {
+    console.error('[m365] stored client secret could not be read', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
 
 function toConnectionResponse(row: typeof m365Connections.$inferSelect) {
   // Never include client_secret.
@@ -100,9 +111,11 @@ m365Routes.post(
     }
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
     if (!orgId) return c.json({ error: 'orgId is required for this scope' }, 400);
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const payload = c.req.valid('json');
 
     // Tenant id must be a canonical Entra tenant GUID (the M365TenantId brand
@@ -119,6 +132,27 @@ m365Routes.post(
       );
     }
 
+    // No secret in the request: the stored one stays, and is what the live
+    // check below runs with. It belongs to the stored tenant and app
+    // registration, so another one of either needs its own.
+    let stored: typeof m365Connections.$inferSelect | null = null;
+    let clientSecret = payload.clientSecret;
+    if (clientSecret === undefined) {
+      [stored = null] = await db.select().from(m365Connections).where(legacyDirectForOrg(orgId)).limit(1);
+      if (!stored || credentialIdentityChanged(stored, payload, ['tenantId', 'clientId'])) {
+        return c.json({
+          error: 'Enter the client secret: it is required for a new connection and for another tenant or app registration',
+          code: 'SECRET_REQUIRED',
+          field: 'clientSecret',
+        }, 400);
+      }
+      const storedSecret = readStoredSecret(stored);
+      if (!storedSecret) {
+        return c.json({ error: 'The stored client secret could not be read. Enter the secret again.', code: 'STORED_SECRET_UNREADABLE', field: 'clientSecret' }, 400);
+      }
+      clientSecret = storedSecret;
+    }
+
     // Fail-closed: prove the app credentials work before storing, by acquiring a
     // client-credentials token and making a live Graph call. Surfaces a bad
     // secret or missing admin consent immediately with a clear message.
@@ -127,7 +161,7 @@ m365Routes.post(
       const token = await acquireClientCredentialsToken({
         tenantId,
         clientId: payload.clientId,
-        clientSecret: payload.clientSecret,
+        clientSecret,
       });
       const graphTest = await testGraphAccess(token.accessToken);
       if (!graphTest.ok) {
@@ -150,44 +184,56 @@ m365Routes.post(
       );
     }
 
-    const encryptedSecret = encryptSecret(payload.clientSecret);
-    if (!encryptedSecret) return c.json({ error: 'Failed to encrypt the client secret' }, 500);
-
     const now = new Date();
-    const [row] = await db
-      .insert(m365Connections)
-      .values({
-        orgId,
-        tenantId: payload.tenantId,
-        clientId: payload.clientId,
-        clientSecret: encryptedSecret,
-        profile: 'legacy-direct',
-        authMode: 'client-secret-legacy',
-        credentialDomain: 'legacy-direct',
-        vaultRef: null,
-        credentialVersion: null,
-        permissionManifestVersion: 0,
-        observedGrants: [],
-        displayName,
-        status: 'active',
-        createdBy: auth.user?.id ?? null,
-        lastVerifiedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [m365Connections.orgId, m365Connections.profile],
-        set: {
-          tenantId: payload.tenantId,
-          clientId: payload.clientId,
+    const verified = {
+      tenantId: payload.tenantId,
+      clientId: payload.clientId,
+      displayName,
+      status: 'active',
+      lastVerifiedAt: now,
+      updatedAt: now,
+    } as const;
+
+    let row: typeof m365Connections.$inferSelect | undefined;
+    if (stored?.clientSecret) {
+      // Only the row the check ran with: the secret column is not written.
+      [row] = await db
+        .update(m365Connections)
+        .set(verified)
+        .where(and(
+          eq(m365Connections.id, stored.id),
+          legacyDirectForOrg(orgId),
+          eq(m365Connections.clientSecret, stored.clientSecret),
+        ))
+        .returning();
+      if (!row) {
+        return c.json({ error: 'The connection was changed while it was being verified. Reload and try again.', code: 'CONNECTION_CHANGED' }, 409);
+      }
+    } else {
+      const encryptedSecret = encryptSecret(clientSecret);
+      if (!encryptedSecret) return c.json({ error: 'Failed to encrypt the client secret' }, 500);
+      [row] = await db
+        .insert(m365Connections)
+        .values({
+          ...verified,
+          orgId,
           clientSecret: encryptedSecret,
-          displayName,
-          status: 'active',
-          lastVerifiedAt: now,
-          updatedAt: now,
-        },
-      })
-      .returning();
+          profile: 'legacy-direct',
+          authMode: 'client-secret-legacy',
+          credentialDomain: 'legacy-direct',
+          vaultRef: null,
+          credentialVersion: null,
+          permissionManifestVersion: 0,
+          observedGrants: [],
+          createdBy: auth.user?.id ?? null,
+          createdAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [m365Connections.orgId, m365Connections.profile],
+          set: { ...verified, clientSecret: encryptedSecret },
+        })
+        .returning();
+    }
 
     if (!row) {
       captureException(new Error('m365_connection upsert returned no row'), c);

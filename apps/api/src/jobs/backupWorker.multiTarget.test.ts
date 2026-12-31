@@ -240,8 +240,10 @@ function wireDb() {
 
   mockDb.update.mockImplementation((() => ({
     set: (payload: Record<string, unknown>) => ({
-      where: async (clause: unknown) => {
+      where: (clause: unknown) => {
         updateLog.push({ payload, ids: whereValues(clause) });
+        // Awaitable as-is; `.returning()` is the claim of the dispatch.
+        return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 'job-1' }] });
       },
     }),
   })) as never);
@@ -372,6 +374,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           status: 'failed',
+          seedResult: expect.anything(),
           errorLog: 'Failed to send hyperv_backup command to agent',
         }),
       }),
@@ -406,6 +409,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           status: 'failed',
+          seedResult: expect.anything(),
           errorLog: 'Failed to send hyperv_backup command to agent',
         }),
       }),
@@ -475,7 +479,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           status: 'failed',
-          errorLog: 'Backup dispatch aborted; the hyperv_backup target never reached the agent: relay exploded',
+          errorLog: 'Breeze stopped before sending this backup to the agent (Error). Retry this backup.',
         }),
       }),
     );

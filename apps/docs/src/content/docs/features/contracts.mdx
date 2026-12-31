@@ -7,11 +7,11 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Recurring Contracts automate your managed-services billing. Define what a customer is charged and how often, and Breeze generates the invoices on schedule -- resolving per-device and per-seat counts at billing time so the amount always reflects the customer's actual environment. Open **Contracts** from the sidebar.
+Recurring Contracts automate your managed-services billing. Define what a customer is charged and how often, and Breeze generates the invoices on schedule -- resolving per-device and per-seat counts at billing time so the amount always reflects the customer's actual environment. Open **Service & Billing → Contracts** in the left menu.
 
 Contracts are **partner-scoped** and bound to a customer organization.
 
-Contracts, along with the rest of the Billing section, are only available when the **Service Management** module is enabled for your account; see [Service Management mode](/reference/partner-management/#service-management-mode).
+Contracts, along with the rest of the **Service & Billing** area, are only available when the **Service Management** module is enabled for your account; see [Service Management mode](/reference/partner-management/#service-management-mode).
 
 ## How a Contract Bills
 
@@ -70,7 +70,7 @@ Coverage is worked out **live** every time you look at it -- nothing is stored -
 A contract is priced in the customer organization's billing currency, which the organization inherits from your partner currency when it is created. Every line must be in that currency, and the invoices the contract generates inherit it.
 
 <Steps>
-1. Go to **Contracts** and click **New contract**.
+1. Go to **Service & Billing → Contracts** and click **New contract**.
 2. Select the customer organization, name the contract, and set the billing timing, interval, and start date.
 3. Add lines -- choose flat, per device, per device role, per device group, per seat, or manual, and set the price (and quantity, roles or group where applicable). Link a catalog item to prefill description and price. You can edit any line later from the same screen while the contract is a draft or active.
 4. Add any **terms** and notes.
@@ -155,6 +155,14 @@ You can also **generate now** to create the current period's invoice immediately
 
 <Aside>
   When auto-issue is enabled, generated invoices can be emailed to the customer automatically if a billing email is configured. Otherwise they land as drafts for you to review and send.
+
+  If the invoice cannot be issued or emailed at that moment, Breeze tries again by itself, for up to three days. The invoice carries the day on which it is really issued: its issue date, its due date and the year in its number count from that day, not from the day of the billing run.
+
+  An invoice you edited, voided, deleted, or issued yourself in the meantime is left to you. If you paused or cancelled the contract, or switched automatic issue off, Breeze does not issue or email it and tells you that it is waiting. If Breeze has to give up, you also get a notification that links to the invoice.
+
+  When the mail server does not confirm that it took the email, Breeze sends it once more. If that is not confirmed either, you get a notification: ask the client whether the invoice arrived before you send it again.
+
+  You can also send the invoice yourself while Breeze is still trying. Breeze then leaves the email to you. If the mail server refuses your email, Breeze tells you, and goes on trying to email the invoice to the billing contact. Excluding the invoice from automatic payment does not stop the automatic issue.
 </Aside>
 
 ## What each billing period recorded
@@ -238,10 +246,10 @@ Contract access is governed by role permissions: viewing requires contract read 
 Agreement templates and signed agreements have their **own** permissions (`agreements:read` / `agreements:write`), documented on the [Agreements](/features/agreements/#permissions) page. Splitting them lets you grant one without the other: a technician who needs a customer's signed MSA does not need contract billing authority, and a billing clerk who runs recurring contracts does not need to author legal terms.
 
 <Aside type="note" title="Upgrading">
-  Nothing is taken away on upgrade. Any role that already held contract write access gains **Agreements: write** and **Agreements: read**; any role that held contract read access gains **Agreements: read** — including roles you created yourself. The built-in **Partner Billing** role gets both, **Partner Billing Viewer** gets read, and **Partner Admin** is unaffected (it holds everything). Review the split under **Settings → Users & Roles** if you want to tighten it.
+  Nothing is taken away on upgrade. Any role that already held contract write access gains **Agreements: write** and **Agreements: read**; any role that held contract read access gains **Agreements: read** — including roles you created yourself. The built-in **Partner Billing** role gets both, **Partner Billing Viewer** gets read, and **Partner Admin** is unaffected (it holds everything). Review the split under **Settings → Roles** if you want to tighten it.
 </Aside>
 
-Assign these through **Settings → Users & Roles**.
+Assign these through **Settings → Roles**.
 
 ## Related
 

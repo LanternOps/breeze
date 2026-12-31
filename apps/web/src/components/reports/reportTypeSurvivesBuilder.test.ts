@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { reportTypeSurvivesBuilder } from './ReportBuilder';
+import { reportTypeSurvivesBuilder } from './builderReportConfig';
 
 // Guards the drift the type-design review flagged: the predicate is the single
-// source of truth for "can the freeform builder represent this type without
-// downgrading it". If the builder's type maps change, these expectations
+// source of truth for "does the builder make this type". If the builder's types change, these expectations
 // should change with them — deliberately, not silently.
 describe('reportTypeSurvivesBuilder', () => {
-  it('returns true for types the builder round-trips losslessly', () => {
+  it('returns true for the types the builder makes', () => {
     for (const type of [
       'device_inventory',
       'software_inventory',
@@ -18,13 +17,13 @@ describe('reportTypeSurvivesBuilder', () => {
     }
   });
 
-  it('returns true for native builder types', () => {
-    for (const type of ['devices', 'alerts', 'patches', 'compliance', 'activity'] as const) {
-      expect(reportTypeSurvivesBuilder(type)).toBe(true);
+  it("returns false for the old builder's own names, which no stored report has", () => {
+    for (const type of ['devices', 'alerts', 'patches', 'activity']) {
+      expect(reportTypeSurvivesBuilder(type)).toBe(false);
     }
   });
 
-  it('returns false for types the builder would downgrade', () => {
+  it('returns false for types the builder does not make', () => {
     // posture → compliance, executive_summary → performance
     expect(reportTypeSurvivesBuilder('security_compliance_posture')).toBe(false);
     expect(reportTypeSurvivesBuilder('executive_summary')).toBe(false);

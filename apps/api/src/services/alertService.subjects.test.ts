@@ -98,7 +98,8 @@ it('a subject create that loses its insert reports no staging', async () => {
   m.execute.mockResolvedValue([]);
   const deduped = await trackAlertOutboxStaging(() => createAlert({ ...params, subjectKey: 'disk:3', episodeId: 'episode' }));
   expect(deduped).toEqual({ result: null, staged: false });
-  expect(m.execute).toHaveBeenCalledTimes(1);
+  // The insert, and whether a merge combined the rule.
+  expect(m.execute).toHaveBeenCalledTimes(2);
 });
 
 it('a deferred subject resolve reports outbox staging; a lost resolve does not', async () => {

@@ -1,18 +1,13 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { currencyLabel, currencyOptions } from '@/lib/currencies';
 
 /**
- * Shared change-currency dialog for DRAFT quotes and invoices (#4416).
- *
- * Ports the pattern ContractDetail's currency restamp dialog established
- * (#3778) for the two draft-only document types that share one server
- * contract: `POST /(quotes|invoices)/:id/currency` (multi-currency wave 2,
- * #3774) accepts `{ currencyCode, clearLines? | reprice? }` and 409s
- * `CURRENCY_LOCKED` when priced lines exist and neither is set. Unlike the
- * contract op (ACTIVE contracts only, blockers keyed by row id), the draft op
- * has no structured blocker payload — just a human-readable message — so this
- * dialog surfaces `error` as a single inline string rather than an id list.
+ * The change-currency dialog of quotes, invoices (#4416) and active contracts
+ * (#3778). All three send one of `clearLines` or `reprice` with the new code,
+ * and the server decides. A refused draft document answers with a message; a
+ * refused contract names the rows that block it, so `error` takes any content.
  *
  * All copy is pre-translated by the caller (quote/invoice-specific i18n
  * namespaces) so the static i18n key-usage check can verify every key at its
@@ -45,9 +40,8 @@ interface Props {
   onModeChange: (mode: CurrencyChangeMode) => void;
   confirmed: boolean;
   onConfirmedChange: (confirmed: boolean) => void;
-  /** Inline 409/CURRENCY_LOCKED message. runAction already toasts it; this
-   *  keeps it visible in the (still-open) dialog too. */
-  error: string | null;
+  /** Why the server refused, kept visible in the (still-open) dialog. */
+  error: ReactNode;
   onSubmit: () => void;
   submittable: boolean;
   copy: ChangeCurrencyDialogCopy;
@@ -57,8 +51,8 @@ interface Props {
    *  offering a choice that can only fail costs a round-trip to be told no
    *  (#4937). `clear` is always legal, so the operator is never dead-ended. */
   repriceUnavailableReason?: string | null;
-  /** data-testid prefix, e.g. "quote-currency" / "invoice-currency" — mirrors
-   *  the "contract-currency-*" ids ContractDetail's dialog established. */
+  /** data-testid prefix, e.g. "quote-currency", "invoice-currency" — or
+   *  "contract-currency". */
   testIdPrefix: string;
 }
 

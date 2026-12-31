@@ -1127,3 +1127,41 @@ func TestVaultSync_FailedSyncNeverDeletesObjectsItCouldNotProveAbsent(t *testing
 		t.Fatalf("restore of the earlier vault snapshot = %v, want %v", got, files)
 	}
 }
+
+type syncDownloadRecorder struct {
+	providers.BackupProvider
+	paths []string
+}
+
+func (r *syncDownloadRecorder) Download(key, local string) error {
+	r.paths = append(r.paths, local)
+	return r.BackupProvider.Download(key, local)
+}
+
+func TestVaultAutoSyncPrivateScratch(t *testing.T) {
+	data := t.TempDir()
+	old := journalDataDirFn
+	defer func() { journalDataDirFn = old }()
+	journalDataDirFn = func() string { return data }
+	dir := t.TempDir()
+	id := createTestSnapshot(t, dir, time.Now().UTC())
+	provider := &syncDownloadRecorder{BackupProvider: privateTestLocalProvider(t, dir)}
+	v, err := NewVaultManager(VaultConfig{VaultPath: privateStoreTempDir(t), RetentionCount: 5, Enabled: true}, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.SyncAfterBackup(id); err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.paths) < 2 {
+		t.Fatal(provider.paths)
+	}
+	for _, name := range provider.paths {
+		if !isWithinDir(name, filepath.Join(data, "backup", "restore-work")) {
+			t.Errorf("outside scratch: %s", name)
+		}
+		if _, err := os.Stat(filepath.Dir(name)); !os.IsNotExist(err) {
+			t.Errorf("scratch retained: %v", err)
+		}
+	}
+}

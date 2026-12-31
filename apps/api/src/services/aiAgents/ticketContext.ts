@@ -20,7 +20,8 @@
  *    selected off the `tickets` row at all — there is no field to
  *    accidentally forward. The same applies to comments: `authorName` (for a
  *    portal/email comment, the REQUESTER's own display name) is never
- *    selected either — only `authorType`, a non-identifying role label, is.
+ *    selected either — only `authorRole`, a non-identifying role label from
+ *    the shared author projection (`commentAuthorRoleSql`, #14028), is.
  *  - **Agent-note-excluded.** Only comments with `originPrincipalKind =
  *    'user'` AND `agentRunId IS NULL` are read (see
  *    `ticketHelpdeskSubscriber.ts`'s `HUMAN_ORIGIN_KIND` and its loop guard,
@@ -102,6 +103,7 @@
  * `assembleTicketContext` is the pure core (fixture-testable, no DB) that
  * `loadTicketContext` wraps with the actual reads.
  */
+import type { TicketAuthorRole } from '@breeze/shared';
 import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import sanitizeHtml from 'sanitize-html';
 import {
@@ -120,6 +122,7 @@ import { captureException } from '../sentry';
 // imports of its own (both of its imports of this module's siblings are
 // `import type`), so this edge introduces no cycle in either direction.
 import { sanitizeSweepText } from './runnerPrompt';
+import { commentAuthorRoleSql } from '../ticketCommentProvenance';
 
 /** Aim: a typical ticket's context should fit comfortably under this. Not
  *  independently enforced — the hard ceiling below is the real invariant —
@@ -175,11 +178,15 @@ const TITLE_MAX_CHARS = 256;
 const RESOLUTION_NOTE_MAX_CHARS = 500;
 
 export interface TicketContextComment {
-  /** `ticket_comments.author_type` ('portal' | 'email' | 'internal' | ...) —
-   *  NEVER `authorName`: that column holds the actor's own display name
-   *  (for a portal/email comment, the REQUESTER's name), which is exactly
-   *  the `submitterName` PII the design authority excludes from context. */
-  authorType: string | null;
+  /** The comment's author role from the shared projection every ticket
+   *  thread reads (`commentAuthorRoleSql` in `ticketCommentProvenance.ts`,
+   *  #14028), so the prompt's label matches the console, the portal and
+   *  Breeze Assist — it tells the requester from another contact on the
+   *  same ticket. NEVER `authorName`: that column holds the actor's own
+   *  display name (for a portal/email comment, the REQUESTER's name), which
+   *  is exactly the `submitterName` PII the design authority excludes from
+   *  context. */
+  authorRole: TicketAuthorRole;
   content: string;
   createdAt: string;
 }
@@ -278,7 +285,7 @@ interface RawTicketRow {
 }
 
 interface RawCommentRow {
-  authorType: string | null;
+  authorRole: TicketAuthorRole;
   content: string;
   createdAt: Date | string;
 }
@@ -414,7 +421,7 @@ export function assembleTicketContext(args: {
     .slice()
     .reverse()
     .map((c) => ({
-      authorType: c.authorType,
+      authorRole: c.authorRole,
       content: stripHtml(c.content),
       createdAt: isoString(c.createdAt) as string,
     }));
@@ -689,17 +696,22 @@ export async function loadTicketContext(ticketId: string, orgId: string): Promis
   if (!ticketRow) return null;
 
   // Human, public, non-deleted comments only — see this module's header.
-  // NOTE: authorType (a role label), never authorName — see
-  // `TicketContextComment`'s docstring for why that column is excluded.
+  // NOTE: authorRole (a role label from the shared projection), never
+  // authorName — see `TicketContextComment`'s docstring for why that column
+  // is excluded. The parent-ticket join only feeds the projection's
+  // requester match; it is pinned to the same ticket and org as the read
+  // above.
   const commentRows = await db
     .select({
-      authorType: ticketComments.authorType,
+      authorRole: commentAuthorRoleSql(ticketComments, tickets),
       content: ticketComments.content,
       createdAt: ticketComments.createdAt,
     })
     .from(ticketComments)
+    .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
     .where(and(
       eq(ticketComments.ticketId, ticketId),
+      eq(tickets.orgId, orgId),
       eq(ticketComments.isPublic, true),
       eq(ticketComments.originPrincipalKind, HUMAN_ORIGIN_KIND),
       isNull(ticketComments.agentRunId),

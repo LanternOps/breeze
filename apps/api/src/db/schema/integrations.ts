@@ -103,7 +103,10 @@ export const webhookDeliveries = pgTable('webhook_deliveries', {
   payload: jsonb('payload').notNull(),
   // Pinned wire version; legacy deliveries retain version 1.
   payloadVersion: smallint('payload_version').notNull().default(1),
-  // Approval generation at recording time; NULL legacy rows use the current generation.
+  // Approval generation at recording time. NULL only on legacy rows in a final
+  // state (2027-02-16-210000 pinned the unsent ones, or closed them as
+  // superseded when their webhook changed after they were recorded); the
+  // worker reads a NULL as the webhook's current generation, never the queued job's.
   webhookGeneration: integer('webhook_generation'),
   // Original envelope timestamp, preserved when recovery requeues a delivery.
   eventTimestamp: timestamp('event_timestamp', { withTimezone: true }),

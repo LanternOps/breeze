@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getOfficeMock } from '../__tests__/officeMock';
 import { buildPptPreview } from './buildPreview';
 
 describe('buildPptPreview', () => {
@@ -12,6 +13,7 @@ describe('buildPptPreview', () => {
   });
 
   it('summarizes insert_text_box with its text and slide', async () => {
+    getOfficeMock().setSlides([['One'], ['Two'], ['Three']]);
     const preview = await buildPptPreview('insert_text_box', {
       text: 'Hello caption',
       slideIndex: 2,
@@ -20,6 +22,11 @@ describe('buildPptPreview', () => {
     const desc = (preview as { description: string }).description;
     expect(desc.toLowerCase()).toContain('insert');
     expect(desc).toContain('Hello caption');
+    expect(desc).toContain('slide 3');
+  });
+
+  it('refuses to build a card for a slideIndex past the end of the deck', async () => {
+    await expect(buildPptPreview('insert_text_box', { text: 't', slideIndex: 5 })).rejects.toThrow(/slideIndex/);
   });
 
   it('summarizes format_selection with the applied keys', async () => {

@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { ReportType } from '@breeze/shared';
+import { REPORT_SELECTION_TYPES, type ReportType } from '@breeze/shared';
 import {
   canonicalize,
   combineGroupKey,
@@ -78,8 +79,9 @@ describe('Combine group key (Review Focus #1)', () => {
 
   it('separates a different column order, filter value, fire time, cadence, format or type', () => {
     const base = keyOf(builderConfig);
-    expect(keyOf({ ...builderConfig, columns: ['title', 'severity', 'createdAt'] })).not.toBe(base);
-    expect(keyOf({ ...builderConfig, filterConditions: [{ ...builderConfig.filterConditions[0], value: 'high' }] })).not.toBe(base);
+    const other = keyOf(builderConfig, 'executive_summary');
+    expect(keyOf({ ...builderConfig, columns: ['title', 'severity', 'createdAt'] }, 'executive_summary')).not.toBe(other);
+    expect(keyOf({ ...builderConfig, filterConditions: [{ ...builderConfig.filterConditions[0], value: 'high' }] }, 'executive_summary')).not.toBe(other);
     expect(keyOf({ ...builderConfig, schedule: { time: '09:00', day: 'monday' } })).not.toBe(base);
     expect(keyOf({ ...builderConfig, schedule: { time: '08:00', day: 'tuesday' } })).not.toBe(base);
     expect(keyOf(builderConfig, 'alert_summary', 'daily')).not.toBe(base);
@@ -92,6 +94,84 @@ describe('Combine group key (Review Focus #1)', () => {
       .toBe(keyOf(builderConfig, 'alert_summary', 'daily'));
     expect(keyOf({ ...builderConfig, schedule: { time: '08:00', day: 'monday', date: '20' } }))
       .toBe(keyOf(builderConfig));
+  });
+});
+
+describe("a report's own filter in the key", () => {
+  const rule = (field: string, operator: string, value: unknown) => ({ field, operator, value });
+  const severe = { operator: 'AND', conditions: [rule('severity', 'in', ['critical', 'high'])] };
+  const selection = { version: 1, filter: severe, columns: ['severity', 'title'] };
+
+  it('two reports with the same selection share a key', () => {
+    const reordered = {
+      columns: ['severity', 'title'],
+      filter: { conditions: [{ value: ['high', 'critical'], operator: 'in', field: 'severity' }], operator: 'AND' },
+      version: 1,
+    };
+    expect(keyOf({ selection: reordered })).toBe(keyOf({ selection }));
+  });
+
+  it('compares a selection as it runs: one instant written two ways, and a value that is not read', () => {
+    const since = (value: string) => ({ selection: { version: 1, filter: { operator: 'AND', conditions: [rule('triggeredAt', 'after', value)] } } });
+    expect(keyOf(since('2026-09-01T02:00:00+02:00'))).toBe(keyOf(since('2026-09-01')));
+    expect(keyOf(since('2026-09-02'))).not.toBe(keyOf(since('2026-09-01')));
+    const open = (value: string) => ({ selection: { version: 1, filter: { operator: 'AND', conditions: [rule('resolvedAt', 'isNull', value)] } } });
+    expect(keyOf(open('left over'))).toBe(keyOf(open('')));
+  });
+
+  it('another filter or another column order splits the group', () => {
+    const base = keyOf({ selection });
+    expect(keyOf({})).not.toBe(base);
+    expect(keyOf({ selection: { ...selection, columns: ['title', 'severity'] } })).not.toBe(base);
+    expect(keyOf({ selection: { version: 1, filter: severe } })).not.toBe(base);
+    expect(keyOf({ selection: { version: 1, columns: ['severity', 'title'] } })).not.toBe(base);
+    const two = (operator: string) => ({ operator, conditions: [...severe.conditions, rule('title', 'contains', 'disk')] });
+    expect(keyOf({ selection: { ...selection, filter: two('OR') } })).not.toBe(keyOf({ selection: { ...selection, filter: two('AND') } }));
+    expect(keyOf({ selection: { ...selection, filter: { operator: 'AND', conditions: [rule('severity', 'in', ['critical'])] } } })).not.toBe(base);
+  });
+
+  it.each(REPORT_SELECTION_TYPES)('the dead builder keys do not split a group: %s', (type) => {
+    const { schedule } = builderConfig;
+    expect(keyOf({ ...builderConfig, legacyFilters: { severity: ['critical'] } }, type)).toBe(keyOf({ builderType: 'template', schedule }, type));
+    // Keys that the report reads still count.
+    expect(keyOf({ schedule, filters: { severity: ['critical'] } }, type)).not.toBe(keyOf({ schedule }, type));
+    expect(keyOf({ schedule, dateRange: { preset: 'last_7_days' } }, type)).not.toBe(keyOf({ schedule }, type));
+  });
+
+  it.each(['columns', 'filterConditions', 'groupBy', 'aggregation', 'chartType', 'dataSource', 'exportFormats', 'legacyFilters'])(
+    'they still count for every other type: %s',
+    (key) => {
+      const config: Record<string, unknown> = { ...builderConfig, groupBy: 'site', legacyFilters: { severity: ['critical'] } };
+      const { [key]: _without, ...rest } = config;
+      for (const type of ['executive_summary', 'backup_status', 'hardware_lifecycle', 'security_compliance_posture'] as const) {
+        expect(keyOf(rest, type), type).not.toBe(keyOf(config, type));
+      }
+    },
+  );
+
+  it('the dead keys stay in the config of the series', () => {
+    expect(seriesConfigFrom({ ...builderConfig, selection })).toMatchObject({
+      columns: builderConfig.columns, filterConditions: builderConfig.filterConditions, dataSource: 'alerts', selection,
+    });
+  });
+
+  it('a selection that cannot be read does not normalize, on any type', () => {
+    for (const damaged of [null, {}, 'x', { version: 2, columns: ['title'] }, { version: 1, columns: ['nope'] }, { version: 1, filter: { operator: 'AND', conditions: [] } }]) {
+      expect(normalizeCombineConfig('alert_summary', 'weekly', { selection: damaged }), JSON.stringify(damaged)).toBeNull();
+    }
+    expect(normalizeCombineConfig('executive_summary', 'weekly', { selection })).toBeNull();
+  });
+
+  it('never makes a key that a server from before this version made', () => {
+    // Version 1, written out: the canonical form of this config is the same in both.
+    const config = { schedule: { time: '08:00', day: 'monday' } };
+    for (const type of ['alert_summary', 'executive_summary'] as const) {
+      const { canonical } = normalizeCombineConfig(type, 'weekly', config)!;
+      const old = createHash('sha256')
+        .update(JSON.stringify({ v: 1, type, format: 'pdf', schedule: 'weekly', config: canonical }))
+        .digest('hex');
+      expect(keyOf(config, type), type).not.toBe(old);
+    }
   });
 });
 

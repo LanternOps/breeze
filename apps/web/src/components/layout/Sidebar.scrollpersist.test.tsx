@@ -149,3 +149,15 @@ describe('Sidebar scroll-position persistence (#1714)', () => {
     removeSpy.mockRestore();
   });
 });
+
+describe('Sidebar nav contains its own overflow (#14038)', () => {
+  // The nav scrolls; the screen-reader " (Beta)" suffixes inside it are
+  // position:absolute (sr-only). Unless the nav is their containing block they
+  // resolve against the sidebar shell, are not clipped by the nav, and extend
+  // the app frame: it had 77-357px to scroll, which scrollIntoView then used.
+  it('makes the scrolling nav the containing block for absolutely positioned content', () => {
+    const { container } = render(<Sidebar currentPath="/" />);
+    expect(getNav(container).className.split(/\s+/)).toEqual(expect.arrayContaining(['relative', 'overflow-y-auto']));
+  });
+});
+

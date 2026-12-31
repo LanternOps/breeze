@@ -13,6 +13,9 @@ Captured on 2026-11-19 from Dell Command | Update **5.7.2** (`dcu-cli.exe` 5.7.2
 | `settings-export-baseline.xml` | `/configure -exportSettings=<folder>` on a fresh install: `DellCommandUpdateSettings.xml`. Most properties are `Default="ValueIsDefault"`, with no value. |
 | `settings-export-after-takeover.xml` | Export after `/configure -scheduleManual -updatesNotification=disable`. `ScheduleMode=ManualUpdates`, `DisableNotification=true`. |
 | `settings-export-after-import-baseline.xml` | Export after `/configure -importSettings=<baseline file>`. `DisableNotification` went back to default, but **`ScheduleMode` stayed `ManualUpdates`**. Importing a default-valued export does not reset a value. `-scheduleAuto` writes an explicit `Auto`, not the default either. |
+| `scan-bios.txt` | `/scan -updateType=bios` stdout, exit 0 (lab 2026-12-20, the same unit on BIOS 1.17.0). One BIOS update offered. |
+| `apply-bios-staged.txt` | `/applyUpdates -reboot=disable -autoSuspendBitLocker=enable -updateType=bios` stdout, exit **1**: `1 of 1 update(s) successfully installed.` and `requires a reboot`. The package staged; it did not flash on this headless unit (#14541). |
+| `apply-bios-password-failed.txt` | The same apply with a BIOS password set, exit **1**: `1 of 1 update(s) failed to install.`, then the failed update as a selection line. **Derived**: this run was captured with `-silent`, which prints a `[<date> <time>] : ` prefix on each line; the prefix and trailing spaces were removed. The product run printed no stdout copy. |
 
 ### What the lab showed (W10 D1 and D3)
 

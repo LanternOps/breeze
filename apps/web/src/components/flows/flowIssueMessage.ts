@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import type { FlowIssue } from '@breeze/shared';
+import { refusedTargetFilterMessage } from '../filters/refusedTargetFilter';
 
 /** Codes whose server message names the thing at fault (a tool, an event, a step id): kept beside the sentence. */
 const NAMES_THE_CULPRIT = new Set<FlowIssue['code']>(['tool_not_found', 'event_unknown', 'duplicate_step_id', 'unknown_step_reference']);
@@ -48,6 +49,16 @@ function friendly(t: TFunction, issue: FlowIssue): string {
       if (pointer === '/trigger/event') return t('flowEditor.validation.event');
       if (pointer.startsWith('/trigger/filter/')) return t('flowEditor.validation.eventFilter');
       if (pointer === '/trigger/orgResolver' || pointer.startsWith('/trigger/orgResolver/')) return t('flowEditor.validation.orgResolver');
+      // Version 2 documents: a trigger is addressed by its place in the list.
+      if (/^\/triggers\/\d+\/cron$/.test(pointer)) return t('flowEditor.validation.cron');
+      if (/^\/triggers\/\d+\/timezone$/.test(pointer)) return t('flowEditor.validation.timezone');
+      if (/^\/triggers\/\d+\/eventType$/.test(pointer)) return t('flowEditor.validation.event');
+      if (/^\/triggers\/\d+\/filter(\/|$)/.test(pointer)) return t('flowEditor.validation.eventFilter');
+      if (/^\/triggers\/\d+\/orgResolver(\/|$)/.test(pointer)) return t('flowEditor.validation.orgResolver');
+      if (/^\/triggers\/\d+\/devicePath$/.test(pointer)) return t('flowEditor.validation.devicePath');
+      if (pointer === '/quietPeriodMinutes') return t('flowEditor.validation.quietPeriod');
+      // The list rules (count, one trigger per event, one webhook) point at the list, an item or its kind.
+      if (pointer === '/triggers' || /^\/triggers\/\d+(\/kind)?$/.test(pointer)) return t('flowEditor.validation.triggers');
       break;
     case 'input_invalid':
       if (/\/input\/scriptId$/.test(pointer)) return t('flowEditor.validation.script');
@@ -64,6 +75,7 @@ function friendly(t: TFunction, issue: FlowIssue): string {
     case 'forward_reference': return t('flowEditor.validation.forwardReference');
     case 'event_unknown': return t('flowEditor.validation.eventUnknown');
     case 'tool_not_found': return t('flowEditor.validation.toolNotFound');
+    case 'event_dispatch_not_durable': return t('enable.eventNotDurable');
     case 'notify_channel_not_owned': return t('flowEditor.validation.channelNotOwned');
     case 'reference_not_owned': return t('flowEditor.validation.referenceNotOwned');
     case 'device_not_owned': return t('flowEditor.validation.deviceNotOwned');
@@ -71,6 +83,9 @@ function friendly(t: TFunction, issue: FlowIssue): string {
     case 'webhook_org_resolver_not_allowed': return t('flowEditor.validation.resolverNotAllowed');
     case 'document_too_large': return t('flowEditor.validation.documentTooLarge');
     case 'secret_in_document': return t('flowEditor.validation.secretInDocument');
+    case 'target_filter_refused':
+      if (issue.fields && issue.fields.length > 0) return refusedTargetFilterMessage(issue.fields);
+      break;
     default:
       break;
   }

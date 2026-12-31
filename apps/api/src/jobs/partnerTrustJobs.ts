@@ -1,13 +1,20 @@
 import type { Queue } from 'bullmq';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { ipClassifyProvider } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { devices, partners } from '../db/schema';
-import { classifyIp, type IpClassifyTarget } from '../services/ipClassify';
-import { offlineDataRefreshedAt } from '../services/ipClassifyOffline';
-import { classifierFor, isOfflineBaselineClear } from '../services/ipClassifyOfflineData';
+import { devices, organizations, partners } from '../db/schema';
+import { classifyIp, type IpClassification, type IpClassifyTarget } from '../services/ipClassify';
+import { offlineBaselineComplete, offlineDataRefreshedAt } from '../services/ipClassifyOffline';
+import {
+  IP_CLASS_SOURCE_NONE,
+  IP_CLASS_SOURCE_OFFLINE_PARTIAL,
+  classifierFor,
+  isNonPublicAddress,
+  isOfflineBaselineClear,
+} from '../services/ipClassifyOfflineData';
 import { partnerForDevice } from '../services/partnerTrust.repo';
 import { createSuspendedAbuseSetCache, restrictOnHardDeny, tryAutoPromote } from '../services/partnerTrustPromotion';
 import { runBillingFraudFlagSweep } from '../services/partnerTrustFraudFlags';
@@ -81,15 +88,108 @@ async function backfillSignupIpClass(partner: ProbationPartner): Promise<void> {
   }).where(and(eq(partners.id, partner.id), eq(partners.signupIpClass, 'unknown'))), 'partnerTrustJobs.backfillSignupIpClass'));
 }
 
-export async function runPartnerTrustPromote(): Promise<{ processed: number; promoted: number }> {
-  let cursor: string | undefined;
+/** Sorts before every random id. */
+const LOWEST_ID = '00000000-0000-0000-0000-000000000000';
+
+/** Devices of one partner whose enrolment address is judged per run; the rest follow 15 minutes later. */
+const DEVICE_ADDRESSES_PER_RUN = 25;
+
+/** Lookups without an answer in a row after which a run goes on with the next partner. */
+const MAX_UNANSWERED_ADDRESSES = 3;
+/** Partners in a row that got no answer at all after which a run stops asking: the classifier is away. */
+const MAX_UNANSWERED_PARTNERS = 3;
+/** How long a run asks for device addresses. The jobs that judge new sign-ups wait behind it in the same queue. */
+const DEVICE_ADDRESSES_MAX_MS = 5 * 60 * 1000;
+
+/**
+ * Whether the answer settles the address. "Nothing found" does so only when the
+ * classifier really looked: not after a failed lookup, and not from offline
+ * lists that were missing or out of date at that moment.
+ */
+function wasJudged(ip: string, classification: IpClassification): boolean {
+  if (classification.ipClass !== 'unknown' || isNonPublicAddress(ip)) return true;
+  if (classification.provider === IP_CLASS_SOURCE_NONE) return false;
+  return classification.provider !== IP_CLASS_SOURCE_OFFLINE_PARTIAL || offlineBaselineComplete();
+}
+
+/** Store a device's class, unless its address changed since. Returns whether a row was written. */
+async function storeDeviceClass(deviceId: string, ip: string, classification: IpClassification): Promise<boolean> {
+  const updated = await runOutsideDbContext(() => withSystemDbAccessContext(() => db.update(devices).set({
+    enrollmentIpClass: classification.ipClass,
+    enrollmentIpAsn: classification.asn,
+    enrollmentIpClassifiedAt: new Date(),
+  }).where(and(eq(devices.id, deviceId), eq(devices.enrollmentIp, ip)))
+    .returning({ id: devices.id }), 'partnerTrustJobs.storeDeviceClass'));
+  return updated.length > 0;
+}
+
+/**
+ * Judges the enrolment addresses of a probation partner's devices that have no
+ * answer yet. The `ip-classify` job normally did so at enrolment; this finds the
+ * work in the device rows when that job never ran or got no answer. An address
+ * without an answer stays unjudged and holds the promotion of its own partner
+ * (`device_ip_unclassified`); staff see it in the trust queue and are told once
+ * nothing else holds the partner back (services/partnerTrustPromotion.ts).
+ *
+ * The order is random, so an address that never gets an answer cannot keep the
+ * ones behind it from being asked. Returns whether the classifier answered for
+ * this partner at all, or `nothing` when it was not asked.
+ */
+async function classifyUnjudgedDeviceAddresses(partnerId: string): Promise<'answered' | 'unanswered' | 'nothing'> {
+  const rows = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ id: devices.id, ip: devices.enrollmentIp })
+    .from(devices)
+    .innerJoin(organizations, eq(devices.orgId, organizations.id))
+    .where(and(
+      eq(organizations.partnerId, partnerId),
+      isNotNull(devices.enrollmentIp),
+      eq(devices.enrollmentIpClass, 'unknown'),
+      isNull(devices.enrollmentIpClassifiedAt),
+    ))
+    .orderBy(sql`random()`)
+    .limit(DEVICE_ADDRESSES_PER_RUN), 'partnerTrustJobs.unjudgedDevices'));
+  if (rows.length === 0) return 'nothing';
+  let answered = false;
+  let missesInARow = 0;
+  const answers = new Map<string, IpClassification>();
+  for (const row of rows) {
+    if (!row.ip) continue;
+    const known = answers.get(row.ip);
+    const classification = known ?? await classifyIp(row.ip);
+    answers.set(row.ip, classification);
+    if (wasJudged(row.ip, classification)) {
+      answered = true;
+      missesInARow = 0;
+      await storeDeviceClass(row.id, row.ip, classification);
+      continue;
+    }
+    if (known) continue;
+    missesInARow += 1;
+    if (missesInARow >= MAX_UNANSWERED_ADDRESSES) break;
+  }
+  return answered ? 'answered' : 'unanswered';
+}
+
+/**
+ * Evaluates every probation partner once. The run starts behind a random id and
+ * wraps around, so when it has to stop asking the classifier it is not always
+ * the same partners that come last. `startAfter` is for tests.
+ */
+export async function runPartnerTrustPromote(
+  options: { startAfter?: string } = {},
+): Promise<{ processed: number; promoted: number }> {
+  const startAfter = options.startAfter ?? randomUUID();
+  let cursor = startAfter;
+  let wrapped = false;
   let processed = 0;
   let promoted = 0;
+  let partnersUnanswered = 0;
+  const askUntil = Date.now() + DEVICE_ADDRESSES_MAX_MS;
   // The suspended-for-abuse side of the hard-deny check is the same for every
   // partner, so it is built once and shared, and rebuilt when it is older than
   // SUSPENDED_SET_MAX_AGE_MS (#11560).
   const suspendedSets = createSuspendedAbuseSetCache();
-  do {
+  for (;;) {
     const batch = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
       .select({
         id: partners.id,
@@ -99,9 +199,11 @@ export async function runPartnerTrustPromote(): Promise<{ processed: number; pro
         signupIpClassSource: partners.signupIpClassSource,
       })
       .from(partners)
-      .where(cursor
-        ? and(eq(partners.trustState, 'probation'), gt(partners.id, cursor))
-        : eq(partners.trustState, 'probation'))
+      .where(and(
+        eq(partners.trustState, 'probation'),
+        gt(partners.id, cursor),
+        wrapped ? lte(partners.id, startAfter) : undefined,
+      ))
       .orderBy(asc(partners.id))
       .limit(200), 'partnerTrustJobs.promote'));
     for (const partner of batch) {
@@ -116,6 +218,19 @@ export async function runPartnerTrustPromote(): Promise<{ processed: number; pro
           // that tryAutoPromote performs just because the lookup failed.
           console.warn(`[partnerTrustJobs] signup-IP backfill failed for partner ${partner.id}`, error);
         }
+        try {
+          if (partnersUnanswered < MAX_UNANSWERED_PARTNERS && Date.now() < askUntil) {
+            const outcome = await classifyUnjudgedDeviceAddresses(partner.id);
+            if (outcome === 'answered') partnersUnanswered = 0;
+            if (outcome === 'unanswered') partnersUnanswered += 1;
+            if (partnersUnanswered === MAX_UNANSWERED_PARTNERS) {
+              console.warn('[partnerTrustJobs] the IP classifier gives no answer; device addresses stay open until the next run');
+            }
+          }
+        } catch (error) {
+          // The addresses stay unjudged, which holds the promotion below.
+          console.warn(`[partnerTrustJobs] device address classification failed for partner ${partner.id}`, error);
+        }
         // tryAutoPromote evaluates hard denies itself (and restricts when one
         // matches), so this is the single evaluation per partner — a failure
         // anywhere in it, including building the suspended set, skips this
@@ -128,9 +243,14 @@ export async function runPartnerTrustPromote(): Promise<{ processed: number; pro
         continue;
       }
     }
-    cursor = batch.at(-1)?.id;
-    if (batch.length < 200) break;
-  } while (cursor);
+    if (batch.length === 200) {
+      cursor = batch.at(-1)!.id;
+      continue;
+    }
+    if (wrapped) break;
+    wrapped = true;
+    cursor = LOWEST_ID;
+  }
   return { processed, promoted };
 }
 
@@ -153,40 +273,89 @@ export async function processPartnerTrustJob(
   if (job.name !== IP_CLASSIFY_JOB) return undefined;
   if (partnerTrustMode() === 'off') return { skipped: true };
 
-  const target = job.data as IpClassifyTarget;
+  const target = parseIpClassifyTarget(job.data);
+  if (!target) return { skipped: true, reason: 'invalid_target' };
+  return classifyStoredIp(target);
+}
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseIpClassifyTarget(data: unknown): IpClassifyTarget | null {
+  if (!data || typeof data !== 'object') return null;
+  const value = data as Record<string, unknown>;
+  if (typeof value.ip !== 'string' || value.ip.length === 0 || value.ip.length > 45) return null;
+  if (value.kind === 'partner' && typeof value.partnerId === 'string' && UUID_RE.test(value.partnerId)) {
+    return { kind: 'partner', partnerId: value.partnerId, ip: value.ip };
+  }
+  if (value.kind === 'device' && typeof value.deviceId === 'string' && UUID_RE.test(value.deviceId)) {
+    return { kind: 'device', deviceId: value.deviceId, ip: value.ip };
+  }
+  return null;
+}
+
+/**
+ * The job names WHICH row to classify; the address classified is the one the
+ * server stored on it. A job whose IP is not that row's stored IP, or (for a
+ * partner) whose signup IP already has a class, changes nothing — the same
+ * guards the promote sweep's backfill applies. The write repeats both checks,
+ * and hard denies are re-evaluated only when this job's write landed.
+ */
+async function classifyStoredIp(target: IpClassifyTarget): Promise<unknown> {
+  const inSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
+
+  if (target.kind === 'partner') {
+    const [stored] = await inSystem(() => db
+      .select({ signupIp: partners.signupIp, signupIpClass: partners.signupIpClass })
+      .from(partners)
+      .where(eq(partners.id, target.partnerId))
+      .limit(1));
+    if (!stored || stored.signupIp !== target.ip || stored.signupIpClass !== 'unknown') {
+      return { skipped: true, reason: 'not_the_stored_unclassified_ip' };
+    }
+    const classification = await classifyIp(target.ip);
+    const updated = await inSystem(() => db.update(partners).set({
+      signupIpClass: classification.ipClass,
+      signupIpAsn: classification.asn,
+      signupIpClassifiedAt: new Date(),
+      signupIpClassSource: classification.provider,
+    }).where(and(
+      eq(partners.id, target.partnerId),
+      eq(partners.signupIp, target.ip),
+      eq(partners.signupIpClass, 'unknown'),
+    )).returning({ id: partners.id }));
+    if (updated.length > 0) await evaluateHardDenies(target.partnerId);
+    return classification;
+  }
+
+  const [stored] = await inSystem(() => db
+    .select({ enrollmentIp: devices.enrollmentIp })
+    .from(devices)
+    .where(eq(devices.id, target.deviceId))
+    .limit(1));
+  if (!stored || stored.enrollmentIp !== target.ip) {
+    return { skipped: true, reason: 'not_the_stored_ip' };
+  }
+  // A re-enrolment from a new address re-classifies the device, so the class
+  // is not required to be unknown here; the address must still be the stored one.
   const classification = await classifyIp(target.ip);
-  const classifiedAt = new Date();
-  await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-    if (target.kind === 'partner') {
-      await db.update(partners).set({
-        signupIpClass: classification.ipClass,
-        signupIpAsn: classification.asn,
-        signupIpClassifiedAt: classifiedAt,
-        signupIpClassSource: classification.provider,
-      }).where(eq(partners.id, target.partnerId));
-      return;
-    }
-    await db.update(devices).set({
-      enrollmentIpClass: classification.ipClass,
-      enrollmentIpAsn: classification.asn,
-      enrollmentIpClassifiedAt: classifiedAt,
-    }).where(eq(devices.id, target.deviceId));
-  }));
-  const partnerId = target.kind === 'partner'
-    ? target.partnerId
-    : await partnerForDevice(target.deviceId);
-  if (partnerId) {
-    try {
-      await restrictOnHardDeny(partnerId);
-    } catch (error) {
-      // Same as runPartnerTrustPromote: a hard-deny evaluation failure must
-      // not fail the ip-classify job itself — the classification above is
-      // still valid and should be returned.
-      console.warn(`[partnerTrustJobs] hard-deny evaluation failed for partner ${partnerId}`, error);
-    }
+  // No answer: the row stays unjudged and the promotion run asks again.
+  if (!wasJudged(target.ip, classification)) return classification;
+  if (await storeDeviceClass(target.deviceId, target.ip, classification)) {
+    const partnerId = await partnerForDevice(target.deviceId);
+    if (partnerId) await evaluateHardDenies(partnerId);
   }
   return classification;
+}
+
+async function evaluateHardDenies(partnerId: string): Promise<void> {
+  try {
+    await restrictOnHardDeny(partnerId);
+  } catch (error) {
+    // Same as runPartnerTrustPromote: a hard-deny evaluation failure must
+    // not fail the ip-classify job itself — the classification above is
+    // still valid and should be returned.
+    console.warn(`[partnerTrustJobs] hard-deny evaluation failed for partner ${partnerId}`, error);
+  }
 }
 
 export async function schedulePartnerTrustJobs(queue: Queue): Promise<void> {

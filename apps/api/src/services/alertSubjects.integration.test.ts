@@ -506,7 +506,7 @@ it('the real worker queues a response only after its admission transaction commi
     expect(hasDbAccessContext()).toBe(false);
     const [run] = await getTestDb().select().from(automationRuns).where(eq(automationRuns.id, data.runId));
     expect(run).toBeDefined();
-    expect(options).toMatchObject({ jobId: `automation-run-${data.runId}`, removeOnComplete: false });
+    expect(options).toMatchObject({ jobId: `automation-run-${data.runId}`, removeOnComplete: { age: 7 * 24 * 3600 } });
     return { id: options.jobId };
   });
   const result = await m.processor!({ name: 'trigger-event', data: f.job });

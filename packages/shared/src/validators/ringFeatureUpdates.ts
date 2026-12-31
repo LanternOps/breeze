@@ -65,17 +65,72 @@ export function parseWindowsFeatureUpdateTitle(
 }
 
 /**
+ * What the feature-update gate reads from one patch candidate.
+ *
+ * `category` is this device's own reported category (or the curated
+ * catalog's); null or empty when the device has not reported one. `title` is
+ * the effective title, and `titleReported` says whether it is this device's
+ * own report (or the curated catalog's) rather than the shared catalog title,
+ * which the first device to report the update wrote.
+ */
+export interface FeatureUpdateGateCandidate {
+  source: string;
+  category: string | null;
+  title: string;
+  titleReported: boolean;
+}
+
+/**
+ * A Windows Update row whose device has not reported its title and has
+ * reported either no category or `feature`: nothing this device reported
+ * says which release, if any, it is.
+ */
+function hasNoOwnClassification(patch: FeatureUpdateGateCandidate): boolean {
+  return patch.source === 'microsoft' && !patch.titleReported && (!patch.category || patch.category === 'feature');
+}
+
+/**
  * Whether a patch candidate is a Windows feature release the ring policy
  * governs: Microsoft source, the agent's `feature` category (WUA Upgrades /
  * Feature Packs) and a release title. A .NET "Feature Pack" has no release
  * token and is left to the ordinary category rules.
+ *
+ * A row with no category yet (its device has not reported one) may be a
+ * feature release: it counts as one when its title is a release title, or
+ * when its device has not reported a title (the shared title then decides
+ * nothing). A row whose device reported `feature` but no title counts as
+ * one too. The policy gate overrides a manual approval, and an unknown
+ * category must not carry a release the ring blocks past it. Once the device
+ * reports a category other than `feature`, that category decides.
  */
-export function isWindowsFeatureUpdateCandidate(patch: {
-  source: string;
-  category: string | null;
-  title: string;
-}): boolean {
-  return patch.source === 'microsoft' && patch.category === 'feature' && parseWindowsFeatureUpdateTitle(patch.title) !== null;
+export function isWindowsFeatureUpdateCandidate(patch: FeatureUpdateGateCandidate): boolean {
+  if (patch.source !== 'microsoft') return false;
+  if (patch.category && patch.category !== 'feature') return false;
+  if (hasNoOwnClassification(patch)) return true;
+  return parseWindowsFeatureUpdateTitle(patch.title) !== null;
+}
+
+/**
+ * The ring's feature-update gate for one candidate of a scheduled install:
+ *
+ *  - `pass`: not a feature release, or the policy allows it;
+ *  - `blocked`: a feature release the policy blocks, or off the pinned release;
+ *  - `awaiting_device_report`: a Windows Update row whose device has not
+ *    reported its title (and reported no category, or `feature`), under a
+ *    ring that blocks or pins feature releases. Nothing this device reported
+ *    says which release it is, so it waits for the device's next scan.
+ *
+ * The device's own Install action does not pass through this gate.
+ */
+export type FeatureUpdateGateVerdict = 'pass' | 'blocked' | 'awaiting_device_report';
+
+export function featureUpdateGate(
+  policy: RingFeatureUpdates,
+  patch: FeatureUpdateGateCandidate,
+): FeatureUpdateGateVerdict {
+  if (!isWindowsFeatureUpdateCandidate(patch)) return 'pass';
+  if (hasNoOwnClassification(patch)) return policy.mode === 'allow' ? 'pass' : 'awaiting_device_report';
+  return featureUpdateAllowed(policy, patch.title) ? 'pass' : 'blocked';
 }
 
 /**

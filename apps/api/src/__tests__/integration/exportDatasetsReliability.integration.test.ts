@@ -116,6 +116,7 @@ function request(dataset: ExportDataset, orgId: string, frame: string[], o: Part
     runTargets: frame,
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     notes: [],
     ...o,

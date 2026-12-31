@@ -22,6 +22,7 @@ import type {
   ClientAiStreamEvent,
   ClientHost,
   CreateSessionBody,
+  SendMessageAccepted,
   SendMessageBody,
   SessionCreated,
   SessionHistory,
@@ -67,7 +68,8 @@ async function runTool(
 
 export type ChatApi = {
   createSession: (body?: CreateSessionBody) => Promise<SessionCreated>;
-  sendMessage: (sessionId: string, body: SendMessageBody) => Promise<void>;
+  /** Resolves with the 202 body; test doubles may resolve undefined. */
+  sendMessage: (sessionId: string, body: SendMessageBody) => Promise<SendMessageAccepted | void>;
   postToolResult: (sessionId: string, result: ToolResultBody) => Promise<void>;
   streamEvents: (sessionId: string, callbacks: StreamCallbacks) => StreamHandle;
   getSession: (sessionId: string) => Promise<SessionHistory>;
@@ -101,14 +103,16 @@ export type ChatState = {
   thread: ThreadMessage[];
   streamingText: string;
   busy: boolean;
-  banner: { kind: 'error' | 'blocked'; text: string } | null;
+  /** 'notice': something the user should know that is not a failure (a change not applied, a policy change). */
+  banner: { kind: 'error' | 'blocked' | 'notice'; text: string } | null;
   draft: string;
   contextKind: WorkbookContextKind;
   usage: TurnUsage | null;
   /**
-   * Effective org write-approval policy for this session (server-authoritative;
-   * 'ask' until the session is created). The pane only shows the Auto/Ask
-   * toggle when this is 'allow_auto'.
+   * Org write-approval policy as the server last reported it (session create,
+   * history, each turn's start, each tool request; 'ask' until the session is
+   * created). The pane enforces it and only shows the Auto/Ask toggle when
+   * this is 'allow_auto'.
    */
   writeApproval: WriteApproval;
   /** Mirror of approvals.isAutoApply() for the toggle UI. */
@@ -203,6 +207,8 @@ export class ChatController {
       // swallow the benign post-timeout 404) instead of letting the model's
       // parked turn hang until the bridge timeout.
       reportPostError: (err) => this.handlePostError(err),
+      onTargetMoved: (reason) =>
+        this.update({ banner: { kind: 'notice', text: `Change not applied. ${reason}` } }),
     });
   }
 
@@ -240,14 +246,41 @@ export class ChatController {
   /**
    * Auto/Ask toggle (Feature 1). Hard-gated on the org policy: a request to
    * enable auto-apply is IGNORED unless writeApproval === 'allow_auto'. The
-   * server is the real gate (it refuses to mark the policy auto otherwise), but
-   * the pane refuses too so a UI bug can't silently auto-write.
+   * approval is a control in this pane: the server owns the setting and tells
+   * the pane the policy, but it does not refuse a write the pane applied
+   * without a card. This gate, and applyWriteApproval below, are what keep
+   * Auto off under Ask.
    */
   setAutoApply(value: boolean): void {
     const allowed = value && this.state.writeApproval === 'allow_auto';
     const next = value ? allowed : false;
     this.approvals.setAutoApply(next);
     this.update({ autoApply: this.approvals.isAutoApply() });
+  }
+
+  /**
+   * Adopt the write policy the server reported: at session create, resume,
+   * reconnect, each turn's start and each tool request. Any policy other than
+   * 'allow_auto' switches Auto-apply off (and the store does not run a write
+   * it accepted under Auto that has not run yet), so an Auto choice never
+   * outlives a change to Ask. The user is told once, when Auto goes off.
+   */
+  private applyWriteApproval(writeApproval: WriteApproval): void {
+    const wasAuto = this.approvals.isAutoApply();
+    if (writeApproval !== 'allow_auto') this.approvals.setAutoApply(false);
+    const autoApply = this.approvals.isAutoApply();
+    this.update({
+      writeApproval,
+      autoApply,
+      ...(wasAuto && !autoApply
+        ? {
+            banner: {
+              kind: 'notice' as const,
+              text: 'Your organization now asks you to approve each change. Auto-apply is off.',
+            },
+          }
+        : {}),
+    });
   }
 
   /**
@@ -281,7 +314,7 @@ export class ChatController {
     this.sessionId = created.sessionId;
     // Surface the effective org write policy so the pane can render (or hide)
     // the Auto/Ask toggle. Auto is impossible unless the org opted in.
-    this.update({ writeApproval: created.writeApproval });
+    this.applyWriteApproval(created.writeApproval);
     this.openStream(this.sessionId);
     // Gate the first message on the subscription being live (see streamReady).
     await this.streamReady;
@@ -305,7 +338,9 @@ export class ChatController {
     this.stream = this.api.streamEvents(sessionId, {
       onOpen: markReady,
       onEvent: (event) => this.handleEvent(event),
-      onReconnect: () => this.resync(),
+      onReconnect: async () => {
+        await this.resync();
+      },
       onPermanentError: () => {
         markReady(); // unblock any pending first send so it can surface the error
         this.update({
@@ -326,6 +361,8 @@ export class ChatController {
     this.stream?.stop();
     this.stream = null;
     this.sessionId = null;
+    // Cards proposed in the old session can no longer be applied.
+    this.approvals.discardPending();
     this.update({
       thread: [],
       streamingText: '',
@@ -345,8 +382,12 @@ export class ChatController {
     this.stream?.stop();
     this.stream = null;
     this.sessionId = sessionId;
+    // Cards proposed in the previous session can no longer be applied.
+    this.approvals.discardPending();
     this.update({ thread: [], streamingText: '', busy: false, banner: null, usage: null });
-    await this.resync();
+    // resync() adopts the resumed session's write policy; when the history
+    // cannot be read, fall back to Ask rather than keep the previous session's.
+    if (!(await this.resync())) this.applyWriteApproval('ask');
     this.openStream(sessionId);
   }
 
@@ -370,10 +411,12 @@ export class ChatController {
     });
     try {
       const sessionId = await this.ensureSession();
-      await this.api.sendMessage(sessionId, {
+      const accepted = await this.api.sendMessage(sessionId, {
         content: text,
         ...(workbookContext ? { workbookContext } : {}),
       });
+      // The turn's start carries the org's current write policy.
+      if (accepted?.writeApproval) this.applyWriteApproval(accepted.writeApproval);
     } catch (err) {
       this.update({ busy: false, banner: { kind: 'error', text: bannerText(err) } });
     }
@@ -432,6 +475,12 @@ export class ChatController {
     // Defense-in-depth: the server flag is OR-ed with the host's local set so a
     // server bug can never auto-execute a write.
     const mutating = request.mutating || this.host.mutatingTools.has(request.toolName);
+    // Each tool request carries the org's current write policy: adopt it
+    // before deciding whether this write may run without a card. A write
+    // request that carries no policy is treated as 'ask', so an earlier
+    // 'allow_auto' never decides a write the server did not vouch for.
+    if (request.writeApproval) this.applyWriteApproval(request.writeApproval);
+    else if (mutating) this.applyWriteApproval('ask');
     if (mutating) {
       await this.approvals.enqueue(request);
       return;
@@ -472,11 +521,16 @@ export class ChatController {
     });
   }
 
-  /** After an SSE reconnect: replace the local thread with server history (already redacted). */
-  private async resync(): Promise<void> {
-    if (!this.sessionId) return;
+  /**
+   * After an SSE reconnect or a resume: replace the local thread with server
+   * history (already redacted) and adopt the session's current write policy.
+   * Returns false when the history could not be read.
+   */
+  private async resync(): Promise<boolean> {
+    if (!this.sessionId) return false;
     try {
       const history = await this.api.getSession(this.sessionId);
+      this.applyWriteApproval(history.writeApproval === 'allow_auto' ? 'allow_auto' : 'ask');
       const thread: ThreadMessage[] = [];
       for (const m of history.messages) {
         if (m.toolName) {
@@ -495,8 +549,10 @@ export class ChatController {
         }
       }
       this.update({ thread, streamingText: '' });
+      return true;
     } catch {
       // keep the local thread when the history fetch fails — better stale than empty
+      return false;
     }
   }
 

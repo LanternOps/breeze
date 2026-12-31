@@ -5,11 +5,15 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
 // The placeholder policy (#7326) keys on Windows file attributes and reparse
@@ -337,5 +341,38 @@ func TestRunBackupContext_PlaceholderSkipIsWarningNotError(t *testing.T) {
 	if !strings.Contains(job.Warning, "1 file(s) were not backed up because their data is not stored on this machine") ||
 		!strings.Contains(job.Warning, filepath.Join(root, "Photo.jpg")) {
 		t.Fatalf("Warning must name the placeholder, got %q", job.Warning)
+	}
+}
+
+// The shadow copy goes away after the last folder was listed, while the scan
+// opens a compressed file in it. The file is not held for one that cannot be
+// backed up. While the shadow copy lives, it is.
+func TestCompressedFileOfALostShadowCopy(t *testing.T) {
+	for _, lost := range []bool{true, false} {
+		t.Run(fmt.Sprintf("lost=%v", lost), func(t *testing.T) {
+			t.Cleanup(setShadowRootConfirmDelayForTest(0))
+			shadowRoot, srcDir := t.TempDir(), t.TempDir()
+			shadowed := shadowedSourceDir(t, shadowRoot, srcDir)
+			createTempFile(t, shadowed, "a.txt", "data")
+			mkfifo(t, filepath.Join(shadowed, "z.dll"))
+			stubReparseTags(t, map[string]uint32{"z.dll": ioReparseTagWOF})
+			orig := openDataReparseFile
+			t.Cleanup(func() { openDataReparseFile = orig })
+			openDataReparseFile = func(path string) error {
+				if lost {
+					t.Cleanup(setSnapshotRootStatForTest(func(name string) (os.FileInfo, error) {
+						return nil, &os.PathError{Op: "stat", Path: name, Err: os.ErrNotExist}
+					}))
+				}
+				return &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
+			}
+			volume := filepath.VolumeName(srcDir)
+			m := NewBackupManager(BackupConfig{Provider: newMockProvider(), AgentID: "agent", Paths: []string{srcDir}, VSSEnabled: true, StagingDir: t.TempDir(),
+				VSSProvider: &fakeVSSProvider{session: &vss.VSSSession{ID: "set", Volumes: []string{volume}, ShadowPaths: map[string]string{volume: shadowRoot}, CreatedAt: time.Now().UTC()}}})
+			job, err := m.runWithPass(t.Context(), nil, &streamRun{})
+			if lost != errors.Is(err, errSourceSnapshotGone) || lost != (job.Status == jobStatusFailed) || !lost && err != nil {
+				t.Fatalf("status %s, err %v, warning %q", job.Status, err, job.Warning)
+			}
+		})
 	}
 }

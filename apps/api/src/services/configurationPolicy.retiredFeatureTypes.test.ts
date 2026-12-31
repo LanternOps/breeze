@@ -12,8 +12,11 @@ vi.mock('../db', () => {
       chain.from = vi.fn(() => chain);
       chain.where = vi.fn((predicate: unknown) => { h.predicates.push(predicate); return chain; });
       chain.limit = vi.fn(() => chain);
+      chain.for = vi.fn(() => chain);
       chain.orderBy = vi.fn(() => chain);
       chain.leftJoin = vi.fn(() => chain);
+      chain.innerJoin = vi.fn(() => chain);
+      chain.groupBy = vi.fn(() => chain);
       chain.offset = vi.fn(() => chain);
       chain.then = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
       return chain;

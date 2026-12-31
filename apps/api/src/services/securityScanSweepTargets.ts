@@ -30,7 +30,8 @@ import type {
 } from '@breeze/shared';
 import { db } from '../db';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
-import { deviceGroupMemberships, devices, organizations, sites, yaraRuleSets } from '../db/schema';
+import { devices, organizations, sites, yaraRuleSets } from '../db/schema';
+import { readProtectiveGroupMembers } from './executionGroupMembers';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { canonicalizeArguments, computeArgumentDigest } from './actionIntents/canonicalize';
@@ -298,11 +299,12 @@ export async function resolveSweepTargets(auth: AuthContext, rawInput: SweepTarg
       conditions.push(inArray(devices.id, scope.deviceIds));
       break;
     case 'groups': {
-      const members = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .where(and(inArray(deviceGroupMemberships.groupId, scope.groupIds), ...tenantFence(deviceGroupMemberships.orgId)));
-      const memberIds = [...new Set(members.map((m) => m.deviceId))];
+      // A scan detects and grants nothing, so it covers what a protective
+      // feature covers (#13824, executionGroupMembers.ts): every stored member
+      // of each group whatever its verdict, and a reviewed group's admitted
+      // devices. The candidate select below applies the tenant fence.
+      const { members } = await readProtectiveGroupMembers(scope.groupIds, { judge: false });
+      const memberIds = [...new Set([...members.values()].flat())];
       if (memberIds.length === 0) return fail(400, 'NO_ELIGIBLE_DEVICES', { skipped: emptySkipCounts() });
       conditions.push(inArray(devices.id, memberIds));
       break;

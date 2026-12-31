@@ -30,7 +30,7 @@ type Overrides = Partial<Record<HiddenFeatureKey, Partial<AdminPreviewFeatureRow
 function featureRows(overrides: Overrides = {
   asset_circuits: { partnerPreviewable: true, partners: [{ id: ACME, name: 'Acme MSP' }, { id: BETA, name: 'Beta IT' }] },
   device_compare: { partnerPreviewable: true },
-  remote_multi_monitor: { serverWide: true },
+  session_recording: { serverWide: true },
 }): AdminPreviewFeatureRow[] {
   return HIDDEN_FEATURE_KEYS.map((key) => ({
     key,
@@ -122,7 +122,7 @@ describe('PreviewFeaturesAdmin', () => {
     const order = desktop().getAllByTestId(/^preview-row-/).map((row) => row.getAttribute('data-testid'));
     expect(order).toEqual(HIDDEN_FEATURE_KEYS.map((key) => `preview-row-${key}`));
 
-    expect(desktop().getByTestId('preview-everyone-remote_multi_monitor').textContent).toBe('On (server)');
+    expect(desktop().getByTestId('preview-everyone-session_recording').textContent).toBe('On (server)');
     expect(desktop().getByTestId('preview-everyone-asset_circuits').textContent).toBe('Off');
     expect(desktop().getByTestId('preview-row-asset_circuits').textContent).toContain('Asset circuits');
     expect(desktop().getByTestId('preview-row-asset_circuits').textContent).toContain(
@@ -176,8 +176,8 @@ describe('PreviewFeaturesAdmin', () => {
     const on = await (await findDesktop()).findByTestId('preview-switch-asset_circuits');
     expect(on.getAttribute('aria-checked')).toBe('true');
     expect(desktop().getByTestId('preview-switch-device_compare').getAttribute('aria-checked')).toBe('false');
-    expect(desktop().getByTestId('preview-partner-remote_multi_monitor').textContent).toBe('On for all');
-    expect(desktop().queryByTestId('preview-switch-remote_multi_monitor')).toBeNull();
+    expect(desktop().getByTestId('preview-partner-session_recording').textContent).toBe('On for all');
+    expect(desktop().queryByTestId('preview-switch-session_recording')).toBeNull();
     expect(desktop().getByTestId('preview-partner-c2c_backup').textContent).toBe('Not yet');
     expect(desktop().queryByTestId('preview-switch-c2c_backup')).toBeNull();
 

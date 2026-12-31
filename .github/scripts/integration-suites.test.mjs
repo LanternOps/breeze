@@ -376,7 +376,8 @@ function runSelectionStep({ gh, node }) {
     const stub = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     if (gh === 'fail') stub('gh', 'echo "gh: HTTP 502" >&2; exit 1');
     else { writeFileSync(join(dir, 'files.txt'), gh); stub('gh', `cat '${join(dir, 'files.txt')}'`); }
-    if (node) stub('node', node);
+    // Read the list first, as the selector does: without a reader the step's pipe can fail (pipefail).
+    if (node) stub('node', `cat > /dev/null\n${node}`);
     const output = join(dir, 'output');
     writeFileSync(output, '');
     const run = spawnSync('bash', ['-c', script], {

@@ -27,6 +27,7 @@ import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../services/partnerWideAccess';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
+import { escapeLike } from '../utils/sql';
 import { loadMappableOrgs } from '../services/mappableOrgs';
 import {
   buildPax8CompanySuggestions,
@@ -120,6 +121,9 @@ const subscriptionQuerySchema = z.object({
   integrationId: z.string().guid().optional(),
   orgId: z.string().guid().optional(),
   unmappedOnly: optionalQueryBoolean,
+  /** Part of a product, vendor or company name. */
+  search: z.string().trim().max(200).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 
@@ -532,7 +536,7 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
   const partner = resolvePartnerId(auth, query.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   const integration = await findActiveIntegration(partner.partnerId, query.integrationId);
-  if (!integration) return c.json({ data: [], integrationId: null });
+  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 } });
 
   const conditions: SQL[] = [eq(pax8SubscriptionSnapshots.integrationId, integration.id)];
   if (query.orgId) {
@@ -548,8 +552,12 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
     if (orgFilter !== undefined) conditions.push(orgFilter);
   }
   if (query.unmappedOnly) conditions.push(sql`${pax8SubscriptionSnapshots.orgId} is null`);
+  if (query.search) {
+    const pattern = `%${escapeLike(query.search)}%`;
+    conditions.push(sql`(${pax8SubscriptionSnapshots.productName} ilike ${pattern} or ${pax8SubscriptionSnapshots.vendorName} ilike ${pattern} or ${pax8CompanyMappings.pax8CompanyName} ilike ${pattern})`);
+  }
 
-  const rows = await db
+  const readPage = (offset: number, limit: number) => db
     .select({
       id: pax8SubscriptionSnapshots.id,
       pax8SubscriptionId: pax8SubscriptionSnapshots.pax8SubscriptionId,
@@ -574,6 +582,7 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
       lastObservedQuantity: pax8ContractLineLinks.lastObservedQuantity,
       lastObservedAt: pax8ContractLineLinks.lastObservedAt,
       raw: pax8SubscriptionSnapshots.raw,
+      total: sql<number>`count(*) over ()`,
     })
     .from(pax8SubscriptionSnapshots)
     .leftJoin(pax8CompanyMappings, and(
@@ -587,15 +596,22 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
       eq(pax8SubscriptionSnapshots.orgId, contractLines.orgId),
     ))
     .where(and(...conditions))
-    .orderBy(desc(pax8SubscriptionSnapshots.lastSeenAt))
-    .limit(query.limit);
+    // The id breaks ties: one sync gives many rows the same time, and without it pages would overlap.
+    .orderBy(desc(pax8SubscriptionSnapshots.lastSeenAt), desc(pax8SubscriptionSnapshots.id))
+    .limit(limit)
+    .offset(offset);
+
+  const rows = await readPage((query.page - 1) * query.limit, query.limit);
+  // A page past the end has no row to carry the count.
+  const counted = rows[0] ?? (query.page > 1 ? (await readPage(0, 1))[0] : undefined);
 
   return c.json({
-    data: rows.map(({ raw, ...row }) => ({
+    data: rows.map(({ raw, total: _total, ...row }) => ({
       ...row,
       ...snapshotActiveCommitmentEvidence(raw),
     })),
     integrationId: integration.id,
+    pagination: { page: query.page, limit: query.limit, total: Number(counted?.total ?? 0) },
   });
 });
 

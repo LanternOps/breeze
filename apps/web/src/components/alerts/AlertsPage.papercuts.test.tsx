@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AlertsPage from './AlertsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
@@ -56,7 +56,7 @@ describe('AlertsPage papercuts (#9625)', () => {
       return new Promise<Response>((res) => { release = res; });
     });
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /^acknowledge$/i }));
     await waitFor(() => expect(calls).toBe(2));
@@ -76,10 +76,10 @@ describe('AlertsPage papercuts (#9625)', () => {
     expect(subtitle.getByRole('link', { name: 'Configuration Policies' })).toHaveAttribute('href', '/configuration-policies');
   });
 
-  it('the all-clear "Set up alert rules" CTA goes to /alerts/monitors', async () => {
+  it('the all-clear CTA names the page it opens: "Set up monitors" goes to /alerts/monitors', async () => {
     route([]);
     render(<AlertsPage />);
-    const cta = await screen.findByRole('link', { name: /set up alert rules/i });
+    const cta = await screen.findByRole('link', { name: 'Set up monitors' });
     expect(cta).toHaveAttribute('href', '/alerts/monitors');
   });
 

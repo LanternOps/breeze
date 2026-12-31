@@ -24,6 +24,35 @@ func TestDarwinScopedRoutes(t *testing.T) {
 		t.Fatal("collapsed zones")
 	}
 }
+
+// macOS keeps a route of its own for each remote host that it talks to (cloned
+// from the route that covers it, or learned from a redirect). Only configured
+// routes belong in the report.
+func TestDarwinRoutesLeaveOutPerHostRoutes(t *testing.T) {
+	gateway := &route.Inet4Addr{IP: [4]byte{192, 0, 2, 1}}
+	host := func(last byte, flags int) route.Message {
+		return &route.RouteMessage{Index: 2, Flags: syscall.RTF_UP | syscall.RTF_GATEWAY | syscall.RTF_HOST | flags,
+			Addrs: []route.Addr{syscall.RTAX_DST: &route.Inet4Addr{IP: [4]byte{198, 51, 100, last}}, syscall.RTAX_GATEWAY: gateway}}
+	}
+	defaultRoute := &route.RouteMessage{Index: 2, Flags: syscall.RTF_UP | syscall.RTF_GATEWAY | syscall.RTF_STATIC | syscall.RTF_PRCLONING,
+		Addrs: []route.Addr{syscall.RTAX_DST: &route.Inet4Addr{}, syscall.RTAX_GATEWAY: gateway, syscall.RTAX_NETMASK: &route.Inet4Addr{}}}
+	rows, e := parseDarwinRoutes([]route.Message{
+		defaultRoute,
+		host(10, syscall.RTF_WASCLONED),
+		host(11, syscall.RTF_DYNAMIC),
+		host(12, syscall.RTF_STATIC),
+	}, map[int]string{2: "if2"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	got := map[string]bool{}
+	for _, row := range rows {
+		got[row.DestinationPrefix] = true
+	}
+	if len(rows) != 2 || !got["0.0.0.0/0"] || !got["198.51.100.12/32"] {
+		t.Fatalf("got %v, want the default route and the configured host route", got)
+	}
+}
 func TestDarwinDumpFailureIsNotEmptySuccess(t *testing.T) {
 	reader := &DarwinReader{Identities: NewInterfaceIdentities(func(s string) (string, error) { return s, nil }), InterfacesOS: func() ([]net.Interface, error) { return nil, nil }, InterfaceAddrs: func(net.Interface) ([]net.Addr, error) { t.Fatal("unexpected address call"); return nil, nil }, FetchRIB: func(int, route.RIBType, int) ([]byte, error) { return nil, syscall.EACCES }}
 	s, e := reader.Routes(context.Background(), Context{})

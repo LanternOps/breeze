@@ -266,6 +266,58 @@ describe('InvoiceActions — re-send', () => {
     expect(fetchMock.mock.calls.some((c) => c[0] === '/invoices/inv-1/resend')).toBe(false);
   });
 
+  it.each([
+    ['ALREADY_EMAILED', 'This invoice was already emailed. Use re-send to email it again.'],
+    ['EMAIL_IN_PROGRESS', 'Breeze is emailing this invoice right now.'],
+  ])('%s: says so once, closes the message and reads the invoice again', async (code, text) => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations/')) return json({ billingContact: { email: 'ap@acme.test' } });
+      if (input.endsWith('/send')) return json({ error: 'server text', code }, false, 409);
+      return json({ data: {} });
+    });
+    const onChanged = vi.fn();
+    const view = render(<InvoiceActions detail={detail({ sentAt: null })} onChanged={onChanged} variant="header" />);
+    await openComposer();
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('invoice-send-to')).not.toBeInTheDocument();
+    view.rerender(<InvoiceActions detail={detail()} onChanged={onChanged} variant="header" />);
+    expect(screen.getByTestId('invoice-resend')).toHaveTextContent('Re-send');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining(text) }));
+  });
+
+  it('a first email that is refused: says that nothing was sent, and keeps the message for another try', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations/')) return json({ billingContact: { email: 'ap@acme.test' } });
+      if (input.endsWith('/send')) return json({ error: 'server text', code: 'EMAIL_REFUSED_RETRYING' }, false, 409);
+      return json({ data: {} });
+    });
+    render(<InvoiceActions detail={detail({ sentAt: null })} variant="header" />);
+    await openComposer();
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: 'The mail server refused the email. Nothing was sent. Breeze goes on trying to email it to the billing contact.',
+    })));
+    expect(screen.getByTestId('invoice-send-to')).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, 'The mail server refused the email. Nothing was sent.'],
+    [false, 'The mail server did not confirm the email. The client may have received it, so check before you send it again.'],
+  ])('a re-send that failed (refused: %s) says what is known, not that the billing contact is missing', async (refused, message) => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations/')) return json({ billingContact: { email: 'ap@acme.test' } });
+      if (input.endsWith('/resend')) return json({ data: { emailed: false, reason: 'send_failed', refused, recipients: ['ap@acme.test'] } });
+      return json({ data: {} });
+    });
+    render(<InvoiceActions detail={detail()} variant="header" />);
+    await openComposer();
+    fireEvent.click(screen.getByTestId('invoice-send-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
   it('reads "Request payment" once the customer has part-paid', () => {
     render(<InvoiceActions detail={detail({ status: 'partially_paid', amountPaid: '40.00', balance: '60.00' })} variant="rail" />);
     expect(screen.getByTestId('invoice-resend')).toHaveTextContent('Request payment');

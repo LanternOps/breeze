@@ -1,9 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { Loader2, Play } from 'lucide-react';
 import BackupStatusPreviewPanel from './BackupStatusPreviewPanel';
 import HardwareLifecyclePreviewPanel from './HardwareLifecyclePreviewPanel';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
-import type { Report, ReportType } from './ReportsList';
+import type { Report, ReportRun, ReportType } from './ReportsList';
+import { ReportRecentRuns } from './ReportRecentRuns';
+import { useReportActions } from './reportActions';
+import { ActionMenu } from '../shared/ActionMenu';
+import { PageHeader } from '../shared/PageHeader';
+import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
@@ -109,6 +115,7 @@ import {
   isClientProfitabilityOptionsValid,
   type ClientProfitabilityOptions,
 } from './ClientProfitabilityOptionsForm';
+import { storedScheduleFields } from './storedSchedule';
 import { isBusinessReportType } from './businessReportAccess';
 import {
   BUSINESS_OPTION_CONFIG_KEYS,
@@ -128,13 +135,17 @@ type ReportEditPageProps = {
   reportId: string;
 };
 
+/** `GET /reports/:id` brings the last five runs along. */
+type LoadedReport = Report & { recentRuns?: ReportRun[] };
+
 export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   const { t } = useTranslation('reports');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [report, setReport] = useState<Report | null>(null);
+  const [report, setReport] = useState<LoadedReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [backupRequired, setBackupRequired] = useState(true);
   const [lifecycleOptions, setLifecycleOptions] = useState<HardwareLifecycleOptions>(DEFAULT_HARDWARE_LIFECYCLE_OPTIONS);
   const [backupStatusOptions, setBackupStatusOptions] = useState<BackupStatusOptions>(DEFAULT_BACKUP_STATUS_OPTIONS);
@@ -169,7 +180,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
       if (!response.ok) {
         throw new Error(stableT('reports.reportEditPage.errors.fetchReport'));
       }
-      const data = await response.json() as Report;
+      const data = await response.json() as LoadedReport;
       setReport(data);
       const config = data.config as Record<string, unknown>;
       setBackupRequired(config.backupRequired !== false);
@@ -207,7 +218,34 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     void navigateTo('/reports');
   }, []);
 
+  // Only the runs: the form below keeps what was typed.
+  const runReads = useRef(0);
+  const refreshRuns = async () => {
+    const read = ++runReads.current;
+    try {
+      const response = await fetchWithAuth(`/reports/${reportId}`);
+      if (!response.ok) throw new Error(`GET /reports/${reportId} answered ${response.status}`);
+      const { recentRuns } = (await response.json()) as LoadedReport;
+      if (read === runReads.current) setReport((shown) => shown && { ...shown, recentRuns });
+    } catch (err) {
+      console.error('[ReportEditPage] the runs could not be read again', err);
+      if (read === runReads.current) showToast({ type: 'error', message: t('reports.reportsList.errors.fetchRuns') });
+    }
+  };
+  const [deleted, setDeleted] = useState(false);
+  const actions = useReportActions<LoadedReport>({
+    onGenerated: () => void refreshRuns(),
+    onGenerateFailed: () => void refreshRuns(),
+    onDeleted: () => {
+      // The form goes first: its unsaved edits are of a report that is gone, and must not hold the page.
+      flushSync(() => setDeleted(true));
+      void navigateTo('/reports');
+    },
+  });
+
   usePageItemName(report?.name);
+
+  if (deleted) return null;
 
   if (loading) {
     return (
@@ -223,16 +261,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   if (error || !report) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center gap-4">
-          <a
-            href="/reports"
-            className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-            aria-label={t('reports.reportEditPage.backToReports')}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </a>
-          <h1 className="text-xl font-semibold tracking-tight">{t('reports.reportEditPage.title')}</h1>
-        </div>
+        <PageHeader title={t('reports.reportEditPage.title')} />
 
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
           <p
@@ -253,6 +282,30 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     );
   }
 
+  const generateReason = actions.writeReason(report);
+  const headerActions = (
+    <>
+      <button
+        type="button"
+        data-testid="report-edit-generate"
+        onClick={() => void actions.generate(report)}
+        disabled={generateReason !== null || actions.isBusy(report)}
+        title={generateReason ?? undefined}
+        className="inline-flex h-10 items-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"
+      >
+        {actions.isBusy(report) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+        {t('reports.reportsList.actions.generateNow')}
+      </button>
+      <ActionMenu
+        label={t('reports.reportActions.menu', { name: report.name })}
+        items={[actions.deleteItem(report)]}
+        testId="report-edit-more"
+        triggerClassName="inline-flex h-10 items-center justify-center rounded-md border bg-background px-3 hover:bg-muted"
+      />
+    </>
+  );
+  const runsCard = <ReportRecentRuns reportId={report.id} runs={report.recentRuns ?? []} />;
+
   // A multi-org series child (W02 `seriesId`): shared fields are locked; only
   // the org's recipient overrides and (for the MSP) Detach are offered.
   if (report.seriesId) {
@@ -262,20 +315,10 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
           { label: t('reports.reportEditPage.reportsBreadcrumb'), href: '/reports' },
           { label: report.name || t('reports.reportEditPage.title') }
         ]} />
-        <div className="flex items-center gap-4">
-          <a
-            href="/reports"
-            className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-            aria-label={t('reports.reportEditPage.backToReports')}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </a>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('reports.reportEditPage.title')}</h1>
-            <p className="text-muted-foreground">{report.name}</p>
-          </div>
-        </div>
+        <PageHeader title={t('reports.reportEditPage.title')} description={report.name} actions={headerActions} />
+        {runsCard}
         <SeriesChildView report={report} onChanged={fetchReport} />
+        {actions.dialog}
       </div>
     );
   }
@@ -301,80 +344,24 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
   // Partner-owned (covers all the partner's organizations): the PUT must not
   // carry any orgId — the API answers 400 report_ownership_immutable.
   const partnerOwned = report.orgId == null && report.partnerId != null;
-  // The stored run time / day / date (config.schedule, which the schedule
-  // worker reads). Without them the builder falls back to 09:00 / Monday / 1st
-  // and a save moves the report's delivery (seriesBuilderDefaults does the same).
-  const scheduleDetail =
-    config.schedule && typeof config.schedule === 'object' && !Array.isArray(config.schedule)
-      ? (config.schedule as Record<string, unknown>)
-      : {};
   // The extra email addresses a template dialog (or the builder) stored. The
   // builder owns this key and PUT replaces `config`, so not hydrating it here
   // would empty the list on the first save.
   const storedEmailRecipients = Array.isArray(config.emailRecipients)
     ? config.emailRecipients.filter((email): email is string => typeof email === 'string')
     : [];
-  // #9728: the custom builder's own state (data source, columns, record
-  // filters, grouping, chart, checked formats) lives on `config`; PUT replaces
-  // `config`, so a form that opens blank writes the blank back. Each key is
-  // restored only when it was stored with the right shape.
-  const isRecord = (v: unknown): v is Record<string, unknown> =>
-    typeof v === 'object' && v !== null && !Array.isArray(v);
-  const builderTypes = ['devices', 'alerts', 'patches', 'compliance', 'activity'];
-  const chartTypes = ['table', 'bar', 'line', 'pie'];
-  const formatValues = ['csv', 'pdf', 'excel'];
-  const storedBuilderState: Partial<ReportBuilderFormValues> = {
-    ...(typeof config.builderType === 'string' && builderTypes.includes(config.builderType)
-      ? { builderType: config.builderType as ReportBuilderFormValues['builderType'] }
-      : {}),
-    ...(isRecord(config.dataSource)
-      && Object.values(config.dataSource).every((v) => typeof v === 'string' || typeof v === 'boolean')
-      ? { dataSource: config.dataSource as ReportBuilderFormValues['dataSource'] }
-      : {}),
-    ...(Array.isArray(config.columns) && config.columns.every((c) => typeof c === 'string')
-      ? { columns: config.columns as string[] }
-      : {}),
-    ...(Array.isArray(config.filterConditions) && config.filterConditions.every(
-      (c) => isRecord(c)
-        && ['id', 'field', 'operator', 'value'].every((k) => typeof c[k] === 'string')
-        && (c.logic === 'and' || c.logic === 'or'),
-    )
-      ? { filterConditions: config.filterConditions as ReportBuilderFormValues['filterConditions'] }
-      : {}),
-    ...(typeof config.groupBy === 'string' ? { groupBy: config.groupBy } : {}),
-    ...(isRecord(config.aggregation) && typeof config.aggregation.type === 'string'
-      ? { aggregation: config.aggregation as ReportBuilderFormValues['aggregation'] }
-      : {}),
-    ...(typeof config.chartType === 'string' && chartTypes.includes(config.chartType)
-      ? { chartType: config.chartType as ReportBuilderFormValues['chartType'] }
-      : {}),
-    ...(Array.isArray(config.exportFormats)
-      && config.exportFormats.length > 0
-      && config.exportFormats.every((f) => typeof f === 'string' && formatValues.includes(f))
-      ? { exportFormats: config.exportFormats as ReportBuilderFormValues['exportFormats'] }
-      : {}),
-  };
   const defaultValues: Partial<ReportBuilderFormValues> = {
-    ...(isBusiness || isSelectorlessOrgReportType(report.type) ? {} : storedBuilderState),
     name: report.name,
     type: report.type as ReportType,
     schedule: report.schedule,
-    ...(typeof scheduleDetail.time === 'string' ? { scheduleTime: scheduleDetail.time } : {}),
-    ...(typeof scheduleDetail.day === 'string' ? { scheduleDay: scheduleDetail.day } : {}),
-    ...(typeof scheduleDetail.date === 'string' ? { scheduleDate: scheduleDetail.date } : {}),
+    // Without them the builder falls back to 09:00 / Monday / 1st and a save moves the report's delivery.
+    ...storedScheduleFields(config),
     format: report.format,
     emailRecipients: storedEmailRecipients,
-    // Business types select by their own period and owner scope; the server
-    // REFUSES a dateRange/filters on them, so none is defaulted here. A
-    // selectorless org type refuses them the same way.
-    ...(isBusiness || isSelectorlessOrgReportType(report.type)
-      ? {}
-      : {
-          dateRange: (config.dateRange as ReportBuilderFormValues['dateRange']) || {
-            preset: 'last_30_days'
-          },
-          filters: (config.filters as ReportBuilderFormValues['filters']) || {}
-        })
+    // As stored: a report without a period covers all time and must stay so.
+    // Whatever else the config holds reaches the builder as `baseConfig`.
+    dateRange: config.dateRange as ReportBuilderFormValues['dateRange'],
+    filters: config.filters as ReportBuilderFormValues['filters']
   };
 
   /**
@@ -422,28 +409,30 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
     || (isClientProfitability && !isClientProfitabilityOptionsValid(clientProfitabilityOptions))
     || (isSlaPerformance && !isTicketSlaPerformanceOptionsValid(slaPerformanceOptions));
 
+  // For a report in the customer portal the server decides: it accepts the change while the portal shows no reports.
+  const saveRefusal = actions.writeReason({ ...report, portalSelfService: false });
+
   return (
     <div className="space-y-6">
       <Breadcrumbs items={[
         { label: t('reports.reportEditPage.reportsBreadcrumb'), href: '/reports' },
         { label: report.name || t('reports.reportEditPage.title') }
       ]} />
-      <div className="flex items-center gap-4">
-        <a
-          href="/reports"
-          className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-          aria-label={t('reports.reportEditPage.backToReports')}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </a>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('reports.reportEditPage.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('reports.reportEditPage.description', { name: report.name })}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title={t('reports.reportEditPage.title')}
+        description={t('reports.reportEditPage.description', { name: report.name })}
+        actions={headerActions}
+      />
 
+      {actions.lockReason(report) && (
+        <p data-testid="report-edit-locked" className="rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
+          {actions.lockReason(report)}
+        </p>
+      )}
+
+      {runsCard}
+
+      <fieldset disabled={saving} className="min-w-0 space-y-6 empty:hidden">
       {isPosture && (
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <PostureBackupRequiredField
@@ -543,17 +532,21 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
         </div>
       )}
 
+      </fieldset>
+
       <ReportBuilder
         mode="edit"
+        onSavingChange={setSaving}
         reportId={reportId}
         reportOrgId={report.orgId ?? null}
         defaultValues={defaultValues}
         baseConfig={baseConfig}
         partnerOwned={partnerOwned}
-        submitBlocked={businessOptionsInvalid}
+        submitBlocked={saveRefusal ?? businessOptionsInvalid}
         onSubmit={handleSubmit}
         onCancel={handleCancel}
       />
+      {actions.dialog}
     </div>
   );
 }

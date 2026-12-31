@@ -2,10 +2,10 @@
 // the evidence, and nothing from the candidate tree is ever executed.
 import assert from 'node:assert/strict';
 import { execFileSync as execFileSyncUnbounded } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
-import { after, test as nodeTest } from 'node:test';
+import { afterEach, test as nodeTest } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import * as gate from './ci-gate.mjs';
@@ -27,9 +27,38 @@ const test = (name, fn, options = {}) => nodeTest(name, { timeout: TEST_TIMEOUT_
 const execFileSync = (command, args, options = {}) =>
   execFileSyncUnbounded(command, args, { timeout: CHILD_TIMEOUT_MS, killSignal: 'SIGKILL', ...options });
 
+// A folder belongs to the test that made it and goes when that test ends, so a
+// run stopped early leaves only the running test's folders. None outlives its
+// test: make it inside one, never at module level or in a cross-test cache.
 const temps = [];
-after(() => temps.forEach(dir => rmSync(dir, { recursive: true, force: true })));
+afterEach(() => temps.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })));
 const tempDir = () => { const dir = mkdtempSync(join(tmpdir(), 'ci-gate-test-')); temps.push(dir); return dir; };
+// temp/remove for a fake io, which holds one folder at a time: replays ask for
+// thousands, mostly only as a child's cwd. remove empties it, so no file is left
+// for the next user of the same folder.
+const reusableTemp = () => {
+  let dir;
+  return {
+    temp: () => dir ??= tempDir(),
+    remove: used => readdirSync(used).forEach(name => rmSync(join(used, name), { recursive: true, force: true })),
+  };
+};
+
+let earlierTemp;
+test('temp folders: a test can make one', () => { earlierTemp = tempDir(); });
+test('temp folders: it is gone as soon as that test has ended', () => {
+  assert.ok(earlierTemp, 'run together with the test above');
+  assert.equal(existsSync(earlierTemp), false);
+});
+
+test('temp folders: remove empties the reused one for its next user', () => {
+  const io = reusableTemp();
+  const dir = io.temp();
+  writeFileSync(join(dir, 'left.json'), '{}');
+  io.remove(dir);
+  assert.equal(io.temp(), dir);
+  assert.deepEqual(readdirSync(dir), []);
+});
 
 // A real repository: base and head commits, head checked out in the working tree.
 function repo(baseFiles, headFiles) {
@@ -234,12 +263,12 @@ test('runAggregator: an unmapped value is empty, which the script fails closed o
 const api = (...pairs) => pairs.map(([name, conclusion]) => ({ name, conclusion, status: 'completed' }));
 const shards = (template, count, conclusion = 'success') =>
   Array.from({ length: count }, (_, i) => [template.replace('${{ matrix.shard }}', String(i + 1)), conclusion]);
-const TEST_WEB = 'Test Web (shard ${{ matrix.shard }}/4)';
+const TEST_WEB = 'Test Web (shard ${{ matrix.shard }}/6)';
 const rollup = (job, jobs, event = 'merge_group', ci = realCi) => gate.rollup(job, api(...jobs), ci, { event });
 
-test('jobInstances: all five matrices in ci.yml parse, by name and count derived from the file', () => {
+test('jobInstances: all six matrices in ci.yml parse, by name and count derived from the file', () => {
   const matrixJobs = Object.entries(gate.workflowJobsOf(realCi)).filter(([, job]) => /^      matrix:$/m.test(job.body)).map(([id]) => id);
-  assert.deepEqual(matrixJobs.sort(), ['build-agent', 'build-smoke-images', 'integration-test', 'test-api', 'test-web']);
+  assert.deepEqual(matrixJobs.sort(), ['build-agent', 'build-smoke-images', 'integration-test', 'test-agent-race', 'test-api', 'test-web']);
   // Counts come from the file: an inline list's length, or one per include entry.
   const matrixBlock = id => gate.workflowJobsOf(realCi)[id].body.split(/^      matrix:$/m)[1];
   const count = id => {
@@ -280,31 +309,31 @@ test('jobInstances: an unsupported name or matrix shape fails closed as head_unp
 });
 
 test('rollup: a matrix all green with the full count is success', () => {
-  assert.equal(rollup('test-web', shards(TEST_WEB, 4)), 'success');
+  assert.equal(rollup('test-web', shards(TEST_WEB, 6)), 'success');
 });
 
 test('rollup: one failed shard is failure, one cancelled shard is cancelled, one absent shard is failure', () => {
-  const four = shards(TEST_WEB, 4);
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'failure']]), 'failure');
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'cancelled']]), 'cancelled');
-  assert.equal(rollup('test-web', [[four[0][0], 'failure'], ...four.slice(1, 3), [four[3][0], 'cancelled']]), 'failure');
-  assert.equal(rollup('test-web', four.slice(0, 3)), 'failure');
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'timed_out']]), 'failure');
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], null]]), 'failure');
+  const six = shards(TEST_WEB, 6);
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'failure']]), 'failure');
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'cancelled']]), 'cancelled');
+  assert.equal(rollup('test-web', [[six[0][0], 'failure'], ...six.slice(1, 5), [six[5][0], 'cancelled']]), 'failure');
+  assert.equal(rollup('test-web', six.slice(0, 5)), 'failure');
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'timed_out']]), 'failure');
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], null]]), 'failure');
 });
 
 test('rollup: a lone literal template is skipped only when skipped; never evidence that shards passed', () => {
   assert.equal(rollup('test-web', [[TEST_WEB, 'skipped']]), 'skipped');
   assert.equal(rollup('test-web', [[TEST_WEB, 'success']]), 'failure');
   assert.equal(rollup('test-web', [[TEST_WEB, 'failure']]), 'failure');
-  assert.equal(rollup('test-web', [[TEST_WEB, 'skipped'], ...shards(TEST_WEB, 4)]), 'failure');
+  assert.equal(rollup('test-web', [[TEST_WEB, 'skipped'], ...shards(TEST_WEB, 6)]), 'failure');
   assert.equal(rollup('build-agent', [['Build Agent (${{ matrix.goos }}/${{ matrix.goarch }})', 'skipped']]), 'skipped');
 });
 
 test('rollup: mixed success and skipped shards are failure; a plain job keeps its conclusion', () => {
-  const four = shards(TEST_WEB, 4);
-  assert.equal(rollup('test-web', [...four.slice(0, 3), [four[3][0], 'skipped']]), 'failure');
-  assert.equal(rollup('test-web', shards(TEST_WEB, 4, 'skipped')), 'skipped');
+  const six = shards(TEST_WEB, 6);
+  assert.equal(rollup('test-web', [...six.slice(0, 5), [six[5][0], 'skipped']]), 'failure');
+  assert.equal(rollup('test-web', shards(TEST_WEB, 6, 'skipped')), 'skipped');
   for (const conclusion of ['success', 'failure', 'cancelled', 'skipped']) assert.equal(rollup('lint', [['Lint', conclusion]]), conclusion);
   assert.equal(rollup('lint', [['Lint', 'neutral']]), 'failure');
 });
@@ -462,6 +491,20 @@ const contextOf = (f, over = {}) => ({
   flags: f.flags, mobile: f.mobile, event: 'merge_group', thinSkip: f.thin_skip ?? [],
   aggregator: gate.extractAggregator(snapshot(f.base_ci)), headCi: applyHeadEdit(snapshot(f.head_ci), f.head_ci_edit), ...over });
 const judgeIo = gate.createGateIO({ cwd: REPO_ROOT, env: { PATH: process.env.PATH } });
+// The aggregator reads only its script and environment, and the replays judge the
+// same few hundred pairs some 20,000 times: run each pair once.
+const judged = new Map();
+const { runIsolated: runChild } = judgeIo;
+judgeIo.runIsolated = (command, args, options) => {
+  if (!args.includes('-c')) return runChild(command, args, options);
+  const key = JSON.stringify([command, args, options.childEnv]);
+  if (!judged.has(key)) {
+    try { judged.set(key, { stdout: runChild(command, args, options) }); } catch (error) { judged.set(key, { error }); }
+  }
+  const { stdout, error } = judged.get(key);
+  if (error) throw error;
+  return stdout;
+};
 const judge = (f, jobs = f.jobs, over = {}) => gate.judge(judgeIo, contextOf(f, over), jobs);
 const setJobs = (jobs, pattern, conclusion) => jobs.map(job => pattern.test(job.name) ? { ...job, conclusion } : job);
 
@@ -620,7 +663,7 @@ function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = n
       if (args.some(arg => unfetchable.has(arg) || unfetchable.has(arg.replace('^{commit}', '')))) throw Object.assign(Error('missing'), { status: 128 });
       return '';
     },
-    temp: () => tempDir(), remove: () => {}, read: path => readFileSync(path, 'utf8'), exists: () => true,
+    ...reusableTemp(), read: path => readFileSync(path, 'utf8'), exists: () => true,
     runIsolated: judgeIo.runIsolated, stdout: () => {}, stderr: () => {},
   };
   // prepare is replaced; everything after it (rollup, aggregator, controls) is real.
@@ -634,6 +677,13 @@ function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = n
   return { io, calls, runs, prepare, run: opts => gate.replay(io, { repository: 'o/r', limit: 50, minEvaluated: 15, widenTo: 200, prepare, ...opts }) };
 }
 const sample = (fixture, over = {}) => ({ fixture, jobs: fixture.jobs, ...over });
+
+test('temp folders: a replay reuses one, however many entries it judges', () => {
+  const { run } = fakeReplay([...Array.from({ length: 16 }, () => sample(GREEN)), sample(RED)]);
+  const before = temps.length;
+  assert.equal(run().ok, true);
+  assert.ok(temps.length - before <= 1, `folders made: ${temps.length - before}`);
+});
 
 test('replay: green and red samples agree with CI Success, every control goes red', () => {
   const { run } = fakeReplay([...Array.from({ length: 16 }, () => sample(GREEN)), sample(RED), sample(fixtures['docs-only'])]);
@@ -2177,9 +2227,9 @@ const thinCi = withThinBlock(realCi);
 const thinAggregator = gate.extractAggregator(thinCi);
 const blockOf = script => script.slice(script.indexOf('for thin_job'), script.indexOf('\ndone', script.indexOf('for thin_job')) + '\ndone'.length);
 
-test('THINNABLE: the W04 build, unit, integration and reader jobs, 28 of them; nothing always-run or never thinned', () => {
+test('THINNABLE: the W04 build, unit, integration and reader jobs, 29 of them; nothing always-run or never thinned', () => {
   const { JOB_CLASSES } = queueSelection;
-  assert.equal(thin.THINNABLE.length, 28);
+  assert.equal(thin.THINNABLE.length, 29);
   assert.deepEqual([...thin.THINNABLE].sort(), [...Object.keys(JOB_CLASSES.build), ...Object.keys(JOB_CLASSES.unit),
     ...JOB_CLASSES.integration, ...JOB_CLASSES.readers].sort());
   for (const job of [...JOB_CLASSES.always, ...JOB_CLASSES.self_gated, ...JOB_CLASSES.never_thinned]) assert.ok(!thin.THINNABLE.includes(job), job);

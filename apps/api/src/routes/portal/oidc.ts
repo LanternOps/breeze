@@ -78,7 +78,7 @@ import {
   peekPortalCapabilityToken,
   validatePortalCapability,
 } from './capabilityTokens';
-import { checkRateLimit, getClientIp, sweepPortalState } from './helpers';
+import { capabilityRequestMeta, checkRateLimit, getClientIp, sweepPortalState } from './helpers';
 import {
   CALLBACK_RATE_LIMIT,
   INVALID_INVITE,
@@ -356,7 +356,7 @@ oidcRoutes.post('/auth/invite/methods', zValidator('json', inviteMethodsSchema),
   }
 
   // A peek: the token stays for whichever accept the person then uses.
-  const peeked = await peekPortalCapabilityToken('invite', token);
+  const peeked = await peekPortalCapabilityToken('invite', token, capabilityRequestMeta(c));
   if (!peeked) return c.json({ error: INVALID_INVITE }, 400);
 
   // Exactly what each accept path would decide: the password accept-invite's

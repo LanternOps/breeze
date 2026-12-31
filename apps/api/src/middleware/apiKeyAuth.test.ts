@@ -329,6 +329,52 @@ describe('apiKeyAuth middleware', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  describe.each([
+    ['human', {}],
+    ['service-principal', { principalType: 'service', principalId: 'principal-1' }],
+  ])('a %s key whose owning organization is managed by Breeze', (_label, principal) => {
+    it.each(['quick_support', 'unassigned_pool'])('is refused with 401 when the org type is %s', async (orgType) => {
+      buildSelectMock([
+        {
+          id: 'key-managed-org',
+          orgId: 'org-managed',
+          name: 'Key',
+          keyPrefix: 'brz_',
+          keyHash: 'hash',
+          scopes: ['devices:read'],
+          expiresAt: null,
+          rateLimit: 10,
+          usageCount: 0,
+          status: 'active',
+          createdBy: 'user-1',
+          source: 'manual',
+          ...principal
+        }
+      ]);
+      vi.mocked(getActiveOrgTenant).mockResolvedValue({ orgId: 'org-managed', partnerId: 'partner-1', orgType });
+      vi.mocked(authorizeServicePrincipalKey).mockResolvedValue({
+        ok: true,
+        permissions: null,
+        allowedSiteIds: undefined,
+        clampedScopes: ['devices:read']
+      });
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) })
+      } as any);
+
+      const c = createContext({ 'X-API-Key': 'brz_managed_org' });
+      const next = vi.fn();
+
+      await expect(apiKeyAuthMiddleware(c, next)).rejects.toMatchObject({
+        status: 401,
+        message: 'API key owner organization is managed by Breeze'
+      });
+      expect(next).not.toHaveBeenCalled();
+      expect(authorizeHumanApiKeyCreator).not.toHaveBeenCalled();
+      expect(authorizeServicePrincipalKey).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects when API key creator is disabled', async () => {
     buildSequentialSelectMock([
       [

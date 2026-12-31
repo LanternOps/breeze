@@ -21,7 +21,7 @@ $lr='';$nr='';$res=''
 if($i){
   if($i.LastRunTime.Year -gt 1601){$lr=$i.LastRunTime.ToString('o')}
   if($i.NextRunTime.Year -gt 1601){$nr=$i.NextRunTime.ToString('o')}
-  $res=[string][int]$i.LastTaskResult
+  $res=[string][int64]$i.LastTaskResult
 }
 $f=$t.TaskPath.TrimEnd('\')
 if(-not $f){$f='\'}
@@ -89,9 +89,9 @@ foreach ($event in $events) {
     if ($resultCodeNode) {
       $rawResult = [string]$resultCodeNode.'#text'
       if ($rawResult -match '^0x[0-9a-fA-F]+$') {
-        $resultCode = [int]$rawResult
+        $resultCode = [int64]$rawResult
       } elseif ($rawResult -match '^-?\d+$') {
-        $resultCode = [int]$rawResult
+        $resultCode = [int64]$rawResult
       }
     }
 

@@ -58,6 +58,12 @@ export const aiAgents = pgTable('ai_agents', {
   offeringId: uuid('offering_id'),
   offeringPartnerId: uuid('offering_partner_id'),
   toolAllowlist: jsonb('tool_allowlist').$type<string[]>().notNull().default([]),
+  // Agent tool grants W2 (#13236): capability ids the operator chose in full in
+  // the picker. A picker record with NO effect on authority: never merged,
+  // snapshotted or read by the guardrail, admission or release; the picker and
+  // the agents list use it to show ungranted operations for review.
+  // CORE_TENANT_EXPORT_POLICY excludedOpen (same bucket as tool_allowlist).
+  toolCapabilitiesChosen: text('tool_capabilities_chosen').array().notNull().default(sql`'{}'::text[]`),
   protectedResources: jsonb('protected_resources').$type<Partial<AiAgentProtectedResources>>().notNull().default({}),
   limits: jsonb('limits').$type<Partial<AiAgentLimits>>().notNull().default({}),
   triggers: jsonb('triggers').$type<Partial<AiAgentTriggers>>().notNull().default({}),
@@ -271,6 +277,10 @@ export const aiAgentRuns = pgTable('ai_agent_runs', {
   // orgQueuedIdx above lacks the id tiebreaker a keyset needs and is kept
   // (not dropped) — see the migration header for why.
   orgQueuedIdIdx: index('ai_agent_runs_org_queued_id_idx').on(table.orgId, table.queuedAt.desc(), table.id.desc()),
+  // jobs/aiAgentRunRecovery.ts: the runs that have not ended.
+  openQueuedIdx: index('ai_agent_runs_open_queued_idx')
+    .on(table.queuedAt, table.id)
+    .where(sql`${table.status} IN ('queued', 'running')`),
   deviceIdx: index('ai_agent_runs_device_id_idx').on(table.deviceId),
   ticketIdx: index('ai_agent_runs_ticket_id_idx').on(table.ticketId),
   anomalyIncidentIdx: index('ai_agent_runs_anomaly_incident_id_idx').on(table.anomalyIncidentId),

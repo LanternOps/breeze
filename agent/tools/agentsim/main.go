@@ -39,6 +39,7 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.StringVar(&cfg.OSType, "os", cfg.OSType, "linux, windows or macos")
 	fs.StringVar(&start, "start", string(cfg.StartMode), "warm (steady-state phases) or cold (startup fan-out)")
 	fs.BoolVar(&cfg.WSEnabled, "ws", cfg.WSEnabled, "hold an agent WebSocket per agent")
+	fs.StringVar(&cfg.CadenceProfile, "cadence-profile", cfg.CadenceProfile, "polling cadences to simulate: "+strings.Join(sim.CadenceProfileNames(), " (agents today, the default) | ")+" (agents before v0.123.0: fixed 30 s unifi-collectors and 60 s crawl-config)")
 	fs.StringVar(&cadence, "cadence", "", "overrides, e.g. heartbeat=30s,inventory=0 (names: "+strings.Join(sim.CadenceNames(), ", ")+")")
 	fs.IntVar(&cfg.Retry.MaxRetries, "retries", cfg.Retry.MaxRetries, "httputil retries per request (agent default 3)")
 	fs.DurationVar(&cfg.CommandDelay, "command-delay", cfg.CommandDelay, "simulated command execution time")
@@ -58,11 +59,22 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.Float64Var(&cfg.Gates.LostPct, "gate-lost-pct", 0, "fail when more than this percent of requests are lost after retries (off when 0)")
 	fs.Float64Var(&cfg.LegacyRetryFraction, "legacy-retry-fraction", 0, "fraction of agents that ignore Retry-After (agents older than v0.64.3)")
 	fs.Float64Var(&cfg.PreW09Fraction, "pre-w09-fraction", 0, "fraction of agents that pace reconnects like the #9145 agent (no start jitter, 1-5 s after a server close, drain hints ignored)")
+	fs.Float64Var(&cfg.Faults.DropCommand, "fault-drop-command", 0, "fraction of commands lost after the server wrote them (never a re-send)")
+	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of result sends lost after the agent wrote them (the stored result is sent again on the socket: on the next connect, or when the server asks)")
+	fs.Float64Var(&cfg.Faults.Kill, "fault-kill", 0, "fraction of commands during which the agent is restarted, before its result; its command store survives")
+	fs.Float64Var(&cfg.Faults.Reinstall, "fault-reinstall", 0, "as --fault-kill, but the command store is lost too")
+	fs.DurationVar(&cfg.LedgerDrain, "ledger-drain", cfg.LedgerDrain, "stop queueing commands this long before the run ends (the default is capped at a tenth of the run); with a drop fault use 5m or more: the server asks about a lost command only after 45 s to 3 min")
+	fs.DurationVar(&cfg.LedgerWait, "ledger-wait", 0, "after the run, wait up to this long for rows still sent to time out")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
 	cfg.StartMode = sim.StartMode(start)
 	cfg.ScrapeToken = getenv("METRICS_SCRAPE_TOKEN")
+	profileCadence, ok := sim.CadenceForProfile(cfg.CadenceProfile)
+	if !ok {
+		return cfg, fmt.Errorf("--cadence-profile must be one of %s, got %q", strings.Join(sim.CadenceProfileNames(), ", "), cfg.CadenceProfile)
+	}
+	cfg.Cadence = profileCadence
 	if err := sim.ParseCadenceOverrides(cadence, &cfg.Cadence); err != nil {
 		return cfg, err
 	}
@@ -170,6 +182,58 @@ func printStorm(w io.Writer, s *sim.StormReport) {
 	}
 }
 
+func printLedger(w io.Writer, l *sim.LedgerReport) {
+	_, _ = fmt.Fprintf(w, "  ledger: %d commands, %d deliveries, %d executions, duplicate executions %d, transport duplicates %d\n",
+		l.Commands, l.Deliveries, l.Executions, l.DuplicateExecutions, l.TransportDuplicates)
+	switch l.Losses {
+	case nil:
+		_, _ = fmt.Fprintln(w, "  WARNING: losses not measured: no command row was read (needs --admin-email and --admin-password)")
+	default:
+		total := "INCONCLUSIVE, at least:"
+		if l.Conclusive {
+			total = "lost " + fmt.Sprint(*l.LostCommands) + ":"
+		}
+		_, _ = fmt.Fprintf(w, "  %s never accepted %d, result lost %d, uncertain %d (%d of the three after a reinstall); still open: never accepted %d, result lost %d, uncertain %d\n",
+			total, l.Losses.NeverAccepted, l.Losses.ResultLost, l.Losses.Uncertain, l.Losses.AfterReinstall,
+			l.Open.NeverAccepted, l.Open.ResultLost, l.Open.Uncertain)
+	}
+	r := l.Rows
+	_, _ = fmt.Fprintf(w, "  rows: failed as reported %d, not received %d, other terminal %d, no row %d, cut off by run end %d, unreadable %d, unknown dispatches %d\n",
+		r.FailedAsReported, r.NotReceived, r.OtherTerminal, r.NotFound, r.CutOffByRunEnd, r.Unreadable, l.UnknownDispatches)
+	if l.CommanderError != "" {
+		_, _ = fmt.Fprintf(w, "  WARNING: the commander stopped early: %s\n", l.CommanderError)
+	}
+	if r.HeldAtRunEnd > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: the agents still held %d result(s) the server had not acknowledged when the run ended\n", r.HeldAtRunEnd)
+	}
+	if r.CompletedUnproven > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d completed row(s) without a result of the agent behind them (%d never executed)\n", r.CompletedUnproven, r.CompletedNeverExecuted)
+	}
+	if r.NotReceivedUnproven > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended as not received although the agent did not say so\n", r.NotReceivedUnproven)
+	}
+	if r.OtherTerminal > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended in a way nothing the agents did explains\n", r.OtherTerminal)
+	}
+	if l.UnfoundDispatches > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d dispatch(es) got no usable answer and left no row; check them against the time the API was down\n", l.UnfoundDispatches)
+	}
+	if r.FailedAfterFinish > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d finished command(s) have a failed row\n", r.FailedAfterFinish)
+	}
+	if l.JoinError != "" {
+		_, _ = fmt.Fprintf(w, "  WARNING: the ledger join failed: %s\n", l.JoinError)
+	}
+}
+
+func printReconcile(w io.Writer, r *sim.ReconcileReport, ws sim.WSReport) {
+	_, _ = fmt.Fprintf(w, "  reconcile: %d hellos on %d connects, %d requests (%d answered), answers %v, resends %d (run %d, not run %d), fail-fast %d, replays %d\n",
+		r.Hellos, ws.Connects, r.Requests, r.Answered, r.Answers, r.Resends.Received, r.Resends.Run, r.Resends.NotRun, r.FailFast, r.ResultReplays)
+	_, _ = fmt.Fprintf(w, "  reconnect to resolution p95 %.0f ms over %d (%d unresolved); store (modelled) max log %d B, results %d B, %.1f fsyncs/command\n",
+		r.ReconnectToResolutionMs.P95, r.ReconnectToResolutionMs.Count, r.UnresolvedAtRunEnd,
+		r.Store.MaxLogBytes, r.Store.MaxResultBytes, r.Store.FsyncsPerCommand)
+}
+
 func printSummary(w io.Writer, path string, r sim.Report) {
 	_, _ = fmt.Fprintf(w, "agentsim %s: %d/%d agents started, %.1f agent-minutes in the steady window\n",
 		r.RunID, r.Agents.Started, r.Agents.Configured, r.Window.AgentMinutes)
@@ -178,6 +242,20 @@ func printSummary(w io.Writer, path string, r sim.Report) {
 		r.Totals.Non2xx, r.Totals.TransportErrors)
 	_, _ = fmt.Fprintf(w, "  ws connects %d (reconnects %d, failures %d); commands dispatched %d, results %v\n",
 		r.WS.Connects, r.WS.Reconnects, r.WS.ConnectFailures, r.Commands.Dispatched, r.Commands.ResultsSent)
+	if r.Commands.DispatchFailures > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d dispatch(es) failed: the run carried less load than planned\n", r.Commands.DispatchFailures)
+	}
+	for kind, n := range r.WS.FramesReceived {
+		if kind == "unparseable" || strings.HasPrefix(kind, "error ") {
+			_, _ = fmt.Fprintf(w, "  WARNING: %d frame(s) from the server: %s\n", n, kind)
+		}
+	}
+	if r.Ledger != nil {
+		printLedger(w, r.Ledger)
+	}
+	if r.Reconcile != nil {
+		printReconcile(w, r.Reconcile, r.WS)
+	}
 	if r.Storm != nil {
 		printStorm(w, r.Storm)
 	}

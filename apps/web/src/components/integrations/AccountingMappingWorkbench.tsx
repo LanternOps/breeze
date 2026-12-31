@@ -677,13 +677,14 @@ export default function AccountingMappingWorkbench({
       )}
 
       {proposals && proposals.length > 0 && (
+        <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid={`${provider}-mapping-table`}>
           <thead>
             <tr className="text-left text-muted-foreground">
               <th>{t("common:labels.name")}</th>
               <th>{t("accountingMapping.suggestedMatch", { provider: providerName })}</th>
-              <th />
-              <th>{t("accountingMapping.incomeAccount", { provider: providerName })}</th>
+              <th>{t("accountingMapping.remoteRecord", { provider: providerName })}</th>
+              <th>{t("common:labels.actions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -748,7 +749,7 @@ export default function AccountingMappingWorkbench({
                         : p.linkStatus === "create_new"
                           ? t("accountingMapping.createNew", { provider: providerName })
                           : p.linkStatus === "unlinked"
-                            ? t("accountingMapping.unlink", { provider: providerName })
+                            ? t("accountingMapping.notLinked")
                             : null}
                     </div>
                   </td>
@@ -833,6 +834,7 @@ export default function AccountingMappingWorkbench({
             })}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

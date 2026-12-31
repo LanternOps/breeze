@@ -1,24 +1,46 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
+import { useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   Lightbulb,
-  Loader2,
   Sparkles,
   X,
 } from "lucide-react";
-import { cn, formatNumber, friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
+import { cn, formatNumber } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { runAction, handleActionError } from "@/lib/runAction";
-import AccessDenied from "../shared/AccessDenied";
-import { FilterSelect } from "../shared/FilterSelect";
+import { FilterBar } from "../shared/filter/FilterBar";
+import { UnreadableFilterState } from "../shared/filter/UnreadableFilterState";
+import { useListFilterHash } from "../shared/filter/useListFilterHash";
+import ReadFailed from "../shared/ReadFailed";
+import {
+  AccessDenied,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  NoMatchState,
+  StateRegion,
+  readBody,
+  useRead,
+} from "../shared/states";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import { RECOMMENDATION_LINKS, categoryLinks, stepLink, type RecommendationLink } from "./recommendationLinks";
+import { RECOMMENDATIONS_LINK, recommendationFilterFields, recommendationFilterSupports, recommendationParams, recommendationQuickFilters } from "./recommendationFilter";
+import { securityPartPage } from "./securityPosture";
+import { addressWithKeys, pageFrom, useAddressKeys } from "./useAddressKeys";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { usePermissions } from "../../lib/permissions";
+import { recommendationStatusLabel, severityLabel } from "./securityLabels";
+import { useListPaging } from "./useListPaging";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type Recommendation = {
   id: string;
   title: string;
@@ -29,6 +51,8 @@ type Recommendation = {
   impact: string;
   effort: string;
   affectedDevices: number;
+  /** Devices without the reading this category needs: neither affected nor clean. */
+  noDataDevices?: number;
   steps: string[];
   /** Each org where the problem is present, with that org's own status (#9714). */
   orgs?: RecommendationOrg[];
@@ -44,6 +68,10 @@ type Summary = {
   completed: number;
   dismissed: number;
   criticalAndHigh: number;
+  /** `null`: no device has a posture reading at all. */
+  noDataDevices?: number | null;
+  /** Per category, also for one with nothing to recommend. */
+  noData?: Array<{ category: string; devices: number }>;
 };
 type Pagination = {
   page: number;
@@ -52,45 +80,29 @@ type Pagination = {
   totalPages: number;
 };
 const priorityBadge: Record<string, string> = {
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-800 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-700 border-blue-500/30",
+  critical: SEVERITY_CHIP.critical,
+  high: SEVERITY_CHIP.high,
+  medium: SEVERITY_CHIP.medium,
+  low: SEVERITY_CHIP.low,
 };
 const statusBadge: Record<string, string> = {
-  open: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  completed: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
-  dismissed: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+  open: "bg-primary/15 text-primary-ink border-primary/30",
+  completed: "bg-success/15 text-success-ink border-success/30",
+  dismissed: "bg-muted text-foreground/70 dark:text-muted-foreground border-border",
 };
 const impactColor: Record<string, string> = {
-  high: "text-red-600",
-  medium: "text-amber-600",
-  low: "text-blue-600",
+  high: "text-destructive-ink",
+  medium: "text-warning-ink",
+  low: "text-primary-ink",
 };
+const ADDRESS_KEYS = ["page"] as const;
+const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
+type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
-  const [recs, setRecs] = useState<Recommendation[]>([]);
-  const [summary, setSummary] = useState<Summary>({
-    total: 0,
-    open: 0,
-    completed: 0,
-    dismissed: 0,
-    criticalAndHigh: 0,
-  });
-  const [pagination, setPagination] = useState<Pagination>({
-    page: 1,
-    limit: 50,
-    total: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [priorityFilter, setPriorityFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const abortRef = useRef<AbortController | null>(null);
   const categoryLabels: Record<string, string> = {
     antivirus: t("securityRecommendationsPage.antivirus"),
     firewall: t("securityRecommendationsPage.firewall"),
@@ -100,53 +112,92 @@ export default function RecommendationsPage() {
     patch_compliance: t("securityRecommendationsPage.patchCompliance"),
     vulnerability_management: t("securityRecommendationsPage.vulnMgmt"),
   };
+  const supports = useMemo(() => recommendationFilterSupports(t), [t]);
+  const filterFields = useMemo(() => recommendationFilterFields(t), [t]);
+  const quickFilters = useMemo(() => recommendationQuickFilters(t), [t]);
+  const filterState = useListFilterHash({ ...RECOMMENDATIONS_LINK, supports });
+  const { filter, held, ready } = filterState;
+  // Another filter is another list, and it starts at page 1.
+  const firstPage = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => {
+    change(...args);
+    setAddress({ page: "" });
+  };
+  const barState = {
+    ...filterState,
+    setFilter: firstPage(filterState.setFilter),
+    clearFilters: firstPage(filterState.clearFilters),
+  };
+  const linkLabels: Record<RecommendationLink, string> = {
+    unprotected: t("securityRecommendationsPage.links.unprotected"),
+    activeThreats: t("securityRecommendationsPage.links.activeThreats"),
+    firewallOff: t("securityRecommendationsPage.links.firewallOff"),
+    unencrypted: t("securityRecommendationsPage.links.unencrypted"),
+    partlyEncrypted: t("securityRecommendationsPage.links.partlyEncrypted"),
+    passwordsNonCompliant: t("securityRecommendationsPage.links.passwordsNonCompliant"),
+    manyAdmins: t("securityRecommendationsPage.links.manyAdmins"),
+    adminAccounts: t("securityRecommendationsPage.links.adminAccounts"),
+    defaultAccounts: t("securityRecommendationsPage.links.defaultAccounts"),
+    criticalPatches: t("securityRecommendationsPage.links.criticalPatches"),
+    configurationPolicies: t("pages:titles.configurationPolicies"),
+  };
+  const linkTo = (link: RecommendationLink) => (
+    <a key={link} href={RECOMMENDATION_LINKS[link]} onClick={(event) => claimSamePageHashClick(event)} className="text-primary hover:underline">
+      {linkLabels[link]}
+    </a>
+  );
   // Refetch when the header switcher changes org (#9642); fetchWithAuth reads
   // the selected org at call time.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const fetchData = useCallback(
-    async (page = 1) => {
-      setError(undefined);
-      setErrorKind("none");
-      setLoading(true);
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (priorityFilter) params.set("priority", priorityFilter);
-        if (categoryFilter) params.set("category", categoryFilter);
-        if (statusFilter) params.set("status", statusFilter);
-        const res = await fetchWithAuth(`/security/recommendations?${params}`, {
-          signal: controller.signal,
-        });
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(res);
-        const json = await res.json();
-        if (!Array.isArray(json.data))
-          throw new Error(
-            t("securityRecommendationsPage.invalidResponseFromServer"),
-          );
-        setRecs(json.data);
-        if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error("[RecommendationsPage] fetch error:", err);
-        const kind = errorKindOf(err);
-        setErrorKind(kind);
-        // 'denied' renders AccessDenied, which supplies its own copy.
-        if (kind === "other") setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [priorityFilter, categoryFilter, statusFilter, currentOrgId],
-  );
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
+  const filters = recommendationParams(held ? null : filter);
+  const filtered = filters.size > 0;
+  const listKey = `${currentOrgId ?? ""}|${filters}`;
+  const page = pageFrom(address.page);
+  const goToPage = (next: number) => setAddress({ page: next > 1 ? String(next) : "" });
+  // The summary counts the organization's whole list, so it stays while another filter is read.
+  const lastSummary = useRef<{ orgId: string | null; summary: Summary | null }>({ orgId: null, summary: null });
+  // Nothing is asked for before the address is read, nor for a filter that cannot be sent.
+  const answer = useRead(ready && !held ? `${listKey}|${page}` : null, async (_key, signal) => {
+    const params = new URLSearchParams({ page: String(page), limit: "50" });
+    filters.forEach((value, name) => params.set(name, value));
+    const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
+      await fetchWithAuth(`/security/recommendations?${params}`, { signal }),
+    );
+    if (!Array.isArray(json.data))
+      throw new Error("[RecommendationsPage] the answer holds no list");
+    if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
+    return { recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
+  }, { keepOnFailure: (data) => data.recs.length > 0 });
+  const { read, totalPages } = useListPaging(answer, {
+    listKey,
+    page,
+    goToPage,
+    rowsOf: (page: RecommendationsAnswer) => page.recs.length,
+    pagesOf: (page: RecommendationsAnswer) => page.pagination?.totalPages ?? 1,
+  });
+  const { data, error, loading, reload: reloadList } = read;
+  // The answer's own count of critical and high holds completed and dismissed
+  // ones too, so the open ones are counted from their list.
+  const urgent = useRead(ready ? `${currentOrgId ?? ""}|open-urgent` : null, async (_key, signal) => {
+    const json = await readBody<{ data?: Recommendation[] }>(
+      await fetchWithAuth("/security/recommendations?status=open&limit=100", { signal }),
+    );
+    if (!Array.isArray(json.data)) throw new Error("[RecommendationsPage] the answer holds no list");
+    return json.data.filter((rec) => rec.priority === "critical" || rec.priority === "high").length;
+  });
+  const reloadUrgent = urgent.reload;
+  const reload = () => {
+    reloadList();
+    reloadUrgent();
+  };
+  const recs = data?.recs ?? [];
+  const summary = data
+    ? data.summary
+    : (loading || held) && lastSummary.current.orgId === currentOrgId
+      ? lastSummary.current.summary
+      : null;
+  const { can } = usePermissions();
+  // What POST /security/recommendations/:id/{complete,dismiss,reopen} asks for.
+  const canAct = can("devices", "write");
   const organizations = useOrgStore((s) => s.organizations);
   const orgName = (orgId: string) =>
     organizations.find((o) => o.id === orgId)?.name ?? orgId.slice(0, 8);
@@ -154,7 +205,7 @@ export default function RecommendationsPage() {
   // Always acts on ONE explicit org — the row's — never "all orgs". In the
   // All-organizations view there is no ambient org, so the API 400s without it.
   const handleAction = async (
-    id: string,
+    { id, title }: Recommendation,
     orgId: string,
     action: "complete" | "dismiss" | "reopen",
   ) => {
@@ -166,14 +217,15 @@ export default function RecommendationsPage() {
             orgIdOverride: orgId,
           }),
         errorFallback: t("securityRecommendationsPage.actionFailed"),
+        successMessage: t(/* i18n-dynamic */ `securityRecommendationsPage.${ACTION_DONE[action]}`, { title, org: orgName(orgId) }),
       });
     } catch (err) {
       // runAction already toasted the failure (#2472: it must be visible even
-      // though the refetch below clears `error`); 401 is the auth redirect's.
+      // though the list is read again below); 401 is the auth redirect's.
       handleActionError(err, t("securityRecommendationsPage.actionFailed"));
       console.error(`[RecommendationsPage] ${action} error:`, err);
     }
-    fetchData(pagination.page);
+    reload();
   };
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -183,26 +235,9 @@ export default function RecommendationsPage() {
       return next;
     });
   };
-  if (loading && recs.length === 0) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityRecommendationsPage.securityRecommendations")}
-          subtitle={t(
-            "securityRecommendationsPage.prioritizedRemediationGuidance",
-          )}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the summary tiles: falling through would paint the zeroed `summary`
-  // default and tell someone who may not see the data that 0 recommendations
-  // are open. Fabricated zeros are worse than an error. (#2472)
-  if (errorKind === "denied") {
+  // before the summary tiles, which have nothing to count. (#2472)
+  if (error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         <SecurityPageHeader
@@ -215,11 +250,14 @@ export default function RecommendationsPage() {
       </div>
     );
   }
-  // On a 500/network failure (errorKind "other") the summary is still the zeroed
-  // initial state — show an em dash instead of fabricated zeros. A genuinely
-  // empty 200 tenant keeps its real 0s. Mirrors AntivirusPage (#2485).
-  const hasData = errorKind !== "other";
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
+  // `null`: no device has a posture reading, so zeros would say that all is well.
+  const notMeasured = summary?.noDataDevices === null;
+  const counts = notMeasured ? null : summary;
+  const stat = (value: number | null | undefined) => (value == null ? "—" : formatNumber(value));
+  const { clearFilters } = barState;
+  /** The list under one status and no other filter: what a tile counts. */
+  const listHref = (status: string) =>
+    counts ? addressWithKeys("/security/recommendations", { priority: "", category: "", status, page: "" }) : undefined;
   return (
     <div className="space-y-6" data-testid="recommendations-page">
       <SecurityPageHeader
@@ -228,116 +266,118 @@ export default function RecommendationsPage() {
           "securityRecommendationsPage.prioritizedRemediationGuidance",
         )}
         loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
+        onRefresh={reload}
       />
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <SecurityStatCard
           icon={Sparkles}
           label={t("securityRecommendationsPage.total")}
-          value={stat(summary.total)}
+          value={stat(counts?.total)}
+          href={listHref("")}
         />
         <SecurityStatCard
           icon={Lightbulb}
           label={t("securityRecommendationsPage.open")}
-          value={stat(summary.open)}
-          variant={hasData ? "warning" : "default"}
+          value={stat(counts?.open)}
+          href={listHref("open")}
+          variant={counts ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={Sparkles}
           label={t("securityRecommendationsPage.criticalHigh")}
-          value={stat(summary.criticalAndHigh)}
-          variant={hasData ? "danger" : "default"}
+          value={stat(counts ? urgent.data : null)}
+          variant={counts ? "danger" : "default"}
         />
         <SecurityStatCard
           icon={Check}
           label={t("securityRecommendationsPage.completed")}
-          value={stat(summary.completed)}
-          variant={hasData ? "success" : "default"}
+          value={stat(counts?.completed)}
+          href={listHref("completed")}
+          variant={counts ? "success" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("securityRecommendationsPage.noDataDevices")}
+          testId="recommendations-stat-no-data"
+          value={stat(counts?.noDataDevices)}
         />
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
+      {(counts?.noData ?? []).length > 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="recommendations-no-data">
+          {t("securityRecommendationsPage.noDataByCategory", {
+            list: counts!.noData!
+              .map(({ category, devices }) => `${categoryLabels[category] ?? category}: ${formatNumber(devices)}`)
+              .join(", "),
+          })}
+        </p>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <FilterSelect
-          label={t("securityRecommendationsPage.priorityFilterLabel")}
-          value={priorityFilter}
-          onChange={(e) => setPriorityFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">
-            {t("securityRecommendationsPage.allPriorities")}
-          </option>
-          <option value="critical">
-            {t("securityRecommendationsPage.critical")}
-          </option>
-          <option value="high">{t("securityRecommendationsPage.high")}</option>
-          <option value="medium">
-            {t("securityRecommendationsPage.medium")}
-          </option>
-          <option value="low">{t("securityRecommendationsPage.low")}</option>
-        </FilterSelect>
-        <FilterSelect
-          label={t("securityRecommendationsPage.categoryFilterLabel")}
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">
-            {t("securityRecommendationsPage.allCategories")}
-          </option>
-          <option value="antivirus">
-            {t("securityRecommendationsPage.antivirus")}
-          </option>
-          <option value="firewall">
-            {t("securityRecommendationsPage.firewall")}
-          </option>
-          <option value="encryption">
-            {t("securityRecommendationsPage.encryption")}
-          </option>
-          <option value="password_policy">
-            {t("securityRecommendationsPage.passwordPolicy")}
-          </option>
-          <option value="admin_accounts">
-            {t("securityRecommendationsPage.adminAccounts")}
-          </option>
-          <option value="patch_compliance">
-            {t("securityRecommendationsPage.patchCompliance")}
-          </option>
-          <option value="vulnerability_management">
-            {t("securityRecommendationsPage.vulnMgmt")}
-          </option>
-        </FilterSelect>
-        <FilterSelect
-          label={t("securityRecommendationsPage.statusFilterLabel")}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">
-            {t("securityRecommendationsPage.allStatuses")}
-          </option>
-          <option value="open">{t("securityRecommendationsPage.open")}</option>
-          <option value="completed">
-            {t("securityRecommendationsPage.completed")}
-          </option>
-          <option value="dismissed">
-            {t("securityRecommendationsPage.dismissed")}
-          </option>
-        </FilterSelect>
-      </div>
+      <FilterBar
+        state={barState}
+        fields={filterFields}
+        quickFilters={quickFilters}
+        supports={supports}
+        // The endpoint takes one flat list of conditions.
+        advanced={false}
+        testId="recommendations-filter"
+      />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {recs.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground lg:col-span-2">
-            {t("securityRecommendationsPage.noRecommendationsMatchYourFilters")}
-          </div>
+      <p className="text-sm text-muted-foreground">
+        {t("securityRecommendationsPage.reopensOnReading")}
+      </p>
+      <p className="text-sm text-muted-foreground" data-testid="recommendations-links-differ">
+        {t("securityRecommendationsPage.linksDiffer")}
+      </p>
+
+      <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
+        {data !== null && !error && urgent.error && (
+          <ReadFailed
+            message={t("securityRecommendationsPage.urgentCountFailed")}
+            onRetry={reload}
+            retrying={urgent.loading}
+            testId="recommendations-urgent-error"
+          />
+        )}
+        {data !== null && error && (
+          <ReadFailed
+            variant="warning"
+            message={t("common:stateParts.error.refreshFailed")}
+            onRetry={reload}
+            retrying={loading}
+            testId="recommendations-stale"
+            retryTestId="recommendations-stale-retry"
+          />
+        )}
+        {held ? (
+          <UnreadableFilterState onClear={clearFilters} testId="recommendations-held" />
+        ) : data === null && error ? (
+          <LoadErrorState
+            error={error}
+            onRetry={reload}
+            title={t("securityRecommendationsPage.loadFailed")}
+            testId="recommendations-error"
+          />
+        ) : data === null ? (
+          <LoadingState layout="cards" testId="recommendations-loading" />
+        ) : notMeasured ? (
+          <EmptyState
+            title={t("securityRecommendationsPage.notMeasuredTitle")}
+            description={t("securityRecommendationsPage.notMeasuredDescription")}
+            testId="recommendations-not-measured"
+          />
+        ) : recs.length === 0 && filtered ? (
+          <NoMatchState object={t('common:stateParts.objects.recommendations')} onClearFilters={clearFilters} testId="recommendations-no-match" />
+        ) : recs.length === 0 ? (
+          <EmptyState
+            title={t("securityRecommendationsPage.nothingToFixTitle")}
+            description={t("securityRecommendationsPage.nothingToFixDescription")}
+            testId="recommendations-none"
+          />
         ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+        {
           recs.map((rec) => {
             const isExpanded = expandedIds.has(rec.id);
             return (
@@ -355,7 +395,7 @@ export default function RecommendationsPage() {
                           priorityBadge[rec.priority],
                         )}
                       >
-                        {rec.priority}
+                        {severityLabel(rec.priority, t)}
                       </span>
                       <span
                         className={cn(
@@ -363,7 +403,7 @@ export default function RecommendationsPage() {
                           statusBadge[rec.status],
                         )}
                       >
-                        {rec.status}
+                        {recommendationStatusLabel(rec.status, t)}
                       </span>
                       <span className="rounded-full bg-muted px-2 py-0.5 chart-legend-xs font-medium text-muted-foreground">
                         {categoryLabels[rec.category] ?? rec.category}
@@ -378,15 +418,15 @@ export default function RecommendationsPage() {
 
                 <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                   <span
-                    className={cn("capitalize", impactColor[rec.impact])}
+                    className={impactColor[rec.impact]}
                   >
                     {t("securityRecommendationsPage.impact", {
-                      value: rec.impact,
+                      value: severityLabel(rec.impact, t),
                     })}
                   </span>
-                  <span className="capitalize">
+                  <span>
                     {t("securityRecommendationsPage.effort", {
-                      value: rec.effort,
+                      value: severityLabel(rec.effort, t),
                     })}
                   </span>
                   <span>
@@ -394,6 +434,26 @@ export default function RecommendationsPage() {
                       value: rec.affectedDevices,
                     })}
                   </span>
+                  {(rec.noDataDevices ?? 0) > 0 && (
+                    <span data-testid={`recommendation-no-data-${rec.id}`}>
+                      {t("securityRecommendationsPage.noData", {
+                        value: rec.noDataDevices,
+                      })}
+                    </span>
+                  )}
+                </div>
+
+                {rec.category === "vulnerability_management" && (
+                  <p className="mt-2 text-xs text-muted-foreground">{t("securityRecommendationsPage.mixedCauses")}</p>
+                )}
+
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" data-testid={`recommendation-links-${rec.id}`}>
+                  {categoryLinks(rec.category).map(linkTo)}
+                  {securityPartPage(rec.category) && (
+                    <a href={securityPartPage(rec.category)} onClick={(event) => claimSamePageHashClick(event)} className="text-primary hover:underline">
+                      {t("securityRecommendationsPage.openPage", { page: categoryLabels[rec.category] ?? rec.category })}
+                    </a>
+                  )}
                 </div>
 
                 {rec.steps.length > 0 && (
@@ -416,9 +476,10 @@ export default function RecommendationsPage() {
                     </button>
                     {isExpanded && (
                       <ol className="mt-2 ml-4 list-decimal space-y-1 text-xs text-muted-foreground">
-                        {rec.steps.map((step, i) => (
-                          <li key={i}>{step}</li>
-                        ))}
+                        {rec.steps.map((step, i) => {
+                          const link = stepLink(rec.id, i);
+                          return <li key={i}>{step}{link && <> {linkTo(link)}</>}</li>;
+                        })}
                       </ol>
                     )}
                   </div>
@@ -436,15 +497,15 @@ export default function RecommendationsPage() {
                     key={o.orgId}
                     className="mt-2 flex flex-wrap items-center gap-2"
                   >
-                    {(rec.orgs ?? []).length > 1 && (
+                    {((rec.orgs ?? []).length > 1 || !currentOrgId) && (
                       <span className="text-xs font-medium">
-                        {orgName(o.orgId)} · {t(/* i18n-dynamic */ `securityRecommendationsPage.${o.status}`)}
+                        {orgName(o.orgId)} · {recommendationStatusLabel(o.status, t)}
                       </span>
                     )}
-                    {o.status !== "open" ? (
+                    {!canAct ? null : o.status !== "open" ? (
                       <button
                         type="button"
-                        onClick={() => handleAction(rec.id, o.orgId, "reopen")}
+                        onClick={() => handleAction(rec, o.orgId, "reopen")}
                         className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
                       >
                         {t("securityRecommendationsPage.reopen")}
@@ -453,15 +514,15 @@ export default function RecommendationsPage() {
                       <>
                         <button
                           type="button"
-                          onClick={() => handleAction(rec.id, o.orgId, "complete")}
-                          className="inline-flex items-center gap-1 rounded-md border bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20"
+                          onClick={() => handleAction(rec, o.orgId, "complete")}
+                          className="inline-flex items-center gap-1 rounded-md border bg-success/10 px-2.5 py-1 text-xs font-medium text-success-ink hover:bg-success/20"
                         >
                           <Check className="h-3 w-3" />
                           {t("securityRecommendationsPage.markComplete")}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleAction(rec.id, o.orgId, "dismiss")}
+                          onClick={() => handleAction(rec, o.orgId, "dismiss")}
                           className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
                         >
                           <X className="h-3 w-3" />
@@ -474,30 +535,32 @@ export default function RecommendationsPage() {
               </div>
             );
           })
-        )}
+        }
       </div>
+        )}
+      </StateRegion>
 
-      {pagination.totalPages > 1 && (
+      {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t("securityRecommendationsPage.pageOf", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
+              page,
+              totalPages,
             })}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
+              disabled={page <= 1}
+              onClick={() => goToPage(page - 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityRecommendationsPage.previous")}
             </button>
             <button
               type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
+              disabled={page >= totalPages}
+              onClick={() => goToPage(page + 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityRecommendationsPage.next")}

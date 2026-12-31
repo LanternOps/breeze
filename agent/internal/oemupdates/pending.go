@@ -97,6 +97,24 @@ func addPendingVerification(store Store, p PendingVerification) error {
 	return writePendingLocked(store, next)
 }
 
+// movePendingVerifyAfter sets the time commandID's verification waits for a
+// boot after, keeping the rest of the entry.
+func movePendingVerifyAfter(store Store, commandID string, verifyAfter time.Time) error {
+	pendingMu.Lock()
+	defer pendingMu.Unlock()
+	list, err := readPendingLocked(store)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		if list[i].CommandID == commandID {
+			list[i].VerifyAfter = verifyAfter
+			return writePendingLocked(store, list)
+		}
+	}
+	return nil
+}
+
 func removePendingVerification(store Store, commandID string) error {
 	pendingMu.Lock()
 	defer pendingMu.Unlock()

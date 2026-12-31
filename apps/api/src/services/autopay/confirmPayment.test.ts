@@ -8,12 +8,13 @@ vi.mock('../billingEnabled', () => {
   return { assertBillingEnabledForOrg: assertOn, assertBillingEnabledForPartner: assertOn };
 });
 beforeEach(() => { billingSwitch.enabled = true; });
-const h=vi.hoisted(()=>({rows:new Map<unknown,any[]>(),writes:[] as unknown[],depth:0,
+const h=vi.hoisted(()=>({rows:new Map<unknown,any[]>(),writes:[] as unknown[],depth:0,events:[] as string[],
  resolve:vi.fn(),resume:vi.fn(),history:vi.fn(),mint:vi.fn()}));
 vi.mock('../../db',()=>{
  const query=(table?:unknown,values?:unknown)=>{const c:any={};
  c.from=(t:unknown)=>{table=t;return c;};
- for(const op of ['where','limit','for','orderBy','returning'])c[op]=()=>c;
+ for(const op of ['where','limit','orderBy','returning'])c[op]=()=>c;
+ c.for=(mode:string)=>{h.events.push(`lock:${mode}`);return c;};
  c.then=(resolve:any)=>{if(values){h.writes.push({table,values});return Promise.resolve([{id:'token'}]).then(resolve);}
  return Promise.resolve(h.rows.get(table)??[]).then(resolve);};return c;};
  return {db:{select:()=>query(),update:(t:unknown)=>({set:(v:unknown)=>query(t,v)})},
@@ -28,7 +29,7 @@ import { billingNoticeOutbox,invoices,orgAutopayEnrollments,invoiceAutopaySchedu
 const invoice={id:'invoice',orgId:'org',partnerId:'partner',status:'sent',balance:'100.00',currencyCode:'USD',autopayExcluded:false};
 const attempt={id:'attempt',invoiceId:invoice.id,orgId:invoice.orgId,scheduleId:'schedule',attemptNo:1,stripePaymentIntentId:'pi_original',state:'requires_action',principalAmount:'100.00',currency:'USD'};
 const link={id:'token',invoiceId:invoice.id,orgId:invoice.orgId,enrollmentId:'enrollment',generation:1};
-beforeEach(()=>{vi.clearAllMocks();h.rows.clear();h.writes.length=0;h.depth=0;
+beforeEach(()=>{vi.clearAllMocks();h.rows.clear();h.writes.length=0;h.depth=0;h.events.length=0;
  h.resolve.mockResolvedValue(link);h.mint.mockResolvedValue({token:'token'});
  h.resume.mockImplementation(async()=>{expect(h.depth).toBe(0);h.rows.set(invoiceCollectionAttempts,[{...attempt,state:'canceled'}]);
   Object.assign(h.rows.get(invoiceAutopaySchedules)![0],{state:'cancelled',stateReason:'provider_canceled'});});
@@ -160,4 +161,24 @@ it.each([['unapplied','needs_review'],['processing_late','processing']] as const
 it('the confirm view carries the attempt fee',async()=>{
  h.rows.set(invoiceCollectionAttempts,[{...attempt,principalAmount:'90.00',feeAmount:'2.70'}]);
  expect(await getConfirmPaymentView('token')).toMatchObject({amount:'90.00',fee:'2.70'});
+});
+
+it('resolves the confirm token under the invoice lock before cancelling',async()=>{
+ const resume=h.resume.getMockImplementation()!;
+ h.resume.mockImplementation(async(...args:unknown[])=>{h.events.push('cancel');return resume(...args);});
+ await expect(confirmInvoicePayment('raw')).resolves.toMatchObject({url:expect.any(String)});
+ const cancel=h.events.indexOf('cancel');
+ expect(cancel).toBeGreaterThan(0);
+ expect(h.events.slice(0,cancel)).toContain('lock:update');
+});
+it('a token revoked before the confirm link is used cancels nothing',async()=>{
+ h.resolve.mockResolvedValue(null);
+ await expect(confirmInvoicePayment('raw')).rejects.toMatchObject({status:404});
+ expect(h.resume).not.toHaveBeenCalled();
+});
+it('a token revoked while the confirm link waited for the invoice lock cancels nothing',async()=>{
+ // The first read sees the token; the reset that held the invoice lock revokes it before the lock is granted.
+ h.resolve.mockResolvedValueOnce(link).mockResolvedValue(null);
+ await expect(confirmInvoicePayment('raw')).rejects.toMatchObject({status:404});
+ expect(h.resume).not.toHaveBeenCalled();
 });

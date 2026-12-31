@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * Brokered, read-only storage access for restore-shaped backup commands.
  *
@@ -47,8 +48,11 @@
  * granted.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { coerceS3EndpointUrl } from '@breeze/shared';
-import { hasDbAccessContext, runAfterDbContextExit, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl } from '@breeze/shared';
+import { eq } from 'drizzle-orm';
+import { devices } from '../db/schema';
+import { MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
+import { db, hasDbAccessContext, runAfterDbContextExit, withDbAccessContext, withSystemDbAccessContext } from '../db';
 import {
   BACKUP_READ_CREDENTIAL_COMMAND_TYPES,
   PROVIDER_CONFIG_REF_FIELD,
@@ -99,6 +103,7 @@ import { assertHypervCheckpointDeliverable, loadDeviceHypervCheckpointCapability
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE, MIN_BACKUP_READ_PROTOCOL_VERSION } from './backupReadHelperGate';
 import { getCommandTimeoutMs } from './commandTimeouts';
 import { CommandTypes } from './commandTypes';
+import { createPresignBatch, type PresignBatch } from './backupStoragePresign';
 import { presignSnapshotObjectGet } from './recoveryDownloadService';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 
@@ -115,6 +120,18 @@ export {
   type StorageSessionBudgetDecision,
   type StorageSessionBudgetState,
 } from './backupStorageSessionBudget';
+
+// S0 §1.2 and §4.5. The broker checks shape and the exact pinned snapshot.
+// The helper checks each stored digest against the attested root.
+const MANIFEST_SEGMENT_LIMIT = 512;
+
+export function manifestSegmentSnapshotId(key: string): string | null {
+  if (!key.includes('/manifest-parts/')) return null;
+  const parsed = parseBackupObjectKey(key);
+  if (!parsed) return null;
+  const part = /^manifest-parts\/([0-9]{6})-[0-9a-f]{64}\.bin$/.exec(parsed.rest);
+  return part && Number(part[1]) < MANIFEST_SEGMENT_LIMIT ? parsed.snapshotId : null;
+}
 
 export const STORAGE_SESSION_PROTOCOL_VERSION = 1;
 export const STORAGE_SESSION_HEADER = 'X-Breeze-Storage-Session';
@@ -159,6 +176,9 @@ export type StorageSnapshotRow = {
   keyLayout: string;
   /** With keyLayout, the snapshot's recorded key root (#7081); see backupKeyLayout.ts. */
   keyPrefix: string | null;
+  coverageKind: string | null;
+  seedPromotedAt: Date | null;
+  seedDroppedAt: Date | null;
   fileIndexStatus: string;
   /** SHA-256 of the manifest bytes the server-built file index was built from. */
   fileIndexManifestSha256: string | null;
@@ -202,6 +222,8 @@ export type StorageSessionRow = {
   rateObjectsAvailable: number;
   rateRefilledAt: Date;
   // Write scope only (services/backupStorageWriteSessions.ts).
+  /** Request-local, set by ensureWriteSessionLive from the bound job. */
+  seedSlice?: boolean;
   jobId?: string | null;
   reservationSnapshotId?: string | null;
   reservationGeneration?: number | null;
@@ -285,7 +307,7 @@ export interface BrokeredReadDeps {
   now(): Date;
   /** Opaque session token, >= 256 bits, base64url. */
   randomToken(): string;
-  presignGet(args: { providerConfig: Record<string, unknown>; key: string; expiresInSeconds: number }): Promise<string>;
+  presignGet(args: { batch?: PresignBatch; providerConfig: Record<string, unknown>; key: string; expiresInSeconds: number }): Promise<string>;
   requestIndexHydration(snapshotDbId: string): Promise<void>;
   /** API origins this deployment serves agents on. */
   publicOrigins(): string[];
@@ -299,6 +321,7 @@ export interface BrokeredReadDeps {
   /** Run `fn` inside the delivery path's DB context, or an org-scoped one when none is held. */
   inOrgContext<T>(orgId: string, fn: () => Promise<T>): Promise<T>;
   lookupDeviceOrg(deviceId: string): Promise<string | null>;
+  lookupDeviceManifestProtocol(deviceId: string): Promise<number | null | undefined>;
   /**
    * The device's stored snapshot integrity protocol: a number, NULL when it
    * has not reported its helper yet, undefined when the device is not found.
@@ -388,6 +411,14 @@ export const defaultBrokeredReadDeps: BrokeredReadDeps = {
   recordIntegrity: (commandType, status, reason) => recordRestoreIntegrity(commandType, status, reason),
   inOrgContext: (orgId, fn) => defaultInOrgContext(orgId, fn),
   lookupDeviceOrg: (deviceId) => defaultLookupDeviceOrg(deviceId),
+  lookupDeviceManifestProtocol: async (deviceId) => {
+    const load = async () => {
+      const [row] = await db.select({ version: devices.backupManifestProtocolVersion })
+        .from(devices).where(eq(devices.id, deviceId)).limit(1);
+      return row?.version;
+    };
+    return hasDbAccessContext() ? load() : withSystemDbAccessContext(load);
+  },
   lookupDeviceIntegrityProtocol: (deviceId) => defaultLookupDeviceIntegrityProtocol(deviceId),
   lookupDeviceWriteProtocol: (deviceId) => loadDeviceBackupWriteProtocol(deviceId),
   lookupDeviceHypervCheckpointCapability: (deviceId) => loadDeviceHypervCheckpointCapability(deviceId),
@@ -430,6 +461,11 @@ function isSinglePathComponent(name: unknown): name is string {
 /** True when `id` is exactly the snapshot segment of a well-formed object key. */
 function isObjectKeySnapshotId(id: string): boolean {
   return parseBackupObjectKey(`snapshots/${id}/manifest.json`)?.snapshotId === id;
+}
+
+function hasSegmentedManifest(snapshot: StorageSnapshotRow): boolean {
+  const { metadata } = snapshot;
+  return !!metadata && typeof metadata === 'object' && 'manifestFormatVersion' in metadata && metadata.manifestFormatVersion === 4;
 }
 
 function mssqlBackupFileName(metadata: unknown): string | null {
@@ -569,18 +605,21 @@ export async function deliverBrokeredReadCommand(
     record: (outcome, reason) => deps.recordDispatch(ctx.type, outcome, reason),
   });
 
-  const gated = isPrivilegedRestoreCommandType(ctx.type) ? await gatePrivilegedRestore(payload, ctx, deps) : null;
+  const snapshot = await findSnapshotForIntegrity(payload, ctx, deps);
+  if (snapshot && isPrivateCheckpoint(snapshot)) refuseRestore(ctx, deps, PRIVATE_CHECKPOINT.code, PRIVATE_CHECKPOINT.error);
+  if (snapshot && hasSegmentedManifest(snapshot)) await assertManifestDeliverable(ctx, deps);
+  const gated = isPrivilegedRestoreCommandType(ctx.type) ? await gatePrivilegedRestore(payload, ctx, deps, snapshot) : null;
 
   if (REF_TYPES.has(ctx.type) && payload.provider === 'local' && !hasInlineDestination(payload)) {
     // A local destination is a path the device reaches itself. The resolver
     // refuses if the referenced configuration is no longer local.
     const local = await deps.materializeLocalDestination(payload, ctx);
-    const integrity = gated ?? integrityFor(await findSnapshotForIntegrity(payload, ctx, deps));
+    const integrity = gated ?? integrityFor(snapshot);
     deps.recordDispatch(ctx.type, 'local', 'no_credential');
     return attachIntegrity(local, ctx.type, integrity, deps);
   }
 
-  const decision = await decide(payload, ctx, deps);
+  const decision = await decide(payload, ctx, deps, snapshot);
   if (decision.mode === 'brokered') {
     deps.recordMint('snapshot_read', 'minted', 'ok');
     deps.recordDispatch(ctx.type, 'brokered', 'ok');
@@ -602,9 +641,9 @@ export async function deliverBrokeredReadCommand(
   // VM commands name no destination; they go as queued — never for a
   // snapshot that failed its integrity check, whichever way it was reached.
   // Both VM types are privileged, so the gate above has already decided
-  // their block; the snapshot is re-read only when it has not.
+  // their block; otherwise reuse the snapshot resolved for the manifest gate.
   if (!gated) {
-    const queuedSnapshot = await findSnapshotForIntegrity(payload, ctx, deps);
+    const queuedSnapshot = snapshot;
     if (queuedSnapshot && snapshotIntegrityFailed(queuedSnapshot)) {
       deps.recordMint('snapshot_read', 'refused', 'attestation_failed');
       deps.recordDispatch(ctx.type, 'refused', 'attestation_failed');
@@ -661,6 +700,19 @@ function refuseRestore(ctx: DeliveryRefreshContext, deps: BrokeredReadDeps, reas
   throw new CommandDeliveryRefusedError(message);
 }
 
+async function assertManifestDeliverable(ctx: DeliveryRefreshContext, deps: BrokeredReadDeps): Promise<void> {
+  const reported = ctx.reportedBackupManifestProtocolVersion;
+  const version = reported === undefined ? await deps.lookupDeviceManifestProtocol(ctx.deviceId) : reported;
+  if (version === null) {
+    deps.recordDispatch(ctx.type, 'deferred', 'helper_unreported');
+    throw new CommandDeliveryDeferredError(BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE);
+  }
+  if (version !== 1) {
+    deps.recordDispatch(ctx.type, 'refused', 'manifest_v4_helper_update_required');
+    throw new CommandDeliveryRefusedError(MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE);
+  }
+}
+
 /**
  * The integrity decision for a privileged restore (services/backupRestoreGate.ts),
  * made before any storage session is minted or destination resolved. Returns
@@ -670,6 +722,7 @@ async function gatePrivilegedRestore(
   payload: Record<string, unknown>,
   ctx: DeliveryRefreshContext,
   deps: BrokeredReadDeps,
+  snapshot: StorageSnapshotRow | null,
 ): Promise<DecidedIntegrity> {
   // The helper that will perform it must check restored bytes against the
   // attestation. This heartbeat's report wins over the stored column; a device
@@ -686,7 +739,13 @@ async function gatePrivilegedRestore(
     refuseRestore(ctx, deps, 'helper_update_required', RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE);
   }
 
-  const snapshot = await findSnapshotForIntegrity(payload, ctx, deps);
+  if (snapshot?.coverageKind === 'seed_checkpoint') {
+    // File restore queues the resolved index paths. An empty list means full.
+    const selective = ctx.type === CommandTypes.BACKUP_RESTORE && Array.isArray(payload.selectedPaths)
+      && payload.selectedPaths.length > 0 && payload.selectedPaths.every(path => typeof path === 'string' && path.trim());
+    const refusal = checkpointRestoreRefusal(snapshot, selective ? 'selective' : 'full');
+    if (refusal) refuseRestore(ctx, deps, refusal.code, refusal.error);
+  }
   const integrity = snapshot ? evaluateRestoreIntegrity(snapshot, snapshot.attestation) : null;
   const decision = decideRestoreGate({ commandType: ctx.type, integrity, targetDeviceId: ctx.deviceId });
   // Hydration already found the stored manifest is not the attested one:
@@ -772,6 +831,7 @@ async function decide(
   payload: Record<string, unknown>,
   ctx: DeliveryRefreshContext,
   deps: BrokeredReadDeps,
+  resolved: StorageSnapshotRow | null,
 ): Promise<Decision> {
   if (!BROKERED_READ_COMMAND_TYPES.includes(ctx.type)) return { mode: 'unbrokered', reason: 'unsupported_type' };
   if (hasInlineDestination(payload)) {
@@ -800,7 +860,7 @@ async function decide(
     orgId = deviceOrg;
   }
 
-  return deps.inOrgContext(orgId, () => mint(payload, ctx, deps, orgId, refConfigId));
+  return deps.inOrgContext(orgId, () => mint(payload, ctx, deps, orgId, refConfigId, resolved));
 }
 
 async function mint(
@@ -809,15 +869,25 @@ async function mint(
   deps: BrokeredReadDeps,
   orgId: string,
   refConfigId: string | null,
+  resolved: StorageSnapshotRow | null,
 ): Promise<Decision> {
   const { store } = deps;
   const device = await store.loadDevice(ctx.deviceId);
   if (!device || device.orgId !== orgId) return { mode: 'unbrokered', reason: 'device_org_mismatch' };
 
   const externalSnapshotId = typeof payload.snapshotId === 'string' ? payload.snapshotId : '';
-  const candidates = externalSnapshotId
+  // Preserve the independent mint-time integrity recheck for privileged
+  // restores. Verification commands only need their original lookup.
+  const candidates = isPrivilegedRestoreCommandType(ctx.type) && externalSnapshotId
     ? await store.findSnapshots({ orgId, externalSnapshotId, configId: refConfigId })
-    : [];
+    : resolved ? [resolved] : [];
+  if (candidates.length === 1 && isPrivateCheckpoint(candidates[0]!)) {
+    refuseRestore(ctx, deps, PRIVATE_CHECKPOINT.code, PRIVATE_CHECKPOINT.error);
+  }
+  // Attestation can backfill the v4 marker between the gate and mint.
+  if (candidates.length === 1 && hasSegmentedManifest(candidates[0]!) && !(resolved && hasSegmentedManifest(resolved))) {
+    await assertManifestDeliverable(ctx, deps);
+  }
   // Decided before any other outcome, so a snapshot whose stored objects did
   // not match its attestation is never read, whatever else is true of the
   // helper or the destination (and never delivered as queued).
@@ -926,6 +996,8 @@ async function mint(
 
   const token = deps.randomToken();
   if (!TOKEN_PATTERN.test(token)) throw new Error('storage session token generator produced an invalid token');
+  if (hasSegmentedManifest(snapshot)) authorizedKeyCount += MANIFEST_SEGMENT_LIMIT;
+  // Restore progress adds refresh rounds only as the deadline advances.
   const budgets = storageSessionBudgets(authorizedKeyCount, (deadline.getTime() - now.getTime()) / 1000);
   const row: StorageSessionRow = {
     id: randomUUID(),
@@ -967,6 +1039,9 @@ async function mint(
     expiresIn: urlExpiresIn(expiresAt, now),
     deadline: rfc3339(deadline),
     deadlineIn: urlExpiresIn(deadline, now),
+    // File restore progress advances the server deadline. The lease still
+    // requires renewal and every read still checks the live command.
+    ...(ctx.type === CommandTypes.BACKUP_RESTORE ? { rollingDeadline: true } : {}),
     capabilities: [...STORAGE_SESSION_CAPABILITIES],
     maxBatch: STORAGE_SESSION_MAX_BATCH,
     controlRate: storageSessionControlRate(),
@@ -1150,6 +1225,10 @@ export async function resolveStorageSessionObjects(
   // Re-validate what the session was pinned to on every call: a snapshot or
   // destination that moved, disappeared or was re-pointed ends the session.
   const snapshot = await store.loadSnapshotById(session.snapshotId);
+  if (snapshot && isPrivateCheckpoint(snapshot)) {
+    await store.revokeSession(session.id, PRIVATE_CHECKPOINT.code);
+    return { status: 410, error: PRIVATE_CHECKPOINT.error };
+  }
   const destination = snapshot ? await store.resolveConfig(session.configId, session.orgId) : null;
   // Every granted key is presigned under the snapshot's recorded key root.
   const ownRoot = snapshot ? snapshotKeyRootOf(snapshot) : null;
@@ -1194,7 +1273,11 @@ export async function resolveStorageSessionObjects(
   const indexCandidates: string[] = [];
   for (const key of keys) {
     if (!key || key.length > MAX_KEY_LENGTH || key.includes('\0')) continue;
-    if (control.has(key)) {
+    // Manifest parts are control objects. Even a verified external origin
+    // in the file index cannot authorize another snapshot's segments.
+    if (/^snapshots\/[^/]+\/manifest-parts\//.test(key)) {
+      if (hasSegmentedManifest(snapshot) && manifestSegmentSnapshotId(key) === snapshot.snapshotId) granted.add(key);
+    } else if (control.has(key)) {
       granted.add(key);
     } else if (session.useFileIndex) {
       indexCandidates.push(key);
@@ -1252,13 +1335,18 @@ export async function resolveStorageSessionObjects(
   const objects: ResolvedObject[] = [];
   const denied: string[] = [];
   const expiry = new Date(now.getTime() + ttl * 1000);
-  for (const key of keys) {
-    if (!granted.has(key)) {
-      denied.push(key);
-      continue;
+  const batch = createPresignBatch(destination.providerConfig, false);
+  try {
+    for (const key of keys) {
+      if (!granted.has(key)) {
+        denied.push(key);
+        continue;
+      }
+      const url = await deps.presignGet({ batch, providerConfig: destination.providerConfig, key: physicalKeyFor(ownRoot, key), expiresInSeconds: ttl });
+      objects.push({ key, method: 'GET', url, headers: {}, expiresAt: rfc3339(expiry), expiresIn: 0 });
     }
-    const url = await deps.presignGet({ providerConfig: destination.providerConfig, key: physicalKeyFor(ownRoot, key), expiresInSeconds: ttl });
-    objects.push({ key, method: 'GET', url, headers: {}, expiresAt: rfc3339(expiry), expiresIn: 0 });
+  } finally {
+    batch.destroy();
   }
   // Remaining lifetime as of the answer, after every URL has been signed.
   const answeredAt = deps.now();
@@ -1267,7 +1355,7 @@ export async function resolveStorageSessionObjects(
 }
 
 export type RenewResult =
-  | { status: 200; body: { expiresAt: string; expiresIn: number } }
+  | { status: 200; body: { expiresAt: string; expiresIn: number; usage?: { calls: number; resolvedObjects: number } } }
   | { status: 429; retryAfterSeconds: number }
   | { status: 410; error: string };
 
@@ -1282,6 +1370,13 @@ export async function renewStorageSession(
   deps: BrokeredReadDeps = defaultBrokeredReadDeps,
 ): Promise<RenewResult> {
   const now = deps.now();
+  if (session.scope === 'snapshot_read' && session.snapshotId) {
+    const snapshot = await deps.store.loadSnapshotById(session.snapshotId);
+    if (snapshot && isPrivateCheckpoint(snapshot)) {
+      await deps.store.revokeSession(session.id, PRIVATE_CHECKPOINT.code);
+      return { status: 410, error: PRIVATE_CHECKPOINT.error };
+    }
+  }
   const target = new Date(Math.min(
     Math.floor((now.getTime() + STORAGE_SESSION_LEASE_MS) / 1000) * 1000,
     session.deadline.getTime(),
@@ -1297,5 +1392,14 @@ export async function renewStorageSession(
   const stored = await deps.store.extendLease(session.id, target);
   if (!stored || stored.getTime() <= now.getTime()) return { status: 410, error: 'Storage session has been revoked' };
   const clamped = new Date(Math.min(stored.getTime(), session.deadline.getTime()));
-  return { status: 200, body: { expiresAt: rfc3339(clamped), expiresIn: urlExpiresIn(clamped, now) } };
+  return {
+    status: 200,
+    body: {
+      expiresAt: rfc3339(clamped),
+      expiresIn: urlExpiresIn(clamped, now),
+      ...(session.scope === 'snapshot_write' && session.seedSlice ? {
+        usage: { calls: budget.next.callCount, resolvedObjects: budget.next.resolvedObjectCount },
+      } : {}),
+    },
+  };
 }

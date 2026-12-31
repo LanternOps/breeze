@@ -15,6 +15,7 @@ import {
   type FlowFormRecognition,
   type FlowFormValues,
   type FlowStatus,
+  QUIET_PERIOD_MINUTES,
 } from '@breeze/shared';
 
 export type EditorTab = 'form' | 'document';
@@ -52,12 +53,17 @@ export function parseDocumentText(text: string): ParsedText {
   }
 }
 
-/** What a new flow starts as: a nightly script on all devices, stop on failure. */
+/**
+ * What a new flow starts as: a nightly script, stop on failure. No devices are
+ * chosen (#14538 review): the editor never picks "all devices" for the person,
+ * so Save is held until they choose in the Devices section.
+ */
 export function newFlowValues(timezone: string): FlowFormValues {
   return {
     name: '',
-    trigger: { type: 'schedule', cron: '0 2 * * *', timezone },
-    target: { kind: 'target', target: { type: 'all' } },
+    triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone }],
+    quietPeriodMinutes: QUIET_PERIOD_MINUTES.default,
+    target: { kind: 'unset' },
     actions: [{ type: 'run_script', scriptId: '', whenOffline: 'queue' }],
     onFailure: { mode: 'stop' },
   };
@@ -79,6 +85,36 @@ export function editorFromDocument(doc: unknown): EditorState {
 export function withFormValues(state: EditorState, values: FlowFormValues): EditorState {
   const text = documentToText(compileFlowForm(values));
   return { ...state, text, formValues: values, formLocked: null, formText: text };
+}
+
+/**
+ * After a successful save: the server mints ids for triggers sent without
+ * one, so the editor text (no ids) would differ from the stored baseline (ids)
+ * and a second Save would PUT again, bumping the draft version and
+ * invalidating a webhook secret minted for the older draft. Adopt the saved
+ * document, unless the person typed while the save was in flight.
+ */
+export function withSavedDocument(state: EditorState, sentText: string, savedDefinition: unknown): EditorState {
+  if (state.text !== sentText) return state;
+  return editorFromDocument(savedDefinition);
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export type FirstSaveAddition = 'eventLimit' | 'eventLimitAndRunNow' | 'runNow';
+
+/**
+ * What storing `next` over a flow stored as version 1 adds, or null (#13824).
+ * A version 2 flow has the event run limit when an event starts it, and Run
+ * now whatever its triggers; of the version 1 flows only a manual one has Run
+ * now. A document typed as version 1 is stored as version 1 and adds nothing.
+ */
+export function firstSaveAddition(stored: unknown, next: unknown): FirstSaveAddition | null {
+  if (!isRecord(stored) || stored.version !== 1 || !isRecord(next) || next.version !== 2) return null;
+  const eventLimit = Array.isArray(next.triggers) && next.triggers.some((tr) => isRecord(tr) && tr.kind === 'event');
+  const runNow = !(isRecord(stored.trigger) && stored.trigger.type === 'manual');
+  if (eventLimit) return runNow ? 'eventLimitAndRunNow' : 'eventLimit';
+  return runNow ? 'runNow' : null;
 }
 
 export function withText(state: EditorState, text: string): EditorState {

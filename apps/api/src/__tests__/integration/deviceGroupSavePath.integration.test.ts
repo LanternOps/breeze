@@ -24,13 +24,34 @@ import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 
 import { db, withSystemDbAccessContext } from '../../db';
-import { deviceGroups } from '../../db/schema';
+import { deviceGroups, devices } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import {
   BAD_VERSION_RULE, LONG_PATTERN_RULE, WEB_RULE, WINDOWS_RULE, call, groupByName, groupRow, memberOf, members, removals, HAS_DB, runTool, setup, sorted, toolAuth, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
+
+/** A PATCH; a 409 asking to confirm a review change is answered once with that confirmation. */
+async function patchConfirmingReview(f: Fixture, path: string, body: Record<string, unknown>) {
+  const first = await call(f, 'PATCH', path, body);
+  if (first.status !== 409 || first.body.code !== 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED') return first;
+  const changes = first.body.changes as Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number }>;
+  expect(changes.length).toBeGreaterThan(0);
+  return call(f, 'PATCH', path, {
+    ...body,
+    confirmReviewChange: changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision })),
+  });
+}
+
+/** Every fixture device runs windows; this makes the db host the one that does not, so a non-hostname rule can tell it from the web hosts. */
+const NOT_LINUX_RULE = {
+  operator: 'AND' as const,
+  conditions: [{ field: 'osType', operator: 'notEquals', value: 'linux' }],
+};
+async function dbHostRunsLinux(f: Fixture) {
+  await withSystemDbAccessContext(() => db.update(devices).set({ osType: 'linux' }).where(eq(devices.id, f.db1)));
+}
 
 describe('device group save path: assistant and API parity', () => {
   runDb('a create stores the same field list and members through the assistant as through the API', async () => {
@@ -58,14 +79,17 @@ describe('device group save path: assistant and API parity', () => {
     const b = await call(f, 'POST', '/groups', { name: unique('b'), type: 'dynamic', filterConditions: WINDOWS_RULE });
     expect(await members(a.body.data.id)).toEqual(sorted([f.web1, f.web2, f.db1]));
 
-    const viaRoute = await call(f, 'PATCH', `/groups/${a.body.data.id}`, { filterConditions: WEB_RULE });
+    // The assistant cannot confirm a review change (#13824 A5); this case uses a rule that stays out of review.
+    await dbHostRunsLinux(f);
+
+    const viaRoute = await call(f, 'PATCH', `/groups/${a.body.data.id}`, { filterConditions: NOT_LINUX_RULE });
     expect(viaRoute.status).toBe(200);
-    const viaTool = await runTool(f.auth, { action: 'update', groupId: b.body.data.id, filterConditions: WEB_RULE });
+    const viaTool = await runTool(f.auth, { action: 'update', groupId: b.body.data.id, filterConditions: NOT_LINUX_RULE });
     expect(viaTool.error).toBeUndefined();
 
     const routeRow = await groupRow(a.body.data.id);
     const toolRow = await groupRow(b.body.data.id);
-    expect(routeRow!.filterFieldsUsed).toEqual(['hostname']);
+    expect(routeRow!.filterFieldsUsed).toEqual(['osType']);
     expect(toolRow!.filterFieldsUsed).toEqual(routeRow!.filterFieldsUsed);
     expect(toolRow!.filterConditions).toEqual(routeRow!.filterConditions);
     expect(await members(routeRow!.id)).toEqual(sorted([f.web1, f.web2]));
@@ -128,10 +152,10 @@ describe('device group save path: rules the API refuses', () => {
 });
 
 describe('device group save path: clearing a rule', () => {
-  async function dynamicGroupWithPins(f: Fixture): Promise<string> {
-    const group = await call(f, 'POST', '/groups', { name: unique('pins'), type: 'dynamic', filterConditions: WEB_RULE });
+  async function dynamicGroupWithPins(f: Fixture, rule: unknown = WEB_RULE, initial: (f: Fixture) => string[] = (x) => [x.web1, x.web2]): Promise<string> {
+    const group = await call(f, 'POST', '/groups', { name: unique('pins'), type: 'dynamic', filterConditions: rule });
     const id = group.body.data.id as string;
-    expect(await members(id)).toEqual(sorted([f.web1, f.web2]));
+    expect(await members(id)).toEqual(sorted(initial(f)));
     // web1 matched the rule and is now pinned; db1 never matched and is pinned.
     expect((await call(f, 'POST', `/groups/${id}/devices/${f.web1}/pin`)).status).toBe(201);
     expect((await call(f, 'POST', `/groups/${id}/devices/${f.db1}/pin`)).status).toBe(201);
@@ -143,7 +167,7 @@ describe('device group save path: clearing a rule', () => {
     const f = await setup();
     const id = await dynamicGroupWithPins(f);
 
-    const res = await call(f, 'PATCH', `/groups/${id}`, { filterConditions: null });
+    const res = await patchConfirmingReview(f, `/groups/${id}`, { filterConditions: null });
     expect(res.status).toBe(200);
     expect(res.body.data.filterFieldsUsed).toEqual([]);
     expect(res.body.data.deviceCount).toBe(2);
@@ -153,7 +177,9 @@ describe('device group save path: clearing a rule', () => {
 
   runDb('through the assistant removes the members the rule added and keeps pinned devices', async () => {
     const f = await setup();
-    const id = await dynamicGroupWithPins(f);
+    // The assistant cannot confirm a review change (#13824 A5); this case uses a rule that stays out of review.
+    // Every fixture device runs windows, so the rule adds all three; web1 and db1 are then pinned and web2 is the rule-added row.
+    const id = await dynamicGroupWithPins(f, WINDOWS_RULE, (x) => [x.web1, x.web2, x.db1]);
 
     const res = await runTool(f.auth, { action: 'update', groupId: id, filterConditions: null });
     expect(res.error).toBeUndefined();
@@ -168,7 +194,7 @@ describe('device group save path: clearing a rule', () => {
     const f = await setup();
     const id = await dynamicGroupWithPins(f);
 
-    const res = await call(f, 'PATCH', `/groups/${id}`, { type: 'static', filterConditions: null });
+    const res = await patchConfirmingReview(f, `/groups/${id}`, { type: 'static', filterConditions: null });
     expect(res.status).toBe(200);
     expect(await members(id)).toEqual(sorted([f.web1, f.db1]));
   });
@@ -200,7 +226,7 @@ describe('device group save path: type changes', () => {
     const f = await setup();
     const id = await staticGroupWithStoredRule(f, WEB_RULE);
 
-    const res = await call(f, 'PATCH', `/groups/${id}`, { type: 'dynamic' });
+    const res = await patchConfirmingReview(f, `/groups/${id}`, { type: 'dynamic' });
     expect(res.status).toBe(200);
     expect(res.body.data.filterFieldsUsed).toEqual(['hostname']);
     expect(await members(id)).toEqual(sorted([f.web1, f.web2]));
@@ -221,13 +247,13 @@ describe('device group save path: type changes', () => {
     const f = await setup();
     const id = await staticGroupWithStoredRule(f, WEB_RULE);
 
-    const toDynamic = await call(f, 'PATCH', `/devices/groups/${id}`, { type: 'dynamic' });
+    const toDynamic = await patchConfirmingReview(f, `/devices/groups/${id}`, { type: 'dynamic' });
     expect(toDynamic.status).toBe(200);
     expect(toDynamic.body.filterFieldsUsed).toEqual(['hostname']);
     expect(await members(id)).toEqual(sorted([f.web1, f.web2]));
 
     expect((await call(f, 'POST', `/groups/${id}/devices/${f.db1}/pin`)).status).toBe(201);
-    const toStatic = await call(f, 'PATCH', `/devices/groups/${id}`, { type: 'static' });
+    const toStatic = await patchConfirmingReview(f, `/devices/groups/${id}`, { type: 'static' });
     expect(toStatic.status).toBe(200);
     expect(await members(id)).toEqual([f.db1]);
 
@@ -257,7 +283,9 @@ describe('device group save path: groups that reference the saved group', () => 
     const parent = await call(f, 'POST', '/groups', { name: unique('parent'), type: 'dynamic', filterConditions: memberOf(child.body.data.id) });
     expect(await members(parent.body.data.id)).toEqual(sorted([f.web1, f.web2, f.db1]));
 
-    expect((await call(f, 'PATCH', `/groups/${child.body.data.id}`, { filterConditions: WEB_RULE })).status).toBe(200);
+    // The assistant cannot confirm a review change (#13824 A5); this case uses a rule that stays out of review.
+    await dbHostRunsLinux(f);
+    expect((await call(f, 'PATCH', `/groups/${child.body.data.id}`, { filterConditions: NOT_LINUX_RULE })).status).toBe(200);
     expect(await members(parent.body.data.id)).toEqual(sorted([f.web1, f.web2]));
 
     const cleared = await runTool(f.auth, { action: 'update', groupId: child.body.data.id, filterConditions: null });
@@ -272,7 +300,9 @@ describe('device group save path: groups that reference the saved group', () => 
     const grandparent = await call(f, 'POST', '/groups', { name: unique('grandparent'), type: 'dynamic', filterConditions: memberOf(parent.body.data.id) });
     expect(await members(grandparent.body.data.id)).toEqual(sorted([f.web1, f.web2, f.db1]));
 
-    const viaTool = await runTool(f.auth, { action: 'update', groupId: child.body.data.id, filterConditions: WEB_RULE });
+    // The assistant cannot confirm a review change (#13824 A5); this case uses a rule that stays out of review.
+    await dbHostRunsLinux(f);
+    const viaTool = await runTool(f.auth, { action: 'update', groupId: child.body.data.id, filterConditions: NOT_LINUX_RULE });
     expect(viaTool.error).toBeUndefined();
     expect(await members(parent.body.data.id)).toEqual(sorted([f.web1, f.web2]));
     expect(await members(grandparent.body.data.id)).toEqual(sorted([f.web1, f.web2]));
@@ -295,7 +325,7 @@ describe('device group save path: groups that reference the saved group', () => 
       ] },
     }).where(eq(deviceGroups.id, a.body.data.id)));
 
-    const res = await call(f, 'PATCH', `/groups/${child.body.data.id}`, { filterConditions: WEB_RULE });
+    const res = await patchConfirmingReview(f, `/groups/${child.body.data.id}`, { filterConditions: WEB_RULE });
     expect(res.status).toBe(200);
     expect(await members(b.body.data.id)).toEqual(await members(a.body.data.id));
   }, 30_000);

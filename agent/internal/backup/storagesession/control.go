@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 // providers: the validated descriptor, the agent credential, the lease and
 // its renewal, and the "session lost" state. Safe for concurrent use.
 type sessionControl struct {
+	budget  seedBudget
 	base    context.Context
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -56,6 +58,8 @@ type sessionControl struct {
 	// the control plane last admitted one of its calls (see throttleWait):
 	// the union of the waits in this throttled stretch. Every wait charged
 	// so far ends no later than throttleUntil.
+	headNext        time.Time
+	headRate        int
 	paceMu          sync.Mutex
 	paceInterval    time.Duration // 0 = unpaced
 	paceAllowance   time.Duration
@@ -131,7 +135,10 @@ func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (ti
 	backoff := retryInitialDelay << min(attempt, 6)
 	backoff += time.Duration(rand.Int64N(int64(backoff)/2 + 1))
 	backoff = min(backoff, throttleMaxBackoff)
-	wait := max(retryAfter, backoff)
+	return c.chargeThrottle(max(retryAfter, backoff))
+}
+
+func (c *sessionControl) chargeThrottle(wait time.Duration) (time.Duration, error) {
 	c.throttleMu.Lock()
 	defer c.throttleMu.Unlock()
 	until := c.now().Add(wait)
@@ -343,9 +350,74 @@ func (c *sessionControl) endpoint(op string) string {
 	return u.String()
 }
 
+// Reserve a send time across all concurrent batches, including retries.
+// Older brokers share the URL bucket. Slow down after their first 429.
+func (c *sessionControl) paceHead(ctx context.Context, n int) error {
+	c.paceMu.Lock()
+	if c.headRate == 0 {
+		c.paceMu.Unlock()
+		return nil
+	}
+	now := time.Now()
+	wait := c.headNext.Sub(now)
+	if wait < 0 {
+		c.headNext = now
+	}
+	c.headNext = c.headNext.Add(time.Second * time.Duration(n) / time.Duration(c.headRate))
+	c.paceMu.Unlock()
+
+	if wait > 0 {
+		return paceSleep(ctx, wait)
+	}
+	return nil
+}
+
+func (c *sessionControl) observeHead(resp *http.Response, n int) {
+	rate, err := strconv.Atoi(resp.Header.Get("X-Breeze-Head-Objects-Per-Second"))
+	separate := err == nil && rate > 0
+	rate = min(rate, 1000)
+	c.paceMu.Lock()
+	defer c.paceMu.Unlock()
+	if !separate {
+		if resp.StatusCode != http.StatusTooManyRequests || c.headRate != 0 {
+			return
+		}
+		rate = 100
+	}
+	if c.headRate != rate {
+		c.headRate = rate
+		c.headNext = time.Now().Add(time.Second * time.Duration(n) / time.Duration(rate))
+	}
+	if separate {
+		c.budget.mu.Lock()
+		c.budget.separateHeads = true
+		c.budget.mu.Unlock()
+	}
+}
+
+// Only the HEAD bucket reports a precise delay and guarantees that the
+// request spent no call. Older brokers can charge even a refused request.
+func headRetryAfter(h http.Header) time.Duration {
+	ms, err := strconv.ParseInt(h.Get("X-Retry-After-Ms"), 10, 32)
+	rate, _ := strconv.Atoi(h.Get("X-Breeze-Head-Objects-Per-Second"))
+	if err != nil || ms <= 0 || rate <= 0 {
+		return 0
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 // controlRequest performs one authenticated control-plane POST.
 func (c *sessionControl) controlRequest(ctx context.Context, op string, body any) (*http.Response, error) {
+	head, isHead := body.(headBody)
+	if isHead {
+		if err := c.paceHead(ctx, len(head.Keys)); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.pace(ctx); err != nil {
+		return nil, err
+	}
+	if err := c.sessionLost(); err != nil {
 		return nil, err
 	}
 	raw, err := json.Marshal(body)
@@ -360,8 +432,20 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.creds.AgentToken)
 	req.Header.Set(SessionHeader, c.desc.Token)
+	var charge seedCharge
+	if c.desc.Scope == ScopeSnapshotWrite {
+		if err := c.reserveSeedRequest(op, body, &charge); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := c.control.Do(req)
 	if err == nil {
+		if isHead {
+			c.observeHead(resp, len(head.Keys))
+			if resp.StatusCode == http.StatusTooManyRequests && headRetryAfter(resp.Header) > 0 {
+				c.budget.refundHead(charge)
+			}
+		}
 		c.observeServerDate(resp.Header.Get("Date"), c.now())
 		if op != renewOp && admittedStatus(resp.StatusCode) {
 			c.controlCallAdmitted()
@@ -373,14 +457,37 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 // TimeUntilDeadline implements providers.SessionWindow: the time left before
 // the session's deadline, on the control plane's clock (see serverNow).
 func (c *sessionControl) TimeUntilDeadline() time.Duration {
-	return c.desc.deadline.Sub(c.serverNow())
+	deadline := c.desc.deadline
+	if c.rollingRead() {
+		// Only a successful renewal from the control plane extends a read.
+		c.leaseMu.Lock()
+		if c.leaseExpiresAt.After(deadline) {
+			deadline = c.leaseExpiresAt
+		}
+		c.leaseMu.Unlock()
+	}
+	return deadline.Sub(c.serverNow())
+}
+
+func (c *sessionControl) rollingRead() bool {
+	return c.desc.Scope == "" && c.desc.RollingDeadline && c.canRenew
 }
 
 func (c *sessionControl) checkDeadline() error {
-	if !c.serverNow().Before(c.desc.deadline) {
+	if c.TimeUntilDeadline() <= 0 {
 		return c.markLost(errors.New("session deadline has passed"))
 	}
 	return nil
+}
+
+// A concurrent renewal may have succeeded during the last attempt.
+func (c *sessionControl) lostIfExpired(err error) error {
+	c.leaseMu.Lock()
+	defer c.leaseMu.Unlock()
+	if !c.leaseExpiresAt.IsZero() && !c.serverNow().Before(c.leaseExpiresAt) {
+		return c.markLost(err)
+	}
+	return err
 }
 
 // ensureLease renews the lease once less than a third of it remains, judged
@@ -423,7 +530,10 @@ func (c *sessionControl) ensureLeaseAt(ctx context.Context, force bool) error {
 			return err
 		}
 		if attempt >= transientMaxAttempts {
-			return sessionErr("the lease has lapsed and could not be renewed after %d attempts", attempt)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return c.lostIfExpired(sessionErr("Breeze could not renew the expired backup session after %d attempts. The backup will stop.", attempt))
 		}
 		slog.Warn("storage session: lease has lapsed and its renew failed; retrying before any other call",
 			"sessionId", c.desc.SessionID, "attempt", attempt, "wait", wait.String())
@@ -470,6 +580,9 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 		return c.renewNotBefore.Sub(now), nil
 	}
 	resp, err := c.controlRequest(ctx, renewOp, map[string]any{})
+	if seedLimit(err) {
+		return 0, err
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, fmt.Errorf("storage session: renew cancelled: %w", ctx.Err())
@@ -481,13 +594,17 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 	switch status := resp.StatusCode; {
 	case status == http.StatusOK:
 		var wire struct {
-			ExpiresAt string `json:"expiresAt"`
+			ExpiresAt string          `json:"expiresAt"`
+			Usage     json.RawMessage `json:"usage"`
 			// ExpiresIn, when present, is the lease's remaining lifetime in
 			// whole seconds; it needs no clock agreement at all.
 			ExpiresIn *int64 `json:"expiresIn"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&wire); err != nil {
 			return backoff(renewFailureBackoff), nil
+		}
+		if wire.Usage != nil && c.desc.Scope == ScopeSnapshotWrite {
+			c.budget.observeUsage(wire.Usage)
 		}
 		now = c.serverNow() // the answer may have taught the skew
 		expiresAt, err := time.Parse(time.RFC3339, wire.ExpiresAt)
@@ -497,7 +614,7 @@ func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff boo
 		if err != nil || !expiresAt.After(now) {
 			return backoff(renewFailureBackoff), nil
 		}
-		if expiresAt.After(c.desc.deadline) {
+		if !c.rollingRead() && expiresAt.After(c.desc.deadline) {
 			expiresAt = c.desc.deadline
 		}
 		c.leaseExpiresAt = expiresAt

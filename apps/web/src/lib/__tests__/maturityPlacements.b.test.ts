@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import backup from '../../locales/en/backup.json';
 
 // Source-reference assertions for Beta placements with no render harness: the
 // two `.astro` headers. They prove the placement exists, not that it renders.
@@ -9,11 +10,12 @@ const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), '
 describe('Beta label placements without a render harness', () => {
   it.each([
     ['pages/settings/connected-apps.astro', 'mcp_oauth'],
+    // The title above the tabs is the area's, so the page's own label stands in its first row.
     ['pages/alerts/correlations.astro', 'alert_correlations'],
-  ])('%s h1 carries %s through the Astro badge', (path, key) => {
+  ])('%s heading carries %s through the Astro badge', (path, key) => {
     const source = read(path);
     expect(source).toMatch(/import MaturityBadge from '[./]+components\/shared\/MaturityBadge\.astro';/);
-    const heading = source.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? '';
+    const heading = source.match(/<(h1|PageHeader|TabIntro)\b[\s\S]*?<\/\1>/)?.[0] ?? '';
     expect(heading).toContain(`<MaturityBadge feature="${key}"`);
   });
 });
@@ -45,7 +47,8 @@ describe('one Beta badge per feature on a screen', () => {
     const src = component('dr/DRDashboard.tsx');
     expect(badgeCount(src, 'dr_plans')).toBe(1);
     expect(src).not.toMatch(/<MaturityBadge[^>]*variant="banner"/);
-    expect(src).toContain('Disaster Recovery orchestration is in early access');
+    expect(src).toContain("t('dRDashboard.earlyAccess')");
+    expect(backup.dRDashboard.earlyAccess).toContain('Disaster Recovery orchestration is in early access');
   });
 });
 

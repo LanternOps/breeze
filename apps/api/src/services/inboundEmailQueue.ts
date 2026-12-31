@@ -1,4 +1,5 @@
 import { Queue } from 'bullmq';
+import { bullmqJobId, enqueueOrReplaceStale } from './bullmqUtils';
 import { getBullMQConnection } from './redis';
 import type { NormalizedInboundEmail } from './inboundEmail/types';
 
@@ -24,15 +25,28 @@ export interface MailboxGenerationContext {
   consentAttemptId: string;
 }
 
+/** The message is stored (services/inboundEmail/intake.ts); the job is a wake-up that names its row. */
+export interface StoredInboundEmailJob {
+  intakeId: string;
+}
+
+/** A job queued before mail was stored: it holds the only copy of the message. */
 export interface InboundEmailJobData {
   email: NormalizedInboundEmail;
   mailboxGeneration?: MailboxGenerationContext;
 }
 
-/** Generic providers retain the raw-email shape for rolling compatibility.
- * Generation-bound polled-mailbox jobs use the wrapped contract; old consumers
- * fail closed on that unfamiliar shape instead of ingesting it without a lock. */
-export type InboundEmailQueueJob = InboundEmailJobData | NormalizedInboundEmail;
+/** The two older shapes (wrapped for mailbox mail, the bare message for the
+ * webhook) are still read, for jobs that wait or failed across an upgrade. */
+export type InboundEmailQueueJob = StoredInboundEmailJob | InboundEmailJobData | NormalizedInboundEmail;
+
+export function isStoredInboundEmailJob(data: InboundEmailQueueJob): data is StoredInboundEmailJob {
+  return 'intakeId' in data;
+}
+
+export function unwrapInboundEmailJob(data: InboundEmailJobData | NormalizedInboundEmail): InboundEmailJobData {
+  return 'email' in data ? data : { email: data };
+}
 
 let queue: Queue<InboundEmailQueueJob> | null = null;
 
@@ -45,24 +59,39 @@ export function getInboundEmailQueue(): Queue<InboundEmailQueueJob> {
   return queue;
 }
 
+/** Longest a caller waits on Redis to queue a stored message. */
+export const INBOUND_WAKE_TIMEOUT_MS = 2_000;
+
 /**
- * Fire-and-forget: Redis outage must never fail the provider's webhook request
- * (returning non-2xx causes the provider to retry). The caller is responsible
- * for returning 503 if this throws so the provider can retry.
+ * Queue one stored message for processing. Never throws and never waits long (the
+ * shared Redis client retries a lost connection for ever): the message is safe in
+ * Postgres, and the regular pass queues it again. One job per message, so queueing
+ * it twice is harmless. Returns whether it was queued.
  */
-export async function enqueueInboundEmail(
-  email: NormalizedInboundEmail,
-  mailboxGeneration?: MailboxGenerationContext,
-): Promise<void> {
-  const data: InboundEmailQueueJob = mailboxGeneration
-    ? { email, mailboxGeneration }
-    : email;
-  await getInboundEmailQueue().add('process', data, {
-    removeOnComplete: { count: 200 },
-    removeOnFail: { count: 500 },
-    // Provider will retry the webhook on 5xx, so worker retries are conservative —
-    // keep idempotency cheap; processInboundEmail has its own dedup guard.
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 3000 }
-  });
+export async function queueStoredInboundEmail(intakeId: string): Promise<boolean> {
+  const data: StoredInboundEmailJob = { intakeId };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      enqueueOrReplaceStale(getInboundEmailQueue() as Queue, 'process', bullmqJobId('inbound-email', intakeId), data, {
+        // The row is the record of the work, so a finished or failed job keeps nothing.
+        removeOnComplete: true,
+        removeOnFail: true,
+        // Quick retries for a short fault; the regular pass takes over after them.
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 3000 },
+      }, '[InboundEmail]'),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('queueing timed out')), INBOUND_WAKE_TIMEOUT_MS);
+      }),
+    ]);
+    return true;
+  } catch (err) {
+    console.warn('[InboundEmail] stored message not queued; the regular pass takes it', {
+      intakeId, err: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

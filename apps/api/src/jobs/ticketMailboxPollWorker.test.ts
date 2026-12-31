@@ -70,7 +70,8 @@ vi.mock('../services/ticketMailbox/normalizeGraphMessage', () => ({
 vi.mock('../services/ticketMailbox/arcSeal', () => ({
   evaluateTrustedArc: vi.fn(async () => undefined),
 }));
-vi.mock('../services/inboundEmailQueue', () => ({ enqueueInboundEmail: vi.fn(async () => {}) }));
+vi.mock('../services/inboundEmail/intake', () => ({ acceptInboundEmail: vi.fn(async () => {}) }));
+vi.mock('../services/inboundEmail/intakeRun', () => ({ runInboundIntakePass: vi.fn(async () => {}) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 
 import {
@@ -86,7 +87,8 @@ import {
 } from '../services/ticketMailbox/connectionService';
 import { getMailboxToken } from '../services/ticketMailbox/mailboxToken';
 import { GraphSweepBudgetError, listInboxDelta, markRead } from '../services/ticketMailbox/graphMailClient';
-import { enqueueInboundEmail } from '../services/inboundEmailQueue';
+import { acceptInboundEmail } from '../services/inboundEmail/intake';
+import { runInboundIntakePass } from '../services/inboundEmail/intakeRun';
 import { evaluateTrustedArc } from '../services/ticketMailbox/arcSeal';
 import { normalizeGraphMessage } from '../services/ticketMailbox/normalizeGraphMessage';
 import { captureException } from '../services/sentry';
@@ -96,6 +98,7 @@ import {
   GRAPH_POLL_MIN_MAILBOX_START_MS,
   GRAPH_POLL_PASS_BUDGET_MS,
   runMailboxSweep,
+  runMailboxTick,
   initializeTicketMailboxPollWorker,
   shutdownTicketMailboxPollWorker,
 } from './ticketMailboxPollWorker';
@@ -111,6 +114,27 @@ const conn = (over: Partial<any> = {}) => ({
   eligibleAfter: null, baselineCompletedAt: null, ...over,
 });
 
+describe('runMailboxTick (#15358)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('finishes stored mail first, then polls', async () => {
+    vi.mocked(listConnectedMailboxes).mockResolvedValue([]);
+    await runMailboxTick();
+    expect(runInboundIntakePass).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runInboundIntakePass).mock.invocationCallOrder[0]!)
+      .toBeLessThan(vi.mocked(listConnectedMailboxes).mock.invocationCallOrder[0]!);
+  });
+
+  it('polls also when the pass over stored mail fails', async () => {
+    const fault = new Error('pass failed');
+    vi.mocked(runInboundIntakePass).mockRejectedValueOnce(fault);
+    vi.mocked(listConnectedMailboxes).mockResolvedValue([]);
+    await runMailboxTick();
+    expect(captureException).toHaveBeenCalledWith(fault);
+    expect(listConnectedMailboxes).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('runMailboxSweep', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -124,14 +148,14 @@ describe('runMailboxSweep', () => {
     expect(markRead).not.toHaveBeenCalled();
   });
 
-  it('enqueues each new message, marks it read, then persists the new deltaLink', async () => {
+  it('stores each new message, marks it read, then persists the new deltaLink', async () => {
     vi.mocked(listConnectedMailboxes).mockResolvedValue([conn()] as any);
     vi.mocked(listInboxDelta).mockResolvedValue({ messages: [{ id: 'm1' }, { id: 'm2' }], deltaLink: 'delta-new' } as any);
 
     await runMailboxSweep();
 
-    expect(enqueueInboundEmail).toHaveBeenCalledTimes(2);
-    expect(enqueueInboundEmail).toHaveBeenNthCalledWith(
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(2);
+    expect(acceptInboundEmail).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ providerMessageId: 'm1' }),
       {
@@ -147,9 +171,45 @@ describe('runMailboxSweep', () => {
       expect.objectContaining({ id: 'c1', consentAttemptId: conn().consentAttemptId }),
       STORED_CURSOR, 'delta-new', expect.any(Date), expect.anything(),
     );
-    const enqueueOrder = vi.mocked(enqueueInboundEmail).mock.invocationCallOrder[0]!;
+    const storeOrder = vi.mocked(acceptInboundEmail).mock.invocationCallOrder[0]!;
+    const markOrder = vi.mocked(markRead).mock.invocationCallOrder[0]!;
     const cursorOrder = vi.mocked(updateDeltaCursor).mock.invocationCallOrder[0]!;
-    expect(enqueueOrder).toBeLessThan(cursorOrder);
+    expect(storeOrder).toBeLessThan(markOrder);
+    expect(storeOrder).toBeLessThan(cursorOrder);
+  });
+
+  it('stores a page oldest first, whatever order Graph lists it in (#15358)', async () => {
+    vi.mocked(listConnectedMailboxes).mockResolvedValue([conn()] as any);
+    vi.mocked(listInboxDelta).mockResolvedValue({
+      messages: [
+        { id: 'reply-2', receivedDateTime: '2026-12-27T10:02:00Z' },
+        { id: 'reply-1', receivedDateTime: '2026-12-27T10:01:00Z' },
+        { id: 'first', receivedDateTime: '2026-12-27T10:00:00Z' },
+      ],
+      deltaLink: 'delta-new',
+    } as any);
+
+    await runMailboxSweep();
+
+    expect(vi.mocked(acceptInboundEmail).mock.calls.map(([email]) => email.providerMessageId)).toEqual(['first', 'reply-1', 'reply-2']);
+    expect(updateDeltaCursor).toHaveBeenCalledWith(
+      expect.anything(), STORED_CURSOR, 'delta-new', expect.any(Date), new Date('2026-12-27T10:02:00Z'),
+    );
+  });
+
+  it('a message that cannot be stored stays unread, and neither it nor the cursor moves (#15358)', async () => {
+    vi.mocked(listConnectedMailboxes).mockResolvedValue([conn()] as any);
+    vi.mocked(listInboxDelta).mockResolvedValue({ messages: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }], deltaLink: 'delta-new' } as any);
+    vi.mocked(acceptInboundEmail).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('database is down'));
+
+    await runMailboxSweep();
+
+    expect(vi.mocked(markRead).mock.calls.map((call) => call[2])).toEqual(['m1']);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(2);
+    expect(updateDeltaCursor).not.toHaveBeenCalled();
+    // It shows: on the mailbox card, and to operators.
+    expect(recordTransientPollFailure).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledTimes(1);
   });
 
   it("evaluates each message's ARC chain against the connection's sealers and passes the result on (#10862)", async () => {
@@ -178,7 +238,7 @@ describe('runMailboxSweep', () => {
 
     await runMailboxSweep();
 
-    expect(enqueueInboundEmail).not.toHaveBeenCalled();
+    expect(acceptInboundEmail).not.toHaveBeenCalled();
     expect(markRead).not.toHaveBeenCalled();
     expect(updateDeltaCursor).not.toHaveBeenCalled();
     expect(recordTransientPollFailure).toHaveBeenCalledTimes(1);
@@ -194,7 +254,7 @@ describe('runMailboxSweep', () => {
 
     await runMailboxSweep();
 
-    expect(enqueueInboundEmail).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
     expect(updateDeltaCursor).toHaveBeenCalledTimes(1);
   });
 
@@ -208,14 +268,14 @@ describe('runMailboxSweep', () => {
 
     await runMailboxSweep();
 
-    expect(enqueueInboundEmail).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
     expect(updateDeltaCursor).toHaveBeenCalledTimes(1);
   });
 
-  it('does not persist a cursor if enqueue throws (replay-safe)', async () => {
+  it('does not persist a cursor if storing throws (replay-safe)', async () => {
     vi.mocked(listConnectedMailboxes).mockResolvedValue([conn()] as any);
     vi.mocked(listInboxDelta).mockResolvedValue({ messages: [{ id: 'm1' }], deltaLink: 'delta-new' } as any);
-    vi.mocked(enqueueInboundEmail).mockRejectedValueOnce(new Error('redis down'));
+    vi.mocked(acceptInboundEmail).mockRejectedValueOnce(new Error('redis down'));
 
     await runMailboxSweep();
     expect(updateDeltaCursor).not.toHaveBeenCalled();
@@ -319,7 +379,7 @@ describe('runMailboxSweep', () => {
     } as any);
 
     await runMailboxSweep();
-    expect(enqueueInboundEmail).toHaveBeenCalledTimes(2);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(2);
     expect(updateDeltaCursor).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'c1' }), STORED_CURSOR, 'https://graph.microsoft.com/next-7', expect.any(Date), expect.any(Date),
     );
@@ -351,7 +411,7 @@ describe('runMailboxSweep', () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(enqueueInboundEmail).toHaveBeenCalledTimes(2);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(2);
     expect(markRead).not.toHaveBeenCalled();
     expect(updateDeltaCursor).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), STORED_CURSOR, 'delta-new', expect.any(Date), expect.any(Date));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('left messages unread'), { id: 'c1', count: 2, limit: 'pass_deadline' });
@@ -372,7 +432,7 @@ describe('runMailboxSweep', () => {
     const baselined = (over: Partial<any> = {}) => conn({
       deltaLink: STORED_CURSOR, eligibleAfter: FLOOR, baselineCompletedAt: new Date('2026-11-01T12:10:00Z'), ...over,
     });
-    const enqueuedIds = () => vi.mocked(enqueueInboundEmail).mock.calls.map(([email]) => email.providerMessageId);
+    const enqueuedIds = () => vi.mocked(acceptInboundEmail).mock.calls.map(([email]) => email.providerMessageId);
     const markedIds = () => vi.mocked(markRead).mock.calls.map((call) => call[2]);
 
     it('first poll of a backlog enqueues nothing, marks nothing read and stores the deltaLink', async () => {
@@ -383,7 +443,7 @@ describe('runMailboxSweep', () => {
 
       await runMailboxSweep();
 
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(markRead).not.toHaveBeenCalled();
       expect(updateDeltaCursor).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'c1' }), null, 'delta-baseline', expect.any(Date), expect.anything(),
@@ -417,7 +477,7 @@ describe('runMailboxSweep', () => {
       } as any);
       await runMailboxSweep();
 
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(updateDeltaCursor).toHaveBeenLastCalledWith(
         expect.objectContaining({ id: 'c1' }), null, 'https://graph.microsoft.com/next-2', expect.any(Date), expect.anything(),
         { skipped: 2, completed: false },
@@ -432,7 +492,7 @@ describe('runMailboxSweep', () => {
       await runMailboxSweep();
 
       expect(vi.mocked(listInboxDelta).mock.calls[1]![2]).toBe('https://graph.microsoft.com/next-2');
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(markRead).not.toHaveBeenCalled();
       expect(updateDeltaCursor).toHaveBeenLastCalledWith(
         expect.objectContaining({ id: 'c1' }), 'https://graph.microsoft.com/next-2', 'delta-baseline', expect.any(Date), expect.anything(),
@@ -482,7 +542,7 @@ describe('runMailboxSweep', () => {
 
       await runMailboxSweep();
 
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(updateDeltaCursor).not.toHaveBeenCalled();
       expect(resetDeltaCursor).not.toHaveBeenCalled();
       expect(setConnectedMailboxStatus).not.toHaveBeenCalled();
@@ -495,7 +555,7 @@ describe('runMailboxSweep', () => {
       } as any);
       await runMailboxSweep();
 
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(markRead).not.toHaveBeenCalled();
       expect(updateDeltaCursor).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'c1' }), null, 'delta-baseline', expect.any(Date), expect.anything(),
@@ -517,7 +577,7 @@ describe('runMailboxSweep', () => {
       await runMailboxSweep();
 
       expect(vi.mocked(listInboxDelta).mock.calls[1]![2]).toBe(resume);
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -533,7 +593,7 @@ describe('runMailboxSweep', () => {
 
       expect(resetDeltaCursor).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), STORED_CURSOR);
       expect(setConnectedMailboxStatus).not.toHaveBeenCalled();
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
 
       // The next sweep has no cursor but keeps its floor, so the whole inbox coming
       // back from the fresh delta imports only mail newer than connect.
@@ -608,7 +668,7 @@ describe('runMailboxSweep', () => {
 
       await runMailboxSweep();
 
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(updateDeltaCursor).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'c1' }), null, 'delta-baseline', expect.any(Date), expect.anything(),
       );
@@ -627,7 +687,7 @@ describe('runMailboxSweep', () => {
 
       expect(getMailboxToken).not.toHaveBeenCalled();
       expect(listInboxDelta).not.toHaveBeenCalled();
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(updateDeltaCursor).not.toHaveBeenCalled();
     });
 
@@ -638,7 +698,7 @@ describe('runMailboxSweep', () => {
       await runMailboxSweep();
 
       expect(listInboxDelta).not.toHaveBeenCalled();
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(captureException).toHaveBeenCalled();
     });
 
@@ -688,7 +748,7 @@ describe('runMailboxSweep', () => {
 
       expect((warned?.[1] as { count: number; messageIds: string[] }).count).toBe(30);
       expect((warned?.[1] as { count: number; messageIds: string[] }).messageIds).toHaveLength(20);
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
     });
 
     it('an expired resumeLink mid-baseline is cleared, and the re-walk is still a floored, counted baseline', async () => {
@@ -699,7 +759,7 @@ describe('runMailboxSweep', () => {
       await runMailboxSweep();
 
       expect(resetDeltaCursor).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), resume);
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
 
       vi.mocked(listConnectedMailboxes).mockResolvedValueOnce([connecting()] as any);
       vi.mocked(listInboxDelta).mockResolvedValueOnce({
@@ -735,7 +795,7 @@ describe('runMailboxSweep', () => {
       vi.mocked(listInboxDelta).mockResolvedValueOnce({
         messages: [backlog('old-1'), fresh('new-1'), backlog('old-2')], deltaLink: 'delta-baseline',
       } as any);
-      vi.mocked(enqueueInboundEmail).mockRejectedValueOnce(new Error('redis down'));
+      vi.mocked(acceptInboundEmail).mockRejectedValueOnce(new Error('redis down'));
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       await runMailboxSweep();
@@ -779,7 +839,7 @@ describe('runMailboxSweep', () => {
 
       await runMailboxSweep();
 
-      expect(enqueueInboundEmail).not.toHaveBeenCalled();
+      expect(acceptInboundEmail).not.toHaveBeenCalled();
       expect(updateDeltaCursor).not.toHaveBeenCalled();
     });
   });
@@ -1103,7 +1163,7 @@ describe('runMailboxSweep', () => {
     expect(isConnectedMailboxSnapshotCurrent).toHaveBeenCalledWith(expect.objectContaining({
       id: 'c1', consentAttemptId: conn().consentAttemptId,
     }));
-    expect(enqueueInboundEmail).not.toHaveBeenCalled();
+    expect(acceptInboundEmail).not.toHaveBeenCalled();
     expect(markRead).not.toHaveBeenCalled();
     expect(updateDeltaCursor).not.toHaveBeenCalled();
     expect(setConnectedMailboxStatus).not.toHaveBeenCalled();
@@ -1117,13 +1177,13 @@ describe('runMailboxSweep', () => {
       messages: [{ id: 'm1' }, { id: 'm2' }],
       deltaLink: 'stale-delta',
     } as any);
-    vi.mocked(enqueueInboundEmail).mockReturnValueOnce(enqueuePaused);
+    vi.mocked(acceptInboundEmail).mockReturnValueOnce(enqueuePaused);
     vi.mocked(isConnectedMailboxSnapshotCurrent)
       .mockResolvedValueOnce(true)
       .mockResolvedValueOnce(false);
 
     const sweep = runMailboxSweep();
-    await vi.waitFor(() => expect(enqueueInboundEmail).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(acceptInboundEmail).toHaveBeenCalledOnce());
     // The lifecycle disable commits while the first message is being enqueued.
     // The worker must recheck the exact generation before the irreversible
     // Microsoft markRead side effect and before handling another message.
@@ -1132,7 +1192,7 @@ describe('runMailboxSweep', () => {
 
     expect(isConnectedMailboxSnapshotCurrent).toHaveBeenCalledTimes(2);
     expect(markRead).not.toHaveBeenCalled();
-    expect(enqueueInboundEmail).toHaveBeenCalledTimes(1);
+    expect(acceptInboundEmail).toHaveBeenCalledTimes(1);
     expect(updateDeltaCursor).not.toHaveBeenCalled();
   });
 });

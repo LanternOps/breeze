@@ -38,6 +38,13 @@ vi.mock('../../services/configurationPolicy', () => ({
   previewEffectiveConfig: previewEffectiveConfigMock,
 }));
 
+const { describeAppliedRestrictionsMock } = vi.hoisted(() => ({
+  describeAppliedRestrictionsMock: vi.fn(async () => ({})),
+}));
+vi.mock('../../services/effectiveConfigRestrictions', () => ({
+  describeAppliedRestrictions: describeAppliedRestrictionsMock,
+}));
+
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => next()),
   requireScope: vi.fn(() => (c: any, next: any) => next()),
@@ -193,6 +200,43 @@ describe('GET /effective/:deviceId policyOwners', () => {
     expect(policyIdsAsked).toHaveLength(1);
   });
 
+  it('GET /effective/:deviceId shows a restricting row: who restricts, through which group, and what the device gets', async () => {
+    const restricting = { ...feature('remote_access', PARTNER_POLICY, 'device_group'), sourceTargetId: 'grp-1' };
+    const effective = {
+      deviceId: DEVICE_ID,
+      features: { remote_access: feature('remote_access', ORG_POLICY) },
+      restrictOnlyFeatures: { remote_access: restricting },
+      inheritanceChain: [
+        { level: 'organization', targetId: 't', policyId: ORG_POLICY, policyName: 'Org', priority: 0, featureTypes: ['remote_access'] },
+      ],
+    };
+    resolveEffectiveConfigMock.mockResolvedValue(effective);
+    const described = {
+      remote_access: {
+        featureType: 'remote_access',
+        sourcePolicyId: PARTNER_POLICY,
+        sourcePolicyName: 'P',
+        sourceLevel: 'device_group',
+        sourceTargetId: 'grp-1',
+        sourceTargetName: 'Kiosks',
+        appliedSettings: { webrtcDesktop: false },
+      },
+    };
+    describeAppliedRestrictionsMock.mockResolvedValueOnce(described);
+    tableResults.set('configurationPolicies', [
+      { id: ORG_POLICY, orgId: 'org-1', partnerId: null },
+      { id: PARTNER_POLICY, orgId: null, partnerId: 'partner-1' },
+    ]);
+
+    const res = await app.request(`/effective/${DEVICE_ID}`);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(describeAppliedRestrictionsMock).toHaveBeenCalledWith(expect.objectContaining({ deviceId: DEVICE_ID }));
+    expect(json.restrictions).toEqual(described);
+    // The restricting policy gets an owner entry, so the page can link it.
+    expect(json.policyOwners[PARTNER_POLICY]).toBe('partner');
+  });
+
   it('a row with neither an org nor a partner owner gets no key', async () => {
     resolveEffectiveConfigMock.mockResolvedValue({
       deviceId: DEVICE_ID,
@@ -227,5 +271,84 @@ describe('GET /effective/:deviceId policyOwners', () => {
     expect(json.policyOwners).toEqual({});
     // Nothing real to look up, so no owner query ran (a non-uuid in a uuid IN would error).
     expect(policyIdsAsked).toHaveLength(0);
+  });
+});
+
+describe('effective configuration routes are display-safe for organization scope', () => {
+  const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
+  const PARTNER_POLICY = '33333333-3333-4333-8333-333333333333';
+  const ORG_POLICY = '22222222-2222-4222-8222-222222222222';
+  let app: Hono;
+  let scope: 'organization' | 'partner';
+  const feature = (featureType: string, sourcePolicyId: string, inlineSettings: unknown) => ({
+    featureType, featurePolicyId: null, inlineSettings, sourceLevel: 'organization', sourceTargetId: 't',
+    sourcePolicyId, sourcePolicyName: 'P', sourcePriority: 0, inheritedFromPolicyId: null, inheritedFromPolicyName: null,
+  });
+  const config = () => ({
+    deviceId: DEVICE_ID,
+    features: {
+      automation: feature('automation', PARTNER_POLICY, { automations: [{ actions: [{ type: 'run_script', parameters: ['--token', 'abc'], scriptId: 's-1' }] }] }),
+      patch: feature('patch', ORG_POLICY, { command: 'org text' }),
+    },
+    restrictOnlyFeatures: {
+      remote_access: feature('remote_access', PARTNER_POLICY, { headers: { Authorization: 'x' }, webrtcDesktop: false }),
+    },
+    inheritanceChain: [],
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    scope = 'organization';
+    tableResults.clear();
+    tableResults.set('devices', [{ siteId: 'site-1' }]);
+    tableResults.set('configurationPolicies', [
+      { id: PARTNER_POLICY, orgId: null, partnerId: 'partner-1' },
+      { id: ORG_POLICY, orgId: 'org-1', partnerId: null },
+    ]);
+    selectMock.mockImplementation(() => ({
+      from: (table: { _name: string }) => {
+        const rows = tableResults.get(table._name) ?? [];
+        const whereResult = Object.assign(Promise.resolve(rows), { limit: () => Promise.resolve(rows) });
+        return { where: () => whereResult };
+      },
+    }));
+    resolveEffectiveConfigMock.mockResolvedValue(config());
+    previewEffectiveConfigMock.mockResolvedValue({ current: config(), proposed: config() });
+    app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('auth', { scope, orgId: scope === 'organization' ? 'org-1' : null, partnerId: 'partner-1', canAccessSite: () => true } as never);
+      await next();
+    });
+    app.route('/', resolutionRoutes);
+  });
+
+  it('GET /effective/:deviceId withholds parameters and headers of a partner-wide policy; the org policy stays in full', async () => {
+    const res = await app.request(`/effective/${DEVICE_ID}`);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    const action = json.features.automation.inlineSettings.automations[0].actions[0];
+    expect(action).not.toHaveProperty('parameters');
+    expect(action).toMatchObject({ type: 'run_script', scriptId: 's-1' });
+    expect(json.restrictOnlyFeatures.remote_access.inlineSettings).toEqual({ webrtcDesktop: false });
+    expect(json.features.patch.inlineSettings).toEqual({ command: 'org text' });
+  });
+
+  it('POST /effective/:deviceId/diff withholds them in both current and proposed', async () => {
+    const res = await app.request(`/effective/${DEVICE_ID}/diff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ add: [] }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain('--token');
+    expect(text).not.toContain('Authorization');
+    expect(text).toContain('org text');
+  });
+
+  it('a partner-scope reader gets them in full', async () => {
+    scope = 'partner';
+    const json = await (await app.request(`/effective/${DEVICE_ID}`)).json();
+    expect(json.features.automation.inlineSettings.automations[0].actions[0].parameters).toEqual(['--token', 'abc']);
   });
 });

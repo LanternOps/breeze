@@ -1,5 +1,6 @@
 import { isTerminalFlowRunStatus } from '@breeze/shared';
 import type { FlowRunStatus } from '@breeze/shared';
+import { formatNumber } from '../../lib/i18n/format';
 
 /** Compact duration: 850ms, 12s, 3m 05s, 2h 10m. Null/negative renders an em dash. */
 export function formatDurationMs(ms: number | null | undefined): string {
@@ -11,6 +12,14 @@ export function formatDurationMs(ms: number | null | undefined): string {
   const s = totalSec % 60;
   if (m < 60) return `${m}m ${String(s).padStart(2, '0')}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+/** A limit that a person set, in the largest unit that holds it whole: "1 hour", "90 seconds". */
+export function formatSeconds(seconds: number): string {
+  const [value, unit] = seconds > 0 && seconds % 3600 === 0
+    ? [seconds / 3600, 'hour']
+    : seconds > 0 && seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
+  return formatNumber(value, { style: 'unit', unit, unitDisplay: 'long' });
 }
 
 export function runDurationMs(run: { startedAt: string | null; finishedAt: string | null; status: FlowRunStatus }): number | null {

@@ -21,8 +21,9 @@ function stripOrgIdParam(): void {
  * Once the org list has loaded:
  * - the param names an org the user can see that is not the working org (or
  *   the user is in the fleet view) → switch to it through the shared
- *   `applyOrgSwitch` ritual, landing on `destination` (which drops the param),
- *   and the page island remounts under the new org;
+ *   `applyOrgSwitch` ritual, landing on `destination` (which drops the param;
+ *   a hash stays as far as the page keeps it across a switch), and the page
+ *   island remounts under the new org;
  * - it names the working org → no switch; the param is stripped in place;
  * - it names an org the user cannot see, or the org list failed to load → no
  *   switch, a warning toast says the page shows the current selection instead,
@@ -31,11 +32,15 @@ function stripOrgIdParam(): void {
  * Returns `true` while the page must hold its org-scoped fetches: the param
  * is still undecided, or a switch is under way. The param is read once, at
  * mount.
+ *
+ * `skip`, asked once at mount, leaves the param to another resolver: a site
+ * key in the hash names its own organization and wins (`useSiteFromHash`
+ * removes the param once the site resolves).
  */
-export function useOrgIdParamSwitch(destination: string): boolean {
+export function useOrgIdParamSwitch(destination: string, options: { skip?: () => boolean } = {}): boolean {
   const { t } = useTranslation('common');
   const [paramOrgId] = useState<string | null>(() =>
-    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('orgId'),
+    typeof window === 'undefined' || options.skip?.() ? null : new URLSearchParams(window.location.search).get('orgId'),
   );
   const [settled, setSettled] = useState(paramOrgId === null);
   const switching = useRef(false);
@@ -54,8 +59,12 @@ export function useOrgIdParamSwitch(destination: string): boolean {
       // navigation lands on the URL already showing (the router replaces
       // rather than pushes). Otherwise a `?orgId=` entry stays behind in
       // history and Back re-runs this switch.
-      replaceUrl(destination);
-      applyOrgSwitch(target.id, t('layout.org.toast.switched', { name: target.name }), destination).catch((err) => {
+      // A link with a hash (a filter) is switched in place: without a
+      // destination the page's own keepHashAcrossOrgSwitch provider decides
+      // what of the hash means the same in the other organization.
+      const { hash } = window.location;
+      replaceUrl(`${destination}${hash}`);
+      applyOrgSwitch(target.id, t('layout.org.toast.switched', { name: target.name }), hash ? undefined : destination).catch((err) => {
         // The selection already moved to the linked org; release the page so it
         // loads under it rather than holding a spinner on a failed navigation.
         console.error('[useOrgIdParamSwitch] org switch navigation failed', err);

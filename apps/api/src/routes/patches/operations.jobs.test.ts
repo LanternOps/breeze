@@ -49,6 +49,7 @@ vi.mock('../../db/schema', () => ({
     errorMessage: 'patchJobResults.errorMessage',
     rebootRequired: 'patchJobResults.rebootRequired',
     rebootedAt: 'patchJobResults.rebootedAt',
+    restartHoldReason: 'patchJobResults.restartHoldReason',
     createdAt: 'patchJobResults.createdAt',
   },
   patchRollbacks: { id: 'patchRollbacks.id' },
@@ -369,6 +370,30 @@ describe('GET /patches/jobs/:id', () => {
     const body = await res.json();
     expect(body.data.results).toEqual([{ id: 'r-in', deviceId: DEVICE_ID, status: 'completed' }]);
     vi.mocked(canAccessSite).mockImplementation(() => true);
+  });
+
+  // #13202 review: a restart held for BitLocker is recorded on the device's
+  // summary row (patch_id NULL, status completed). Without the reason in the
+  // projection that row reads as a plain success.
+  it('returns each result\'s restartHoldReason', async () => {
+    const jobRow = { id: JOB_ID, orgId: ORG_ID, name: 'Patch Tuesday', status: 'completed' };
+    const summaryRow = {
+      id: 'result-summary',
+      deviceId: DEVICE_ID,
+      patchId: null,
+      status: 'completed',
+      restartHoldReason: 'bitlocker_suspend_failed',
+    };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chain([jobRow]))
+      .mockReturnValueOnce(chain([summaryRow]));
+
+    const res = await mountApp(orgScopedAuth(ORG_ID)).request(`/patches/jobs/${JOB_ID}`);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.results).toEqual([summaryRow]);
+    const projection = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown> | undefined;
+    expect(projection).toMatchObject({ restartHoldReason: 'patchJobResults.restartHoldReason' });
   });
 
   it('rejects a malformed job id before hitting the database', async () => {

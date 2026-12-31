@@ -5,6 +5,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { useUnsavedForm } from './unsavedForms';
 
 /**
  * W06 (#3900) — Settings → Ticketing → Time Tracking.
@@ -128,6 +129,9 @@ export default function TimeTrackingSettingsCard() {
   const [approvalLoadFailed, setApprovalLoadFailed] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const form = JSON.stringify([enabled, minSession, mergeGap, locationEnabled, radius]);
+  const [savedForm, setSavedForm] = useState(form);
+  useUnsavedForm(form !== savedForm || JSON.stringify(approval) !== JSON.stringify(approvalBase));
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +149,10 @@ export default function TimeTrackingSettingsCard() {
             const loc = readLocationBlock(body.settings);
             setLocationEnabled(loc.enabled);
             setRadius(String(loc.defaultRadiusM));
+            setSavedForm(JSON.stringify([
+              block.enabled, String(block.minSessionSeconds), String(block.mergeGapMinutes),
+              loc.enabled, String(loc.defaultRadiusM),
+            ]));
           }
         } else if (!cancelled) {
           setLoadFailed(true);
@@ -239,6 +247,7 @@ export default function TimeTrackingSettingsCard() {
         successMessage: hasApprovalPatch ? undefined : t('timeTrackingSettingsCard.saved'),
         onUnauthorized: UNAUTHORIZED,
       });
+      setSavedForm(form);
       if (hasApprovalPatch) {
         const res = await runAction<{ data?: unknown }>({
           request: () =>
@@ -260,7 +269,7 @@ export default function TimeTrackingSettingsCard() {
     } finally {
       setSaving(false);
     }
-  }, [enabled, minSession, mergeGap, locationEnabled, radius, loadFailed, approval, approvalBase, approvalLoaded, canManagePartnerWide, t]);
+  }, [form, enabled, minSession, mergeGap, locationEnabled, radius, loadFailed, approval, approvalBase, approvalLoaded, canManagePartnerWide, t]);
 
   const approvalDisabled = !approvalLoaded || !canManagePartnerWide;
   const sourceBadge = (field: keyof ApprovalDraft, testId: string) => (

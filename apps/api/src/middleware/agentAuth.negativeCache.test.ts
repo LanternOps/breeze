@@ -46,6 +46,14 @@ vi.mock('../db/schema', () => ({
 vi.mock('../services', () => ({
   getRedis: vi.fn(),
   rateLimiter: vi.fn(),
+  refundRateLimitEntries: vi.fn(async () => true),
+}));
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
 }));
 
 vi.mock('../services/agentStorageSessionRateLimit', () => ({
@@ -122,6 +130,15 @@ type TestContext = Context & {
 const VALID_TOKEN = 'brz_valid_token';
 const OTHER_TOKEN = 'brz_other_token';
 
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function buildSelectMock(result: unknown[]) {
   const terminal = {
     where: vi.fn().mockReturnValue({
@@ -130,7 +147,9 @@ function buildSelectMock(result: unknown[]) {
   };
   vi.mocked(db.select).mockReturnValue({
     from: vi.fn().mockReturnValue({
-      innerJoin: vi.fn().mockReturnValue(terminal),
+      innerJoin: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue(preparedLookup(result)) }),
+      }),
       ...terminal,
     }),
   } as any);

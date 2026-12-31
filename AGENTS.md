@@ -13,6 +13,7 @@ This file holds rules and pointers. **The pointed-to docs are mandatory reading 
 | Running a scoped test or a contract/integration suite; deciding which CI job catches what | `docs/agents/testing.md` (conventions: `.claude/skills/breeze-testing/SKILL.md`) |
 | Touching `pages/settings/**` or a `*Settings*` component | `docs/agents/settings.md` |
 | Adding or changing a page, list, table, filter, tab strip or overlay in `apps/web` | `docs/agents/ui-coherence.md` (how it looks: `apps/web/DESIGN.md`) |
+| Changing Wisp's prompt, posts, home page or chat surface | `docs/agents/wisp-experience.md` |
 | Merging a PR, or deploying to the EU/US droplets | `docs/agents/merge-and-deploy.md` |
 | Bringing up / tearing down a local Docker stack | `docs/agents/local-stacks.md` (per-worktree: `.claude/skills/worktree-stack/SKILL.md`) |
 | Choosing a model | `docs/agents/model-routing.md` |
@@ -48,6 +49,12 @@ New config-ish tables (policies, templates, rules, windows, baselines) default t
 
 ### File Size Guideline
 Aim for files under ~500 lines, by judgment, not as a hard rule. Declarative files (`aiTools*.ts`, schemas) can run longer. Follow the `aiTools*.ts` pattern: a thin hub file plus per-domain files. Split route files by resource and services by domain. Do not proactively split working files just to meet a count.
+
+### Device lists
+Every device list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`); never draw device rows by hand. `no-new-device-tables.test.ts` enforces it.
+
+### Operations on several devices
+A feature that runs an operation on several devices reuses an existing run feature, or states in the PR why it needs its own tables. `deviceRunLedger.contract.test.ts` enforces it for new tables; its header says what it cannot see.
 
 ### URL State in Components
 Use `window.location.hash` for transient UI state (selected tab, selected list item) — see `DeviceDetails.tsx`, `OrganizationsPage.tsx`. Not query params.

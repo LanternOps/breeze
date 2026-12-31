@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('@/lib/permissions', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../layout/usePageItemName', () => ({ usePageItemName: () => undefined }));
 vi.mock('../devices/networkIsolation/ReleaseDialog', () => ({ default: () => <div data-testid="shared-release-dialog" /> }));

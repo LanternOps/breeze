@@ -1,3 +1,9 @@
+import {
+  destinationTestReason,
+  readLastDestinationTest,
+  type DestinationTestOutcome,
+  type DestinationTestReason,
+} from '../../services/backupDestinationTest';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
@@ -41,8 +47,7 @@ import { resolveScopedOrgId } from './helpers';
 import { canonicalizeS3CredentialFields, configSchema, configUpdateSchema, validateS3Details } from './schemas';
 import { assertSupportedBackupDestination, localDestinationTargetError } from '../../services/localStoreTargets';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 export const configsRoutes = new Hono();
 
 const CONFIG_DELETE_BLOCKERS: Array<[constraint: string, what: string]> = [
@@ -158,8 +163,9 @@ async function probeS3Config(rawDetails: Record<string, unknown>): Promise<void>
   // route, i.e. the most directly triggerable outbound primitive on the backup
   // surface. Validate up front so the operator gets an actionable message
   // instead of an opaque socket error. This is UX, not the enforcement —
-  // createGuardedS3Client below pins every connection at connect time, which is
-  // what actually closes the DNS-rebinding window.
+  // the agents of createGuardedS3Client below check the address again whenever
+  // they open a connection, so a name that resolves to a blocked address by
+  // then is still refused.
   //
   // The policy must match the one createGuardedS3Client applies, or a
   // self-hosted install pointed at LAN MinIO would fail here with an SSRF
@@ -231,9 +237,11 @@ configsRoutes.post(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const payload = c.req.valid('json');
     const details: Record<string, unknown> = { ...(payload.details ?? {}) };
     if (payload.provider === 's3') {
@@ -375,6 +383,8 @@ configsRoutes.patch(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const { id: configId } = c.req.valid('param');
     const payload = c.req.valid('json');
@@ -714,6 +724,7 @@ configsRoutes.post(
   let status: 'success' | 'failed' | 'unsupported' = 'success';
   let errorMessage: string | null = null;
   let capability: ProviderCapabilityStatus | null = null;
+  let reason: DestinationTestReason | null = null;
 
   try {
     if (row.provider === 'local') {
@@ -743,6 +754,7 @@ configsRoutes.post(
     }
   } catch (error) {
     status = 'failed';
+    reason = destinationTestReason(error);
     errorMessage = error instanceof Error ? error.message : 'Connection test failed';
     capability = {
       objectLock: {
@@ -755,9 +767,10 @@ configsRoutes.post(
   const [updated] = await db
     .update(backupConfigs)
     .set({
-      providerCapabilities: capability,
+      providerCapabilities: { ...capability, connection: { status, reason } satisfies DestinationTestOutcome },
+      // Not `updatedAt`: a test is not an edit of the destination, and a lost
+      // backup dispatch is offered again only while there was none.
       providerCapabilitiesCheckedAt: checkedAtDate,
-      updatedAt: new Date(),
     })
     .where(and(eq(backupConfigs.id, configId), eq(backupConfigs.orgId, orgId)))
     .returning();
@@ -768,6 +781,7 @@ configsRoutes.post(
     status,
     checkedAt,
     error: errorMessage,
+    reason,
     providerCapabilities: buildCapabilityState(checkedAt, capability),
     config: updated ? toConfigResponse(updated) : undefined,
   };
@@ -798,6 +812,7 @@ function toConfigResponse(row: typeof backupConfigs.$inferSelect) {
       checkedAt,
       (row.providerCapabilities as ProviderCapabilityStatus | null | undefined) ?? null,
     ),
+    lastTest: readLastDestinationTest(row.providerCapabilities, checkedAt),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

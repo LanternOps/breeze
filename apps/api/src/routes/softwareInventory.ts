@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
+import { SOFTWARE_POLICY_STATUSES, softwarePolicyStatusFilterSchema } from '@breeze/shared';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
@@ -15,8 +16,8 @@ import {
   searchInventoryNames,
 } from '../services/softwareInventoryPolicy';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+import { registerSoftwareInventoryBulkRoutes } from './softwareInventoryBulk';
 export const softwareInventoryRoutes = new Hono();
 const requireSoftwareInventoryRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -35,12 +36,19 @@ softwareInventoryRoutes.use('*', requireScope('organization', 'partner', 'system
 // ============================================
 
 const listQuerySchema = z.object({
+  siteId: z.string().guid().optional(),
   search: z.string().optional(),
   vendor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(50),
   offset: z.coerce.number().int().min(0).default(0),
   sortBy: z.enum(['name', 'vendor', 'deviceCount', 'lastSeen']).default('deviceCount'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
+  // Repeatable (`?policyStatus=blocked&policyStatus=no_policy`): the query
+  // validator hands one value as a string and repeats as an array.
+  policyStatus: z.preprocess(
+    (value) => (value === undefined || Array.isArray(value) ? value : [value]),
+    z.array(softwarePolicyStatusFilterSchema).max(SOFTWARE_POLICY_STATUSES.length).optional(),
+  ),
 });
 
 const approveSchema = z.object({
@@ -54,6 +62,7 @@ const denySchema = z.object({
 });
 
 const deviceDrilldownQuerySchema = z.object({
+  siteId: z.string().guid().optional(),
   vendor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -80,8 +89,11 @@ async function resolveInventoryWriteOrg(c: Context, auth: AuthContext): Promise<
     return c.json({ error: orgResult.error }, orgResult.status);
   }
   const { orgId } = orgResult;
-  // canAccessOrg is true for system scope: the holding org is never a target.
-  if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+  // Neither Breeze-managed org is a target: canAccessOrg is true for the
+  // holding org under system scope, and the Quick Support org is in every
+  // partner member's accessible set.
+  const managedOrg = await managedOrgRefusal(orgId);
+  if (managedOrg) return c.json(managedOrg, 409);
   return { orgId };
 }
 
@@ -188,6 +200,17 @@ softwareInventoryRoutes.post('/clear', requireSoftwareInventoryWrite, requireMfa
 });
 
 // ============================================
+// POST /bulk, POST /query/targets — many titles at once (#7947)
+// ============================================
+
+registerSoftwareInventoryBulkRoutes(softwareInventoryRoutes, {
+  requireRead: requireSoftwareInventoryRead,
+  requireWrite: requireSoftwareInventoryWrite,
+  resolveInventoryWriteOrg,
+  routeAudit,
+});
+
+// ============================================
 // GET /:name/devices — Device drill-down
 // ============================================
 
@@ -195,12 +218,13 @@ softwareInventoryRoutes.get('/:name/devices', requireSoftwareInventoryRead, zVal
   const auth = c.get('auth') as AuthContext;
   const perms = c.get('permissions') as UserPermissions | undefined;
   const softwareName = decodeURIComponent(c.req.param('name'));
-  const { vendor, limit, offset } = c.req.valid('query');
+  const { siteId, vendor, limit, offset } = c.req.valid('query');
 
   const result = await listInventoryDevices({
     auth,
     perms,
     orgId: c.req.query('orgId'),
+    siteId,
     softwareName,
     vendor,
     limit,

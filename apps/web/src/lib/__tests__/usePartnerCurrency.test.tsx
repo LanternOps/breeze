@@ -24,6 +24,26 @@ beforeEach(() => {
   resetPartnerCurrencyCache();
 });
 
+describe("usePartnerCurrency — the catalog's own answer", () => {
+  function CatalogProbe() {
+    return <span data-testid="catalog">{usePartnerCurrency(true, 'catalog').currency ?? 'null'}</span>;
+  }
+
+  it('reads the currency that GET /catalog sends, and not the partner record', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: [], partnerCurrencyCode: 'GBP' }));
+    render(<CatalogProbe />);
+    await waitFor(() => expect(screen.getByTestId('catalog').textContent).toBe('GBP'));
+    expect(fetchWithAuth.mock.calls).toEqual([['/catalog?limit=1']]);
+  });
+
+  it('a refused read of the partner record beside it does not answer for the catalog', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url === '/orgs/partners/me' ? jsonRes({ error: 'Forbidden' }, 403) : jsonRes({ data: [], partnerCurrencyCode: 'GBP' }));
+    const [partner, catalog] = await Promise.all([loadPartnerCurrency(), loadPartnerCurrency('catalog')]);
+    expect([partner, catalog]).toEqual([null, 'GBP']);
+  });
+});
+
 describe('usePartnerCurrency — cache + failure semantics (no USD fallback anywhere, review F8)', () => {
   it('resolves the partner currency from /orgs/partners/me and is explicitly loading until then', async () => {
     let resolve: (r: Response) => void = () => {};

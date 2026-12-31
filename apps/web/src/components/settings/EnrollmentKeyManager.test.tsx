@@ -2,9 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
+const AUTH = vi.hoisted(() => ({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(AUTH), { getState: () => AUTH }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -121,6 +124,9 @@ function routeFetch(list: Row[], sites: StoreSite[] = []) {
       try { body = JSON.parse(opts.body); } catch { /* non-JSON body */ }
     }
     calls.push({ url, method, body });
+    if (url.startsWith('/enrollment-keys/purge-expired') && method === 'GET') {
+      return Promise.resolve(jsonRes({ total: 2, expiredBefore: PAST, organizations: [{ orgId: 'org-1', name: 'Org One', count: 2 }] }));
+    }
     if (url.startsWith('/enrollment-keys/purge-expired') && method === 'POST') {
       return Promise.resolve(jsonRes({ success: true, deletedCount: 2 }));
     }
@@ -261,7 +267,8 @@ describe('EnrollmentKeyManager — delete expired', () => {
     expect(btn.disabled).toBe(false);
     fireEvent.click(btn);
 
-    // ConfirmDialog appears; confirm it.
+    // ConfirmDialog appears; confirm it once it has counted.
+    await screen.findByText(/2 expired enrollment keys/);
     fireEvent.click(await screen.findByTestId('confirm-delete-expired-keys'));
 
     await waitFor(() => {
@@ -927,8 +934,8 @@ describe('EnrollmentKeyManager — row installer download device count (#9615)',
 
   async function openInstallerDialog(platform: 'Windows (.msi)' | 'macOS (.zip)', row = 0) {
     await screen.findAllByText('Prod key');
-    fireEvent.click(screen.getAllByTitle('Download pre-configured installer')[row]);
-    fireEvent.click(screen.getByText(platform));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Download pre-configured installer' })[row]!);
+    fireEvent.click(await screen.findByRole('menuitem', { name: platform }));
     return (await screen.findByTestId('installer-device-count')) as HTMLInputElement;
   }
 

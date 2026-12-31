@@ -54,7 +54,7 @@ describe('webhook_deliveries retention (#9128)', () => {
   it('deletes only delivered/failed rows older than the window, never pending/retrying', async () => {
     pruneMock.mockResolvedValue({ deleted: 7, batches: 1, hasMore: false });
     const before = Date.now();
-    const result = await runWebhookDeliveryRetention({ retentionDays: 30 });
+    const result = await runWebhookDeliveryRetention({ retentionDays: 120 });
 
     expect(pruneMock).toHaveBeenCalledTimes(1);
     const opts = pruneMock.mock.calls[0]![0];
@@ -64,9 +64,9 @@ describe('webhook_deliveries retention (#9128)', () => {
     expect(flat(q.sql)).toContain('created_at <');
     expect(flat(q.sql)).not.toMatch(/pending|retrying/);
     const cutoff = Date.parse(q.params[0] as string);
-    expect(cutoff).toBeGreaterThanOrEqual(before - 30 * DAY_MS - 1000);
-    expect(cutoff).toBeLessThanOrEqual(Date.now() - 30 * DAY_MS + 1000);
-    expect(result).toMatchObject({ deleted: 7, retentionDays: 30, hasMore: false });
+    expect(cutoff).toBeGreaterThanOrEqual(before - 120 * DAY_MS - 1000);
+    expect(cutoff).toBeLessThanOrEqual(Date.now() - 120 * DAY_MS + 1000);
+    expect(result).toMatchObject({ deleted: 7, retentionDays: 120, hasMore: false });
     expect(recordRetentionRunMock).toHaveBeenCalledWith('webhook_delivery_retention', { rowsDeleted: 7, incomplete: false });
   });
 
@@ -84,7 +84,7 @@ describe('webhook_deliveries retention (#9128)', () => {
   });
 
   it('keeps the latest unrecovered attempted failure the health source still tracks', async () => {
-    await runWebhookDeliveryRetention({ retentionDays: 30 });
+    await runWebhookDeliveryRetention({ retentionDays: 120 });
     const sqlText = flat(new PgDialect().sqlToQuery(pruneMock.mock.calls[0]![0].where as SQL).sql);
     // A failed row is deletable only if: never attempted, a newer attempted failure
     // exists for the webhook, or the webhook has succeeded since.
@@ -94,7 +94,7 @@ describe('webhook_deliveries retention (#9128)', () => {
   });
 
   it('only lets a newer health-eligible failure replace tracked evidence', async () => {
-    await runWebhookDeliveryRetention({ retentionDays: 30 });
+    await runWebhookDeliveryRetention({ retentionDays: 120 });
     const sqlText = flat(new PgDialect().sqlToQuery(pruneMock.mock.calls[0]![0].where as SQL).sql);
     // An edited delivery can have earlier attempts but is excluded by health;
     // it must not make the actual last endpoint failure eligible for deletion.
@@ -110,7 +110,7 @@ describe('webhook_deliveries retention (#9128)', () => {
 
 
 it('preserves partner webhook failure evidence without requiring an organization owner', async () => {
-  await runWebhookDeliveryRetention({ retentionDays: 30 });
+  await runWebhookDeliveryRetention({ retentionDays: 120 });
   const sqlText = flat(new PgDialect().sqlToQuery(pruneMock.mock.calls.at(-1)![0].where as SQL).sql);
   expect(sqlText).toContain('FROM webhooks w WHERE w.id = webhook_deliveries.webhook_id AND w.last_success_at >');
   expect(sqlText).not.toMatch(/org_id|partner_id|JOIN organizations/);

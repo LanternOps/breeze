@@ -1,8 +1,16 @@
+import type { AccountingPushQuestionFacts } from '@breeze/shared';
+import type { BookInvoice } from './accountingInvoiceMatch';
 import type { PaymentMethod } from '@breeze/shared';
 import type { AccountingConnection, AccountingEnvironment } from './accountingConnectionService';
 
 export const ACCOUNTING_PROVIDER_IDS = ['quickbooks', 'xero'] as const;
 export type AccountingProviderId = typeof ACCOUNTING_PROVIDER_IDS[number];
+
+/**
+ * A company (realm) id named in a connect callback: digits only. It is placed
+ * in request paths, so anything else is refused before it reaches one.
+ */
+export const CALLBACK_REALM_ID_PATTERN = /^\d{1,32}$/;
 
 /**
  * What a provider implementation can do today (spec "Provider capabilities").
@@ -286,6 +294,51 @@ export interface AccountingPaymentPayload {
   pushGeneration: number;
 }
 
+export interface AccountingInvoicePushHooks {
+  /** Runs before each retried write of the same push (QuickBooks: the
+   *  DocNumber-less retry and the fresh-SyncToken retry), never before the
+   *  first. The coordinator rechecks its destination here; a throw stops the
+   *  push before the retry is sent. */
+  beforeRetry?: () => Promise<void>;
+  /** Runs right before each create leaves, after the rate limiter let it
+   *  through (#15344). The coordinator writes down that a create may exist from
+   *  here on; a throw stops the create. */
+  beforeCreate?: () => Promise<void>;
+  /** The provider refused that create for certain, so it made nothing. Not
+   *  called when the answer is missing or unclear. */
+  createRefused?: () => void;
+  /** Which of these remote ids belong to other Breeze invoices. */
+  linkedElsewhere?: LinkedElsewhere;
+  /**
+   * Set when an earlier create of this invoice was sent and never confirmed. The
+   * provider then looks for it first (accountingInvoiceMatch.ts): surely ours is
+   * linked as it stands, without a write, and anything unclear is a question.
+   */
+  earlierCreate?: {
+    /** So long ago that the provider may no longer recognise a repeat of that create. */
+    expired: boolean;
+    /** Nobody asked for this push, so "nothing found" after that time is a question as well. */
+    automatic: boolean;
+    /** A question about this invoice is open. Whatever the books show now, only an answer goes on to create. */
+    asked: boolean;
+  };
+  /** A person answered this question with "create a new one". Any other question is asked again. */
+  createDespite?: AccountingPushQuestionFacts;
+}
+
+export type LinkedElsewhere = (remoteIds: readonly string[]) => Promise<ReadonlySet<string>>;
+
+/** What identifies a pushed invoice in books that keep no Breeze id on it. */
+export interface RemoteInvoiceHint {
+  docNumber: string | null;
+  customerId: string | null;
+  currencyCode: string;
+  subtotal: string;
+  /** ISO date of the invoice. */
+  txnDate: string | null;
+  linkedElsewhere: LinkedElsewhere;
+}
+
 export interface AccountingFeeEntryHooks {
   /** Persist the send timestamp after acquiring a provider slot, immediately before HTTP. */
   beforeCreate?: () => Promise<void>;
@@ -482,6 +535,7 @@ export interface AccountingProvider {
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
     lineMappings: readonly AccountingInvoiceLineMapping[],
+    hooks?: AccountingInvoicePushHooks,
   ): Promise<InvoicePushResult>;
   voidInvoice(
     conn: AccountingConnection,
@@ -499,12 +553,17 @@ export interface AccountingProvider {
     invoice: Pick<AccountingInvoicePayload, 'currencyCode' | 'taxTotal' | 'lines'>,
   ): AccountingInvoicePreflightRefusal | null;
   /**
-   * OPTIONAL (Xero W04, refinement 22). The remote invoice a push of this Breeze
-   * invoice created, found by the provider's adoption key, or null. Lets a void
-   * reach a create whose response was lost. A provider without an adoption key
-   * for invoices (QuickBooks) declares none.
+   * OPTIONAL (Xero W04, refinement 22). The live remote invoice a push of this
+   * Breeze invoice created, or null. Lets a void reach a create whose response
+   * was lost. Xero goes by its adoption key (the Reference). QuickBooks keeps
+   * no Breeze id, so it goes by what accountingInvoiceMatch.ts compares, because a
+   * void cannot be taken back. Null means: the books do not show it. When an
+   * invoice there may be ours but that is not certain, it throws an
+   * `InvoicePushQuestion`, or `remote_unclear` when there is nothing to compare.
    */
-  findRemoteInvoice?(conn: AccountingConnection, invoiceId: string): Promise<{ id: string; remoteVersion?: string } | null>;
+  findRemoteInvoice?(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null>;
+  /** OPTIONAL (#15344). One invoice in the books by its id, or null: read again right before a person's "link this invoice". */
+  getRemoteInvoice?(conn: AccountingConnection, remoteId: string): Promise<BookInvoice | null>;
   /** Post or adopt a separate cash entry for an already collected or refunded processing fee. */
   postFeeEntry(conn: AccountingConnection, entry: AccountingFeeEntryPayload, hooks?: AccountingFeeEntryHooks): Promise<RemoteRef>;
   /**

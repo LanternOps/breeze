@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const publishEventMock = vi.fn(async (..._args: any[]) => 'event-id');
 const resolveAllBackupAssignedDevicesMock = vi.fn(async (..._args: any[]) => [] as any[]);
 const captureRecoveryAuthorizationSubjectMock = vi.fn();
@@ -33,8 +33,8 @@ vi.mock('../../services/recoveryAuthorizationSubject', () => ({
   authorizeQueuedRecoveryWork: (...args: unknown[]) => authorizeQueuedRecoveryWorkMock(...args),
 }));
 
-import { recomputeRecoveryReadinessForDevice, runBackupVerification, runScheduledBackupVerification, processBackupVerificationResult, timeoutStaleVerifications, listRecoveryReadiness, getBackupHealthSummary, toVerificationListItem } from './verificationService';
-import { backupJobs, backupSnapshots, backupVerifications, jobOrgById, verificationOrgById } from './store';
+import { recomputeRecoveryReadinessForDevice, runBackupVerification, runScheduledBackupVerification, processBackupVerificationResult, timeoutStaleVerifications, listBackupVerifications, listRecoveryReadiness, getBackupHealthSummary, toVerificationListItem } from './verificationService';
+import { backupJobs, backupSnapshots, backupVerifications, jobOrgById, snapshotOrgById, verificationOrgById } from './store';
 import { VERIFICATION_TIMEOUT_REASON_CODE, shortestVerificationTimeoutMs, verificationTimeoutReason } from './verificationTimeout';
 import { queueCommandForExecution } from '../../services/commandQueue';
 import { createAuditLogAsync } from '../../services/auditService';
@@ -522,6 +522,47 @@ describe('backup verification service', () => {
     expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(409);
   });
 
+  it('answers a device whose organization or partner is not active as its own 409 refusal, not as an enqueue failure', async () => {
+    const { BackupVerificationDispatchError, BackupVerificationTenantInactiveError } = await import('./verificationService');
+    const { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } = await import('../../services/tenantWorkEligibility');
+    const priorCount = backupVerifications.length;
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const err = await runBackupVerification({
+      orgId: 'org-123',
+      deviceId: 'dev-001',
+      verificationType: 'integrity',
+      source: 'test'
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BackupVerificationTenantInactiveError);
+    expect(err).toBeInstanceOf(BackupVerificationDispatchError);
+    expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(409);
+    expect((err as Error).message).toBe(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE);
+    expect(recordBackupDispatchFailure).not.toHaveBeenCalled();
+    expect(backupVerifications.length).toBe(priorCount);
+  });
+
+  it('keeps counting any other queue failure as an enqueue failure with its 502', async () => {
+    const { BackupVerificationDispatchError, BackupVerificationTenantInactiveError } = await import('./verificationService');
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'Failed to queue command' });
+
+    const err = await runBackupVerification({
+      orgId: 'org-123',
+      deviceId: 'dev-001',
+      verificationType: 'integrity',
+      source: 'test'
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BackupVerificationDispatchError);
+    expect(err).not.toBeInstanceOf(BackupVerificationTenantInactiveError);
+    expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(502);
+    expect(recordBackupDispatchFailure).toHaveBeenCalledWith('backup_verification', 'enqueue_failed');
+  });
+
   it('does not let a manual source string select scheduled system authority', async () => {
     vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
       command: { id: 'cmd-manual-source', status: 'sent' } as any,
@@ -540,6 +581,22 @@ describe('backup verification service', () => {
     const index = backupVerifications.findIndex((row) => row.id === verification.id);
     if (index >= 0) backupVerifications.splice(index, 1);
     verificationOrgById.delete(verification.id);
+  });
+
+  it('identifies a snapshot removed after scheduling without queuing a command', async () => {
+    const { BackupVerificationSnapshotUnavailable } = await import('./verificationService');
+    const job = backupJobs.find(row => row.id === 'job-001')!;
+    const original = job.snapshotId;
+    try {
+      job.snapshotId = 'removed';
+      await expect(runScheduledBackupVerification({
+        orgId: 'org-123', deviceId: job.deviceId, backupJobId: job.id,
+        verificationType: 'integrity', source: 'post-backup-integrity-check',
+      })).rejects.toBeInstanceOf(BackupVerificationSnapshotUnavailable);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    } finally {
+      job.snapshotId = original;
+    }
   });
 
   it('captures fixed scheduler authority and gates current device/snapshot lineage before dispatch', async () => {
@@ -898,8 +955,85 @@ describe('timeoutStaleVerifications', () => {
   });
 });
 
+describe('current failures, from memory', () => {
+  const jobIds: string[] = [];
+  const checkIds: string[] = [];
+  afterEach(() => {
+    for (const id of jobIds.splice(0)) { backupJobs.splice(backupJobs.findIndex((job) => job.id === id), 1); jobOrgById.delete(id); }
+    for (const id of checkIds.splice(0)) { backupVerifications.splice(backupVerifications.findIndex((row) => row.id === id), 1); verificationOrgById.delete(id); }
+  });
+  const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+  const file = { backupMode: 'file', backupType: 'file', featureLinkId: 'link-1', modeTargets: { paths: ['C:\\'], excludes: [] } };
+  const run = (id: string, doneDaysAgo: number, what: Partial<typeof backupJobs[number]>, checked: [string, number]) => {
+    backupJobs.push({
+      id, type: 'scheduled', deviceId: 'dev-mem', configId: 'c', status: 'completed',
+      completedAt: day(doneDaysAgo), createdAt: day(doneDaysAgo), updatedAt: day(doneDaysAgo), ...what,
+    });
+    jobOrgById.set(id, 'org-mem');
+    jobIds.push(id);
+    backupVerifications.push({
+      id: `check-${id}`, orgId: 'org-mem', deviceId: 'dev-mem', backupJobId: id, verificationType: 'integrity', status: checked[0],
+      startedAt: day(checked[1]), filesVerified: 0, filesFailed: 0, createdAt: day(checked[1]),
+    } as typeof backupVerifications[number]);
+    verificationOrgById.set(`check-${id}`, 'org-mem');
+    checkIds.push(`check-${id}`);
+  };
+
+  it.each<[string, boolean, Partial<typeof backupJobs[number]>, Partial<typeof backupJobs[number]>, number]>([
+    ['a newer job of the same thing', false, file, { ...file, modeTargets: { excludes: [], paths: ['C:\\'] } }, 8],
+    ['another kind on the device', true, { ...file, backupMode: 'mssql', backupType: 'database' }, file, 8],
+    ['another policy', true, file, { ...file, featureLinkId: 'link-2' }, 8],
+    ['other files', true, file, { ...file, modeTargets: { paths: ['D:\\'] } }, 8],
+    ['an older job that was checked later', true, file, file, 30],
+    ['jobs that do not say what they backed up', true, { backupType: 'application' }, { backupType: 'application' }, 8],
+    ['a policy job that does not say which VM', true, { ...file, backupMode: 'hyperv' }, { ...file, backupMode: 'hyperv' }, 8],
+  ])('with a later pass of %s: still current is %s', async (_name, current, failed, later, laterDone) => {
+    run('mem-failed', 20, failed, ['failed', 10]);
+    run('mem-later', laterDone, later, ['passed', 5]);
+    const rows = await listBackupVerifications('org-mem', { currentFailures: true });
+    expect(rows.map((row) => row.backupJobId)).toEqual(current ? ['mem-failed'] : []);
+  });
+
+  it.each<[string, boolean, string | null, string | null]>([
+    ['whose restore point was deleted', false, 'provider-1', null],
+    ['whose restore point exists', true, 'provider-1', 'org-mem'],
+    ['whose restore point belongs to another organization', false, 'provider-1', 'org-other'],
+    ['that never had a restore point', true, null, null],
+  ])('of a job %s: still current is %s', async (_name, current, snapshotId, snapshotOrg) => {
+    run('mem-failed', 20, { backupType: 'database', snapshotId }, ['failed', 10]);
+    if (snapshotOrg) {
+      backupSnapshots.push({
+        id: 'mem-snapshot', jobId: 'mem-failed', deviceId: 'dev-mem', providerSnapshotId: snapshotId,
+        createdAt: day(20), sizeBytes: null, fileCount: null, label: null, location: null,
+      });
+      snapshotOrgById.set('mem-snapshot', snapshotOrg);
+    }
+    try {
+      expect(await listBackupVerifications('org-mem', { currentFailures: true })).toHaveLength(current ? 1 : 0);
+      expect(await listBackupVerifications('org-mem', {})).toHaveLength(1);
+    } finally {
+      if (snapshotOrg) backupSnapshots.pop();
+      snapshotOrgById.delete('mem-snapshot');
+    }
+  });
+});
+
 describe('toVerificationListItem', () => {
   const base = { id: 'v1', status: 'failed' } as any;
+
+  it('separates live checks from passed files even after repeated projection', () => {
+    const live = toVerificationListItem({ ...base, status: 'running', filesVerified: 42 });
+    expect(toVerificationListItem(live)).toMatchObject({ filesChecked: 42, filesVerified: 0 });
+    expect(toVerificationListItem({ ...base, filesVerified: 9 })).not.toHaveProperty('filesChecked');
+  });
+
+  it('keeps listed-file scope without leaking agent details or changing ordinary rows', () => {
+    const scope = { coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+    const passed = { ...base, status: 'passed' };
+    expect(toVerificationListItem({ ...passed, details: { ...scope, commandId: 'private', files: ['secret'] } }).details)
+      .toStrictEqual(scope);
+    expect(toVerificationListItem({ ...passed, details: { scope: 'private', coverageKind: 'other' } }).details).toBeNull();
+  });
 
   it('exposes only a bounded failure reason for failed rows', () => {
     const out = toVerificationListItem({

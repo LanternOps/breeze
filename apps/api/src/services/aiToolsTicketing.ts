@@ -693,7 +693,7 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
     tier: 1 as AiToolTier,
     deviceArgs: ['deviceId'],
     domain: 'tickets',
-    searchHint: 'tickets: list, get, create, update, assign, comment, link tickets, alerts or devices, log time, start/stop timer',
+    searchHint: 'tickets: list, create, update, assign, comment, link tickets, alerts or devices, log time, work types, start/stop timer',
     definition: {
       name: 'manage_tickets',
       description:
@@ -869,7 +869,7 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           },
           endedAt: {
             type: 'string',
-            description: 'ISO 8601 datetime — end of the time block (required for log_time_entry; optional: update_time_entry)'
+            description: 'ISO 8601 datetime — end of the time block, at most 24 hours after startedAt (required for log_time_entry; optional: update_time_entry)'
           },
           isBillable: {
             type: 'boolean',

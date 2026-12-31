@@ -5,6 +5,7 @@ import { tdSynnexEcExpressIntegrations } from '../db/schema';
 import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { safeFetch } from './urlSafety';
 import { createCatalogItem, type CatalogActor } from './catalogService';
+import { partnerTaxesHardware } from './partnerHardwareTax';
 import { importedCost } from './catalogPricing';
 import { enrichDistributorListing } from './catalogEnrichmentService';
 import type { CreateCatalogItemInput, EnrichmentProvenance } from '@breeze/shared';
@@ -259,6 +260,16 @@ export function decryptCredentials(
 const WSSE = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd';
 const PNA_NS = 'http://pnaV05.model.ws.synnex.com/';
 const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Most the price/availability response body may have. A real answer for a
+ * handful of SKUs is a few KB; the read is bounded rather than trusting the
+ * peer to stop (same cap as the Digital Bridge client).
+ */
+export const TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+function isResponseTooLarge(err: unknown): boolean {
+  return err instanceof Error && err.name === 'ResponseTooLargeError';
+}
 
 export type LookupItem =
   | { kind: 'sku'; synnexSku: string }
@@ -433,11 +444,20 @@ async function callPna(
       headers: { 'content-type': 'text/xml; charset=utf-8', SOAPAction: '""' },
       body: envelope,
       timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES,
     });
-  } catch {
+  } catch (err) {
+    if (isResponseTooLarge(err)) throw new TdSynnexEcExpressError('TD SYNNEX response was too large', 'EC_PROVIDER_ERROR');
     throw new TdSynnexEcExpressError('Could not reach TD SYNNEX', 'EC_PROVIDER_ERROR');
   }
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (err) {
+    // The cap is enforced while the body streams, so it surfaces here.
+    if (isResponseTooLarge(err)) throw new TdSynnexEcExpressError('TD SYNNEX response was too large', 'EC_PROVIDER_ERROR');
+    throw new TdSynnexEcExpressError('Could not reach TD SYNNEX', 'EC_PROVIDER_ERROR');
+  }
   return parsePnaResponse(text, creds); // parse handles soap:Fault even on HTTP 500
 }
 
@@ -506,6 +526,7 @@ export interface EcImportInput {
     sellCurrency?: string;
     costBasis?: number | null;
     markupPercent?: number | null;
+    /** Omitted → the partner's "Auto-tax hardware items" setting decides. */
     taxable?: boolean;
   };
   /** When true, run a best-effort AI clean-up of the raw distributor title into a
@@ -548,7 +569,7 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
     }
   }
 
-  const payload: CreateCatalogItemInput = {
+  const basePayload: Omit<CreateCatalogItemInput, 'taxable'> = {
     itemType: 'hardware',
     name,
     sku: item.sku ?? product.synnexSku,
@@ -568,7 +589,6 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
     ...importedCost(item.costBasis ?? product.cost, product.currency),
     markupPercent: item.markupPercent ?? undefined,
     unitOfMeasure: 'each',
-    taxable: item.taxable ?? true,
     isBundle: false,
     attributes: {
       distributor: {
@@ -595,5 +615,9 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
       },
     },
   };
-  return withDbAccessContext(dbCtx, () => createCatalogItem(payload, actor));
+  return withDbAccessContext(dbCtx, async () => {
+    const taxable = item.taxable ?? await partnerTaxesHardware(requirePartner(actor));
+    if (taxable === null) throw new TdSynnexEcExpressError('The billing defaults could not be read', 'EC_PROVIDER_ERROR');
+    return createCatalogItem({ ...basePayload, taxable }, actor);
+  });
 }

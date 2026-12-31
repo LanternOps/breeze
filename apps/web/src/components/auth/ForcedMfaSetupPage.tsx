@@ -95,10 +95,10 @@ export default function ForcedMfaSetupPage() {
   // to recognise AuthThrottledError and AuthRefreshUnavailableError itself —
   // see the catch blocks below.
   //
-  // This page renders under AuthLayout (no AuthGuard/DashboardWrapper), and it
+  // This page renders under AuthLayout, not the dashboard shell, and it
   // is always reached via a full-page navigation, so the in-memory access token
   // is gone on mount. Proactively trade the refresh cookie for a fresh access
-  // token now — mirroring AuthGuard — so the Bearer is in place before the user
+  // token now so the Bearer is in place before the user
   // submits their password (rather than discovering a dead session only at
   // submit time). If recovery fails, fetchWithAuth/AuthSessionExpiredError will
   // bounce the user to /login on their first action.

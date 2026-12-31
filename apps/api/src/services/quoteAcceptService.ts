@@ -13,12 +13,14 @@ import { getAcceptanceProvider } from './acceptanceProvider';
 import { computeLineTotal, computeInvoiceTotals } from './invoiceMath';
 import { snapshotCost } from './catalogPricing';
 import { computeDueDate, resolveInvoiceTermsDays } from './invoiceTerms';
+import { partnerCalendarDay } from './partnerCalendarDay';
 import { formatInvoiceNumber } from './invoiceNumbers';
 import { isQuoteExpired } from './quoteExpiry';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { enqueueInvoicePdfRender } from '../jobs/invoiceWorker';
 import { enqueueAccountingInvoicePush } from '../jobs/accountingSyncWorker';
 import { resolveActiveConnectionFor } from './accounting/accountingConnectionService';
+import { oweInvoicePush } from './accounting/accountingInvoiceOutbox';
 import { buildContractSpecsFromQuote, type QuoteLineForContract } from './quoteToContract';
 import { createContractWithLinesDetailed } from './contractService';
 import { stagePax8OrderFromQuote } from './quoteToPax8Order';
@@ -50,6 +52,12 @@ import { syncDraftQuoteTaxRate } from './quoteService';
 
 export interface AcceptQuoteParams {
   quoteId: string;
+  /** The organizations the quote may live under. A capability-link caller
+   *  (the public accept route) passes the set its token resolves to (its own
+   *  org plus merge survivors): the quote is then locked only inside that set,
+   *  and an empty set refuses with 404 before any read. Omitted by callers
+   *  whose own scoped read already bound the quote to the caller's org. */
+  orgIds?: readonly string[];
   signerName: string;
   signerEmail?: string | null;
   ipAddress?: string | null;
@@ -190,7 +198,11 @@ export async function acceptQuote(
   // FOR UPDATE: serialize concurrent accepts on the same quote (we're already in
   // the caller's transaction). Without the row lock two READ COMMITTED accepts
   // both pass the status guard and each create an invoice (atom-1/C2).
-  const [quote] = await db.select().from(quotes).where(eq(quotes.id, params.quoteId)).for('update').limit(1);
+  if (params.orgIds && params.orgIds.length === 0) throw new QuoteServiceError('Quote not found', 404, 'QUOTE_NOT_FOUND');
+  const quoteMatch = params.orgIds
+    ? and(eq(quotes.id, params.quoteId), inArray(quotes.orgId, [...params.orgIds]))
+    : eq(quotes.id, params.quoteId);
+  const [quote] = await db.select().from(quotes).where(quoteMatch).for('update').limit(1);
   if (!quote) throw new QuoteServiceError('Quote not found', 404, 'QUOTE_NOT_FOUND');
   // Durable single-use backstop (#2875, wave-3 schema 2026-08-06-c): a
   // token-based response whose jti was already consumed on this row is a
@@ -388,6 +400,8 @@ export async function acceptQuote(
   const [partner] = await db
     .select({
       prefix: partners.invoiceNumberPrefix, termsDays: partners.invoiceTermsDays, settings: partners.settings,
+      // Zone of the auto-issued invoice's issue day.
+      timezone: partners.timezone,
       // #3205 W07: read alongside the other issue-time partner defaults so the
       // appendix stamp below costs no extra query.
       invoiceDeviceAppendix: partners.invoiceDeviceAppendix,
@@ -589,7 +603,9 @@ export async function acceptQuote(
     updatedAt: now,
   };
   if (oneTime.length > 0) {
-    const year = now.getUTCFullYear();
+    // Same rule as issueInvoice: day, due date and number year from the partner's calendar day.
+    const issueDate = partnerCalendarDay(partner, now);
+    const year = Number(issueDate.slice(0, 4));
     const counterRows = await db.execute(sql`
       INSERT INTO partner_invoice_sequences (partner_id, year, counter)
       VALUES (${quote.partnerId}, ${year}, 1)
@@ -602,10 +618,10 @@ export async function acceptQuote(
     if (!Number.isFinite(counter) || counter < 1) {
       throw new QuoteServiceError('Failed to allocate invoice number', 500, 'INVALID_STATE');
     }
-    const dueDate = computeDueDate(now, resolveInvoiceTermsDays(partner?.orgTermsDays, partner?.termsDays));
+    const dueDate = computeDueDate(issueDate, resolveInvoiceTermsDays(partner?.orgTermsDays, partner?.termsDays));
     issueFields.status = 'sent';
     issueFields.invoiceNumber = formatInvoiceNumber(partner?.prefix ?? 'INV', year, counter);
-    issueFields.issueDate = now.toISOString().slice(0, 10);
+    issueFields.issueDate = issueDate;
     issueFields.dueDate = dueDate;
     issueFields.billToName = quote.billToName ?? null;
     issueFields.billToAddress = quote.billToAddress ?? null;
@@ -649,7 +665,11 @@ export async function acceptQuote(
     }
   }
   await db.update(invoices).set(issueFields).where(eq(invoices.id, invoice!.id));
-  if (oneTime.length > 0) await planAutopayForInvoice(db, invoice!.id);
+  if (oneTime.length > 0) {
+    await planAutopayForInvoice(db, invoice!.id);
+    // As in issueInvoice: owed with the issue, the job after the commit is only a nudge.
+    await oweInvoicePush(db, invoice!.id, quote.partnerId);
+  }
 
   // 3. Transition the quote to converted.
   await db

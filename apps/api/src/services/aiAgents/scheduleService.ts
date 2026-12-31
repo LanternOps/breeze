@@ -731,6 +731,8 @@ async function applyScheduleUpdate(
       patch.cron = input.cron;
     }
     if (input.timezone !== undefined) patch.timezone = canonicalTimezoneOrThrow(input.timezone);
+    // Turning a schedule on checks the zone it already has.
+    else if (input.enabled === true && !existing.enabled) canonicalTimezoneOrThrow(existing.timezone);
     if (input.sweepKinds !== undefined) {
       // `updateAiAgentScheduleSchema` is SHARED by both owner shapes and
       // cannot carry this `.min(1)`: an ORG override's `[]` legitimately

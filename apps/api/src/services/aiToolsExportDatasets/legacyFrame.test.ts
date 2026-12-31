@@ -13,6 +13,7 @@ function req(over: Partial<DatasetRequest> = {}): DatasetRequest {
     runTargets: null,
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,

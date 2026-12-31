@@ -93,11 +93,37 @@ describe('ContractDetail — delete action', () => {
 
     fireEvent.click(screen.getByTestId('contract-delete-open'));
     await waitFor(() => expect(screen.getByTestId('contract-delete-confirm')).toBeInTheDocument());
+    expect(screen.getByTestId('contract-delete-question')).toHaveTextContent('Acme MSA');
 
     fireEvent.click(screen.getByTestId('contract-delete-confirm'));
     await waitFor(() => {
       expect(deleteContract).toHaveBeenCalledWith('ct-1');
       expect(navigateMock).toHaveBeenCalledWith('/contracts');
     });
+  });
+
+  it('stays on the page with the message of the server when the delete is refused', async () => {
+    vi.mocked(contractsApi.deleteContract).mockResolvedValue(resp({ error: 'Contract is not a draft', code: 'NOT_A_DRAFT' }, false));
+    const { navigateTo } = await import('@/lib/navigation');
+    const { showToast } = await import('../shared/Toast');
+    render(<ContractDetail detail={draftDetail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('contract-delete-open'));
+    fireEvent.click(await screen.findByTestId('contract-delete-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Contract is not a draft' })));
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('says that the result is not known when no answer came, and reads again', async () => {
+    vi.mocked(contractsApi.deleteContract).mockRejectedValue(new TypeError('Failed to fetch'));
+    const { navigateTo } = await import('@/lib/navigation');
+    const { showToast } = await import('../shared/Toast');
+    const onChanged = vi.fn();
+    render(<ContractDetail detail={draftDetail} onChanged={onChanged} />);
+    fireEvent.click(await screen.findByTestId('contract-delete-open'));
+    fireEvent.click(await screen.findByTestId('contract-delete-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(contractsApi.deleteContract).toHaveBeenCalledTimes(1);
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 });

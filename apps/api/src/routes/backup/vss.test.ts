@@ -60,6 +60,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 import { authMiddleware } from '../../middleware/auth';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 describe('vss routes', () => {
   let app: Hono;
@@ -118,5 +119,36 @@ describe('vss routes', () => {
 
     expect(res.status).toBe(404);
     expect(executeCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+    selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, orgId: ORG_ID }]));
+    executeCommandMock.mockResolvedValueOnce({
+      status: 'failed',
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+      provenance: 'no_row',
+    });
+
+    const res = await app.request(`/backup/vss/status/${DEVICE_ID}`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+  });
+
+  it('keeps answering 500 for another failure', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, orgId: ORG_ID }]));
+    executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'Device is offline' });
+
+    const res = await app.request(`/backup/vss/status/${DEVICE_ID}`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Device is offline' });
   });
 });

@@ -10,7 +10,9 @@ import {
   devices,
   elevationAudit,
   elevationRequests,
+  organizations,
   pamRules,
+  partners,
   users,
 } from '../../db/schema';
 import {
@@ -32,6 +34,12 @@ import {
   assertCommandDeliverable,
   ParkedDeviceCommandRefusedError,
 } from '../../services/unassignedPool/deliveryEligibility';
+import { assertDeviceTenantAcceptsCommand, TenantInactiveCommandRefusedError } from '../../services/tenantWorkEligibility';
+import {
+  agentTenantStateFromStatuses,
+  isTenantStateActive,
+  isUsableOrgStatus,
+} from '../../services/tenantStatus';
 
 export const actuateElevationRoutes = new Hono();
 
@@ -52,6 +60,73 @@ function toIsoString(value: unknown): string | null {
     return value;
   }
   return null;
+}
+
+type ElevationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Re-checks, inside the elevation transaction, that the device's tenant still
+ * accepts new commands, holding its rows FOR SHARE until the transaction ends.
+ * A status write takes FOR NO KEY UPDATE on the same row, so a suspension
+ * either commits before this read (and is seen here) or waits until the
+ * command is queued, never in between. The check before it
+ * (`assertDeviceTenantAcceptsCommand`) reads on a separate connection and
+ * cannot give that ordering.
+ *
+ * Lock order (services/tenantLifecycle.ts): the partner row, then the
+ * organization row. An organization-scoped caller cannot see its partner row
+ * under RLS, so for it only the organization row is locked, and the partner's
+ * state rests on the earlier check.
+ */
+async function lockTenantAcceptingCommand(
+  tx: ElevationTx,
+  input: { orgId: string; deviceId: string; lockPartner: boolean },
+): Promise<void> {
+  const refuse = () => new TenantInactiveCommandRefusedError(input.deviceId, 'actuate_elevation');
+
+  let partner: { id: string; status: string; deletedAt: Date | null } | null = null;
+  if (input.lockPartner) {
+    const [orgRef] = await tx
+      .select({ partnerId: organizations.partnerId })
+      .from(organizations)
+      .where(eq(organizations.id, input.orgId))
+      .limit(1);
+    if (!orgRef) throw refuse();
+    const [row] = await tx
+      .select({ status: partners.status, deletedAt: partners.deletedAt })
+      .from(partners)
+      .where(eq(partners.id, orgRef.partnerId))
+      .limit(1)
+      .for('share');
+    if (!row) throw refuse();
+    partner = { id: orgRef.partnerId, ...row };
+  }
+
+  const [org] = await tx
+    .select({
+      status: organizations.status,
+      partnerId: organizations.partnerId,
+      deletedAt: organizations.deletedAt,
+    })
+    .from(organizations)
+    .where(eq(organizations.id, input.orgId))
+    .limit(1)
+    .for('share');
+  if (!org || org.deletedAt) throw refuse();
+
+  if (partner) {
+    // The org moved to another partner between the two reads: refuse rather
+    // than judge it against a partner it no longer belongs to.
+    if (org.partnerId !== partner.id) throw refuse();
+    const state = agentTenantStateFromStatuses({
+      orgStatus: org.status,
+      partnerStatus: partner.status,
+      partnerDeletedAt: partner.deletedAt,
+    });
+    if (!isTenantStateActive(state)) throw refuse();
+  } else if (!isUsableOrgStatus(org.status)) {
+    throw refuse();
+  }
 }
 
 actuateElevationRoutes.use('*', authMiddleware);
@@ -164,6 +239,15 @@ actuateElevationRoutes.post(
       // A device parked in a holding org receives lifecycle removal only.
       // First in the transaction, so a refusal flips no request state.
       await assertCommandDeliverable(tx, { deviceId, commandType: 'actuate_elevation' });
+      // Likewise a device of a tenant that is not active (removal and teardown only).
+      await assertDeviceTenantAcceptsCommand({ deviceId, commandType: 'actuate_elevation' });
+      // ...re-read here under row locks, so a suspension cannot commit between
+      // that check and the CAS / command insert below.
+      await lockTenantAcceptingCommand(tx, {
+        orgId: device.orgId,
+        deviceId,
+        lockPartner: auth.scope !== 'organization',
+      });
       const [elevation] = await tx
         .select({
           id: elevationRequests.id,
@@ -330,7 +414,7 @@ actuateElevationRoutes.post(
       return { kind: 'success' as const, command };
       });
     } catch (e) {
-      if (e instanceof ParkedDeviceCommandRefusedError) {
+      if (e instanceof ParkedDeviceCommandRefusedError || e instanceof TenantInactiveCommandRefusedError) {
         return c.json({ error: e.message, code: e.code }, 409);
       }
       if (e instanceof TrustDeniedError) {

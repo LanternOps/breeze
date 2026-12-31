@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { ownerKind, type YaraRuleSetSummary } from "./ruleSetsApi";
+import { ruleSetStatuses } from "./ruleSetFilter";
 
 const BADGE = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium";
 
@@ -21,37 +22,38 @@ export default function RuleSetBadges({
 }) {
   const { t } = useTranslation("security");
   const owner = ownerKind(set);
+  const statuses = ruleSetStatuses(set);
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {owner === "builtin" && (
-        <span data-testid={`${testIdPrefix}-builtin`} className={`${BADGE} border-primary/40 bg-primary/10 text-primary`}>
+        <span data-testid={`${testIdPrefix}-builtin`} className={`${BADGE} border-primary/40 bg-primary/10 text-primary-ink`}>
           {t("detectionRules.badges.builtin")}
         </span>
       )}
       {owner === "partner" && (
-        <span data-testid={`${testIdPrefix}-all-orgs`} className={`${BADGE} border-blue-500/40 bg-blue-500/10 text-blue-700`}>
+        <span data-testid={`${testIdPrefix}-all-orgs`} className={`${BADGE} border-primary/40 bg-primary/10 text-primary-ink`}>
           {t("detectionRules.badges.allOrgs")}
         </span>
       )}
-      {set.stale && set.staleReason === "checker_unavailable" && (
+      {statuses.includes("checkerUnavailable") && (
         <span
           data-testid={`${testIdPrefix}-checker-unavailable`}
-          className={`${BADGE} border-amber-500/40 bg-amber-500/10 text-amber-700`}
+          className={`${BADGE} border-warning/40 bg-warning/10 text-warning-ink`}
         >
           {t("detectionRules.badges.checkerUnavailable")}
         </span>
       )}
-      {set.stale && set.staleReason !== "checker_unavailable" && (
-        <span data-testid={`${testIdPrefix}-errors`} className={`${BADGE} border-destructive/40 bg-destructive/10 text-destructive`}>
+      {statuses.includes("errors") && (
+        <span data-testid={`${testIdPrefix}-errors`} className={`${BADGE} border-destructive/40 bg-destructive/10 text-destructive-ink`}>
           {t("detectionRules.badges.errors")}
         </span>
       )}
-      {set.publishedVersion === 0 && (
-        <span data-testid={`${testIdPrefix}-unpublished`} className={`${BADGE} border-amber-500/40 bg-amber-500/10 text-amber-700`}>
+      {statuses.includes("unpublished") && (
+        <span data-testid={`${testIdPrefix}-unpublished`} className={`${BADGE} border-warning/40 bg-warning/10 text-warning-ink`}>
           {t("detectionRules.badges.unpublished")}
         </span>
       )}
-      {!set.enabled && (
+      {statuses.includes("disabled") && (
         <span data-testid={`${testIdPrefix}-disabled`} className={`${BADGE} bg-muted text-muted-foreground`}>
           {t("detectionRules.badges.disabled")}
         </span>

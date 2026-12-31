@@ -55,4 +55,19 @@ describe('restoreFailureReason', () => {
       }),
     ).toBeNull();
   });
+
+  it('gives the lost file, not the note about its folder, as the reason', () => {
+    // Texts of the agent: restore_places.go, note and placeTakenWarning.
+    const lost =
+      'could not restore /srv/data/Same.bin: /srv/Data/Same.bin is already in its place, and the target folder does not tell upper and lower case apart. Breeze kept what it restored first. To get /srv/data/Same.bin too, restore it on its own to another folder, or restore everything to a folder that does';
+    expect(
+      restoreFailureReason({
+        status: 'partial',
+        warnings: [
+          '1 folder(s) have the same place in the target folder as another folder of the backup, so each pair is now one folder. It has the files of both, but the owner, permissions and attributes of only one: /srv/data (with /srv/Data)',
+          lost,
+        ],
+      }),
+    ).toBe(lost);
+  });
 });

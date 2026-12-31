@@ -22,6 +22,13 @@ type comGUID struct {
 // comCall invokes a COM vtable method at the given index.
 // obj is a pointer to a COM interface (pointer to pointer to vtable).
 // Uses a stack-allocated array for up to 3 extra args to avoid heap allocations in the hot path.
+//
+// The uintptrescapes directive is required: callers pass &x as a uintptr, and
+// without it x stays on the goroutine's stack. If the stack moves inside this
+// call, the method writes its result to the old address and x stays 0. The
+// conversion must stand in the argument list of the call.
+//
+//go:uintptrescapes
 func comCall(obj uintptr, vtableIdx int, args ...uintptr) (uintptr, error) {
 	if obj == 0 {
 		return 0, fmt.Errorf("COM vtable[%d] called on nil object", vtableIdx)

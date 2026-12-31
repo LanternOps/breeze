@@ -21,7 +21,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
-  automationPolicies, automations, backupProfiles, backupSnapshots, browserPolicies, c2cBackupConfigs,
+  automationPolicies, backupProfiles, backupSnapshots, c2cBackupConfigs,
   c2cBackupItems, configurationPolicies, contractDocuments, contractTemplates, contracts, customFieldDefinitions,
   deployments, deviceGroups, drPlanGroups, drPlans, escalationPolicies, hypervVms, incidents, invoicePayments, invoices,
   localVaults, manualAssets, monitorDefinitions, networkBaselines, notificationChannels,
@@ -88,7 +88,6 @@ export const INTENT_ROW_TARGET: Readonly<Record<string, readonly IntentRowEntry[
   manage_configuration_policy: [{ actions: ['update', 'delete'], arg: 'policyId', row: CONFIG_POLICY }],
   // The link has no org; the handler authorizes on its parent policy, which the input names.
   manage_policy_feature_link: [{ actions: ['add', 'update', 'remove'], arg: 'configPolicyId', row: CONFIG_POLICY }],
-  manage_browser_policy: [{ actions: ['update', 'apply'], arg: 'policyId', row: owned(() => browserPolicies) }],
   manage_deployments: [{ actions: ['start', 'cancel'], arg: 'deploymentId', row: owned(() => deployments) }],
   manage_delivery: [
     { actions: ['update_routing', 'delete_routing'], arg: 'id', row: owned(() => notificationRoutingRules) },
@@ -109,7 +108,6 @@ export const INTENT_ROW_TARGET: Readonly<Record<string, readonly IntentRowEntry[
   execute_dr_plan: [{ actions: 'all', arg: 'planId', row: owned(() => drPlans) }],
   manage_manual_assets: [{ actions: ['delete'], arg: 'assetId', row: owned(() => manualAssets) }],
   manage_topology_templates: [{ actions: ['publish_version', 'revoke_template'], arg: 'templateId', row: owned(() => topologyConfigTemplates) }],
-  manage_automations: [{ actions: ['run'], arg: 'automationId', row: owned(() => automations) }],
   test_webhook: [{ actions: 'all', arg: 'webhookId', row: owned(() => webhooks) }],
   manage_monitor_definitions: [{ actions: ['update', 'delete', 'enable', 'disable'], arg: 'monitorId', row: owned(() => monitorDefinitions) }],
 
@@ -185,10 +183,10 @@ export const INTENT_ROW_PARTNER_WIDE: Readonly<Record<string, string>> = {
   'manage_ticket_checklist_templates:create': 'Tier 3 only when partner-owned',
 };
 
-export const DEVICE_TARGETED = 'names a device through `deviceArgs`: MCP resolves the device org, and chat is a separate decision from this row registry';
+export const DEVICE_TARGETED = 'names a device through `deviceArgs`: the device picks the org, over MCP (`mcpExecutionOrg.ts`) and in chat (`intentDeviceTarget.ts`)';
 
 /**
- * Tier-3 id-taking actions that stay where they file today, each with its reason. Keyed like
+ * Tier-3 id-taking actions that no ROW places, each with its reason. Keyed like
  * `INTENT_ROW_PARTNER_WIDE`, except that a device-targeted tool may be keyed whole.
  */
 export const INTENT_ROW_LEFT: Readonly<Record<string, string>> = {
@@ -269,13 +267,21 @@ export type IntentRowOwner = { orgId: string | null; partnerId: string | null };
 
 const NO_OWNER: IntentRowOwner = { orgId: null, partnerId: null };
 
+const rowEntryFor = (toolName: string, input: Record<string, unknown>): IntentRowEntry | undefined =>
+  INTENT_ROW_TARGET[toolName]?.find((candidate) => candidate.actions === 'all' || candidate.actions.includes(input.action as string));
+
+/** The argument that names the row of this call, or null when no row places it. */
+export function intentRowArgument(toolName: string, input: Record<string, unknown>): string | null {
+  return rowEntryFor(toolName, input)?.arg ?? null;
+}
+
 /**
  * The owner of the row this call names, or null when it names none (no entry, or no id, and
  * the handler answers). A row that does not exist, and an id that could not be one, have no
  * owner. Throws when the read fails, and the caller decides.
  */
 export async function resolveIntentRowTarget(toolName: string, input: Record<string, unknown>): Promise<IntentRowOwner | null> {
-  const entry = INTENT_ROW_TARGET[toolName]?.find((candidate) => candidate.actions === 'all' || candidate.actions.includes(input.action as string));
+  const entry = rowEntryFor(toolName, input);
   if (!entry) return null;
   const raw = entry.firstOfArray && Array.isArray(input[entry.arg]) ? (input[entry.arg] as unknown[])[0] : input[entry.arg];
   if (typeof raw !== 'string' || raw.length === 0) return null;

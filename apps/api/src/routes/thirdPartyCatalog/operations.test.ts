@@ -20,6 +20,15 @@ const mockCatalogTable = vi.hoisted(() => ({
   updatedAt: 'thirdPartyPackageCatalog.updatedAt',
 }));
 
+const mockPatchesTable = vi.hoisted(() => ({
+  id: 'patches.id',
+  severity: 'patches.severity',
+  category: 'patches.category',
+  cveIds: 'patches.cveIds',
+  curatedCatalogId: 'patches.curatedCatalogId',
+  updatedAt: 'patches.updatedAt',
+}));
+
 const mockReleaseTestsTable = vi.hoisted(() => ({
   id: 'thirdPartyReleaseTests.id',
   catalogId: 'thirdPartyReleaseTests.catalogId',
@@ -66,6 +75,7 @@ vi.mock('../../db', () => ({
 vi.mock('../../db/schema', () => ({
   thirdPartyPackageCatalog: mockCatalogTable,
   thirdPartyReleaseTests: mockReleaseTestsTable,
+  patches: mockPatchesTable,
 }));
 
 vi.mock('../../jobs/wingetReleaseTestWorker', () => ({
@@ -332,6 +342,60 @@ describe('third-party catalog operations routes', () => {
     expect(set.mock.calls[0]?.[0]).not.toHaveProperty('source');
   });
 
+  it('clears the classification of the patch rows an entry described when its package key changes', async () => {
+    const calls: string[] = [];
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ source: 'third_party', packageId: 'Mozilla.Firefox' }]) }) }),
+    } as never);
+    const patchWhere = vi.fn().mockResolvedValue(undefined);
+    const patchSet = vi.fn().mockReturnValue({ where: patchWhere });
+    vi.mocked(db.update).mockImplementation(((table: unknown) => {
+      if (table === mockPatchesTable) {
+        calls.push('update patches');
+        return { set: patchSet };
+      }
+      calls.push('update entry');
+      return updateReturning([catalogRow({ packageId: 'Other.Package' })]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packageId: 'Other.Package', friendlyName: 'Other Package' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(['update patches', 'update entry']);
+    expect(patchSet).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'unknown', category: null, cveIds: null, curatedCatalogId: null,
+    }));
+    expect(patchWhere).toHaveBeenCalledWith({
+      op: 'eq', left: 'patches.curatedCatalogId', right: '22222222-2222-4222-8222-222222222222',
+    });
+    vi.mocked(db.update).mockReset();
+  });
+
+  it('leaves the patch rows alone when an edit keeps the package key', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ source: 'third_party', packageId: 'Mozilla.Firefox' }]) }) }),
+    } as never);
+    const tables: unknown[] = [];
+    vi.mocked(db.update).mockImplementation(((table: unknown) => {
+      tables.push(table);
+      return updateReturning([catalogRow({})]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packageId: 'Mozilla.Firefox', friendlyName: 'Firefox' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(tables).not.toContain(mockPatchesTable);
+    vi.mocked(db.update).mockReset();
+  });
+
   it('returns 404 when patching a missing catalog item', async () => {
     vi.mocked(db.update).mockReturnValueOnce(updateReturning([]) as never);
 
@@ -348,6 +412,9 @@ describe('third-party catalog operations routes', () => {
   });
 
   it('deletes an existing catalog item', async () => {
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as never);
     vi.mocked(db.delete).mockReturnValueOnce(deleteReturning([
       { id: '22222222-2222-4222-8222-222222222222' },
     ]) as never);
@@ -358,6 +425,38 @@ describe('third-party catalog operations routes', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: true });
+  });
+
+  it('clears the classification the deleted entry gave its patch rows, before the entry goes', async () => {
+    const calls: string[] = [];
+    const patchWhere = vi.fn().mockResolvedValue(undefined);
+    const patchSet = vi.fn().mockReturnValue({ where: patchWhere });
+    vi.mocked(db.update).mockImplementationOnce(((table: unknown) => {
+      calls.push(table === mockPatchesTable ? 'update patches' : 'update other');
+      return { set: patchSet };
+    }) as never);
+    vi.mocked(db.delete).mockImplementationOnce((() => {
+      calls.push('delete entry');
+      return deleteReturning([{ id: '22222222-2222-4222-8222-222222222222' }]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'DELETE',
+    });
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(['update patches', 'delete entry']);
+    expect(patchSet).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'unknown',
+      category: null,
+      cveIds: null,
+      curatedCatalogId: null,
+    }));
+    expect(patchWhere).toHaveBeenCalledWith({
+      op: 'eq',
+      left: 'patches.curatedCatalogId',
+      right: '22222222-2222-4222-8222-222222222222',
+    });
   });
 
   describe('POST /:id/test', () => {

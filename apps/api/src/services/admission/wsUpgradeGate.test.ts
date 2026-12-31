@@ -1,5 +1,6 @@
+import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SetupSlots, TokenBucket } from './wsUpgradeGate';
+import { SetupSlots, TokenBucket, releaseSetupSlotOnClose } from './wsUpgradeGate';
 
 describe('TokenBucket', () => {
   it('starts full, refills at rate x scale, and caps at burst x scale', () => {
@@ -61,5 +62,26 @@ describe('SetupSlots', () => {
     vi.advanceTimersByTime(30_000);
     expect(slots.inFlight).toBe(0);
     expect(slots.tryAcquire()).not.toBeNull();
+  });
+
+  it('a slot returned on socket close detaches its listener when it is returned another way first', () => {
+    const slots = new SetupSlots(2, 30_000);
+    const opened = new EventEmitter();
+    const stalled = new EventEmitter();
+    const a = slots.tryAcquire()!;
+    releaseSetupSlotOnClose(a, opened);
+    releaseSetupSlotOnClose(slots.tryAcquire()!, stalled);
+    expect([opened.listenerCount('close'), stalled.listenerCount('close')]).toEqual([1, 1]);
+
+    a.release(); // onOpen finished
+    vi.advanceTimersByTime(30_000); // backstop for the other
+    expect(slots.inFlight).toBe(0);
+    expect([opened.listenerCount('close'), stalled.listenerCount('close')]).toEqual([0, 0]);
+    opened.emit('close');
+    stalled.emit('close');
+    expect(slots.inFlight).toBe(0);
+    expect(slots.tryAcquire()).not.toBeNull();
+    expect(slots.tryAcquire()).not.toBeNull();
+    expect(slots.tryAcquire()).toBeNull();
   });
 });

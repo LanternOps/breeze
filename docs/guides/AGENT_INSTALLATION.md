@@ -444,7 +444,7 @@ The enrollment key is an optional positional argument (`breeze-agent enroll [enr
 | `[enrollment-key]` | Enrollment key from the web console (positional), or set `BREEZE_AGENT_ENROLLMENT_KEY` |
 | `--server` | Breeze server URL |
 | `--enrollment-secret` | Enrollment secret, when the server requires one (`AGENT_ENROLLMENT_SECRET`) |
-| `--device-role` | Device role override (e.g. `workstation`, `server`) |
+| `--device-role` | Device role override (e.g. `workstation`, `server`). Sets the role of a new device. On `--force` re-enrollment of an enrolled device it does not move the device into or out of the `server` role, and does not replace a role set in the console; set the role in the console instead |
 | `--force` | Re-enroll even if already enrolled; replaces the agent ID and auth token on success |
 | `--quiet` | Suppress progress output (errors still go to stderr) |
 
@@ -531,8 +531,11 @@ metrics_collectors:
 hardware:
   tool_dirs: []
   # Extra directories, searched after PATH and platform well-known directories.
-  # Windows example: tool_dirs: ['D:\tools']
+  # Windows example: tool_dirs: ['C:\Program Files\VendorTools']
   # Linux example: tool_dirs: ['/opt/vendor-tools']
+  # Windows: the tool, its folder and the folders above must be changeable only by
+  # administrators. Program Files is; a folder made directly on a drive usually is not.
+  # A tool that does not qualify is skipped, and the device's Hardware tab says why.
   # Install vendor tools yourself; Breeze does not download or bundle them.
   # Restart the agent after editing this local file. Discovery is cached for 1 hour.
   # This setting is agent-local, not delivered by configuration policy.

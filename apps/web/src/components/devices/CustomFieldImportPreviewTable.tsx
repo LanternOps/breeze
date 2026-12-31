@@ -68,6 +68,9 @@ export type CustomFieldImportRejection =
   | 'out_of_range'
   | 'not_a_choice'
   | 'too_long'
+  | 'too_short'
+  | 'pattern_mismatch'
+  | 'required'
   | 'invalid_date';
 
 interface ImportValueAdvice {
@@ -356,7 +359,11 @@ export default function CustomFieldImportPreviewTable({
                             data-testid={`cf-import-value-outcome-${v.outcome}`}
                             className={`inline-flex rounded px-1.5 py-0.5 ${VALUE_OUTCOME_STYLES[v.outcome]}`}
                           >
-                            {t(/* i18n-dynamic */ VALUE_OUTCOME_LABEL_KEYS[v.outcome])}
+                            {v.outcome === 'type-error'
+                              ? t(/* i18n-dynamic */ `scripts:executionDetails.customFields.reasons.${v.reason}`, {
+                                  defaultValue: t('customFieldImportPreview.valueOutcomes.typeError'),
+                                })
+                              : t(/* i18n-dynamic */ VALUE_OUTCOME_LABEL_KEYS[v.outcome])}
                           </span>
                           {v.warning && (
                             <span

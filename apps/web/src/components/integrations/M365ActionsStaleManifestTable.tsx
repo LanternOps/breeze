@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
+import { applyOrgSwitch } from "../../lib/orgSwitch";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import "@/lib/i18n";
 
@@ -10,7 +11,6 @@ import "@/lib/i18n";
 // reviewer should not flag its absence.
 
 const STALE_MANIFEST_PATH = "/m365/customer-graph-actions/connections/stale-manifest";
-const HASH_PREFIX = "m365-reconsent-";
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["pending-consent", "verifying", "active", "degraded", "suspended", "revoked"] as const;
 
@@ -79,17 +79,10 @@ function parseResponse(value: unknown): StaleConnection[] | null {
   return parsed.every((entry) => entry !== null) ? (parsed as StaleConnection[]) : null;
 }
 
-function selectedOrgFromHash(): string | null {
-  if (typeof window === "undefined") return null;
-  const hash = window.location.hash.replace(/^#/, "");
-  return hash.startsWith(HASH_PREFIX) ? hash.slice(HASH_PREFIX.length) : null;
-}
-
 export default function M365ActionsStaleManifestTable() {
   const { t } = useTranslation("integrations");
-  const selectOrganization = useOrgStore((value) => value.selectOrganization);
+  const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,13 +111,6 @@ export default function M365ActionsStaleManifestTable() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => {
-    const sync = () => setSelectedOrgId(selectedOrgFromHash());
-    sync();
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
-  }, []);
-
   if (state.kind === "hidden") return null;
 
   if (state.kind === "loading") {
@@ -144,12 +130,13 @@ export default function M365ActionsStaleManifestTable() {
     );
   }
 
-  const openOrganization = (orgId: string) => {
-    selectOrganization(orgId);
-    // Transient selection lives in the hash, never a query param.
-    window.location.hash = `${HASH_PREFIX}${orgId}`;
-    setSelectedOrgId(orgId);
-  };
+  // The normal switch: the page is loaded again for the new organization, so
+  // no card can keep the previous one's connection. It keeps the tab's hash.
+  const openOrganization = (connection: StaleConnection) =>
+    void applyOrgSwitch(
+      connection.orgId,
+      t("common:layout.org.toast.switched", { name: connection.orgName }),
+    );
 
   return (
     <section
@@ -178,17 +165,17 @@ export default function M365ActionsStaleManifestTable() {
               <tr
                 key={connection.id}
                 data-testid="m365-stale-connection-row"
-                aria-current={selectedOrgId === connection.orgId ? "true" : undefined}
+                aria-current={currentOrgId === connection.orgId ? "true" : undefined}
                 tabIndex={0}
-                onClick={() => openOrganization(connection.orgId)}
+                onClick={() => openOrganization(connection)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    openOrganization(connection.orgId);
+                    openOrganization(connection);
                   }
                 }}
                 className={`cursor-pointer border-b hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
-                  selectedOrgId === connection.orgId ? "bg-muted" : ""
+                  currentOrgId === connection.orgId ? "bg-muted" : ""
                 }`}
               >
                 <td className="py-3 pr-4 font-medium text-foreground">{connection.orgName}</td>

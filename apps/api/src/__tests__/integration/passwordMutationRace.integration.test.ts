@@ -1,5 +1,5 @@
 import './setup';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 
@@ -27,6 +27,7 @@ import { passwordRoutes } from '../../routes/auth/password';
 import { db, withSystemDbAccessContext } from '../../db';
 import { partnerUsers, users } from '../../db/schema';
 import { advanceUserEpochs } from '../../services/authLifecycle';
+import { issuePasswordResetGrant } from '../../services/passwordResetGrant';
 import { hashPassword as hashPasswordDirect } from '../../services/password';
 import { createAccessToken } from '../../services/jwt';
 import { createPartner, createUser } from './db-utils';
@@ -69,18 +70,12 @@ describe('password mutations retain their authorizing generation through commit'
       withMembership: true,
     });
     const before = await readUser(user.id);
-    const token = 'synthetic-reset-token';
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    await getTestRedis().set(
-      `reset:${tokenHash}`,
-      JSON.stringify({
-        userId: user.id,
-        passwordResetEpoch: before.passwordResetEpoch,
-        email: before.email,
-      }),
-      'EX',
-      60,
-    );
+    // Issued exactly as the forgot-password worker issues it (sealed grant).
+    const token = await issuePasswordResetGrant(getTestRedis(), {
+      userId: user.id,
+      passwordResetEpoch: before.passwordResetEpoch,
+      email: before.email,
+    });
 
     const gate = pauseNextRouteHash();
     const redeeming = passwordRoutes.request('/reset-password', {
@@ -98,7 +93,7 @@ describe('password mutations retain their authorizing generation through commit'
 
     const response = await redeeming;
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await response.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     const after = await readUser(user.id);
     expect(after.passwordHash).toBe(before.passwordHash);
     expect(after.passwordResetEpoch).toBe(winner.passwordResetEpoch);

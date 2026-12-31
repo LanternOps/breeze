@@ -7,6 +7,7 @@ import { clientAiTenantMappings } from '../db/schema/clientAi';
 import { organizations, partners } from '../db/schema/orgs';
 import { getOrgPolicy, isClientUserPermitted } from './clientAiPolicy';
 import { linkLoginToContact, type LoginContactOutcome } from './contacts/loginLink';
+import { LOGIN_SELF_PROVISIONED_ADDRESS } from './contacts/types';
 import { resolveLinkableEntraAddress } from './clientAiEntraAddress';
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { captureException } from './sentry';
@@ -301,7 +302,10 @@ async function resolveSessionContactLink(
         name: claims.name,
         // No acting Breeze user exists: the login provisions ITSELF from a
         // verified token, so `contacts.created_by` is genuinely null.
-        actor: { userId: null },
+        // The address is the verified token's own email, not one an org editor
+        // chose, so it is treated as a self-provisioned address by the series
+        // recipient checks (there is no staff caller to hold to them).
+        actor: { userId: null, seriesRecipientGrowth: LOGIN_SELF_PROVISIONED_ADDRESS },
         createdVia: 'portal',
         // An Entra login IS portal access, so it claims the role the invite does
         // (unlike the add-in's ticket requester, which grants nothing).

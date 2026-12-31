@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '../../../lib/i18n';
 
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(async (url: string) => ({
     ok: true,
     json: async () => (url.includes('/conversion/')

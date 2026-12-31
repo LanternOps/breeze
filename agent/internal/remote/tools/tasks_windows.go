@@ -3,7 +3,6 @@
 package tools
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -46,7 +45,7 @@ foreach($t in $tasks){
   if($i){
     if($i.LastRunTime.Year -gt 1601){$lr=$i.LastRunTime.ToString('o')}
     if($i.NextRunTime.Year -gt 1601){$nr=$i.NextRunTime.ToString('o')}
-    $res=[string][int]$i.LastTaskResult
+    $res=[string][int64]$i.LastTaskResult
   }
   $f=$t.TaskPath.TrimEnd('\')
   if(-not $f){$f='\'}
@@ -69,61 +68,6 @@ foreach($t in $tasks){
   $trigB64=($trigs|ForEach-Object{B $_})-join'|'
   Write-Output ((B $t.TaskName)+$U+(B($t.TaskPath+$t.TaskName))+$U+(B $f)+$U+$t.State.ToString().ToLower()+$U+(B $t.Author)+$U+(B $t.Description)+$U+$lr+$U+$nr+$U+$res+$U+$trigB64)
 }`, maxTasks)
-}
-
-func decB64(s string) string {
-	if s == "" {
-		return ""
-	}
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		slog.Warn("base64 decode failed, using raw value",
-			"raw", s, "error", err.Error())
-		return s
-	}
-	return string(b)
-}
-
-func parseTSVTasks(output string) []ScheduledTask {
-	var tasks []ScheduledTask
-	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		fields := strings.Split(line, "\x1f")
-		if len(fields) < 9 {
-			continue
-		}
-
-		var lastResult int
-		if fields[8] != "" {
-			lastResult, _ = strconv.Atoi(fields[8])
-		}
-
-		var triggers []string
-		if len(fields) > 9 && fields[9] != "" {
-			for _, tb := range strings.Split(fields[9], "|") {
-				if t := decB64(tb); t != "" {
-					triggers = append(triggers, t)
-				}
-			}
-		}
-
-		tasks = append(tasks, ScheduledTask{
-			Name:        decB64(fields[0]),
-			Path:        decB64(fields[1]),
-			Folder:      decB64(fields[2]),
-			Status:      fields[3],
-			Author:      decB64(fields[4]),
-			Description: decB64(fields[5]),
-			LastRun:     fields[6],
-			NextRun:     fields[7],
-			LastResult:  lastResult,
-			Triggers:    triggers,
-		})
-	}
-	return tasks
 }
 
 func listTasksOS(folder, search string, page, limit int, startTime time.Time) CommandResult {

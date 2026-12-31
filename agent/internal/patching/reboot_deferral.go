@@ -170,11 +170,18 @@ func writeDeferralLedger(path string, ledger DeferralLedger) error {
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data)
+}
+
+// writeFileAtomic replaces path with data: a temp file in the same directory,
+// flushed, then renamed over it, so a crash or a full disk mid-write leaves the
+// previous file in place rather than a truncated one.
+func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, deferralLedgerFile+".tmp-*")
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -193,8 +200,9 @@ func writeDeferralLedger(path string, ledger DeferralLedger) error {
 		return err
 	}
 	// Flush to the device before the rename, so a power loss cannot leave the
-	// renamed file present but empty. An empty file reads back as corrupt, which
-	// means "zero used" — i.e. the user silently gets their whole budget again.
+	// renamed file present but empty. A caller may read an empty file as
+	// corrupt: the deferral ledger then reads as "zero used", and the user
+	// silently gets their whole budget again.
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return err
@@ -203,7 +211,7 @@ func writeDeferralLedger(path string, ledger DeferralLedger) error {
 		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("rename deferral ledger into place: %w", err)
+		return fmt.Errorf("rename %s into place: %w", filepath.Base(path), err)
 	}
 	return nil
 }

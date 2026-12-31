@@ -4,6 +4,7 @@ import { formatTimeAgo } from '@/lib/formatTime';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { useTranslation } from 'react-i18next';
+import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from '../audit/AuditCorrectionMark';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AuditLogEntry } from './types';
 
@@ -33,17 +34,22 @@ export default function RecentActivity({
   const { t } = useTranslation('common');
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
+  const correctionText = useAuditCorrectionText();
 
   // Hidden without audit-read access — the genuine-empty copy ("activity
   // will appear here") would be misleading on a 403.
   if (activity.unavailable) return null;
 
   const header = (
-    <div className="mb-4 flex items-center justify-between">
-      <h3 data-testid="dashboard-recent-activity-heading" className="text-sm font-semibold">
-        {t('dashboard.activity.title')}
-      </h3>
-      <a href="/audit" className="text-xs font-medium text-primary transition-colors hover:text-primary/80">
+    <div className="mb-4 flex items-start justify-between gap-3">
+      <div>
+        <h3 data-testid="dashboard-recent-activity-heading" className="text-sm font-semibold">
+          {t('dashboard.activity.title')}
+        </h3>
+        {/* DEFAULT_DASHBOARD_EXCLUDE_ACTIONS */}
+        <p className="mt-0.5 text-xs text-muted-foreground">{t('dashboard.activity.leftOut')}</p>
+      </div>
+      <a href="/audit" className="shrink-0 text-xs font-medium text-primary transition-colors hover:text-primary/80">
         {t('dashboard.activity.viewAuditLog')}
       </a>
     </div>
@@ -126,7 +132,19 @@ export default function RecentActivity({
                     className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/30"
                   >
                     <td className="py-3 text-sm">{userName}</td>
-                    <td className="py-3 text-sm text-muted-foreground">{formatAuditAction(entry.action)}</td>
+                    <td className="py-3 text-sm text-muted-foreground">
+                      {formatAuditAction(entry.action)}
+                      {entry.correction && (
+                        <div className="mt-1 pr-3">
+                          <AuditCorrectionMark
+                            outcome={entry.correction.outcome}
+                            sentence={correctionText.sentence(entry.correction)}
+                            className="max-w-full whitespace-normal px-2 py-0.5"
+                          />
+                        </div>
+                      )}
+                      {entry.corrects && <AuditCorrectsNote corrects={entry.corrects} className="mt-0.5 pr-3" />}
+                    </td>
                     <td className="py-3">
                       <div className="flex items-center gap-2 text-sm">
                         <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />

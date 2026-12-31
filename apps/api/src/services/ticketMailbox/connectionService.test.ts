@@ -119,6 +119,7 @@ vi.mock('drizzle-orm', async (importActual) => {
     ...actual,
     and: vi.fn((...conditions: unknown[]) => ({ op: 'and', conditions })),
     eq: vi.fn((column: unknown, value: unknown) => ({ op: 'eq', column, value })),
+    inArray: vi.fn((column: unknown, values: unknown[]) => ({ op: 'inArray', column, values })),
   };
 });
 
@@ -687,7 +688,8 @@ describe('ticket mailbox connection service', () => {
       'id', 'provider', 'orgId', 'orgName', 'mailboxAddress', 'displayName', 'status', 'lastPolledAt', 'lastMessageAt', 'verificationError', 'transientPollFailures', 'consentExpired', 'trustedArcSealers', 'gmailHandling', 'connectBaseline',
     ]);
     expect(Object.keys(dbMocks.selectedFields[0] ?? {})).toEqual([
-      'id', 'provider', 'orgId', 'orgName', 'mailboxAddress', 'displayName', 'status', 'lastPolledAt', 'lastMessageAt', 'lastError',
+      'id', 'provider', 'orgId', 'orgName', 'mailboxAddress', 'displayName', 'status',
+      'imapHost', 'imapUsername', 'imapFolder', 'lastPolledAt', 'lastMessageAt', 'lastError',
       'consecutiveTransientFailures', 'lastTransientFailureAt',
       'gmailHandledLabel', 'gmailArchiveOnHandle', 'gmailHandledError', 'gmailHandledErrorAt',
       'eligibleAfter', 'baselineSkippedCount', 'baselineCompletedAt', 'trustedArcSealers', 'consentSessionLive',
@@ -775,7 +777,7 @@ describe('ticket mailbox connection service', () => {
   // #3598: the inbound-email card uses this count to tell "no native address"
   // apart from "no inbound path at all". A count that ignored `status` would
   // report a pending/errored mailbox as a working path.
-  it('counts only connected mailboxes, filtered by partner AND status', async () => {
+  it('counts only connected mailboxes with a live poller in the partner', async () => {
     dbMocks.selectResults.push([{ id: CONNECTION_ID }, { id: OTHER_PARTNER_ID }]);
 
     await expect(countConnectedMailboxes(PARTNER_ID)).resolves.toBe(2);
@@ -785,6 +787,7 @@ describe('ticket mailbox connection service', () => {
       conditions: [
         { op: 'eq', column: ticketMailboxConnections.partnerId, value: PARTNER_ID },
         { op: 'eq', column: ticketMailboxConnections.status, value: 'connected' },
+        { op: 'inArray', column: ticketMailboxConnections.provider, values: ['m365', 'gmail'] },
       ],
     });
   });

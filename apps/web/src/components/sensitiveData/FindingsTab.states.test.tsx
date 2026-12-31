@@ -1,14 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./RemediationModal', () => ({ default: () => null }));
 
+afterEach(() => { window.location.hash = ''; });
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const makeFinding = (id: string, filePath: string) => ({
@@ -35,6 +40,7 @@ const page = (rows: unknown[]) => ({
 
 describe('FindingsTab access state + stale rows (#9697)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });
@@ -92,6 +98,7 @@ describe('FindingsTab quick actions (#9683)', () => {
   const OPEN = page([makeFinding('f1', '/home/u/quick.txt')]);
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     fetchMock.mockReset();
   });
@@ -141,5 +148,14 @@ describe('FindingsTab quick actions (#9683)', () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Remediation denied' }))
     );
+  });
+});
+
+describe('FindingsTab device link (F2)', () => {
+  it('links the device of a finding to its record', async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(res(page([makeFinding('f1', '/home/u/a.txt')])));
+    render(<FindingsTab />);
+    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
   });
 });

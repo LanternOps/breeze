@@ -49,6 +49,12 @@ import { waitForApproval } from './aiAgent';
 // Mocks (modeled on aiAgentSdk.test.ts)
 // ============================================
 
+// Only the device READ is stubbed (it needs the tool registry); the rules on top of it are real.
+vi.mock('./actionIntents/intentDeviceTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentDeviceTarget')>()),
+  resolveIntentDeviceTarget: async () => null,
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -164,7 +170,10 @@ const mockWaitForIntentDecision = vi.fn();
 const mockTransitionIntent = vi.fn();
 // #11222: which org the intent is filed in is pinned in intentRowTarget.test.ts. The gate under
 // test here is the tier, so the row these calls name is the session org's (no row read).
-vi.mock('./actionIntents/intentRowTarget', () => ({ resolveIntentRowTarget: async () => null }));
+vi.mock('./actionIntents/intentRowTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentRowTarget')>()),
+  resolveIntentRowTarget: async () => null,
+}));
 
 vi.mock('./actionIntents/intentService', () => ({
   createActionIntent: (...args: unknown[]) => mockCreateActionIntent(...args),

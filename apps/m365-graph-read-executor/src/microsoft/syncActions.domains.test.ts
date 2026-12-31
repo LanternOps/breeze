@@ -67,14 +67,23 @@ describe('m365.sync.signin_activity', () => {
     expect(calls).toHaveLength(0);   // nothing is fetched on a bad continuation
   });
 
-  it('reports unlicensed on 403 with zero items and no continuation', async () => {
-    const { client } = stubClient({ '/users': new GraphClientError('graph_permission_missing') });
+  it('reports unlicensed on a licence 403 with zero items and no continuation', async () => {
+    const { client } = stubClient({ '/users': new GraphClientError('graph_license_required') });
     const result = await executeGraphSyncAction({ type: 'm365.sync.signin_activity' }, context(client));
     expect(result).toMatchObject({
       success: true, items: [], truncated: false, sources: { signInActivity: 'unlicensed' },
     });
     if (!('items' in result)) throw new Error('expected success');
     expect(result.continuation).toBeUndefined();
+  });
+
+  it('fails the action on a permission 403 instead of reporting an unlicensed success', async () => {
+    // graph_permission_missing is every 403 that is not the licence error: a
+    // revoked grant or a Conditional Access block on the app. It must reach the
+    // needs_consent path, not read as a complete zero-row success.
+    const { client } = stubClient({ '/users': new GraphClientError('graph_permission_missing') });
+    const result = await executeGraphSyncAction({ type: 'm365.sync.signin_activity' }, context(client));
+    expect(result).toEqual({ success: false, code: 'graph_permission_missing' });
   });
 
   it('returns immediately with the inbound continuation when the bucket is empty', async () => {

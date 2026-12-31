@@ -43,7 +43,7 @@ async function seedCollectorFixture() {
     .returning({ id: devices.id });
   const [integration] = await db
     .insert(unifiIntegrations)
-    .values({ partnerId: partner.id, apiKeyEncrypted: 'test-cloud-key' })
+    .values({ partnerId: partner.id })
     .returning({ id: unifiIntegrations.id });
   return { org, site, device, integration };
 }

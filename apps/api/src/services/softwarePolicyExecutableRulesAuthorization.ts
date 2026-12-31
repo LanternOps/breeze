@@ -1,6 +1,18 @@
 import type { Context } from 'hono';
-import { hasSatisfiedMfa } from '../middleware/auth';
-import { hasPermission, PERMISSIONS, type UserPermissions } from './permissions';
+import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
+import { isAutomationPrincipal } from '../middleware/principalKind';
+import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from './permissions';
+import {
+  willChangePamGovernedExecutableRules,
+  type SoftwarePolicyExecutableGovernancePatch,
+  type SoftwarePolicyExecutableGovernanceStored,
+} from './softwarePolicyExecutableRulesDecision';
+
+export {
+  willChangePamGovernedExecutableRules,
+  type SoftwarePolicyExecutableGovernancePatch,
+  type SoftwarePolicyExecutableGovernanceStored,
+};
 
 /**
  * PAM-governed executable-rules authorization.
@@ -16,78 +28,63 @@ import { hasPermission, PERMISSIONS, type UserPermissions } from './permissions'
  *
  * This assertion is evaluated over the POST-WRITE merged state (stored row
  * overlaid with the request body), mirroring `softwarePolicyAuthorization.ts`,
- * so editing the rules or mode of an already-governing policy is gated too.
+ * so editing the rules or mode of an already-governing policy is gated too,
+ * and so is any write that brings stored executable rules back into force
+ * (setting an inactive or deleted policy active again).
  */
 
-export type SoftwarePolicyExecutableGovernanceStored = {
-  mode: string | null | undefined;
-  /** Normalized `rules.executable[]` as currently stored, if any. */
-  executable: readonly unknown[] | undefined;
-};
+export const EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE =
+  'MFA is required to change PAM executable allow/deny rules (rules.executable[]) on a software policy.';
 
-export type SoftwarePolicyExecutableGovernancePatch = {
-  mode?: string | null;
-  /**
-   * Normalized `rules.executable[]` this write supplies. `undefined` means
-   * the write did not touch `rules` at all (distinct from an explicit empty
-   * array, which clears executable rules).
-   */
-  executable?: readonly unknown[] | undefined;
-};
-
-function executableRulesEqual(
-  a: readonly unknown[] | undefined,
-  b: readonly unknown[] | undefined
-): boolean {
-  return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+/**
+ * The same decision for the AI/MCP tools that write software policies directly
+ * (they do not run through the HTTP route), judged against the person behind
+ * the session. Returns the refusal message, or null when the write may go on.
+ * An autonomous agent or flow run has no pam.manage_policy grant of its own and
+ * is refused explicitly.
+ */
+export async function aiCallerExecutableRulesRefusal(
+  auth: AuthContext,
+  stored: SoftwarePolicyExecutableGovernanceStored | null,
+  patch: SoftwarePolicyExecutableGovernancePatch
+): Promise<string | null> {
+  if (!willChangePamGovernedExecutableRules(stored, patch)) return null;
+  return (await aiCallerPamManagePolicyRefusal(auth, EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE))?.error ?? null;
 }
 
 /**
- * True when the post-write state changes what PAM's bridge evaluates:
- *   1. the write sets or changes `rules.executable[]` while the resulting
- *      mode is `allowlist`/`blocklist` (the modes the bridge actually reads), or
- *   2. an existing policy's mode is switched while it carries `executable[]`
- *      rules on either side of the write (activates/deactivates PAM effect).
- * A bare `audit`-mode create/update with executable rules is not governed —
- * audit mode never reaches the PAM bridge.
+ * The person-behind-the-session check for an AI/MCP write that puts PAM
+ * executable rules into force: `pam.manage_policy` on the person's role and a
+ * satisfied MFA claim. An autonomous agent or flow run is refused. Returns the
+ * coded refusal, or null when the write may go on. Shared by the software
+ * policy tools and the configuration-policy doors.
  */
-export function willChangePamGovernedExecutableRules(
-  stored: SoftwarePolicyExecutableGovernanceStored | null,
-  patch: SoftwarePolicyExecutableGovernancePatch
-): boolean {
-  const storedMode = stored?.mode ?? null;
-  const nextMode = patch.mode !== undefined ? patch.mode : storedMode;
+export async function aiCallerPamManagePolicyRefusal(
+  auth: AuthContext,
+  deniedMessage: string,
+): Promise<{ error: string; code: 'PAM_MANAGE_POLICY_REQUIRED' | 'MFA_REQUIRED' } | null> {
+  const denied = { error: deniedMessage, code: 'PAM_MANAGE_POLICY_REQUIRED' as const };
+  if (isAutomationPrincipal(auth)) return denied;
 
-  const storedExecutable = stored?.executable;
-  const executableTouched = patch.executable !== undefined;
-  const nextExecutable = executableTouched ? patch.executable : storedExecutable;
-
-  const storedCount = storedExecutable?.length ?? 0;
-  const nextCount = nextExecutable?.length ?? 0;
-
-  if (
-    executableTouched
-    && (nextMode === 'allowlist' || nextMode === 'blocklist')
-    && !executableRulesEqual(storedExecutable, nextExecutable)
-    && (storedCount > 0 || nextCount > 0)
-  ) {
-    return true;
+  const perms = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId || undefined,
+    orgId: auth.orgId || undefined,
+    scope: auth.scope,
+  });
+  if (!perms || !hasPermission(
+    perms,
+    PERMISSIONS.PAM_MANAGE_POLICY.resource,
+    PERMISSIONS.PAM_MANAGE_POLICY.action
+  )) {
+    return denied;
   }
-
-  if (
-    stored !== null
-    && nextMode !== storedMode
-    && (storedCount > 0 || nextCount > 0)
-  ) {
-    return true;
-  }
-
-  return false;
+  if (!hasSatisfiedMfa(auth)) return { error: EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE, code: 'MFA_REQUIRED' };
+  return null;
 }
 
 export const EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE =
-  'Setting or changing PAM executable allow/deny rules (rules.executable[]) requires the pam.manage_policy '
-  + 'permission, separate from devices.write.';
+  'Setting, changing or re-activating PAM executable allow/deny rules (rules.executable[]) requires the '
+  + 'pam.manage_policy permission, separate from devices.write.';
 
 /**
  * Returns `null` when the write is allowed, or the 403/401 `Response` the

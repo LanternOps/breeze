@@ -125,15 +125,17 @@ export default function PartnerSendingDomainTab() {
   const maxDomains = data?.capability.maxDomains ?? 0;
 
   const run = useCallback(
-    async (action: () => Promise<unknown>, fallbackKey: string) => {
+    async (action: () => Promise<unknown>, fallbackKey: string): Promise<boolean> => {
       setBusy(true);
       try {
         await action();
         await load(false);
+        return true;
       } catch (err) {
         // 401 is the auth redirect's business; a non-ActionError has not been
         // toasted yet; an ActionError already has (lib/runAction.ts:196).
         handleActionError(err, t(/* i18n-dynamic */ `partnerSendingDomains.${fallbackKey}`));
+        return false;
       } finally {
         setBusy(false);
       }
@@ -144,8 +146,9 @@ export default function PartnerSendingDomainTab() {
   const handleAdd = (domain: string) =>
     run(() => createSendingDomain({ domain, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorAddFailed');
 
-  const handleCheck = (domainId: string) =>
-    run(() => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorCheckFailed');
+  const handleCheck = (domainId: string) => {
+    void run(() => requestSendingDomainCheck({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorCheckFailed');
+  };
 
   const handleRemove = (domain: SendingDomainDto) => setConfirmRemove(domain);
 
@@ -162,13 +165,17 @@ export default function PartnerSendingDomainTab() {
   const handleSaveIdentity = (input: {
     stream: PartnerMailStreamValue; sendingDomainId: string;
     localPart: string; displayName: string | null; replyTo: string | null;
-  }) => run(() => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  }) => {
+    void run(() => upsertSenderIdentity({ ...input, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  };
 
-  const handleClearIdentity = (stream: PartnerMailStreamValue) =>
-    run(() => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  const handleClearIdentity = (stream: PartnerMailStreamValue) => {
+    void run(() => deleteSenderIdentity({ stream, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorIdentityFailed');
+  };
 
-  const handleTest = (domainId: string) =>
-    run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
+  const handleTest = (domainId: string) => {
+    void run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
+  };
 
   if (loading) {
     return (

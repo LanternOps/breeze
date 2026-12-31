@@ -18,6 +18,7 @@ import {
 import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { formatNumber } from '../../lib/i18n/format';
 import { localDateInputValue } from '../../lib/localDate';
 
 const CADENCES: readonly DeliverableCadence[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_time'];
@@ -38,6 +39,8 @@ export interface DeliverableFormProps {
   contractId?: string | null;
   /** Contracts to choose from when `contractId` is not fixed. */
   contractOptions?: Array<{ id: string; name: string; startDate?: string | null }>;
+  /** How many contracts there are; more than `contractOptions` = the choice is cut and says so. */
+  contractsTotal?: number;
   /** Start date of the pinned `contractId`; the default for `effectiveFrom` (spec §4.1). */
   contractStartDate?: string | null;
   /** Lifecycle of the `contractOptions` load when `contractId` is not fixed:
@@ -137,6 +140,7 @@ export default function DeliverableForm({
   orgId,
   contractId: fixedContractId,
   contractOptions,
+  contractsTotal,
   contractStartDate,
   contractsState,
   initial,
@@ -195,6 +199,8 @@ export default function DeliverableForm({
     pickerOptions.push({ id: initial.contractId, name: initial.contractName ?? initial.contractId });
   }
   const contractsFailed = showContractPicker && contractsState === 'failed';
+  const contractsShown = contractOptions?.length ?? 0;
+  const contractsCut = !contractsFailed && contractsShown > 0 && contractsTotal !== undefined && contractsTotal > contractsShown;
   const contractsLoading = showContractPicker && contractsState === 'loading';
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
   const pickContract = (contractId: string) => {
@@ -344,6 +350,7 @@ export default function DeliverableForm({
             onChange={(e) => pickContract(e.target.value)}
             disabled={contractsLoading || contractsFailed}
             aria-invalid={contractsFailed || undefined}
+            aria-describedby={contractsCut ? id('contracts-cut') : undefined}
             data-testid="deliverable-form-contract"
           >
             <option value="">{t('form.noContract')}</option>
@@ -354,6 +361,11 @@ export default function DeliverableForm({
           {contractsFailed && (
             <p className="mt-1 text-xs text-destructive" role="alert" data-testid="deliverable-form-contracts-error">
               {t('form.contractsUnavailable')}
+            </p>
+          )}
+          {contractsCut && (
+            <p id={id('contracts-cut')} className="mt-1 text-xs text-muted-foreground" data-testid="deliverable-form-contracts-cut">
+              {t('form.contractsCut', { shown: formatNumber(contractsShown), total: formatNumber(contractsTotal) })}
             </p>
           )}
         </div>

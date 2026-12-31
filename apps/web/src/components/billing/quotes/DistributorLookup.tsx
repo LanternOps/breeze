@@ -10,6 +10,7 @@ import {
   type SftpProduct,
 } from '../../../lib/api/distributors';
 import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency } from '../../settings/marginMath';
+import { moneyError } from './QuoteLineRows';
 import { formatNumber } from '@/lib/i18n/format';
 import {
   freshnessOf,
@@ -35,8 +36,7 @@ const NIGHTLY_LIMIT = 25;
 
 function toMoney(value: string): number | null {
   if (!value.trim()) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? Number(parsed.toFixed(2)) : null;
+  return moneyError(value, 'invalid', 'invalid') ? null : Number(value);
 }
 
 /** One rendered row: the EC-shaped product every consumer imports, plus the
@@ -53,10 +53,12 @@ interface DistributorLookupProps {
    *  the caller, so MSRP/cost are only prefilled/compared when the feed row is
    *  priced in the same currency (no conversion, ever). */
   currencyCode: string;
+  /** Partner default markup over cost (%). Null: none set, so the list price is the start price. */
+  defaultMarkupPct: number | null;
   onImportAdd: (product: EcProduct, sellPrice: number) => void;
 }
 
-export default function DistributorLookup({ blockId, busy, currencyCode, onImportAdd }: DistributorLookupProps) {
+export default function DistributorLookup({ blockId, busy, currencyCode, defaultMarkupPct, onImportAdd }: DistributorLookupProps) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [source, setSource] = useState<LookupSource>('ec_express');
@@ -66,6 +68,8 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
+  /** The search holds more products than the page shows. */
+  const [limited, setLimited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Monotonic request id — a slow earlier response must never overwrite the
   // results of a later keystroke (the nightly search fires on every debounce).
@@ -77,13 +81,19 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
   const prefillFor = useCallback((rows: Result[]): Record<string, string> =>
     Object.fromEntries(rows.map((r) => [
       r.product.synnexSku,
-      feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product) : '',
-    ])), [currencyCode]);
+      feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product, defaultMarkupPct, currencyCode) : '',
+    ])), [currencyCode, defaultMarkupPct]);
 
-  const applyResults = useCallback((next: Result[]) => {
+  // Read when an answer arrives, not when the search started: a markup that is
+  // read meanwhile counts, and it does not start the search again.
+  const prefillRef = useRef(prefillFor);
+  prefillRef.current = prefillFor;
+
+  const applyResults = useCallback((next: Result[], more = false) => {
     setResults(next);
-    setPrices(prefillFor(next));
-  }, [prefillFor]);
+    setLimited(more);
+    setPrices(prefillRef.current(next));
+  }, []);
 
   // The gate has to survive a currency change made AFTER the search (#3775
   // review #4). sameCurrency and the note recompute every render, but `prices`
@@ -98,6 +108,19 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
     setPrices(prefillFor(results));
   }, [currencyCode, results, prefillFor]);
 
+  // The markup can arrive after a search: move the prices that still hold the
+  // old start price, and leave a typed one alone.
+  const prevPrefill = useRef(prefillFor);
+  useEffect(() => {
+    const before = prevPrefill.current(results);
+    prevPrefill.current = prefillFor;
+    const after = prefillFor(results);
+    setPrices((cur) => Object.fromEntries(Object.entries(cur).map(([sku, price]) => [
+      sku, price === before[sku] ? after[sku] ?? price : price,
+    ])));
+    // Only a new prefill rule re-prices; new results are priced by applyResults.
+  }, [prefillFor]);
+
   const runSearch = useCallback(async (term: string, mode: LookupSource, stockOnly: boolean) => {
     const q = term.trim();
     if (!q) return;
@@ -107,7 +130,8 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
     setError(null);
     try {
       const res = mode === 'nightly'
-        ? await tdSynnexSftpProducts({ q, inStockOnly: stockOnly, limit: NIGHTLY_LIMIT })
+        ? // One more than is shown: only that tells "exactly the limit" from "cut off".
+          await tdSynnexSftpProducts({ q, inStockOnly: stockOnly, limit: NIGHTLY_LIMIT + 1 })
         : await ecExpressLookup(q);
       if (id !== requestId.current) return;
       if (!res.ok) {
@@ -127,9 +151,14 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
         return;
       }
       const rows = body.data ?? [];
-      applyResults(mode === 'nightly'
-        ? (rows as SftpProduct[]).map((row) => ({ product: nightlyToEcProduct(row), nightly: row }))
-        : (rows as EcProduct[]).map((product) => ({ product, nightly: null })));
+      if (mode === 'nightly') {
+        applyResults(
+          (rows as SftpProduct[]).slice(0, NIGHTLY_LIMIT).map((row) => ({ product: nightlyToEcProduct(row), nightly: row })),
+          rows.length > NIGHTLY_LIMIT,
+        );
+      } else {
+        applyResults((rows as EcProduct[]).map((product) => ({ product, nightly: null })));
+      }
     } catch {
       if (id !== requestId.current) return;
       setError(stableT('quotes.distributorLookup.lookupFailed'));
@@ -252,9 +281,18 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
         </p>
       )}
 
+      {limited && results.length > 0 && (
+        <p role="status" className="text-xs text-muted-foreground" data-testid={`quote-distributor-limit-${blockId}`}>
+          {t('quotes.distributorLookup.limitReached', { shown: results.length })}
+        </p>
+      )}
+
       {results.map(({ product: p, nightly: row }) => {
         const priceVal = prices[p.synnexSku] ?? '';
         const parsed = toMoney(priceVal);
+        const priceProblem = priceVal.trim()
+          ? moneyError(priceVal, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'))
+          : null;
         const sameCurrency = feedMatchesCurrency(p.currency, currencyCode);
         const margin = sameCurrency ? computeMarginBreakdown(p.cost ?? null, parsed) : null;
         const feedCurrency = feedCurrencyCode(p.currency);
@@ -315,6 +353,7 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
                 value={priceVal}
                 onChange={(e) => setPrices((s) => ({ ...s, [p.synnexSku]: e.target.value }))}
                 data-testid={`quote-distributor-price-${p.synnexSku}`}
+                aria-invalid={priceProblem ? true : undefined}
                 className="h-9 w-28 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <button
@@ -327,6 +366,7 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
                 {t('quotes.distributorLookup.importAndAdd')}
               </button>
             </div>
+            {priceProblem && <p role="alert" className="mt-1.5 text-xs text-destructive">{priceProblem}</p>}
             {!sameCurrency && (
               <p className="mt-1.5 text-xs text-muted-foreground" data-testid={`quote-distributor-currency-note-${p.synnexSku}`}>
                 {feedCurrency

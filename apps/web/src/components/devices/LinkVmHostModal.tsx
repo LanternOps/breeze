@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Server } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { OSIcon } from './osIcons';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 /**
  * Host picker for creating a vm_host link group (#2308).
@@ -25,6 +25,7 @@ export default function LinkVmHostModal({ isOpen, devices, busy, onConfirm, onCl
   const [hostId, setHostId] = useState<string | null>(null);
 
   const handleClose = () => {
+    if (busy) return;
     setHostId(null);
     onClose();
   };

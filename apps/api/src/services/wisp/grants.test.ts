@@ -798,6 +798,91 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     expect(rendered.at(-1)).toMatch(/"unattended_reads" = \$/);
   });
 
+  describe('the named event logs: a second consent, never carried in silently', () => {
+    const ALL = { unattendedReads: true, unattendedEventLogs: true };
+    const refresh = async (row: Record<string, unknown>, asks: { unattendedReads?: true; unattendedEventLogs?: true }) => {
+      h.results.push([grantRow(row)]);
+      h.results.push([{ maxRevision: 1 }]);
+      h.results.push([{ id: 'r2' }]);
+      h.results.push([grantRow({ currentRevisionId: 'r2', unattendedReads: row.unattendedReads === true || asks.unattendedReads === true })]);
+      const grant = await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', ...asks });
+      return { grant, snapshot: valuesInserted()[0]!.ceilingSnapshot as Record<string, unknown> };
+    };
+
+    it('confirming pins both, reports both, and is audited', async () => {
+      const { grant, snapshot } = await refresh({ unattendedReads: true, pinnedUnattendedEventLogs: null }, ALL as never);
+      expect(snapshot).toMatchObject(ALL);
+      expect(grant).toMatchObject(ALL);
+      expect(audited()).toContainEqual(expect.objectContaining({
+        action: 'wisp.grant.refreshed', details: expect.objectContaining({ unattendedEventLogs: 'enabled' }),
+      }));
+    });
+
+    it('a page that does not know about it turns on the first consent only', async () => {
+      const { grant, snapshot } = await refresh({ unattendedReads: false }, { unattendedReads: true });
+      expect(snapshot).toMatchObject({ unattendedReads: true });
+      expect(snapshot).not.toHaveProperty('unattendedEventLogs');
+      expect(grant).toMatchObject({ unattendedReads: true, unattendedEventLogs: false });
+    });
+
+    it('a refresh for another reason keeps what the grant had: confirmed stays, unconfirmed stays off', async () => {
+      const kept = await refresh({ unattendedReads: true, pinnedUnattendedEventLogs: 'true' }, {});
+      expect(kept.snapshot).toMatchObject(ALL);
+      expect(audited().at(-1)!.details).not.toHaveProperty('unattendedEventLogs');
+      h.calls.length = 0;
+      const off = await refresh({ unattendedReads: true, pinnedUnattendedEventLogs: null }, {});
+      expect(off.snapshot).not.toHaveProperty('unattendedEventLogs');
+    });
+
+    it('switched off since: turning the first consent back on does not bring the second back', async () => {
+      const { snapshot } = await refresh({ unattendedReads: false, pinnedUnattendedEventLogs: 'true' }, { unattendedReads: true });
+      expect(snapshot).not.toHaveProperty('unattendedEventLogs');
+    });
+
+    it('asked for while the switch is off (another tab turned it off): refused before the proof is spent', async () => {
+      h.results.push([grantRow({ unattendedReads: false })]);
+      await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', unattendedEventLogs: true }))
+        .rejects.toMatchObject({ code: 'grant_changed' });
+      expect(h.consumeStepUpGrant).not.toHaveBeenCalled();
+      expect(callsOf('insert')).toHaveLength(0);
+      h.results.push([grantRow({ unattendedReads: false })]);
+      await expect(previewGrantCeiling({ auth: auth(), scope, refreshGrantId: 'g1', unattendedEventLogs: true }))
+        .rejects.toMatchObject({ code: 'grant_changed' });
+    });
+
+    it('confirmed on its own for a grant whose switch is on', async () => {
+      const { grant, snapshot } = await refresh({ unattendedReads: true }, { unattendedEventLogs: true });
+      expect(snapshot).toMatchObject(ALL);
+      expect(grant).toMatchObject(ALL);
+    });
+
+    it('the preview hash is the one the confirming refresh consumes, and differs from the first consent alone', async () => {
+      const first = await previewGrantCeiling({ auth: auth(), scope, unattendedReads: true });
+      const both = await previewGrantCeiling({ auth: auth(), scope, unattendedReads: true, unattendedEventLogs: true });
+      expect(both.ceilingHash).not.toBe(first.ceilingHash);
+      await refresh({ unattendedReads: true }, ALL as never);
+      expect(h.consumeStepUpGrant.mock.calls[0]![1]).toMatchObject({
+        resourceDigest: wispGrantResourceDigest({ grantorUserId: USER, partnerId: PARTNER, orgId: null, requestedCeilingHash: both.ceilingHash }),
+      });
+    });
+
+    it('a preview of a plain refresh reports the pin that refresh will copy', async () => {
+      h.results.push([grantRow({ unattendedReads: true, pinnedUnattendedEventLogs: 'true' })]);
+      expect((await previewGrantCeiling({ auth: auth(), scope, refreshGrantId: 'g1' })).ceilingSnapshot).toMatchObject(ALL);
+    });
+
+    it('lists it as pinned AND live', async () => {
+      h.results.push([
+        grantRow({ id: 'a', currentRevisionId: 'r-a', unattendedReads: true }),
+        grantRow({ id: 'b', currentRevisionId: 'r-b', unattendedReads: true }),
+        grantRow({ id: 'c', currentRevisionId: 'r-c', unattendedReads: false }),
+      ]);
+      h.results.push([{ id: 'r-a', eventLogs: true }, { id: 'r-b', eventLogs: false }, { id: 'r-c', eventLogs: true }]);
+      const grants = await listGrants({ auth: auth(), view: 'mine' });
+      expect(grants.map((g) => [g.id, g.unattendedReads, g.unattendedEventLogs])).toEqual([['a', true, true], ['b', true, false], ['c', false, false]]);
+    });
+  });
+
   it('getActiveGrantForUser carries both flags, so the main thread entry shows the real switch', async () => {
     h.results.push([grantRow({ unattendedReads: true })]);
     h.results.push([{ id: 'r1' }]);

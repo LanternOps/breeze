@@ -316,6 +316,23 @@ function bareHostname(hostname: string): string {
 }
 
 /**
+ * The address an IP-literal `hostname` names, in canonical form, or null when
+ * it is a DNS name and has to be resolved first. Throws `SsrfBlockedError` when
+ * the policy refuses the address.
+ */
+function checkedIpLiteral(hostname: string, opts?: SsrfGuardOptions): string | null {
+  if (!isIpLiteralHost(hostname)) return null;
+  const literal = canonicalIpLiteral(hostname);
+  if (isBlockedForEgress(literal, opts)) {
+    throw new SsrfBlockedError(`URL points to blocked address: ${hostname}`, {
+      hostname,
+      resolvedIps: [literal]
+    });
+  }
+  return literal;
+}
+
+/**
  * Resolve `hostname` and return only the records that are safe to dial.
  *
  * The single place the resolve-and-filter policy lives, shared by `safeFetch`,
@@ -339,17 +356,11 @@ export async function resolveSafeRecords(
   const block = (ip: string): boolean => isBlockedForEgress(ip, opts);
 
   let records: LookupAddress[];
-  if (isIpLiteralHost(hostname)) {
+  const literal = checkedIpLiteral(hostname, opts);
+  if (literal !== null) {
     // Dial the canonical form, so the socket connects to the same address the
     // classifier just judged rather than to whatever the resolver makes of an
     // alternative spelling.
-    const literal = canonicalIpLiteral(hostname);
-    if (block(literal)) {
-      throw new SsrfBlockedError(`URL points to blocked address: ${hostname}`, {
-        hostname,
-        resolvedIps: [literal]
-      });
-    }
     records = [{ address: literal, family: literal.includes(':') ? 6 : 4 }];
   } else {
     records = await lookupImpl(hostname, { all: true });
@@ -375,9 +386,8 @@ export async function resolveSafeRecords(
  *
  * Exists so a user-facing "test connection" route can fail with an actionable
  * `SsrfBlockedError` message instead of an opaque socket error. It is NOT a
- * substitute for connect-time enforcement — pair it with `createGuardedLookup`
- * (or the agents below), which is what actually closes the DNS-rebinding
- * window.
+ * substitute for connect-time enforcement — pair it with the agents below, which
+ * check the address each connection is opened to.
  */
 export async function assertSafeUrl(urlStr: string, opts?: SsrfGuardOptions): Promise<void> {
   // #1105 tripwire, same reasoning as `safeFetch` below. This function sends no
@@ -402,10 +412,15 @@ export async function assertSafeUrl(urlStr: string, opts?: SsrfGuardOptions): Pr
  * A `net.LookupFunction` that resolves normally but only ever hands back
  * addresses that pass the SSRF policy.
  *
- * Because it runs at CONNECT time and is the only resolution the socket sees,
- * there is no validate-then-connect window at all — the rebinding class is
- * closed by construction. Errors are delivered through the callback (never
- * thrown synchronously) because that is what Node's connect path expects.
+ * For a host name this runs at connect time and is the only resolution the
+ * socket sees, so the address that is judged is the address that is used.
+ *
+ * Use it through `createGuardedHttpAgents`, which applies the policy to every
+ * connection. A caller that hands it to a socket itself accepts host names
+ * only, as `getImapDestination` does.
+ *
+ * Errors are delivered through the callback (never thrown synchronously)
+ * because that is what Node's connect path expects.
  */
 export function createGuardedLookup(opts?: SsrfGuardOptions): LookupFunction {
   return ((hostname: string, options: unknown, cb?: unknown) => {
@@ -445,13 +460,35 @@ export function createGuardedLookup(opts?: SsrfGuardOptions): LookupFunction {
 }
 
 /**
- * HTTP/HTTPS agents whose DNS resolution is SSRF-guarded.
+ * Make `agent` check a host that is an IP address before it opens a connection
+ * to it. A refusal reaches the request as its 'error' event, the way an error
+ * from the agent's lookup does. Everything else is passed on untouched.
+ */
+function applyPolicyBeforeConnect(agent: http.Agent, opts?: SsrfGuardOptions): void {
+  const createConnection = agent.createConnection.bind(agent);
+  agent.createConnection = (options, callback) => {
+    try {
+      checkedIpLiteral(bareHostname(options.host ?? ''), opts);
+    } catch (err) {
+      // Node's agent always supplies a callback; without one there is nowhere
+      // to deliver the refusal, so fail the connect attempt where it was made.
+      if (!callback) throw err;
+      (callback as (err: Error) => void)(err as Error);
+      return undefined;
+    }
+    return createConnection(options, callback);
+  };
+}
+
+/**
+ * HTTP/HTTPS agents that apply the SSRF policy to every connection they open.
  *
  * For SDKs that build their own HTTP client and therefore cannot go through
  * `safeFetch` (the AWS SDK is the motivating case), handing them these agents
- * applies the same connect-time policy to every request they make.
+ * applies the same connect-time policy to every request they make, whatever
+ * form the host has.
  *
- * These agents keep sockets alive, and a reused socket skips the lookup. That
+ * These agents keep sockets alive, and a reused socket skips both checks. That
  * is sound only because every socket in a pair's pool was opened under the one
  * `opts` the pair was built with. Never share a pair between callers with
  * different policies — build a new pair per policy, as `createGuardedS3Client`
@@ -462,10 +499,11 @@ export function createGuardedHttpAgents(opts?: SsrfGuardOptions): {
   httpsAgent: https.Agent;
 } {
   const lookup = createGuardedLookup(opts);
-  return {
-    httpAgent: new http.Agent({ lookup, keepAlive: true }),
-    httpsAgent: new https.Agent({ lookup, keepAlive: true })
-  };
+  const httpAgent = new http.Agent({ lookup, keepAlive: true });
+  const httpsAgent = new https.Agent({ lookup, keepAlive: true });
+  applyPolicyBeforeConnect(httpAgent, opts);
+  applyPolicyBeforeConnect(httpsAgent, opts);
+  return { httpAgent, httpsAgent };
 }
 
 export interface SafeFetchInit extends Omit<RequestInit, 'signal'> {
@@ -1530,6 +1568,11 @@ export async function safeFetchFollowingRedirects(
       ms: remaining, explicit: chain.explicit, reportMs: chain.ms, bodyMs: chain.bodyMs
     });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
+
+    // A redirect's own body is never read. Release it before following (or
+    // refusing) the hop: under `streamResponse` it is the live socket, which
+    // would otherwise stay open until a timer fires. A no-op for a buffered body.
+    await response.body?.cancel().catch(() => {});
 
     const location = response.headers.get('location');
     if (!location) {

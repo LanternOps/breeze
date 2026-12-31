@@ -20,9 +20,7 @@ vi.mock('bullmq', () => ({
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 vi.mock('../services/sentry', () => ({ captureException: captureMock }));
-vi.mock('../services/contractService', () => ({ generateDueInvoice: vi.fn() }));
-vi.mock('../services/invoiceService', () => ({ issueInvoice: vi.fn() }));
-vi.mock('../services/invoicePdf', () => ({ sendInvoiceEmail: vi.fn() }));
+vi.mock('../services/contractAutoIssue', () => ({ generateDueInvoiceAndOweIssue: vi.fn(), settleContractAutoIssue: vi.fn() }));
 vi.mock('../services/contractRenewal', () => ({ runContractRenewalSweep: renewalMock }));
 vi.mock('../services/contractHourBlockClose', () => ({ runHourBlockCloseOutSweep: closeOutMock }));
 vi.mock('../services/contractHourBlockAlerts', () => ({ runHourBlockAlertSweep: alertMock }));

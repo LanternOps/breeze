@@ -49,7 +49,7 @@ describe('Sidebar section headings — colour contrast (#7157)', () => {
   it('does not dim the collapsible section heading text below AA contrast', async () => {
     render(<Sidebar currentPath="/" />);
 
-    const heading = await waitFor(() => screen.getByText('Fleet Management'));
+    const heading = await waitFor(() => screen.getByText('Fleet'));
     const button = heading.closest('button');
     expect(button).not.toBeNull();
 
@@ -58,9 +58,8 @@ describe('Sidebar section headings — colour contrast (#7157)', () => {
     // themes — the axe `color-contrast` failure from the UI audit (#7157).
     // The fix uses the full-opacity token instead.
     expect(button?.className).not.toMatch(/text-muted-foreground\/70/);
-    expect(button?.className).toMatch(/\btext-muted-foreground\b/);
-    // Hover must stay brighter than the (now full-opacity) resting state —
-    // otherwise hovering a heading would be a visual no-op.
-    expect(button?.className).toMatch(/hover:text-foreground\b/);
+    // Area headers are full ink at rest; hover answers with the row wash.
+    expect(button?.className).toMatch(/(^|\s)text-foreground(\s|$)/);
+    expect(button?.className).toMatch(/hover:bg-muted\b/);
   });
 });

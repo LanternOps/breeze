@@ -387,6 +387,20 @@ test('postgres-compat.yml integration: step-for-step parity with ci.yml integrat
   for (const name of NIGHTLY_ONLY_STEPS) stepNamed(job(compat(), 'integration'), name);
 });
 
+test('integration setup blocks both workflows before any tests or version checks', () => {
+  for (const [workflow, id, next] of [
+    [ci(), 'integration-test', 'Run integration tests'],
+    [compat(), 'integration', 'Assert the server major'],
+  ]) {
+    const all = steps(job(workflow, id));
+    const setup = all.filter(s => s.name === 'Install dependencies and start both test stacks');
+    assert.equal(setup.length, 1);
+    assertPlainStep(setup[0], id);
+    assert.equal(stepRun(setup[0]), '        run: bash .github/scripts/prepare-integration.sh');
+    assert.equal(all[all.indexOf(setup[0]) + 1]?.name, next);
+  }
+});
+
 test('postgres-compat.yml integration: same shards, a timeout at least ci.yml\'s, bounded concurrency', () => {
   const c = job(ci(), 'integration-test');
   const n = job(compat(), 'integration');

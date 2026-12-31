@@ -40,7 +40,15 @@ import { devicePolicyCacheKey } from '../../services/devicePolicyCache';
 import { updateFeatureLink } from '../../services/configurationPolicy';
 import { monitorsLinkSettings, readMonitorsLink } from '../../services/monitors/monitorAttachments';
 import { replayMigration } from './replayMigration';
-import { createOrganization, createPartner, createSite, createUser } from './db-utils';
+import {
+  assignUserToOrganization,
+  createOrganization,
+  createPartner,
+  createRole,
+  createSite,
+  createUser,
+  grantRolePermissions,
+} from './db-utils';
 
 const SYSTEM_CTX: DbAccessContext = {
   scope: 'system',
@@ -278,6 +286,11 @@ describe('restart response watch delivery (#6343)', () => {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner.id });
     const user = await createUser({ partnerId: partner.id, orgId: org.id });
+    // A restart response is a command, so saving it needs the saver's
+    // scripts:execute (monitorService.ts assertMonitorCodeAuthority).
+    const role = await createRole({ scope: 'organization', orgId: org.id, partnerId: partner.id });
+    await grantRolePermissions(role.id, [{ resource: 'alerts', action: 'write' }, { resource: 'scripts', action: 'execute' }]);
+    await assignUserToOrganization(user.id, org.id, role.id);
     const site = await createSite({ orgId: org.id });
     const device = await seedDevice(org.id, site.id);
     await purgeCache(device.id);

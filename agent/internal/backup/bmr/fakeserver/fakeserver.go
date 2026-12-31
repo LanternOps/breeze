@@ -18,7 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -147,7 +147,7 @@ func (s *Server) Handler() http.Handler {
 
 func loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("fakeserver: %s %s", r.Method, r.URL.String())
+		slog.Info("fakeserver: request", "method", r.Method, "url", r.URL.String())
 		next.ServeHTTP(w, r)
 	})
 }
@@ -273,7 +273,7 @@ func (s *Server) fileIndexRefusal(clientCapabilities []string) (fi *fileIndexInf
 	}
 	sha, externalCount, err := s.computeFileIndex()
 	if err != nil {
-		log.Printf("fakeserver: refusing session, manifest fails the hydration gate: %v", err)
+		slog.Warn("fakeserver: refusing session, manifest fails the hydration gate", "error", err.Error())
 		return nil, "snapshot_index_failed"
 	}
 	return &fileIndexInfo{sha: sha, externalCount: externalCount}, ""
@@ -539,7 +539,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	prefix := "snapshots/" + s.cfg.SnapshotID
 	if key != prefix && !strings.HasPrefix(key, prefix+"/") {
 		if !s.externalKeyReferenced(key) {
-			log.Printf("fakeserver: download refused (not_authorized): %s", key)
+			slog.Warn("fakeserver: download refused (not_authorized)", "key", key)
 			writeError(w, http.StatusConflict, "not_authorized")
 			return
 		}
@@ -566,7 +566,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := io.Copy(w, f); err != nil {
-		log.Printf("fakeserver: download %s: copy failed: %v", key, err)
+		slog.Warn("fakeserver: download copy failed", "key", key, "error", err.Error())
 	}
 }
 
@@ -595,12 +595,12 @@ func (s *Server) shouldInjectTransportFault(key string) bool {
 func (s *Server) injectTransportFault(w http.ResponseWriter, f *os.File, key string) {
 	info, err := f.Stat()
 	if err != nil {
-		log.Printf("fakeserver: transport fault: stat %s: %v", key, err)
+		slog.Warn("fakeserver: transport fault: stat failed", "key", key, "error", err.Error())
 		return
 	}
 	hj, ok := w.(http.Hijacker)
 	if !ok {
-		log.Printf("fakeserver: transport fault NOT injected (ResponseWriter is not hijackable): %s", key)
+		slog.Warn("fakeserver: transport fault NOT injected (ResponseWriter is not hijackable)", "key", key)
 		_, _ = io.Copy(w, f)
 		return
 	}
@@ -612,11 +612,11 @@ func (s *Server) injectTransportFault(w http.ResponseWriter, f *os.File, key str
 	}
 	conn, _, err := hj.Hijack()
 	if err != nil {
-		log.Printf("fakeserver: transport fault: hijack %s: %v", key, err)
+		slog.Warn("fakeserver: transport fault: hijack failed", "key", key, "error", err.Error())
 		return
 	}
 	_ = conn.Close()
-	log.Printf("fakeserver: transport fault injected (connection dropped mid-body): %s", key)
+	slog.Info("fakeserver: transport fault injected (connection dropped mid-body)", "key", key)
 }
 
 // externalKeyReferenced reports whether key belongs to one of the seeded
@@ -650,20 +650,20 @@ func (s *Server) manifestKeys() map[string]struct{} {
 		s.manifestSet = map[string]struct{}{}
 		data, err := os.ReadFile(filepath.Join(s.cfg.StoreDir, "snapshots", s.cfg.SnapshotID, "manifest.json"))
 		if err != nil {
-			log.Printf("fakeserver: manifest for membership check unavailable: %v", err)
+			slog.Warn("fakeserver: manifest for membership check unavailable", "error", err.Error())
 			return
 		}
 		var m struct {
 			Files []manifestEntry `json:"files"`
 		}
 		if err := json.Unmarshal(data, &m); err != nil {
-			log.Printf("fakeserver: manifest for membership check invalid: %v", err)
+			slog.Warn("fakeserver: manifest for membership check invalid", "error", err.Error())
 			return
 		}
 		if err := validateManifest(m.Files); err != nil {
 			// Same gate as computeFileIndex: a manifest the real server
 			// would refuse to hydrate must not widen anything.
-			log.Printf("fakeserver: manifest for membership check fails the hydration gate: %v", err)
+			slog.Warn("fakeserver: manifest for membership check fails the hydration gate", "error", err.Error())
 			return
 		}
 		for _, f := range m.Files {
@@ -691,11 +691,11 @@ func (s *Server) writeValidatedResult(result json.RawMessage, warnings []string)
 	}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
-		log.Printf("fakeserver: marshal validated result: %v", err)
+		slog.Error("fakeserver: marshal validated result", "error", err.Error())
 		return
 	}
 	if err := os.WriteFile(s.ValidatedResultPath(), data, 0o644); err != nil {
-		log.Printf("fakeserver: write validated result: %v", err)
+		slog.Error("fakeserver: write validated result", "error", err.Error())
 	}
 }
 
@@ -710,11 +710,11 @@ func (s *Server) appendProgress(rec progressRecord) {
 	statuses = append(statuses, rec.Status)
 	data, err := json.MarshalIndent(statuses, "", "  ")
 	if err != nil {
-		log.Printf("fakeserver: marshal progress log: %v", err)
+		slog.Error("fakeserver: marshal progress log", "error", err.Error())
 		return
 	}
 	if err := os.WriteFile(s.cfg.ProgressLogPath, data, 0o644); err != nil {
-		log.Printf("fakeserver: write progress log: %v", err)
+		slog.Error("fakeserver: write progress log", "error", err.Error())
 	}
 }
 

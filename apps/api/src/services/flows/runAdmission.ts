@@ -18,7 +18,7 @@
  * the cap that can never be admitted again (review round "resume/stalled slot
  * deadlock").
  */
-import type { FlowAdmissionRefusal, FlowDocumentV1 } from '@breeze/shared';
+import type { FlowAdmissionRefusal, FlowDocument } from '@breeze/shared';
 import { flowMaxRunningPerOwner } from '../../config/env';
 import { getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import type { ToolOwnerRef } from '../toolSources/resolver';
@@ -85,7 +85,7 @@ export async function assertActiveCapacity(
 export async function assertFlowRunAdmission(
   owner: ToolOwnerRef,
   flowId: string,
-  ctx: { doc: Pick<FlowDocumentV1, 'limits'>; at: Date; runOrgId: string },
+  ctx: { doc: Pick<FlowDocument, 'limits'>; at: Date; runOrgId: string },
 ): Promise<{ ok: true; caps: { flowCap: number; ownerCap: number } } | { ok: false; error: FlowRunAdmissionRefusal }> {
   const active = await assertActiveCapacity(owner, ctx.runOrgId);
   if (!active.ok) return active;

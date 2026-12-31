@@ -211,7 +211,7 @@ export function withContinuationContext(summary: string, userTurn: string): stri
  */
 export async function insertContinuationSession(input: {
   source: Pick<typeof aiSessions.$inferSelect,
-    'id' | 'orgId' | 'title' | 'contextSnapshot' | 'deviceId' | 'delegantM365ConnectionId' | 'systemPrompt'>;
+    'id' | 'orgId' | 'title' | 'contextSnapshot' | 'deviceId' | 'delegantM365ConnectionId' | 'systemPrompt' | 'pausedAt'>;
   userId: string;
   choice: SessionModelChoice;
   maxTurns: number;
@@ -234,6 +234,8 @@ export async function insertContinuationSession(input: {
     deviceId: s.deviceId,
     delegantM365ConnectionId: s.delegantM365ConnectionId,
     systemPrompt: s.systemPrompt,
+    // #11990: a person paused this conversation; continuing it does not resume it.
+    pausedAt: s.pausedAt,
     maxTurns: input.maxTurns,
     continuedFromSessionId: s.id,
   }).returning({ id: aiSessions.id });

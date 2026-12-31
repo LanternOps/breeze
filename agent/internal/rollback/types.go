@@ -2,6 +2,7 @@ package rollback
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -76,7 +77,16 @@ type Backend interface {
 	Healthy(context.Context, Directive) (bool, error)
 	Finalize(context.Context, Directive) error
 	Recover(context.Context, Directive) error
+	// SetAside moves the backend's own recovery files out of the way without
+	// acting on them. Reconciliation calls it, instead of any other method,
+	// when the recorded directive does not verify.
+	SetAside(context.Context) error
 }
+
+// ErrRecoveryMaterialRejected is returned (wrapped) by a backend that refused
+// to act on its recovery files because they do not match the verified
+// directive; the files have been set aside.
+var ErrRecoveryMaterialRejected = errors.New("rollback recovery files do not match the verified directive")
 
 type Environment struct {
 	DeviceID        string
@@ -87,4 +97,13 @@ type Environment struct {
 	Now             func() time.Time
 	VerifySignature func(keyID string, payload, signature []byte) error
 	Backend         Backend
+	// FolderRepaired reports whether this start's repair of the data folder
+	// completed (Windows: the owner and access list of the folder and its
+	// entries checked or repaired). In a start where it did not, the engine
+	// reads and writes no rollback file: Reconcile, Execute and Acknowledge
+	// return an error, PendingObservation returns nothing, Active reports
+	// true (so no other update starts beside a rollback that may be
+	// active), and a later start reconciles. Nil means no such repair applies here (Unix, where a take-back
+	// that fails stops the agent before reconciliation runs).
+	FolderRepaired func() bool
 }

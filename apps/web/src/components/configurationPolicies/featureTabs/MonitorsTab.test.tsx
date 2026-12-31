@@ -33,7 +33,7 @@ const { fetchWithAuthMock } = vi.hoisted(() => ({
     }),
   })),
 }));
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
 }));
 
@@ -70,6 +70,35 @@ beforeEach(() => {
 });
 
 describe('MonitorsTab', () => {
+  describe('monitors that could not be loaded', () => {
+    const select = () => screen.getByTestId('monitors-tab-attach-select');
+
+    it.each([
+      ['a server fault', async () => ({ ok: false, status: 500, json: async () => ({}) })],
+      ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer without a list', async () => ({ ok: true, status: 200, json: async () => ({}) })],
+    ])('%s is said in the choice, with a Retry beside it', async (_name, failure) => {
+      fetchWithAuthMock.mockImplementationOnce(failure as never);
+      render(<MonitorsTab {...baseProps} existingLink={{ id: 'l', featureType: 'monitors', featurePolicyId: null, inlineSettings: { items: [{ monitorId: 'm1', enabled: true }] } } as never} policyId={undefined as never} />);
+      const notice = await screen.findByTestId('monitors-tab-catalog-failed');
+      expect(select()).toHaveTextContent('Failed to load monitors');
+      expect(select()).not.toHaveTextContent('No more monitors available to attach');
+      expect(screen.queryByTestId('monitors-tab-item-deleted-m1')).toBeNull();
+      fireEvent.click(notice.querySelector('button')!);
+      await waitFor(() => expect(select()).toHaveTextContent('Disk full'));
+      expect(screen.queryByTestId('monitors-tab-catalog-failed')).toBeNull();
+      expect(screen.getByTestId('monitors-tab-item-link-m1')).toHaveTextContent('High CPU');
+      expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      fetchWithAuthMock.mockImplementationOnce((async () => ({ ok: false, status: 403, json: async () => ({}) })) as never);
+      render(<MonitorsTab {...baseProps} policyId={undefined as never} />);
+      expect((await screen.findByTestId('monitors-tab-catalog-denied')).querySelector('button')).toBeNull();
+      expect(select()).not.toHaveTextContent('No more monitors available to attach');
+    });
+  });
+
   it('attaches an existing monitor from the picker and saves it', async () => {
     render(<MonitorsTab {...baseProps} />);
 
@@ -294,7 +323,7 @@ describe('MonitorsTab — check interval on monitors (W05d)', () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-1', {
       featureType: 'monitors', featurePolicyId: null,
       inlineSettings: { items: [], inheritance: 'cumulative' },
-    }));
+    }, { successMessage: 'Removed from this policy' }));
     expect(saveMock).toHaveBeenCalledTimes(1);
     expect(removeMock).not.toHaveBeenCalled();
     expect(baseProps.onLinkChanged).toHaveBeenCalledWith({ id: 'link-1' }, 'monitors');
@@ -561,8 +590,10 @@ describe('MonitorsTab — partner-owned policy (#8372)', () => {
     await waitFor(() => expect(optionValues(select)).toEqual(['wide-mon']));
   });
 
-  it('still offers org-owned monitors on an org policy', async () => {
-    useRows();
+  it('offers an org policy its own monitors, not those of another organization', async () => {
+    fetchWithAuthMock.mockImplementation((async () => ({ ok: true, json: async () => ({ data: [
+      ...rows, { ...rows[0], id: 'other-mon', name: 'Other CPU', orgId: 'org-2' },
+    ] }) })) as never);
     render(<MonitorsTab {...baseProps} orgId="org-1" />);
     const select = await screen.findByTestId('monitors-tab-attach-select');
     await waitFor(() => expect(optionValues(select)).toEqual(['org-mon', 'wide-mon']));
@@ -603,5 +634,36 @@ describe('MonitorsTab — partner-owned policy (#8372)', () => {
     expect(await screen.findByTestId('monitors-tab-item-org-mon')).toBeTruthy();
     clickSave();
     await waitFor(() => expect(screen.queryByTestId('monitors-tab-item-org-mon')).toBeNull());
+  });
+});
+
+describe('MonitorsTab — override value', () => {
+  const link = (overrides?: Record<string, unknown>): NonNullable<FeatureTabProps['existingLink']> => ({
+    id: 'l', featureType: 'monitors', featurePolicyId: null,
+    inlineSettings: { items: [{ monitorId: 'm1', enabled: true }, { monitorId: 'm9', enabled: true, overrides }] },
+  });
+  beforeEach(() => {
+    fetchWithAuthMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ data: [
+        { id: 'm1', name: 'High CPU', kind: 'cpu', severity: 'warning', enabled: true },
+        { id: 'm9', name: 'Offline', kind: 'offline', severity: 'critical', enabled: true },
+      ] }),
+    }));
+  });
+
+  it('is offered only for a kind of monitor that uses it', async () => {
+    render(<MonitorsTab {...baseProps} existingLink={link()} />);
+    expect(await screen.findByTestId('monitors-tab-item-override-m1')).toBeInTheDocument();
+    expect(screen.queryByTestId('monitors-tab-item-override-m9')).toBeNull();
+  });
+
+  it('a value stored on a kind that ignores it is said to have no effect and can be cleared', async () => {
+    render(<MonitorsTab {...baseProps} existingLink={link({ value: 5 })} />);
+    expect(await screen.findByTestId('monitors-tab-item-override-ignored-m9')).toHaveTextContent(
+      'This kind of monitor does not use an override value. Clear it to remove it.',
+    );
+    fireEvent.change(screen.getByTestId('monitors-tab-item-override-m9'), { target: { value: '' } });
+    expect(screen.queryByTestId('monitors-tab-item-override-m9')).toBeNull();
   });
 });

@@ -1,7 +1,14 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AiAgentKind } from '@breeze/shared';
+import {
+  AI_AGENT_TOOL_ALLOWLIST_MAX,
+  chosenCapabilities as chosenInFull,
+  ungrantedOperationsByCapability,
+  type AgentCeilingDto,
+  type AgentToolCatalogDto,
+  type AiAgentKind,
+} from '@breeze/shared';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
@@ -16,6 +23,7 @@ import {
   type AgentModeLike,
 } from './capabilityModel';
 import OperationRow from './OperationRow';
+import type { AgentCeilingState } from './useAgentToolCatalog';
 import {
   catalogActionLabel,
   catalogCapabilityDescription,
@@ -38,7 +46,27 @@ export interface CapabilityPickerProps {
    *  script-gated `run_script` shown as the approval request the run loop
    *  would actually produce, not an unattended run it never would (#5048 QA). */
   authorizedScriptCount?: number;
+  /**
+   * #13236 W2: the capability ids the operator chose in full (the agent's
+   * `toolCapabilitiesChosen`, as the draft holds it). The picker keeps this
+   * set live: after a commit that goes through, each capability the commit
+   * touched is judged again over the whole capability (no search filter,
+   * in-ceiling, `flow__` tools excluded): made "all" adds it, an unticked
+   * operation or header removes it. **Stop tracking** on a review row removes
+   * it without changing the grant. Every change is reported through
+   * `onChosenChange`; it never grants anything.
+   */
+  chosenCapabilities?: string[];
+  onChosenChange?: (next: string[]) => void;
+  /** The ceiling question, from `useAgentToolCatalog`. The review row shows
+   *  only once it is settled: `not_applicable` (a partner draft) or
+   *  `resolved` with a real ceiling. Defaults to `loading`, so a caller that
+   *  does not say shows no review row. */
+  ceilingState?: AgentCeilingState;
 }
+
+const NO_CHOSEN: string[] = [];
+const FLOW_TOOL_PREFIX = 'flow__';
 
 /** `manage_services:restart` -> `manage_services-restart`, safe to splice into a data-testid/DOM id. */
 function idSafe(key: string): string {
@@ -76,6 +104,9 @@ export default function CapabilityPicker({
   onChange,
   showToolNames,
   authorizedScriptCount = 0,
+  chosenCapabilities = NO_CHOSEN,
+  onChosenChange,
+  ceilingState = 'loading',
 }: CapabilityPickerProps) {
   const { t } = useTranslation('settings');
   const [search, setSearch] = useState('');
@@ -158,6 +189,42 @@ export default function CapabilityPicker({
     return { nextEntries, baseline, overBound };
   };
 
+  const capabilityByOpKey = useMemo(
+    () => new Map(catalog.tools.flatMap((tool) => tool.operations.map((op) => [op.key, tool.capability] as const))),
+    [catalog],
+  );
+
+  /**
+   * #13236 W2: the live chosen set after a commit that went through. Only
+   * capabilities whose operations the commit changed are judged, and `flow__`
+   * entries never count (planning decision 7). Judged over the whole
+   * capability with the shared rule the API list uses, so a header ticked
+   * under a search adds the id only when the capability is now complete.
+   */
+  const reportChosen = (next: Set<string>, nextEntries: string[]) => {
+    if (!onChosenChange) return;
+    const touched = new Set<string>();
+    const unticked = new Set<string>();
+    for (const key of new Set([...selected, ...next])) {
+      if (selected.has(key) === next.has(key) || key.startsWith(FLOW_TOOL_PREFIX)) continue;
+      const capabilityId = capabilityByOpKey.get(key);
+      if (!capabilityId) continue;
+      touched.add(capabilityId);
+      if (selected.has(key)) unticked.add(capabilityId);
+    }
+    if (touched.size === 0) return;
+    const full = new Set(chosenInFull(nextEntries, catalog, ceiling));
+    const live = new Set(chosenCapabilities);
+    for (const capabilityId of touched) {
+      if (full.has(capabilityId)) live.add(capabilityId);
+      else if (unticked.has(capabilityId)) live.delete(capabilityId);
+    }
+    const nextChosen = [...live].sort();
+    const current = [...new Set(chosenCapabilities)].sort();
+    if (nextChosen.length === current.length && nextChosen.every((id, i) => id === current[i])) return;
+    onChosenChange(nextChosen);
+  };
+
   const commit = (next: Set<string>, origin: string) => {
     const { nextEntries, baseline, overBound } = measure(next);
     if (overBound) {
@@ -170,12 +237,8 @@ export default function CapabilityPicker({
     }
     setRefused(null);
     onChange(nextEntries);
+    reportChosen(next, nextEntries);
   };
-
-  const capabilityByOpKey = useMemo(
-    () => new Map(catalog.tools.flatMap((tool) => tool.operations.map((op) => [op.key, tool.capability] as const))),
-    [catalog],
-  );
 
   const toggleOperation = (key: string) => {
     const next = new Set(selected);
@@ -309,6 +372,24 @@ export default function CapabilityPicker({
     onChange(entries.filter((e) => e !== entry));
   };
 
+  /**
+   * #13236 W2 — the review row. A capability in the live chosen set whose
+   * in-ceiling operations the agent does not all hold says how many, with the
+   * shared rule the API agents list uses for its badge. Shown only once the
+   * ceiling question is settled: while an organization row's ceiling is
+   * loading or failed, or the row has no baseline (it is inert), "in-ceiling"
+   * cannot be judged, so nothing is claimed.
+   */
+  const ceilingSettled = ceilingState === 'not_applicable' || (ceilingState === 'resolved' && ceiling !== null);
+  const ungrantedByCapability: Record<string, string[]> = ceilingSettled
+    ? ungrantedOperationsByCapability(chosenCapabilities, entries, catalog, ceiling)
+    : {};
+  /** Capabilities whose Review was pressed: expanded, ungranted operations marked. */
+  const [reviewing, setReviewing] = useState<Set<string>>(() => new Set());
+  const stopTracking = (capabilityId: string) => {
+    onChosenChange?.(chosenCapabilities.filter((id) => id !== capabilityId));
+  };
+
   const preset = catalog.presets[kind] ?? [];
   // "Applied" reads against what the ceiling actually allows this row to
   // select — a preset key the ceiling excludes can never be checked, so
@@ -327,6 +408,25 @@ export default function CapabilityPicker({
   const visible = withOperations.filter((cap) => visibleOpKeysByCapability.has(cap.id));
   const primaryCapabilities = searchLower ? visible : visible.filter((cap) => touchedIds.has(cap.id));
   const moreCapabilities = searchLower ? [] : visible.filter((cap) => !touchedIds.has(cap.id));
+
+  // A review row inside the collapsed "More capabilities" list would be out
+  // of sight, so the list opens once the first time one appears there.
+  const reviewInMoreKey = moreCapabilities
+    .filter((cap) => (ungrantedByCapability[cap.id]?.length ?? 0) > 0)
+    .map((cap) => cap.id)
+    .join(',');
+  const openedMoreForReview = useRef(false);
+  useEffect(() => {
+    if (reviewInMoreKey && !openedMoreForReview.current) {
+      openedMoreForReview.current = true;
+      setMoreOpen(true);
+    }
+  }, [reviewInMoreKey]);
+  const review = (capabilityId: string) => {
+    setReviewing((prev) => new Set(prev).add(capabilityId));
+    setExpanded((prev) => new Set(prev).add(capabilityId));
+    if (moreCapabilities.some((cap) => cap.id === capabilityId)) setMoreOpen(true);
+  };
 
   const summary = useMemo(() => summarise(selected, catalog, mode, outcomeContext), [selected, catalog, mode, outcomeContext]);
   // Each count pluralises on its own (#5048 QA: "1 approval requests"), so the
@@ -397,6 +497,8 @@ export default function CapabilityPicker({
     const capDisabled = enabledOps.length > 0 && enabledOps.every((op) => !isWithinCeiling(op.key, ceiling));
     const capTools = catalog.tools.filter((tool) => tool.capability === capabilityId && tool.operations.some((op) => !op.readOnly));
     const visibleKeys = visibleOpKeysByCapability.get(capabilityId) ?? null;
+    const ungranted = ungrantedByCapability[capabilityId] ?? [];
+    const marked = reviewing.has(capabilityId) ? new Set(ungranted) : null;
 
     return (
       <li key={capabilityId} data-testid={`capability-row-${capabilityId}`}>
@@ -449,6 +551,34 @@ export default function CapabilityPicker({
             </span>
           </button>
         </div>
+        {ungranted.length > 0 && (
+          <div className="px-3 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning-strong/50 bg-warning/10 px-3 py-2">
+              <div className="min-w-48 flex-1">
+                <p className="text-xs font-medium text-warning-ink" data-testid={`capability-ungranted-ops-${capabilityId}`}>
+                  {t('aiAgentsPage.catalog.ungrantedOperations', { count: ungranted.length })}
+                </p>
+                <p className="text-xs text-muted-foreground">{t('aiAgentsPage.catalog.ungrantedOperationsHint')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => review(capabilityId)}
+                className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid={`capability-ungranted-ops-review-${capabilityId}`}
+              >
+                {t('aiAgentsPage.catalog.ungrantedOperationsReview')}
+              </button>
+              <button
+                type="button"
+                onClick={() => stopTracking(capabilityId)}
+                className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid={`capability-ungranted-ops-stop-${capabilityId}`}
+              >
+                {t('aiAgentsPage.catalog.ungrantedOperationsStopTracking')}
+              </button>
+            </div>
+          </div>
+        )}
         {refused?.origin === capabilityId && <div className="px-3 pb-2.5">{refusalNotice(capabilityId)}</div>}
         {isOpen && (
           <div className="space-y-2 border-t bg-muted/20 px-3 py-2">
@@ -479,6 +609,11 @@ export default function CapabilityPicker({
                           policyDecidableTitle={t('aiAgentsPage.catalog.preauthorizable')}
                           notInCeilingLabel={t('aiAgentsPage.catalog.notInCeiling')}
                           note={blockedBy === 'authorized_scripts' ? t('aiAgentsPage.catalog.scriptGateNote') : undefined}
+                          flag={
+                            marked?.has(op.key)
+                              ? { label: t('aiAgentsPage.catalog.ungrantedOperationTag'), testId: `capability-ungranted-op-${idSafe(op.key)}` }
+                              : undefined
+                          }
                           onToggle={toggleOperation}
                         />
                       );

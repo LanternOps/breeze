@@ -26,7 +26,9 @@
  */
 
 import type { AiApprovalTicketContext } from '@breeze/shared';
-import { db } from '../../db';
+import { eq } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { organizations } from '../../db/schema/orgs';
 import { tickets } from '../../db/schema/portal';
 import { readApprovalTicketInReach, type ApprovalTicketReach } from './approvalTicketNumber';
 import { captureException } from '../sentry';
@@ -84,6 +86,29 @@ export async function resolveApprovalTicketContext(
     // ticket by a UUID fragment again and loses its recipient line.
     captureException(err instanceof Error ? err : new Error(String(err)));
     console.error(`[actionIntents] Failed to resolve the approval ticket context for ${ticketId}:`, err);
+    return null;
+  }
+}
+
+/**
+ * An org's name for the card, or `null` when the caller does not reach the org or the name
+ * cannot be read. Never fatal, like the ticket read above.
+ */
+export async function resolveApprovalOrgName(
+  orgId: string,
+  reach: { canAccessOrg: (orgId: string) => boolean },
+): Promise<string | null> {
+  if (!reach.canAccessOrg(orgId)) return null;
+  try {
+    const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, orgId))
+      .limit(1), 'actionIntents.approvalCardOrg'));
+    return row?.name ?? null;
+  } catch (err) {
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    console.error(`[actionIntents] Failed to read the organization name for an approval card (${orgId}):`, err);
     return null;
   }
 }

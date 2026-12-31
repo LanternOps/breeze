@@ -114,6 +114,25 @@ describe('finalizeContainmentAction (real Postgres, #9662)', () => {
     expect(incident.timeline[1]).toMatchObject({ type: 'containment_executed', metadata: { actionId: s.actionId } });
   });
 
+  runDb('the outcome keeps the device and site the action was placed on, and drops the earlier outcome', async () => {
+    const deviceId = crypto.randomUUID();
+    const siteId = crypto.randomUUID();
+    const s = await seed();
+    await getTestDb().update(incidentActions)
+      .set({ result: { commandId: s.commandId, deviceId, siteId } })
+      .where(eq(incidentActions.id, s.actionId));
+    expect(await finalize(s, TIMEOUT)).toBe('applied');
+    let { action } = await readBack(s);
+    expect(action.result).toMatchObject({ commandId: s.commandId, deviceId, siteId, timedOutBy: 'server' });
+
+    // A late real answer repairs the timeout: the timeout's keys go, the placement stays.
+    expect(await finalize(s, COMPLETED)).toBe('applied');
+    ({ action } = await readBack(s));
+    expect(action.result).toMatchObject({ commandId: s.commandId, deviceId, siteId, commandStatus: 'completed' });
+    expect(action.result).not.toHaveProperty('timedOutBy');
+    expect(action.result).not.toHaveProperty('error');
+  });
+
   runDb('only matches the action carrying this command id', async () => {
     const s = await seed({ result: { commandId: crypto.randomUUID() } });
     expect(await finalize(s, COMPLETED)).toBe('no_action');

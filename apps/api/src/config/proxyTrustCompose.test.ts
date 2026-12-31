@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 // apps/api/src/config -> repo root is 4 levels up.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const COMPOSE_PATH = path.join(REPO_ROOT, 'docker-compose.yml');
+const ENV_EXAMPLE_PATH = path.join(REPO_ROOT, '.env.example');
+const PROD_COMPOSE_PATH = path.join(REPO_ROOT, 'deploy', 'docker-compose.prod.yml');
 const CADDYFILE_PROD_PATH = path.join(REPO_ROOT, 'docker', 'Caddyfile.prod');
 
 interface ComposeNetworkAttachment {
@@ -27,8 +29,8 @@ interface ComposeFile {
   networks: Record<string, ComposeNetworkDefinition>;
 }
 
-function loadCompose(): ComposeFile {
-  const raw = readFileSync(COMPOSE_PATH, 'utf8');
+function loadCompose(composePath: string = COMPOSE_PATH): ComposeFile {
+  const raw = readFileSync(composePath, 'utf8');
   // The api/worker services merge a shared `x-api-env` anchor via the YAML
   // merge key (`environment: { <<: *api-env, ... }`, wave 3.5d-b #4086) —
   // js-yaml's default schema does not expand `<<` into the target mapping's
@@ -52,7 +54,8 @@ function resolveDefault(rawValue: string | undefined): string | undefined {
   // resolves them, e.g. `${TRUSTED_PROXY_CIDRS:-${BREEZE_CADDY_IP:-1.2.3.4}/32}`
   // -> `1.2.3.4/32`. The inner pattern excludes `${}` so it can only match a
   // fallback that has no further interpolation left inside it.
-  const innermostWithDefault = /\$\{[A-Za-z0-9_]+:-([^${}]*)\}/;
+  // Both `:-` (unset or empty) and `-` (unset only) fall back when unset.
+  const innermostWithDefault = /\$\{[A-Za-z0-9_]+:?-([^${}]*)\}/;
   while (innermostWithDefault.test(value)) {
     value = value.replace(innermostWithDefault, (_match, fallback: string) => fallback);
   }
@@ -134,6 +137,7 @@ describe('bundled Caddy peer pinning + proxy-trust static contract (SR2-16)', ()
     expect(resolveDefault('${TRUSTED_PROXY_CIDRS:-${BREEZE_CADDY_IP:-172.31.0.10}/32}')).toBe('172.31.0.10/32');
     expect(resolveDefault('${BREEZE_CADDY_IP:-172.31.0.10}')).toBe('172.31.0.10');
     expect(resolveDefault('${UNSET_WITH_NO_FALLBACK}')).toBeUndefined();
+    expect(resolveDefault('${PORTAL_SSR_RELAY_HOSTS-portal}')).toBe('portal');
     expect(resolveDefault('plain-literal')).toBe('plain-literal');
   });
 
@@ -143,6 +147,23 @@ describe('bundled Caddy peer pinning + proxy-trust static contract (SR2-16)', ()
     const caddyIp = getPinnedIpv4(caddy);
 
     expect(() => assertProxyTrustGuard(trustDefault, cidrsDefault, caddyIp)).not.toThrow();
+  });
+
+  // #15346: Docker hands out the lowest free address, so a low one can go to another
+  // container while Caddy is being replaced, and Caddy then does not start.
+  it('.env.example gives new installs a high Caddy address, and trusts exactly that one', () => {
+    const active = (key: string) => {
+      const lines = readFileSync(ENV_EXAMPLE_PATH, 'utf8').split('\n').filter((line) => line.startsWith(`${key}=`));
+      expect(lines, `${key} must be set once in .env.example`).toHaveLength(1);
+      return lines[0]!.slice(key.length + 1).trim();
+    };
+    const ip = active('BREEZE_CADDY_IP');
+    const subnet = resolveDefault(network?.ipam?.config?.[0]?.subnet)!;
+    expect(subnet).toMatch(/\.0\/24$/);
+    expect(ip.slice(0, ip.lastIndexOf('.') + 1)).toBe(subnet.replace(/0\/24$/, ''));
+    expect(Number(ip.split('.')[3])).toBeGreaterThanOrEqual(200);
+    expect(Number(ip.split('.')[3])).toBeLessThan(255);
+    expect(active('TRUSTED_PROXY_CIDRS')).toBe(`${ip}/32`);
   });
 
   it('guard-bite sanity check: the guard itself fails on a trust-on-but-unpinned config (proves it is not a vacuous no-op)', () => {
@@ -157,4 +178,43 @@ describe('bundled Caddy peer pinning + proxy-trust static contract (SR2-16)', ()
     const caddyfile = readFileSync(CADDYFILE_PROD_PATH, 'utf8');
     expect(caddyfile).toMatch(/client_ip_headers/);
   });
+
+  // The portal relays the end client to the API under x-breeze-ssr-* names on
+  // its server-side calls. The API honours them only on the internal service
+  // hop, never from the proxy; stripping any client-supplied copy at the edge
+  // keeps them from reaching the portal or the API at all.
+  it('Caddyfile.prod strips client-supplied portal relay headers before every route', () => {
+    const caddyfile = readFileSync(CADDYFILE_PROD_PATH, 'utf8');
+    for (const name of SSR_RELAY_HEADER_NAMES) {
+      expect(caddyfile).toMatch(new RegExp(`^\\s*request_header -${name}\\s*$`, 'mi'));
+    }
+  });
 });
+
+// The API accepts the portal's relayed client address only from the portal
+// itself (PORTAL_SSR_RELAY_HOSTS). The shipped Compose files name the portal's
+// service, which the API resolves to the portal container's current address.
+describe.each([
+  ['docker-compose.yml', COMPOSE_PATH],
+  ['deploy/docker-compose.prod.yml', PROD_COMPOSE_PATH],
+])('portal relay source in %s', (_name, composePath) => {
+  const compose = loadCompose(composePath);
+
+  it('names exactly the portal service in PORTAL_SSR_RELAY_HOSTS for the api', () => {
+    expect(compose.services.portal, 'a portal service must exist').toBeDefined();
+    const relay = resolveDefault(getServiceEnv(compose.services.api, 'PORTAL_SSR_RELAY_HOSTS'));
+    expect(relay).toBe('portal');
+  });
+
+  it('does not name a range or a second source in PORTAL_SSR_RELAY_HOSTS', () => {
+    const relay = resolveDefault(getServiceEnv(compose.services.api, 'PORTAL_SSR_RELAY_HOSTS')) ?? '';
+    expect(relay).not.toMatch(/[/,]/);
+  });
+});
+
+const SSR_RELAY_HEADER_NAMES = [
+  'X-Breeze-Ssr-Peer',
+  'X-Breeze-Ssr-X-Forwarded-For',
+  'X-Breeze-Ssr-X-Real-Ip',
+  'X-Breeze-Ssr-Cf-Connecting-Ip',
+];

@@ -44,17 +44,70 @@ const ORG_SPECIFIC_FILTER_KEYS = ['siteIds', 'deviceIds', 'groupIds', 'deviceGro
  *  (`site` is the builder's field id; the others cover stored/legacy shapes). */
 const ORG_SPECIFIC_CONDITION_FIELDS: ReadonlySet<string> = new Set(['site', 'siteId', 'device', 'deviceId', 'group', 'groupId']);
 
+/**
+ * The first condition of a report's own filter, at any depth, on a field that
+ * names a site, device or group. Reads the stored shape without trusting it,
+ * and without recursion, because nothing has bounded its depth here.
+ */
+function orgSpecificSelectionField(selection: unknown): string | null {
+  const pending: unknown[] = [(selection as { filter?: unknown } | null | undefined)?.filter];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') continue;
+    const { field, conditions } = node as { field?: unknown; conditions?: unknown };
+    if (typeof field === 'string' && ORG_SPECIFIC_CONDITION_FIELDS.has(field)) return field;
+    if (Array.isArray(conditions)) for (const condition of conditions) pending.push(condition);
+  }
+  return null;
+}
+
 function orgSpecific(key: string): ReportSeriesError {
   return new ReportSeriesError('series_config_org_specific', 400, { key });
+}
+
+/** Options for {@link assertSeriesConfigOrgAgnostic}. */
+export interface SeriesConfigOptions {
+  /**
+   * #13138 ruling R1: the partner-wide groups (`org_id IS NULL`) of the series'
+   * own partner among the ids the config names, lower-cased
+   * (`readSeriesPartnerGroupIds`). Such a group is resolved inside each child's
+   * organization, so it does not name one tenant's object.
+   */
+  partnerGroupIds?: ReadonlySet<string>;
+}
+
+/** The ids `filters.groupIds` and `legacyFilters.groupIds` name, lower-cased
+ *  and distinct (non-string entries ignored), for the partner-group read. */
+export function seriesConfigGroupIds(config: unknown): string[] {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
+  const ids = new Set<string>();
+  for (const nestedKey of ['filters', 'legacyFilters'] as const) {
+    const nested = (config as Record<string, unknown>)[nestedKey];
+    if (!nested || typeof nested !== 'object' || Array.isArray(nested)) continue;
+    const groupIds = (nested as Record<string, unknown>).groupIds;
+    if (!Array.isArray(groupIds)) continue;
+    for (const id of groupIds) if (typeof id === 'string') ids.add(id.toLowerCase());
+  }
+  return [...ids];
+}
+
+/** Every id is a string naming one of the series' partner-wide groups. */
+function onlyPartnerGroups(value: unknown, partnerGroupIds: ReadonlySet<string> | undefined): boolean {
+  return partnerGroupIds !== undefined
+    && Array.isArray(value)
+    && value.every((id) => typeof id === 'string' && partnerGroupIds.has(id.toLowerCase()));
 }
 
 /**
  * A series config is copied verbatim onto every child, so it must not name a
  * site, device, group or org of any one tenant. "Names" means "selects
  * something" (reportConfigSchemas.selectsSomething): `sites: []` and
- * `filters: {}` are the org-wide default, not a selection.
+ * `filters: {}` are the org-wide default, not a selection. The one exception
+ * is `filters.groupIds` / `legacyFilters.groupIds` naming only partner-wide
+ * groups of the series' partner (`opts.partnerGroupIds`, #13138 ruling R1);
+ * top-level `groupIds`, `deviceGroupIds` and a group condition stay refused.
  */
-export function assertSeriesConfigOrgAgnostic(config: unknown): void {
+export function assertSeriesConfigOrgAgnostic(config: unknown, opts: SeriesConfigOptions = {}): void {
   if (config === undefined || config === null) return;
   if (typeof config !== 'object' || Array.isArray(config)) throw orgSpecific('config');
   const record = config as Record<string, unknown>;
@@ -67,7 +120,9 @@ export function assertSeriesConfigOrgAgnostic(config: unknown): void {
     const nested = record[nestedKey];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
       for (const key of ORG_SPECIFIC_FILTER_KEYS) {
-        if (selectsSomething((nested as Record<string, unknown>)[key])) throw orgSpecific(`${nestedKey}.${key}`);
+        const value = (nested as Record<string, unknown>)[key];
+        if (key === 'groupIds' && onlyPartnerGroups(value, opts.partnerGroupIds)) continue;
+        if (selectsSomething(value)) throw orgSpecific(`${nestedKey}.${key}`);
       }
     }
   }
@@ -78,4 +133,6 @@ export function assertSeriesConfigOrgAgnostic(config: unknown): void {
       if (typeof field === 'string' && ORG_SPECIFIC_CONDITION_FIELDS.has(field)) throw orgSpecific(`filterConditions.${field}`);
     }
   }
+  const selected = orgSpecificSelectionField(record.selection);
+  if (selected !== null) throw orgSpecific(`selection.filter.${selected}`);
 }

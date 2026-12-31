@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { runShutdownPhases, type ShutdownPhase } from './shutdownPhases';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runShutdownPhases, WORKERS_PHASE_TIMEOUT_MS, workersShutdownPhase, type ShutdownPhase } from './shutdownPhases';
 
 describe('runShutdownPhases', () => {
   beforeEach(() => {
@@ -227,5 +229,47 @@ describe('runShutdownPhases', () => {
     expect(report.timedOutPhases).toEqual([]);
     // The empty phase must never be logged as running.
     expect(logFn.mock.calls.some((call) => String(call[0]).includes('phase empty'))).toBe(false);
+  });
+});
+
+describe('workers shutdown phase is sized to the container stop grace', () => {
+  const repoRoot = join(__dirname, '..', '..', '..', '..');
+
+  it('gives running jobs a sixty-second workers phase', () => {
+    const tasks = [() => undefined];
+    expect(workersShutdownPhase(tasks)).toEqual({ name: 'workers', tasks, timeoutMs: WORKERS_PHASE_TIMEOUT_MS });
+    expect(WORKERS_PHASE_TIMEOUT_MS).toBe(60_000);
+  });
+
+  it('lets a running job finish before the phases that close Redis and the database', async () => {
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const job = () => new Promise<void>((resolve) => setTimeout(() => { order.push('job-done'); resolve(); }, 45_000));
+    const run = runShutdownPhases([
+      workersShutdownPhase([job]),
+      { name: 'redis', tasks: [() => { order.push('redis-closed'); }] },
+    ], { log: () => undefined });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const report = await run;
+    vi.useRealTimers();
+    expect(order).toEqual(['job-done', 'redis-closed']);
+    expect(report.timedOutPhases).toEqual([]);
+  });
+
+  it.each([
+    ['docker-compose.yml'],
+    ['deploy/docker-compose.prod.yml'],
+  ])('%s gives the api and worker services a stop grace longer than the shutdown budget', (file) => {
+    const compose = readFileSync(join(repoRoot, file), 'utf8');
+    const graces = [...compose.matchAll(/stop_grace_period:\s*(\d+)s/g)].map((m) => Number(m[1]) * 1000);
+    expect(graces.length).toBeGreaterThanOrEqual(2);
+    // HTTP drain (5 s) + drain phase (5 s) + workers phase + Sentry flush (5 s) must fit.
+    for (const grace of graces) expect(grace).toBeGreaterThan(WORKERS_PHASE_TIMEOUT_MS + 15_000);
+  });
+
+  it.each(['index.ts', 'worker.ts'])('%s builds its workers phase with workersShutdownPhase', (file) => {
+    const source = readFileSync(join(__dirname, '..', file), 'utf8');
+    expect(source).toMatch(/workersShutdownPhase\(workerShutdownTasks\)/);
+    expect(source).not.toMatch(/\{\s*name:\s*'workers'/);
   });
 });

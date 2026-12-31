@@ -22,6 +22,8 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   resolveRetentionDays,
   retentionEnforceFromEnv,
@@ -83,9 +85,9 @@ export async function runFilesystemSnapshotRetention(
     return await runRetentionTarget(
       FILESYSTEM_SNAPSHOT_RETENTION_TARGET,
       {
-        retentionDays: resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, LOG_PREFIX),
-        batchSize: Math.max(1, job.batchSize ?? BATCH_SIZE),
-        maxBatches: Math.max(1, job.maxBatches ?? MAX_BATCHES),
+        retentionDays: jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS),
+        batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+        maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
         enforce: ENFORCE && !job.forceReport,
       },
       { logPrefix: LOG_PREFIX, label: 'filesystemSnapshotRetention', enforceVar: ENFORCE_VAR },

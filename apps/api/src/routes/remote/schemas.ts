@@ -17,6 +17,8 @@ export const listSessionsSchema = z.object({
 });
 
 export const sessionHistorySchema = z.object({
+  /** One organization of the caller. Without it the history covers all of them. */
+  orgId: z.string().guid().optional(),
   page: z.string().optional(),
   limit: z.string().optional(),
   deviceId: z.string().guid().optional(),

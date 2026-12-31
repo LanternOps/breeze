@@ -49,7 +49,7 @@ vi.mock('../../middleware/auth', async (importOriginal) => ({
 
 import { getTestDb } from './setup';
 import { withSystemDbAccessContext } from '../../db';
-import { backupConfigs, backupJobs, backupSlaConfigs } from '../../db/schema';
+import { backupConfigs, backupJobs, backupSeedSeries, backupSlaConfigs, backupSlaEvents } from '../../db/schema';
 import { backupRoutes } from '../../routes/backup';
 import { checkCompliance } from '../../jobs/backupSlaWorker';
 import { createDevice, createIntegrationTestClient, type IntegrationTestClient } from './db-utils';
@@ -125,6 +125,29 @@ describe('backup SLA last_evaluated_at (#13573)', () => {
     await seedSuccessfulBackup(orgId, backedUpDevice);
   });
 
+  it('defaults seed grace to 30 days and preserves an override across unrelated edits', async () => {
+    const create = (name: string, seedOverdueGraceDays?: number) =>
+      client.post(`/backup/sla/configs?orgId=${orgId}`, {
+        name, rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: [backedUpDevice], seedOverdueGraceDays,
+      });
+    const standard = await create('default');
+    expect(standard.status).toBe(201);
+    expect((await standard.json()).data.seedOverdueGraceDays).toBe(30);
+    const custom = await create('custom', 1);
+    expect(custom.status).toBe(201);
+    const { data } = await custom.json();
+    expect(data.seedOverdueGraceDays).toBe(1);
+    const path = `/backup/sla/configs/${data.id}?orgId=${orgId}`;
+    const changed = await client.patch(path, { seedOverdueGraceDays: 365 });
+    expect(changed.status).toBe(200);
+    expect((await changed.json()).data.seedOverdueGraceDays).toBe(365);
+    const renamed = await client.patch(path, { name: 'renamed' });
+    expect(renamed.status).toBe(200);
+    expect((await renamed.json()).data.seedOverdueGraceDays).toBe(365);
+    const list = await client.get(`/backup/sla/configs?orgId=${orgId}`);
+    expect((await list.json()).data).toContainEqual(expect.objectContaining({ id: data.id, seedOverdueGraceDays: 365 }));
+  });
+
   it('a targeted config the worker has never evaluated is not measured, not 100%', async () => {
     const id = await seedSlaConfig(orgId, [backedUpDevice]);
     expect(await lastEvaluatedAt(id)).toBeNull();
@@ -136,6 +159,23 @@ describe('backup SLA last_evaluated_at (#13573)', () => {
       compliantConfigs: 0,
       compliancePercent: null,
     });
+  });
+
+  it('an open first seed holds the RPO notification while the dashboard still reports 0% compliance', async () => {
+    const tdb = getTestDb();
+    const deviceId = neverBackedUpDevice;
+    const slaConfigId = await seedSlaConfig(orgId, [deviceId]);
+    const [config] = await tdb.select({ id: backupConfigs.id }).from(backupConfigs)
+      .where(eq(backupConfigs.orgId, orgId)).limit(1);
+    await tdb.insert(backupSeedSeries).values({
+      orgId, deviceId, configId: config!.id, phase: 'inventorying', storageIdentity: 'example',
+      layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+    });
+    await runPass();
+    await runPass();
+    const events = await tdb.select().from(backupSlaEvents).where(eq(backupSlaEvents.slaConfigId, slaConfigId));
+    expect(events).toMatchObject([{ deviceId, eventType: 'rpo_breach', notificationHeld: true, resolvedAt: null }]);
+    expect(await dashboard()).toMatchObject({ measuredConfigs: 1, compliantConfigs: 0, compliancePercent: 0 });
   });
 
   it('an evaluated config with no breach reads 100%', async () => {

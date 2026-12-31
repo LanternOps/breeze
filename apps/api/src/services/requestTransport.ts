@@ -1,5 +1,14 @@
 import type { Context } from 'hono';
-import { getImmediatePeerIpOrUndefined, isTrustedProxySource, trustsForwardedHeadersFrom } from './clientIp';
+import { lookup } from 'node:dns/promises';
+import { networkInterfaces } from 'node:os';
+import { SSR_CLIENT_PEER_HEADER, ssrClientRelayedHeaderName } from '@breeze/shared';
+import {
+  getImmediatePeerIpOrUndefined,
+  getTrustedClientIp,
+  isTrustedProxySource,
+  resolveRelayedClientIp,
+  trustsForwardedHeadersFrom,
+} from './clientIp';
 import { ipMatchesAny, isValidIpOrCidr } from './ipMatch';
 
 /**
@@ -239,6 +248,252 @@ export function isInternalServiceRequest(c: Context, config: InternalServiceConf
   if (!hostHeader) return false;
   const host = normalizeInternalApiHost(hostHeader);
   return host !== null && config.hosts.has(host);
+}
+
+// ---------------------------------------------------------------------------
+// Who may relay a client address: the customer portal, and nothing else.
+//
+// PORTAL_SSR_RELAY_HOSTS names the portal: comma-separated exact IP addresses
+// and/or host names (the shipped Compose files use the service name `portal`).
+// A name is resolved to the portal container's current address, so no static
+// address has to be reserved on the network. Ranges are dropped: the setting
+// names a container, not a network.
+// ---------------------------------------------------------------------------
+
+interface PortalRelaySources {
+  addresses: string[];
+  hostnames: string[];
+}
+
+const HOSTNAME_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+export function parsePortalRelaySources(raw: string | undefined): PortalRelaySources {
+  const addresses: string[] = [];
+  const hostnames: string[] = [];
+  for (const entry of splitCsv(raw)) {
+    if (entry.includes('/')) continue;
+    if (isValidIpOrCidr(entry)) addresses.push(entry);
+    else if (HOSTNAME_PATTERN.test(entry)) hostnames.push(entry.toLowerCase());
+  }
+  return { addresses, hostnames };
+}
+
+let cachedPortalRelaySources: { raw: string | undefined; sources: PortalRelaySources } | null = null;
+
+function portalRelaySourcesFromEnv(): PortalRelaySources {
+  const raw = process.env.PORTAL_SSR_RELAY_HOSTS;
+  if (!cachedPortalRelaySources || cachedPortalRelaySources.raw !== raw) {
+    cachedPortalRelaySources = { raw, sources: parsePortalRelaySources(raw) };
+  }
+  return cachedPortalRelaySources.sources;
+}
+
+// Resolved portal addresses.
+//
+// - A good answer is used for PORTAL_RELAY_RESOLVE_TTL_MS; after that the next
+//   relayed call refreshes it in the background and keeps using the old answer
+//   meanwhile. A call whose peer is not in the answer (the portal may have been
+//   recreated with a new address) refreshes sooner, but never more than once
+//   per PORTAL_RELAY_MIN_REFRESH_MS, so a peer that sends relay headers it is
+//   not entitled to cannot drive name lookups.
+// - A lookup that says the name does not exist (the portal is gone) replaces
+//   the answer at once. A lookup that fails for another reason (the resolver
+//   is unreachable or slow) keeps the last good answer, for up to
+//   PORTAL_RELAY_STALE_MAX_MS after it was obtained.
+// - A call waits for a lookup only when it has no usable answer (start-up, or
+//   its peer missed the answer), and then for at most PORTAL_RELAY_WAIT_MS.
+//   One lookup runs at a time (a hung one is abandoned after
+//   PORTAL_RELAY_ABANDON_MS), so slow name resolution cannot pile up.
+// - Only resolved addresses inside a subnet of one of the API's own network
+//   interfaces are accepted: a name that the container network does not know
+//   can be forwarded to outside resolvers, whose answer must not count.
+// Requests without relay headers never reach any of this.
+const PORTAL_RELAY_RESOLVE_TTL_MS = 60_000;
+const PORTAL_RELAY_MIN_REFRESH_MS = 10_000;
+const PORTAL_RELAY_STALE_MAX_MS = 5 * 60_000;
+const PORTAL_RELAY_WAIT_MS = 1_000;
+const PORTAL_RELAY_ABANDON_MS = 30_000;
+
+interface PortalRelayAnswer {
+  key: string;
+  /** Last good answer, or null before the first successful lookup. */
+  addresses: string[] | null;
+  goodAt: number;
+  attemptAt: number;
+}
+let portalRelayAnswer: PortalRelayAnswer | null = null;
+let portalRelayLookup: { key: string; startedAt: number; promise: Promise<void> } | null = null;
+
+/** Test hook: forget resolved portal addresses. */
+export function __resetPortalRelayCacheForTests(): void {
+  portalRelayAnswer = null;
+  portalRelayLookup = null;
+  cachedPortalRelaySources = null;
+}
+
+/** Subnets of the API's own network interfaces, as CIDR strings. */
+function ownSubnets(): string[] {
+  const subnets: string[] = [];
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.cidr) subnets.push(entry.cidr);
+    }
+  }
+  return subnets;
+}
+
+// Lookup errors that mean "no such name", as opposed to "could not ask".
+const NAME_ABSENT_CODES = new Set(['ENOTFOUND', 'ENODATA']);
+
+/**
+ * Addresses of every name (an absent name contributes none), or null when a
+ * name could not be looked up and none answered.
+ */
+async function lookupAll(hostnames: string[]): Promise<string[] | null> {
+  let conclusive = 0;
+  const results = await Promise.all(hostnames.map(async (hostname) => {
+    try {
+      const answers = await lookup(hostname, { all: true, verbatim: true });
+      conclusive += 1;
+      return answers.map((answer) => answer.address);
+    } catch (err) {
+      if (NAME_ABSENT_CODES.has((err as { code?: string }).code ?? '')) conclusive += 1;
+      return [];
+    }
+  }));
+  const anyAddress = results.some((addresses) => addresses.length > 0);
+  if (!anyAddress && conclusive < hostnames.length) return null;
+  const subnets = ownSubnets();
+  return results.flat().filter((address) => peerCandidates(address).some((ip) => ipMatchesAny(ip, subnets)));
+}
+
+function startPortalLookup(key: string, hostnames: string[], now: number): Promise<void> {
+  if (portalRelayLookup && portalRelayLookup.key === key && now - portalRelayLookup.startedAt < PORTAL_RELAY_ABANDON_MS) {
+    return portalRelayLookup.promise;
+  }
+  const previous = portalRelayAnswer && portalRelayAnswer.key === key ? portalRelayAnswer : null;
+  portalRelayAnswer = {
+    key,
+    addresses: previous?.addresses ?? null,
+    goodAt: previous?.goodAt ?? 0,
+    attemptAt: now,
+  };
+  const promise = lookupAll(hostnames).then((addresses) => {
+    // Only the current lookup publishes: one given up on (and replaced) after
+    // PORTAL_RELAY_ABANDON_MS must not overwrite its replacement's answer.
+    if (portalRelayLookup?.promise !== promise) return;
+    const current = portalRelayAnswer;
+    if (addresses === null || !current || current.key !== key) return;
+    portalRelayAnswer = { key, addresses, goodAt: Date.now(), attemptAt: current.attemptAt };
+  }).finally(() => {
+    if (portalRelayLookup?.promise === promise) portalRelayLookup = null;
+  });
+  portalRelayLookup = { key, startedAt: now, promise };
+  return promise;
+}
+
+function usablePortalAddresses(key: string, now: number): string[] | null {
+  const answer = portalRelayAnswer;
+  if (!answer || answer.key !== key || answer.addresses === null) return null;
+  return now - answer.goodAt <= PORTAL_RELAY_STALE_MAX_MS ? answer.addresses : null;
+}
+
+function waitAtMost(promise: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+    promise.then(() => { clearTimeout(timer); resolve(); }, () => { clearTimeout(timer); resolve(); });
+  });
+}
+
+/** The portal's addresses as far as they are known for a call from `peer`. */
+async function resolvePortalAddressesFor(peer: string, hostnames: string[]): Promise<string[]> {
+  const key = hostnames.join(',');
+  const now = Date.now();
+  const answer = portalRelayAnswer && portalRelayAnswer.key === key ? portalRelayAnswer : null;
+  const sinceAttempt = answer ? now - answer.attemptAt : Infinity;
+  const usable = usablePortalAddresses(key, now);
+
+  if (usable !== null && peerMatches(peer, usable)) {
+    if (sinceAttempt >= PORTAL_RELAY_RESOLVE_TTL_MS) void startPortalLookup(key, hostnames, now);
+    return usable;
+  }
+
+  // No usable answer yet, or this peer is not in it: look up again if the last
+  // attempt is old enough, and wait for a running lookup only within its first
+  // PORTAL_RELAY_WAIT_MS, so concurrent and later callers share one bound.
+  if (sinceAttempt >= PORTAL_RELAY_MIN_REFRESH_MS) void startPortalLookup(key, hostnames, now);
+  const running = portalRelayLookup && portalRelayLookup.key === key ? portalRelayLookup : null;
+  if (running) {
+    const remaining = PORTAL_RELAY_WAIT_MS - (now - running.startedAt);
+    if (remaining > 0) await waitAtMost(running.promise, remaining);
+  }
+  return usablePortalAddresses(key, Date.now()) ?? [];
+}
+
+function peerMatches(peer: string, addresses: string[]): boolean {
+  if (addresses.length === 0) return false;
+  // Plain addresses only (ranges are dropped), so this is an exact match that
+  // tolerates IPv6 spelling differences and IPv4-mapped peers.
+  return peerCandidates(peer).some((ip) => ipMatchesAny(ip, addresses));
+}
+
+/**
+ * True when this request comes straight from the customer portal's server:
+ * the API's own socket peer is an address named in PORTAL_SSR_RELAY_HOSTS (or
+ * the current address of a name there), is not a trusted proxy, and the
+ * request carries no standard client-address header (the portal never sends
+ * one; a proxy always adds one). With the setting unset or empty nothing
+ * qualifies.
+ */
+export async function isPortalRelayRequest(c: Context): Promise<boolean> {
+  const sources = portalRelaySourcesFromEnv();
+  if (sources.addresses.length === 0 && sources.hostnames.length === 0) return false;
+  if (CLIENT_IP_HEADERS.some((name) => c.req.header(name) !== undefined)) return false;
+  const peer = getImmediatePeerIpOrUndefined(c);
+  if (!peer) return false;
+  if (isTrustedProxySource(peer)) return false;
+  if (peerMatches(peer, sources.addresses)) return true;
+  if (sources.hostnames.length === 0) return false;
+  return peerMatches(peer, await resolvePortalAddressesFor(peer, sources.hostnames));
+}
+
+/**
+ * The address a per-client RATE LIMIT should charge this request to.
+ *
+ * Normally `getTrustedClientIp(c, fallback)`. The exception is the portal's
+ * server-side rendering: it calls the API from its own container, which is not
+ * a trusted proxy, so without this every such call falls back to one shared
+ * address for every tenant on the stack. The portal relays the socket peer it
+ * saw (SSR_CLIENT_PEER_HEADER) and that request's client-address headers
+ * renamed under SSR_CLIENT_RELAYED_HEADER_PREFIX (`@breeze/shared`). They are
+ * honoured only from the portal itself (`isPortalRelayRequest`: the socket
+ * peer is the portal's address, named or resolved from PORTAL_SSR_RELAY_HOSTS;
+ * the shipped Compose files set it to the portal's service name). Any other
+ * peer — another container, the
+ * network gateway, the proxy — gets today's address for its own request.
+ * `resolveRelayedClientIp` then applies the trusted-proxy list to the relayed
+ * peer, so the relayed client-address headers count only when the portal
+ * itself was reached through a trusted proxy; otherwise the portal's own
+ * socket peer is the address.
+ *
+ * Deliberately NOT the portal-as-trusted-proxy design: a trusted peer gains
+ * proto, host and agent-certificate header authority (see the internal
+ * service hop notes above), and this needs none of that. The relayed address
+ * is used for rate-limit identity only, never for audit attribution,
+ * allowlists or ticket binding.
+ */
+export async function getRateLimitClientIp(c: Context, fallback = 'unknown'): Promise<string> {
+  const relayedPeer = c.req.header(SSR_CLIENT_PEER_HEADER);
+  if (relayedPeer !== undefined && await isPortalRelayRequest(c)) {
+    const relayed = resolveRelayedClientIp(relayedPeer, {
+      cfConnectingIp: c.req.header(ssrClientRelayedHeaderName('cf-connecting-ip')),
+      forwardedFor: c.req.header(ssrClientRelayedHeaderName('x-forwarded-for')),
+      realIp: c.req.header(ssrClientRelayedHeaderName('x-real-ip')),
+    });
+    if (relayed) return relayed;
+  }
+  return getTrustedClientIp(c, fallback);
 }
 
 /**

@@ -33,5 +33,6 @@ describe('observationRetention registration (#11737)', () => {
   it('publishes one bounded retention metric name per target', () => {
     expect(RETENTION_JOB_NAMES).toContain('agent_health_observation_retention');
     expect(RETENTION_JOB_NAMES).toContain('software_inventory_observation_retention');
+    expect(RETENTION_JOB_NAMES).toContain('restart_bitlocker_event_receipt_retention');
   });
 });

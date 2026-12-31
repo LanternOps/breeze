@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, isNull, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   ticketMailboxConnections,
@@ -34,13 +34,10 @@ export interface MailboxConnection {
 
 export interface MailboxConnectionListItem {
   id: string;
-  /** Provider discriminator so a client can route management actions correctly:
-   * the Microsoft card renders only 'm365' rows, and a gmail row must never be
-   * reconnected/retested through the Microsoft consent path (which would convert
-   * it to m365 and drop its Gmail binding). */
-  provider: 'm365' | 'gmail';
-  /** Owning org for a gmail row (org-scoped, DWD-provisioned); null for an m365 row
-   * (partner-scoped). The Gmail management surface needs it to reconnect a row
+  /** Clients render and manage a connection only in the card for its provider. */
+  provider: 'm365' | 'gmail' | 'imap';
+  /** Owning org for a gmail row (org-scoped, DWD-provisioned); null for partner-scoped
+   * connections. The Gmail management surface needs it to reconnect a row
    * against the same org's Google Workspace credential. */
   orgId: string | null;
   /** Name of the credential org, resolved under the caller's own RLS context, so
@@ -52,6 +49,7 @@ export interface MailboxConnectionListItem {
   status: MailboxConnectionStatus;
   lastPolledAt: Date | null;
   lastMessageAt: Date | null;
+  imapSettings?: { host: string; username: string; folder: string };
   /** Sanitized probe failure reason ("Mailbox verification failed: Graph 403 (…)"), else null. */
   verificationError: string | null;
   /** Microsoft 365 poll sweeps in a row that failed transiently, and when the
@@ -108,7 +106,30 @@ type ConnectedMailbox = MailboxConnectionSnapshot & Pick<
   trustedArcSealers: string[];
 };
 
-type Row = typeof ticketMailboxConnections.$inferSelect;
+const imapColumnsCleared = {
+  imapHost: null,
+  imapUsername: null,
+  imapFolder: null,
+  imapPasswordEncrypted: null,
+};
+
+const connectionFields = {
+  id: ticketMailboxConnections.id,
+  partnerId: ticketMailboxConnections.partnerId,
+  consentAttemptId: ticketMailboxConnections.consentAttemptId,
+  tenantId: ticketMailboxConnections.tenantId,
+  mailboxAddress: ticketMailboxConnections.mailboxAddress,
+  displayName: ticketMailboxConnections.displayName,
+  status: ticketMailboxConnections.status,
+  deltaLink: ticketMailboxConnections.deltaLink,
+  strictSenderAuth: ticketMailboxConnections.strictSenderAuth,
+  lastPolledAt: ticketMailboxConnections.lastPolledAt,
+  lastMessageAt: ticketMailboxConnections.lastMessageAt,
+  lastError: ticketMailboxConnections.lastError,
+  createdBy: ticketMailboxConnections.createdBy,
+  createdAt: ticketMailboxConnections.createdAt,
+  updatedAt: ticketMailboxConnections.updatedAt,
+};
 
 /**
  * The delta walk starts over whenever the cursor is cleared, so what an unfinished
@@ -119,7 +140,7 @@ const baselineCountAfterCursorCleared = sql`CASE
   WHEN ${ticketMailboxConnections.baselineCompletedAt} IS NULL THEN 0
   ELSE ${ticketMailboxConnections.baselineSkippedCount} END`;
 
-function toConnection(r: Row): MailboxConnection {
+function toConnection(r: Omit<MailboxConnection, 'status'> & { status: string }): MailboxConnection {
   return { ...r, status: r.status as MailboxConnectionStatus };
 }
 
@@ -132,6 +153,9 @@ export async function listMailboxConnections(partnerId: string): Promise<Mailbox
     mailboxAddress: ticketMailboxConnections.mailboxAddress,
     displayName: ticketMailboxConnections.displayName,
     status: ticketMailboxConnections.status,
+    imapHost: ticketMailboxConnections.imapHost,
+    imapUsername: ticketMailboxConnections.imapUsername,
+    imapFolder: ticketMailboxConnections.imapFolder,
     lastPolledAt: ticketMailboxConnections.lastPolledAt,
     lastMessageAt: ticketMailboxConnections.lastMessageAt,
     lastError: ticketMailboxConnections.lastError,
@@ -167,18 +191,21 @@ export async function listMailboxConnections(partnerId: string): Promise<Mailbox
     .where(eq(ticketMailboxConnections.partnerId, partnerId));
   return rows.map((row) => ({
     id: row.id,
-    provider: row.provider === 'gmail' ? 'gmail' : 'm365',
+    provider: row.provider === 'gmail' || row.provider === 'imap' ? row.provider : 'm365',
     orgId: row.orgId,
     orgName: row.orgName ?? null,
     mailboxAddress: row.mailboxAddress,
     displayName: row.displayName,
     status: row.status as MailboxConnectionStatus,
+    ...(row.provider === 'imap' && row.imapHost && row.imapUsername && row.imapFolder
+      ? { imapSettings: { host: row.imapHost, username: row.imapUsername, folder: row.imapFolder } }
+      : {}),
     lastPolledAt: row.lastPolledAt,
     lastMessageAt: row.lastMessageAt,
     // Only our own sanitized reason is exposed; the poll worker also writes
     // lastError with raw upstream error text that must not reach the client.
     verificationError: row.lastError?.startsWith(MAILBOX_VERIFICATION_FAILED) ? row.lastError : null,
-    transientPollFailures: row.provider !== 'gmail' && row.consecutiveTransientFailures > 0
+    transientPollFailures: row.provider === 'm365' && row.consecutiveTransientFailures > 0
       ? { count: row.consecutiveTransientFailures, lastAt: row.lastTransientFailureAt }
       : null,
     consentExpired: row.status === 'pending_consent' && row.consentSessionLive !== true,
@@ -274,6 +301,8 @@ export async function countConnectedMailboxes(partnerId: string): Promise<number
     .where(and(
       eq(ticketMailboxConnections.partnerId, partnerId),
       eq(ticketMailboxConnections.status, 'connected'),
+      // IMAP configuration does not activate inbound delivery until its poller ships.
+      inArray(ticketMailboxConnections.provider, ['m365', 'gmail']),
     ));
   return rows.length;
 }
@@ -316,7 +345,7 @@ export async function listConnectedMailboxes(): Promise<ConnectedMailbox[]> {
 }
 
 export async function getMailboxConnection(id: string, partnerId: string): Promise<MailboxConnection | null> {
-  const rows = await db.select().from(ticketMailboxConnections)
+  const rows = await db.select(connectionFields).from(ticketMailboxConnections)
     .where(and(eq(ticketMailboxConnections.id, id), eq(ticketMailboxConnections.partnerId, partnerId)))
     .limit(1);
   return rows[0] ? toConnection(rows[0]) : null;
@@ -356,6 +385,7 @@ export async function createPendingConnection(input: {
       // leave a mixed row (provider='gmail' + a Microsoft tenant) that the M365
       // selector picks up but the consumer's provider-equality check rejects.
       provider: 'm365',
+      ...imapColumnsCleared,
       orgId: null,
       googleAccountSub: null,
       historyId: null,
@@ -391,7 +421,7 @@ export async function createPendingConnection(input: {
       displayName: input.displayName,
       updatedAt: new Date(),
     },
-  }).returning();
+  }).returning(connectionFields);
   const row = rows[0];
   if (!row) throw new Error('Failed to create pending mailbox connection');
   return toConnection(row);
@@ -552,6 +582,7 @@ export async function createGmailConnection(input: {
           // set the Gmail identity/cursor and clear every Microsoft-only field so
           // the provider-fields-consistent CHECK holds.
           provider: 'gmail',
+          ...imapColumnsCleared,
           orgId: input.orgId,
           googleAccountSub: accountSub,
           // Cursor/floor preservation is SOUND ONLY when the live sub matches the
@@ -858,6 +889,7 @@ export async function disableConnection(id: string, partnerId: string): Promise<
     .set({
       status: 'disabled',
       deltaLink: null,
+      imapPasswordEncrypted: null,
       consentAttemptId: randomUUID(),
       updatedAt: new Date(),
     })

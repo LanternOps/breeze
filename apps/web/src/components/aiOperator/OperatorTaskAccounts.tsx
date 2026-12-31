@@ -7,7 +7,8 @@
  *  - The reveal itself belongs to `TempPasswordSection` in the AI activity
  *    feed (`/ai-risk`, approvals), which owns the burn-after-read interaction.
  *    A second caller here would race it for the one permitted read, so the
- *    control is a plain link and this file imports no request helper.
+ *    control is a plain link to the account's entry there, and this file
+ *    imports no request helper.
  *  - Who sees that link is decided by ONE comparison: the viewer's user id
  *    against `revealableByUserId`, which the API sets to the approver of the
  *    account creation. There is no role or "started by" logic here, so if the
@@ -29,10 +30,8 @@ import type { CreatedAccountView } from '@breeze/shared';
 import { useAuthStore } from '../../stores/auth';
 import { hasPermission } from '@/lib/permissions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { approvalEntryHref } from '../ai-risk/approvalEntryLink';
 import { providerLabel } from './operatorTaskLabels';
-
-/** Where `TempPasswordSection` lives: the AI activity feed's approvals. */
-export const ACTIVITY_FEED_HREF = '/ai-risk';
 
 interface Viewer { id: string | null; canOpenFeed: boolean }
 
@@ -65,7 +64,7 @@ function Credential({ account, viewer }: { account: CreatedAccountView; viewer: 
             <a
               data-testid={`task-account-reveal-${account.provider}`}
               data-intent-id={account.intentId ?? undefined}
-              href={ACTIVITY_FEED_HREF}
+              href={approvalEntryHref(account.intentId)}
               className="inline-block font-medium text-primary underline"
             >
               {t('credential.reveal')}

@@ -11,6 +11,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// These tests run a result for the poll the device is waiting on; the
+// pending-poll rule itself is covered by snmpWorker.pendingPoll.test.ts.
+vi.mock('../services/snmpPendingPoll', () => ({
+  newSnmpPollId: (deviceId: string) => `snmp-${deviceId}-test`,
+  consumePendingSnmpPoll: vi.fn(async () => true),
+  countRefusedSnmpPollResult: vi.fn(),
+}));
+
 const { addMock, getJobMock, closeMock, sendCommandToAgentMock, isAgentConnectedMock } = vi.hoisted(() => ({
   addMock: vi.fn(),
   getJobMock: vi.fn(),
@@ -139,7 +147,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
     selectResults = deviceRow() as unknown[][];
 
     await processPollResults({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: DEVICE,
       metrics: [{
         oid: '1.3.6.1.2.1.43.11.1.1.9.1.1',
@@ -166,7 +174,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
     selectResults = deviceRow() as unknown[][];
 
     await processPollResults({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: DEVICE,
       metrics: [{ oid: '1.3.6.1.2.1.1.3.0', name: 'sysUpTime', value: 123, timestamp: '2026-09-16T12:00:00.000Z' }],
     });
@@ -179,7 +187,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
     selectResults = deviceRow() as unknown[][];
 
     await processPollResults({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: DEVICE,
       metrics: [{
         oid: '1.3.6.1.2.1.25.3.5.1.1', baseOid: '1.3.6.1.2.1.25.3.5.1.1', instance: '',
@@ -195,7 +203,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
     selectResults = deviceRow() as unknown[][];
 
     await processPollResults({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: DEVICE,
       metrics: [{ oid: '1.2.3', name: 'x', value: null, error: 'Segmentation fault at 0xdeadbeef', timestamp: '2026-09-16T12:00:00.000Z' }],
     });
@@ -208,7 +216,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
     selectResults = deviceRow() as unknown[][];
 
     await processPollResults({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: DEVICE,
       metrics: [
         { oid: '1.1', name: 'a', value: 1, timestamp: '2026-09-16T12:00:00.000Z' },
@@ -224,7 +232,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
     selectResults = deviceRow() as unknown[][];
 
     await processPollResults({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: DEVICE,
       metrics: [
         { oid: '1.1', name: 'a', value: null, error: 'noSuchObject', timestamp: '2026-09-16T12:00:00.000Z' },
@@ -253,7 +261,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
       selectResults = deviceRow() as unknown[][];
 
       await processPollResults({
-        type: 'process-poll-results',
+        type: 'process-poll-results', pollId: 'poll-1',
         deviceId: DEVICE,
         metrics: [
           { oid: '1.3.6.1.2.1.1.3.0', name: 'sysUpTime', value: 1, timestamp: '2026-09-16T12:00:00.000Z' },
@@ -277,7 +285,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
       selectResults = deviceRow() as unknown[][];
 
       await processPollResults({
-        type: 'process-poll-results',
+        type: 'process-poll-results', pollId: 'poll-1',
         deviceId: DEVICE,
         metrics: [
           { oid: '1.3.6.1.2.1.1.3.0', name: 'sysUpTime', value: 1, timestamp: '2026-09-16T12:00:00.000Z' },
@@ -298,7 +306,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
       selectResults = deviceRow() as unknown[][];
 
       await processPollResults({
-        type: 'process-poll-results',
+        type: 'process-poll-results', pollId: 'poll-1',
         deviceId: DEVICE,
         metrics: [{ oid: '1.3.6.1.2.1.4.24.7.1.7', instance: LONG_INSTANCE, name: 'route', value: 2, timestamp: '2026-09-16T12:00:00.000Z' }],
       });
@@ -313,7 +321,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
       selectResults = deviceRow() as unknown[][];
 
       await processPollResults({
-        type: 'process-poll-results',
+        type: 'process-poll-results', pollId: 'poll-1',
         deviceId: DEVICE,
         metrics: [
           { oid: '1.3.6.1.2.1.1.3.0', name: 'sysUpTime', value: 1, timestamp: '2026-09-16T12:00:00.000Z' },
@@ -330,7 +338,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
       selectResults = deviceRow() as unknown[][];
 
       await processPollResults({
-        type: 'process-poll-results',
+        type: 'process-poll-results', pollId: 'poll-1',
         deviceId: DEVICE,
         metrics: [{ oid: '1.3.6.1.2.1.1.3.0', name: 'n'.repeat(140), value: 1, timestamp: '2026-09-16T12:00:00.000Z' }],
       });
@@ -347,7 +355,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
       expect(realWorldInstance.length).toBeGreaterThan(64);
 
       await processPollResults({
-        type: 'process-poll-results',
+        type: 'process-poll-results', pollId: 'poll-1',
         deviceId: DEVICE,
         metrics: [{
           oid: '1.3.6.1.2.1.4.24.7.1.7', baseOid: '1.3.6.1.2.1.4.24.7.1.7',
@@ -365,7 +373,7 @@ describe('processPollResults — protocol 2 ingestion (spec §7.3)', () => {
 
   it('an empty metrics array leaves the device status alone', async () => {
     selectResults = deviceRow() as unknown[][];
-    await processPollResults({ type: 'process-poll-results', deviceId: DEVICE, metrics: [] });
+    await processPollResults({ type: 'process-poll-results', pollId: 'poll-1', deviceId: DEVICE, metrics: [] });
     // No rows to insert and nothing observed — the dispatch-time failure count
     // stands and the scheduler retries on its own cadence.
     expect(captured.insertValues).toHaveLength(0);
@@ -383,7 +391,7 @@ describe('walk errors and legacy envelope warnings', () => {
   it.each(['snmpError', 'walkFailed'])('persists %s verbatim', async (error) => {
     selectResults = deviceRow();
     await processPollResults({
-      type: 'process-poll-results', deviceId: DEVICE,
+      type: 'process-poll-results', pollId: 'poll-1', deviceId: DEVICE,
       metrics: [{ oid: '1.2.3', name: 'x', value: null, error, timestamp: '2026-09-16T12:00:00.000Z' }],
     });
     expect((captured.insertValues[0] as Record<string, unknown>[])[0]).toMatchObject({ error, value: null, valueType: 'error' });
@@ -393,7 +401,7 @@ describe('walk errors and legacy envelope warnings', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-16T12:00:00Z'));
     const deviceId = `legacy-${protocol}`;
-    const job = { type: 'process-poll-results' as const, deviceId, protocol, metrics: [] };
+    const job = { type: 'process-poll-results' as const, pollId: 'poll-1', deviceId, protocol, metrics: [] };
     wireResult();
     await processPollResults(job);
     expect(console.warn).toHaveBeenCalledWith('[SnmpWorker] legacy agent result for a walk template', { deviceId, orgId: 'org-1' });
@@ -408,9 +416,9 @@ describe('walk errors and legacy envelope warnings', () => {
 
   it('does not warn for protocol 2 or scalar-only templates', async () => {
     wireResult();
-    await processPollResults({ type: 'process-poll-results', deviceId: 'modern', protocol: 2, metrics: [] });
+    await processPollResults({ type: 'process-poll-results', pollId: 'poll-1', deviceId: 'modern', protocol: 2, metrics: [] });
     wireResult([{ oid: '1.3.6.1.2.1.1.3.0', name: 'uptime', type: 'timeticks' }]);
-    await processPollResults({ type: 'process-poll-results', deviceId: 'scalar', metrics: [] });
+    await processPollResults({ type: 'process-poll-results', pollId: 'poll-1', deviceId: 'scalar', metrics: [] });
     expect(console.warn).not.toHaveBeenCalled();
   });
 });

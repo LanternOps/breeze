@@ -112,6 +112,8 @@ describe('export_dataset', () => {
     ));
     expect(parsed.artifact.rows).toBe(3);
     expect(parsed.truncated).toBe(true);
+    // A dataset read in one query needs the cap before it reads (#14914).
+    expect(createPager.mock.calls[0]![0]).toMatchObject({ maxRows: 3 });
   });
 
   it('returns a typed artifact_bytes_exceeded error when the byte cap is crossed', async () => {

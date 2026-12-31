@@ -3,6 +3,7 @@ package sessionbroker
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,11 +52,25 @@ func requireDrop(t *testing.T, err error, wantStrike bool) {
 	}
 }
 
+func TestAssistAdvertisingChatGetsNoExtraScope(t *testing.T) {
+	// Decode the legacy hello just as the broker does, including the retired field.
+	var legacy ipc.AuthRequest
+	if err := json.Unmarshal([]byte(`{"binaryKind":"assist_helper","supportsChat":true}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	b := &Broker{}
+	got := b.grantScopes(ipc.HelperRoleAssist, legacy, "windows", "")
+	want := b.grantScopes(ipc.HelperRoleAssist, ipc.AuthRequest{BinaryKind: ipc.HelperBinaryAssistHelper}, "windows", "")
+	if !slices.Equal(got, want) || slices.Contains(got, "chat") {
+		t.Errorf("legacy Assist scopes = %v, want %v without chat", got, want)
+	}
+}
+
 func TestLinuxDesktopInbound_DropsFrameAndInput(t *testing.T) {
 	for _, msgType := range []string{
 		ipc.TypeDesktopFrame, ipc.TypeDesktopInput, ipc.TypeTCCStatus, ipc.TypeNotifyResult,
 		ipc.TypeClipboardData, ipc.TypeSASRequest, ipc.TypeTrayAction, ipc.TypeCommandResult,
-		ipc.TypeMessagePresented, ipc.TypeChatReply, ipc.TypePromptAction, ipc.TypeLaunchResult,
+		ipc.TypeMessagePresented, "chat_reply", ipc.TypePromptAction, ipc.TypeLaunchResult,
 		"made_up_type",
 	} {
 		t.Run(msgType, func(t *testing.T) {

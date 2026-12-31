@@ -111,7 +111,7 @@ describe('resendInvoiceEmail', () => {
     const result = await sendInvoiceEmail(INV_ID, actor, { to: ['override@example.test'], subject: 'Override' });
     expect(result).toMatchObject({ emailed: false, reason: 'notice_queued', recipients: [] });
     expect(issueInvoiceMock).toHaveBeenCalledTimes(status === 'draft' ? 1 : 0);
-    if (status === 'draft') expect(issueInvoiceMock).toHaveBeenCalledWith(INV_ID, actor);
+    if (status === 'draft') expect(issueInvoiceMock).toHaveBeenCalledWith(INV_ID, actor, {});
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(emitInvoiceEvent).not.toHaveBeenCalled();
     expect(updateSetMock).not.toHaveBeenCalled();

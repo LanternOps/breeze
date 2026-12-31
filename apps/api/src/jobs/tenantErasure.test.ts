@@ -22,6 +22,8 @@ const {
   rebuildMock,
   clearRequestMock,
   legalHoldMock,
+  claimMock,
+  refusalMock,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
   getJobMock: vi.fn(),
@@ -39,6 +41,8 @@ const {
   rebuildMock: vi.fn(),
   clearRequestMock: vi.fn(),
   legalHoldMock: vi.fn(),
+  claimMock: vi.fn(),
+  refusalMock: vi.fn(async (): Promise<string | null> => null),
 }));
 
 vi.mock('bullmq', () => ({
@@ -74,10 +78,16 @@ vi.mock('../services/sentry', () => ({
 const { FakeTenantCascadeRefusalError } = vi.hoisted(() => ({
   FakeTenantCascadeRefusalError: class extends Error {
     code: string;
-    constructor(code: string, message: string) {
+    progress: { tablesDeleted: Record<string, number>; totalRowsDeleted: number } | null;
+    constructor(
+      code: string,
+      message: string,
+      progress: { tablesDeleted: Record<string, number>; totalRowsDeleted: number } | null = null,
+    ) {
       super(message);
       this.name = 'TenantCascadeRefusalError';
       this.code = code;
+      this.progress = progress;
     }
   },
 }));
@@ -98,6 +108,26 @@ vi.mock('../services/fixMemory/store', () => ({
   rebuildFixMemory: (...a: unknown[]) => rebuildMock(...(a as [])),
   clearOrgErasureRequest: (...a: unknown[]) => clearRequestMock(...(a as [])),
 }));
+
+vi.mock('../services/orgJobRequests', () => ({
+  adminErasureRefusal: (...a: unknown[]) => refusalMock(...(a as [])),
+  claimOrgJobRequest: (...a: unknown[]) => claimMock(...(a as [])),
+  closeOrgJobRequest: vi.fn(async () => undefined),
+  closedRequestReason: vi.fn(async () => null),
+  nothingDeletedNote: vi.fn(async () => 'nothing was deleted'),
+  confirmErasureClaim: vi.fn(async () => undefined),
+  ErasureClaimLostError: class ErasureClaimLostError extends Error {},
+}));
+
+const REQ = '99999999-9999-4999-8999-999999999999';
+const systemRequest = () => ({
+  ok: true,
+  request: { id: REQ, kind: 'tenant_erasure', subjectOrgId: 'org-xyz', requestedBy: null, basis: 'archive_purge' },
+});
+const adminRequest = (requestedBy: string) => ({
+  ok: true,
+  request: { id: REQ, kind: 'tenant_erasure', subjectOrgId: 'org-xyz', requestedBy, basis: 'platform_admin' },
+});
 
 vi.mock('../db', () => ({
   db: {
@@ -145,6 +175,7 @@ describe('tenantErasure worker', () => {
     createAuditLogMock.mockResolvedValue(undefined);
     legalHoldMock.mockResolvedValue(false);
     clearRequestMock.mockResolvedValue(0);
+    claimMock.mockResolvedValue(systemRequest());
     orgStateRows.splice(0, orgStateRows.length, [{ status: 'purging', deletedAt: null }]);
     actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: false }]);
     capturedWorkerProcessor.current = null;
@@ -157,6 +188,11 @@ describe('tenantErasure worker', () => {
   it('exposes constant QUEUE_NAME and JOB_NAME', () => {
     expect(__testOnly.QUEUE_NAME).toBe('tenant-erasure');
     expect(__testOnly.JOB_NAME).toBe('tenant-erasure');
+  });
+
+  it('enqueueTenantErasure gives one organization one job id, however its id is spelled', async () => {
+    await enqueueTenantErasure({ orgId: 'ORG-XYZ' });
+    expect(addMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ jobId: 'tenant-erasure-org-xyz' }));
   });
 
   it('enqueueTenantErasure adds a job with a stable per-org jobId', async () => {
@@ -214,6 +250,34 @@ describe('tenantErasure worker', () => {
       expect(addMock).not.toHaveBeenCalled();
       expect(result.id).toBe('tenant-erasure-org-xyz');
     });
+
+    it.each(['waiting', 'delayed', 'prioritized'])(
+      'replaces a %s job queued without a request record by the job naming the new record',
+      async (state) => {
+        const queuedBeforeUpgrade = { ...stubJob(state), data: { orgId: 'org-xyz', performedBy: 'admin-1' } };
+        // Gone once removed.
+        getJobMock.mockResolvedValueOnce(queuedBeforeUpgrade).mockResolvedValue(null);
+
+        await enqueueTenantErasure({ ...PAYLOAD, requestId: '44444444-4444-4444-8444-444444444444' });
+
+        expect(queuedBeforeUpgrade.remove).toHaveBeenCalledTimes(1);
+        expect(addMock).toHaveBeenCalledWith(
+          'tenant-erasure',
+          expect.objectContaining({ requestId: '44444444-4444-4444-8444-444444444444' }),
+          expect.objectContaining({ jobId: 'tenant-erasure-org-xyz' }),
+        );
+      },
+    );
+
+    it('keeps a waiting job that already names a request record', async () => {
+      const waiting = { ...stubJob('waiting'), data: { orgId: 'org-xyz', requestId: '55555555-5555-4555-8555-555555555555' } };
+      getJobMock.mockResolvedValue(waiting);
+
+      await enqueueTenantErasure({ ...PAYLOAD, requestId: '44444444-4444-4444-8444-444444444444' });
+
+      expect(waiting.remove).not.toHaveBeenCalled();
+      expect(addMock).not.toHaveBeenCalled();
+    });
   });
 
   it('initializeTenantErasureWorker registers an error/failed handler', async () => {
@@ -221,15 +285,19 @@ describe('tenantErasure worker', () => {
     expect(capturedWorkerProcessor.current).not.toBeNull();
   });
 
-  it('worker processor invokes cascadeDeleteOrg with the job payload', async () => {
+  it('worker processor invokes cascadeDeleteOrg with the requester from the claimed request', async () => {
+    claimMock.mockResolvedValue(adminRequest('admin-1'));
+    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, status: 'active', email: 'admin@example.com' }]);
     createTenantErasureWorker();
     const processor = capturedWorkerProcessor.current!;
     const result = await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1', performedByEmail: 'admin@example.com' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1', performedByEmail: 'admin@example.com' },
     });
-    expect(cascadeDeleteOrgMock).toHaveBeenCalledWith('org-xyz', 'admin-1', 'admin@example.com', { erasureJobId: 'tenant-erasure-org-xyz' });
+    expect(cascadeDeleteOrgMock).toHaveBeenCalledWith('org-xyz', 'admin-1', 'admin@example.com', {
+      erasureJobId: 'tenant-erasure-org-xyz', beforeStep: expect.any(Function), holdClaim: expect.any(Function),
+    });
     expect(result).toMatchObject({
       orgId: 'org-xyz',
       totalRowsDeleted: 2,
@@ -242,7 +310,7 @@ describe('tenantErasure worker', () => {
     markPartnerMock.mockResolvedValue(undefined);
     rebuildMock.mockResolvedValue({ identities: 1 });
     createTenantErasureWorker();
-    await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(markStaleMock).toHaveBeenCalledWith('org-xyz');
     expect(markStaleMock.mock.invocationCallOrder[0]!).toBeLessThan(cascadeDeleteOrgMock.mock.invocationCallOrder[0]!);
     expect(rebuildMock).toHaveBeenCalledWith({ partnerId: 'partner-1' });
@@ -256,7 +324,7 @@ describe('tenantErasure worker', () => {
     rebuildMock.mockRejectedValue(rebuildErr);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     createTenantErasureWorker();
-    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(result).toMatchObject({ totalRowsDeleted: 2 });
     expect(err).toHaveBeenCalledWith(expect.stringContaining('fix-memory rebuild failed'), rebuildErr);
     expect(captureException).toHaveBeenCalledWith(rebuildErr);
@@ -278,7 +346,7 @@ describe('tenantErasure worker', () => {
     markPartnerMock.mockResolvedValue(undefined);
     rebuildMock.mockResolvedValue({ identities: 1 });
     createTenantErasureWorker();
-    await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(markStaleMock).toHaveBeenCalledTimes(1);
     expect(markStaleMock).toHaveBeenCalledWith('org-xyz');
     expect(markPartnerMock).toHaveBeenCalledTimes(1);
@@ -299,7 +367,7 @@ describe('tenantErasure worker', () => {
     rebuildMock.mockResolvedValue({ identities: 1 });
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     createTenantErasureWorker();
-    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(result).toMatchObject({ totalRowsDeleted: 2 });
     expect(err).toHaveBeenCalledWith(expect.stringContaining('post-cascade partner fix-memory mark failed'), markPartnerErr);
     expect(captureException).toHaveBeenCalledWith(markPartnerErr);
@@ -316,7 +384,7 @@ describe('tenantErasure worker', () => {
     markStaleMock.mockRejectedValue(markErr);
     createTenantErasureWorker();
     await expect(
-      capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } }),
+      capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } }),
     ).rejects.toThrow(/advisory lock deadlock/);
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
     expect(markPartnerMock).not.toHaveBeenCalled();
@@ -342,7 +410,7 @@ describe('tenantErasure worker', () => {
     await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
 
     expect(cascadeDeleteOrgMock).toHaveBeenCalledTimes(1);
@@ -356,15 +424,16 @@ describe('tenantErasure worker', () => {
     await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
 
     expect(cascadeDeleteOrgMock).toHaveBeenCalledTimes(1);
   });
 
   it('preserves the trusted platform-admin route, which enqueues without soft-deleting first', async () => {
+    claimMock.mockResolvedValue(adminRequest('admin-1'));
     orgStateRows.splice(0, orgStateRows.length, [{ status: 'active', deletedAt: null }]);
-    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true }]);
+    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, status: 'active' }]);
     createTenantErasureWorker();
     const processor = capturedWorkerProcessor.current!;
 
@@ -373,6 +442,7 @@ describe('tenantErasure worker', () => {
       id: 'tenant-erasure-org-xyz',
       data: {
         orgId: 'org-xyz',
+        requestId: REQ,
         performedBy: 'admin-1',
         source: 'platform_admin',
       },
@@ -393,9 +463,9 @@ describe('tenantErasure worker', () => {
    * comment) or a hand-crafted/spoofed payload, and both get the same
    * refusal.
    */
-  it('refuses a source-less job even when its actor is a platform admin', async () => {
+  it('refuses a live organization on a system-initiated request even when the payload names a platform admin', async () => {
     orgStateRows.splice(0, orgStateRows.length, [{ status: 'active', deletedAt: null }]);
-    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true }]);
+    actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: true, status: 'active' }]);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     createTenantErasureWorker();
     const processor = capturedWorkerProcessor.current!;
@@ -403,7 +473,7 @@ describe('tenantErasure worker', () => {
     const result = await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
 
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
@@ -415,7 +485,8 @@ describe('tenantErasure worker', () => {
    * on a payload attributed to a NON-admin actor must never be trusted just
    * because the tag is present.
    */
-  it('refuses a spoofed platform_admin source from a non-admin actor', async () => {
+  it('refuses a platform-admin request whose requester is no longer a platform admin', async () => {
+    claimMock.mockResolvedValue(adminRequest('not-an-admin'));
     orgStateRows.splice(0, orgStateRows.length, [{ status: 'active', deletedAt: null }]);
     actorStateRows.splice(0, actorStateRows.length, [{ isPlatformAdmin: false }]);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -425,14 +496,14 @@ describe('tenantErasure worker', () => {
     const result = await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'not-an-admin', source: 'platform_admin' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'not-an-admin', source: 'platform_admin' },
     });
 
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
     expect(createAuditLogMock).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'tenant.erasure.refused_status_guard',
-        details: expect.objectContaining({ source: 'platform_admin' }),
+        details: expect.objectContaining({ basis: 'platform_admin' }),
       })
     );
     expect(result).toEqual({ skipped: true, reason: 'status_guard' });
@@ -448,7 +519,7 @@ describe('tenantErasure worker', () => {
     const result = await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
 
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
@@ -475,7 +546,7 @@ describe('tenantErasure worker', () => {
     await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
 
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
@@ -487,7 +558,7 @@ describe('tenantErasure worker', () => {
     const result = await processor({
       name: 'something-else',
       id: 'x',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
     expect(cascadeDeleteOrgMock).not.toHaveBeenCalled();
     expect(result).toEqual({ skipped: true });
@@ -502,7 +573,7 @@ describe('tenantErasure worker', () => {
       processor({
         name: 'tenant-erasure',
         id: 'tenant-erasure-org-xyz',
-        data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+        data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
       }),
     ).rejects.toThrow(/cascade boom/);
 
@@ -529,7 +600,7 @@ describe('tenantErasure worker', () => {
     const result = await processor({
       name: 'tenant-erasure',
       id: 'tenant-erasure-org-xyz',
-      data: { orgId: 'org-xyz', performedBy: 'admin-1' },
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
     });
 
     expect(result).toMatchObject({ skipped: true, reason: 'LEGAL_HOLD_ACTIVE' });
@@ -545,6 +616,54 @@ describe('tenantErasure worker', () => {
     expect(rebuildMock).not.toHaveBeenCalled();
   });
 
+  it('closes the request as refused when a sandbox that could not be destroyed stops the erasure before any delete', async () => {
+    markStaleMock.mockResolvedValue('partner-1');
+    clearRequestMock.mockResolvedValue(1);
+    cascadeDeleteOrgMock.mockRejectedValueOnce(
+      new FakeTenantCascadeRefusalError('sandbox_destroy_pending', '1 AI sandbox(es) of this organization could not be destroyed yet'),
+    );
+    createTenantErasureWorker();
+
+    const result = await capturedWorkerProcessor.current!({
+      name: 'tenant-erasure',
+      id: 'tenant-erasure-org-xyz',
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
+    });
+
+    expect(result).toMatchObject({ skipped: true, reason: 'sandbox_destroy_pending' });
+    const { closeOrgJobRequest } = await import('../services/orgJobRequests');
+    expect(closeOrgJobRequest).toHaveBeenCalledWith(REQ, 'tenant-erasure-org-xyz', 'refused', 'sandbox_destroy_pending');
+    expect(createAuditLogMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'tenant.erasure.failed' }));
+  });
+
+  it('reports a refusal raised after tables were already deleted as a partial failure, not a skip', async () => {
+    markStaleMock.mockResolvedValue('partner-1');
+    clearRequestMock.mockResolvedValue(2);
+    cascadeDeleteOrgMock.mockRejectedValueOnce(
+      new FakeTenantCascadeRefusalError('LEGAL_HOLD_ACTIVE', 'held', {
+        tablesDeleted: { devices: 3, alerts: 0 },
+        totalRowsDeleted: 3,
+      }),
+    );
+    createTenantErasureWorker();
+    const processor = capturedWorkerProcessor.current!;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await processor({
+      name: 'tenant-erasure',
+      id: 'tenant-erasure-org-xyz',
+      data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' },
+    });
+
+    expect(result).toMatchObject({ outcome: 'partial_failure', reason: 'LEGAL_HOLD_ACTIVE', totalRowsDeleted: 3 });
+    expect((result as { skipped?: unknown }).skipped).toBeUndefined();
+    // Error-level signal: a console error line and a Sentry capture.
+    expect(errorSpy.mock.calls.some((c) => String(c[0]).includes('partial'))).toBe(true);
+    const { captureException } = await import('../services/sentry');
+    expect(captureException).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it('a hold seen at entry and released before the cascade still gets the full fix-memory protocol (#7278: no entry pre-check window)', async () => {
     // The hold is active when the job starts and released before the
     // cascade's own check, so the cascade erases the org. A pre-check that
@@ -553,7 +672,7 @@ describe('tenantErasure worker', () => {
     legalHoldMock.mockResolvedValue(true);
     markStaleMock.mockResolvedValue('partner-1');
     createTenantErasureWorker();
-    await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(markStaleMock).toHaveBeenCalledWith('org-xyz');
     expect(cascadeDeleteOrgMock).toHaveBeenCalledTimes(1);
     expect(markPartnerMock).toHaveBeenCalledWith('partner-1');
@@ -565,7 +684,7 @@ describe('tenantErasure worker', () => {
     markStaleMock.mockResolvedValue('partner-1');
     cascadeDeleteOrgMock.mockRejectedValueOnce(new FakeTenantCascadeRefusalError('LEGAL_HOLD_ACTIVE', 'held'));
     createTenantErasureWorker();
-    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(result).toMatchObject({ skipped: true, reason: 'LEGAL_HOLD_ACTIVE' });
     // cascadeDeleteOrg still runs so its own refusal audit + alert fire.
     expect(cascadeDeleteOrgMock).toHaveBeenCalledTimes(1);
@@ -581,7 +700,7 @@ describe('tenantErasure worker', () => {
     cascadeDeleteOrgMock.mockRejectedValueOnce(new FakeTenantCascadeRefusalError('LEGAL_HOLD_ACTIVE', 'held'));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     createTenantErasureWorker();
-    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } });
+    const result = await capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } });
     expect(result).toMatchObject({ skipped: true, reason: 'LEGAL_HOLD_ACTIVE' });
     expect(err).toHaveBeenCalledWith(expect.stringContaining('undo of the fix-memory erasure request failed'), undoErr);
     expect(captureException).toHaveBeenCalledWith(undoErr);
@@ -593,7 +712,7 @@ describe('tenantErasure worker', () => {
     cascadeDeleteOrgMock.mockRejectedValueOnce(new Error('DELETE failed'));
     createTenantErasureWorker();
     await expect(
-      capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', performedBy: 'admin-1' } }),
+      capturedWorkerProcessor.current!({ name: 'tenant-erasure', id: 'j', data: { orgId: 'org-xyz', requestId: REQ, performedBy: 'admin-1' } }),
     ).rejects.toThrow(/DELETE failed/);
     expect(clearRequestMock).not.toHaveBeenCalled();
   });

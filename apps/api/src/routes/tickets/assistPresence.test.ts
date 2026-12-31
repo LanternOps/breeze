@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthContext } from '../../middleware/auth';
+import { withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { __resetInMemoryCountersForTests } from '../../middleware/rateLimitBudget';
 import type { UserPermissions } from '../../services/permissions';
 import { ticketsRoutes } from './index';
@@ -13,7 +13,7 @@ const { lookup, limit, where, grants, join, leave, budget } = vi.hoisted(() => (
   where: vi.fn<(_condition: SQL) => unknown>(),
   grants: vi.fn<typeof import('../../services/permissions').getUserPermissions>(),
   join: vi.fn<typeof import('../../services/assistRequests/presence').setAssistPresence>(),
-  leave: vi.fn<(_ticketId: string, _userId: string) => Promise<void>>(),
+  leave: vi.fn<typeof import('../../services/assistRequests/presence').clearAssistPresence>(),
   budget: { unavailable: false },
 }));
 
@@ -29,7 +29,7 @@ vi.mock('../../db', async original => ({
 }));
 vi.mock('../../middleware/auth', async original => ({
   ...await original<typeof import('../../middleware/auth')>(),
-  withAuthDbAccessContext: <T>(_auth: AuthContext, fn: () => Promise<T>) => fn(),
+  withAuthDbAccessContext: vi.fn(<T>(_auth: AuthContext, fn: () => Promise<T>) => fn()),
 }));
 vi.mock('../../services/assistRequests/presence', () => ({
   setAssistPresence: join, clearAssistPresence: leave,
@@ -78,7 +78,7 @@ beforeEach(() => {
   lookup.mockResolvedValue(visibleTicket());
   where.mockReturnValue({ limit });
   limit.mockResolvedValue([{ id: crypto.randomUUID() }]);
-  join.mockImplementation(async (_ticketId, _userId, name, _mode) => ({ live: { name }, previous: null, expiresInMs: 45000 }));
+  join.mockImplementation(async (_ticketId, _userId, name, _mode) => ({ claimId: null, live: { name }, previous: null, expiresInMs: 45000 }));
   leave.mockResolvedValue(undefined);
 });
 
@@ -86,8 +86,8 @@ describe('ticket Assist presence', () => {
   it('presence can be set only on a ticket with a request row', async () => {
     const response = await send('PUT');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
-    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', 'join');
+    expect(await response.json()).toEqual({ claimId: null, live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', { mode: 'join', takeover: false, switchTicket: false, client: null });
     expect(lookup).toHaveBeenCalledWith(auth, ticketId);
     const query = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
     expect(query.params).toEqual([ticketId, orgId]);
@@ -140,18 +140,18 @@ describe('ticket Assist presence', () => {
     expect((await send('PUT')).status).toBe(200);
     auth.user.id = crypto.randomUUID();
     auth.user.name = 'Sam\u202E\u0007';
-    const takeover = { live: { name: 'Sam' }, previous: { name: 'Pat' }, expiresInMs: 45000 };
+    const takeover = { claimId: null, live: { name: 'Sam' }, previous: { name: 'Pat' }, expiresInMs: 45000 };
     join.mockResolvedValueOnce(takeover);
     const res = await send('PUT');
     expect(await res.json()).toEqual(takeover);
-    expect(join).toHaveBeenLastCalledWith(ticketId, auth.user.id, 'Sam', 'join');
+    expect(join).toHaveBeenLastCalledWith(ticketId, auth.user.id, 'Sam', { mode: 'join', takeover: false, switchTicket: false, client: null });
   });
 
   it('renews the caller or returns the technician who took over', async () => {
     const renewed = await send('PUT', ticketId, '?renew=1');
     expect(renewed.status).toBe(200);
-    expect(await renewed.json()).toEqual({ live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
-    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', 'renew');
+    expect(await renewed.json()).toEqual({ claimId: null, live: { name: 'Pat' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', { mode: 'renew', claimId: null });
     const taken = { code: 'presence_taken' as const, live: { name: 'Sam' } };
     join.mockResolvedValueOnce(taken);
     const conflict = await send('PUT', ticketId, '?renew=1');
@@ -163,13 +163,78 @@ describe('ticket Assist presence', () => {
     auth.user.name = raw;
     const res = await send('PUT');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ live: { name: '' }, previous: null, expiresInMs: 45000 });
-    expect(join).toHaveBeenCalledWith(ticketId, userId, '', 'join');
+    expect(await res.json()).toEqual({ claimId: null, live: { name: '' }, previous: null, expiresInMs: 45000 });
+    expect(join).toHaveBeenCalledWith(ticketId, userId, '', { mode: 'join', takeover: false, switchTicket: false, client: null });
   });
 
   it.each(['?renew=2', '?renew=', '?renew=true', '?renew=1&renew=2'])('validates the literal renew query for %s', async query => {
     expect((await send('PUT', ticketId, query)).status).toBe(400);
     expect(join).not.toHaveBeenCalled();
+  });
+
+  const claimId = crypto.randomUUID();
+
+  it.each([
+    'client=desktop', 'client=web&client=mobile', 'client=web&takeover=0', 'client=mobile&switch=true',
+    'renew=1&claim=invalid', `renew=1&claim=${claimId}&claim=${claimId}`,
+    `renew=1&claim=${claimId}&client=web&takeover=1`, `renew=1&claim=${claimId}&client=web&switch=1`,
+    `claim=${claimId}`, 'takeover=1', 'switch=1', 'renew=1&client=mobile',
+  ])('rejects invalid presence query %s', async query => {
+    const res = await send('PUT', ticketId, '?' + query);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: expect.any(String), details: expect.any(Object) });
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['client=web', { mode: 'join', client: 'web', takeover: false, switchTicket: false }],
+    ['client=mobile&takeover=1', { mode: 'join', client: 'mobile', takeover: true, switchTicket: false }],
+    ['client=web&switch=1', { mode: 'join', client: 'web', takeover: false, switchTicket: true }],
+    ['client=mobile&switch=1&takeover=1', { mode: 'join', client: 'mobile', takeover: true, switchTicket: true }],
+    [`renew=1&claim=${claimId}`, { mode: 'renew', claimId }],
+    [`renew=1&claim=${claimId}&client=web`, { mode: 'renew', claimId }],
+  ] as const)('maps %s and returns the service claim', async (query, op) => {
+    const result = { claimId, live: { name: 'Pat' }, previous: null, expiresInMs: 45000 };
+    join.mockResolvedValueOnce(result);
+    const res = await send('PUT', ticketId, '?' + query);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(result);
+    expect(join).toHaveBeenCalledWith(ticketId, userId, 'Pat', op);
+  });
+
+  it.each(['presence_held', 'presence_taken', 'presence_moved'] as const)('returns 409 for %s', async code => {
+    const refusal = { code, live: { name: 'Sam' } };
+    join.mockResolvedValueOnce(refusal);
+    const res = await send('PUT', ticketId, code === 'presence_held' ? '?client=web' : `?renew=1&claim=${claimId}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual(refusal);
+  });
+
+  it.each([true, false])('scopes the other ticket after Redis (visible=%s)', async visible => {
+    const otherId = crypto.randomUUID();
+    const other = { ...visibleTicket(otherId), ticketNumber: 'T-42' };
+    lookup.mockResolvedValueOnce(visibleTicket()).mockResolvedValueOnce(visible ? other : null);
+    join.mockResolvedValueOnce({ code: 'live_elsewhere', ticketId: otherId });
+    const res = await send('PUT', ticketId, '?client=web');
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body).toEqual({ code: 'live_elsewhere', ticket: visible ? { id: otherId, number: 'T-42' } : null });
+    if (!visible) expect(JSON.stringify(body)).not.toContain(otherId);
+    expect(lookup).toHaveBeenNthCalledWith(2, auth, otherId);
+    expect(withAuthDbAccessContext).toHaveBeenNthCalledWith(2, auth, expect.any(Function));
+    const secondContext = vi.mocked(withAuthDbAccessContext).mock.invocationCallOrder[1]!;
+    expect(secondContext).toBeGreaterThan(join.mock.invocationCallOrder[0]!);
+    expect(secondContext).toBeLessThan(lookup.mock.invocationCallOrder[1]!);
+  });
+
+  it.each(['invalid', `${claimId}&claim=${claimId}`])('rejects an invalid DELETE claim %s', async claim => {
+    expect((await send('DELETE', ticketId, '?claim=' + claim)).status).toBe(400);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('leaves with the supplied claim', async () => {
+    expect((await send('DELETE', ticketId, '?claim=' + claimId)).status).toBe(204);
+    expect(leave).toHaveBeenCalledWith(ticketId, userId, claimId);
   });
 
   it('leaves a writable ticket idempotently, including closed and ordinary tickets', async () => {
@@ -180,7 +245,7 @@ describe('ticket Assist presence', () => {
       expect(res.status).toBe(204);
       expect(await res.text()).toBe('');
     }
-    expect(leave).toHaveBeenCalledWith(ticketId, userId);
+    expect(leave).toHaveBeenCalledWith(ticketId, userId, null);
     expect(join).not.toHaveBeenCalled();
   });
 

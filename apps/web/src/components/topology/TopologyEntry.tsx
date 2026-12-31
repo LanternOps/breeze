@@ -5,8 +5,14 @@ import { formatTopologyHash, parseTopologyHash, writeTopologyHash } from './topo
 import { setTopologyOrgPin, topologyApi, topologyNodeListSchema, topologyRead, TopologyReadError, type TopologySettings } from './topologyApi';
 import { clearTopologyPrefetch, prefetchTopologyGraph, prefetchTopologySettings, takePrefetchedSettings } from './topologyPrefetch';
 import TopologyEmptyState from './TopologyEmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 const loadExplorer = () => import('./TopologyExplorer');
 const TopologyExplorer = lazy(loadExplorer);
+/** The read's failure with the server's own reason: `TopologyReadError` carries it as its message, next to the status. */
+function topologyLoadError(cause: unknown): LoadError | null {
+  return loadErrorFromThrown(cause instanceof TopologyReadError ? { status: cause.status, body: { error: cause.message, code: cause.code } } : cause);
+}
 /** A `#topology/site/<id>` link to a site missing from this organization's list (#7880). */
 type LinkedSite = 'checking' | 'switching' | 'sameOrg' | 'missing' | 'failed';
 /**
@@ -44,7 +50,7 @@ export default function TopologyEntry({ siteId, sites = [], deviceId, assetId, l
   if (linkOwner.current && linkOwner.current.siteId !== hashSite) linkOwner.current = undefined;
   if (!siteId && hashSite && currentOrgId && sites.some((site) => site.id === hashSite)) linkOwner.current = { siteId: hashSite, orgId: currentOrgId };
   useEffect(() => clearTopologyPrefetch, [currentOrgId]);
-  const [settings, setSettings] = useState<TopologySettings>(), [focus, setFocus] = useState<string>(), [error, setError] = useState<string>(), [bindingResolved, setBindingResolved] = useState(false);
+  const [settings, setSettings] = useState<TopologySettings>(), [focus, setFocus] = useState<string>(), [error, setError] = useState<LoadError | null>(null), [attempt, setAttempt] = useState(0), [bindingResolved, setBindingResolved] = useState(false);
   useEffect(() => {
     setLinked(undefined);
     if (!linkedSite) return;
@@ -89,7 +95,7 @@ export default function TopologyEntry({ siteId, sites = [], deviceId, assetId, l
     return () => controller.abort();
   }, [linkedSite, currentOrgId]);
   useEffect(() => {
-    setSettings(undefined); setFocus(undefined); setError(undefined); setBindingResolved(false);
+    setSettings(undefined); setFocus(undefined); setError(null); setBindingResolved(false);
     if (!selectedSite) return;
     // First commit: the hash is adopted by a layout effect whose re-render comes after this effect.
     // Do not start reads for the single-site fallback when the link names another site.
@@ -112,9 +118,9 @@ export default function TopologyEntry({ siteId, sites = [], deviceId, assetId, l
         if (!controller.signal.aborted) setFocus(result.nodes[0]?.id);
       }
       if (!controller.signal.aborted) setBindingResolved(true);
-    }).catch((cause) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : t('loadFailed')); });
+    }).catch((cause) => { if (!controller.signal.aborted) setError(topologyLoadError(cause)); });
     return () => controller.abort();
-  }, [selectedSite, deviceId, assetId]);
+  }, [selectedSite, deviceId, assetId, attempt]);
   const notInOrganization = linked === 'missing' || (linked === 'sameOrg' && sites.length > 0);
   // The site select lives in ONE place for the entry's whole life: the entry's own toolbar row. The
   // explorer fills the rest of that row through a portal into `toolbarSlot`. Moving the select into the
@@ -145,7 +151,7 @@ export default function TopologyEntry({ siteId, sites = [], deviceId, assetId, l
     {linked === 'failed' && <p role="alert" data-testid="topology-site-lookup-failed" className="text-destructive">{t('loadFailed')}</p>}
     {linked && linked !== 'failed' && !notInOrganization && <p role="status">{t('loading')}</p>}
     {!selectedSite && !linked && <p className="text-sm text-muted-foreground">{t('chooseSiteExplanation')}</p>}
-    {error && <p role="alert" className="text-destructive">{error}</p>}
+    {error && <LoadErrorState error={error} onRetry={() => { clearTopologyPrefetch(); setAttempt((n) => n + 1); }} title={t('loadFailed')} testId="topology-load-error" />}
     {selectedSite && !settings && !error && <p role="status">{t('loading')}</p>}
     {settings && !settings.capabilities.ui.available && (legacy ?? <TopologyEmptyState reason={settings.capabilities.ui.reason} />)}
     {settings?.capabilities.ui.available && bindingResolved && selectedSite && (siteId || toolbarSlot) && <Suspense fallback={<p role="status">{t('loading')}</p>}><TopologyExplorer key={`${selectedSite}/${focus ?? ''}`} siteId={selectedSite} siteName={sites.find((site) => site.id === selectedSite)?.name} focusNodeId={focus} settings={settings} toolbarSlot={siteId ? undefined : toolbarSlot ?? undefined}

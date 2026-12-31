@@ -64,6 +64,7 @@ function project(row: EdrDetectionDto): EdrDetectionDto {
     endpointId: row.endpointId,
     breezeDeviceId: row.breezeDeviceId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName,
     detached: row.detached,
     promotedIncidentId: row.promotedIncidentId,
   };

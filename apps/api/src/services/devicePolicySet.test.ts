@@ -5,6 +5,7 @@ vi.mock('../db', () => ({ db: {} }));
 import {
   applicableCandidates,
   candidatesWithLink,
+  DevicePolicySetFeatureNotReadError,
   DevicePolicySetMismatchError,
   groupPolicySetRows,
   policySetFor,
@@ -114,6 +115,20 @@ describe('sqlRoleOsMatch', () => {
     expect(sqlRoleOsMatch({ roleFilter: [''], osFilter: null }, { deviceRole: '', osType: 'y' })).toBe(true);
     expect(sqlRoleOsMatch({ roleFilter: null, osFilter: ['linux'] }, { deviceRole: 'x', osType: 'windows' })).toBe(false);
   });
+
+  it('a row that carries no filter columns at run time matches every device, like a NULL filter', () => {
+    type Row = Parameters<typeof sqlRoleOsMatch>[0];
+    expect(sqlRoleOsMatch({} as Row, { deviceRole: 'x', osType: 'y' })).toBe(true);
+    expect(sqlRoleOsMatch({ osFilter: ['linux'] } as unknown as Row, { deviceRole: 'x', osType: 'linux' })).toBe(true);
+    expect(sqlRoleOsMatch({ osFilter: ['linux'] } as unknown as Row, { deviceRole: 'x', osType: 'windows' })).toBe(false);
+  });
+
+  it('the type requires both filter columns, so a reader must select them', () => {
+    // @ts-expect-error a row without the filter columns does not compile
+    sqlRoleOsMatch({}, { deviceRole: 'x', osType: 'y' });
+    // @ts-expect-error one column is not enough
+    sqlRoleOsMatch({ roleFilter: null }, { deviceRole: 'x', osType: 'y' });
+  });
 });
 
 describe('candidatesWithLink', () => {
@@ -125,6 +140,23 @@ describe('candidatesWithLink', () => {
     ]);
     expect(candidatesWithLink(set, 'pam', { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' })
       .map(({ candidate }) => candidate.assignmentId)).toEqual(['first', 'second']);
+  });
+});
+
+describe('a set answers only for the features it was read for (#14571)', () => {
+  const rule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' } as const;
+
+  it('a feature that was not read throws instead of looking like "no policy"', () => {
+    const evaluation = groupPolicySetRows(hierarchy(), [], ['maintenance', 'monitors']);
+    expect(candidatesWithLink(evaluation, 'maintenance', rule)).toEqual([]);
+    expect(() => candidatesWithLink(evaluation, 'pam', rule)).toThrow(DevicePolicySetFeatureNotReadError);
+  });
+
+  it('a set that names no features is the heartbeat\'s: every heartbeat feature, never maintenance', () => {
+    const set = { deviceId: DEVICE, hierarchy: hierarchy(), candidates: [] };
+    expect(candidatesWithLink(set, 'pam', rule)).toEqual([]);
+    expect(() => candidatesWithLink(set, 'maintenance', rule)).toThrow(DevicePolicySetFeatureNotReadError);
+    expect(() => candidatesWithLink(groupPolicySetRows(hierarchy(), []), 'maintenance', rule)).toThrow(DevicePolicySetFeatureNotReadError);
   });
 });
 

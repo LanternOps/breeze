@@ -135,6 +135,7 @@ export async function noteTicketLinksRemovedByOrgMove(removed: readonly RemovedT
           // #8972 W1: a merged tombstone gets no note (it keeps no links).
           if (isMergedTombstone(await lockTicketForWrite(db, note.ticketId))) return;
           return db.insert(ticketComments).values({
+            channel: 'console', authorRole: 'system',
             ticketId: note.ticketId,
             userId: null,
             authorName: null,

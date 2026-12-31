@@ -11,7 +11,7 @@
  *    single result may flood its context.
  */
 import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
-import { sanitizeThrownToolError } from './aiToolErrors';
+import { sanitizeThrownToolError, tenantInactiveRefusalMessage, TENANT_INACTIVE_TOOL_ERROR_CODE } from './aiToolErrors';
 import { siteAllowlistOf } from './aiToolsSiteScope';
 import { json, jsonError } from './aiToolsTicketOpsShared';
 
@@ -45,6 +45,8 @@ export function restrictedCallerDenied(auth: AuthContext, what: string): string 
 
 /** Map a thrown error to a result: logged once with the sanitizer, generic to the model. */
 export function thrown(label: string, error: unknown): string {
+  const tenantInactive = tenantInactiveRefusalMessage(error);
+  if (tenantInactive) return jsonError(tenantInactive, TENANT_INACTIVE_TOOL_ERROR_CODE);
   console.error(`[${label}]`, sanitizeThrownToolError(label, error));
   return jsonError('Operation failed. Check server logs for details.');
 }

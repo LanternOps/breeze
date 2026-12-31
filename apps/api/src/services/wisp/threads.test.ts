@@ -125,8 +125,9 @@ vi.mock('./threadAttachments', () => ({
 }));
 
 import { CeilingViolationError, type GrantCeiling } from './grantAuthority';
+import { STATED_FACT_CATEGORIES, STATED_FACT_FIELD } from './statedFact';
 import {
-  attachSession, claimThreadSummary, getOrCreateThread, replaceClaimedThreadSummary, seedContextForSession, setThreadFocus, updateThreadPicture, WISP_BEHAVIOUR_BLOCK,
+  attachSession, claimThreadSummary, getOrCreateThread, replaceClaimedThreadSummary, seedContextForSession, setThreadFocus, updateThreadPicture, WISP_BEHAVIOUR_BLOCK, WISP_VOICE_BLOCK,
 } from './threads';
 import { truncateSummary } from './threadSummary';
 
@@ -410,6 +411,17 @@ describe('seedContextForSession', () => {
       expect(h.loadStandingStateFacts).not.toHaveBeenCalled();
     });
 
+    // docs/agents/wisp-experience.md: the base prompt asks for labelled evidence
+    // and explained reasoning, and replies came out as 250-word reports. The voice
+    // section must be the last word on form, in chat only.
+    it('a chat seed ends with the voice section; the assessment seed has none', async () => {
+      h.threads = [threadRow];
+      const chat = await seedContextForSession(THREAD, ceiling, null, { model: 'claude-sonnet-5-5' });
+      expect(chat.endsWith(WISP_VOICE_BLOCK)).toBe(true);
+      h.threads = [threadRow];
+      expect(await seedContextForSession(THREAD, ceiling)).not.toContain('## How you talk');
+    });
+
     it('two chat seeds of the same thread are byte-identical (the prompt cache stays warm)', async () => {
       h.threads = [threadRow];
       const first = await seedContextForSession(THREAD, ceiling, null, { model: 'claude-sonnet-5-5' });
@@ -442,6 +454,8 @@ describe('seedContextForSession', () => {
     expect(WISP_BEHAVIOUR_BLOCK).toMatch(/never (claim|say)[^.]*remembered/i);
     expect(WISP_BEHAVIOUR_BLOCK.split('\n').length).toBeLessThanOrEqual(40);
     // #10427: no promise to check back without a follow-up scheduled this turn.
+    // A person's No, or a standing instruction, is an answer: only other refusals have a next route.
+    expect(WISP_BEHAVIOUR_BLOCK).toMatch(/take the next one[^\n]*unless a person denied it or a standing instruction refused it/);
     expect(WISP_BEHAVIOUR_BLOCK).toContain('- Never promise to check back unless you scheduled a check-in (`schedule_check_in`) or a watch (`create_watch`) in this turn.');
     expect(WISP_BEHAVIOUR_BLOCK).toContain('`launch_specialist`');
     expect(WISP_BEHAVIOUR_BLOCK).toContain('device_troubleshooting');
@@ -451,6 +465,40 @@ describe('seedContextForSession', () => {
     expect(WISP_BEHAVIOUR_BLOCK).toMatch(/Applying or rolling back a design is done in the Breeze console/);
     // Prompts never grant: the block says so and grants nothing itself.
     expect(WISP_BEHAVIOUR_BLOCK).toMatch(/does not grant|never grants/i);
+  });
+
+  it('the voice section stays short and changes form only, never what may be done', () => {
+    expect(Buffer.byteLength(WISP_VOICE_BLOCK, 'utf8')).toBeLessThanOrEqual(3400);
+    // Honesty rules survive the shorter form.
+    expect(WISP_VOICE_BLOCK).toMatch(/destructive/i);
+    expect(WISP_VOICE_BLOCK).toMatch(/offer only/i);
+    // A check-in can remind or look again later; only a change at a set time is out of reach.
+    expect(WISP_VOICE_BLOCK).toMatch(/remind the person or look again/i);
+    expect(WISP_VOICE_BLOCK).toMatch(/for example/i);
+    // It names no tool, so it cannot promise one the session lacks.
+    expect(WISP_VOICE_BLOCK).not.toMatch(/`[a-z]+_[a-z_]+`/);
+  });
+
+  it('asks for a customer fact in the user\'s own words, which saves without a card (statedFact.ts)', () => {
+    const line = WISP_BEHAVIOUR_BLOCK.split('\n').find((l) => l.includes('`remember`') && /customer/i.test(l))!;
+    expect(line).toMatch(/exact words/i);
+    expect(line).toContain(`{"${STATED_FACT_FIELD}":`);
+    // Seen live: Wisp cannot guess the reviewed categories, and a guess asks for approval.
+    for (const category of STATED_FACT_CATEGORIES) expect(line).toContain(category);
+    expect(line).toMatch(/waits for approval/i);
+    // The turn-end capture keeps these (instructionExtractor.ts): saving both asked twice about one sentence.
+    expect(line).toMatch(/not to do[^.]*do not `remember` it/i);
+  });
+
+  it('tells Wisp to carry an instruction through, and to look before it delegates', () => {
+    // Live runs: told "go ahead and remove them", Wisp met one blocked route and came back to ask again.
+    expect(WISP_BEHAVIOUR_BLOCK).toMatch(/carry it through/i);
+    expect(WISP_BEHAVIOUR_BLOCK).toMatch(/approval card is the confirmation/i);
+    // Live use: three "look yourself, no specialist" and 16 of 21 specialist reports that found nothing.
+    expect(WISP_BEHAVIOUR_BLOCK).toMatch(/look first yourself/i);
+    expect(WISP_BEHAVIOUR_BLOCK).toContain('`search_logs`');
+    // A live run answered "what's the story with the file server?" with a bare approval card.
+    expect(WISP_BEHAVIOUR_BLOCK).toMatch(/never the first answer to a question/i);
   });
 
   it('says a chat reply cannot lift a kept standing instruction, and where the user can (#11678 §2)', () => {

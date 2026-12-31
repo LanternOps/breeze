@@ -143,3 +143,16 @@ describe('PartnerCompanyTab', () => {
     });
   });
 });
+
+describe('PartnerCompanyTab: company name', () => {
+  it('says at the field that an empty name is not accepted', () => {
+    renderTab({ name: '  ' });
+    expect(screen.getByTestId('partner-company-name-error')).toHaveAttribute('role', 'alert');
+    expect(document.getElementById('company-name')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('shows no error with a name', () => {
+    renderTab();
+    expect(screen.queryByTestId('partner-company-name-error')).toBeNull();
+  });
+});

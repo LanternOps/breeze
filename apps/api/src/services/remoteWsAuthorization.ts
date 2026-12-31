@@ -19,8 +19,12 @@ import {
   consumeWsTicket,
   type ConsumeWsTicketResult,
 } from './remoteSessionAuth';
+import type { RemoteTicketOwner } from './remoteTicketOwner';
 import { getRedis } from './redis';
-import { isTimestampRevoked } from './tokenRevocation';
+import { lookupTimestampRevocation, type RevocationLookup } from './tokenRevocation';
+import { sessionSignInState, type SessionSignInState } from './remoteSessionSignIn';
+import { warnUnanswered, withLiveCheckTimeout } from './remoteLiveCheck';
+import { safeErrorMessage } from './aiModels/safeDbError';
 import { rateLimiter } from './rate-limit';
 import {
   PERMISSIONS,
@@ -31,7 +35,9 @@ import type {
   RemoteWsKind,
 } from './remoteWsOwnership';
 import { tightenStatementTimeout } from '../db/lockTimeout';
-import { isViewerFailureDiagnosticRow } from './viewerFailureDiagnostics';
+import { agentMayStillReturnHere } from './agentReconnectGrace';
+import { AGENT_MOVED_REASON } from './remoteSessionMove';
+import { isSignedOutDesktopRow, isViewerFailureDiagnosticRow } from './viewerFailureDiagnostics';
 
 const ACTIVE_SESSION_STATES = ['pending', 'connecting', 'active'];
 const REMOTE_WS_RATE_LIMIT = 10;
@@ -59,6 +65,8 @@ export interface ValidatedRemoteWsContext {
     | { kind: 'legacy_viewer_compatibility'; mfaSatisfied?: never }
     | { kind: 'legacy_unversioned_v0'; mfaSatisfied?: never };
   ticketJti: string | null;
+  /** The agent socket a V3 ticket names; the route re-proves it before using the local socket. */
+  owner?: RemoteTicketOwner;
   connection: RemoteConnectionIdentity;
 }
 
@@ -68,6 +76,7 @@ export interface ConsumedRemoteWsTicketContext {
   userId: string;
   ticketAssurance: ValidatedRemoteWsContext['ticketAssurance'];
   ticketJti: string | null;
+  owner?: RemoteTicketOwner;
 }
 
 export type RemoteWsTicketIntakeResult =
@@ -128,7 +137,7 @@ export const REMOTE_WS_LIVE_AUTHORIZATION_TIMEOUT_MS = 2_000;
 export type RemoteSessionContinuationResult =
   | {
       ok: true;
-      context: Omit<ValidatedRemoteWsContext, 'connection' | 'ticketAssurance' | 'ticketJti'>;
+      context: Omit<ValidatedRemoteWsContext, 'connection' | 'ticketAssurance' | 'ticketJti' | 'owner'>;
     }
   | Exclude<RemoteWsAuthorizationResult, { ok: true }>;
 
@@ -141,7 +150,7 @@ function ticketAssurance(
     sessionType: result.sessionType as RemoteWsKind,
     userId: result.userId,
   };
-  if (result.version === 2) {
+  if (result.version === 2 || result.version === 3) {
     if (result.mfaSatisfied !== true) {
       return { ok: false, status: 403, reason: 'mfa_unassured' };
     }
@@ -151,6 +160,7 @@ function ticketAssurance(
         ...base,
         ticketAssurance: { kind: 'mfa_v2', mfaSatisfied: true },
         ticketJti: result.ticketJti,
+        ...(result.version === 3 ? { owner: result.owner } : {}),
       },
     };
   }
@@ -198,6 +208,9 @@ export async function consumeRemoteWsUpgradeTicket(input: {
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
   if (!consumed.ok) {
+    if (consumed.reason === 'owner_unavailable') {
+      return { ok: false, status: 503, reason: 'authorization_unavailable' };
+    }
     return { ok: false, status: 401, reason: 'ticket_invalid' };
   }
   if (
@@ -231,19 +244,96 @@ function partnerCanAccessOrg(
   return false;
 }
 
+/** How long a periodic check waits for the Redis cutoff once Postgres has already answered. */
+const SIGN_OUT_CUTOFF_TIMEOUT_MS = 500;
+
+/** The cause is not in the result; without this line it would be lost. */
+function reportUnansweredCheck(error: unknown): void {
+  warnUnanswered('authority', `live access check failed: ${safeErrorMessage(error)}`);
+}
+
+/**
+ * The user-wide cutoff in Redis, asked after the database and outside its
+ * transaction. It can only add a refusal to what the recorded sign-in says. For
+ * a session without a record an unreadable cutoff leaves the whole check
+ * unanswered.
+ *
+ * The session row's own `createdAt` is the issued-at bound. Without it the
+ * blanket marker would deny every check for this user for its full TTL,
+ * including a session created after the sign-out; with it, only sessions that
+ * predate the cutoff are denied.
+ */
+async function signOutCutoffDenies(
+  userId: string,
+  session: { createdAt: Date },
+  signIn: SessionSignInState,
+  accessMode: LiveAccessMode,
+): Promise<boolean> {
+  const lookup = lookupTimestampRevocation(userId, session.createdAt.getTime());
+  // Only the periodic check is in a hurry. An admission waits for Redis as long
+  // as the client's own command deadline allows.
+  const cutoff = accessMode === 'live-recheck'
+    ? await withLiveCheckTimeout<RevocationLookup>(lookup, 'unavailable', SIGN_OUT_CUTOFF_TIMEOUT_MS)
+    : await lookup;
+  if (cutoff === 'unavailable') {
+    if (signIn === 'not_recorded') {
+      throw new Error('sign-out cutoff could not be read for a session without a recorded sign-in');
+    }
+    warnUnanswered('cutoff', 'the sign-out cutoff in Redis could not be read; decided from the database');
+  }
+  return cutoff === 'revoked';
+}
+
 async function resolveRemoteWsLiveAuthority(
   consumed: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
   bypassPolicyCache: boolean,
   statementTimeoutMs?: number,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
-  accessMode: 'live' | 'failure-diagnostics' = 'live',
+  accessMode: LiveAccessMode = 'live',
+) {
+  const live = await readRemoteWsLiveAuthority(
+    consumed, bypassPolicyCache, statementTimeoutMs, requiredPermissions, accessMode,
+  );
+  if ('denied' in live && live.denied !== undefined) return live;
+  if (readsSignOutReason(consumed.sessionType, live.session, accessMode)) return live;
+  if (await signOutCutoffDenies(live.user.id, live.session, live.signIn, accessMode)) {
+    return { denied: 'credential_revoked' as const };
+  }
+  return live;
+}
+
+/** Read-only, and only for the desktop that a sign-out ended. All other checks still apply. */
+function readsSignOutReason(
+  sessionType: RemoteWsKind,
+  session: { status: string; errorMessage: string | null },
+  accessMode: LiveAccessMode,
+): boolean {
+  return accessMode === 'failure-diagnostics' && sessionType === 'desktop'
+    && isSignedOutDesktopRow(session.status, session.errorMessage);
+}
+
+type LiveAccessMode = 'live' | 'live-recheck' | 'failure-diagnostics' | 'ended-by-move';
+
+async function readRemoteWsLiveAuthority(
+  consumed: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
+  bypassPolicyCache: boolean,
+  statementTimeoutMs: number | undefined,
+  requiredPermissions: Permission[],
+  accessMode: LiveAccessMode,
 ) {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     if (statementTimeoutMs !== undefined) {
       await tightenStatementTimeout(db, statementTimeoutMs);
     }
     const [user] = await db
-      .select({ id: users.id, email: users.email, status: users.status, partnerId: users.partnerId })
+      .select({
+        id: users.id,
+        email: users.email,
+        status: users.status,
+        partnerId: users.partnerId,
+        authEpoch: users.authEpoch,
+        mfaEpoch: users.mfaEpoch,
+      })
       .from(users).where(eq(users.id, consumed.userId)).limit(1);
     if (!user || user.status !== 'active') return { denied: 'user_inactive' as const };
 
@@ -271,32 +361,12 @@ async function resolveRemoteWsLiveAuthority(
     if (expectedDatabaseType !== null && joined.session.type !== expectedDatabaseType) return { denied: 'session_missing' as const };
     if (joined.session.userId !== user.id) return { denied: 'session_not_owned' as const };
 
-    // A password reset/change, MFA factor change, suspend, role change or
-    // membership removal all set this blanket Redis marker as part of their
-    // credential-revocation cleanup (services/tokenRevocation.ts
-    // revokeAllUserTokens, called from runPostCommitCleanup). This viewer-WS
-    // authority path is deliberately independent of the user-JWT bearer (it
-    // is re-derived per ticket/connect-code/continuation-mint call, never
-    // through authMiddleware), so it must consult the same revocation signal
-    // explicitly rather than relying on a JWT epoch claim that never reaches
-    // it. Closes the residual window between a credential change committing
-    // and a live/pending session finishing teardown, and independently
-    // covers any future revocation path that only ever sets this marker.
-    //
-    // The session row's own `createdAt` is passed as the issued-at bound —
-    // the same idea isUserTokenRevoked's other call sites use with a JWT
-    // `iat` (authMiddleware). Without it, the blanket marker denies EVERY
-    // check for this user for its full TTL (15 minutes), including a
-    // brand-new legitimate session created after the revocation event; with
-    // it, only sessions that predate the revocation are denied.
-    //
-    // `createdAt` is millisecond precision, unlike a JWT `iat`, so this uses
-    // isTimestampRevoked rather than isUserTokenRevoked directly: it applies
-    // the same cutoff comparison without importing the 1-second same-second
-    // grace that JWT `iat` needs, so a session created in the same UTC
-    // second as the revocation — even strictly before it — is denied rather
-    // than misread as "created after."
-    if (await isTimestampRevoked(user.id, joined.session.createdAt.getTime())) {
+    // The sign-in this session was opened from has ended: sign-out, password
+    // change, factor change, suspension, removal. Decided from the two rows just
+    // read, so it holds when Redis is empty, away or behind.
+    const signIn = sessionSignInState(joined.session, user);
+    // The viewer may still read why its desktop ended, when that is the reason.
+    if (signIn === 'ended' && !readsSignOutReason(consumed.sessionType, joined.session, accessMode)) {
       return { denied: 'credential_revoked' as const };
     }
 
@@ -306,8 +376,21 @@ async function resolveRemoteWsLiveAuthority(
     const readingFailure = accessMode === 'failure-diagnostics' &&
       consumed.sessionType === 'desktop' &&
       isViewerFailureDiagnosticRow(joined.session.status, joined.session.errorMessage);
-    if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readingFailure) return { denied: 'session_inactive' as const };
-    if (joined.device.status !== 'online' && !readingFailure) return { denied: 'device_offline' as const };
+    // #13656 W3b: a proxied page whose tunnel ended because the agent moved is
+    // told so. All checks below still apply; the caller relays nothing.
+    const readingMove = accessMode === 'ended-by-move' &&
+      consumed.sessionType === 'tunnel' && joined.session.errorMessage === AGENT_MOVED_REASON;
+    const readOnly = readingFailure || readingMove;
+    if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readOnly) return { denied: 'session_inactive' as const };
+    // #14399 item 1: the periodic check of a live session leaves the offline
+    // decision to the reconnect grace while its agent may be back on this
+    // process (services/agentReconnectGrace.ts): the device was written offline
+    // when the socket ended, and the grace ends the session itself, with a
+    // retryable reason, if the agent does not come back. Only `offline`, only
+    // for the periodic check, only with slots; every check below still applies.
+    const offlineDeferred = accessMode === 'live-recheck' && joined.device.status === 'offline'
+      && agentMayStillReturnHere(joined.device.agentId);
+    if (joined.device.status !== 'online' && !readOnly && !offlineDeferred) return { denied: 'device_offline' as const };
 
     const [organization] = await db
       .select({
@@ -384,6 +467,7 @@ async function resolveRemoteWsLiveAuthority(
     const policy = bypassPolicyCache
       ? await checkRemoteAccess(joined.device.id, capability, { bypassCache: true })
       : await checkRemoteAccess(joined.device.id, capability);
+    if (policy.unverified) throw new Error('remote access policy could not be read');
     if (!policy.allowed) return { denied: 'policy_denied' as const };
 
     // VNC has no end-user consent prompt, so a VNC tunnel is refused on a
@@ -426,7 +510,7 @@ async function resolveRemoteWsLiveAuthority(
       );
       if (!trust.allow) return { denied: 'partner_trust_denied' as const };
     }
-    return { user, session: joined.session, device: joined.device };
+    return { user, session: joined.session, device: joined.device, signIn };
   }));
 }
 
@@ -444,7 +528,8 @@ export async function authorizeLiveRemoteSessionAccess(
       return { ok: false, status, reason: live.denied };
     }
     return { ok: true, user: live.user, session: live.session, device: live.device };
-  } catch {
+  } catch (error) {
+    reportUnansweredCheck(error);
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
 }
@@ -454,10 +539,13 @@ export async function revalidateRemoteWsAuthority(
   statementTimeoutMs = REMOTE_WS_LIVE_AUTHORIZATION_TIMEOUT_MS,
 ): Promise<RemoteWsLiveAuthorizationResult> {
   try {
+    // The periodic check of a live terminal or desktop socket.
     const live = await resolveRemoteWsLiveAuthority(
       subject,
       true,
       statementTimeoutMs,
+      [PERMISSIONS.REMOTE_ACCESS],
+      'live-recheck',
     );
     if ('denied' in live && live.denied !== undefined) {
       const status = live.denied === 'session_missing' ? 404
@@ -465,7 +553,8 @@ export async function revalidateRemoteWsAuthority(
       return { ok: false, status, reason: live.denied };
     }
     return { ok: true };
-  } catch {
+  } catch (error) {
+    reportUnansweredCheck(error);
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
 }
@@ -485,9 +574,11 @@ export async function revalidateRemoteWsAuthorityBounded(
 export async function authorizeRemoteSessionContinuation(
   consumed: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
+  /** `live-recheck`: the periodic check of a live tunnel socket (#14399 item 1). */
+  accessMode: 'live' | 'live-recheck' | 'ended-by-move' = 'live',
 ): Promise<RemoteSessionContinuationResult> {
   try {
-    const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions);
+    const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions, accessMode);
     if ('denied' in live && live.denied !== undefined) {
       const status = live.denied === 'session_missing'
         ? 404
@@ -515,7 +606,8 @@ export async function authorizeRemoteSessionContinuation(
         permission: PERMISSIONS.REMOTE_ACCESS,
       },
     };
-  } catch {
+  } catch (error) {
+    reportUnansweredCheck(error);
     return { ok: false, status: 503, reason: 'authorization_unavailable' };
   }
 }
@@ -549,6 +641,7 @@ export async function authorizeConsumedRemoteWsTicket(
       ...authorized.context,
       ticketAssurance: consumed.ticketAssurance,
       ticketJti: consumed.ticketJti,
+      ...(consumed.owner ? { owner: consumed.owner } : {}),
     },
   };
 }

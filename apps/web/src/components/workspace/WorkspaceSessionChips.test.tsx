@@ -89,3 +89,8 @@ describe('device and customer chips', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+it('links the device where its id is given', () => {
+  render(<WorkspaceSessionChips orgId={null} deviceLabel="host-01" deviceId="d1" m365ConnectionId={null} />);
+  expect(screen.getByRole('link', { name: 'host-01' })).toHaveAttribute('href', '/devices/d1');
+});

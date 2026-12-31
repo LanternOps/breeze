@@ -30,7 +30,12 @@ import {
   updateSeries,
 } from '../../services/reportSeries/store';
 import type { ReportSeriesRow } from '../../services/reportSeries/types';
-import { assertSeriesConfigOrgAgnostic, assertSeriesTypeSupported } from '../../services/reportSeries/validation';
+import { readSeriesPartnerGroupIds } from '../../services/reportSeries/partnerGroups';
+import {
+  assertSeriesConfigOrgAgnostic,
+  assertSeriesTypeSupported,
+  seriesConfigGroupIds,
+} from '../../services/reportSeries/validation';
 import { callerMaySetEmailRecipients } from './recipientGate';
 import { parseStoredReportConfig } from './schemas';
 import { seriesErrorResponse } from './seriesErrors';
@@ -91,6 +96,19 @@ function auditSeries(c: Context, action: string, series: ReportSeriesRow, detail
   });
 }
 
+/**
+ * The series config rules, with the partner-wide groups of the caller's own
+ * partner allowed in `filters.groupIds` (#13138 ruling R1). Reads the groups
+ * only when the config names one.
+ */
+async function assertSeriesConfigAllowed(config: Record<string, unknown>, partnerId: string | null): Promise<void> {
+  const groupIds = seriesConfigGroupIds(config);
+  const partnerGroupIds = groupIds.length > 0 && partnerId
+    ? await readSeriesPartnerGroupIds(groupIds, partnerId, db)
+    : undefined;
+  assertSeriesConfigOrgAgnostic(config, { partnerGroupIds });
+}
+
 reportSeriesRoutes.get('/', requireScope('partner'), read, async (c) => {
   try {
     const auth = c.get('auth');
@@ -131,7 +149,7 @@ reportSeriesRoutes.post('/', requireScope('partner'), write, zValidator('json', 
     }
     const parsed = parseStoredReportConfig(body.type, body.config);
     if (!parsed.success) return c.json(configValidationBody(parsed.error), 400);
-    assertSeriesConfigOrgAgnostic(parsed.data);
+    await assertSeriesConfigAllowed(parsed.data, auth.partnerId);
     assertTargetsAccessible(auth, body.orgIds);
 
     const created = await db.transaction((tx) => createSeries({
@@ -203,7 +221,7 @@ reportSeriesRoutes.patch(
       if (patch.config !== undefined) {
         const parsed = parseStoredReportConfig(current.type, patch.config);
         if (!parsed.success) return c.json(configValidationBody(parsed.error), 400);
-        assertSeriesConfigOrgAgnostic(parsed.data);
+        await assertSeriesConfigAllowed(parsed.data, auth.partnerId);
         config = parsed.data;
       }
       const updated = await db.transaction((tx) => updateSeries(

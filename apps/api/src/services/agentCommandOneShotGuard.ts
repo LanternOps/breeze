@@ -77,7 +77,9 @@ export async function readOneShotDatabaseClock(): Promise<DatabaseClockReading |
  * Whether the agent's current presence lease still names the binding's
  * instance and connection token. `holds`, or the refusal reason.
  */
-export async function verifyOneShotLease(binding: OneShotBinding): Promise<'holds' | OneShotGuardRefusal> {
+export async function verifyOneShotLease(
+  binding: Pick<OneShotBinding, 'agentId' | 'instanceId' | 'connectionToken'>,
+): Promise<'holds' | OneShotGuardRefusal> {
   const startedAt = performance.now();
   const read = await bounded(readAgentPresenceLease(binding.agentId).catch(() => ({ unavailable: true as const })), startedAt);
   if (read === TIMED_OUT || 'unavailable' in read) return 'lease_unavailable';

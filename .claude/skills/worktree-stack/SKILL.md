@@ -10,8 +10,12 @@ Loop for testing the current worktree end to end:
 1. Bring up the stack (per-worktree isolated): `pnpm wt-stack up`
    - Add `--shared` for the singleton stack (ports are always ephemeral, read from `.breeze-stack.json`).
    - Add `--rebuild` after Dockerfile or dependency changes.
+   - Add `--org-users` to seed an Org Admin and an Org Viewer. The Org Admin
+     is a second approver, so the admin can no longer self-approve.
 2. Read `.breeze-stack.json` at the worktree root for `baseUrl`, `apiUrl`,
    `portalUrl`, and admin creds (`admin@breeze.local` / `BreezeAdmin123!`).
+   With `--org-users`, `orgUsers` holds the Org Admin and the Org Viewer (no
+   `backup:read`) in Default Organization.
 3. Drive Playwright: `pnpm wt-stack test -- tests/<spec>.spec.ts`, or point the
    Playwright MCP browser at `baseUrl`.
 4. Tear down: `pnpm wt-stack down` (removes volumes by default). Run it from
@@ -28,6 +32,7 @@ Notes:
 - `.env.stack` pins `RESEND_API_KEY`, `MAILGUN_API_KEY` and `SMTP_HOST` to empty so a QA stack never sends real email even though the root `.env` carries live keys; set `BREEZE_WT_STACK_LIVE_MAIL=1` to keep the root values.
 - Caddy serves plain HTTP in dev; `baseUrl` is `http://localhost:<port>`.
 - Caddy's host port is random by default and **changes if caddy is restarted** (`docker restart` re-allocates it), stranding anything that read `baseUrl`. Export `BREEZE_WT_CADDY_PORT=<free port>` before `pnpm wt-stack up` to pin it; the descriptor then has `caddyPortPinned: true`. Required for any storm scenario that restarts caddy (`socket-drop`, `storm-suite`) — `storm.sh` refuses to run it otherwise (#8718). `up` refuses to start when another compose project already publishes the pinned port (#9864).
+- A stack on its own Docker subnet needs `BREEZE_DOCKER_SUBNET`, `BREEZE_CADDY_IP` (an address in that subnet) and `TRUSTED_PROXY_CIDRS` (`<caddy ip>/32`) changed together; the subnet alone fails at `up` with `no configured subnet contains IP address 172.31.0.10`. Details: `docs/agents/local-stacks.md`.
 - OrbStack is recommended for speed but not required — the CLI uses only the
   standard `docker compose` interface.
 - `pnpm wt-stack ls` lists running stacks; `pnpm wt-stack info` prints the descriptor.

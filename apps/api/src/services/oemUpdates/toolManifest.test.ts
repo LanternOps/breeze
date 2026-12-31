@@ -7,6 +7,7 @@ import {
   getLaneManifest,
   isCategoryOpen,
   isLaneOpen,
+  labOverrideOpensForPolicyWrite,
   openCategoriesForLane,
   payloadToolFor,
   SHIPPED_OEM_LANES,
@@ -230,6 +231,18 @@ describe('tool manifest contract', () => {
     expect(categoryOpenIn(closed, 'bios', false)).toBe(false);
     expect(categoryOpenIn(closed, 'bios', true)).toBe(true);
     expect(categoryOpenIn({ ...closed, codeBlocks: ['bios'] }, 'bios', true)).toBe(false);
+  });
+
+  // #14541 item 8: the policy write follows the same rule as isLabDevice.
+  it('the lab override opens a closed category for a policy write only off production and only when set', () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS', 'lab-1');
+    expect(labOverrideOpensForPolicyWrite('dell', 'bios')).toBe(true);
+    vi.stubEnv('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS', ' , ');
+    expect(labOverrideOpensForPolicyWrite('dell', 'bios')).toBe(false);
+    vi.stubEnv('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS', 'lab-1');
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(labOverrideOpensForPolicyWrite('dell', 'bios')).toBe(false);
   });
 
   it('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS opens a real gate for a listed device only', () => {

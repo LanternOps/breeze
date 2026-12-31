@@ -1359,7 +1359,18 @@ describe('portal run rendering', () => {
     }]);
     await renderRunCsv(RUN_ID, ORG_ID);
     // Label maps live in the shared serializer (reportRunCsv.test.ts).
-    expect(state.rowsToCsv).toHaveBeenCalledWith('ticket_sla_performance', [{ priority: 'high' }]);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('ticket_sla_performance', [{ priority: 'high' }], []);
+  });
+
+  it('names the device groups that a run is limited to, as the staff download does', async () => {
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'device_inventory',
+      result: { rows: [{ hostname: 'WS-01' }], deviceGroups: [{ id: 'g1', name: 'Servers' }] },
+      completedAt: new Date('2026-09-02T12:00:00.000Z'),
+    }]);
+    await renderRunCsv(RUN_ID, ORG_ID);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('device_inventory', [{ hostname: 'WS-01' }], ['Device groups: Servers']);
   });
 
   it('renders a stored run as PDF with the requested timezone', async () => {
@@ -1445,7 +1456,7 @@ describe('portal run rendering', () => {
     await expect(renderRunCsv(RUN_ID, ORG_ID)).resolves.toBe(
       'hostname\ndevice-1',
     );
-    expect(state.rowsToCsv).toHaveBeenCalledWith('security_compliance_posture', rows);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('security_compliance_posture', rows, []);
   });
 
   it('keeps raw keys for a report type with no CSV labels', async () => {
@@ -1459,7 +1470,7 @@ describe('portal run rendering', () => {
     state.rowsToCsv.mockReturnValue('hostname\ndevice-1');
 
     await renderRunCsv(RUN_ID, ORG_ID);
-    expect(state.rowsToCsv).toHaveBeenCalledWith('hardware_lifecycle', rows);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('hardware_lifecycle', rows, []);
   });
 
   it('uses a typed conflict error when a run has no tabular result', async () => {

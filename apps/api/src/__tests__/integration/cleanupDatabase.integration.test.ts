@@ -11,9 +11,9 @@
  * every suite in an integration run. It surfaced in the #2202 loginContext
  * suite — the first to assert on GLOBAL partner state.
  *
- * The fix (setup.ts): disable the audit trigger around a single combined
- * TRUNCATE (re-enabled in a finally), and fail loudly on any truncate error
- * instead of swallowing it.
+ * The full reset disables the audit trigger around a single combined
+ * TRUNCATE in one transaction. It re-enables the trigger before commit or
+ * rolls back the entire change on failure.
  *
  * These tests prove:
  *   1. Stray partner/organization/audit_logs rows are genuinely removed —
@@ -21,7 +21,7 @@
  *   2. The append-only TRUNCATE guard on audit_logs is re-enabled after
  *      cleanup — prod semantics are untouched.
  *   3. A truncate failure surfaces loudly (no silent swallow) AND still
- *      re-enables the audit trigger via the finally — the two regressions
+ *      restores the audit trigger on rollback — the two regressions
  *      that would quietly reintroduce #2205.
  *   4. A transient deadlock (40P01) — a lock race with an in-flight query
  *      from the previous test, observed in CI — is retried instead of
@@ -138,7 +138,7 @@ describe('#2205 cleanupDatabase() genuinely resets tenant-root tables', () => {
     // the combined truncate fail for a non-42P01 reason. This pins the two
     // behaviors that would silently reintroduce #2205 if regressed:
     //   a) the error must PROPAGATE (no blanket catch swallowing it),
-    //   b) the finally must still re-enable audit_log_block_truncate.
+    //   b) rollback must restore audit_log_block_truncate.
     await db.execute(sql`
       CREATE OR REPLACE FUNCTION test_2205_block_truncate() RETURNS trigger
       LANGUAGE plpgsql AS $$
@@ -154,8 +154,7 @@ describe('#2205 cleanupDatabase() genuinely resets tenant-root tables', () => {
 
     try {
       await expect(cleanupDatabase()).rejects.toThrow(/database was not reset/);
-      // The finally must have re-enabled the append-only guard even though the
-      // truncate failed mid-statement.
+      // Rollback must restore the audit trigger even when TRUNCATE fails.
       expect(await auditTruncateTriggerEnabled()).toBe('O');
     } finally {
       // Drop the blocker in a finally — leaving it behind would poison the

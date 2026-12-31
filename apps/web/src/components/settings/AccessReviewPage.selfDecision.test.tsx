@@ -15,7 +15,13 @@ function translate(key: string, opts?: Record<string, unknown>): string {
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth, handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth,
+  handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({ user: { id: 'u-me' } }) }),
+}));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p1' } }) }));
 
 import AccessReviewPage, { decisionErrorMessage } from './AccessReviewPage';
 import enErrors from '../../locales/en/errors.json';
@@ -65,7 +71,7 @@ function setupFetch(detail: { selfDecision: 'blocked' | 'single_admin_exception'
 
 async function openReview() {
   render(<AccessReviewPage />);
-  const reviewButton = await screen.findByRole('button', { name: 'Review' });
+  const reviewButton = (await screen.findAllByRole('button', { name: 'Review' }))[0]!;
   fireEvent.click(reviewButton);
   await screen.findByText('other@example.test');
 }

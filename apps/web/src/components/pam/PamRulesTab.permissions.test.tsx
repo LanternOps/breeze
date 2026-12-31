@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRulesTab from './PamRulesTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import type { PamRule } from './types';
 
 type Perm = { resource: string; action: string };
@@ -15,6 +16,7 @@ const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) => selector({ user: { permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
@@ -59,6 +61,7 @@ function installFetchRoutes(rules: PamRule[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   state.permissions = [{ resource: 'devices', action: 'execute' }];
+  useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
 });
 
 describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
@@ -74,6 +77,7 @@ describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
     // The suspended badge itself is informational, not a write control — stays visible.
     expect(screen.getByTestId('pam-rule-suspended-badge-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-default-unmatched-verdict')).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Enabled: Auto-elevate installer' })).toBeDisabled();
   });
 
   it('with pam:manage_policy: shows Add rule, per-row Edit/Delete/Re-approve, and enables the Default verdict control', async () => {
@@ -87,5 +91,6 @@ describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
     expect(screen.getByTestId('pam-rule-delete-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-rule-reapprove-rule-suspended')).toBeInTheDocument();
     expect(screen.getByTestId('pam-default-unmatched-verdict')).not.toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Enabled: Auto-elevate installer' })).not.toBeDisabled();
   });
 });

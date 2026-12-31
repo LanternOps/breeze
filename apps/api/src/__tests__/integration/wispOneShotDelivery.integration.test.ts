@@ -89,7 +89,7 @@ async function installSocket(
 ): Promise<string[]> {
   const frames: string[] = [];
   const connectionToken = opts.connectionToken ?? TOKEN;
-  instance.ws.registerConnection(id, { send: (data: string) => frames.push(data) }, {
+  instance.ws.registerConnection(id, { readyState: 1, send: (data: string) => frames.push(data) }, {
     partnerId: 'partner-int',
     trustState: opts.trustState ?? 'trusted',
     parked: opts.parked,
@@ -152,8 +152,8 @@ async function claimState(id: string, commandId: string): Promise<string | null>
 }
 
 async function ackOf(relayId: string): Promise<unknown> {
-  const raw = await redisA.getRedis()!.get(`agent-relay-ack:${relayId}`);
-  return raw === null ? undefined : JSON.parse(raw);
+  const raw = await redisA.getRedis()!.get(`agent-relay-ack:v1:${relayId}`);
+  return raw === null ? undefined : relayA.openRelayAck(relayId, raw);
 }
 
 let B: Instance;

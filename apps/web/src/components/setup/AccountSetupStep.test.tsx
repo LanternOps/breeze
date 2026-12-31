@@ -233,3 +233,48 @@ describe('AccountSetupStep — pending email change hint', () => {
     expect(screen.queryByText(hint)).toBeNull();
   });
 });
+
+describe('AccountSetupStep: a password change needs the present password', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMocks.fetchWithAuth.mockResolvedValue(trustResponse('trusted'));
+  });
+
+  it.each(['old@example.com', 'new@example.com', ''])('refuses it at the field with "%s" as the email', async (email) => {
+    const onNext = vi.fn();
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={onNext} />);
+    if (email) await user.type(screen.getByLabelText(/email address/i), email);
+    await user.type(screen.getByLabelText(/^new password/i), 'BrandNewPass1!');
+    await user.type(screen.getByLabelText(/confirm/i), 'BrandNewPass1!');
+    await user.click(screen.getByRole('button', { name: /save & continue/i }));
+
+    const field = screen.getByLabelText(/current password/i);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription('Enter your current password to set a new one');
+    expect(field).toHaveFocus();
+    expect(screen.queryByText('Account updated successfully')).toBeNull();
+    expect(authMocks.fetchWithAuth.mock.calls.map((c) => c[0])).toEqual(['/partner/trust']);
+
+    await user.type(field, 'x');
+    expect(field).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('refuses a confirmation without a new password instead of leaving it out', async () => {
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    await user.type(screen.getByLabelText(/email address/i), 'new@example.com');
+    await user.type(screen.getByLabelText(/current password/i), 'CurrentPass1!');
+    await user.type(screen.getByLabelText(/confirm/i), 'BrandNewPass1!');
+    await user.click(screen.getByRole('button', { name: /save & continue/i }));
+    expect(screen.getByText('Passwords do not match')).toBeInTheDocument();
+    expect(authMocks.fetchWithAuth.mock.calls.map((c) => c[0])).toEqual(['/partner/trust']);
+  });
+
+  it('has nothing to save when the present email is typed again', async () => {
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    await user.type(screen.getByLabelText(/email address/i), 'old@example.com');
+    expect(screen.getByRole('button', { name: /save & continue/i })).toBeDisabled();
+  });
+});

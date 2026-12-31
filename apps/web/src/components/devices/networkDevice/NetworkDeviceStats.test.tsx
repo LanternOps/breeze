@@ -70,6 +70,7 @@ function renderStrip(overrides: Partial<Parameters<typeof NetworkDeviceStats>[0]
       asset={asset}
       reachability={reachability}
       collection={supplyCollection}
+      timezone="UTC"
       onViewPorts={vi.fn()}
       {...overrides}
     />,
@@ -107,5 +108,41 @@ describe('NetworkDeviceStats', () => {
     renderStrip({ reachability: null, collection: null });
     expect(screen.getByTestId('network-detail-stat-type')).toBeInTheDocument();
     expect(screen.getByTestId('network-detail-stat-ports').textContent).toContain('2');
+  });
+
+  // F3: a value that is no longer collected, or has no time, is not today's value.
+  const withState = (patch: Partial<Collection['oids'][number]>): Collection => ({
+    ...supplyCollection, oids: supplyCollection.oids.map((entry) => ({ ...entry, ...patch })),
+  });
+  const HOURS_AGO = new Date(Date.now() - 5 * 3_600_000).toISOString();
+  const portCollection = (patch: Partial<Collection['oids'][number]>): Collection => ({
+    ...supplyCollection,
+    oids: [{ ...supplyOid('1.3.6.1.2.1.2.2.1.8', 'ifOperStatus', [['1', '1'], ['2', '2'], ['3', '1']]), ...patch }],
+  });
+
+  it('says that the lowest supply is stale, and how old it is', () => {
+    renderStrip({ collection: withState({ state: 'stale', observedAt: HOURS_AGO }) });
+    expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('Cyan Toner 12%');
+    expect(screen.getByTestId('network-detail-stat-age')).toHaveTextContent(/Stale.*5\s?h/);
+  });
+
+  it('says that the ports figure is stale, and how old it is', () => {
+    renderStrip({
+      asset: { ...asset, type: 'switch' },
+      collection: portCollection({ state: 'stale', observedAt: HOURS_AGO }),
+    });
+    expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('2 / 3');
+    expect(screen.getByTestId('network-detail-stat-age')).toHaveTextContent(/Stale.*5\s?h/);
+  });
+
+  it('never shows a reading without a time as current', () => {
+    renderStrip({ collection: withState({ observedAt: null }) });
+    expect(screen.getByTestId('network-detail-stat-age')).toHaveTextContent('Time of this reading unknown');
+  });
+
+  it('adds nothing to a reading that is being collected', () => {
+    renderStrip({ asset: { ...asset, type: 'switch' }, collection: portCollection({}) });
+    expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('2 / 3');
+    expect(screen.queryByTestId('network-detail-stat-age')).toBeNull();
   });
 });

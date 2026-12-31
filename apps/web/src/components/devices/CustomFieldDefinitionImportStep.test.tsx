@@ -166,6 +166,16 @@ describe('CustomFieldDefinitionImportStep', () => {
     expect(screen.getByTestId('cf-def-row-0')).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('names a row whose options cannot be saved, with the reason, and leaves it out', async () => {
+    mockPreview([{ index: 0, fieldKey: 'udf7', annotation: 'invalid-options', conflictReason: 'The minimum cannot be larger than the maximum' }]);
+    render(<CustomFieldDefinitionImportStep source="datto_rmm" organizationId={ORG_ID} />);
+    await uploadCsv('UDF Slot\nudf7\n');
+    fireEvent.click(screen.getByTestId('cf-def-preview'));
+    expect(await screen.findByTestId('cf-def-annotation-invalid-options')).toHaveTextContent('Options cannot be saved');
+    expect(screen.getByTestId('cf-def-row-0')).toHaveTextContent('The minimum cannot be larger than the maximum');
+    expect(screen.getByTestId('cf-def-row-0')).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('is skippable when the definitions already exist', async () => {
     mockPreview([{ index: 0, fieldKey: 'udf7', annotation: 'already-exists', existingId: 'def-1', existingType: 'text' }]);
     render(<CustomFieldDefinitionImportStep source="datto_rmm" organizationId={ORG_ID} />);

@@ -30,6 +30,7 @@ import { CommandTypes } from './commandTypes';
 import { captureException } from './sentry';
 import { ParkedDeviceCommandRefusedError } from './unassignedPool/deliveryEligibility';
 import { pgErrorCode } from '../utils/pgErrors';
+import { TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
 
 export type PamRequestNotifyOutcome = 'denied' | 'expired';
 
@@ -135,6 +136,12 @@ export async function enqueuePamRequestNotify(
     if (err instanceof ParkedDeviceCommandRefusedError) {
       console.info(
         `[pamRequestNotify] ${outcome} notice for elevation ${req.id} not queued: device ${req.deviceId} is parked; the decision still commits`,
+      );
+      return 'skipped';
+    }
+    if (err instanceof TenantInactiveCommandRefusedError) {
+      console.debug(
+        `[pamRequestNotify] ${outcome} notice for elevation ${req.id} not queued: device ${req.deviceId} belongs to a tenant that is not active; the decision still commits`,
       );
       return 'skipped';
     }

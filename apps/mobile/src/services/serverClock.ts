@@ -3,8 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 /**
  * The phone's best estimate of the SERVER's clock.
  *
- * Why it exists: `createTimeEntrySchema.startedAt` is refined `notFarFuture`
- * with five minutes of tolerance, and the queue treats the resulting 400 as
+ * Why it exists: the server refuses a start in the future, with five minutes of
+ * tolerance (TIME_ENTRY_START_IN_FUTURE), and the queue treats that 400 as
  * permanent. A phone whose clock runs fast would therefore have every offline
  * entry parked for manual re-entry — the technician's minutes lost to a device
  * setting they never touched. Anchoring to the `Date` response header lets the

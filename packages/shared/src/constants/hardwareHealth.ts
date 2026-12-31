@@ -22,7 +22,7 @@ export const HARDWARE_STATE_HEALTH: Record<HardwareComponentType, Record<string,
   controller:{ok:'ok',degraded:'warning',failed:'critical',unknown:'unknown'},
   virtual_disk:{optimal:'ok',rebuilding:'warning',initializing:'warning',checking:'warning',migrating:'warning',degraded:'critical',partially_degraded:'critical',failed:'critical',offline:'critical',unknown:'unknown'},
   physical_disk:{online:'ok',hotspare:'ok',ready:'ok',jbod:'ok',unconfigured:'ok',rebuilding:'warning',copyback:'warning',foreign:'warning',shielded:'warning',predictive_failure:'warning',degraded:'warning',failed:'critical',missing:'critical',offline:'critical',unknown:'unknown'},
-  cache_battery:{ok:'ok',charging:'ok',learning:'ok',degraded:'warning',failed:'critical',missing:'critical',unknown:'unknown'},
+  cache_battery:{ok:'ok',charging:'ok',learning:'ok',degraded:'warning',failed:'critical',missing:'warning',unknown:'unknown'},
   enclosure:{ok:'ok',degraded:'warning',failed:'critical',unknown:'unknown'},
   bmc:{ok:'ok',unknown:'unknown'}, collector:{ok:'ok',failed:'warning',backing_off:'warning'},
 };

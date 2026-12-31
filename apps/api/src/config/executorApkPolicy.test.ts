@@ -15,10 +15,11 @@ import { afterAll, describe, expect, it } from 'vitest';
  * refreshing the digest fixes nothing — issue #4246).
  *
  * The owner-approved resolution narrows the rule instead of dropping it: exactly
- * one literal `apk upgrade --no-cache libcrypto3 libssl3` is permitted, and
- * every other apk invocation stays rejected. The accepted tradeoff is that these
- * two builds become time-dependent rather than fully reproducible, bounded to
- * those two named packages.
+ * one literal `apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client`
+ * is permitted (the last three for CVE-2026-124747, #14472), and every other apk
+ * invocation stays rejected. The accepted tradeoff is that these builds become
+ * time-dependent rather than fully reproducible, bounded to those five named
+ * packages.
  *
  * The danger in a change like this is not the CVE — it is writing an allowance
  * so broad that the policy is silently gone while the check still "passes". So
@@ -50,8 +51,8 @@ function policyAccepts(dockerfileBody: string): boolean {
 
 describe('credential-boundary executor apk policy', () => {
   it('accepts the audited OpenSSL upgrade, in the shapes it really appears in', () => {
-    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 && \\\n    rm -rf /tmp/x')).toBe(true);
-    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3')).toBe(true);
+    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \\\n    rm -rf /tmp/x')).toBe(true);
+    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client')).toBe(true);
   });
 
   it('still rejects installing any new package', () => {
@@ -66,18 +67,20 @@ describe('credential-boundary executor apk policy', () => {
     expect(policyAccepts('RUN apk upgrade')).toBe(false);
     expect(policyAccepts('RUN apk upgrade --no-cache')).toBe(false);
     expect(policyAccepts('RUN apk upgrade --no-cache openssl')).toBe(false);
-    expect(policyAccepts('RUN apk -U upgrade libcrypto3 libssl3')).toBe(false);
+    expect(policyAccepts('RUN apk -U upgrade libcrypto3 libssl3 busybox busybox-binsh ssl_client')).toBe(false);
   });
 
   it('requires the canonical literal form, not merely the right packages', () => {
     // Stricter than dockerfileOpensslUpgrade.test.ts, which tolerates either
     // order for images that are not credential boundaries. Intentional: on this
     // boundary the permitted string is pinned so the allowance cannot drift.
-    expect(policyAccepts('RUN apk upgrade --no-cache libssl3 libcrypto3')).toBe(false);
+    expect(policyAccepts('RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client')).toBe(false);
     // Closest realistic fat-finger of the audited line: right packages, right
     // order, dropped flag. Correct behaviour before, but nothing proved it.
-    expect(policyAccepts('RUN apk upgrade libcrypto3 libssl3')).toBe(false);
-    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 curl')).toBe(false);
+    expect(policyAccepts('RUN apk upgrade libcrypto3 libssl3 busybox busybox-binsh ssl_client')).toBe(false);
+    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client curl')).toBe(false);
+    // The form audited before CVE-2026-124747 leaves busybox vulnerable.
+    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3')).toBe(false);
     expect(policyAccepts('RUN apk del busybox')).toBe(false);
   });
 
@@ -107,8 +110,8 @@ describe('credential-boundary executor apk policy', () => {
   it('rejects anything chained onto the audited form', () => {
     // The permitted line is permitted whole; it is not a prefix that licenses
     // whatever follows it.
-    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 && apk add curl')).toBe(false);
-    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 ; apk add curl')).toBe(false);
+    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && apk add curl')).toBe(false);
+    expect(policyAccepts('RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client ; apk add curl')).toBe(false);
   });
 
   it('rejects apk reached indirectly', () => {

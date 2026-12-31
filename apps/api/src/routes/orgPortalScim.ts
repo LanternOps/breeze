@@ -13,7 +13,7 @@ import {
 } from '../services/portalScim/tokens';
 import { countPortalScimUsers } from '../services/portalScim/users';
 import { PORTAL_SCIM_BASE_PATH } from './portalScim';
-import { resolveAccessibleOrg } from './orgPortalSettings';
+import { resolveAccessibleOrg, resolveWritableOrg } from './orgPortalSettings';
 
 /**
  * MSP routes for an org's Entra SCIM provisioning credential (portal
@@ -87,7 +87,7 @@ export function registerOrgPortalScimRoutes(orgRoutes: Hono): void {
     requireMfa(),
     zValidator('json', mintBodySchema),
     async (c) => {
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
       const auth = c.get('auth') as AuthContext;
       const { label } = c.req.valid('json');

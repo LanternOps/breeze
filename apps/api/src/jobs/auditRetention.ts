@@ -72,6 +72,7 @@ import { extractRowCount } from '../db/rowCount';
 import { captureException } from '../services/sentry';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
+import { notifyAuditRetentionReduction } from '../services/auditRetentionNotice';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -182,8 +183,13 @@ export interface RetentionStats {
   backloggedOrgIds: string[];
   /** Policies whose prune failed; their expired rows are still on disk. */
   errors: number;
-  /** Policies that pruned successfully but whose last_cleanup_at UPDATE failed. */
+  /**
+   * Policies that pruned successfully but whose last_cleanup_at UPDATE failed,
+   * plus one when the pass could not apply due retention reductions.
+   */
   bookkeepingErrors: number;
+  /** Shortened retentions whose grace period ended and that this pass applied. */
+  reductionsApplied: number;
   durationMs: number;
 }
 
@@ -202,6 +208,44 @@ interface PolicyRow {
   id: string;
   org_id: string;
   retention_days: number;
+}
+
+interface PromotedReductionRow {
+  org_id: string;
+  retention_days: number;
+  previous_retention_days: number;
+  effective_at: Date | string;
+}
+
+/**
+ * Apply every shortened retention whose grace period has ended
+ * (services/auditRetentionPolicyService.ts, AUDIT_RETENTION_REDUCTION_GRACE_DAYS):
+ * move `pending_retention_days` into `retention_days` and clear the pending
+ * pair. Runs before the policy read so this same pass prunes with the new
+ * window. `FOR UPDATE` in the CTE makes a concurrent save of the same org wait
+ * for this statement, and the CTE row still carries the window being replaced
+ * for the partner notice.
+ */
+async function applyDueReductions(): Promise<PromotedReductionRow[]> {
+  return runWithSystemDbAccess(async () => {
+    const rows = (await dbModule.db.execute(sql`
+      WITH due AS (
+        SELECT id, retention_days AS previous_retention_days, pending_effective_at
+        FROM audit_retention_policies
+        WHERE pending_effective_at <= now()
+        FOR UPDATE
+      )
+      UPDATE audit_retention_policies p
+      SET retention_days = pending_retention_days,
+          pending_retention_days = NULL,
+          pending_effective_at = NULL,
+          updated_at = now()
+      FROM due
+      WHERE p.id = due.id
+      RETURNING p.org_id, p.retention_days, due.previous_retention_days, due.pending_effective_at AS effective_at
+    `)) as unknown as PromotedReductionRow[];
+    return rows ?? [];
+  });
 }
 
 interface BatchLimits {
@@ -521,8 +565,38 @@ export async function pruneExpiredAuditLogs(
     backloggedOrgIds: [],
     errors: 0,
     bookkeepingErrors: 0,
+    reductionsApplied: 0,
     durationMs: 0,
   };
+
+  // A due reduction is applied even if the rest of the pass then fails, and a
+  // failure here must not stop the prune: every org still prunes on its
+  // stored (longer) window, which only keeps more rows.
+  try {
+    const promoted = await applyDueReductions();
+    stats.reductionsApplied = promoted.length;
+    for (const row of promoted) {
+      console.log(
+        `[AuditRetention] applied shortened retention for org=${row.org_id}: ${row.previous_retention_days} -> ${row.retention_days} day(s)`,
+      );
+      // Unawaited: the notice reads and sends outside this pass's contexts and
+      // never throws.
+      void notifyAuditRetentionReduction({
+        stage: 'enforced',
+        orgId: row.org_id,
+        previousRetentionDays: row.previous_retention_days,
+        retentionDays: row.retention_days,
+        effectiveAt: new Date(row.effective_at ?? Date.now()),
+      });
+    }
+  } catch (err) {
+    stats.bookkeepingErrors += 1;
+    captureException(err, undefined, { job: 'audit-retention', stage: 'apply-reductions' });
+    console.error(
+      '[AuditRetention] could not apply due retention reductions; this pass prunes on the stored windows:',
+      err instanceof Error ? err.message : err,
+    );
+  }
 
   // Read the policy list under its own system context. A single
   // SELECT is fast and we don't want the policy fetch to share a

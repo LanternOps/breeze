@@ -41,8 +41,18 @@ describe('AI tool action enum ⊆ TOOL_PERMISSIONS', () => {
       .toEqual({ ok: true, requirements: [{ resource: 'alerts', action: 'read' }] });
   });
 
-  it('manage_tickets list_work_types resolves to billing_profiles:read (matches GET /work-types) (#11431)', () => {
+  // #13584: the ticket tool's list feeds log_time_entry / start_timer and
+  // returns id + name only, so it needs what logging time needs, the same as
+  // GET /billing-profiles/work-types for a caller without billing_profiles:read.
+  it('manage_tickets list_work_types resolves to time_entries:write (#11431, #13584)', () => {
     expect(resolveToolPermissionRequirements('manage_tickets', { action: 'list_work_types' }))
+      .toEqual({ ok: true, requirements: [{ resource: 'time_entries', action: 'write' }] });
+    expect(resolveToolPermissionRequirements('manage_tickets', { action: 'list_work_types' }))
+      .toEqual(resolveToolPermissionRequirements('manage_tickets', { action: 'log_time_entry' }));
+  });
+
+  it('manage_billing_profiles list_work_types stays on billing_profiles:read (#13584)', () => {
+    expect(resolveToolPermissionRequirements('manage_billing_profiles', { action: 'list_work_types' }))
       .toEqual({ ok: true, requirements: [{ resource: 'billing_profiles', action: 'read' }] });
   });
 

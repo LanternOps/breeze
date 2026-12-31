@@ -20,6 +20,7 @@ import type { ParsedWispAttempt } from '@/lib/wispTrustReport';
 import { Dialog } from '@/components/shared/Dialog';
 import type { ReauthTier } from '@/components/settings/StepUpPrompt';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '@/lib/mfaStepUp';
+import { submitOnEnter } from '@/lib/submitOnEnter';
 import { discoverReauthTier, ReauthDiscoveryError } from '@/lib/reauthTier';
 import { ActionError, runAction } from '@/lib/runAction';
 import { parseWispAcknowledgeResponse } from '@/lib/wispTrustReport';
@@ -228,6 +229,7 @@ export default function WispTrustAcknowledgeDialog({
               value={code}
               disabled={busy}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={submitOnEnter(canConfirm, () => void submit())}
             />
           </label>
         ) : tier === 'passkey' ? (

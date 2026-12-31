@@ -5,7 +5,7 @@ import type { TFunction } from 'i18next';
 
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { createCancellableRequest } from '../../lib/cancellableRequest';
 import { ActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -105,6 +105,7 @@ function calendarDaysSince(value: string): number {
 }
 
 export default function ReliabilityBaselineSection({ deviceId, snapshot, canWrite, onChanged }: ReliabilityBaselineSectionProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [historyOpen, setHistoryOpen] = useState(false);

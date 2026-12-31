@@ -54,9 +54,7 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   }),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 // The database clock: by default the database agrees with this process's
@@ -112,6 +110,7 @@ import {
   openRelayCommand,
   RELAY_ONCE_ACK_GRACE_MS,
   RELAY_SEND_ONCE_JOB_NAME,
+  sealRelayAck,
   shutdownAgentCommandRelayQueue,
 } from './agentCommandRelay';
 import type { OneShotBinding, OneShotDeliveryOutcome, RelayOnceJobData } from './agentCommandOneShot';
@@ -149,7 +148,7 @@ function connectLocal(
   agentId: string,
   opts: { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; leaseToken?: string } = {},
 ): FakeWs {
-  const ws = { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  const ws = { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
     trustState: opts.trustState ?? 'trusted',
@@ -170,7 +169,7 @@ function shardLive(instanceId: string): void {
 }
 function ackOnAdd(ack: unknown): void {
   queue.add.mockImplementation(async (_name: string, data: RelayOnceJobData) => {
-    store.set(`agent-relay-ack:${data.relayId}`, JSON.stringify(ack));
+    store.set(`agent-relay-ack:v1:${data.relayId}`, sealRelayAck(data.relayId, ack));
   });
 }
 
@@ -455,7 +454,7 @@ describe('dispatchClaimedCommandOnce: once queue.add is called, every answer is 
   it('a late ack (after the wait) is never read; the answer stays could_not_confirm', async () => {
     shardLive(OTHER);
     queue.add.mockImplementation(async (_name: string, data: RelayOnceJobData) => {
-      setTimeout(() => store.set(`agent-relay-ack:${data.relayId}`, JSON.stringify({ status: 'sent', via: 'relay' })),
+      setTimeout(() => store.set(`agent-relay-ack:v1:${data.relayId}`, sealRelayAck(data.relayId, { status: 'sent', via: 'relay' })),
         100 + RELAY_ONCE_ACK_GRACE_MS + 400);
     });
     await expect(dispatchClaimedCommandOnce(binding(nextAgent('late-ack'), { deadlineAt: Date.now() + 100 }), command()))

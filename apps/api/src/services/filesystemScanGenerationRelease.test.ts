@@ -17,13 +17,20 @@ describe('releaseFilesystemScanGenerationForCommand', () => {
   it('clears the normalized volume path conditioned on the command id', async () => {
     selectMock.mockReturnValue(chain([{ osType: 'windows' }]));
     await releaseFilesystemScanGenerationForCommand({ id: 'cmd-1', deviceId: 'dev-1', payload: { path: 'c:/' } }, 'timeout');
-    expect(clearMock).toHaveBeenCalledWith('dev-1', 'C:\\', 'cmd-1');
+    expect(clearMock).toHaveBeenCalledWith('dev-1', 'C:\\', 'cmd-1', expect.anything());
   });
 
   it('falls back to the OS root when the payload has no path', async () => {
     selectMock.mockReturnValue(chain([{ osType: 'windows' }]));
     await releaseFilesystemScanGenerationForCommand({ id: 'cmd-1', deviceId: 'dev-1', payload: null }, 'timeout');
-    expect(clearMock).toHaveBeenCalledWith('dev-1', 'C:\\', 'cmd-1');
+    expect(clearMock).toHaveBeenCalledWith('dev-1', 'C:\\', 'cmd-1', expect.anything());
+  });
+
+  it('reads and writes through the executor it is given, so a cancel stays in its own transaction', async () => {
+    const executor = { select: vi.fn(() => chain([{ osType: 'windows' }])) } as never;
+    await releaseFilesystemScanGenerationForCommand({ id: 'cmd-1', deviceId: 'dev-1', payload: null }, 'cancelled', executor);
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(clearMock).toHaveBeenCalledWith('dev-1', 'C:\\', 'cmd-1', executor);
   });
 
   it('warns and releases nothing when the device row is gone', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { addMock, getRepeatableJobsMock, removeRepeatableByKeyMock, queueCloseMock, workerCloseMock, cleanupHelperMock, lifecycleCleanupHelperMock, withSystemDbAccessContextMock, capturedWorkerProcessor } = vi.hoisted(() => ({
+const { addMock, getRepeatableJobsMock, removeRepeatableByKeyMock, queueCloseMock, workerCloseMock, cleanupHelperMock, lifecycleCleanupHelperMock, interactionCleanupHelperMock, withSystemDbAccessContextMock, capturedWorkerProcessor } = vi.hoisted(() => ({
   addMock: vi.fn(),
   getRepeatableJobsMock: vi.fn(),
   removeRepeatableByKeyMock: vi.fn(),
@@ -8,6 +8,7 @@ const { addMock, getRepeatableJobsMock, removeRepeatableByKeyMock, queueCloseMoc
   workerCloseMock: vi.fn(),
   cleanupHelperMock: vi.fn(),
   lifecycleCleanupHelperMock: vi.fn(),
+  interactionCleanupHelperMock: vi.fn(),
   withSystemDbAccessContextMock: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   capturedWorkerProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
 }));
@@ -56,6 +57,7 @@ vi.mock('../services/sentry', () => ({
 vi.mock('../oauth/provider', () => ({
   cleanupStaleOauthClients: (...args: unknown[]) => cleanupHelperMock(...(args as [])),
   cleanupExpiredOauthLifecycleRows: (...args: unknown[]) => lifecycleCleanupHelperMock(...(args as [])),
+  cleanupExpiredOauthInteractions: (...args: unknown[]) => interactionCleanupHelperMock(...(args as [])),
 }));
 
 import {
@@ -85,6 +87,7 @@ describe('oauthCleanup worker', () => {
       grants: 0,
       refreshTokens: 0,
     });
+    interactionCleanupHelperMock.mockResolvedValue({ deleted: 0, batches: 1, hasMore: false });
     capturedWorkerProcessor.current = null;
     delete process.env.OAUTH_CLEANUP_ENABLED;
   });
@@ -117,8 +120,8 @@ describe('oauthCleanup worker', () => {
 
   it('scheduleOauthCleanup registers the daily cron with a stable jobId for multi-replica dedup', async () => {
     await scheduleOauthCleanup();
-    expect(addMock).toHaveBeenCalledTimes(1);
-    const call = addMock.mock.calls[0]!;
+    expect(addMock).toHaveBeenCalledTimes(2);
+    const call = addMock.mock.calls.find(([name]) => name === 'oauth-stale-clients-cleanup')!;
     const [name, data, opts] = call;
     expect(name).toBe('oauth-stale-clients-cleanup');
     expect(data).toEqual({});
@@ -131,12 +134,39 @@ describe('oauthCleanup worker', () => {
   it('scheduleOauthCleanup removes prior repeatable jobs before adding a fresh one', async () => {
     getRepeatableJobsMock.mockResolvedValue([
       { name: 'oauth-stale-clients-cleanup', key: 'old-key' },
+      { name: 'oauth-interactions-cleanup', key: 'old-interactions-key' },
       { name: 'unrelated-job', key: 'other-key' },
     ]);
     await scheduleOauthCleanup();
-    expect(removeRepeatableByKeyMock).toHaveBeenCalledTimes(1);
+    expect(removeRepeatableByKeyMock).toHaveBeenCalledTimes(2);
     expect(removeRepeatableByKeyMock).toHaveBeenCalledWith('old-key');
-    expect(addMock).toHaveBeenCalledTimes(1);
+    expect(removeRepeatableByKeyMock).toHaveBeenCalledWith('old-interactions-key');
+    expect(addMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('scheduleOauthCleanup also removes expired interaction rows every 10 minutes', async () => {
+    await scheduleOauthCleanup();
+    const call = addMock.mock.calls.find(([name]) => name === 'oauth-interactions-cleanup');
+    expect(call).toBeDefined();
+    expect(call![2]).toMatchObject({
+      jobId: 'oauth-interactions-cleanup',
+      repeat: { every: 10 * 60 * 1000 },
+    });
+  });
+
+  it('worker processor removes expired interaction rows in bounded batches and reports the count', async () => {
+    interactionCleanupHelperMock.mockResolvedValue({ deleted: 4, batches: 1, hasMore: false });
+    createOauthCleanupWorker();
+
+    const result = await capturedWorkerProcessor.current!({ name: 'oauth-interactions-cleanup', id: 'j3' });
+
+    // Each batch opens its own system transaction; the worker must not wrap
+    // them in one, which would hold every batch's locks until the end.
+    expect(withSystemDbAccessContextMock).not.toHaveBeenCalled();
+    expect(interactionCleanupHelperMock).toHaveBeenCalledTimes(1);
+    expect(cleanupHelperMock).not.toHaveBeenCalled();
+    expect(lifecycleCleanupHelperMock).not.toHaveBeenCalled();
+    expect(result).toEqual({ interactionsDeleted: 4, batches: 1, hasMore: false });
   });
 
   it('scheduleOauthCleanup skips registration when OAUTH_CLEANUP_ENABLED is false', async () => {
@@ -184,7 +214,7 @@ describe('oauthCleanup worker', () => {
   it('initializeOauthCleanupWorker creates worker, schedules cron, and is idempotent on shutdown', async () => {
     cleanupHelperMock.mockResolvedValue(0);
     await initializeOauthCleanupWorker();
-    expect(addMock).toHaveBeenCalledTimes(1);
+    expect(addMock).toHaveBeenCalledTimes(2);
     await shutdownOauthCleanupWorker();
     expect(workerCloseMock).toHaveBeenCalled();
     expect(queueCloseMock).toHaveBeenCalled();

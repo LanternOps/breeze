@@ -30,6 +30,15 @@ describe('bodyLimitForPath', () => {
     expect(bodyLimitForPath('/api/v1/webhooks/flows').rule).toBe('default');
   });
 
+  it('carves out software inventory bulk and its targets at 4.5 MiB, exact paths only (#7947)', () => {
+    for (const path of ['/api/v1/software-inventory/bulk', '/api/v1/software-inventory/query/targets']) {
+      expect(bodyLimitForPath(path)).toMatchObject({ rule: 'software-inventory-bulk', maxSize: 4.5 * MB });
+    }
+    for (const path of ['/api/v1/software-inventory/approve', '/api/v1/software-inventory/bulk/extra', '/api/v1/software-inventory']) {
+      expect(bodyLimitForPath(path).rule).toBe('default');
+    }
+  });
+
   it('applies the tight 1MB default to ordinary routes', () => {
     expect(bodyLimitForPath('/api/v1/devices')).toEqual({
       rule: 'default',

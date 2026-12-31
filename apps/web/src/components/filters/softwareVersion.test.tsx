@@ -8,7 +8,11 @@ import { ConditionRow } from './ConditionRow';
 import { OperatorSelector } from './OperatorSelector';
 import { FILTER_FIELDS } from './filterFields';
 import { FilterValueEditor, summarizeCondition } from '../devices/FilterValueEditor';
-import { defaultConditionForField } from '../devices/FilterChipBar';
+import { defaultConditionForField } from './defaultFilterValue';
+import { ConditionEditor } from '../shared/filter/ConditionEditor';
+import { conditionIsReady } from '../shared/filter/conditionIsReady';
+import { defaultConditionForField as defaultCondition, defaultFilterValue } from './defaultFilterValue';
+import { filterValueLabel } from './filterValueLabels';
 
 const versionField = () => FILTER_FIELDS.find(f => f.key === 'software.version')!;
 
@@ -31,7 +35,7 @@ describe('software version filters', () => {
     const field = versionField();
     render(<OperatorSelector value="below" operators={field.operators} fieldType={field.type} onChange={vi.fn()} />);
     expect(screen.getAllByRole('option').map(o => [o.getAttribute('value'), o.textContent])).toEqual([
-      ['below', 'below'], ['atLeast', 'at least'], ['equals', 'equals']
+      ['below', 'below'], ['atLeast', 'at least'], ['equals', 'is']
     ]);
     expect(FILTER_FIELDS.find(f => f.key === 'software.vendor')?.operators).toEqual(['contains', 'equals']);
     expect(FILTER_FIELDS.filter(f => f.operators.some(op => op === 'below' || op === 'atLeast')).map(f => f.key)).toEqual(['software.version']);
@@ -75,5 +79,37 @@ describe('software version filters', () => {
     render(<FilterValueEditor field={field} condition={condition} onChange={onChange} />);
     fireEvent.change(screen.getByTestId('filter-operator-select'), { target: { value: 'atLeast' } });
     expect(onChange).toHaveBeenLastCalledWith({ field: field.key, operator: 'atLeast', value: { name: 'Chrome', version: '130' } });
+  });
+});
+
+describe('a list that names a device field its own way (baseKey)', () => {
+  const field = (baseKey: string, key = `device.${baseKey}`) => ({ ...FILTER_FIELDS.find((f) => f.key === baseKey)!, key, baseKey });
+  const version = field('software.version');
+
+  it('gets the editor, the starting value and the completeness of the base field', () => {
+    expect(defaultFilterValue(version, 'below')).toEqual({ name: '', version: '' });
+    expect(defaultCondition(version).field).toBe('device.software.version');
+    const half = { field: version.key, operator: 'below' as const, value: { name: 'Chrome', version: '1' } };
+    expect(conditionIsReady(half, { ...version, type: 'number' })).toBe(true);
+    const changed = vi.fn();
+    render(<ConditionEditor field={version} condition={half} onChange={changed} onApply={vi.fn()} ready testId="e" />);
+    expect(screen.getByTestId('software-version-name-input')).toHaveValue('Chrome');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'equals' } });
+    expect(changed).toHaveBeenLastCalledWith({ ...half, operator: 'equals' });
+  });
+
+  it('starts a row of the builder with the base field’s value', () => {
+    const changed = vi.fn();
+    render(<ConditionRow value={{ field: 'hostname', operator: 'contains', value: 'x' }} filterFields={[FILTER_FIELDS.find((f) => f.key === 'hostname')!, version]} onChange={changed} onRemove={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Hostname/ }));
+    fireEvent.click(screen.getByText('Software Version'));
+    expect(changed).toHaveBeenLastCalledWith({ field: 'device.software.version', operator: 'below', value: { name: '', version: '' } });
+  });
+
+  it('reads fixed values with the base field’s labels', () => {
+    expect(filterValueLabel(field('osType'), 'macos')).toBe('macOS');
+    const site = { ...field('siteId'), type: 'enum' as const, enumValues: ['s1'], enumLabels: { s1: 'Head office' } };
+    render(<ValueInput field={site} operator="equals" value="gone" onChange={vi.fn()} />);
+    expect(screen.getByRole('option', { name: 'Unknown site' })).toBeInTheDocument();
   });
 });

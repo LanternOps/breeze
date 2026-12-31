@@ -84,7 +84,10 @@ function auth(partial: Partial<AuthContext>): AuthContext {
   return partial as AuthContext;
 }
 
-const partnerAuth = auth({ scope: 'partner', partnerId: PARTNER_ID, orgId: null });
+// The partner caller's org allowlist predicate (a selected-org member or an
+// OAuth client an org has blocked holds a partial list).
+const orgConditionMarker = (col: unknown) => ({ _op: 'orgCondition', col });
+const partnerAuth = auth({ scope: 'partner', partnerId: PARTNER_ID, orgId: null, orgCondition: orgConditionMarker as never });
 const orgAuth = auth({ scope: 'organization', partnerId: PARTNER_ID, orgId: ORG_A });
 
 beforeEach(() => {
@@ -107,13 +110,20 @@ describe('computeInviteFunnel', () => {
     });
   });
 
-  it('partner scope filters deployment_invites by partner_id', async () => {
+  it('partner scope filters deployment_invites by partner_id AND the caller org allowlist', async () => {
     mockSelectQueue([[]]);
 
     await computeInviteFunnel(partnerAuth);
 
-    // partner-axis aggregation across the whole partner.
-    expect(capturedInviteWhere).toEqual({ _op: 'eq', a: 'di.partner_id', b: PARTNER_ID });
+    // Partner-axis aggregation, limited to invites into organizations the
+    // caller can access (an invite names the org it enrolls into).
+    expect(capturedInviteWhere).toEqual({
+      _op: 'and',
+      args: [
+        { _op: 'eq', a: 'di.partner_id', b: PARTNER_ID },
+        { _op: 'orgCondition', col: 'di.org_id' },
+      ],
+    });
   });
 
   it('organization scope filters deployment_invites by org_id (sibling-org isolation)', async () => {

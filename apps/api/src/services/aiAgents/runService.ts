@@ -40,7 +40,8 @@ import {
 import { resolveAnalysisFrame } from './analysisFrame';
 import { ANALYSIS_SETTLED_STATUSES, chainCommittedCents, chainRootOf } from './analysisContinuation';
 import { aiBudgets } from '../../db/schema/ai';
-import { deviceGroupMemberships, devices } from '../../db/schema/devices';
+import { devices } from '../../db/schema/devices';
+import { executionGroupsAmong } from '../executionGroupMembers';
 import { organizations } from '../../db/schema/orgs';
 import { tickets } from '../../db/schema/portal';
 import {
@@ -51,6 +52,7 @@ import { deploymentRegion } from '../workspace/workspacePaths';
 import { isWorkspaceBreakerOpen } from '../workspace/workspaceBreaker';
 import { isToolAllowlisted } from './toolAllowlist';
 import { isDeviceInMaintenanceWindow } from '../deploymentEngine';
+import { checkDeviceMaintenanceWindow } from '../featureConfigResolver';
 import { publishEvent } from '../eventBus';
 import { captureException } from '../sentry';
 import type { ResolvedModel } from '../aiModels/resolveModel';
@@ -689,13 +691,13 @@ function inSystemDbContext<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Org-pinned device-group membership lookup shared by every trigger-filter
- * evaluator below (`evaluateAgentTriggerFilters` today; the anomaly path,
- * Task 3, reuses it too). Mirrors `alertService.ts`'s
- * `getApplicableRules` group-membership query, with an explicit `org_id`
- * pin added: this runs inside a SYSTEM db context (see call sites), which
- * bypasses RLS, so the org scoping that RLS would otherwise provide has to
- * be asserted in the WHERE clause itself rather than assumed from context.
+ * Org-pinned device-group lookup shared by every trigger-filter evaluator
+ * below (`evaluateAgentTriggerFilters` today; the anomaly path, Task 3, reuses
+ * it too): whether the device, in `orgId`, executes in one of `groupIds`
+ * (`executionGroupsAmong`, the shared member reader). The org pin is explicit:
+ * this runs inside a SYSTEM db context (see call sites), which bypasses RLS,
+ * so the org scoping that RLS would otherwise provide has to be asserted in
+ * the WHERE clause itself rather than assumed from context.
  *
  * Skipped entirely (no query) when `groupIds` is empty — the common case,
  * and consistent with every other narrowing filter's
@@ -707,14 +709,17 @@ async function deviceMatchesAnyGroup(
   groupIds: readonly string[],
 ): Promise<boolean> {
   if (groupIds.length === 0) return true;
-  const memberships = await inSystemDbContext(() => db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(and(
-      eq(deviceGroupMemberships.deviceId, deviceId),
-      eq(deviceGroupMemberships.orgId, orgId),
-    )));
-  return memberships.some((m) => groupIds.includes(m.groupId));
+  return inSystemDbContext(async () => {
+    // The org pin: a partner-wide group can hold devices of every organization
+    // of its partner, so the device must be in this org.
+    const [device] = await db.select({ id: devices.id }).from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).limit(1);
+    if (!device) return false;
+    // A run acts on the device: a group matches only where the device executes
+    // in it (stored member of an ordinary group, admitted to a reviewed one),
+    // never through a refused group.
+    return (await executionGroupsAmong(deviceId, groupIds)).length > 0;
+  });
 }
 
 /**
@@ -905,7 +910,7 @@ export async function evaluateAnomalyTriggerFilters(
  *
  * Everything before the agent is resolved-and-enabled fires on EVERY trigger in
  * EVERY org the moment the kill switch is off or the agent is unconfigured —
- * publishing there would put one Redis stream write on the hot alert path for a
+ * publishing there would put one Redis broadcast on the hot alert path for a
  * non-event. Once a live agent has genuinely declined a trigger, the skip IS
  * the news, so it goes on the bus.
  *
@@ -987,7 +992,9 @@ const AGENT_RUN_ADMISSION_LOCK_NAMESPACE = 3824;
  * generous only delays recovery — too aggressive would fail a run that is
  * still thinking, which is unrecoverable.
  */
-const STALLED_RUN_AFTER_SECONDS = 1800 + 900;
+export const STALLED_RUN_AFTER_SECONDS = 1800 + 900;
+/** A stalled run queued longer ago than this is closed without billing its compute reservation. */
+const NO_CHARGE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The freshness predicate shared by the candidate SELECT below and the CAS
@@ -1023,11 +1030,13 @@ function staleClause(cutoff: Date): SQL {
  * `max_concurrent_runs` — the manual trigger included, which 409s. Recovery
  * used to require hand-written SQL.
  *
- * Reaping HERE rather than on a timer is deliberate: admission is the only
- * place the wedge can actually be observed, it already holds the (agent, org)
- * advisory lock and a system context, and it runs exactly when someone is
- * trying to get past the jam. The transition is a CAS, so a run that IS still
- * alive and finishes normally between the two statements is not clobbered.
+ * Two callers. Admission reaps before it counts: it already holds the
+ * (agent, org) advisory lock and a system context, and it runs exactly when
+ * someone is trying to get past the jam. The five-minute tick
+ * (jobs/aiAgentRunRecovery.ts) reaps for whoever does not start another run of
+ * the agent but waits for this one, such as an Operator task. The transition
+ * is a CAS, so a run that IS still alive and finishes normally between the two
+ * statements is not clobbered.
  *
  * A reaped run predates the execution ledger (wave 4a): the SIGKILLed worker
  * that owned it died before `runLoop.ts`'s own cleanup could ever run, so
@@ -1039,8 +1048,12 @@ function staleClause(cutoff: Date): SQL {
 export async function reapStalledAgentRuns(scope: {
   agentId: string;
   orgId: string;
-}): Promise<string[]> {
+}, options: {
+  /** Look at these runs only; whoever names them has checked that no job will finish them. */
+  onlyRunIds?: readonly string[];
+} = {}): Promise<string[]> {
   const cutoff = new Date(Date.now() - STALLED_RUN_AFTER_SECONDS * 1000);
+  const noChargeBefore = new Date(Date.now() - NO_CHARGE_AFTER_MS);
   const stale = staleClause(cutoff);
   // Candidate selection only — the actual terminal write for each candidate
   // routes through `transitionRunStatus` below (wave 6 PR 2, #3828: the
@@ -1062,6 +1075,7 @@ export async function reapStalledAgentRuns(scope: {
       id: aiAgentRuns.id,
       sessionId: aiAgentRuns.sessionId,
       status: aiAgentRuns.status,
+      queuedAt: aiAgentRuns.queuedAt,
       computeReservedCents: aiAgentRuns.computeReservedCents,
       fundingSource: aiAgentRuns.fundingSource,
     })
@@ -1069,6 +1083,7 @@ export async function reapStalledAgentRuns(scope: {
     .where(and(
       eq(aiAgentRuns.agentId, scope.agentId),
       eq(aiAgentRuns.orgId, scope.orgId),
+      options.onlyRunIds ? inArray(aiAgentRuns.id, [...options.onlyRunIds]) : undefined,
       or(
         and(inArray(aiAgentRuns.status, ['queued', 'running']), stale),
         and(
@@ -1124,15 +1139,28 @@ export async function reapStalledAgentRuns(scope: {
     // agent-wide outage. Same posture, and the same reason, as
     // `taskReconciler.ts`'s per-task catch.
     let moved = false;
+    // A long-dead run's reservation is released, not billed, whichever caller
+    // finds it first: settled at 0 below, and left alone by the transition.
+    const release = row.queuedAt < noChargeBefore && (row.computeReservedCents ?? 0) > 0;
     try {
       moved = await transitionRunStatus(row.id, ['queued', 'running'], 'failed', {
         errorCode: 'stalled',
         finishedAt: new Date(),
-      }, stale);
+      }, stale, release ? { leaveComputeReservation: true } : {});
     } catch (error) {
       console.error('[aiAgentRunService] failed to reap a stalled run; continuing', {
         runId: row.id, agentId: scope.agentId, orgId: scope.orgId, error,
       });
+    }
+    if (moved && release) {
+      try {
+        await settleComputeCents(scope.orgId, row.id, 0, row.fundingSource ?? 'platform');
+      } catch (error) {
+        console.error('[aiAgentRunService] could not release the compute reservation of a reaped run; the org keeps it', {
+          runId: row.id, orgId: scope.orgId, reservedCents: row.computeReservedCents, error,
+        });
+        captureException(error instanceof Error ? error : new Error(String(error)));
+      }
     }
     if (moved) reapedIds.push(row.id);
   }
@@ -1778,7 +1806,13 @@ export async function createAndEnqueueAgentRun(
     // evaluated only when an alertContext is supplied, and ticket admissions
     // never carry one.
     if (effective.triggers.respectMaintenanceWindows && deviceId) {
-      if (await isDeviceInMaintenanceWindow(deviceId)) return skip('maintenance_window');
+      // A standalone window or the window of the device's winning configuration
+      // policy, whatever it suppresses. A failed read throws and ends the
+      // admission: no catch here, or an unreadable window would let the run in.
+      if (
+        await isDeviceInMaintenanceWindow(deviceId)
+        || (await checkDeviceMaintenanceWindow(deviceId)).active
+      ) return skip('maintenance_window');
     }
 
     // 4a. AI Suggested Fixes W3 (plan Decisions, Q1 = C:

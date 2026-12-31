@@ -386,6 +386,14 @@ describe('billing settings routes', () => {
     );
   });
 
+  it('PATCH /orgs/:orgId/billing-settings hands the caller as the recipient authority for the billing contact', async () => {
+    (svc.updateOrgBillingSettings as any).mockResolvedValue({ id: ORG_ID });
+    const res = await invoiceSettingsRoutes.request(`/orgs/${ORG_ID}/billing-settings`, jsonBody({ billingContactEmail: 'ap@example.test' }));
+    expect(res.status).toBe(200);
+    const actor = vi.mocked(svc.updateOrgBillingSettings).mock.calls.at(-1)![2] as any;
+    expect(actor.reportRecipientAuthority?.auth).toBe(authState.value);
+  });
+
   it('PATCH /orgs/:orgId/billing-settings requires MFA before validation or service effects', async () => {
     authState.value = { ...PARTNER_ACTOR, token: { mfa: false } };
     const res = await invoiceSettingsRoutes.request(`/orgs/${ORG_ID}/billing-settings`, jsonBody({ taxExempt: true }));

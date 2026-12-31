@@ -135,3 +135,19 @@ describe('StepUpPrompt sso tier (#9007)', () => {
     expect(screen.queryByTestId('approver-stepup-sso-start')).toBeNull();
   });
 });
+
+describe('Enter in the proof field', () => {
+  it.each([
+    ['totp', 'approver-stepup-code', '12345', '123456'],
+    ['password', 'approver-stepup-password', '', 'x'],
+  ] as const)('%s: confirms a complete value and nothing less', (tier, testId, incomplete, complete) => {
+    const onSubmit = vi.fn();
+    const prompt = (value: string) => <StepUpPrompt tier={tier} reauthValue={value} onChange={vi.fn()} disabled={false} onSubmit={onSubmit} />;
+    const { rerender } = render(prompt(incomplete));
+    fireEvent.keyDown(screen.getByTestId(testId), { key: 'Enter' });
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(prompt(complete));
+    fireEvent.keyDown(screen.getByTestId(testId), { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});

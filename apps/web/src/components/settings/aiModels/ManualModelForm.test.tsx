@@ -8,6 +8,7 @@ const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { UnsavedFormsContext } from '../unsavedForms';
 import ManualModelForm from './ManualModelForm';
 
 beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
@@ -39,20 +40,48 @@ describe('ManualModelForm', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
-  it('sends prices only when all four are filled (cents per 1M tokens)', async () => {
+  it('sends prices only when all four are filled, typed in dollars per 1M tokens', async () => {
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: 'o1' }, 201));
     render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} />);
     fill('ai-manual-model-id', 'm1');
-    fill('ai-manual-model-price-input', '10');
+    fill('ai-manual-model-price-input', '0.10');
     expect((screen.getByTestId('ai-manual-model-save') as HTMLButtonElement).disabled).toBe(true);
-    fill('ai-manual-model-price-output', '20');
-    fill('ai-manual-model-price-cache-read', '1');
-    fill('ai-manual-model-price-cache-write', '12');
+    fill('ai-manual-model-price-output', '0.2');
+    fill('ai-manual-model-price-cache-read', '0.01');
+    fill('ai-manual-model-price-cache-write', '0.12');
     fireEvent.click(screen.getByTestId('ai-manual-model-save'));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
     expect(JSON.parse(String(fetchWithAuth.mock.calls[0]![1].body))).toEqual({
       modelId: 'm1', prices: { inputCentsPerM: 10, outputCentsPerM: 20, cacheReadCentsPerM: 1, cacheWriteCentsPerM: 12 },
     });
+  });
+
+  it('takes a decimal comma, and says how to type 10,000 instead of taking it for 10', () => {
+    render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} />);
+    fill('ai-manual-model-id', 'm1');
+    for (const field of ['input', 'output', 'cache-read', 'cache-write']) fill(`ai-manual-model-price-${field}`, '2,50');
+    expect(screen.getByTestId('ai-manual-model-save')).toBeEnabled();
+    fill('ai-manual-model-price-input', '10,000');
+    expect(screen.getByRole('alert')).toHaveTextContent('type 10000 for ten thousand');
+    expect(screen.getByTestId('ai-manual-model-save')).toBeDisabled();
+  });
+
+  it('tells the page that something is typed, so that leaving the section asks too', () => {
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} /></UnsavedFormsContext.Provider>);
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), false);
+    fill('ai-manual-model-id', 'm1');
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
+  });
+
+  it('asks before a typed model is dropped', () => {
+    const onClose = vi.fn();
+    render(<ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={onClose} />);
+    fill('ai-manual-model-price-input', '3');
+    fireEvent.click(screen.getByTestId('ai-manual-model-cancel'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('a 409 duplicate_model shows the mapped message and keeps the form open', async () => {

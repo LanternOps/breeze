@@ -268,6 +268,22 @@ describe.runIf(RUN)('updateTimeEntry', () => {
     expect(moved.approvalHold).toMatchObject({ trigger: 'after_hours' });
   });
 
+  it('an approved after-hours entry whose start has seconds keeps its approval when only the end is corrected (#15546)', async () => {
+    const f = await seedApprovalFixture({ budgetMinutes: 600 });
+    const minute = Math.floor(Date.now() / 60_000) * 60_000;
+    const startedAt = new Date(minute - 30 * 60_000 + 42_000);
+    const held = await asTech(f, () => timeSvc.createTimeEntry({ ticketId: f.ticketId, startedAt, endedAt: new Date(minute), isBillable: true, workTypeId: f.afterHoursWorkTypeId }, actor(f)));
+    const { decideApprovalRequest } = await import('../../services/ticketApproval/decisions');
+    await asTech(f, () => decideApprovalRequest(db, { requestId: held.approvalHold!.requestId, decision: 'approved', revision: 1,
+      actor: { kind: 'on_behalf', userId: f.userId, method: 'verbal', reference: 'Call', signerName: 'Pat' } }));
+    // The web form sends the shown start along, without its seconds.
+    const shownStart = new Date(minute - 30 * 60_000);
+    const edited = await asTech(f, () => timeSvc.updateTimeEntry(held.id, { startedAt: shownStart, endedAt: new Date(minute - 5 * 60_000) }, actor(f)));
+    expect(edited).toMatchObject({ billingStatus: 'not_billed', durationMinutes: 25, approvalHold: null });
+    const moved = await asTech(f, () => timeSvc.updateTimeEntry(held.id, { startedAt: new Date(shownStart.getTime() - 60_000) }, actor(f)));
+    expect(moved.billingStatus).toBe('awaiting_approval');
+  });
+
   it('a client cannot PATCH billingStatus to awaiting_approval', async () => {
     const f = await seedApprovalFixture();
     const e = await insertSettledEntry(f, 10);

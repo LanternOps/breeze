@@ -5,6 +5,11 @@ import {
   automationSettingsActOnDevices,
   isEnabledDeviceActingAutomationItem,
 } from '../../services/automationDeviceActing';
+import {
+  automationItemName,
+  automationItemTriggerSignature,
+  matchLiveAutomationItems,
+} from '../../services/configPolicyAutomationTriggers';
 
 /**
  * Authorization for an `automation` feature-link settings write (Strix finding
@@ -20,12 +25,14 @@ import {
  * (`armsBeyond`): only a write that makes devices do something they were not
  * already doing is gated. Concretely, the write is gated when the result holds
  * an ENABLED automation with a device-acting action whose execution signature
- * (trigger type, cron, timezone, event type, on-failure and the whole action
- * list) is not already present, enabled, in the stored link. So:
+ * (its triggers, in both the legacy fields and the trigger list, its quiet
+ * period, on-failure and the whole action list) is not already present,
+ * enabled, in the stored link. So:
  *  - adding a device-acting action, or changing any action of an automation
  *    that has one, is gated;
- *  - changing the schedule, timezone, trigger, event or on-failure of an
- *    automation that has one is gated (it changes when or how commands run);
+ *  - changing the schedule, timezone, trigger, trigger list, event, quiet
+ *    period or on-failure of an automation that has one is gated (it changes
+ *    when or how often commands run);
  *  - enabling a disabled automation that has one is gated;
  *  - renaming or reordering one, editing an automation with no device-acting
  *    action, disabling one or removing one is not gated (removal and disabling
@@ -135,7 +142,7 @@ export async function automationOverrideDeleteActsBeyond(policy: AutomationPolic
   const items = (links: LinkLike[]) => ({
     items: links.flatMap((link) => (isRecord(link.inlineSettings) && Array.isArray(link.inlineSettings.items) ? link.inlineSettings.items : [])),
   });
-  return automationWriteActsOnDevicesBeyond(items(own), items(inherited));
+  return actsOnDevicesBeyond(items(own), items(inherited));
 }
 
 /**
@@ -163,16 +170,48 @@ async function deviceActingSignatures(settings: unknown): Promise<Array<string |
       signatures.push(UNMATCHABLE);
       continue;
     }
+    // When it runs: the legacy trigger fields and the trigger list (#13837),
+    // as sent, so a change to either is a change; a `triggers` value that is
+    // not a list of schedules and events matches nothing.
+    const triggers = automationItemTriggerSignature(item);
+    if (!triggers) {
+      signatures.push(UNMATCHABLE);
+      continue;
+    }
     signatures.push(canonical({
-      triggerType: String(item.triggerType ?? 'schedule'),
-      cronExpression: typeof item.cronExpression === 'string' ? item.cronExpression : null,
-      timezone: typeof item.timezone === 'string' && item.timezone.length > 0 ? item.timezone : 'UTC',
-      eventType: typeof item.eventType === 'string' ? item.eventType : null,
+      ...triggers,
       onFailure: item.onFailure === 'continue' || item.onFailure === 'notify' ? item.onFailure : 'stop',
       actions,
     }));
   }
   return signatures;
+}
+
+/**
+ * `next` with the quiet period the save keeps for an item that does not send
+ * one: the value of the stored item it is (matchLiveAutomationItems). An item
+ * the save stores as a new one is left without, and gets the default.
+ */
+function withKeptQuietPeriods(previous: unknown, next: unknown): unknown {
+  if (!isRecord(previous) || !Array.isArray(previous.items) || !isRecord(next) || !Array.isArray(next.items)) return next;
+  const stored = previous.items.flatMap((item, index) => (
+    isRecord(item) && typeof item.itemKey === 'string'
+      ? [{ itemKey: item.itemKey, name: automationItemName(item, index), quietPeriodMinutes: item.quietPeriodMinutes }]
+      : []
+  ));
+  const matched = matchLiveAutomationItems(
+    next.items.map((item, index) => {
+      const row = isRecord(item) ? item : {};
+      return { itemKey: row.itemKey, name: automationItemName(row, index) };
+    }),
+    stored,
+  );
+  const items = next.items.map((item, index) => {
+    if (!isRecord(item) || item.quietPeriodMinutes !== undefined) return item;
+    const kept = stored.find((row) => row.itemKey === matched[index])?.quietPeriodMinutes;
+    return kept === undefined ? item : { ...item, quietPeriodMinutes: kept };
+  });
+  return { ...next, items };
 }
 
 /**
@@ -182,6 +221,11 @@ async function deviceActingSignatures(settings: unknown): Promise<Array<string |
  * device-acting automation is gated too.
  */
 export async function automationWriteActsOnDevicesBeyond(previous: unknown, next: unknown): Promise<boolean> {
+  return actsOnDevicesBeyond(previous, withKeptQuietPeriods(previous, next));
+}
+
+/** The comparison itself, of two settings taken as they are. */
+async function actsOnDevicesBeyond(previous: unknown, next: unknown): Promise<boolean> {
   const stored = new Map<string, number>();
   for (const signature of await deviceActingSignatures(previous)) {
     if (signature === UNMATCHABLE) continue;

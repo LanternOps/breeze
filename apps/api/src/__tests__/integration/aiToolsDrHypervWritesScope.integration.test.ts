@@ -503,6 +503,13 @@ describe('W03 DR plan tools — site axis, org axis and W03-D10 (real Postgres, 
       expect((await groupsOf(planId))[0]!.devices).toEqual([f.devA]);
     });
 
+    runDb('a device given in upper and lower case is stored once, in lower case', async () => {
+      const planId = await seedPlan(f.orgA);
+      const added = await run(f, 'unrestricted', 'manage_dr_plan', { action: 'add_group', planId, name: 'g', devices: [f.devA.toUpperCase(), f.devA] });
+      expect(added.success).toBe(true);
+      expect((await groupsOf(planId))[0]!.devices).toEqual([f.devA]);
+    });
+
     runDb('a plan in another org is not found; unrestricted caller adds the site-B device', async () => {
       expect(await run(f, 'otherOrg', 'manage_dr_plan', { action: 'add_group', planId: await seedPlan(f.orgA), name: 'g', devices: [f.devA] })).toEqual({ error: PLAN_DENIED });
       expect(await run(f, 'restricted', 'manage_dr_plan', { action: 'add_group', planId: f.planOther, name: 'g', devices: [f.devA] })).toEqual({ error: PLAN_DENIED });
@@ -528,6 +535,47 @@ describe('W03 DR plan tools — site axis, org axis and W03-D10 (real Postgres, 
       const wide = await run(f, 'unrestricted', 'manage_dr_plan', { action: 'update_plan', planId, name: 'renamed' });
       expect(wide.error).toBeUndefined();
       expect((await loadPlan(planId)).name).toBe('renamed');
+    });
+
+    runDb('a rebuild host counts like the devices of its group, on group writes and in answers', async () => {
+      const rebuild = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+      const planId = await seedPlan(f.orgA);
+      const groupId = await seedGroup(planId, [f.devA], rebuild(f.devB));
+
+      expect(await run(f, 'restricted', 'manage_dr_plan', { action: 'update_group', planId, groupId, name: 'x' })).toEqual({ error: GROUP_DENIED });
+      expect(await run(f, 'restricted', 'manage_dr_plan', { action: 'delete_group', planId, groupId })).toEqual({ error: GROUP_DENIED });
+      // The plan itself is judged on the devices it recovers.
+      expect((await run(f, 'restricted', 'manage_dr_plan', { action: 'update_plan', planId, name: 'x' })).success).toBe(true);
+      expect((await run(f, 'restricted', 'manage_dr_plan', {
+        action: 'add_group', planId, name: 'g', devices: [f.devA], restoreConfig: rebuild(f.devB),
+      })).error).toBe('site_access_denied');
+      expect((await groupsOf(planId))[0]!.restoreConfig).toEqual(rebuild(f.devB));
+
+      const seen = await run(f, 'restricted', 'get_dr_plan_details', { planId });
+      expect(seen.groups).toHaveLength(1);
+      expect(JSON.stringify(seen)).not.toContain(f.devB);
+      expect(JSON.stringify(await run(f, 'unrestricted', 'get_dr_plan_details', { planId }))).toContain(f.devB);
+    });
+
+    runDb('execution answers show the rebuild host to a caller who may open it', async () => {
+      const planId = await seedPlan(f.orgA);
+      const groupId = await seedGroup(planId, [f.devA]);
+      const executionId = await seedExecution(planId, 'running');
+      await getTestDb().update(drExecutions).set({
+        results: {
+          plannedGroups: [{ id: groupId, restoreConfig: { commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId: f.devB } }],
+          queuedCommands: [], failedDispatches: [],
+          queuedRecoveries: [{ groupId, deviceId: f.devA, recoveryId: 'r-1', executingDeviceId: f.devB }],
+          groupResults: [{ groupId, devices: [{ id: f.devA, status: 'running', executingDeviceId: f.devB }] }],
+        },
+      }).where(eq(drExecutions.id, executionId));
+
+      for (const input of [{ executionId }, { planId }]) {
+        const seen = JSON.stringify(await run(f, 'restricted', 'get_dr_execution_status', input));
+        expect(seen).toContain(executionId);
+        expect(seen).not.toContain(f.devB);
+        expect(JSON.stringify(await run(f, 'unrestricted', 'get_dr_execution_status', input))).toContain(f.devB);
+      }
     });
 
     runDb('in-site group edits succeed for a restricted caller; a cross-org plan update is not found', async () => {
@@ -612,23 +660,42 @@ describe('W03 DR plan tools — site axis, org axis and W03-D10 (real Postgres, 
     runDb('an in-site plan executes for the restricted caller; the unrestricted caller executes the site-B plan', async () => {
       const inSite = await seedPlan(f.orgA);
       await seedGroup(inSite, [f.devA], { sourceSnapshotId: f.fileSnapA });
-      const ok = await releaseExecuteDrPlan(f, 'restricted', { planId: inSite, executionType: 'rehearsal' });
+      const ok = await releaseExecuteDrPlan(f, 'restricted', { planId: inSite, executionType: 'failover' });
       expect(ok.error).toBeUndefined();
       expect(ok.success).toBe(true);
       expect(enqueueReconcileMock).toHaveBeenCalledTimes(1);
 
       const siteBPlan = await seedPlan(f.orgA);
       await seedGroup(siteBPlan, [f.devB], { sourceSnapshotId: f.fileSnapB });
-      expect(await run(f, 'restricted', 'execute_dr_plan', { planId: siteBPlan, executionType: 'rehearsal' })).toEqual({ error: PLAN_DENIED });
-      const wide = await releaseExecuteDrPlan(f, 'unrestricted', { planId: siteBPlan, executionType: 'rehearsal' });
+      expect(await run(f, 'restricted', 'execute_dr_plan', { planId: siteBPlan, executionType: 'failover' })).toEqual({ error: PLAN_DENIED });
+      const wide = await releaseExecuteDrPlan(f, 'unrestricted', { planId: siteBPlan, executionType: 'failover' });
       expect(wide.error).toBeUndefined();
       expect(wide.success).toBe(true);
+    });
+
+    runDb('a failover needs the recovered devices; a rehearsal also the rebuild host it uses', async () => {
+      await getTestDb().update(backupSnapshots).set({ bareMetalRestorable: true }).where(eq(backupSnapshots.id, f.fileSnapA));
+      const planWith = async (restoreConfig: Record<string, unknown>) => {
+        const planId = await seedPlan(f.orgA);
+        await seedGroup(planId, [f.devA], restoreConfig);
+        return planId;
+      };
+      const rebuildPlan = await planWith({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId: f.devB });
+      // A step type that uses no host can still hold one from an earlier setting.
+      const restorePlan = await planWith({ commandType: 'hyperv_restore', rebuildHostDeviceId: f.devB, payload: { snapshotId: f.fileSnapA } });
+
+      expect(await releaseExecuteDrPlan(f, 'restricted', { planId: rebuildPlan, executionType: 'rehearsal' })).toEqual({ error: PLAN_DENIED });
+      expect(await releaseExecuteDrPlan(f, 'restricted', { planId: restorePlan, executionType: 'rehearsal' }))
+        .toMatchObject({ error: 'rehearsal_not_supported' });
+      for (const planId of [rebuildPlan, restorePlan]) {
+        expect(await releaseExecuteDrPlan(f, 'restricted', { planId, executionType: 'failover' })).toMatchObject({ success: true });
+      }
     });
 
     runDb('runs only as an approved release, and stores the approved definition', async () => {
       const planId = await seedPlan(f.orgA);
       const groupId = await seedGroup(planId, [f.devA], { sourceSnapshotId: f.fileSnapA });
-      const input = { planId, executionType: 'rehearsal' };
+      const input = { planId, executionType: 'failover' };
 
       expect(await run(f, 'unrestricted', 'execute_dr_plan', input)).toEqual({ error: 'approved_definition_required' });
       expect(await getTestDb().select({ id: drExecutions.id }).from(drExecutions)).toHaveLength(0);
@@ -640,10 +707,22 @@ describe('W03 DR plan tools — site axis, org axis and W03-D10 (real Postgres, 
       expect(definition.groups.map((group) => [group.id, group.devices])).toEqual([[groupId, [f.devA]]]);
     });
 
+    runDb('refuses an approved rehearsal of a step without a rehearsal form and names the group', async () => {
+      const planId = await seedPlan(f.orgA);
+      await seedGroup(planId, [f.devA], { commandType: 'hyperv_restore', payload: { snapshotId: f.fileSnapA } });
+      const [group] = await groupsOf(planId);
+
+      const refused = await releaseExecuteDrPlan(f, 'unrestricted', { planId, executionType: 'rehearsal' });
+      expect(refused).toMatchObject({ error: 'rehearsal_not_supported', groups: [group!.name] });
+      expect(refused.message).toContain(group!.name);
+      expect(await getTestDb().select({ id: drExecutions.id }).from(drExecutions)).toHaveLength(0);
+      expect(enqueueReconcileMock).not.toHaveBeenCalled();
+    });
+
     runDb('refuses when a group changed after the approval digest was checked', async () => {
       const planId = await seedPlan(f.orgA);
       const groupId = await seedGroup(planId, [f.devA], { sourceSnapshotId: f.fileSnapA });
-      const input = { planId, executionType: 'rehearsal' };
+      const input = { planId, executionType: 'failover' };
       const released = await withSystemDbAccessContext(() => computeEffectDigestForRelease('execute_dr_plan', input, db));
 
       // A write that landed between the release check and execution creation.

@@ -211,8 +211,8 @@ describe('recordRefusedProposal', () => {
     expect(h.lastOnConflictTarget).toEqual(['org_id', 'requesting_agent_run_id', 'idempotency_key']);
     // The arbiter predicate must match action_intents_wisp_proposal_uq exactly.
     const where = render(h.lastOnConflictWhere);
-    expect(where.sql).toBe('"action_intents"."trigger_kind" = $1');
-    expect(where.params).toEqual(['wisp_assessment']);
+    expect(where.sql).toBe(`"action_intents"."trigger_kind" = 'wisp_assessment'`);
+    expect(where.params).toEqual([]);
     expect(h.insertedInsideSystem).toBe(true);
     expect(h.otherInserts).toHaveLength(0);
   });

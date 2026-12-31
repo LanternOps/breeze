@@ -58,7 +58,7 @@
  *                             instead of failing every later run).
  *  Every intent cancel publishes the terminal outbox, which wakes the run.
  */
-import { flowBuiltinTierFor, flowDocumentV1Schema, isFlowBuiltin, type FlowDocumentV1, type FlowPausedReason, type FlowRunErrorCode, type FlowStepErrorCode } from '@breeze/shared';
+import { flowBuiltinTierFor, flowDocumentSchema, isFlowBuiltin, type FlowDocument, type FlowPausedReason, type FlowRunErrorCode, type FlowStepErrorCode } from '@breeze/shared';
 import { flowsEnabled } from '../../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { checkGuardrails } from '../aiGuardrails';
@@ -149,8 +149,8 @@ function runOutcomeFor(reason: FlowClaimRefusalReason, flowStatus: string | null
  * execution and feed the rule-7 delegator re-check, so jsonb is never
  * trusted. Null on ANY unreadable entry (⇒ `pin_invalid`).
  */
-function parsePublication(definition: unknown, stepPins: unknown): { doc: FlowDocumentV1; pins: FlowStepPin[] } | null {
-  const doc = flowDocumentV1Schema.safeParse(definition);
+function parsePublication(definition: unknown, stepPins: unknown): { doc: FlowDocument; pins: FlowStepPin[] } | null {
+  const doc = flowDocumentSchema.safeParse(definition);
   if (!doc.success || !Array.isArray(stepPins)) return null;
   const pins: FlowStepPin[] = [];
   for (const raw of stepPins) {

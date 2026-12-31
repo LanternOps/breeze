@@ -51,6 +51,7 @@ vi.mock('../../stores/orgStore', () => ({
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./DeviceGroupMenu', () => ({ DeviceGroupMenu: () => null }));
+vi.mock('./useDeviceGroupMenuState', () => ({ useDeviceGroupMenuState: () => ({}) }));
 
 beforeEach(() => {
   vi.clearAllMocks();

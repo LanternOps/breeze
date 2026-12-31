@@ -15,7 +15,19 @@ import { actorFrom, getScopedTicketOr404 } from './tickets';
 export const ticketAssistPresenceRoutes = new Hono();
 
 const idParam = zValidator('param', z.object({ id: z.string().guid() }));
-const joinQuery = zValidator('query', z.object({ renew: z.literal('1').optional() }));
+const claim = z.string().uuid().optional();
+const leaveQuery = zValidator('query', z.object({ claim }));
+const joinQuery = zValidator('query', z.object({
+  renew: z.literal('1').optional(),
+  takeover: z.literal('1').optional(),
+  switch: z.literal('1').optional(),
+  claim,
+  client: z.enum(['web', 'mobile']).optional(),
+})
+  .refine(q => !q.renew || !(q.takeover || q.switch), 'Cannot take over or switch on renewal')
+  .refine(q => !q.claim || !!q.renew, 'A claim requires renewal')
+  .refine(q => !(q.takeover || q.switch) || !!q.client, 'Takeover and switch require a client')
+  .refine(q => !q.renew || !q.client || !!q.claim, 'Renewal with a client requires a claim'));
 const ticketWrite = requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action);
 const staffScope = requireScope('organization', 'partner', 'system');
 const interactive = requireInteractiveSession();
@@ -59,13 +71,19 @@ ticketAssistPresenceRoutes.put('/:id/assist-presence', staffScope, ticketWrite, 
   }
 
   const name = assistStaffName(actor.name) ?? '';
-  const mode = c.req.valid('query').renew === '1' ? 'renew' : 'join';
-  const result = await setAssistPresence(target.ticketId, actor.userId, name, mode);
+  const query = c.req.valid('query');
+  const result = await setAssistPresence(target.ticketId, actor.userId, name, query.renew
+    ? { mode: 'renew', claimId: query.claim ?? null }
+    : { mode: 'join', takeover: !!query.takeover, switchTicket: !!query.switch, client: query.client ?? null });
   if (!result) return unavailable(c);
-  return 'code' in result ? c.json(result, 409) : c.json(result);
+  if (!('code' in result)) return c.json(result);
+  if (result.code !== 'live_elsewhere') return c.json(result, 409);
+
+  const other = await withAuthDbAccessContext(auth, () => getScopedTicketOr404(auth, result.ticketId));
+  return c.json({ code: result.code, ticket: other ? { id: other.id, number: other.ticketNumber } : null }, 409);
 });
 
-ticketAssistPresenceRoutes.delete('/:id/assist-presence', staffScope, ticketWrite, interactive, idParam, async c => {
+ticketAssistPresenceRoutes.delete('/:id/assist-presence', staffScope, ticketWrite, interactive, idParam, leaveQuery, async c => {
   const auth = c.get('auth');
   if (auth.scope === 'organization' && !auth.orgId) {
     return c.json({ error: 'Organization context required', code: ERROR_CODES.ACCESS_DENIED }, 403);
@@ -73,6 +91,6 @@ ticketAssistPresenceRoutes.delete('/:id/assist-presence', staffScope, ticketWrit
   const { id } = c.req.valid('param');
   const ticket = await withAuthDbAccessContext(auth, () => getScopedTicketOr404(auth, id));
   if (!ticket) return c.json({ code: 'not_found' }, 404);
-  await clearAssistPresence(ticket.id, auth.user.id);
+  await clearAssistPresence(ticket.id, auth.user.id, c.req.valid('query').claim ?? null);
   return c.body(null, 204);
 });

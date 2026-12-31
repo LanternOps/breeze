@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -8,10 +8,14 @@ import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { useUnsavedForm } from './unsavedForms';
 
 interface MailboxConnectionDTO {
   id: string;
-  provider: 'm365' | 'gmail';
   mailboxAddress: string;
   displayName: string | null;
   status: 'pending_consent' | 'connected' | 'error' | 'reauth_required' | 'disabled';
@@ -71,15 +75,13 @@ function parseMailboxConnection(value: unknown): MailboxConnectionDTO | null {
   if (!isNullableString(value.lastPolledAt) || !isNullableString(value.lastMessageAt)) return null;
   const verificationError = 'verificationError' in value ? value.verificationError : null;
   if (!isNullableString(verificationError)) return null;
-  // Provider defaults to m365 when absent (older API responses); a gmail row is
-  // filtered out of this Microsoft card so its reconnect/retest never routes
-  // through the Microsoft consent path.
-  const provider = value.provider === 'gmail' ? 'gmail' : 'm365';
+  // Older API responses omitted the provider. An explicit non-Microsoft row
+  // must never use the Microsoft reconnect or retest path.
+  if (value.provider !== undefined && value.provider !== 'm365') return null;
   const consentExpired = value.status === 'pending_consent' && value.consentExpired === true;
 
   return {
     id: value.id,
-    provider,
     mailboxAddress: value.mailboxAddress,
     displayName: value.displayName,
     status: value.status,
@@ -114,11 +116,14 @@ function parseArcSealers(draft: string): string[] {
 function TrustedArcSealers({
   connection,
   canAdminMailbox,
+  blockedReasonId,
   onSaved,
   onUnauthorized,
 }: {
   connection: MailboxConnectionDTO;
   canAdminMailbox: boolean;
+  /** The id of the text that says why this person cannot change it. Absent = they can. */
+  blockedReasonId: string | undefined;
   onSaved: () => Promise<void>;
   onUnauthorized: () => void;
 }) {
@@ -136,6 +141,9 @@ function TrustedArcSealers({
     setDraft(saved);
   }
 
+  const sealers = parseArcSealers(draft);
+  useUnsavedForm(sealers.join(', ') !== parseArcSealers(saved).join(', '));
+
   if (!canAdminMailbox) {
     return saved ? (
       <p className="text-xs text-muted-foreground" data-testid="m365-arc-sealers-readonly">
@@ -144,7 +152,6 @@ function TrustedArcSealers({
     ) : null;
   }
 
-  const sealers = parseArcSealers(draft);
   const invalid = sealers.find((s) => !ARC_SEALER_RE.test(s));
   const tooMany = sealers.length > MAX_ARC_SEALERS;
 
@@ -183,9 +190,11 @@ function TrustedArcSealers({
           <span className="font-medium">{t('m365Mailbox.gatewayLabel')}</span>
           <input
             data-testid="m365-arc-sealers-input"
-            className="rounded border bg-background px-2 py-1 text-sm"
+            className="rounded border bg-background px-2 py-1 text-sm disabled:opacity-50"
             value={draft}
             placeholder={t('m365Mailbox.gatewayPlaceholder')}
+            disabled={blockedReasonId !== undefined}
+            aria-describedby={blockedReasonId}
             onChange={(e) => setDraft(e.target.value)}
           />
         </label>
@@ -201,7 +210,8 @@ function TrustedArcSealers({
           <button
             type="button"
             data-testid="m365-arc-sealers-save"
-            disabled={saving || Boolean(invalid) || tooMany}
+            disabled={saving || Boolean(invalid) || tooMany || blockedReasonId !== undefined}
+            aria-describedby={blockedReasonId}
             className="text-sm text-primary hover:underline disabled:opacity-50"
             onClick={() => void save()}
           >
@@ -246,44 +256,53 @@ function powershellSnippet(mailbox: string, appId: string | null): string {
 
 function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean }) {
   const { t } = useTranslation('settings');
+  // Every route that changes a mailbox asks for partner-wide access too.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const [connections, setConnections] = useState<MailboxConnectionDTO[]>([]);
   const [appId, setAppId] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [address, setAddress] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [rowBusy, setRowBusy] = useState(false);
+  // The mailbox the question is about, also when the list is read again.
+  const [disconnecting, setDisconnecting] = useState<MailboxConnectionDTO | null>(null);
+  // While it is submitted it is not unsaved: the redirect for consent follows.
+  useUnsavedForm(!busy && (address.trim() !== '' || displayName.trim() !== ''));
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());
   }, []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  // Never rejects: a failed re-read after a change is not a failed change. An
+  // ended session stays on "Loading": the redirect to the login page follows.
+  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
-      if (res.ok) {
-        const body = await res.json().catch(() => null);
-        const rawConnections = isRecord(body) && Array.isArray(body.connections) ? body.connections : [];
-        setAppId(parseAppId(body));
-        setRedirectUri(
-          isRecord(body) && typeof body.redirectUri === 'string' && body.redirectUri ? body.redirectUri : null,
-        );
-        setConnections(
-          rawConnections
-            .map(parseMailboxConnection)
-            .filter((connection): connection is MailboxConnectionDTO => connection !== null)
-            // This is the Microsoft 365 card; a gmail row must never be managed
-            // here (reconnect posts to the Microsoft consent endpoint, which would
-            // convert it to m365 and drop its Gmail binding). Gmail management is a
-            // separate surface.
-            .filter((connection) => connection.provider === 'm365'),
-        );
-      }
-    } finally {
+      if (res.status === 401) return onUnauthorized();
+      if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
+      const body: unknown = await res.json();
+      if (!isRecord(body) || !Array.isArray(body.connections)) throw new Error('unexpected mailbox response');
+      setAppId(parseAppId(body));
+      setRedirectUri(typeof body.redirectUri === 'string' && body.redirectUri ? body.redirectUri : null);
+      setConnections(
+        body.connections
+          .map(parseMailboxConnection)
+          .filter((connection): connection is MailboxConnectionDTO => connection !== null),
+      );
+      setLoading(false);
+    } catch (err) {
+      const failure = loadErrorFromThrown(err);
+      if (!failure) return;
+      setLoadError(failure);
       setLoading(false);
     }
-  }, []);
+  }, [onUnauthorized]);
 
   useEffect(() => {
     void refresh();
@@ -333,14 +352,20 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           errorFallback: t('m365Mailbox.consentFailed'),
           onUnauthorized,
         });
-        if (data?.authUrl) window.location.assign(data.authUrl);
+        if (data?.authUrl) {
+          if (mailboxAddress === address) {
+            setAddress('');
+            setDisplayName('');
+          }
+          window.location.assign(data.authUrl);
+        }
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.consentFailed'));
       } finally {
         setBusy(false);
       }
     },
-    [onUnauthorized, t],
+    [address, onUnauthorized, t],
   );
 
   const handleConnect = useCallback(
@@ -349,23 +374,38 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
   );
 
   const handleRetest = useCallback(
-    async (id: string) => {
+    async ({ id, mailboxAddress: address }: MailboxConnectionDTO) => {
+      setRowBusy(true);
       try {
-        await runAction({
+        // A test that ran and failed is a 200 with `ok: false`, not an error.
+        const result = await runAction<{ ok?: boolean; error?: string } | null>({
           request: () => fetchWithAuth(`/tickets/mailbox/connections/${id}/retest`, { method: 'POST' }),
           errorFallback: t('m365Mailbox.retestFailed'),
           onUnauthorized,
         });
-        await refresh();
+        if (result?.ok) showToast({ type: 'success', message: t('m365Mailbox.retestPassed', { address }) });
+        else {
+          showToast({
+            type: 'error',
+            message: result?.error
+              ? t('m365Mailbox.retestFailedBecause', { address, reason: result.error })
+              : t('m365Mailbox.retestFailed'),
+          });
+        }
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.retestFailed'));
+        else if (err.status === 401) return;
+      } finally {
+        setRowBusy(false);
       }
+      await refresh(true);
     },
     [onUnauthorized, refresh, t],
   );
 
   const handleDisconnect = useCallback(
     async (id: string) => {
+      setRowBusy(true);
       try {
         await runAction({
           request: () => fetchWithAuth(`/tickets/mailbox/connections/${id}`, { method: 'DELETE' }),
@@ -373,15 +413,19 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           successMessage: t('m365Mailbox.disconnected'),
           onUnauthorized,
         });
-        await refresh();
+        setDisconnecting(null);
+        await refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.disconnectFailed'));
+      } finally {
+        setRowBusy(false);
       }
     },
     [onUnauthorized, refresh, t],
   );
 
   const visible = connections.filter((c) => c.status !== 'disabled');
+  const partnerWideReason = canAdminMailbox && !canManagePartnerWide ? 'm365-partner-wide-reason' : undefined;
 
   return (
     <section data-testid="m365-mailbox-card" className="rounded-lg border p-4">
@@ -390,8 +434,24 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
         {t('m365Mailbox.description')}
       </p>
 
-      {loading ? (
-        <p className="mt-4 text-sm text-muted-foreground">{t('common:states.loading')}</p>
+      {partnerWideReason ? (
+        <p id={partnerWideReason} className="mt-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="m365-partner-wide-needed">
+          {t('m365Mailbox.changeNeedsPartnerWide')}
+        </p>
+      ) : null}
+      <StateRegion label={t('m365Mailbox.title')}>
+      {loadError ? (
+        <div className="mt-4">
+          <LoadErrorState
+            error={loadError}
+            title={t('m365Mailbox.loadFailed')}
+            onRetry={() => void refresh()}
+            size="sm"
+            testId="m365-mailbox-error"
+          />
+        </div>
+      ) : loading ? (
+        <p className="mt-4 text-sm text-muted-foreground" data-state-loading="">{t('common:states.loading')}</p>
       ) : visible.length > 0 ? (
         <ul className="mt-4 space-y-3">
           {visible.map((c) => (
@@ -455,6 +515,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                 <TrustedArcSealers
                   connection={c}
                   canAdminMailbox={canAdminMailbox}
+                  blockedReasonId={partnerWideReason}
                   onSaved={refresh}
                   onUnauthorized={onUnauthorized}
                 />
@@ -464,8 +525,10 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                   {c.status === 'error' ? (
                     <button
                       type="button"
-                      className="text-sm text-primary hover:underline"
-                      onClick={() => handleRetest(c.id)}
+                      disabled={busy || rowBusy || !canManagePartnerWide}
+                      aria-describedby={partnerWideReason}
+                      className="text-sm text-primary hover:underline disabled:opacity-50"
+                      onClick={() => void handleRetest(c)}
                     >
                       {t('m365Mailbox.retest')}
                     </button>
@@ -474,7 +537,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                     <button
                       type="button"
                       data-testid="m365-retry-consent"
-                      disabled={busy}
+                      disabled={busy || !canManagePartnerWide}
+                      aria-describedby={partnerWideReason}
                       className="text-sm text-primary hover:underline disabled:opacity-50"
                       onClick={() => startConsent(c.mailboxAddress, c.displayName)}
                     >
@@ -485,7 +549,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                     <button
                       type="button"
                       data-testid="m365-reconnect"
-                      disabled={busy}
+                      disabled={busy || !canManagePartnerWide}
+                      aria-describedby={partnerWideReason}
                       className="text-sm text-primary hover:underline disabled:opacity-50"
                       onClick={() => startConsent(c.mailboxAddress, c.displayName)}
                     >
@@ -494,8 +559,10 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                   ) : null}
                   <button
                     type="button"
-                    className="text-sm text-destructive hover:underline"
-                    onClick={() => handleDisconnect(c.id)}
+                    disabled={busy || rowBusy || !canManagePartnerWide}
+                    aria-describedby={partnerWideReason}
+                    className="text-sm text-destructive hover:underline disabled:opacity-50"
+                    onClick={() => setDisconnecting(c)}
                   >
                     {t('m365Mailbox.disconnect')}
                   </button>
@@ -507,6 +574,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
       ) : (
         <p className="mt-4 text-sm text-muted-foreground">{t('m365Mailbox.empty')}</p>
       )}
+      </StateRegion>
 
       {redirectUri ? (
         <div className="mt-4 text-xs">
@@ -528,7 +596,9 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           </label>
           <input
             id="m365-address"
-            className="rounded border p-2 text-sm"
+            className="rounded border p-2 text-sm disabled:opacity-50"
+            disabled={!canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             placeholder={t('m365Mailbox.addressPlaceholder')}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
@@ -538,7 +608,9 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           </label>
           <input
             id="m365-name"
-            className="rounded border p-2 text-sm"
+            className="rounded border p-2 text-sm disabled:opacity-50"
+            disabled={!canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             placeholder={t('m365Mailbox.namePlaceholder')}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
@@ -546,7 +618,8 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           <button
             type="button"
             data-testid="m365-connect"
-            disabled={busy || !address.trim()}
+            disabled={busy || !address.trim() || !canManagePartnerWide}
+            aria-describedby={partnerWideReason}
             onClick={handleConnect}
             className="mt-1 self-start rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
           >
@@ -554,6 +627,17 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
           </button>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={disconnecting !== null}
+        onClose={() => { if (!rowBusy) setDisconnecting(null); }}
+        onConfirm={() => { if (disconnecting) void handleDisconnect(disconnecting.id); }}
+        title={t('m365Mailbox.disconnectTitle')}
+        message={t('m365Mailbox.disconnectMessage', { address: disconnecting?.mailboxAddress })}
+        confirmLabel={t('m365Mailbox.disconnect')}
+        isLoading={rowBusy}
+        confirmTestId="m365-disconnect-confirm"
+        dialogTestId="m365-disconnect-dialog"
+      />
     </section>
   );
 }

@@ -41,6 +41,12 @@ describe('isFeatureVisible', () => {
     expect(isFeatureVisible('asset_circuits')).toBe(false);
   });
 
+  it('ignores a key whose feature became generally available and keeps the others (#15033)', () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor,asset_circuits');
+    expect(previewedFeatureKeys()).toEqual(['asset_circuits']);
+    expect(featureMaturityGateKey()).toBe('asset_circuits');
+  });
+
   it('treats an unset variable as nothing previewed', () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', undefined as unknown as string);
     expect(isFeatureVisible('asset_circuits')).toBe(false);

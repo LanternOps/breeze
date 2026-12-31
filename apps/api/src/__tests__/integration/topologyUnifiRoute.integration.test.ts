@@ -38,7 +38,7 @@ describe('UniFi telemetry route topology companion (self-managed DB context)', (
     const siteB = (await createSite({ orgId: f.orgId })).id;
     const integrationId = crypto.randomUUID(), c1 = crypto.randomUUID(), c2 = crypto.randomUUID();
     await sys(async () => {
-      await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted) VALUES (${integrationId}::uuid, ${f.partnerId}::uuid, 'k')`);
+      await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id) VALUES (${integrationId}::uuid, ${f.partnerId}::uuid)`);
       for (const [id, host] of [[c1, 'host:1'], [c2, 'host:2']] as const) {
         await db.execute(sql`INSERT INTO unifi_collectors (id, integration_id, org_id, site_id, unifi_host_id, collector_device_id, controller_url, local_api_key_encrypted)
           VALUES (${id}::uuid, ${integrationId}::uuid, ${f.orgId}::uuid, ${f.siteId}::uuid, ${host}, ${f.deviceId}::uuid, ${`https://${host.replace(':', '-')}`}, 'k')`);
@@ -99,7 +99,7 @@ describe('UniFi telemetry route topology companion (self-managed DB context)', (
     const foreignSite = (await createSite({ orgId: foreignOrg })).id;
     const integrationId = crypto.randomUUID(), own = crypto.randomUUID(), foreign = crypto.randomUUID();
     await sys(async () => {
-      await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted) VALUES (${integrationId}::uuid, ${f.partnerId}::uuid, 'k')`);
+      await db.execute(sql`INSERT INTO unifi_integrations (id, partner_id) VALUES (${integrationId}::uuid, ${f.partnerId}::uuid)`);
       // A collector row left in another org after its device was moved (the
       // org-move path does not rewrite unifi_collectors).
       await db.execute(sql`INSERT INTO unifi_collectors (id, integration_id, org_id, site_id, unifi_host_id, collector_device_id, controller_url, local_api_key_encrypted)

@@ -29,6 +29,8 @@ export type WispCurrentTurn = {
   assistantText: string;
   /** #10427: a promise correction went out for this turn (at most one per turn). */
   correctionPublished: boolean;
+  /** A customer fact from this message was saved without a card (statedFact.ts); a second one asks. */
+  statedFactSaved?: boolean;
 };
 
 /** A turn that runs more tools than this keeps the first ones; the turn-end hooks need only a few. */

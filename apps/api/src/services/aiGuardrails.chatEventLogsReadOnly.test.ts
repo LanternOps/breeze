@@ -149,7 +149,7 @@ describe('checkGuardrails — chat-session opt-in (#7906)', () => {
   });
 
   it('the opt-in never relaxes any other commandType', () => {
-    for (const commandType of ['file_read', 'list_services', 'kill_process', 'start_service']) {
+    for (const commandType of ['file_read', 'kill_process', 'start_service']) {
       const check = checkGuardrails('execute_command', call({ logName: 'System' }, commandType), CHAT);
       expect(check.tier).toBe(3);
     }

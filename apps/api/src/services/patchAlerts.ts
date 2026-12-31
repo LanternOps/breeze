@@ -52,7 +52,7 @@ const { db } = dbModule;
  * pooled connection under the caller's open system context (the sweep, the
  * finalizer).
  */
-async function runWithSystemDbAccess<T>(fn: () => Promise<T>): Promise<T> {
+export async function runWithSystemDbAccess<T>(fn: () => Promise<T>): Promise<T> {
   const withSystem = dbModule.withSystemDbAccessContext;
   if (typeof withSystem !== 'function') return fn();
   // Already system-scoped (the reboot sweep, a worker) → run in place rather
@@ -79,7 +79,7 @@ export const REBOOT_PENDING_ALERT_THRESHOLD_DAYS = 7;
 
 type AlertSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
-type PatchAlertTemplateConfig = {
+export type PatchAlertTemplateConfig = {
   name: string;
   severity: AlertSeverity;
   cooldownMinutes: number;
@@ -117,7 +117,7 @@ const REBOOT_PENDING_TEMPLATE: PatchAlertTemplateConfig = {
  * `createdAt asc`, matching `policyAlertBridge.ensureTemplate`'s ordering
  * rationale.
  */
-async function ensureGlobalTemplate(config: PatchAlertTemplateConfig): Promise<string> {
+export async function ensureGlobalTemplate(config: PatchAlertTemplateConfig): Promise<string> {
   const [existing] = await db
     .select({ id: alertTemplates.id })
     .from(alertTemplates)
@@ -160,7 +160,7 @@ async function ensureGlobalTemplate(config: PatchAlertTemplateConfig): Promise<s
   return created.id;
 }
 
-async function ensurePatchAlertRule(
+export async function ensurePatchAlertRule(
   orgId: string,
   ruleName: string,
   config: PatchAlertTemplateConfig,

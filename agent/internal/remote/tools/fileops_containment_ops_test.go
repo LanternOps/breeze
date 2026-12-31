@@ -655,7 +655,7 @@ func TestCopyDirSkipSensitiveContract(t *testing.T) {
 		makeSensitiveDir(t, src)
 		makeBenignFile(t, src)
 
-		if err := copyDir(src, dst, copyOperator); err != nil {
+		if _, err := copyDir(src, dst, copyOperator); err != nil {
 			t.Fatalf("copyDir: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dst, "etc", "shadow")); err == nil {
@@ -681,7 +681,7 @@ func TestCopyDirSkipSensitiveContract(t *testing.T) {
 			dst := filepath.Join(t.TempDir(), "copy")
 			makeSensitiveFile(t, src)
 			makeBenignFile(t, src)
-			if err := copyDir(src, dst, how.mode); !isContainmentDenied(err) {
+			if _, err := copyDir(src, dst, how.mode); !isContainmentDenied(err) {
 				t.Fatalf("copyDir(%v): expected a containment denial, got %v", how.mode, err)
 			}
 		})
@@ -695,7 +695,7 @@ func TestCopyDirSkipSensitiveContract(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(src, "root.txt"), []byte("root"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := copyDir(src, dst, mode); err != nil {
+			if _, err := copyDir(src, dst, mode); err != nil {
 				t.Fatalf("copyDir(%v): %v", mode, err)
 			}
 			if _, err := os.Stat(filepath.Join(dst, "docs", "notes.txt")); err != nil {

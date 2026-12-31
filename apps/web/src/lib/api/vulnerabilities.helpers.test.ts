@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { i18n, loadLocale } from '../i18n';
 import { buildVulnQuery, bulkSummary, remediateSummary } from './vulnerabilities';
 
 describe('buildVulnQuery', () => {
@@ -26,11 +27,11 @@ describe('bulkSummary', () => {
   it('appends skip count and the reason label for a single distinct reason', () => {
     // reason is a VulnSkipReason CODE; the summary renders it via VULN_SKIP_REASON_LABELS.
     expect(
-      bulkSummary('scheduled', 12, [
+      bulkSummary('accepted', 12, [
         { id: 'a', reason: 'no_available_patch' },
         { id: 'b', reason: 'no_available_patch' },
       ]),
-    ).toBe('12 scheduled, 2 skipped — 2 no available patch');
+    ).toBe('12 accepted; 2 skipped — 2 no available patch');
   });
 
   it('summarizes DISTINCT reason codes with per-reason counts', () => {
@@ -42,7 +43,15 @@ describe('bulkSummary', () => {
     expect(summary).toContain('2 finding not found');
     expect(summary).toContain('1 site access denied');
     // Full form: succeeded verb, total skipped, then the distinct-reason breakdown.
-    expect(summary).toBe('20 accepted, 3 skipped — 2 finding not found, 1 site access denied');
+    expect(summary).toBe('20 accepted; 3 skipped — 2 finding not found, 1 site access denied');
+  });
+});
+
+describe('remediateSummary held versions (#14134)', () => {
+  it('names a version hold as the skip reason, not an unknown one', () => {
+    const summary = remediateSummary({ scheduled: 2, installs: 1, alreadyQueued: [], skipped: [{ id: 'd', reason: 'held_version' }] });
+    expect(summary).toContain('1 version held');
+    expect(summary).not.toMatch(/unknown/i);
   });
 });
 
@@ -63,5 +72,17 @@ describe('remediateSummary (#9533)', () => {
     expect(
       remediateSummary({ scheduled: 0, installs: 0, alreadyQueued: [], skipped: [{ id: 'a', reason: 'no_available_patch' }] }),
     ).toBe('Nothing scheduled; 1 skipped — 1 no available patch');
+  });
+});
+
+describe('outcome messages in another language', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says what was scheduled and why the rest was skipped, all in German', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    expect(remediateSummary({ scheduled: 3, installs: 1, alreadyQueued: [], skipped: [{ id: 'd', reason: 'no_available_patch' }] }))
+      .toBe('1 Installation für 3 Befunde geplant; 1 übersprungen: 1 kein verfügbarer Patch');
+    expect(bulkSummary('mitigated', 2, [])).toBe('2 als gemindert markiert');
   });
 });

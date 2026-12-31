@@ -100,6 +100,11 @@ vi.mock('../../services/patchInstallFailures', () => ({
   loadFailedInstallPairs: loadFailedInstallPairsMock,
 }));
 
+// Every device sent a scan unless a test says otherwise; the SQL is covered by
+// patchComplianceNotScanned.integration.test.ts.
+const scannedMock = vi.hoisted(() => vi.fn(async (ids: readonly string[]) => new Set(ids)));
+vi.mock('../../services/patchScanEvidence', () => ({ loadPatchScannedDevices: scannedMock }));
+
 // W06 image term — the real SQL is covered by
 // services/workloads/imageCompliance.integration.test.ts. Default: no device
 // has workload rows, so every response must be exactly what it was before.
@@ -492,7 +497,7 @@ describe('patch compliance container image term (W06)', () => {
     expect(Object.keys(data)).toEqual([
       'summary', 'compliancePercent', 'totalDevices', 'compliantDevices', 'criticalSummary',
       'importantSummary', 'unratedSummary', 'devicesNeedingPatches', 'filters',
-      'devicePercent', 'failedDevices', 'deviceCounts', 'outstandingTotals', 'devices', 'devicesPage',
+      'devicePercent', 'notScannedDevices', 'failedDevices', 'deviceCounts', 'outstandingTotals', 'devices', 'devicesPage',
     ]);
     expect(Object.keys(data.devicesNeedingPatches[0])).not.toContain('staleImages');
   });
@@ -642,23 +647,22 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
     return (await res.json()).data;
   };
 
-  it('an empty fleet reads devicePercent 0, never NaN, with an empty device list', async () => {
+  it('an empty fleet has no percentage, with an empty device list', async () => {
     mockQueries({ details: [] });
     const data = await get();
     expect(data.totalDevices).toBe(0);
-    expect(data.devicePercent).toBe(0);
+    expect(data.devicePercent).toBeNull();
     expect(data.failedDevices).toBe(0);
     expect(data.devices).toEqual([]);
     expect(data.devicesPage).toMatchObject({ status: 'all', total: 0 });
-    // the item % keeps its historical empty value
-    expect(data.compliancePercent).toBe(100);
+    expect(data.compliancePercent).toBeNull();
   });
 
   it('a site-scoped viewer with an empty allowlist gets the same empty shape', async () => {
     permissionsState = { allowedSiteIds: [] };
     const data = await get();
     expect(vi.mocked(db.select)).not.toHaveBeenCalled();
-    expect(data.devicePercent).toBe(0);
+    expect(data.devicePercent).toBeNull();
     expect(data.devices).toEqual([]);
   });
 
@@ -674,6 +678,26 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
     expect(data.compliantDevices).toBe(1);
     expect(data.failedDevices).toBe(1);
     expect(data.deviceCounts).toMatchObject({ all: 2, compliant: 1, needsPatches: 1, failed: 1 });
+  });
+
+  it('a device that never sent a scan is not scanned, not compliant', async () => {
+    const THIRD = '77777777-7777-4777-8777-777777777777';
+    const details = [detailRow(DEVICE_ID), detailRow(OTHER_DEVICE_ID), detailRow(THIRD)];
+    const breakdown = [breakdownRow(DEVICE_ID)];
+    scannedMock.mockResolvedValueOnce(new Set([DEVICE_ID, OTHER_DEVICE_ID]));
+    mockQueries({ details, breakdown, statusRows: [{ status: 'installed', count: 3 }, { status: 'pending', count: 1 }] });
+    const data = await get('?status=not-scanned');
+    expect(data).toMatchObject({ totalDevices: 3, compliantDevices: 1, notScannedDevices: 1, devicePercent: 50, compliancePercent: 75 });
+    expect(data.deviceCounts).toMatchObject({ all: 3, compliant: 1, needsPatches: 1, notScanned: 1 });
+    expect(data.devices).toEqual([expect.objectContaining({ id: THIRD, compliant: null })]);
+  });
+
+  it('no scanned device means no percentage', async () => {
+    scannedMock.mockResolvedValueOnce(new Set());
+    mockQueries({ details: [detailRow(DEVICE_ID), detailRow(OTHER_DEVICE_ID)] });
+    expect(await get()).toMatchObject({
+      totalDevices: 2, compliantDevices: 0, notScannedDevices: 2, devicePercent: null, compliancePercent: null,
+    });
   });
 
   it('selects the row columns, including orgId, from the counted device set', async () => {
@@ -763,7 +787,7 @@ describe('patch compliance device percent + device list (#9791 C)', () => {
     expect(res.status).toBe(400);
   });
 
-  it('a ring with no approved patches lists every counted device as compliant', async () => {
+  it('a ring with no approved patches lists every scanned device as compliant', async () => {
     const RING_ID = '66666666-6666-4666-8666-666666666666';
     const select = vi.mocked(db.select);
     // ring lookup

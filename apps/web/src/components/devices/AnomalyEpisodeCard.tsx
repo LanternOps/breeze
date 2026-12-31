@@ -8,6 +8,7 @@ import type { EpisodeAction, MetricAnomalyEpisodeDto } from '@breeze/shared';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AnomalyEpisodeMembers from './AnomalyEpisodeMembers';
@@ -65,7 +66,7 @@ export default function AnomalyEpisodeCard({
   deviceId, episode, focused = false, compact = false, onChanged, onStale,
 }: AnomalyEpisodeCardProps) {
   const { t } = useTranslation('devices');
-  const mlFlags = useMlFeatureFlags();
+  const mlFlags = useMlFeatureFlags(useRecordOrgId());
   const [updating, setUpdating] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const remediationEnabled = mlFlags.flags['ml.remediation_suggestions.enabled']?.enabled === true;

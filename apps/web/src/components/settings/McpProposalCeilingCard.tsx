@@ -5,7 +5,9 @@ import { Loader2, Save } from 'lucide-react';
 import { MCP_UNATTENDED_PROPOSAL_CEILINGS, type McpUnattendedProposalCeiling } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
+import { useUnsavedForm } from './unsavedForms';
 
 const OPTION_KEYS: Record<McpUnattendedProposalCeiling, string> = {
   none: 'scriptAuthoringPage.mcpCeiling.options.none',
@@ -47,6 +49,7 @@ export default function McpProposalCeilingCard({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => setDraft(value), [value]);
+  useUnsavedForm(canManage && draft !== value);
 
   const usableTier = reauthTier === 'totp' || reauthTier === 'passkey';
 
@@ -60,7 +63,7 @@ export default function McpProposalCeilingCard({
         try {
           stepUpGrant = await mintGrant({ partnerId, mcpUnattendedProposalMaxRisk: draft }, code);
         } catch (err) {
-          setError(err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed'));
+          setError(stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed')));
           return;
         }
       }
@@ -126,7 +129,7 @@ export default function McpProposalCeilingCard({
         <div className="space-y-2 rounded-md border p-3" data-testid="script-mcp-ceiling-stepup">
           <p className="text-sm font-medium">{t('scriptAuthoringPage.stepUp.title')}</p>
           <p className="text-xs text-muted-foreground">{t('scriptAuthoringPage.mcpCeiling.stepUpBody')}</p>
-          <StepUpPrompt tier={reauthTier as ReauthTier} reauthValue={code} onChange={setCode} disabled={saving} />
+          <StepUpPrompt tier={reauthTier as ReauthTier} reauthValue={code} onChange={setCode} disabled={saving} onSubmit={() => { if (draft !== value) void handleSave(); }} />
         </div>
       )}
       {canManage && (

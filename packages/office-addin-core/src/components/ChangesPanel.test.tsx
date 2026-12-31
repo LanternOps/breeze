@@ -39,6 +39,17 @@ describe('ChangesPanel', () => {
     expect(undo.disabled).toBe(false);
   });
 
+  it('shows why the last undo did not run', () => {
+    const { getByTestId } = render(
+      <ChangesPanel
+        changes={[change({ revertError: 'The worksheet this change was proposed for no longer exists' })]}
+        onRevert={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(getByTestId('change-revert-error-chg-1').textContent).toContain('no longer exists');
+  });
+
   it('calls onRevert with the change id when Undo is clicked', () => {
     const onRevert = vi.fn();
     const { getByTestId } = render(

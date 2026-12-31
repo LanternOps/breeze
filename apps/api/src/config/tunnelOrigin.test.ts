@@ -1,5 +1,5 @@
 // apps/api/src/config/tunnelOrigin.test.ts
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildPathModeTicketUrl,
   buildTunnelEnterUrl,
@@ -199,6 +199,26 @@ describe('tunnel URL builders and Host matching', () => {
     expect(buildPathModeTicketUrl(ID, 'a/b')).toBe(`/api/v1/tunnel-http/${ID}/?__bzt=a%2Fb`);
   });
 
+  it('puts the slot in the host, or in front of the path (#13656 W3a2)', () => {
+    expect(buildTunnelOrigin(cfg, ID, 'api-2')).toBe(`https://${ID}--api-2.us.breezetunnel.test`);
+    expect(buildTunnelEnterUrl(cfg, ID, 'T', 'tab', 'api-2')).toBe(`https://${ID}--api-2.us.breezetunnel.test/__bz/enter?t=T&mode=tab`);
+    expect(buildPathModeTicketUrl(ID, 'T', '/i/api-2')).toBe(`/i/api-2/api/v1/tunnel-http/${ID}/?__bzt=T`);
+  });
+
+  it('matches a tunnel host with a configured slot, and none without BREEZE_API_SLOTS', () => {
+    const host = (slot: string) => `${ID}${slot}.us.breezetunnel.test`;
+    expect(matchTunnelHost(host('--api-2'), cfg), 'no slots configured').toBeNull();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    try {
+      expect(matchTunnelHost(host('--api-2'), cfg)).toEqual({ tunnelId: ID, slot: 'api-2' });
+      expect(matchTunnelHost(host('--API-2').toUpperCase(), cfg)).toEqual({ tunnelId: ID, slot: 'api-2' });
+      expect(matchTunnelHost(host(''), cfg)).toEqual({ tunnelId: ID, slot: null });
+      for (const slot of ['--api-9', '--', '-api-2', 'xxapi-2', '--api-2--api-1']) expect(matchTunnelHost(host(slot), cfg), slot).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     [`${ID}.us.breezetunnel.test`, ID],
     [`${ID.toUpperCase()}.US.BREEZETUNNEL.TEST`, ID],
@@ -211,7 +231,7 @@ describe('tunnel URL builders and Host matching', () => {
     ['us.breeze-app.test', null],
     [undefined, null],
   ])('matchTunnelHost(%s) → %s', (host, expected) => {
-    expect(matchTunnelHost(host, cfg)).toBe(expected);
+    expect(matchTunnelHost(host, cfg)).toEqual(expected && { tunnelId: expected, slot: null });
   });
 
   it.each([

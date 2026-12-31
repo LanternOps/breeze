@@ -361,6 +361,61 @@ describe('ConsentForm', () => {
     expect(await screen.findByText(/not a member of this partner/)).toBeTruthy();
   });
 
+  it('explains an MFA refusal of the decision instead of a bare status', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403));
+    render(<ConsentForm uid="uid-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Approve/ }));
+    expect(await screen.findByText(/Multi-factor authentication is required/)).toBeTruthy();
+  });
+
+  it('shows the MFA message up front and offers no decision when the session lacks MFA', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...interactionFixture(), decision_requires_mfa: true }));
+    render(<ConsentForm uid="uid-1" />);
+    expect(await screen.findByText(/Multi-factor authentication is required/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Deny/ })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a session without MFA what to do next and links to second-factor setup', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...interactionFixture(), decision_requires_mfa: true }));
+    render(<ConsentForm uid="uid-1" />);
+    expect(await screen.findByText(/sign in again with your second factor, or set one up first/)).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Set up a second factor' });
+    expect(link.getAttribute('href')).toBe('/auth/mfa/setup');
+  });
+
+  it('offers approve and deny when the session has MFA', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...interactionFixture(), decision_requires_mfa: false }));
+    render(<ConsentForm uid="uid-1" />);
+    expect(await screen.findByRole('button', { name: /Approve/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Deny/ })).toBeTruthy();
+    expect(screen.queryByText(/Multi-factor authentication is required/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Set up a second factor' })).toBeNull();
+  });
+
+  describe('request that cannot be completed in this browser', () => {
+    const refusal = { message: 'server text', code: 'interaction_not_in_this_browser' };
+    const translated = /can't be completed in this browser.*another browser.*replaced by a newer request.*ended or changed/s;
+
+    it('shows the translated explanation when the details request is refused', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(refusal, 403));
+      render(<ConsentForm uid="uid-1" />);
+      expect(await screen.findByText(translated)).toBeTruthy();
+      expect(screen.queryByText(/server text/)).toBeNull();
+    });
+
+    it('shows the translated explanation when the decision is refused', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
+      fetchMock.mockResolvedValueOnce(jsonResponse(refusal, 403));
+      render(<ConsentForm uid="uid-1" />);
+      fireEvent.click(await screen.findByRole('button', { name: /Approve/ }));
+      expect(await screen.findByText(translated)).toBeTruthy();
+      expect(screen.queryByText(/server text/)).toBeNull();
+    });
+  });
+
   it('shows the no-tenants state when partners[] is empty', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture({ partners: [] })));
     render(<ConsentForm uid="uid-1" />);

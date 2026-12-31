@@ -125,7 +125,8 @@ const WEATHER_RESULT_JSON = JSON.stringify({
 
 const DIRECT_REQUEST_TIMEOUT_MS = 60_000;
 const SDK_STAGE_TIMEOUT_MS = 150_000;
-const MAX_DETAIL_CHARS = 600;
+/** Kept long enough for a provider's whole refusal reason (#14453); the model's Details view shows it in full. */
+const MAX_DETAIL_CHARS = 2400;
 
 /**
  * The direct stage offers the tool under the SAME name the Agent SDK exposes it

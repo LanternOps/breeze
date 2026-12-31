@@ -1,9 +1,9 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { eq, and, desc, asc, inArray, lt, or } from 'drizzle-orm';
+import { eq, and, desc, asc, notInArray } from 'drizzle-orm';
 import { db } from '../db';
-import { drPlans, drPlanGroups, drExecutions, devices } from '../db/schema';
+import { drPlans, drPlanGroups, drExecutions } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -24,10 +24,21 @@ import {
 } from '../services/drExecutionService';
 import { isBareMetalRebuildConfig } from '../services/drBareMetalRebuildStep';
 import { DR_STEP_TYPE_UNAVAILABLE } from '../services/drStepFeature';
-import { drExecutionView } from '../services/drExecutionView';
+import { decodeDrExecutionCursor, drExecutionPage, drExecutionsAfter } from '../services/drExecutionCursor';
+import { drAnswerView, recordedDrExecutionGroups } from '../services/drExecutionView';
+import { cancelWaitingDrWork } from '../services/drRunStop';
+import {
+  proposedDrGroupDevicesDenial,
+  storedDrGroupDevicesDenial,
+  type DrGroupDeviceDenial,
+  type DrGroupDeviceFields,
+  type DrNamedDevice,
+} from '../services/drGroupDevices';
 import {
   addDrPlanGroup,
+  createDrPlan,
   deleteDrPlanGroup,
+  DEPENDENCY_RUNS_LATER_MESSAGE,
   DEPENDS_ON_GROUP_DENIED,
   DR_PLAN_EXECUTION_IN_PROGRESS,
   GROUP_HAS_DEPENDENTS_MESSAGE,
@@ -38,11 +49,12 @@ import {
   type DrPlanWriteResult,
 } from '../services/drPlanWrites';
 import {
-  collectReadableDrRows,
   drGroupsReadable,
   drReadSiteCeiling,
   filterReadableDrExecutions,
   filterReadableDrPlans,
+  scanReadableDrRows,
+  type DrReadCursor,
 } from '../services/drReadAuthorization';
 
 export const drRoutes = new Hono();
@@ -64,21 +76,18 @@ drRoutes.use('*', authMiddleware);
 const idParamSchema = z.object({ id: z.string().guid() });
 const groupParamSchema = z.object({ id: z.string().guid(), gid: z.string().guid() });
 
-type DeviceScopeDenial = { status: 403; error: string };
-
-const ORG_DENIAL: DeviceScopeDenial = {
-  status: 403,
-  error: 'One or more devices do not belong to this organization',
+const DEVICE_DENIAL_ERROR: Record<DrGroupDeviceDenial, string> = {
+  outside_org: 'One or more devices do not belong to this organization',
+  site_access_denied: 'site_access_denied',
 };
-const SITE_DENIAL: DeviceScopeDenial = { status: 403, error: 'site_access_denied' };
 
-function denyDeviceScope(c: Context, denial: DeviceScopeDenial) {
-  return c.json({ error: denial.error }, denial.status);
+function denyDeviceScope(c: Context, denial: DrGroupDeviceDenial) {
+  return c.json({ error: DEVICE_DENIAL_ERROR[denial] }, 403);
 }
 
-function uniqueDeviceIds(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((id): id is string => typeof id === 'string'))];
+/** The site grant the DR read views apply (services/drReadAuthorization.ts). */
+function readSiteGrant(c: Context): string[] | undefined {
+  return (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds;
 }
 
 /**
@@ -118,15 +127,15 @@ function siteRestriction(c: Context): UserPermissions | null {
   return permissions.allowedSiteIds ? permissions : null;
 }
 
-function loadDeviceSites(deviceIds: string[], orgId: string) {
-  return db
-    .select({ id: devices.id, siteId: devices.siteId })
-    .from(devices)
-    .where(and(inArray(devices.id, deviceIds), eq(devices.orgId, orgId)));
+/** Which devices this route's caller may put in, or take out of, a DR group. */
+function mayUseDevice(c: Context): (device: DrNamedDevice) => boolean {
+  const restriction = siteRestriction(c);
+  return (device) => !restriction || canAccessSite(restriction, device.siteId);
 }
 
 /**
- * Authorize the device ids a caller is asking to STORE on a DR group.
+ * Authorize the devices a caller is asking to STORE on a DR group: its
+ * recovered devices and its rebuild host (services/drGroupDevices.ts).
  *
  * Org axis: DR group commands are dispatched under withSystemDbAccessContext
  * (RLS off), so a foreign-org device id slipping into devices[] would let a
@@ -136,20 +145,12 @@ function loadDeviceSites(deviceIds: string[], orgId: string) {
  * so a site-restricted technician normally holds it; without this check they
  * could point a recovery group at another site's machines.
  */
-async function authorizeProposedDevices(
+function authorizeProposedDevices(
   c: Context,
-  deviceIds: string[],
+  group: DrGroupDeviceFields,
   orgId: string,
-): Promise<DeviceScopeDenial | null> {
-  const uniqueIds = uniqueDeviceIds(deviceIds);
-  if (uniqueIds.length === 0) return null;
-
-  const owned = await loadDeviceSites(uniqueIds, orgId);
-  if (owned.length !== uniqueIds.length) return ORG_DENIAL;
-
-  const restriction = siteRestriction(c);
-  if (!restriction) return null;
-  return owned.every((row) => canAccessSite(restriction, row.siteId)) ? null : SITE_DENIAL;
+): Promise<DrGroupDeviceDenial | null> {
+  return proposedDrGroupDevicesDenial(group, orgId, mayUseDevice(c));
 }
 
 /**
@@ -162,35 +163,33 @@ async function authorizeProposedDevices(
  * every mutation that replaces or removes stored membership is authorized
  * against what is already there.
  *
+ * The stored rebuild host counts too: a group is written by a caller who may
+ * use every device it names.
+ *
  * Costs an unrestricted caller nothing: it returns before issuing any query.
  */
 async function authorizeStoredDevices(
   c: Context,
-  storedDeviceIds: unknown,
+  groups: readonly DrGroupDeviceFields[],
   orgId: string,
-): Promise<DeviceScopeDenial | null> {
-  const restriction = siteRestriction(c);
-  if (!restriction) return null;
-
-  const uniqueIds = uniqueDeviceIds(storedDeviceIds);
-  if (uniqueIds.length === 0) return null;
-
-  // Ids with no surviving device row cannot be restore targets, so they do not
-  // gate the mutation — a deleted device must not wedge group maintenance.
-  const owned = await loadDeviceSites(uniqueIds, orgId);
-  return owned.every((row) => canAccessSite(restriction, row.siteId)) ? null : SITE_DENIAL;
+): Promise<DrGroupDeviceDenial | null> {
+  if (!siteRestriction(c)) return null;
+  return storedDrGroupDevicesDenial(groups, orgId, mayUseDevice(c));
 }
 
 /**
- * Authorize every device across a plan's groups. Plan status gates execution
- * and archival disables recovery outright, so those are control-plane actions
- * over every site the plan touches — not just the caller's own.
+ * Authorize every device a plan recovers. Plan status gates execution, archival
+ * disables recovery outright and an abort halts it, so those are control-plane
+ * actions over every site the plan touches — not just the caller's own. The
+ * rebuild host is not one of those sites: none of these actions starts work on
+ * it. An abort cancels the run's own rebuilds that have not begun there, as
+ * whoever manages the recovered device can cancel its recovery.
  */
-async function authorizePlanStoredDevices(
+async function authorizePlanRecoveredDevices(
   c: Context,
   planId: string,
   orgId: string,
-): Promise<DeviceScopeDenial | null> {
+): Promise<DrGroupDeviceDenial | null> {
   if (!siteRestriction(c)) return null;
 
   const groups = await db
@@ -198,7 +197,7 @@ async function authorizePlanStoredDevices(
     .from(drPlanGroups)
     .where(and(eq(drPlanGroups.planId, planId), eq(drPlanGroups.orgId, orgId)));
 
-  return authorizeStoredDevices(c, groups.flatMap((group) => uniqueDeviceIds(group.devices)), orgId);
+  return authorizeStoredDevices(c, groups, orgId);
 }
 
 /**
@@ -221,6 +220,11 @@ function planWriteRefusal(c: Context, result: Exclude<DrPlanWriteResult<unknown>
       return c.json({
         error: DEPENDS_ON_GROUP_DENIED,
         code: 'invalid_group_dependency',
+      }, 400);
+    case 'dependency_runs_later':
+      return c.json({
+        error: DEPENDENCY_RUNS_LATER_MESSAGE,
+        code: 'group_dependency_runs_later',
       }, 400);
     case 'group_has_dependents':
       return c.json({
@@ -272,24 +276,16 @@ drRoutes.post(
     const orgId = resolveOrgId(auth, c.req.query('orgId'));
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
 
-    const payload = c.req.valid('json');
-    const now = new Date();
-    const [row] = await db
-      .insert(drPlans)
-      .values({
-        orgId,
-        name: payload.name,
-        description: payload.description ?? null,
-        status: 'draft',
-        rpoTargetMinutes: payload.rpoTargetMinutes ?? null,
-        rtoTargetMinutes: payload.rtoTargetMinutes ?? null,
-        createdBy: auth.user?.id ?? null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const { groups = [], ...plan } = c.req.valid('json');
+    // Each group is judged whole, exactly as when it is added on its own.
+    for (const group of groups) {
+      const denial = await authorizeProposedDevices(c, group, orgId);
+      if (denial) return denyDeviceScope(c, denial);
+    }
 
-    if (!row) return c.json({ error: 'Failed to create plan' }, 500);
+    const result = await createDrPlan({ orgId, createdBy: auth.user?.id ?? null, plan, groups });
+    if (result.status !== 'written') return planWriteRefusal(c, result);
+    const { plan: row, groups: createdGroups } = result.row;
 
     writeRouteAudit(c, {
       orgId,
@@ -297,9 +293,11 @@ drRoutes.post(
       resourceType: 'dr_plan',
       resourceId: row.id,
       resourceName: row.name,
+      details: { groupCount: createdGroups.length },
     });
 
-    return c.json({ data: row }, 201);
+    const view = await drAnswerView({ groups: createdGroups }, auth, readSiteGrant(c));
+    return c.json({ data: { ...row, groups: view.groups } }, 201);
   }
 );
 
@@ -347,7 +345,8 @@ drRoutes.get(
       return c.json({ error: 'Plan not found' }, 404);
     }
 
-    return c.json({ data: { ...plan, groups } });
+    const view = await drAnswerView({ groups }, auth, readSiteGrant(c));
+    return c.json({ data: { ...plan, groups: view.groups } });
   }
 );
 
@@ -373,7 +372,7 @@ drRoutes.patch(
 
     if (!existing) return c.json({ error: 'Plan not found' }, 404);
 
-    const planDenial = await authorizePlanStoredDevices(c, id, orgId);
+    const planDenial = await authorizePlanRecoveredDevices(c, id, orgId);
     if (planDenial) return denyDeviceScope(c, planDenial);
 
     const changes: DrPlanChanges = {};
@@ -418,7 +417,7 @@ drRoutes.delete(
 
     if (!existing) return c.json({ error: 'Plan not found' }, 404);
 
-    const planDenial = await authorizePlanStoredDevices(c, id, orgId);
+    const planDenial = await authorizePlanRecoveredDevices(c, id, orgId);
     if (planDenial) return denyDeviceScope(c, planDenial);
 
     // Archive instead of hard delete
@@ -462,10 +461,8 @@ drRoutes.post(
     if (!plan) return c.json({ error: 'Plan not found' }, 404);
 
     const payload = c.req.valid('json');
-    if (payload.devices) {
-      const denial = await authorizeProposedDevices(c, payload.devices, orgId);
-      if (denial) return denyDeviceScope(c, denial);
-    }
+    const denial = await authorizeProposedDevices(c, payload, orgId);
+    if (denial) return denyDeviceScope(c, denial);
 
     const result = await addDrPlanGroup({
       planId,
@@ -481,7 +478,8 @@ drRoutes.post(
     });
     if (result.status !== 'written') return planWriteRefusal(c, result);
 
-    return c.json({ data: result.row }, 201);
+    const view = await drAnswerView({ groups: [result.row] }, auth, readSiteGrant(c));
+    return c.json({ data: view.groups[0] }, 201);
   }
 );
 
@@ -515,13 +513,11 @@ drRoutes.patch(
 
     // Authorize what the group already holds BEFORE what the caller proposes:
     // a replace that merely omits an out-of-site device never names it.
-    const storedDenial = await authorizeStoredDevices(c, existing.devices, orgId);
+    const storedDenial = await authorizeStoredDevices(c, [existing], orgId);
     if (storedDenial) return denyDeviceScope(c, storedDenial);
 
-    if (payload.devices !== undefined) {
-      const denial = await authorizeProposedDevices(c, payload.devices, orgId);
-      if (denial) return denyDeviceScope(c, denial);
-    }
+    const denial = await authorizeProposedDevices(c, payload, orgId);
+    if (denial) return denyDeviceScope(c, denial);
 
     const changes: DrPlanGroupChanges = {};
     if (payload.name !== undefined) changes.name = payload.name;
@@ -534,7 +530,8 @@ drRoutes.patch(
     const result = await updateDrPlanGroup({ planId, orgId, groupId: gid, changes });
     if (result.status !== 'written') return planWriteRefusal(c, result);
 
-    return c.json({ data: result.row });
+    const view = await drAnswerView({ groups: [result.row] }, auth, readSiteGrant(c));
+    return c.json({ data: view.groups[0] });
   }
 );
 
@@ -551,7 +548,7 @@ drRoutes.delete(
     const { id: planId, gid } = c.req.valid('param');
 
     const [existing] = await db
-      .select({ id: drPlanGroups.id, devices: drPlanGroups.devices })
+      .select({ id: drPlanGroups.id, devices: drPlanGroups.devices, restoreConfig: drPlanGroups.restoreConfig })
       .from(drPlanGroups)
       .where(
         and(
@@ -564,7 +561,7 @@ drRoutes.delete(
 
     if (!existing) return c.json({ error: 'Group not found' }, 404);
 
-    const storedDenial = await authorizeStoredDevices(c, existing.devices, orgId);
+    const storedDenial = await authorizeStoredDevices(c, [existing], orgId);
     if (storedDenial) return denyDeviceScope(c, storedDenial);
 
     const result = await deleteDrPlanGroup({ planId, orgId, groupId: gid });
@@ -588,7 +585,7 @@ drRoutes.post(
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
 
     const { id: planId } = c.req.valid('param');
-    const { executionType } = c.req.valid('json');
+    const { executionType, updatedAt } = c.req.valid('json');
 
     const [plan] = await db
       .select()
@@ -628,6 +625,7 @@ drRoutes.post(
         executionType,
         initiatedBy: auth.user?.id ?? null,
         auth,
+        expectedUpdatedAt: updatedAt,
         // The same bar, checked against the definition the execution actually
         // captured under the plan lock (the check above read the plan earlier).
         validateDefinition: (groups) => {
@@ -642,7 +640,8 @@ drRoutes.post(
     } catch (error) {
       const failure = classifyDrExecutionAuthorizationError(error);
       if (!failure) throw error;
-      return c.json({ error: failure.code }, failure.status);
+      const { status, code, ...detail } = failure;
+      return c.json({ error: code, ...detail }, status);
     }
 
     if (!execution) return c.json({ error: 'Failed to create execution' }, 500);
@@ -655,7 +654,8 @@ drRoutes.post(
       details: { planId, executionType },
     });
 
-    return c.json({ data: drExecutionView(execution) }, 201);
+    const view = await drAnswerView({ executions: [execution] }, auth, readSiteGrant(c));
+    return c.json({ data: view.executions[0] }, 201);
   }
 );
 
@@ -679,31 +679,33 @@ drRoutes.get(
     }
 
     const limit = query.limit ?? 100;
-
+    const start = query.cursor === undefined ? undefined : decodeDrExecutionCursor(query.cursor);
+    if (start === null) return c.json({ error: 'Invalid cursor' }, 400);
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const allowedSiteIds = permissions?.allowedSiteIds;
-    const siteCeiling = drReadSiteCeiling(auth, allowedSiteIds);
-    if (siteCeiling?.length === 0) return c.json({ data: [] });
+    const answer = async (rows: Array<typeof drExecutions.$inferSelect>, stoppedAt?: DrReadCursor | null) => {
+      const { data, page } = drExecutionPage(rows, limit, stoppedAt);
+      return c.json({ data: (await drAnswerView({ executions: data }, auth, allowedSiteIds)).executions, page });
+    };
 
-    const load = (cursor: { createdAt: Date; id: string } | undefined, pageSize: number) => {
+    const siteCeiling = drReadSiteCeiling(auth, allowedSiteIds);
+    if (siteCeiling?.length === 0) return answer([]);
+
+    // One row past the page says whether there are more.
+    const load = (cursor: DrReadCursor | undefined, pageSize: number) => {
       const pageConditions = [...conditions];
-      if (cursor) {
-        pageConditions.push(or(
-          lt(drExecutions.createdAt, cursor.createdAt),
-          and(eq(drExecutions.createdAt, cursor.createdAt), lt(drExecutions.id, cursor.id)),
-        )!);
-      }
+      if (cursor) pageConditions.push(drExecutionsAfter(cursor, orgId));
       return db.select().from(drExecutions).where(and(...pageConditions))
         .orderBy(desc(drExecutions.createdAt), desc(drExecutions.id)).limit(pageSize);
     };
-    if (siteCeiling === null) return c.json({ data: (await load(undefined, limit)).map(drExecutionView) });
+    if (siteCeiling === null) return answer(await load(start, limit + 1));
 
-    const visible = await collectReadableDrRows({
-      limit,
-      load,
-      filter: (rows) => filterReadableDrExecutions(rows, auth, orgId, allowedSiteIds),
+    const { rows, stoppedAt } = await scanReadableDrRows({
+      limit: limit + 1,
+      load: (cursor, pageSize) => load(cursor ?? start, pageSize),
+      filter: (candidates) => filterReadableDrExecutions(candidates, auth, orgId, allowedSiteIds),
     });
-    return c.json({ data: visible.map(drExecutionView) });
+    return answer(rows, stoppedAt);
   }
 );
 
@@ -725,20 +727,15 @@ drRoutes.get(
 
     if (!execution) return c.json({ error: 'Execution not found' }, 404);
 
-    // Include the plan and groups for context
     const [plan] = await db
       .select()
       .from(drPlans)
       .where(eq(drPlans.id, execution.planId))
       .limit(1);
 
-    const groups = plan
-      ? await db
-          .select()
-          .from(drPlanGroups)
-          .where(eq(drPlanGroups.planId, plan.id))
-          .orderBy(asc(drPlanGroups.sequence))
-      : [];
+    // The groups this execution was started with. The plan may have changed
+    // since, so its groups of today are never shown as part of the run.
+    const recordedGroups = recordedDrExecutionGroups(execution.results);
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const [visible] = await filterReadableDrExecutions(
@@ -747,15 +744,18 @@ drRoutes.get(
       orgId,
       permissions?.allowedSiteIds,
     );
-    if (!visible || !await drGroupsReadable(groups, auth, orgId, permissions?.allowedSiteIds)) {
+    const recordedRefs = (recordedGroups ?? []).map((group) => ({ planId: execution.planId, devices: group.devices }));
+    if (!visible || !await drGroupsReadable(recordedRefs, auth, orgId, permissions?.allowedSiteIds)) {
       return c.json({ error: 'Execution not found' }, 404);
     }
 
+    const view = await drAnswerView({ executions: [execution] }, auth, readSiteGrant(c));
     return c.json({
       data: {
-        ...drExecutionView(execution),
+        ...view.executions[0],
         plan: plan ?? null,
-        groups,
+        groups: recordedGroups ?? [],
+        groupsRecorded: recordedGroups !== null,
       },
     });
   }
@@ -786,14 +786,25 @@ drRoutes.post(
 
     // Aborting halts recovery for every site the plan touches, so a caller who
     // cannot reach all of them must not be able to stop it.
-    const abortDenial = await authorizePlanStoredDevices(c, execution.planId, orgId);
+    const abortDenial = await authorizePlanRecoveredDevices(c, execution.planId, orgId);
     if (abortDenial) return denyDeviceScope(c, abortDenial);
+    // The plan may have changed since: the run's own devices count too, as for opening it.
+    const [visible] = await filterReadableDrExecutions([execution], auth, orgId, readSiteGrant(c));
+    if (!visible) return c.json({ error: 'Execution not found' }, 404);
 
     const [updated] = await db
       .update(drExecutions)
       .set({ status: 'aborted', completedAt: new Date() })
-      .where(and(eq(drExecutions.id, id), eq(drExecutions.orgId, orgId)))
+      .where(and(eq(drExecutions.id, id), eq(drExecutions.orgId, orgId), notInArray(drExecutions.status, ['completed', 'aborted'])))
       .returning();
+    if (!updated) {
+      // It ended between the read above and this write.
+      const [current] = await db.select({ status: drExecutions.status }).from(drExecutions)
+        .where(and(eq(drExecutions.id, id), eq(drExecutions.orgId, orgId))).limit(1);
+      if (!current) return c.json({ error: 'Execution not found' }, 404);
+      return c.json({ error: `Cannot abort execution in ${current.status} state` }, 400);
+    }
+    await cancelWaitingDrWork(updated, auth.user.id);
 
     writeRouteAudit(c, {
       orgId,
@@ -802,6 +813,7 @@ drRoutes.post(
       resourceId: id,
     });
 
-    return c.json({ data: updated ? drExecutionView(updated) : updated });
+    const view = await drAnswerView({ executions: [updated] }, auth, readSiteGrant(c));
+    return c.json({ data: view.executions[0] });
   }
 );

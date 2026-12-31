@@ -53,6 +53,14 @@ describe('ConnectionHealthSettingsCard', () => {
     expect(screen.getByTestId('connection-health-select-org-hint')).toBeTruthy();
   });
 
+  it('puts the choice below its text on a narrow screen, as wide as the card', async () => {
+    mocks.fetchWithAuth.mockResolvedValueOnce(res(settings({ org: orgBlock(), canManageOrg: true })));
+    render(<ConnectionHealthSettingsCard orgId={ORG} />);
+    await waitFor(() => expect(orgSelect().disabled).toBe(false));
+    expect(orgSelect()).toHaveClass('w-full', 'sm:w-auto');
+    expect(orgSelect().parentElement).toHaveClass('flex-col', 'sm:flex-row');
+  });
+
   it('with an org: Inherit shows the inherited value and where it comes from', async () => {
     mocks.fetchWithAuth.mockResolvedValueOnce(res(settings({ org: orgBlock(), canManageOrg: true })));
     render(<ConnectionHealthSettingsCard orgId={ORG} />);

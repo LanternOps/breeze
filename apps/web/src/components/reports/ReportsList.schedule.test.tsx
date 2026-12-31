@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 // ReportsList reads the focused org and the JWT scope for the all-organizations hint.
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
@@ -20,6 +20,7 @@ import ReportsList from './ReportsList';
 
 const monthlyReport = {
   id: 'rep-1',
+  scheduleTimezone: 'America/New_York',
   name: 'Monthly Inventory',
   type: 'device_inventory',
   schedule: 'monthly',
@@ -59,22 +60,53 @@ describe('ReportsList schedule cell', () => {
 
   it('shows next-run time and recipient count for a recurring report', async () => {
     mountWith([monthlyReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     await waitFor(() => expect(screen.getByText('Monthly Inventory')).toBeInTheDocument());
     expect(screen.getByText(/^Next: .+/)).toBeInTheDocument();
+    expect(screen.getByText(/^Next: .+/)).toHaveTextContent(/9:00 AM \(America\/New_York\)$/);
     expect(within(screen.getByTitle('Email recipients')).getByText('2')).toBeInTheDocument();
+  });
+
+  // The reader's zone here is UTC (getBrowserTimezone above).
+  it('works the next run out in the zone the report runs in, not in the reader\'s (F3)', async () => {
+    vi.useFakeTimers({ now: new Date('2026-06-10T20:00:00Z'), toFake: ['Date'] });
+    try {
+      const daily = { ...monthlyReport, schedule: 'daily', config: { schedule: { time: '09:00' } } };
+      mountWith([
+        // 05:00 on June 11 in Tokyo: today's 09:00 is still to come. In UTC it is June 10, 20:00.
+        { ...daily, id: 'rep-tokyo', name: 'Tokyo', scheduleTimezone: 'Asia/Tokyo' },
+        // 13:00 on June 10 in Los Angeles: the next one is tomorrow.
+        { ...daily, id: 'rep-la', name: 'Los Angeles', scheduleTimezone: 'America/Los_Angeles' },
+        // 11:00 on June 10 in Honolulu with a run at 15:00: still today there, over for UTC.
+        { ...daily, id: 'rep-hnl', name: 'Honolulu', scheduleTimezone: 'Pacific/Honolulu', config: { schedule: { time: '15:00' } } },
+      ]);
+      render(<ReportsList />);
+      expect(await screen.findByTestId('report-row-rep-tokyo')).toHaveTextContent('Next: Jun 11, 9:00 AM (Asia/Tokyo)');
+      expect(screen.getByTestId('report-row-rep-la')).toHaveTextContent('Next: Jun 11, 9:00 AM (America/Los_Angeles)');
+      expect(screen.getByTestId('report-row-rep-hnl')).toHaveTextContent('Next: Jun 10, 3:00 PM (Pacific/Honolulu)');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives no time when the zone of the report is not known to this user', async () => {
+    mountWith([{ ...monthlyReport, scheduleTimezone: null }]);
+    render(<ReportsList />);
+    const row = await screen.findByTestId('report-row-rep-1');
+    expect(row).toHaveTextContent('time zone is not available');
+    expect(row).not.toHaveTextContent(/9:00/);
   });
 
   it('renders no next-run line for a one-time report', async () => {
     mountWith([oneTimeReport]);
-    render(<ReportsList onEdit={() => {}} onGenerate={() => {}} onDelete={() => {}} />);
+    render(<ReportsList />);
 
     await waitFor(() => expect(screen.getByText('One-off Alert Summary')).toBeInTheDocument());
     expect(screen.queryByText(/^Next: .+/)).not.toBeInTheDocument();
   });
 
-  it('shows the portal badge, offers open-latest, and hides mutation actions', async () => {
+  it('shows the portal badge, offers open-latest, and says why it cannot be changed', async () => {
     mountWith([{
       ...monthlyReport,
       portalSelfService: true,
@@ -87,18 +119,11 @@ describe('ReportsList schedule cell', () => {
       await screen.findByTestId(`report-portal-badge-${monthlyReport.id}`),
     ).toHaveTextContent('Visible in customer portal');
     // Read-only, not invisible: the MSP can still open what the customer sees.
-    expect(
-      screen.getByTestId(`report-open-latest-${monthlyReport.id}`),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId(`report-generate-${monthlyReport.id}`),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId(`report-delete-${monthlyReport.id}`),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId(`report-edit-${monthlyReport.id}`),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`report-actions-${monthlyReport.id}`));
+    expect(screen.getByTestId(`report-open-latest-${monthlyReport.id}`)).not.toHaveAttribute('aria-disabled');
+    for (const action of ['generate', 'edit', 'delete']) {
+      expect(screen.getByTestId(`report-${action}-${monthlyReport.id}`)).toHaveAttribute('aria-disabled', 'true');
+    }
   });
 
   // Pre-release sweep: "Open latest" on a report that never ran answered
@@ -109,10 +134,9 @@ describe('ReportsList schedule cell', () => {
 
     render(<ReportsList />);
 
-    expect(
-      await screen.findByTestId(`report-open-latest-empty-${monthlyReport.id}`),
-    ).toHaveTextContent('Not generated yet');
-    expect(screen.queryByTestId(`report-open-latest-${monthlyReport.id}`)).not.toBeInTheDocument();
-    expect(screen.queryByTestId(`report-generate-${monthlyReport.id}`)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId(`report-actions-${monthlyReport.id}`));
+    const item = screen.getByTestId(`report-open-latest-${monthlyReport.id}`);
+    expect(item).toHaveTextContent('Not generated yet');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
   });
 });

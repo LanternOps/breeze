@@ -138,10 +138,7 @@ func TestJournal_BindRunDiscardsAJournalFromAnotherJobOrBase(t *testing.T) {
 // job/base under the destination identity, and returns its snapshot id.
 func seedBoundJournal(t *testing.T, staging, identity, job, base string) string {
 	t.Helper()
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
+	journalDir := defaultTestJournal(t)
 	j, _, err := openSnapshotJournal(journalDir, identity, journalMaxAge)
 	if err != nil {
 		t.Fatal(err)
@@ -201,10 +198,8 @@ func TestRunBackupContext_JournalForAnotherDestinationIsDiscarded(t *testing.T) 
 	provider := newMockProvider()
 	mgr := serverOwnedManager(t, provider, []string{src}, "")
 	mgr.config.StagingDir = staging
-	journalDir, _ := resolveJournalDir(staging)
-	if err := os.MkdirAll(journalDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	journalDir := defaultTestJournal(t)
+
 	// A current-format journal at this destination's path that names a
 	// different storage identity.
 	header := journalHeader{SnapshotID: "snapshot-20260101T000000Z-bbbbbbbb", CreatedAt: time.Now().UTC(), Identity: "local|/elsewhere",
@@ -368,13 +363,8 @@ func TestRunBackupContext_OlderFormatJournalWarnsAndRunsFresh(t *testing.T) {
 	provider := newMockProvider()
 	mgr := serverOwnedManager(t, provider, []string{src}, "")
 	mgr.config.StagingDir = staging
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
-	if err := os.MkdirAll(journalDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	journalDir := defaultTestJournal(t)
+
 	identity := backupIdentity(provider, []string{src})
 	old := `{"snapshotId":"snapshot-old","createdAt":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","identity":` + jsonString(identity) + `}` + "\n"
 	if err := os.WriteFile(pathpkg.Join(journalDir, journalFileName(identity)), []byte(old), 0o600); err != nil {
@@ -427,7 +417,7 @@ func TestResume_StaleControlObjectsFromAnEarlierAttemptAreCleared(t *testing.T) 
 			})
 			// An earlier attempt of this snapshot id: a journal and a layout
 			// manifest in storage, no snapshot manifest.
-			journalDir, _ := resolveJournalDir(staging)
+			journalDir := defaultTestJournal(t)
 			j, _, err := openSnapshotJournal(journalDir, backupIdentity(provider, []string{src}), journalMaxAge)
 			if err != nil {
 				t.Fatal(err)

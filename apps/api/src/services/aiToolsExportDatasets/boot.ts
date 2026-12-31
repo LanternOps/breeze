@@ -8,6 +8,7 @@ import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { deviceBootMetrics } from '../../db/schema';
 import { STARTUP_ITEM_TYPES } from '../startupItems';
+import { startupItemName, startupItemPath } from '../startupItemsForAi';
 import {
   deviceIdIn,
   emptyExportPager,
@@ -45,9 +46,9 @@ function startupItemsForExport(orgId: string, value: unknown): Array<Record<stri
       // slashes (computeStartupItemId), so it carries the item's path; it is
       // exported only as a stable hash. `name` falls back to the path at ingest.
       itemKey: exportKey(orgId, item.itemId),
-      name: exportText(item.name, { paths: true }),
+      name: exportText(startupItemName(item.type, item.name, item.path), { paths: true }),
       type: exportEnum(item.type, STARTUP_ITEM_TYPES),
-      path: exportText(item.path, { paths: true }),
+      path: exportText(startupItemPath(item.type, item.path) || null, { paths: true }),
       enabled: asBoolean(item.enabled),
       cpuTimeMs: asNumber(item.cpuTimeMs),
       diskIoBytes: asNumber(item.diskIoBytes),

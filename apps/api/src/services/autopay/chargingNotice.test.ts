@@ -153,7 +153,7 @@ it.each(['old-outbox', 'cancelled', 'cleared-authority', 'new-generation', 'paus
   'cancels an obsolete queued notice (%s) before transport', async reason => {
     registerAutopayNoticeHandlers();
     const { responses } = dispatchResponses(reason);
-    h.responses.push(...responses, []);
+    h.responses.push(...responses, [], []); // the last: no notice stopped for more than 24 hours
     expect(await dispatchPendingBillingNotices()).toEqual({ sent: 0, failed: 0 });
     expect(h.send).not.toHaveBeenCalled(); expect(h.emit).not.toHaveBeenCalled();
     expect(h.writes.at(-1)).toMatchObject({ table: billingNoticeOutbox, values: { status: 'cancelled' } });
@@ -161,7 +161,7 @@ it.each(['old-outbox', 'cancelled', 'cleared-authority', 'new-generation', 'paus
 it('delivers a current notice and runs its registered acknowledgement handler', async () => {
   registerAutopayNoticeHandlers(); registerAutopayNoticeHandlers();
   const { queued, responses } = dispatchResponses('valid');
-  h.responses.push(...responses, [partner], [queued], [row], [row], [invoice], [schedule], [enrollment], [], [{ id: invoice.id }], []);
+  h.responses.push(...responses, [partner], [queued], [row], [row], [invoice], [schedule], [enrollment], [], [{ id: invoice.id }], [], []);
   expect(await dispatchPendingBillingNotices()).toEqual({ sent: 1, failed: 0 });
   expect(h.send).toHaveBeenCalledOnce(); expect(h.emit).toHaveBeenCalledOnce();
   expect(h.writes).toContainEqual({ table: invoiceAutopaySchedules, values: { state: 'scheduled', noticeSentAt: row.sentAt, collectOn: '2026-10-15' } });

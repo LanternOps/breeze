@@ -33,6 +33,7 @@ import { dispatchCommandToAgent } from '../../agentCommandRelay';
 import { captureException } from '../../sentry';
 import { CallerVerificationValidationError as Invalid } from '../errors';
 import type { CallerVerificationActionScope, VerificationRow } from '../types';
+import { withdrawCommand } from '../commandWithdrawal';
 import { workstationReadiness } from '../workstationCapabilities';
 import {
   CALLER_VERIFY_COMMAND,
@@ -173,16 +174,31 @@ export async function deliverWorkstation(verificationId: string): Promise<void> 
 
   // #8318 §6.4: to the agent_id read IN the claim, not `row.agentId` read
   // before it (a reattach or re-enroll may have committed since).
-  const outcome = await dispatchCommandToAgent(claim.agentId, { id: row.commandId, type: CALLER_VERIFY_COMMAND, payload });
+  const outcome = await dispatchCommandToAgent(
+    claim.agentId, { id: row.commandId, type: CALLER_VERIFY_COMMAND, payload }, { recordUnder: claim.recordUnder },
+  );
   if (outcome.status === 'sent' || outcome.status === 'indeterminate') {
     // Indeterminate: the frame may have reached the agent. Releasing it could
     // show a second prompt; the result or the expiry settles it instead.
     return;
   }
-  await system(() => releaseClaimedCommandDelivery(row.commandId, claim.executedAt), 'callerVerification.deliverWorkstation.release');
-  if (outcome.status === 'infrastructure_error') throw new Error(`caller_verify dispatch failed: ${outcome.message}`);
+  // The verification may have ended while the command was being sent: whoever ended it found no pending command to
+  // withdraw, so it is withdrawn here. The verification is locked first, so one that is cancelled just after this
+  // finds it. The next claim looks at the verification again (`partitionClaimable`).
+  const ended = await system(async () => {
+    const [verification] = await db.select({ status: v.status }).from(v).where(eq(v.id, verificationId)).limit(1).for('update');
+    await releaseClaimedCommandDelivery(row.commandId, claim.executedAt);
+    if (verification?.status === 'pending') return false;
+    await withdrawCommand(row.commandId, `caller_verification_${verification?.status ?? 'deleted'}`);
+    return true;
+  }, 'callerVerification.deliverWorkstation.release');
+  if (ended) return;
+  if (outcome.status === 'infrastructure_error' && outcome.reason !== 'not_recorded') {
+    throw new Error(`caller_verify dispatch failed: ${outcome.message}`);
+  }
   if (outcome.status === 'owner_mismatch') {
     console.warn('[callerVerification] workstation dispatch owner mismatch; released for heartbeat delivery', { verificationId });
   }
-  // offline / expired / owner_mismatch: a polling agent claims it on its next heartbeat.
+  // offline / expired / owner_mismatch, or no delivery record (#14978: only Redis was slow, the device is not at
+  // fault): the agent claims it on its next heartbeat, until the verification expires.
 }

@@ -15,8 +15,11 @@
  *    `get_event` on System or Setup resolves Tier-2 read-only, with no card.
  *    The gate classifies the call (aiChatEventLogsReadOnly.ts) and pins the
  *    parsed read on the context (`pinnedDeviceEventLogRead`); this handler then
- *    dispatches the pinned channel and fields, never the raw input. Every
- *    other channel, and MCP / agent runs, keep the approval.
+ *    dispatches the pinned channel and fields, never the raw input;
+ *  - in a Wisp chat whose grantor confirmed it, a read of a named log
+ *    (wisp/unattendedReads.ts UNATTENDED_EVENT_LOGS) resolves Tier 2 the same
+ *    way; there the SDK handler passes the classified call as the input.
+ *    Every other channel, and MCP / agent runs, keep the approval.
  *
  * Device scope is the central `deviceArgs` gate plus `verifyDeviceAccess`
  * (online required: the call waits on the agent). `aiExecuteCommand` applies

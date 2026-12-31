@@ -55,16 +55,50 @@ var errStagingReplaced = errors.New("staging file was replaced during the restor
 // published. On error the target is left as it was and no staging file
 // remains.
 func (s *attestedStager) restore(ctx context.Context, file manifestFile, targetPath string) (warnings, fidelity []string, err error) {
+	fidelity, err = s.stage(file, targetPath, func(f *os.File, stagingPath string) error {
+		dl := func(ctx context.Context, p providers.BackupProvider, key, dest string) error {
+			if err := integrity.DefaultDownloader(ctx, p, key, dest); err != nil {
+				return err
+			}
+			return sameFileAsHandle(f, dest)
+		}
+		want := integrity.Stored{Size: file.Size, SHA256: file.Checksum, Volatile: file.Volatile}
+		var err error
+		_, warnings, err = integrity.DownloadCheckedVia(ctx, dl, s.provider, file.BackupPath, stagingPath, want, s.e)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return warnings, fidelity, nil
+}
+
+// replaceLink puts a file of an unattested recovery in the place of a link.
+// The link stands until the file is complete, and is never written through.
+// written is the file that takes its place, nil if unknown.
+func (s *attestedStager) replaceLink(file manifestFile, targetPath string) (written os.FileInfo, fidelity []string, err error) {
+	fidelity, err = s.stage(file, targetPath, func(f *os.File, stagingPath string) error {
+		if err := s.provider.Download(file.BackupPath, stagingPath); err != nil {
+			return err
+		}
+		written, _ = f.Stat()
+		return sameFileAsHandle(f, stagingPath)
+	})
+	return written, fidelity, err
+}
+
+// stage fetches one object into a staging file and publishes it.
+func (s *attestedStager) stage(file manifestFile, targetPath string, fetch func(f *os.File, stagingPath string) error) (fidelity []string, err error) {
 	dir := filepath.Dir(targetPath)
 	s.sweep(dir)
 
 	stagingPath, err := integrity.StagingPath(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	f, err := createStagingFile(stagingPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create staging file: %w", err)
+		return nil, fmt.Errorf("create staging file: %w", err)
 	}
 	published := false
 	defer func() {
@@ -76,34 +110,26 @@ func (s *attestedStager) restore(ctx context.Context, file manifestFile, targetP
 		}
 	}()
 
-	dl := func(ctx context.Context, p providers.BackupProvider, key, dest string) error {
-		if err := integrity.DefaultDownloader(ctx, p, key, dest); err != nil {
-			return err
-		}
-		return sameFileAsHandle(f, dest)
-	}
-	want := integrity.Stored{Size: file.Size, SHA256: file.Checksum, Volatile: file.Volatile}
-	_, warnings, err = integrity.DownloadCheckedVia(ctx, dl, s.provider, file.BackupPath, stagingPath, want, s.e)
-	if err != nil {
-		return nil, nil, err
+	if err := fetch(f, stagingPath); err != nil {
+		return nil, err
 	}
 	if err := f.Sync(); err != nil {
-		return nil, nil, fmt.Errorf("flush staged object: %w", err)
+		return nil, fmt.Errorf("flush staged object: %w", err)
 	}
 
 	fidelity = applyStagedMetadata(f, targetPath, file)
 
 	if err := sameFileAsHandle(f, stagingPath); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := publishStaged(stagingPath, targetPath); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	published = true
 	if err := sameFileAsHandle(f, targetPath); err != nil {
-		return nil, nil, fmt.Errorf("publish restored object: %w", err)
+		return nil, fmt.Errorf("publish restored object: %w", err)
 	}
-	return warnings, fidelity, nil
+	return fidelity, nil
 }
 
 // publishStaged renames the staged file over targetPath. An existing target
@@ -117,6 +143,9 @@ func publishStaged(stagingPath, targetPath string) error {
 		return nil
 	}
 	prior, statErr := os.Lstat(targetPath)
+	if statErr == nil && prior.Mode()&os.ModeSymlink != 0 {
+		return replaceFolderLink(stagingPath, targetPath, err)
+	}
 	restored, clearErr := clearReadOnly(targetPath)
 	if clearErr != nil || !restored {
 		return fmt.Errorf("publish restored object: %w", err)
@@ -125,6 +154,23 @@ func publishStaged(stagingPath, targetPath string) error {
 	if err := os.Rename(stagingPath, targetPath); err != nil {
 		if statErr == nil {
 			_ = os.Chmod(targetPath, prior.Mode().Perm())
+		}
+		return fmt.Errorf("publish restored object: %w", err)
+	}
+	return nil
+}
+
+// replaceFolderLink publishes over a link that the rename refused to
+// replace: Windows does so for a link to a folder. The link goes first, and
+// comes back if the rename still fails. refused is the error of the rename.
+func replaceFolderLink(stagingPath, targetPath string, refused error) error {
+	leads, err := os.Readlink(targetPath)
+	if err != nil || os.Remove(targetPath) != nil {
+		return fmt.Errorf("publish restored object: %w", refused)
+	}
+	if err := os.Rename(stagingPath, targetPath); err != nil {
+		if back := os.Symlink(leads, targetPath); back != nil {
+			return fmt.Errorf("publish restored object: %w (the link that was there could not be put back: %v)", err, back)
 		}
 		return fmt.Errorf("publish restored object: %w", err)
 	}

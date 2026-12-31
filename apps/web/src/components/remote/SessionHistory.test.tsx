@@ -1,11 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionHistory, { normalizeRemoteSession } from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
 
-vi.mock('@/stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
 }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -14,7 +16,11 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     ok,
     status,
     statusText: ok ? 'OK' : 'ERROR',
-    json: vi.fn().mockResolvedValue(payload)
+    // The server sends totals with every answer.
+    json: vi.fn().mockResolvedValue({
+      stats: { totalSessions: 0, totalDurationSeconds: 0, avgDurationSeconds: 0, totalBytesTransferred: null },
+      ...(payload as object)
+    })
   }) as unknown as Response;
 
 describe('SessionHistory filter selects accessible name (#7156)', () => {
@@ -22,12 +28,11 @@ describe('SessionHistory filter selects accessible name (#7156)', () => {
     vi.clearAllMocks();
   });
 
-  it('gives the type/user/date filter selects a real accessible name', async () => {
+  it('gives the type and date filter selects a real accessible name', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [], pagination: { page: 1, limit: 100, total: 0 } }));
     render(<SessionHistory />);
 
     expect(await screen.findByRole('combobox', { name: 'Session type' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'User' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
   });
 });
@@ -63,7 +68,7 @@ describe('SessionHistory', () => {
     render(<SessionHistory />);
 
     await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/remote/sessions/history?limit=100');
+      expect(fetchWithAuthMock).toHaveBeenCalledWith('/remote/sessions/history?limit=25&page=1');
     });
 
     expect(await screen.findByText('host-1')).toBeTruthy();
@@ -192,6 +197,40 @@ describe('SessionHistory end reason (#10190)', () => {
     const row = screen.getByText('host-peer').closest('tr')!.textContent;
     expect(row).toMatch(/Connection closed/);
     expect(row).not.toMatch(/Device|dropped/i);
+  });
+
+  it('links the device of a session to its record without opening the session details', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [{ ...base, id: 's-link', device: { hostname: 'host-link', osType: 'linux' } }],
+        pagination: { page: 1, limit: 100, total: 1 }
+      })
+    );
+    const onViewDetails = vi.fn();
+    render(<SessionHistory onViewDetails={onViewDetails} />);
+
+    const link = await screen.findByRole('link', { name: 'host-link' });
+    expect(link).toHaveAttribute('href', `/devices/${base.deviceId}`);
+    expect(screen.getByText('linux')).toBeInTheDocument();
+    fireEvent.click(link);
+    expect(onViewDetails).not.toHaveBeenCalled();
+  });
+
+  it('shows the device display name (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [
+          { ...base, id: 's-named', device: { hostname: 'host-named', displayName: 'Front Desk PC', osType: 'linux' } },
+          { ...base, id: 's-plain', deviceId: 'device-2', device: { hostname: 'host-plain', displayName: null, osType: 'linux' } }
+        ],
+        pagination: { page: 1, limit: 100, total: 2 }
+      })
+    );
+    render(<SessionHistory />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', `/devices/${base.deviceId}`);
+    expect(screen.getByRole('link', { name: 'host-plain' })).toBeInTheDocument();
+    expect(screen.getByText('host-named')).toHaveAttribute('title', 'host-named');
   });
 
   it('normalizeRemoteSession maps errorMessage, defaulting to null', () => {

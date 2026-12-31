@@ -83,6 +83,7 @@ describe('PsaCompanyImport provider capability gate', () => {
           { id: 'c-jira', provider: 'jira', name: 'Jira Prod', status: 'active' },
           { id: 'c-cw', provider: 'connectwise', name: 'Acme CW', status: 'active' },
         ]}
+        onEdit={vi.fn()}
         onImportCompanies={vi.fn()}
       />,
     );

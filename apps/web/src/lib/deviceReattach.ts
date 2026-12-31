@@ -63,6 +63,12 @@ export interface ReinstallCandidatesView {
     deviceId: string;
     parked: boolean;
     rebindSupported: boolean;
+    /**
+     * A deploy key parked the source, now or before it was assigned out. A
+     * hint-only reattach of it needs a full partner admin (§9.3). Absent from
+     * an API that predates the field: read as key-parked.
+     */
+    keyParked?: boolean;
   };
   candidates: ReattachCandidate[];
   /** A possible reinstall exists that this viewer is not shown: it awaits partner review. */

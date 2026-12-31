@@ -110,6 +110,8 @@ vi.mock('./alertCooldown', () => ({
   isFlapping: isFlappingMock,
 }));
 
+// Nothing preloaded: the rule lookup reads through this file's db mock (#14571).
+vi.mock('./alertEvaluationPolicySet', () => ({ loadAlertEvaluationPolicies: vi.fn(async () => undefined) }));
 vi.mock('./featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
@@ -117,6 +119,8 @@ vi.mock('./featureConfigResolver', () => ({
 
 vi.mock('./eventBus', () => ({ publishEvent: vi.fn(() => Promise.resolve()) }));
 vi.mock('./sentry', () => ({ captureException: captureExceptionMock }));
+// The sweep eligibility re-check has its own suite (alertService.sweepEligibility.test.ts).
+vi.mock('./alertSweepEligibility', () => ({ isDeviceEligibleForAlertEvaluation: vi.fn(async () => true) }));
 vi.mock('./deviceSiteResolver', () => ({ resolveDeviceSiteId: vi.fn(() => Promise.resolve('site-1')) }));
 vi.mock('../jobs/alertCorrelation', () => ({ enqueueAlertCorrelation: vi.fn(() => Promise.resolve('job-1')) }));
 // #10926 — create stages `alert.triggered` on the row and hands the id to the

@@ -8,7 +8,7 @@ function setup(overrides: Partial<Draft> = {}) {
   const draft: Draft = { ...draftFrom(null, { ownerScope: 'organization', kind: 'helpdesk' }), ...overrides };
   const patch = vi.fn();
   render(
-    <WhatItDoesStep draft={draft} patch={patch} catalog={null} ceiling={null} catalogLoading={false} />,
+    <WhatItDoesStep draft={draft} patch={patch} catalog={null} ceiling={null} ceilingState="loading" catalogLoading={false} />,
   );
   return { patch };
 }

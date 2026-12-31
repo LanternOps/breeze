@@ -188,6 +188,15 @@ func (e *amfEncoder) Flush() error {
 	return e.ForceKeyframe()
 }
 
+// DropOldPictures implements optionalOldPictures. AMF returns each frame with
+// the next one, so the last frame is still inside. The encoder starts again with
+// the next frame, as it does for the new capturer's D3D11 device anyway.
+func (e *amfEncoder) DropOldPictures() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.shutdown()
+}
+
 // --- optionalStallDetector interface ---
 
 func (e *amfEncoder) IsPermanentlyStalled() bool {
@@ -201,7 +210,9 @@ func (e *amfEncoder) AdvanceStallDetection() {
 	defer e.mu.Unlock()
 	// Called from the capture loop during idle periods. If we have pending
 	// nil outputs, check whether we should attempt recovery now.
-	if e.consecutiveNilOutputs >= amfStallThreshold {
+	// Without an encoder component (before the first frame, or after
+	// DropOldPictures) there is nothing to recover.
+	if e.inited && e.consecutiveNilOutputs >= amfStallThreshold {
 		e.attemptStallRecovery()
 	}
 }

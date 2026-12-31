@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -5,6 +6,7 @@ import type { DeviceVolumeHistoryResponse } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../../lib/cancellableRequest';
 import { parseDeviceVolumeHistoryResponse, STORAGE_RANGES, utcToday, type StorageRange } from './storageCardModel';
+import { useTabFilters } from '../useTabFilters';
 import StorageVolumeBlock from './StorageVolumeBlock';
 
 type Props = {
@@ -18,13 +20,6 @@ type LoadState =
   | { status: 'error' }
   | { status: 'loaded'; response: DeviceVolumeHistoryResponse };
 
-// Short range labels are literals, as in DevicePerformanceGraphs; "All" is translated.
-const SHORT_RANGE_LABELS: Record<Exclude<StorageRange, 'all'>, string> = { '30d': '30d', '90d': '90d', '1y': '1y' };
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-}
-
 /**
  * Per-volume space in use over time with a projected full date (disk space
  * over time, #13090). Lives on the device Performance tab; a failed history
@@ -32,7 +27,8 @@ function prefersReducedMotion(): boolean {
  */
 export default function DeviceStorageCard({ deviceId, focused = false }: Props) {
   const { t } = useTranslation('devices');
-  const [range, setRange] = useState<StorageRange>('90d');
+  const [filters, setFilters] = useTabFilters('performance', { perfRange: '24h', storageRange: '90d' });
+  const range: StorageRange = STORAGE_RANGES.find((r) => r === filters.storageRange) ?? '90d';
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const rootRef = useRef<HTMLElement>(null);
   const requestRef = useRef<CancellableRequest | null>(null);
@@ -75,7 +71,7 @@ export default function DeviceStorageCard({ deviceId, focused = false }: Props) 
     }
     if (scrolledForFocusRef.current || state.status === 'loading') return;
     scrolledForFocusRef.current = true;
-    rootRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    if (rootRef.current) scrollWithinNearest(rootRef.current, { block: 'start', behavior: 'smooth' });
   }, [focused, state.status]);
 
   const today = utcToday();
@@ -87,21 +83,21 @@ export default function DeviceStorageCard({ deviceId, focused = false }: Props) 
           <HardDrive className="h-4 w-4 text-muted-foreground" />
           <h2 className="text-lg font-semibold">{t('deviceStorageCard.title')}</h2>
         </div>
-        <div className="flex items-center gap-2" role="group" aria-label={t('deviceStorageCard.rangeAria')}>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('deviceStorageCard.rangeAria')}>
           {STORAGE_RANGES.map((option) => (
             <button
               key={option}
               type="button"
               data-testid={`device-storage-range-${option}`}
               aria-pressed={range === option}
-              onClick={() => setRange(option)}
+              onClick={() => setFilters({ storageRange: option })}
               className={`rounded-md border px-3 py-1.5 text-sm font-medium transition ${
                 range === option
                   ? 'border-primary bg-primary/10 text-primary'
                   : 'border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground'
               }`}
             >
-              {option === 'all' ? t('deviceStorageCard.rangeAll') : SHORT_RANGE_LABELS[option]}
+              {option === 'all' ? t('deviceStorageCard.rangeAll') : t(/* i18n-dynamic */ `deviceStorageCard.range.${option}`)}
             </button>
           ))}
         </div>

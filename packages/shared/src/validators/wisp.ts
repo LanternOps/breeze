@@ -30,6 +30,11 @@ export type ListLinksToolInput = z.infer<typeof listLinksToolSchema>;
 
 export const threadLinkParamsSchema = z.object({ id: z.guid(), linkId: z.guid() });
 
+/** Longest text one `POST /wisp/thread/:id/mentions` reads. */
+export const WISP_MENTIONS_TEXT_MAX = 40_000;
+/** `POST /wisp/thread/:id/mentions` body: text Wisp wrote, to find the objects it names. */
+export const wispMentionsBodySchema = z.object({ text: z.string().min(1).max(WISP_MENTIONS_TEXT_MAX) }).strict();
+
 /** `PUT /wisp/partner-settings` body. Not `partnerSettingsSchema`: that name is the `partners.settings` jsonb contract in apps/api/src/routes/orgs.ts. */
 export const wispPartnerSettingsSchema = z.object({ enabled: z.boolean() }).strict();
 export type WispPartnerSettingsInput = z.infer<typeof wispPartnerSettingsSchema>;

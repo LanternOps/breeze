@@ -4,8 +4,18 @@ export type DeviceOption = {
   displayName: string | null;
   osType: string;
   status: string;
+  /** The end of the maintenance lease (ISO 8601), null without one; see `shownDeviceStatus`. */
+  maintenanceUntil?: string | null;
   siteId: string | null;
   siteName: string | null;
+};
+
+/** What an answer adds to a number of devices when it is asked for the owner of a target (`owner`). */
+export type DeviceTargetCount = {
+  /** Organizations that hold at least one of the counted devices. */
+  organizationCount: number;
+  /** The caller sees only part of what the target covers: the number is a lower bound. */
+  partial: boolean;
 };
 
 export type DeviceOptionPage = {
@@ -16,5 +26,5 @@ export type DeviceOptionPage = {
     total: number;
     hasMore: boolean;
     observedAt: string;
-  };
+  } & Partial<DeviceTargetCount>;
 };

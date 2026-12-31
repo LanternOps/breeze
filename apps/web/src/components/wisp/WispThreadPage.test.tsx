@@ -22,7 +22,7 @@ vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (sel: (s: unknown) => unknown) => sel({ organizations: [{ id: 'org-a', name: 'Greenwood' }] }),
 }));
 // Wide viewport by default: the rail sits in the aside beside the column.
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
 vi.mock('@/lib/wispConcernsApi', () => ({ loadWispConcerns: (...a: unknown[]) => h.loadWispConcerns(...a) }));
 vi.mock('./wispActivity', () => ({ fetchWispActivity: (...a: unknown[]) => h.fetchActivity(...a) }));
 vi.mock('./WispRail', () => ({
@@ -199,6 +199,55 @@ describe('WispThreadPage (W06 T7, W01 T13 companion layout)', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(h.fetchWithAuth.mock.calls.length).toBe(calls + 1));
+  });
+
+  describe('the live activity cannot be read', () => {
+    const strip = () => screen.getByTestId('wisp-rail-strip-state');
+
+    it('says so instead of showing an idle Wisp, and clears it with the next good read', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      h.wide = false;
+      h.fetchActivity.mockRejectedValue(new Error('activity down'));
+      render(<WispThreadPage threadId="t1" />);
+      await screen.findByTestId('wisp-rail-strip');
+      expect(strip()).toHaveTextContent("Couldn't read what Wisp is checking now");
+      h.fetchActivity.mockResolvedValue({ items: [], nextCursor: null, current: null });
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      await waitFor(() => expect(strip()).toHaveTextContent('Active'));
+      expect(strip()).not.toHaveTextContent("Couldn't read");
+      error.mockRestore();
+    });
+
+    it('passes it to the rail and does not reload the panes as if a check had ended', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const live = { orgId: 'org-a', orgName: 'Greenwood', startedAt: '2026-10-24T17:59:00.000Z' };
+      h.fetchActivity.mockResolvedValue({ items: [], nextCursor: null, current: live });
+      render(<WispThreadPage threadId="t1" />);
+      await screen.findByTestId('wisp-rail');
+      expect(lastRail()).toMatchObject({ current: live, currentUnread: false });
+      const key = lastRail().activityKey;
+      h.fetchActivity.mockRejectedValue(new Error('activity down'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(lastRail()).toMatchObject({ current: null, currentUnread: true, activityKey: key });
+      // The next good read finds the check over: now the panes reload.
+      h.fetchActivity.mockResolvedValue({ items: [], nextCursor: null, current: null });
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      await waitFor(() => expect(lastRail().activityKey).not.toBe(key));
+      expect(lastRail()).toMatchObject({ currentUnread: false });
+      error.mockRestore();
+    });
+
+    it.each(['paused', 'revoked', 'expired'])('a %s grant checks nothing, so its status is all it says', async (status) => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      h.fetchWithAuth.mockResolvedValue(res(200, payload({ grant: { status } })));
+      h.fetchActivity.mockRejectedValue(new Error('409'));
+      render(<WispThreadPage threadId="t1" />);
+      await screen.findByTestId('wisp-rail');
+      expect(lastRail()).toMatchObject({ currentUnread: false });
+      error.mockRestore();
+    });
   });
 
   // #10104: the concerns and activity panes load once per refresh key. A

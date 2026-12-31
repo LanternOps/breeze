@@ -82,6 +82,7 @@ import { assertDeviceExecuteAllowed } from '../partnerTrust.commands';
 import {
   assertOemRunAllowedForActor,
   dispatchOemUpdateRelease,
+  type OemReleaseRefusal,
   dispatchOemUpdateRun,
   type OemDispatchInput,
 } from './dispatch';
@@ -272,6 +273,7 @@ describe('dispatchOemUpdateRun: org binding', () => {
       ['device_offline', 'offline'],
       ['device_decommissioned', 'decommissioned'],
       ['device_pending_assignment', 'parked'],
+      ['tenant_inactive', 'tenant_inactive'],
       ['trust_denied', 'trust_denied'],
     ] as const;
     for (const [code, refusal] of cases) {
@@ -296,7 +298,8 @@ describe('dispatchOemUpdateRun: categories', () => {
     expect(isLaneOpen).toHaveBeenCalledWith('dell', { deviceId: DEVICE_ID });
   });
 
-  it('bios and firmware are dropped without a reboot Breeze controls', async () => {
+  it('bios and firmware are dropped without a reboot Breeze controls (HP)', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
     const res = await dispatchOemUpdateRun(input({
       requestedCategories: ['bios', 'firmware', 'driver'],
       rebootControlled: false,
@@ -307,6 +310,7 @@ describe('dispatchOemUpdateRun: categories', () => {
   });
 
   it('reports only what was open and dropped for the reboot, never a closed gate', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
     vi.mocked(openCategoriesForLane).mockReturnValue(['bios', 'driver']);
     const res = await dispatchOemUpdateRun(input({
       requestedCategories: ['bios', 'firmware', 'driver', 'application'],
@@ -327,6 +331,28 @@ describe('dispatchOemUpdateRun: categories', () => {
 
   it('only bios without a reboot Breeze controls has nothing to send', async () => {
     await expectRefusal('no_open_categories', { requestedCategories: ['bios'], rebootControlled: false });
+  });
+
+  // Decision 2026-12-20 (#14673): the Dell tool restarts the device by itself when
+  // nobody is signed in, so every Dell category needs a restart Breeze controls.
+  it.each(['bios', 'firmware', 'driver', 'application'] as const)(
+    'a Dell run without a reboot Breeze controls sends nothing: %s alone',
+    async (category) => {
+      await expectRefusal('no_open_categories', { requestedCategories: [category], rebootControlled: false });
+    },
+  );
+
+  it('a Dell run without a reboot Breeze controls sends nothing for every category at once', async () => {
+    await expectRefusal('no_open_categories', {
+      requestedCategories: ['bios', 'firmware', 'driver', 'application'],
+      rebootControlled: false,
+    });
+  });
+
+  it('a Dell run with a reboot Breeze controls sends drivers and applications', async () => {
+    const res = await dispatchOemUpdateRun(input({ requestedCategories: ['driver', 'application'], rebootControlled: true }));
+    expect(res).toMatchObject({ ok: true, categories: ['driver', 'application'], skippedCategories: [] });
+    expect(sentPayload()).toMatchObject({ lane: 'dell', rebootControlled: true });
   });
 
   it('a duplicate request is sent once', async () => {
@@ -551,6 +577,38 @@ describe('dispatchOemUpdateRelease', () => {
     await expectReleaseRefusal('ephemeral');
     state.device = { ...eligibleDevice(), orgType: 'unassigned_pool' };
     await expectReleaseRefusal('parked');
+  });
+
+  it('maps the enqueue seam refusals, including a tenant that is not active', async () => {
+    // Every release refusal is named here, so a new one must be added on purpose.
+    const releaseRefusals: Record<OemReleaseRefusal, true> = {
+      agent_too_old: true,
+      ephemeral: true,
+      parked: true,
+      offline: true,
+      not_applicable: true,
+      device_not_found: true,
+      decommissioned: true,
+      trust_denied: true,
+      cancelled_at_claim: true,
+      tenant_inactive: true,
+      release_in_flight: true,
+    };
+    expect(Object.keys(releaseRefusals)).toContain('tenant_inactive');
+    const cases = [
+      ['device_not_found', 'device_not_found'],
+      ['device_offline', 'offline'],
+      ['device_decommissioned', 'decommissioned'],
+      ['device_pending_assignment', 'parked'],
+      ['tenant_inactive', 'tenant_inactive'],
+      ['trust_denied', 'trust_denied'],
+      ['backup_helper_update_required', 'not_applicable'],
+      ['bitlocker_suspend_not_allowed', 'not_applicable'],
+    ] as const;
+    for (const [code, refusal] of cases) {
+      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({ ok: false, code, error: 'x' });
+      await expect(release()).resolves.toEqual({ ok: false, refusal });
+    }
   });
 
   it('an existing pending or sent release is release_in_flight, after the per-device lock', async () => {

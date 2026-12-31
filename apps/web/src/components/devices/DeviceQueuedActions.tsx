@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
 import "../../lib/i18n";
 
 type QueuedCommand = {
@@ -55,6 +57,8 @@ function humanizeCommandType(type: string): string {
 // in flight, so there's no empty-frame flash on every device page load.
 export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsProps) {
   const { t } = useTranslation("devices");
+  // UX gate; cancel and mark-failed both require devices.execute.
+  const canExecute = usePermissions().can("devices", "execute");
   const [rows, setRows] = useState<QueuedCommand[]>([]);
   const [loaded, setLoaded] = useState(false);
   // A load FAILURE (non-401 HTTP error, thrown fetch, bad body) is not the
@@ -73,9 +77,10 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
 
   // The running commands are supplementary: a failure to load them hides the
   // hold banner but must not turn the queued list itself into an error state.
-  const loadRunning = useCallback(async () => {
+  const loadRunning = useCallback(async (outdated: () => boolean) => {
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=sent&limit=50`);
+      if (outdated()) return;
       if (!res.ok) {
         if (res.status !== 401) {
           console.error(`[DeviceQueuedActions] failed to load running commands: HTTP ${res.status}`);
@@ -84,17 +89,24 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         return;
       }
       const json = await res.json();
+      if (outdated()) return;
       setRunningRows(Array.isArray(json?.data) ? json.data : []);
     } catch (err) {
+      if (outdated()) return;
       console.error('[DeviceQueuedActions] failed to load running commands', err);
       setRunningRows([]);
     }
   }, [deviceId]);
 
+  // The newest read wins: a command can be queued while the first one is on its way.
+  const newestRead = useRef(0);
   const load = useCallback(async () => {
+    const read = ++newestRead.current;
+    const outdated = () => read !== newestRead.current;
     setLoadError(false);
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=pending&limit=50`);
+      if (outdated()) return;
       if (res.status === 401) {
         return;
       }
@@ -106,21 +118,24 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         return;
       }
       const json = await res.json();
+      if (outdated()) return;
       const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
       setRows(data);
       if (data.some((row) => POWER_COMMAND_TYPES.has(row.type))) {
-        await loadRunning();
+        await loadRunning(outdated);
+        if (outdated()) return;
       } else {
         setRunningRows([]);
       }
       setNow(Date.now());
     } catch (err) {
+      if (outdated()) return;
       console.error('[DeviceQueuedActions] failed to load pending commands', err);
       setLoadError(true);
       setRows([]);
       setRunningRows([]);
     } finally {
-      setLoaded(true);
+      if (!outdated()) setLoaded(true);
     }
   }, [deviceId, loadRunning]);
 
@@ -131,6 +146,14 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     setRunningRows([]);
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const onQueued = (event: Event) => {
+      if ((event as CustomEvent<{ deviceId: string }>).detail.deviceId === deviceId) void load();
+    };
+    window.addEventListener(COMMAND_QUEUED_EVENT, onQueued);
+    return () => window.removeEventListener(COMMAND_QUEUED_EVENT, onQueued);
+  }, [deviceId, load]);
 
   const heldPowerRow = rows.find((row) => POWER_COMMAND_TYPES.has(row.type));
   // The barrier counts only running commands for the SAME target role
@@ -242,7 +265,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                       command: humanizeCommandType(running.type),
                       minutes,
                     })}
-                    {!eligible && (
+                    {!eligible && canExecute && (
                       <>
                         {" "}
                         {t("queuedActions.powerHold.markFailedIn", {
@@ -251,7 +274,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                       </>
                     )}
                   </p>
-                  {eligible && (
+                  {eligible && canExecute && (
                     <button
                       type="button"
                       data-testid="power-hold-mark-failed"
@@ -306,15 +329,17 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                data-testid="queued-action-cancel"
-                onClick={() => handleCancel(row.id)}
-                disabled={cancellingIds.has(row.id)}
-                className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
-              >
-                {t("queuedActions.cancel")}
-              </button>
+              {canExecute && (
+                <button
+                  type="button"
+                  data-testid="queued-action-cancel"
+                  onClick={() => handleCancel(row.id)}
+                  disabled={cancellingIds.has(row.id)}
+                  className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  {t("queuedActions.cancel")}
+                </button>
+              )}
             </li>
           ))}
         </ul>

@@ -40,6 +40,7 @@ vi.mock('../../lib/errorReporting', () => ({ reportInternalError: vi.fn() }));
 vi.mock('../../lib/analytics', () => ({ track: vi.fn() }));
 // #8211: location UI pulls expo-location (and so `expo`, which needs RN's __DEV__
 // global) into the graph. Neither is under test here.
+vi.mock('./ParkedEntries', () => ({ ParkedEntries: () => null }));
 vi.mock('./SitePinButton', () => ({ SitePinButton: () => null }));
 vi.mock('../settings/LocationExplainerCard', () => ({ LocationExplainerCard: () => null }));
 import { TimesheetScreen } from './TimesheetScreen';

@@ -81,12 +81,14 @@ trustAccessPublicRoutes.post('/requests', async (c) => {
   // The same 202 whether a request was recorded, merged into an unconfirmed one, or ignored: the response never
   // says whether an address was used before, or whether the request was kept.
   //  - nothing to record (no access flow, NDA not accepted) → 202, and no page budget is spent on it;
-  //  - the per-address budget is spent → 202 with nothing sent (a 429 here would say "this address was used");
+  //  - the per-address budget of this page is spent → 202 with nothing sent (a 429 here would say "this address
+  //    was used"); it is held per page, so requests on one page never silence the address on another;
   //  - the per-page budget (spent only by requests that are recorded) → 429; it says nothing about any address.
+  //    It is held per source, so one network spending its share on a page leaves that page open to everyone else.
   // Every limiter runs outside a DB context (admit's system context has closed).
   if (!acceptsAccessRequest(admitted.payload, input.ndaAccepted)) return accepted();
-  if (await limited(`req:email:${sha256(input.email)}`, 3, DAY)) return accepted();
-  if (await limited(`req:page:${input.partnerSlug}/${input.orgSlug ?? ''}`, 30, DAY)) return tooMany(c);
+  if (await limited(`req:email:${admitted.resolved.pageId}:${sha256(input.email)}`, 3, DAY)) return accepted();
+  if (await limited(`req:page:${admitted.resolved.pageId}:src:${ipKey(c)}`, 30, DAY)) return tooMany(c);
   await createAccessRequest(input, admitted.resolved, admitted.payload, new Date());
   return accepted();
 });

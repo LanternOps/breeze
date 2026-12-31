@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  credentialIdentityChanged,
   destinationSetGainedMembers,
   launcherTemplateOriginChanged,
   settingsSecretWouldFollowNewOrigin,
@@ -288,5 +289,21 @@ describe('settingsSecretWouldFollowNewOrigin — remote-access launcher password
 
   it('is false for a new provider id (no stored password to carry)', () => {
     expect(check([provider({ id: 'new', urlTemplate: otherHost, password: '********' })])).toBe(false);
+  });
+});
+
+describe('credentialIdentityChanged', () => {
+  const stored = { tenantId: 'AAAA', clientId: 'app-1' };
+  it.each([
+    ['the same identity, written in another case or with spaces', { tenantId: ' aaaa ', clientId: 'APP-1' }, false],
+    ['another first field', { tenantId: 'bbbb', clientId: 'app-1' }, true],
+    ['another second field', { tenantId: 'AAAA', clientId: 'app-2' }, true],
+    ['a missing field', { tenantId: 'AAAA', clientId: undefined }, true],
+  ])('%s', (_name, next, changed) => {
+    expect(credentialIdentityChanged(stored, next, ['tenantId', 'clientId'])).toBe(changed);
+  });
+
+  it('is a change when nothing comparable is stored', () => {
+    expect(credentialIdentityChanged({ email: null }, { email: '' }, ['email'])).toBe(true);
   });
 });

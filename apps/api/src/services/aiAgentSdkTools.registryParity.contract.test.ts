@@ -35,6 +35,7 @@ import { getAllRegisteredToolNamesIncludingHidden, getToolTier, getToolAlwaysLoa
 import { HUMAN_ONLY_TOOLS } from './aiToolExposure';
 import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
 import { MAX_GROUP_RULE_CONDITIONS } from './aiToolSchemasFleet';
+import { unknownToolArgsRefusal } from './aiSdkToolArgGuard';
 
 /**
  * Pure check extracted so the "HUMAN_ONLY_TOOLS entries are valid" rule can be
@@ -298,14 +299,14 @@ const W01_READ_TOOLS = [
   'query_analytics', 'query_backup_sla', 'query_c2c_jobs', 'query_compliance_policies', 'query_hyperv_vms',
   'query_mssql_instances', 'query_webhooks', 'search_c2c_items', 'search_script_library',
   // Held until their route-permission parity fixes landed.
-  'generate_incident_report', 'get_browser_security', 'get_compliance_status', 'get_dr_execution_status',
+  'generate_incident_report', 'get_compliance_status', 'get_dr_execution_status',
   'get_dr_plan_details', 'get_executive_summary', 'get_incident_timeline', 'get_sensitive_data_overview',
   'query_backups', 'query_c2c_connections', 'query_custom_fields', 'query_dr_plans', 'query_psa_status',
   'query_vaults',
 ] as const;
 
 describe('W01 read-only wiring (#6755)', () => {
-  it('has 42 entries', () => expect(new Set(W01_READ_TOOLS).size).toBe(42));
+  it('has 41 entries', () => expect(new Set(W01_READ_TOOLS).size).toBe(41));
 
   it.each(W01_READ_TOOLS)('%s is tier 1 in both maps, declared, and its SDK shape keys equal toolInputSchemas', (name) => {
     expect(TOOL_TIERS[name as keyof typeof TOOL_TIERS]).toBe(1);
@@ -324,7 +325,7 @@ describe('W01 read-only wiring (#6755)', () => {
 const W04_WRITE_TOOLS = [
   'execute_containment', 'create_incident', 'collect_evidence', 'request_elevation', 'revoke_elevation',
   'create_remote_session', 'manage_processes', 'manage_scheduled_tasks', 'registry_operations',
-  'trigger_agent_restart', 'trigger_agent_upgrade', 'manage_software_policy', 'manage_browser_policy',
+  'trigger_agent_restart', 'trigger_agent_upgrade', 'manage_software_policy',
   'manage_peripheral_policy', 'remediate_sensitive_data', 'remediate_software_violation',
   'assign_security_training', 'configure_network_baseline', 'acknowledge_network_device',
 ] as const;
@@ -672,6 +673,26 @@ describe('SDK action enum === registry action enum (#10161)', () => {
 
   it('KNOWN_SDK_ACTION_ENUM_DRIFT has no stale entries — the list may only shrink', () => {
     expect([...KNOWN_SDK_ACTION_ENUM_DRIFT].sort()).toEqual(actionEnumDrift().filter((n) => KNOWN_SDK_ACTION_ENUM_DRIFT.has(n)));
+  });
+});
+
+// #9853 gave file_operations a permanent delete behind the same Tier 3 approval,
+// and its description tells the model to pass it, but the chat shape never
+// declared the key: every chat call that followed the advice was refused as an
+// unknown argument, so no file tool in chat could delete a named file for good.
+describe('file_operations permanent survives the chat shape (#9853, #11287)', () => {
+  it('is declared, is accepted by the argument guard, and is not stripped', () => {
+    const shape = declaredToolsByName().get('file_operations')!.inputSchema as z.ZodRawShape;
+    const call = { deviceId: '11111111-1111-4111-8111-111111111111', action: 'delete', path: '/home/dana/a.iso', permanent: true };
+    expect(unknownToolArgsRefusal(z.object(shape), call)).toBeNull();
+    expect(z.object(shape).parse(call)).toEqual(call);
+    expect(z.object(shape).safeParse({ ...call, permanent: 'yes' }).success).toBe(false);
+  });
+
+  it('still needs a supervised Tier 3 approval that says it cannot be restored', () => {
+    const verdict = checkGuardrails('file_operations', { action: 'delete', path: '/home/dana/a.iso', permanent: true });
+    expect(verdict).toMatchObject({ tier: 3, requiresApproval: true, approvalScope: 'supervised' });
+    expect(verdict.description).toMatch(/permanent, cannot be restored/);
   });
 });
 

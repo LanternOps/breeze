@@ -5,10 +5,8 @@ package agentapp
 import (
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/config"
@@ -615,57 +613,38 @@ func ensureDarwinBreezeGroup() error {
 	return nil
 }
 
-// ensureDarwinBreezeGroupConsoleMembers adds every logged-in GUI user to the
-// breeze group so their desktop helper can dial the 0660 root:breeze IPC socket.
+// ensureDarwinBreezeGroupConsoleMembers puts every account with a graphical
+// login session in the breeze group so its desktop helper can dial the 0660
+// root:breeze IPC socket. The rule is sessionbroker.ReconcileIPCGroupMembers,
+// shared with the daemon and (in shell) the installers. This one-shot command
+// does not remove anyone: a removal needs two complete answers some minutes
+// apart in one process, which only the daemon sees.
 //
-// Non-fatal by design: failing the whole install because one console user could
-// not be resolved would be worse than an install that works for everyone else,
-// and the daemon retries this on every helper (re)start anyway.
+// Non-fatal by design: failing the whole install because one account could not
+// be resolved would be worse than an install that works for everyone else, and
+// the daemon re-applies this on every helper (re)start anyway.
 func ensureDarwinBreezeGroupConsoleMembers() {
-	for _, username := range darwinConsoleUsernames() {
-		added, err := sessionbroker.EnsureIPCGroupMember(username)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not add %s to the %s group (%v); that user's desktop helper will be denied the agent socket\n",
-				username, sessionbroker.IPCGroupName, err)
-			continue
-		}
-		if added {
-			fmt.Printf("Added %s to the %s group for desktop-helper socket access\n", username, sessionbroker.IPCGroupName)
-		}
-	}
-}
-
-// darwinConsoleUsernames lists the usernames with a GUI (loginwindow) session,
-// excluding root and system/service accounts.
-func darwinConsoleUsernames() []string {
-	out, err := procspawn.Command("ps", "-axo", "uid=,comm=").Output()
+	res, err := sessionbroker.ReconcileIPCGroupMembersOnHost()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not enumerate GUI sessions for %s group membership: %v\n",
+		fmt.Fprintf(os.Stderr, "Warning: could not read the graphical login sessions for %s group membership: %v\n",
 			sessionbroker.IPCGroupName, err)
-		return nil
+		return
 	}
-	var names []string
-	seen := map[string]bool{}
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) < 2 {
-			continue
-		}
-		if !strings.Contains(strings.ToLower(fields[len(fields)-1]), "loginwindow") {
-			continue
-		}
-		uid, err := strconv.Atoi(fields[0])
-		// macOS assigns human accounts UIDs from 500 up; below that are system
-		// and service accounts, which never run a Breeze desktop helper.
-		if err != nil || uid < 500 {
-			continue
-		}
-		u, err := user.LookupId(fields[0])
-		if err != nil || seen[u.Username] {
-			continue
-		}
-		seen[u.Username] = true
-		names = append(names, u.Username)
+	for _, name := range res.Added {
+		fmt.Printf("Added %s to the %s group for desktop-helper socket access\n", name, sessionbroker.IPCGroupName)
 	}
-	return names
+	for _, name := range res.Removed {
+		fmt.Printf("Removed %s from the %s group: no graphical login session\n", name, sessionbroker.IPCGroupName)
+	}
+	for _, o := range res.Refused {
+		fmt.Fprintf(os.Stderr, "Warning: uid %d has a graphical login session but cannot join the %s group (%s); its desktop helper will be refused the agent socket\n",
+			o.UID, sessionbroker.IPCGroupName, o.Reason)
+	}
+	for _, uid := range res.Unconfirmed {
+		fmt.Fprintf(os.Stderr, "Warning: the session list names uid %d, for whom launchd holds no graphical session; not adding it to the %s group\n",
+			uid, sessionbroker.IPCGroupName)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintf(os.Stderr, "Warning: %v\n", w)
+	}
 }

@@ -177,6 +177,25 @@ describe('recordStripePayment', () => {
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'payment.recorded' }));
   });
 
+  it.each([
+    ['ahead of UTC: the invoice already carries the next day', '2027-01-01', undefined, '2027-01-01'],
+    ['the invoice is older than the payment', '2026-12-01', undefined, '2026-12-31'],
+    ['a day given by the caller', '2027-01-01', '2026-12-30', '2027-01-01'],
+    ['no issue day stored', null, undefined, '2026-12-31'],
+  ])('the payment day is never before the issue day: %s', async (_name, issueDate, receivedAt, expected) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T20:00:00Z') });
+    try {
+      const mapping = { id: 'm1', invoiceId: 'inv1', invoicePaymentId: null, stripeAccountId: 'acct_1' };
+      queueResult([mapping]);
+      queueResult([{ id: 'inv1', orgId: 'org1', partnerId: 'p1', status: 'sent', balance: '100.00', currencyCode: 'USD', issueDate }]);
+      queueResult([mapping]);
+      queueResult([{ id: 'pay1' }]); queueResult([{ id: 'm1' }]); queueResult([{ status: 'paid' }]);
+      await recordStripePayment({ stripeObjectId: 'cs_1', stripePaymentIntentId: 'pi_1', stripeAccountId: 'acct_1', amount: '100.00', currency: 'USD', receivedAt });
+      expect(insertValues.calls).toContainEqual(expect.objectContaining({ receivedAt: expected }));
+      expect(setMapping.calls).toContainEqual(expect.objectContaining({ paymentReceivedAt: expected }));
+    } finally { vi.useRealTimers(); }
+  });
+
   it('emits invoice.paid when the recompute fully pays the invoice', async () => {
     queueResult([{ id: 'm1', invoiceId: 'inv1', invoicePaymentId: null, stripeAccountId: 'acct_1' }]); // mapping discovery
     queueResult([{ id: 'inv1', orgId: 'org1', partnerId: 'p1', status: 'sent', balance: '100.00', currencyCode: 'USD', stripeAccountId: 'acct_1' }]); // invoice (locked)

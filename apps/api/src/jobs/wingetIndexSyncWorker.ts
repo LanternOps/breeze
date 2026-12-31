@@ -98,11 +98,12 @@
  * Structure copied from jobs/cveEnrichmentWorker.ts; context split follows the
  * Huntress/Pax8/DNS restructures (#1703/#1704).
  */
+import { readResponseTextPrefix } from '../services/httpFailureMessage';
 import { Job, Queue, Worker } from 'bullmq';
 import { ne, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { wingetPackageIndex } from '../db/schema';
-import { getBullMQConnection, isRedisAvailable } from '../services/redis';
+import { getBullMQConnection, getRedis, isRedisAvailable } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 
@@ -116,7 +117,61 @@ const REPO = 'microsoft/winget-pkgs';
 const FETCH_TIMEOUT_MS = 30_000;
 const REQUEST_SPACING_MS = 2_000;
 const MAX_RESPONSE_BYTES = 40_000_000;
+/** Only the start of an error reply is kept for the message. */
+const ERROR_SNIPPET_MAX_BYTES = 4 * 1024;
 const UPSERT_CHUNK_SIZE = 500;
+/**
+ * Minimum time between queued runs, measured from when the last run finished.
+ * The scheduled run is daily, so it always passes; extra queued `sync` jobs
+ * inside the window are skipped before any GitHub request. A run takes a claim
+ * in Redis when it starts (held by its job id, so BullMQ's re-run of a stalled
+ * job continues while any other job is skipped), records its finish time when
+ * the walk returns, and releases the claim either way. A walk that stopped
+ * partway therefore does not hold off the re-run that completes it. Neither
+ * key is a job payload, so a job added to the queue cannot reset them. A
+ * direct call to runWingetIndexSync (not through the queue) is not spaced.
+ */
+export const MIN_QUEUED_SYNC_SPACING_MS = 6 * 60 * 60 * 1000;
+const RUN_CLAIM_KEY = 'winget-index-sync:run-claim';
+const LAST_FINISHED_KEY = 'winget-index-sync:last-finished-at';
+/** Deletes the claim only while `jobId` holds it. */
+const RELEASE_CLAIM_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+type QueuedRunAdmission = { run: true; jobId: string | null } | { run: false; reason: string };
+
+/**
+ * Admit a queued run: not within the spacing window of the last finished run,
+ * and holding the run claim. Without a Redis client (no queue can deliver a
+ * job then) the run is admitted unspaced.
+ */
+async function admitQueuedRun(jobId: string | undefined): Promise<QueuedRunAdmission> {
+  const redis = getRedis();
+  if (!redis || !jobId) return { run: true, jobId: null };
+  const lastFinished = Number(await redis.get(LAST_FINISHED_KEY));
+  if (Number.isFinite(lastFinished) && lastFinished > 0 && Date.now() - lastFinished < MIN_QUEUED_SYNC_SPACING_MS) {
+    return { run: false, reason: `the last run finished at ${new Date(lastFinished).toISOString()}` };
+  }
+  const claimed = await redis.set(RUN_CLAIM_KEY, jobId, 'PX', MIN_QUEUED_SYNC_SPACING_MS, 'NX');
+  if (claimed !== 'OK' && (await redis.get(RUN_CLAIM_KEY)) !== jobId) {
+    return { run: false, reason: 'another run holds the claim' };
+  }
+  return { run: true, jobId };
+}
+
+async function finishQueuedRun(jobId: string | null, finished: boolean): Promise<void> {
+  const redis = getRedis();
+  if (!redis || !jobId) return;
+  try {
+    if (finished) {
+      await redis.set(LAST_FINISHED_KEY, String(Date.now()), 'PX', 7 * 24 * 60 * 60 * 1000);
+    }
+    await redis.eval(RELEASE_CLAIM_SCRIPT, 1, RUN_CLAIM_KEY, jobId);
+  } catch (err) {
+    // The claim expires on its own; the next scheduled run is a day away.
+    console.warn('[WingetIndexSync] could not record the end of the run:', err);
+  }
+}
 
 type WingetIndexSyncJobData = Record<string, never>;
 
@@ -295,7 +350,7 @@ async function fetchGitTree(pathExpr: string, recursive: boolean): Promise<GitTr
   });
 
   if (!res.ok) {
-    const bodyText = await res.text().catch(() => '');
+    const bodyText = await readResponseTextPrefix(res, ERROR_SNIPPET_MAX_BYTES).then((r) => r.text).catch(() => '');
     const snippet = bodyText.slice(0, 300);
     const remaining = res.headers?.get?.('x-ratelimit-remaining');
     if (res.status === 429 || (res.status === 403 && remaining === '0')) {
@@ -308,9 +363,11 @@ async function fetchGitTree(pathExpr: string, recursive: boolean): Promise<GitTr
     );
   }
 
-  const text = await res.text();
-  if (text.length >= MAX_RESPONSE_BYTES) {
-    throw new WingetFetchError(`GitHub tree response too large (${text.length} bytes) for ${pathExpr}`);
+  // Read at most the limit and drop the rest, so the bytes held are bounded by
+  // the limit rather than only by the request timeout.
+  const { text, truncated } = await readResponseTextPrefix(res, MAX_RESPONSE_BYTES);
+  if (truncated) {
+    throw new WingetFetchError(`GitHub tree response too large (over ${MAX_RESPONSE_BYTES} bytes) for ${pathExpr}`);
   }
   try {
     return JSON.parse(text) as GitTreeResponse;
@@ -335,7 +392,7 @@ export interface WingetIndexSyncSummary {
   pruned: boolean;
   /** Trees API calls this run made — the thing the rate limit actually counts. */
   requests: number;
-  skipped?: 'rate_limited';
+  skipped?: 'rate_limited' | 'too_soon';
 }
 
 export async function runWingetIndexSync(): Promise<WingetIndexSyncSummary> {
@@ -573,9 +630,36 @@ export function createWingetIndexSyncWorker(): Worker<WingetIndexSyncJobData> {
           skipped: true,
         };
       }
-      // NOT wrapped in a DB context: the walk is minutes of network I/O, and
-      // `runWingetIndexSync` opens its own short contexts for the writes (#6348).
-      return runOutsideDb(() => runWingetIndexSync());
+      // The walk itself is NOT wrapped in a DB context: it is minutes of
+      // network I/O, and `runWingetIndexSync` opens its own short contexts for
+      // the writes (#6348).
+      const admission = await admitQueuedRun(job.id);
+      if (!admission.run) {
+        console.warn('[WingetIndexSync] skipping queued run: within 6 hours of the last run', {
+          jobId: job.id,
+          reason: admission.reason,
+        });
+        return {
+          buckets: 0,
+          packages: 0,
+          upserted: 0,
+          deleted: 0,
+          treeSha: null,
+          complete: false,
+          truncatedBuckets: [],
+          pruned: false,
+          requests: 0,
+          skipped: 'too_soon',
+        } satisfies WingetIndexSyncSummary;
+      }
+      let finished = false;
+      try {
+        const summary = await runOutsideDb(() => runWingetIndexSync());
+        finished = true;
+        return summary;
+      } finally {
+        await finishQueuedRun(admission.jobId, finished);
+      }
     },
     {
       connection: getBullMQConnection(),

@@ -358,11 +358,13 @@ var errHashTooLarge = errors.New("file exceeds the hashing cap")
 
 // fileSHA256 hashes p (at most maxHashBytes). An error means the file could
 // not be identified, which callers must not treat as "verified".
+// The file is opened as QuarantineThreat opens it.
 func fileSHA256(p string) (string, error) {
-	f, err := os.Open(p)
+	folder, f, _, err := openThreatFile("quarantine", p)
 	if err != nil {
 		return "", err
 	}
+	defer folder.Close()
 	defer func() { _ = f.Close() }()
 	return readerSHA256(f)
 }

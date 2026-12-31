@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/macperm"
 	"github.com/breeze-rmm/agent/internal/promptcatalog"
 	"github.com/breeze-rmm/agent/internal/prompthost"
 )
@@ -55,12 +56,11 @@ func (n Notices) now() time.Time {
 	return time.Now()
 }
 
-// macOS permission names, as the helper reports them (userhelper
-// missingPermissions) and as systemSettingsURLForPermission knows them.
+// macOS permission names (macperm).
 const (
-	PermissionFullDiskAccess  = "Full Disk Access"
-	PermissionScreenRecording = "Screen Recording"
-	PermissionAccessibility   = "Accessibility"
+	PermissionFullDiskAccess  = macperm.FullDiskAccess
+	PermissionScreenRecording = macperm.ScreenRecording
+	PermissionAccessibility   = macperm.Accessibility
 )
 
 // permissionKeys maps a known permission to its catalog key, in the order
@@ -124,8 +124,9 @@ func (n Notices) SafeModeRebootNotice(delay time.Duration, at time.Time) prompth
 		acknowledgeOnly)
 }
 
-// MacPermissionNotice tells the person which macOS permissions the Breeze
-// agent still needs, with an Open Settings action. Its id is
+// MacPermissionNotice tells the person which macOS permissions are missing,
+// and which programs need each (one fact per permission), with an Open
+// Settings action. Its id is
 // notice:tcc:<first 8 hex of sha256 of the sorted, deduplicated set>.
 // Names other than the three known permissions are ignored.
 func (n Notices) MacPermissionNotice(missing []string) prompthost.Prompt {
@@ -135,29 +136,17 @@ func (n Notices) MacPermissionNotice(missing []string) prompthost.Prompt {
 		if err != nil {
 			return prompthost.Localized{}, err
 		}
-		bodyKey := "tcc.bodyOthers"
-		if len(known) > 0 && known[0].name == PermissionFullDiskAccess {
-			bodyKey = "tcc.bodyFullDiskAccess"
-		}
-		body, err := promptcatalog.Render(loc, noticeNamespace, bodyKey, nil)
+		body, err := promptcatalog.Render(loc, noticeNamespace, "tcc.body", nil)
 		if err != nil {
 			return prompthost.Localized{}, err
 		}
-		var facts []ipc.PromptFact
-		if len(known) > 0 {
-			label, err := promptcatalog.Render(loc, noticeNamespace, "tcc.missingLabel", nil)
+		facts := make([]ipc.PromptFact, 0, len(known))
+		for _, p := range known {
+			label, err := promptcatalog.Render(loc, noticeNamespace, p.key, nil)
 			if err != nil {
 				return prompthost.Localized{}, err
 			}
-			names := make([]string, 0, len(known))
-			for _, p := range known {
-				name, err := promptcatalog.Render(loc, noticeNamespace, p.key, nil)
-				if err != nil {
-					return prompthost.Localized{}, err
-				}
-				names = append(names, name)
-			}
-			facts = []ipc.PromptFact{{Label: label, Value: strings.Join(names, ", ")}}
+			facts = append(facts, ipc.PromptFact{Label: label, Value: strings.Join(macperm.Programs(p.name), ", ")})
 		}
 		l, err := n.okOnly(loc, ipc.PromptCopy{Title: title, Body: body}, facts)
 		if err != nil {
@@ -183,7 +172,7 @@ func (n Notices) MacPermissionNotice(missing []string) prompthost.Prompt {
 		if n.OpenSettings == nil || len(names) == 0 {
 			return prompthost.ActionOutcome{}, errors.New("promptkinds: no settings pane to open")
 		}
-		// Full Disk Access first: it is the one macOS cannot prompt for.
+		// Full Disk Access first: macOS has no dialog for it.
 		if err := n.OpenSettings(from, names[0]); err != nil {
 			return prompthost.ActionOutcome{}, fmt.Errorf("open System Settings: %w", err)
 		}
@@ -269,18 +258,11 @@ func LegacyRemoteSessionEnded() ipc.NotifyRequest {
 }
 
 // LegacyMacPermissionReminder is the reminder toast the macOS helper shows
-// itself today (userhelper showTCCNotification). The agent sends it only for
-// a helper it told to stay quiet (AuthResponse.AgentHandlesTCCNotice) when
-// notice.info cannot be drawn.
+// itself (userhelper showGuidance). The agent sends it only for a helper it
+// told to stay quiet (AuthResponse.AgentHandlesTCCNotice) when notice.info
+// cannot be drawn.
 func LegacyMacPermissionReminder(missing []string) ipc.NotifyRequest {
-	body := "Screen Recording and Accessibility still need approval. If the macOS prompts were dismissed, grant them in System Settings > Privacy & Security."
-	for _, m := range missing {
-		if m == PermissionFullDiskAccess {
-			body = "Full Disk Access is required. Grant it in System Settings > Privacy & Security > Full Disk Access. macOS will prompt separately for Screen Recording and Accessibility."
-			break
-		}
-	}
-	return ipc.NotifyRequest{Title: "Breeze: Permission Required", Body: body}
+	return ipc.NotifyRequest{Title: "Breeze: Permission Required", Body: macperm.ReminderBody(missing)}
 }
 
 // SettingsURL is the System Settings pane for a known permission (the same

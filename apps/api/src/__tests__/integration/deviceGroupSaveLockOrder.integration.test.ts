@@ -19,7 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import { sites } from '../../db/schema';
 import {
-  HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, seedDevice, setup, sorted, unique, type Fixture,
+  HAS_DB, WEB_RULE, WINDOWS_RULE, call, confirmReview, groupRow, memberOf, members, seedDevice, setup, sorted, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
@@ -95,10 +95,12 @@ describe('device group save: concurrent membership writers', () => {
       const child = await dynamicGroup(f, WEB_RULE);
       const referencing = await dynamicGroup(f, memberOf(child));
       expect(await members(referencing)).not.toContain(f.db1);
+      // The hostname rule is reviewed and the OS rule is not: both groups leave review.
+      const confirmReviewChange = await confirmReview([child, referencing], 'exit');
 
       const { written, saved } = await race(
         () => call(f, 'POST', `/groups/${referencing}/devices/${f.db1}/pin`),
-        () => call(f, 'PATCH', `/groups/${child}`, { filterConditions: WINDOWS_RULE }),
+        () => call(f, 'PATCH', `/groups/${child}`, { filterConditions: WINDOWS_RULE, confirmReviewChange }),
       );
       expectBothCommitted(written, saved);
       expect((await groupRow(child))!.filterConditions).toEqual(WINDOWS_RULE);

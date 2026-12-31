@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -15,7 +15,10 @@ import {
   type ImportSource,
   type ServicePrincipal,
 } from './ticketImportApi';
-import { Notice, Panel, buttonDanger, buttonPrimary, buttonSecondary, importFriendly, inputClass, labelClass } from './importUi';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { ImportReadFailed, Notice, Panel, buttonDanger, buttonPrimary, buttonSecondary, importFriendly, inputClass, labelClass } from './importUi';
 
 /**
  * Step 1, Connect (#8313 W6; spec 2026-10-19 §5.11 step 1, §5.6, §5.7).
@@ -32,6 +35,9 @@ import { Notice, Panel, buttonDanger, buttonPrimary, buttonSecondary, importFrie
  */
 type Props = {
   modules: ImportModule[];
+  /** The help desks could not be read: a new source cannot be connected until they are. */
+  modulesError?: LoadError | null;
+  onRetryModules?: () => unknown;
   sources: ImportSource[];
   source: ImportSource | null;
   onCreated: (sourceId: string, report: ConnectReport | null) => void;
@@ -51,7 +57,7 @@ const IMPORT_PRINCIPAL_DESCRIPTION = 'Ticket import principal, created by the ti
 export default function ConnectStep(props: Props) {
   return props.source
     ? <ExistingSource source={props.source} modules={props.modules} onChanged={props.onChanged} onDeleted={props.onDeleted} />
-    : <NewSource modules={props.modules} sources={props.sources} onCreated={props.onCreated} />;
+    : <NewSource modules={props.modules} modulesError={props.modulesError} onRetryModules={props.onRetryModules} sources={props.sources} onCreated={props.onCreated} />;
 }
 
 function credentialsFor(module: string, token: string): Record<string, string> {
@@ -63,7 +69,7 @@ function handleActionError(err: unknown, fallback: string): void {
   if (!(err instanceof ActionError)) showToast({ type: 'error', message: fallback }); // ActionError already toasted
 }
 
-function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sources' | 'onCreated'>) {
+function NewSource({ modules, modulesError = null, onRetryModules, sources, onCreated }: Pick<Props, 'modules' | 'modulesError' | 'onRetryModules' | 'sources' | 'onCreated'>) {
   const { t } = useTranslation('ticketImport');
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const [module, setModule] = useState('');
@@ -73,7 +79,8 @@ function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sou
   const [mode, setMode] = useState<'create' | 'reuse'>('create');
   const [principalId, setPrincipalId] = useState('');
   const [principals, setPrincipals] = useState<ServicePrincipal[] | null>(null);
-  const [principalsFailed, setPrincipalsFailed] = useState(false);
+  const [principalsError, setPrincipalsError] = useState<LoadError | null>(null);
+  const principalsSeq = useRef(0);
   const [createdPrincipal, setCreatedPrincipal] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -82,12 +89,14 @@ function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sou
   }, [modules, module]);
 
   const loadPrincipals = async () => {
+    const seq = ++principalsSeq.current;
     try {
       const { data } = await readImport<ServicePrincipal[]>('/partner-service-principals');
+      if (seq !== principalsSeq.current) return;
       setPrincipals(data);
-      setPrincipalsFailed(false);
-    } catch {
-      setPrincipalsFailed(true);
+      setPrincipalsError(null);
+    } catch (err) {
+      if (seq === principalsSeq.current) setPrincipalsError(loadErrorFromThrown(err));
     }
   };
   useEffect(() => { void loadPrincipals(); }, []);
@@ -98,8 +107,14 @@ function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sou
   );
 
   const trimmedLabel = label.trim();
-  const canSubmit = !submitting && module !== '' && trimmedLabel.length > 0 && trimmedLabel.length <= LABEL_MAX
-    && baseUrl.trim().length > 0 && token.length > 0 && (mode === 'create' || principalId !== '');
+  const missing = [
+    ...(module ? [] : [t('connect.module')]),
+    ...(trimmedLabel ? [] : [t('connect.label')]),
+    ...(baseUrl.trim() ? [] : [t('connect.baseUrl')]),
+    ...(token ? [] : [t('connect.token')]),
+    ...(mode === 'create' || principalId ? [] : [t('connect.principal')]),
+  ];
+  const canSubmit = !submitting && missing.length === 0 && trimmedLabel.length <= LABEL_MAX;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -156,12 +171,22 @@ function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sou
         onSubmit={(e) => { e.preventDefault(); void submit(); }}
         autoComplete="off"
       >
-        <label className={labelClass}>
-          {t('connect.module')}
-          <select className={`${inputClass} mt-1`} value={module} onChange={(e) => setModule(e.target.value)} data-testid="ticket-import-connect-module">
-            {modules.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-        </label>
+        <StateRegion label={t('connect.module')}>
+          {modulesError ? (
+            <>
+              <p className={labelClass}>{t('connect.module')}</p>
+              <ImportReadFailed variant="inline" error={modulesError} message={t('connect.modulesFailed')}
+                onRetry={() => onRetryModules?.()} testId="ticket-import-connect-modules-failed" />
+            </>
+          ) : (
+            <label className={labelClass}>
+              {t('connect.module')}
+              <select className={`${inputClass} mt-1`} value={module} onChange={(e) => setModule(e.target.value)} data-testid="ticket-import-connect-module">
+                {modules.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+          )}
+        </StateRegion>
         <label className={labelClass}>
           {t('connect.label')}
           <input
@@ -216,7 +241,8 @@ function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sou
           <label className="flex items-start gap-2 text-sm">
             <input type="radio" name="principal-mode" checked={mode === 'reuse'} onChange={() => setMode('reuse')}
               disabled={reusable.length === 0} data-testid="ticket-import-connect-principal-reuse" className="mt-1" />
-            <span>{reusable.length === 0 ? t('connect.principalReuseNone') : t('connect.principalReuse')}</span>
+            {/* "You own none" only once they were read. */}
+            <span>{principals !== null && reusable.length === 0 ? t('connect.principalReuseNone') : t('connect.principalReuse')}</span>
           </label>
           {mode === 'reuse' && reusable.length > 0 && (
             <select className={inputClass} value={principalId} onChange={(e) => setPrincipalId(e.target.value)}
@@ -225,14 +251,18 @@ function NewSource({ modules, sources, onCreated }: Pick<Props, 'modules' | 'sou
               {reusable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           )}
-          {principalsFailed && <Notice tone="warning" testId="ticket-import-connect-principals-failed">{t('connect.principalsFailed')}</Notice>}
+          <StateRegion label={t('connect.principal')}>
+            {principalsError && <ImportReadFailed error={principalsError} message={t('connect.principalsFailed')} onRetry={loadPrincipals} testId="ticket-import-connect-principals-failed" />}
+          </StateRegion>
           <p className="text-xs text-muted-foreground">{t('connect.principalHelp')}</p>
         </fieldset>
 
-        <div className="sm:col-span-2">
-          <button type="submit" className={buttonPrimary} disabled={!canSubmit} data-testid="ticket-import-connect-submit">
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+          <button type="submit" className={buttonPrimary} disabled={!canSubmit}
+            aria-describedby={missing.length > 0 ? 'ticket-import-connect-missing' : undefined} data-testid="ticket-import-connect-submit">
             {submitting ? t('connect.connecting') : t('connect.submit')}
           </button>
+          <MissingFieldsHint id="ticket-import-connect-missing" fields={missing} testId="ticket-import-connect-missing" />
         </div>
       </form>
     </Panel>
@@ -262,7 +292,12 @@ function ExistingSource({ source, modules, onChanged, onDeleted }: {
   if (label.trim() !== source.label) changes.label = label.trim();
   if (baseUrl.trim() !== source.baseUrl) changes.baseUrl = baseUrl.trim();
   if (token) changes.credentials = credentialsFor(source.module, token);
-  const canSave = isOwner && !saving && Object.keys(changes).length > 0 && label.trim().length > 0 && (!revoked || token.length > 0);
+  const missing = [
+    ...(label.trim() ? [] : [t('connect.label')]),
+    ...(baseUrl.trim() ? [] : [t('source.baseUrl')]),
+    ...(revoked && !token ? [t('source.newTokenRequired')] : []),
+  ];
+  const canSave = isOwner && !saving && Object.keys(changes).length > 0 && missing.length === 0;
 
   const save = async () => {
     if (!canSave) return;
@@ -363,10 +398,12 @@ function ExistingSource({ source, modules, onChanged, onDeleted }: {
               onChange={(e) => setToken(e.target.value)} data-testid="ticket-import-source-token" />
             <span className="mt-1 block text-xs font-normal text-muted-foreground">{t('source.newTokenHelp')}</span>
           </label>
-          <div className="sm:col-span-2">
-            <button type="submit" className={buttonPrimary} disabled={!canSave} data-testid="ticket-import-source-save">
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+            <button type="submit" className={buttonPrimary} disabled={!canSave}
+              aria-describedby={missing.length > 0 ? 'ticket-import-source-missing' : undefined} data-testid="ticket-import-source-save">
               {revoked ? t('source.reconnect') : t('source.save')}
             </button>
+            <MissingFieldsHint id="ticket-import-source-missing" fields={missing} testId="ticket-import-source-needs" />
           </div>
         </form>
       ) : (

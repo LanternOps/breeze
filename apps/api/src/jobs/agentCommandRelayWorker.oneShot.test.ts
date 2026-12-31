@@ -76,9 +76,7 @@ vi.mock('../services/agentPresence', async (importOriginal) => ({
   }),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 // The database clock: by default the database agrees with this process's
@@ -125,7 +123,7 @@ process.env.APP_ENCRYPTION_KEY_ID = 'current';
 process.env.APP_ENCRYPTION_KEYRING = JSON.stringify({ current: 'current-key-material' });
 
 import { processAgentCommandRelayJob } from './agentCommandRelayWorker';
-import { sealRelayCommand } from '../services/agentCommandRelay';
+import { openRelayAck, sealRelayCommand } from '../services/agentCommandRelay';
 import { RELAY_SEND_ONCE_JOB_NAME, type RelayOnceJobData } from '../services/agentCommandOneShot';
 import {
   registerConnection,
@@ -155,7 +153,7 @@ function connect(
   agentId: string,
   opts: { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; leaseToken?: string } = {},
 ): FakeWs {
-  const ws = { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+  const ws = { readyState: 1, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
     trustState: opts.trustState ?? 'trusted',
@@ -184,8 +182,8 @@ function onceJob(agentId: string, overrides: Partial<RelayOnceJobData> = {}, cmd
 }
 
 function ackOf(relayId: string): unknown {
-  const raw = store.get(`agent-relay-ack:${relayId}`);
-  return raw === undefined ? undefined : JSON.parse(raw);
+  const raw = store.get(`agent-relay-ack:v1:${relayId}`);
+  return raw === undefined ? undefined : openRelayAck(relayId, raw);
 }
 function claimOf(agentId: string, commandId: string): string | undefined {
   return store.get(`agent-relay-claim:${agentId}:${commandId}`);

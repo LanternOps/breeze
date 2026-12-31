@@ -302,9 +302,11 @@ func TestNativePillEscOnConfirmKeepsTheSession(t *testing.T) {
 	fake.mu.Lock()
 	dlg := fake.models[0]
 	fake.mu.Unlock()
-	fake.outcome <- classifyNativeResult(dlg, nativeResultCancel, "")
+	esc := classifyNativeResult(dlg, nativeResultCancel, "")
+	esc.Escaped = true // as the Windows task dialog reports IDCANCEL
+	fake.outcome <- esc
 	a := sink.waitFor(t, ipc.TypePromptAction).(ipc.PromptActionRequest)
-	if a.ActionID != "keep_session" || a.Rev != 2 {
+	if a.ActionID != "keep_session" || a.Rev != 2 || a.Via != ipc.PromptViaKeyboard {
 		t.Fatalf("Esc on the confirm = %+v, want keep_session", a)
 	}
 	// Back to the normal set: the confirm dialog is gone and the pill is

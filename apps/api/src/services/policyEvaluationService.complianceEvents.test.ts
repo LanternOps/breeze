@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Policy state reads (bounded per device) are their own module; its SQL is
+// compiled and checked in devicePolicyState.test.ts.
+vi.mock('./devicePolicyState', () => ({
+  loadDeviceRegistryStateRows: vi.fn(async () => []),
+  loadDeviceConfigStateRows: vi.fn(async () => []),
+}));
+
 /**
- * The scheduled compliance scan runs inside one system transaction
- * (policyEvaluationWorker `commitThenEnqueue`). publishEvent delivers the
+ * `scanAndEvaluateConfigPolicyCompliance` evaluates in the caller's
+ * transaction (the scheduled scan reuses its device loop once per batch,
+ * #13957; see policyEvaluationService.complianceScanBatches.test.ts). publishEvent delivers the
  * policy-alert-bridge on its own connection, and the bridge acts on the
  * persisted automation_policy_compliance row, so a policy.* event published
  * inside that transaction is judged on the PREVIOUS evaluation: the first
@@ -40,6 +48,7 @@ vi.mock('./featureConfigResolver', () => ({
 }));
 
 import { __policyEvaluationAfterCommit, scanAndEvaluateConfigPolicyCompliance } from './policyEvaluationService';
+import { loadDeviceConfigStateRows, loadDeviceRegistryStateRows } from './devicePolicyState';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const DEVICE = {
@@ -172,7 +181,19 @@ describe('scanAndEvaluateConfigPolicyCompliance compliance events', () => {
     expect(result.afterCommit).toBeUndefined();
   });
 
-  // #10401 — the scan runs every device in ONE system transaction. A SQL error
+  it('reads the device registry and config state through the per-device bounded readers', async () => {
+    publishEventMock.mockResolvedValue('event-id');
+    vi.mocked(loadDeviceRegistryStateRows).mockClear();
+    vi.mocked(loadDeviceConfigStateRows).mockClear();
+
+    await scanAndEvaluateConfigPolicyCompliance();
+
+    expect(loadDeviceRegistryStateRows).toHaveBeenCalledWith([DEVICE.id]);
+    expect(loadDeviceConfigStateRows).toHaveBeenCalledWith([DEVICE.id]);
+  });
+
+  // #10401 — one transaction holds many devices (this scan in the caller's
+  // context, or one batch of the scheduled scan). A SQL error
   // in one evaluation aborts that transaction, and postgres.js re-throws it at
   // COMMIT: nothing the scan wrote persists, no event goes out, and every
   // compliance alert in the fleet stays as it was. Each device runs in its own

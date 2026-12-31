@@ -90,7 +90,7 @@ describe('SensitiveDataTab inheritance (#5080)', () => {
     // #5314: Revert to Parent now asks for confirmation first.
     fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
 
-    expect(removeMock).toHaveBeenCalledWith('link-own');
+    expect(removeMock).toHaveBeenCalledWith('link-own', { toParent: true });
     // The detail page's own featureLinks state must be told the override is
     // gone (#5080) — otherwise it stays stale after a successful revert.
     await waitFor(() => expect(onLinkChanged).toHaveBeenCalledWith(null, 'sensitive_data'));
@@ -103,5 +103,16 @@ describe('SensitiveDataTab inheritance (#5080)', () => {
     expect(saveMock).toHaveBeenCalled();
     const [, payload] = saveMock.mock.calls[0] as unknown as [string | null, { featurePolicyId: string | null }];
     expect(payload.featurePolicyId).toBeNull();
+  });
+});
+
+describe('SensitiveDataTab — the last detection class', () => {
+  it('says why it cannot be cleared', () => {
+    render(<SensitiveDataTab {...baseProps} existingLink={{ id: 'l', featureType: 'sensitive_data', featurePolicyId: null, inlineSettings: { detectionClasses: ['pii'] } }} />);
+    const pressed = screen.getAllByRole('button', { pressed: true });
+    expect(pressed).toHaveLength(1);
+    fireEvent.click(pressed[0]!);
+    expect(screen.getByTestId('sensitive-data-last-class')).toHaveTextContent('At least one detection class must stay selected.');
+    expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
   });
 });

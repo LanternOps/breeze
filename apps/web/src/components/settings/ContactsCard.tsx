@@ -4,9 +4,22 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { isUnknownOutcome } from '@/lib/unknownOutcome';
+import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
+import { usePermissions } from '@/lib/permissions';
+import { useScopeChange } from '@/hooks/useScopeChange';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { NoMatchState } from '../shared/states';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { fetchAllPages, LIST_PAGE_SIZE } from '@/lib/fetchAllPages';
+import { showToast } from '../shared/Toast';
+import { InviteMailChip } from './InviteMailChip';
 import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
+import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
+import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
 import { ContactVerificationDrawer } from '../callerVerification/ContactVerificationDrawer';
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
@@ -31,6 +44,20 @@ import { CONTACT_ROLES, CONTACT_ROLE_LABEL_KEYS as ROLE_LABEL_KEYS, isKnownConta
  */
 
 const PAGE_SIZE = 25;
+/** The route has no search, so a search reads every contact first: above this many it says so instead. */
+const SEARCH_MAX = 500;
+
+/** What the card read: one page, every contact (for a search), or only that there are too many to search. */
+type ContactList = { kind: 'page' | 'all' | 'tooMany'; rows: Contact[]; total: number };
+
+/** Name, e-mail and phone; a number is found however it was typed. */
+function contactMatches(contact: Contact, search: string): boolean {
+  const text = search.toLowerCase();
+  if ([contact.name, contact.email, contact.phone, contact.mobile].some((value) => value?.toLowerCase().includes(text))) return true;
+  const digits = search.replace(/\D/g, '');
+  return digits.length >= 3 && /^[\d\s()+./-]+$/.test(search)
+    && [contact.phone, contact.mobile].some((value) => value?.replace(/\D/g, '').includes(digits));
+}
 
 // Static map (no template keys) so keyUsage.test.ts can see every key.
 const PORTAL_STATUS_LABEL_KEYS: Record<ContactPortalStatus, string> = {
@@ -146,7 +173,12 @@ type ContactsCardProps = {
   onContactsChanged?: () => void;
 };
 
-const VERIFICATION_HASH = /^contacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/verification$/i;
+const VERIFICATION_HASH = /^contacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/verification(?:&|$)/i;
+const CONTACT_LINK = 'text-primary hover:underline';
+
+/** The filters beside the tab: opening the drawer and closing it keep them. */
+const otherKeys = (): string => /&.*$/.exec(window.location.hash)?.[0] ?? '';
+
 const verificationContactFromHash = (raw: string): string | null => VERIFICATION_HASH.exec(raw)?.[1] ?? null;
 
 export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardProps) {
@@ -161,18 +193,33 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       console.error('[ContactsCard] onContactsChanged threw', err);
     }
   };
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [total, setTotal] = useState(0);
+  const [list, setList] = useState<ContactList>({ kind: 'page', rows: [], total: 0 });
   const [sites, setSites] = useState<SiteOption[]>([]);
-  const [page, setPage] = useState(1);
-  const [siteFilter, setSiteFilter] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
+  /** False until the sites answered once: no name is missing before that. */
+  const [sitesSettled, setSitesSettled] = useState(false);
+  const canOpenSites = usePermissions().can('sites', 'read');
+  // In the address, so a reload and a copied link show the same contacts.
+  const [pageParam, setPageParam] = useHashParam('contacts.page');
+  const [siteParam, setSiteFilter] = useHashParam('contacts.site');
+  const [roleParam, setRoleFilter] = useHashParam('contacts.role');
+  const [searchParam, setSearch] = useHashParam('contacts.q');
+  const search = searchParam.trim();
+  const searching = search !== '';
+  const askedPage = pageFromHash(pageParam);
+  /** The page to read; a search reads them all, whichever one is shown. */
+  const readPage = searching ? 0 : askedPage;
+  const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
+  const siteFilter = siteParam === 'none' || isOrgIdForHash(siteParam) ? siteParam : '';
+  const roleFilter = isKnownRole(roleParam) ? roleParam : '';
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [sitesError, setSitesError] = useState(false);
   /** Bumped by the sites retry button; the sites effect keys off it. */
   const [sitesAttempt, setSitesAttempt] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** The contact the open question names. */
+  const [deleting, setDeleting] = useState<{ id: string; label: string } | null>(null);
+  const deletingRef = useRef(false);
   const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -181,7 +228,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   // Portal access (#11378). Everything portal-related renders only when the
   // portal-users list is reachable (partner/system scope).
   const portal = useContactPortalAccess(orgId);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [portalBusyId, setPortalBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -197,15 +244,19 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   const callerVerificationEnabled = useCallerVerificationEnabled();
   const [verifyingContactId, setVerifyingContactId] = useHashState<string | null>(null, verificationContactFromHash);
 
+  useScopeChange(() => {
+    setDeleting(null);
+    setFormOpen(false);
+    setEditing(null);
+  });
+
   const unauthorized = useCallback(() => { void navigateTo('/login', { replace: true }); }, []);
 
   /**
    * Site id → name, or null when this screen has no name for it. Reachable in
    * ordinary use, so the fallback copy must NOT read as a permission verdict:
-   * the list route already intersects the caller's allowed sites, and the picker
-   * above fetches `limit=100` without paging, so an organization's 101st site
-   * resolves to nothing here purely because the name was never fetched. A failed
-   * sites call (see `sitesError`) takes the same path.
+   * the list route already intersects the caller's allowed sites. A failed
+   * sites call (see `sitesError`) takes this path.
    */
   const siteName = useCallback(
     (siteId: string | null) => sites.find((s) => s.id === siteId)?.name ?? null,
@@ -217,21 +268,44 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     const superseded = () => seq !== loadSeq.current;
     setLoading(true);
     setLoadError(false);
-    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
-    if (siteFilter) params.set('siteId', siteFilter);
-    if (roleFilter) params.set('role', roleFilter);
+    const request = (page: number, limit: number) => {
+      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      if (siteFilter) params.set('siteId', siteFilter);
+      if (roleFilter) params.set('role', roleFilter);
+      return fetchWithAuth(`/orgs/organizations/${orgId}/contacts?${params.toString()}`);
+    };
+    /** False: the answer is no longer wanted, or the person has to sign in again. */
+    const usable = (res: Response) => {
+      if (superseded()) return false;
+      if (res.status === 401) { unauthorized(); return false; }
+      if (!res.ok) throw new Error(`contacts load failed: ${res.status}`);
+      return true;
+    };
+    type Answer = { data: Contact[]; pagination: { total: number } };
     // Set only on the clamp path below, where `loading` must stay true across the
     // re-fetch so the emptied page never flashes as "No contacts yet".
     let clamping = false;
     try {
-      const res = await fetchWithAuth(`/orgs/organizations/${orgId}/contacts?${params.toString()}`);
-      if (superseded()) return;
-      if (res.status === 401) return unauthorized();
-      if (!res.ok) throw new Error(`contacts load failed: ${res.status}`);
-      const body = (await res.json()) as {
-        data: Contact[];
-        pagination: { total: number };
-      };
+      if (readPage === 0) {
+        let tooMany = 0;
+        const all = await fetchAllPages<Contact>(async (page, limit) => {
+          const res = await request(page, limit);
+          if (!usable(res)) return null;
+          const body = (await res.json()) as Answer;
+          if (superseded()) return null;
+          if ((body.pagination?.total ?? 0) > SEARCH_MAX) {
+            tooMany = body.pagination.total;
+            return null;
+          }
+          return body;
+        }, { pageSize: LIST_PAGE_SIZE, strictShape: true });
+        if (tooMany) setList({ kind: 'tooMany', rows: [], total: tooMany });
+        else if (all) setList({ kind: 'all', rows: all, total: all.length });
+        return;
+      }
+      const res = await request(readPage, PAGE_SIZE);
+      if (!usable(res)) return;
+      const body = (await res.json()) as Answer;
       if (superseded()) return;
       const rows = body.data ?? [];
       const count = body.pagination?.total ?? 0;
@@ -240,21 +314,13 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       // block unmounted, stranding the operator on "No contacts yet" with rows
       // still on page N-1. Walk back to the page that now holds the end of the
       // list and let the effect re-fetch it.
-      if (rows.length === 0 && page > 1 && lastPage < page) {
+      if (rows.length === 0 && readPage > 1 && lastPage < readPage) {
         clamping = true;
-        setTotal(count);
+        setList((shown) => ({ ...shown, total: count }));
         setPage(lastPage);
         return;
       }
-      setContacts(rows);
-      setTotal(count);
-      // A reload (e.g. after a row delete) can drop rows the operator had
-      // ticked; posting a vanished id would 404 the whole bulk batch.
-      setSelected((prev) => {
-        const ids = new Set(rows.map((r) => r.id));
-        const next = new Set([...prev].filter((id) => ids.has(id)));
-        return next.size === prev.size ? prev : next;
-      });
+      setList({ kind: 'page', rows, total: count });
     } catch (err) {
       if (superseded()) return;
       console.warn('[ContactsCard] contacts load failed', err);
@@ -262,12 +328,29 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     } finally {
       if (!clamping && !superseded()) setLoading(false);
     }
-  }, [orgId, page, siteFilter, roleFilter, unauthorized]);
+  }, [orgId, readPage, setPage, siteFilter, roleFilter, unauthorized]);
 
   useEffect(() => { void loadContacts(); }, [loadContacts]);
 
-  // A selection belongs to the page/filter/org it was made on.
-  useEffect(() => { setSelected(new Set()); }, [orgId, page, siteFilter, roleFilter]);
+  // A selection belongs to the page/filter/search/org it was made on.
+  useEffect(() => { setSelected(new Set()); }, [orgId, askedPage, search, siteFilter, roleFilter]);
+
+  const found = useMemo(
+    () => (list.kind === 'all' && search ? list.rows.filter((c) => contactMatches(c, search)) : list.rows),
+    [list, search],
+  );
+  /** One page is no answer to a search, and "too many" is no list: until the next answer there are no rows. */
+  const unread = list.kind === (searching ? 'page' : 'tooMany');
+  const tooManyToSearch = searching && list.kind === 'tooMany';
+  const total = unread ? 0 : list.kind === 'all' ? found.length : list.total;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = list.kind === 'all' ? Math.min(askedPage, pageCount) : askedPage;
+  const contacts = useMemo(
+    () => (unread ? [] : list.kind === 'all' ? found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : found),
+    [unread, list.kind, found, page],
+  );
+  // Only what stands in the list: a contact that left it after a reload must not go into a request.
+  const selected = useMemo(() => new Set(contacts.filter((c) => selectedIds.has(c.id)).map((c) => c.id)), [contacts, selectedIds]);
 
   // Sites come from THIS organization, not from useOrgStore().sites: the store
   // holds the globally selected org's sites, which is a different org whenever
@@ -277,21 +360,20 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetchWithAuth(`/orgs/sites?organizationId=${orgId}&limit=100`);
-        if (res.status === 401) return unauthorized();
-        if (!res.ok) throw new Error(`sites load failed: ${res.status}`);
-        const body = (await res.json()) as { data?: SiteOption[] } | SiteOption[];
-        const data = Array.isArray(body) ? body : (body.data ?? []);
+        const all = await fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${orgId}`, undefined, { strictShape: true });
         if (cancelled) return;
-        setSites(data.map((s) => ({ id: s.id, name: s.name })));
+        setSites(all.map((s) => ({ id: s.id, name: s.name })));
         setSitesError(false);
       } catch (err) {
+        if (err instanceof ListFetchError && err.status === 401) return unauthorized();
         // Site names are not decoration: they also populate the site FILTER and
         // the form's site select, so a silent failure looks like an organization
         // with no sites. Surfaced as a non-blocking notice — the contacts
         // themselves are organization-scoped and stay fully usable.
         console.warn('[ContactsCard] sites load failed', err);
         if (!cancelled) setSitesError(true);
+      } finally {
+        if (!cancelled) setSitesSettled(true);
       }
     })();
     return () => { cancelled = true; };
@@ -375,26 +457,37 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     }
   }
 
-  async function remove(contact: Contact) {
-    if (deletingId) return;
-    const label = contact.name ?? contact.email ?? contact.phone ?? contact.mobile ?? '';
-    if (!window.confirm(t('contactsCard.confirmDelete', { name: label }))) return;
-    setDeletingId(contact.id);
+  /** Deletes the contact the open question names, whatever the list shows by now. */
+  async function confirmDelete() {
+    if (!deleting || deletingRef.current) return;
+    const asked = deleting;
+    deletingRef.current = true;
+    setDeletingId(asked.id);
+    let unknown = false;
     try {
       await runAction({
-        request: () => fetchWithAuth(`/orgs/contacts/${contact.id}`, { method: 'DELETE' }),
+        request: () => fetchWithAuth(`/orgs/contacts/${asked.id}`, { method: 'DELETE' }),
         errorFallback: t('contactsCard.errors.delete'),
         successMessage: t('contactsCard.toasts.deleted'),
         onUnauthorized: unauthorized,
+        suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
       });
       notifyContactsChanged();
       await loadContacts();
     } catch (err) {
-      // Same contract as `save`: called through `void remove(c)`, so a rethrow
-      // would surface as an unhandled rejection instead of a toast.
-      handleActionError(err, t('contactsCard.errors.delete'));
+      if (unknown) {
+        showToast({ type: 'warning', message: t('contactsCard.deleteNotKnown', { name: asked.label }) });
+        notifyContactsChanged();
+        await loadContacts();
+      } else {
+        // Same contract as `save`: called through `void`, so a rethrow would
+        // surface as an unhandled rejection instead of a toast.
+        handleActionError(err, t('contactsCard.errors.delete'));
+      }
     } finally {
+      deletingRef.current = false;
       setDeletingId(null);
+      setDeleting((open) => (open === asked ? null : open));
     }
   }
 
@@ -463,7 +556,6 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
 
   const allSelected = contacts.length > 0 && contacts.every((c) => selected.has(c.id));
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const rangeFrom = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const rangeTo = Math.min(page * PAGE_SIZE, total);
 
@@ -516,6 +608,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="flex h-8 items-center rounded-md border bg-background px-2 max-sm:h-10 max-sm:w-full">
+            <SearchBox
+              value={searchParam}
+              onChange={(next) => changeFilter(() => setSearch(next))}
+              scope={t('contactsCard.filters.search')}
+              testId="org-contacts-search"
+            />
+          </div>
           <label className="block text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.site')}</span>
             <select
@@ -529,6 +629,10 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
+              {/* A link can name a site this list does not have: it stands here, so it can be taken off. */}
+              {isOrgIdForHash(siteFilter) && siteName(siteFilter) === null && (
+                <option value={siteFilter}>{sitesSettled ? t('contactsCard.unknownSite') : ''}</option>
+              )}
             </select>
           </label>
           <label className="block text-xs">
@@ -725,7 +829,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {loading && contacts.length === 0 && !loadError && (
+      {(loading || unread) && contacts.length === 0 && !loadError && (
         <p data-testid="org-contacts-loading" className="text-sm text-muted-foreground">
           {t('contactsCard.loading')}
         </p>
@@ -740,7 +844,25 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && !loading && contacts.length === 0 && (
+      {!loadError && !loading && tooManyToSearch && (
+        <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-search-too-many">
+          {t('contactsCard.searchTooMany', { total, max: SEARCH_MAX })}
+        </div>
+      )}
+
+      {!loadError && !loading && !unread && !tooManyToSearch && contacts.length === 0 && (siteFilter || roleFilter || searching) && (
+        <NoMatchState
+          object={t('contactsCard.objectPlural')}
+          testId="org-contacts-no-match"
+          onClearFilters={() => changeFilter(() => {
+            setSiteFilter('');
+            setRoleFilter('');
+            setSearch('');
+          })}
+        />
+      )}
+
+      {!loadError && !loading && !unread && contacts.length === 0 && !siteFilter && !roleFilter && !searching && (
         <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-empty">
           {t('contactsCard.empty')}
         </div>
@@ -803,6 +925,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             <tbody>
               {contacts.map((c) => {
                 const pinned = siteName(c.siteId);
+                const missingSite = sitesSettled ? t('contactsCard.unknownSite') : '…';
+                const phone = c.phone ?? c.mobile;
                 const portalState = portal.available ? portal.statusFor(c) : null;
                 return (
                   <tr
@@ -839,14 +963,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           {c.siteId === null
                             ? t('contactsCard.primary.organization')
                             : t('contactsCard.primary.site', {
-                                site: pinned ?? t('contactsCard.unknownSite'),
+                                site: pinned ?? missingSite,
                               })}
                         </span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
-                      <div>{c.email ?? '—'}</div>
-                      <div>{c.phone ?? c.mobile ?? '—'}</div>
+                      <div>{c.email ? <a href={`mailto:${c.email}`} className={CONTACT_LINK}>{c.email}</a> : '—'}</div>
+                      <div>{phone ? <a href={`tel:${phone}`} className={CONTACT_LINK}>{phone}</a> : '—'}</div>
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{c.title ?? '—'}</td>
                     <td className="px-3 py-2" data-testid={`org-contacts-roles-${c.id}`}>
@@ -868,12 +992,15 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     {portalState && (
                       <td className="px-3 py-2" data-testid={`org-contacts-portal-status-${c.id}`}>
                         {t(/* i18n-dynamic */ PORTAL_STATUS_LABEL_KEYS[portalState.status])}
+                        <InviteMailChip state={portalState.inviteMail} testId={`org-contacts-invite-mail-${c.id}`} className="ml-1" />
                       </td>
                     )}
                     <td className="px-3 py-2 text-muted-foreground" data-testid={`org-contacts-site-${c.id}`}>
                       {c.siteId === null
                         ? t('contactsCard.organizationLevel')
-                        : (pinned ?? t('contactsCard.unknownSite'))}
+                        : pinned
+                          ? <EntityLink kind="site" id={canOpenSites ? c.siteId : ''} name={pinned} tone="muted" />
+                          : missingSite}
                     </td>
                     <td className="px-3 py-2 text-right">
                       {portalState && c.email && (portalState.status === 'none' || portalState.status === 'invited') && (
@@ -905,7 +1032,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                         <button
                           type="button"
                           data-testid={`org-contacts-verify-${c.id}`}
-                          onClick={() => { window.location.hash = `contacts/${c.id}/verification`; setVerifyingContactId(c.id); }}
+                          onClick={() => { window.location.hash = `contacts/${c.id}/verification${otherKeys()}`; setVerifyingContactId(c.id); }}
                           className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
                         >
                           {t('callerVerificationTech:drawer.title')}
@@ -924,7 +1051,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       <button
                         type="button"
                         data-testid={`org-contacts-delete-${c.id}`}
-                        onClick={() => void remove(c)}
+                        onClick={() => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' })}
                         disabled={deletingId !== null}
                         className="ml-1 rounded-md px-2 py-1 text-xs text-destructive underline hover:bg-muted disabled:opacity-50"
                       >
@@ -939,7 +1066,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && total > PAGE_SIZE && (
+      {!loadError && !tooManyToSearch && total > PAGE_SIZE && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span data-testid="org-contacts-page">
             {t('contactsCard.pagination.summary', { from: rangeFrom, to: rangeTo, total })}
@@ -949,7 +1076,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               type="button"
               data-testid="org-contacts-prev"
               disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => setPage(Math.max(1, page - 1))}
               className="rounded-md border px-2 py-1 hover:bg-muted disabled:opacity-50"
             >
               {t('contactsCard.pagination.previous')}
@@ -958,7 +1085,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               type="button"
               data-testid="org-contacts-next"
               disabled={page >= pageCount}
-              onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              onClick={() => setPage(Math.min(pageCount, page + 1))}
               className="rounded-md border px-2 py-1 hover:bg-muted disabled:opacity-50"
             >
               {t('contactsCard.pagination.next')}
@@ -966,13 +1093,26 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
           </span>
         </div>
       )}
+      {deleting && (
+        <ConfirmDialog
+          open
+          onClose={() => setDeleting(null)}
+          onConfirm={() => void confirmDelete()}
+          isLoading={deletingId !== null}
+          title={t('contactsCard.deleteTitle')}
+          message={t('contactsCard.confirmDelete', { name: deleting.label })}
+          confirmLabel={t('contactsCard.actions.delete')}
+          dialogTestId="org-contacts-delete-question"
+          confirmTestId="org-contacts-delete-confirm"
+        />
+      )}
       {callerVerificationEnabled && verifyingContactId && (
         <ContactVerificationDrawer
           key={verifyingContactId}
           orgId={orgId}
           contactId={verifyingContactId}
-          contactName={contacts.find((c) => c.id === verifyingContactId)?.name ?? null}
-          onClose={() => { setVerifyingContactId(null); window.location.hash = 'contacts'; }}
+          contactName={list.rows.find((c) => c.id === verifyingContactId)?.name ?? null}
+          onClose={() => { setVerifyingContactId(null); window.location.hash = `contacts${otherKeys()}`; }}
         />
       )}
     </div>

@@ -43,9 +43,11 @@ var displayDeviceName = syscall.StringToUTF16Ptr("DISPLAY")
 // LazyProc.Call and returns it.
 type winGDIFrameOps struct{}
 
-func (winGDIFrameOps) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, rop uint32) (bool, error) {
+func (winGDIFrameOps) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, srcX, srcY int, rop uint32) (bool, error) {
+	// Negative origins (a monitor left of or above the primary) sign-extend
+	// through uintptr; BitBlt reads the low 32 bits as a signed int.
 	ret, _, errno := procBitBlt.Call(dstDC, 0, 0, uintptr(width), uintptr(height),
-		srcDC, 0, 0, uintptr(rop))
+		srcDC, uintptr(srcX), uintptr(srcY), uintptr(rop))
 	return ret != 0, errno
 }
 
@@ -73,6 +75,13 @@ type gdiCapturer struct {
 	config CaptureConfig
 	mu     sync.Mutex
 
+	// region, when not empty, is the part of the virtual screen to capture
+	// (one monitor's rectangle, virtual-screen coordinates). Empty means the
+	// primary screen, sized by GetSystemMetrics. Fixed at construction: by
+	// gdiFallbackRegion for the streaming fallback, by the one-shot fallback
+	// for its own.
+	region image.Rectangle
+
 	// thread runs all GDI work; state is touched only inside thread.Do.
 	// Both are nil until the first capture, and again after Close or after a
 	// thread is retired (see recycleThreadLocked).
@@ -86,7 +95,7 @@ type gdiCapturer struct {
 
 // startThreadLocked starts the capture thread. Caller holds c.mu.
 func (c *gdiCapturer) startThreadLocked() {
-	st := &gdiThreadState{}
+	st := &gdiThreadState{region: c.region}
 	c.state = st
 	c.thread = startLockedThread(st.shutdown)
 	// Safety net only: every owner Closes its capturer, but a capturer that is
@@ -110,7 +119,7 @@ func (c *gdiCapturer) retireThreadLocked() {
 	c.state = nil
 }
 
-// Capture captures the primary screen on the capturer's own thread.
+// Capture captures region, or the primary screen, on the capturer's own thread.
 func (c *gdiCapturer) Capture() (*image.RGBA, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -190,8 +199,11 @@ func (c *gdiCapturer) CaptureRegion(x, y, width, height int) (*image.RGBA, error
 	return cropped, nil
 }
 
-// GetScreenBounds returns the primary screen dimensions.
+// GetScreenBounds returns the dimensions of region, or of the primary screen.
 func (c *gdiCapturer) GetScreenBounds() (width, height int, err error) {
+	if !c.region.Empty() {
+		return c.region.Dx(), c.region.Dy(), nil
+	}
 	w, _, _ := procGetSystemMetrics.Call(smCxScreen)
 	h, _, _ := procGetSystemMetrics.Call(smCyScreen)
 	if w == 0 || h == 0 {

@@ -20,6 +20,8 @@ func TestRunnerChild(t *testing.T) {
 		case "exit":
 			fmt.Print(`{"smart_status":{"passed":false}}`)
 			os.Exit(8)
+		case "env":
+			fmt.Printf("PATH=%s\nKEPT=%s\n", os.Getenv("PATH"), os.Getenv("BREEZE_HWHEALTH_KEPT"))
 		case "hang":
 			time.Sleep(time.Hour)
 		case "overflow":
@@ -30,6 +32,7 @@ func TestRunnerChild(t *testing.T) {
 }
 
 func TestRunner(t *testing.T) {
+	allowAnyTool(t)
 	// os.Args[0] may be cwd-relative (e.g. `hwhealth.test.exe` launched from its
 	// own directory on Windows), which exec refuses with ErrDot; use the
 	// absolute path so every mode actually spawns the child.

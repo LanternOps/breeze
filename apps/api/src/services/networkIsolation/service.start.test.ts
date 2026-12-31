@@ -84,6 +84,8 @@ describe('startNetworkIsolation', () => {
     expect(h.order).toEqual(['incidents', 'incident_actions', 'episode', 'dispatch']);
     expect(h.writes[0]).toMatchObject({ classification: 'manual_containment', affectedDevices: [deviceId] });
     expect(h.writes[1]).toMatchObject({ actionType: 'network_isolation', reversible: true });
+    // The device and site it runs on are stored with the action, so who may see it does not depend on the command row.
+    expect(h.writes[1].result).toMatchObject({ deviceId, siteId: 'site-1' });
     expect(h.row.expiresAt.getTime() - before).toBeGreaterThanOrEqual(72 * 3_600_000);
     expect(h.row.expiresAt.getTime() - before).toBeLessThan(72 * 3_600_000 + 1000);
     expect(h.seal).toHaveBeenCalledWith(expect.any(String), { aad: `device_network_isolations.break_glass_secret_enc:${h.row.id}` });

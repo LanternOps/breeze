@@ -1,6 +1,10 @@
 package desktop
 
-import "log/slog"
+import (
+	"log/slog"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
+)
 
 // Session-side entry points to the SafeInput worker. Each falls back to the
 // raw handler (or does nothing) when the session was built around a plain
@@ -37,9 +41,9 @@ func (s *Session) closeInput() {
 
 func (s *Session) injectText(text string) error {
 	if si := s.safeInput(); si != nil {
-		return si.InjectText(text)
+		return si.InjectText(text, s.done)
 	}
-	return InjectText(s.inputHandler, text)
+	return injectTextUntil(s.inputHandler, text, s.done)
 }
 
 // onViewerDataChannelClosed: a closed input or control channel means the
@@ -77,7 +81,7 @@ func (s *Session) acceptViewerChannel(label string, ch any, reliable bool) bool 
 // channel (pion/webrtc@v4.2.22 sctptransport.go:358-359).
 func (s *Session) onViewerChannelAttached(label string, ch any) {
 	if s.attachViewerChannel(label, ch) {
-		go s.releaseHeldInput(label + "_channel_replaced")
+		go rtcguard.Func1("held input release", s.releaseHeldInput)(label + "_channel_replaced")
 	}
 }
 
@@ -149,8 +153,8 @@ func (s *Session) wireInputEpochHooks() {
 		return
 	}
 	si.SetHooks(safeInputHooks{
-		onReset:     func(reason string) { go s.announceInputEpoch(reason) },
-		onResync:    func() { go s.announceInputEpoch("resync") },
+		onReset:     func(reason string) { go rtcguard.Func1("input epoch notice", s.announceInputEpoch)(reason) },
+		onResync:    func() { go rtcguard.Func1("input epoch notice", s.announceInputEpoch)("resync") },
 		onCopyChord: s.onCopyChordInjected,
 	})
 }

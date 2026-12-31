@@ -105,9 +105,9 @@ const snapshotRow = {
   configId: 'cfg-1', metadata: {}, size: 1024, hardwareProfile: {},
 };
 
-function arrangeRestore(storedPaths: string[]) {
+function arrangeRestore(storedPaths: string[], osType?: string) {
   seqSelect([
-    [{ id: 'd1', orgId: ORG_B, siteId: 's1' }],        // target device
+    [{ id: 'd1', orgId: ORG_B, siteId: 's1', osType }],        // target device
     [snapshotRow],                                     // snapshot
     storedPaths.map((sourcePath) => ({ sourcePath })), // indexed snapshot files
     [{ id: 'd1', status: 'online' }],                  // target online check
@@ -133,6 +133,26 @@ function arrangeRestore(storedPaths: string[]) {
 
 describe('restore_snapshot selectedPaths (#7210)', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('checks the authorized source snapshot for a dropped checkpoint before resolving paths', async () => {
+    seqSelect([[{ id: 'd1', orgId: ORG_B, siteId: 's1' }], [{
+      ...snapshotRow, coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: new Date(), fileIndexStatus: 'complete',
+    }]]);
+    const result = JSON.parse(await handlerFor('restore_snapshot')({
+      snapshotId: 's1', deviceId: 'd1', selectedPaths: ['/listed'],
+    }, partnerAuth()));
+    expect(result.code).toBe('checkpoint_not_ready');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a full checkpoint restore before dispatch', async () => {
+    seqSelect([[{ id: 'd1', orgId: ORG_B, siteId: 's1' }], [{
+      ...snapshotRow, coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+    }]]);
+    const result = JSON.parse(await handlerFor('restore_snapshot')({ snapshotId: 's1', deviceId: 'd1' }, partnerAuth()));
+    expect(result.code).toBe('checkpoint_selective_only');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['drive-letter', 'C:/Users/alex/Documents/invoice.pdf', 'C:\\Users\\alex\\Documents\\invoice.pdf'],
@@ -201,6 +221,16 @@ describe('restore_snapshot volume-root target (#12638)', () => {
     expect(mockDb.select).not.toHaveBeenCalled();
     expect(mockDb.insert).not.toHaveBeenCalled();
     expect(vi.mocked(aiQueueCommandForExecution)).not.toHaveBeenCalled();
+  });
+
+  // #12747: an ordinary folder on Linux, a volume's mount point on macOS.
+  it.each([['linux', true], ['macos', false], ['windows', false], [undefined, false]])('/Volumes/restore on %s: dispatched %s', async (osType, dispatched) => {
+    arrangeRestore(['/home/alex/notes.txt'], osType);
+    const result = JSON.parse(await handlerFor('restore_snapshot')(
+      { snapshotId: 's1', deviceId: 'd1', targetPath: '/Volumes/restore', selectedPaths: ['/home/alex/notes.txt'] }, partnerAuth(),
+    ));
+    expect(result.success ?? result.code).toBe(dispatched || 'restore_would_overwrite_originals');
+    expect(vi.mocked(aiQueueCommandForExecution)).toHaveBeenCalledTimes(dispatched ? 1 : 0);
   });
 
   it('dispatches a folder target without the flag', async () => {

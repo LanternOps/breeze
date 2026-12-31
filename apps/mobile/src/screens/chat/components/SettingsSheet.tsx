@@ -57,6 +57,7 @@ import { track } from '../../../lib/analytics';
 import { relativeTime } from '../../../lib/relativeTime';
 import { useNetworkConnected } from '../../../lib/useNetworkConnected';
 import { ToastOutlet, useToast } from '../../../components/toast/ToastHost';
+import { replyPushCopy } from '../../tickets/ticketCopy';
 import { notificationsRowCopy, type NotificationsRowCopy } from './pushUnavailableCopy';
 import { AiApprovalModeRow } from './AiApprovalModeRow';
 import { SegmentedRow, ToggleRow } from './settingsRows';
@@ -835,6 +836,16 @@ function TicketPushPreferenceRows({ theme }: { theme: ReturnType<typeof useAppro
         value={prefs.assignedEnabled}
         onChange={(next) => {
           void dispatch(saveTicketPushPrefs({ assignedEnabled: next }));
+        }}
+        disabled={disabled}
+        theme={theme}
+      />
+      <ToggleRow
+        label={replyPushCopy.label}
+        description={connected ? replyPushCopy.description : replyPushCopy.offline}
+        value={prefs.repliesEnabled}
+        onChange={(next) => {
+          void dispatch(saveTicketPushPrefs({ repliesEnabled: next }));
         }}
         disabled={disabled}
         theme={theme}

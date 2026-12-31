@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from './organizationTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { groupMergeTables, type MergeGroupCount } from '@/lib/orgMergeGroups';
+import { formatNumber } from '@/lib/i18n/format';
 import { Dialog } from '../shared/Dialog';
+import { ErrorState, StateRegion } from '../shared/states';
 
 const TITLE_ID = 'org-merge-dialog-title';
 const noop = () => {};
@@ -12,6 +16,8 @@ const noop = () => {};
 /** Poll cadence for `GET /orgs/organizations/merge-runs/:jobId` while a merge
  *  job is queued/running. Exported for the test's fake-timer advances. */
 export const MERGE_POLL_INTERVAL_MS = 2000;
+/** Reads in a row that may fail before the dialog stops asking and says so. */
+export const MERGE_POLL_MAX_FAILURES = 5;
 
 export interface OrgMergePreviewTable {
   table: string;
@@ -56,6 +62,15 @@ interface MergeRunStatus {
   failedReason?: string;
 }
 
+/** A merge that was started and whose outcome this window does not know. */
+export interface UnknownMerge {
+  loser: Organization;
+  survivor: Organization | undefined;
+  jobId: string;
+  /** The server has no run of this merge any more: reading it again tells nothing. */
+  runNotFound?: true;
+}
+
 export interface MergeOrgModalProps {
   loserOrg: Organization;
   orgs: Organization[];
@@ -70,7 +85,7 @@ export interface MergeOrgModalProps {
    * can see the result summary; closing it is a separate, explicit action
    * (see `onDoneClose`).
    */
-  onMerged: (loserId: string) => void;
+  onMerged: (loserId: string, survivorId: string) => void;
   /**
    * The done phase's explicit Close button. Unlike `onClose`, the caller
    * knows the merge actually completed here, so `loserOrg` now refers to a
@@ -78,6 +93,14 @@ export interface MergeOrgModalProps {
    * addition to closing.
    */
   onDoneClose: () => void;
+  /**
+   * The dialog was closed while the outcome was unknown: the progress could
+   * not be read, and the merge goes on on the server. Fired before `onClose`,
+   * so the page can say so after the dialog is gone.
+   */
+  onProgressUnknown?: (merge: UnknownMerge) => void;
+  /** The server accepted a merge of this organization: what the page said about an earlier one is old. */
+  onMergeStarted?: (loserId: string) => void;
 }
 
 type Phase = 'pick' | 'progress' | 'done' | 'failed';
@@ -99,6 +122,19 @@ export function eligibleSurvivors(orgs: Organization[], loserOrg: Organization):
   );
 }
 
+/** "1,205 will move, 2 of them will not be kept; 6 will be permanently deleted" */
+function mergeOutcome(t: TFunction<'settings'>, { moves, notKept, stays, deleted }: MergeGroupCount): string {
+  const parts: string[] = [];
+  if (notKept > 0) {
+    parts.push(t('organizationsPage.merge.outcome.movesNotAll', { count: moves, records: formatNumber(moves), notKept: formatNumber(notKept) }));
+  } else if (moves > 0) {
+    parts.push(t('organizationsPage.merge.outcome.moves', { count: moves, records: formatNumber(moves) }));
+  }
+  if (stays > 0) parts.push(t('organizationsPage.merge.outcome.stays', { count: stays, records: formatNumber(stays) }));
+  if (deleted > 0) parts.push(t('organizationsPage.merge.outcome.deleted', { count: deleted, records: formatNumber(deleted) }));
+  return parts.join('; ');
+}
+
 function sumMergeResult(tables: Record<string, { moved: number; dropped: number }>): {
   moved: number;
   dropped: number;
@@ -112,7 +148,7 @@ function sumMergeResult(tables: Record<string, { moved: number; dropped: number 
   return { moved, dropped };
 }
 
-export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDoneClose }: MergeOrgModalProps) {
+export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDoneClose, onProgressUnknown, onMergeStarted }: MergeOrgModalProps) {
   const { t } = useTranslation('settings');
   const [phase, setPhase] = useState<Phase>('pick');
   const [survivorId, setSurvivorId] = useState('');
@@ -122,6 +158,10 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<OrgMergeRunResult | null>(null);
   const [failedReason, setFailedReason] = useState<string | null>(null);
+  // The job of the merge that runs, for a Retry that only reads its progress again.
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [progressUnknown, setProgressUnknown] = useState<false | 'unread' | 'notFound'>(false);
+  const pollFailuresRef = useRef(0);
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped whenever a poll chain is superseded (unmount, a fresh
   // startPolling from retry, or a terminal state) so an in-flight response
@@ -232,12 +272,22 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         pollTimeoutRef.current = setTimeout(() => void pollJob(jobId, token), MERGE_POLL_INTERVAL_MS);
       };
 
+      const readFailed = () => {
+        pollFailuresRef.current += 1;
+        if (pollFailuresRef.current < MERGE_POLL_MAX_FAILURES) {
+          scheduleNextTick();
+          return;
+        }
+        invalidatePolling();
+        setProgressUnknown('unread');
+      };
+
       let response: Response;
       try {
         response = await fetchWithAuth(`/orgs/organizations/merge-runs/${jobId}`);
       } catch {
         if (pollTokenRef.current !== token) return; // unmounted/superseded
-        scheduleNextTick(); // transient network hiccup — the next tick retries
+        readFailed();
         return;
       }
       if (pollTokenRef.current !== token) return; // stale — drop silently
@@ -247,22 +297,28 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         handleSessionExpired();
         return;
       }
+      if (response.status === 404) {
+        invalidatePolling();
+        setProgressUnknown('notFound');
+        return;
+      }
       if (!response.ok) {
-        scheduleNextTick(); // transient — the next tick retries
+        readFailed();
         return;
       }
       const data = (await response.json().catch(() => null)) as MergeRunStatus | null;
       if (pollTokenRef.current !== token) return; // stale — drop silently
       if (!data) {
-        scheduleNextTick();
+        readFailed();
         return;
       }
+      pollFailuresRef.current = 0;
 
       if (data.state === 'completed' && data.result) {
         invalidatePolling(); // terminal — no further ticks, no late overwrite
         setResult(data.result);
         setPhase('done');
-        onMerged(loserOrg.id);
+        onMerged(loserOrg.id, survivorId);
         return;
       }
       if (data.state === 'completed' && !data.result) {
@@ -287,13 +343,15 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
       // 'waiting' | 'active' — keep polling.
       scheduleNextTick();
     },
-    [invalidatePolling, loserOrg.id, onMerged, t],
+    [invalidatePolling, loserOrg.id, survivorId, onMerged, t],
   );
 
   const startPolling = useCallback(
     (jobId: string) => {
       invalidatePolling(); // drop/ignore anything from a previous run (retry)
       const token = pollTokenRef.current;
+      pollFailuresRef.current = 0;
+      setProgressUnknown(false);
       void pollJob(jobId, token);
     },
     [invalidatePolling, pollJob],
@@ -313,12 +371,14 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         friendly: mfaFriendly,
         onUnauthorized: handleSessionExpired,
       });
+      onMergeStarted?.(loserOrg.id);
       // The modal can be closed/unmounted while this POST is still in
       // flight. Dropped entirely here — no phase change, no `startPolling`
       // (which would otherwise mint a fresh, "valid-looking" poll token and
       // run a whole polling+onMerged cycle against an unmounted modal).
       if (!mountedRef.current) return;
       setPhase('progress');
+      setJobId(data.jobId);
       startPolling(data.jobId);
     } catch (err) {
       if (!mountedRef.current) return; // ditto — nothing left to update
@@ -330,17 +390,29 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
     } finally {
       if (mountedRef.current) setSubmitting(false);
     }
-  }, [loserOrg.id, survivorId, confirmName, t, mfaFriendly, startPolling]);
+  }, [loserOrg.id, survivorId, confirmName, t, mfaFriendly, startPolling, onMergeStarted]);
 
   const nameMatches = confirmName === loserOrg.name;
   const canSubmit = Boolean(survivorId) && Boolean(preview) && preview?.verdict === 'ok' && nameMatches && !submitting;
 
+  const closeWithUnknownProgress = () => {
+    if (jobId) {
+      onProgressUnknown?.({
+        loser: loserOrg,
+        survivor: orgs.find((org) => org.id === survivorId),
+        jobId,
+        ...(progressUnknown === 'notFound' ? { runNotFound: true } : {}),
+      });
+    }
+    onClose();
+  };
+
   // Escape / backdrop: dismiss from pick/failed (never mid-request), inert
   // while the merge job runs (the summary must be seen, and there is nothing
-  // to cancel client-side), and on done behave like the explicit Close
+  // to cancel client-side) unless its progress cannot be read, and on done behave like the explicit Close
   // button, which also clears the page's now-merged-away selection.
   const handleDialogClose =
-    phase === 'done' ? onDoneClose : phase === 'progress' || submitting ? noop : onClose;
+    phase === 'done' ? onDoneClose : progressUnknown ? closeWithUnknownProgress : phase === 'progress' || submitting ? noop : onClose;
 
   return (
     <Dialog
@@ -449,12 +521,11 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
                     <div>
                       <p className="font-medium">{t('organizationsPage.merge.tablesHeading')}</p>
                       <ul data-testid="org-merge-tables-list" className="mt-1 list-disc space-y-0.5 pl-4">
-                        {preview.tables.map((row) => (
-                          <li key={row.table} data-testid={`org-merge-table-row-${row.table}`}>
+                        {groupMergeTables(preview.tables).map((row) => (
+                          <li key={row.group} data-testid={`org-merge-group-${row.group}`}>
                             {t('organizationsPage.merge.tableRowSummary', {
-                              table: row.table,
-                              loserRows: row.loserRows,
-                              wouldDrop: row.wouldDrop,
+                              group: t(/* i18n-dynamic */ `organizationsPage.merge.groups.${row.group}`),
+                              outcome: mergeOutcome(t, row),
                             })}
                           </li>
                         ))}
@@ -506,10 +577,33 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         )}
 
         {phase === 'progress' && (
-          <div data-testid="org-merge-progress" className="mt-4">
-            <p className="font-medium">{t('organizationsPage.merge.progressTitle')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{t('organizationsPage.merge.progressDescription')}</p>
-          </div>
+          <StateRegion label={t('organizationsPage.merge.progressTitle')} className="mt-4">
+            {progressUnknown && jobId ? (
+              <>
+                <ErrorState
+                  testId="org-merge-progress-error"
+                  title={progressUnknown === 'notFound' ? t('organizationsPage.merge.progressNotFound.title') : t('organizationsPage.merge.progressUnknown.title')}
+                  hint={progressUnknown === 'notFound' ? t('organizationsPage.merge.progressNotFound.hint') : t('organizationsPage.merge.progressUnknown.hint')}
+                  onRetry={progressUnknown === 'notFound' ? undefined : () => startPolling(jobId)}
+                />
+                <div className="mt-4 flex justify-end">
+                  <button
+                    type="button"
+                    data-testid="org-merge-progress-close"
+                    onClick={closeWithUnknownProgress}
+                    className="h-10 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
+                  >
+                    {t('organizationsPage.merge.close')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div data-testid="org-merge-progress">
+                <p className="font-medium" data-state-title="">{t('organizationsPage.merge.progressTitle')}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t('organizationsPage.merge.progressDescription')}</p>
+              </div>
+            )}
+          </StateRegion>
         )}
 
         {phase === 'done' && result && (

@@ -1,15 +1,49 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { Hono } from 'hono';
 
 // ---------- hoisted mocks (vi.mock factories run BEFORE imports) ----------
+// The scope and permission gates are modelled, not passed through: each
+// returned middleware refuses with 403 when the request's auth falls outside
+// the scopes it was registered with, or when a test denies its permission.
+// The MFA gate refuses a session whose MFA claim is not satisfied (modelled
+// as `auth.mfa === false`) with the real gate's 403 MFA_REQUIRED body.
+const gateState = vi.hoisted(() => ({ deniedPermissions: new Set<string>() }));
 const { authMiddlewareMock, requireScopeMock, requirePermissionMock, requireMfaMock } = vi.hoisted(() => ({
   authMiddlewareMock: vi.fn(),
-  requireScopeMock: vi.fn(() => async (_c: any, next: any) => next()),
-  requirePermissionMock: vi.fn(() => async (_c: any, next: any) => next()),
-  requireMfaMock: vi.fn(() => async (_c: any, next: any) => next()),
+  requireScopeMock: vi.fn((...scopes: string[]) => async (c: any, next: any) => {
+    const scope = c.get('auth')?.scope ?? 'organization';
+    if (!scopes.flat().includes(scope)) return c.json({ error: 'Insufficient scope' }, 403);
+    return next();
+  }),
+  requirePermissionMock: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
+    if (gateState.deniedPermissions.has(`${resource}:${action}`)) {
+      return c.json({ error: 'Permission denied' }, 403);
+    }
+    return next();
+  }),
+  requireMfaMock: vi.fn(() => async (c: any, next: any) => {
+    if (c.get('auth')?.mfa === false) return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
+    return next();
+  }),
+}));
+const { admitAgentEnrollTrustMock } = vi.hoisted(() => ({
+  admitAgentEnrollTrustMock: vi.fn(),
+}));
+
+// Console provisioning admits the device through the same partner trust rule
+// as agent enrollment; the rule itself is tested in services/partnerTrust.test.ts.
+vi.mock('../../services/partnerTrust', () => ({
+  admitAgentEnrollTrust: admitAgentEnrollTrustMock,
+  trustDenyBody: (d: any, reviewRequested: boolean) => ({
+    error: d.code,
+    capability: d.capability,
+    reason: d.reason,
+    reviewRequested,
+    meetingUrl: null,
+  }),
 }));
 const { admitPartnerDeviceCapacityMock } = vi.hoisted(() => ({
   admitPartnerDeviceCapacityMock: vi.fn(),
@@ -82,7 +116,11 @@ vi.mock('../../db/schema', () => ({
   },
 }));
 
+const { retireProvisionCredentialHandleMock } = vi.hoisted(() => ({
+  retireProvisionCredentialHandleMock: vi.fn(async () => undefined),
+}));
 vi.mock('../../services/provisionCredentialHandle', () => ({
+  retireProvisionCredentialHandle: retireProvisionCredentialHandleMock,
   PROVISION_HANDLE_TOKEN_PATTERN: /^[a-f0-9]{64}$/,
   generateProvisionHandleToken: vi.fn(() => 'a'.repeat(64)),
   provisionHandleExpiresAt: vi.fn(() => new Date('2030-01-01T00:00:00.000Z')),
@@ -123,11 +161,16 @@ function setAuth(
   overrides: Partial<{
     canAccessOrg: (id: string) => boolean;
     allowedSiteIds: string[];
+    scope: string;
+    userId: string;
+    mfa: boolean;
   }> = {},
 ) {
   authMiddlewareMock.mockImplementation((c: any, next: any) => {
     c.set('auth', {
-      user: { id: 'user-1', email: 'a@example.com' },
+      user: { id: overrides.userId ?? 'user-1', email: 'a@example.com' },
+      mfa: overrides.mfa ?? true,
+      scope: overrides.scope ?? 'organization',
       canAccessOrg: overrides.canAccessOrg ?? ((id: string) => id === ORG_ID),
     });
     // Mirror authMiddleware: populate the per-request permissions object. A
@@ -226,6 +269,8 @@ describe('POST /devices/provision', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    gateState.deniedPermissions.clear();
+    admitAgentEnrollTrustMock.mockResolvedValue({ allow: true });
     admitPartnerDeviceCapacityMock.mockResolvedValue({
       allowed: true,
       partnerId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -353,6 +398,97 @@ describe('POST /devices/provision', () => {
 
       expect(res.status).toBe(404);
       expect(db.transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('partner trust admission (same rule as agent enrollment)', () => {
+    it("refuses a restricted partner's console provision with 403 and creates no device or credentials", async () => {
+      mockSelectRows([{ id: SITE_ID }]);
+      mockSelectRows([]);
+      mockTargetOrg(PARTNER_ID);
+      admitAgentEnrollTrustMock.mockResolvedValueOnce({
+        allow: false,
+        code: 'TRUST_RESTRICTED',
+        capability: 'agent_enroll',
+        reason: 'restricted',
+      });
+      const { txInsert } = mockTransactionSuccess({ id: 'should-not-be-created' });
+      mockInsertSuccess();
+
+      const res = await app.request('/devices/provision', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+        body: JSON.stringify(BASE_BODY),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        error: 'TRUST_RESTRICTED',
+        capability: 'agent_enroll',
+        reason: 'restricted',
+      });
+      expect(admitAgentEnrollTrustMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ partnerId: PARTNER_ID, orgId: ORG_ID, userId: 'user-1' }),
+      );
+      expect(txInsert).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(issueMtlsCertForDevice).not.toHaveBeenCalled();
+      expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
+      expect(writeRouteAudit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'device.provision',
+          result: 'denied',
+          details: expect.objectContaining({ reason: 'restricted' }),
+        }),
+      );
+    });
+
+    it('admits a trusted or under-cap partner inside the same transaction that inserts the device', async () => {
+      mockSelectRows([{ id: SITE_ID }]);
+      mockSelectRows([]);
+      mockTargetOrg(PARTNER_ID);
+      const { txInsert } = mockTransactionSuccess({
+        id: 'device-admitted',
+        orgId: ORG_ID,
+        siteId: SITE_ID,
+        hostname: BASE_BODY.hostname,
+        agentId: 'agent-prov-1',
+        status: 'pending',
+      });
+      mockInsertSuccess();
+
+      const res = await app.request('/devices/provision', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+        body: JSON.stringify(BASE_BODY),
+      });
+
+      expect(res.status).toBe(201);
+      expect(admitAgentEnrollTrustMock).toHaveBeenCalledTimes(1);
+      // The trust admission receives the device transaction, so a probation
+      // count it records commits or rolls back with the device row.
+      const [txArg] = admitAgentEnrollTrustMock.mock.calls[0]!;
+      expect(txArg).toMatchObject({ insert: txInsert });
+      expect(txInsert).toHaveBeenCalled();
+    });
+
+    it('does not evaluate trust (or spend a probation enrollment) when the device limit already refuses', async () => {
+      mockSelectRows([{ id: SITE_ID }]);
+      mockSelectRows([]);
+      mockTargetOrg(PARTNER_ID);
+      mockPartnerCap({ maxDevices: 1, activeCount: 1 });
+      mockTransactionSuccess({ id: 'should-not-be-created' });
+
+      const res = await app.request('/devices/provision', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+        body: JSON.stringify(BASE_BODY),
+      });
+
+      expect(res.status).toBe(403);
+      expect(admitAgentEnrollTrustMock).not.toHaveBeenCalled();
     });
   });
 
@@ -634,6 +770,7 @@ describe('POST /devices/provision', () => {
           id: 'handle-1',
           orgId: ORG_ID,
           deviceId: 'device-prov-id',
+          createdBy: 'user-1',
           credentials: CONFIG,
           expiresAt: new Date(Date.now() + 60_000),
           consumedAt: null,
@@ -665,6 +802,7 @@ describe('POST /devices/provision', () => {
           id: 'handle-1',
           orgId: ORG_ID,
           deviceId: 'device-prov-id',
+          createdBy: 'user-1',
           credentials: CONFIG,
           expiresAt: new Date(Date.now() + 60_000),
           consumedAt: null,
@@ -695,6 +833,7 @@ describe('POST /devices/provision', () => {
           id: 'handle-1',
           orgId: ORG_ID,
           deviceId: 'device-prov-id',
+          createdBy: 'user-1',
           credentials: CONFIG,
           expiresAt: new Date(Date.now() + 60_000),
           consumedAt: null,
@@ -721,6 +860,7 @@ describe('POST /devices/provision', () => {
           id: 'handle-1',
           orgId: ORG_ID,
           deviceId: 'device-prov-id',
+          createdBy: 'user-1',
           credentials: CONFIG,
           expiresAt: new Date(Date.now() - 60_000), // already expired
           consumedAt: null,
@@ -743,6 +883,7 @@ describe('POST /devices/provision', () => {
           id: 'handle-1',
           orgId: OTHER_ORG_ID,
           deviceId: 'device-prov-id',
+          createdBy: 'user-1',
           credentials: CONFIG,
           expiresAt: new Date(Date.now() + 60_000),
           consumedAt: null,
@@ -752,6 +893,125 @@ describe('POST /devices/provision', () => {
       const res = await fetchReq();
       expect(res.status).toBe(404);
       expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a caller without devices:write with 403 before reading the handle', async () => {
+      gateState.deniedPermissions.add('devices:write');
+
+      const res = await fetchReq();
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('registers the same scope and devices:write gates as the provision POST', () => {
+      expect(registeredPermResources.filter((p) => p === 'devices:write')).toHaveLength(2);
+      const provisionScopes = registeredScopeCalls.filter(
+        (a) => a.includes('organization') && a.includes('partner') && a.includes('system'),
+      );
+      expect(provisionScopes).toHaveLength(2);
+    });
+
+    it('retires an expired handle together with the pending device credentials minted with it', async () => {
+      const expiredRow = {
+        id: 'handle-1',
+        orgId: ORG_ID,
+        deviceId: 'device-prov-id',
+        createdBy: 'user-1',
+        credentials: CONFIG,
+        expiresAt: new Date(Date.now() - 60_000),
+        consumedAt: null,
+      };
+      mockHandleSelect([expiredRow]);
+      mockHandleDelete();
+
+      const res = await fetchReq();
+      expect(res.status).toBe(410);
+      expect(retireProvisionCredentialHandleMock).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'handle-1', deviceId: 'device-prov-id', credentials: CONFIG }),
+        { userId: 'user-1' },
+      );
+    });
+
+    it('refuses a session without the MFA claim with 403 MFA_REQUIRED before reading the handle', async () => {
+      setAuth({ mfa: false });
+
+      const res = await fetchReq();
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_REQUIRED');
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(retireProvisionCredentialHandleMock).not.toHaveBeenCalled();
+    });
+
+    it('registers the MFA gate on the fetch as on the provision POST', () => {
+      expect(registeredMfaCallCount).toBe(2);
+    });
+
+    describe('bound to the user who provisioned the device', () => {
+      const liveRow = (createdBy: string | null) => ({
+        id: 'handle-1',
+        orgId: ORG_ID,
+        deviceId: 'device-prov-id',
+        createdBy,
+        credentials: CONFIG,
+        expiresAt: new Date(Date.now() + 60_000),
+        consumedAt: null,
+      });
+
+      it('refuses another user of the same organization with the unknown-handle answer', async () => {
+        setAuth({ userId: 'user-2' });
+        mockHandleSelect([liveRow('user-1')]);
+
+        const res = await fetchReq();
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'handle invalid, expired, or already used' });
+        expect(db.update).not.toHaveBeenCalled();
+        expect(db.delete).not.toHaveBeenCalled();
+        expect(writeRouteAudit).not.toHaveBeenCalled();
+      });
+
+      it('refuses a handle with no recorded creator', async () => {
+        mockHandleSelect([liveRow(null)]);
+
+        const res = await fetchReq();
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'handle invalid, expired, or already used' });
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('does not retire an expired handle for another user', async () => {
+        setAuth({ userId: 'user-2' });
+        mockHandleSelect([{ ...liveRow('user-1'), expiresAt: new Date(Date.now() - 60_000) }]);
+
+        const res = await fetchReq();
+        expect(res.status).toBe(404);
+        expect(retireProvisionCredentialHandleMock).not.toHaveBeenCalled();
+      });
+
+      it('a site-restricted user cannot fetch a handle minted for a site outside their list: the org check passes, the creator check refuses', async () => {
+        const canAccessOrg = vi.fn((id: string) => id === ORG_ID);
+        setAuth({ userId: 'user-2', allowedSiteIds: ['dddddddd-dddd-4ddd-8ddd-dddddddddddd'], canAccessOrg });
+        // Minted by an unrestricted user for SITE_ID, outside user-2's list.
+        mockHandleSelect([liveRow('user-1')]);
+
+        const res = await fetchReq();
+        expect(canAccessOrg).toHaveBeenCalledWith(ORG_ID);
+        expect(canAccessOrg.mock.results.every((r) => r.value === true)).toBe(true);
+        expect(res.status).toBe(404);
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('still serves the creator', async () => {
+        mockHandleSelect([liveRow('user-1')]);
+        mockHandleConsume([{ id: 'handle-1' }]);
+        mockHandleDelete();
+
+        const res = await fetchReq();
+        expect(res.status).toBe(200);
+        expect((await res.json()).config).toEqual(CONFIG);
+      });
     });
 
     it('400s a malformed token (fails pattern, no DB lookup)', async () => {
@@ -789,6 +1049,7 @@ describe('POST /devices/provision', () => {
             id: 'handle-ip1',
             orgId: ORG_ID,
             deviceId: 'device-prov-id',
+            createdBy: 'user-1',
             credentials: CONFIG,
             expiresAt: new Date(Date.now() + 60_000),
             consumedAt: null,
@@ -822,6 +1083,7 @@ describe('POST /devices/provision', () => {
             id: 'handle-ip2',
             orgId: ORG_ID,
             deviceId: 'device-prov-id',
+            createdBy: 'user-1',
             credentials: CONFIG,
             expiresAt: new Date(Date.now() + 60_000),
             consumedAt: null,

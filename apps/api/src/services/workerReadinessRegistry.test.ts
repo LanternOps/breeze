@@ -233,6 +233,68 @@ describe('createWorkerReadinessRegistry', () => {
     });
   });
 
+  // #14533 round 3: a consumer whose own supervisor starts it again (the agent
+  // command relay with slots) replaces its attachment, failed or not.
+  describe('a replaced attachment', () => {
+    it('a new worker attached with replace clears a terminal failure, and the old worker no longer counts', async () => {
+      const registry = createWorkerReadinessRegistry();
+      const first = makeFakeWorker();
+      registry.expect('relay', true);
+      registry.attach('relay', first.worker);
+      await Promise.resolve();
+      await Promise.resolve();
+      first.emitter.emit('ready');
+      registry.recordInitializationFailure('relay', new TypeError('shard lost'));
+      expect(registry.snapshot().relay).toMatchObject({ state: 'failed' });
+
+      const second = makeFakeWorker();
+      registry.attach('relay', second.worker, { replace: true });
+      expect(registry.snapshot().relay).toMatchObject({ state: 'expected', running: false });
+      await Promise.resolve();
+      await Promise.resolve();
+      second.emitter.emit('ready');
+      expect(registry.requiredConsumersRunnable()).toBe(true);
+
+      // The old worker's late events change nothing.
+      first.emitter.emit('closed');
+      first.client.emit('close');
+      first.emitter.emit('error', new RangeError('old connection'));
+      expect(registry.requiredConsumersRunnable()).toBe(true);
+      // Still the failure that ended the first worker, not the old worker's late RangeError.
+      expect(registry.snapshot().relay).toMatchObject({ state: 'running', lastErrorCode: 'TypeError' });
+    });
+
+    it('a first attachment with replace is an ordinary attachment', async () => {
+      const registry = createWorkerReadinessRegistry();
+      const { emitter, worker } = makeFakeWorker();
+      registry.expect('relay', true);
+      registry.attach('relay', worker, { replace: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      emitter.emit('ready');
+      expect(registry.requiredConsumersRunnable()).toBe(true);
+    });
+
+    it('without replace a second attachment still throws', () => {
+      const registry = createWorkerReadinessRegistry();
+      registry.expect('relay', true);
+      registry.attach('relay', makeFakeWorker().worker);
+      expect(() => registry.attach('relay', makeFakeWorker().worker)).toThrow(/already attached/);
+    });
+  });
+
+  it('a reported condition is not runnable while it has an error, and recovers', () => {
+    const onTransition = vi.fn();
+    const registry = createWorkerReadinessRegistry({ onTransition });
+    registry.report('jobSchedulers', new RangeError('lost'));
+    expect(registry.requiredConsumersRunnable()).toBe(false);
+    expect(registry.snapshot().jobSchedulers).toMatchObject({ state: 'failed', lastErrorCode: 'RangeError' });
+    onTransition.mockClear();
+    registry.report('jobSchedulers', null);
+    expect(registry.requiredConsumersRunnable()).toBe(true);
+    expect(onTransition).toHaveBeenCalledTimes(1);
+  });
+
   it('does not refresh last-success time for a failed consumer', async () => {
     let now = Date.parse('2026-08-24T12:00:00.000Z');
     const registry = createWorkerReadinessRegistry({ now: () => now });

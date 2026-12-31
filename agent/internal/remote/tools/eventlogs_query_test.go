@@ -413,3 +413,25 @@ func TestParseEventLogEntriesShapes(t *testing.T) {
 		}
 	})
 }
+
+// A message may name any field of an event. Only the property name at the start
+// of a line says what the line holds.
+func TestParseEventLogEntriesIgnoresFieldNamesInText(t *testing.T) {
+	output := `{
+    "RecordId":  7,
+    "LogName":  "System",
+    "LevelDisplayName":  "Error",
+    "ProviderName":  "Disk",
+    "Id":  11,
+    "Message":  "RecordId and ProviderName of LogName with \"Id\" 5"
+}`
+	entries := parseEventLogEntries(output)
+	if len(entries) != 1 {
+		t.Fatalf("got %d entries, want 1: %+v", len(entries), entries)
+	}
+	got := entries[0]
+	if got.RecordID != 7 || got.LogName != "System" || got.Source != "Disk" || got.EventID != 11 ||
+		!strings.HasPrefix(got.Message, "RecordId and ProviderName") {
+		t.Errorf("entry = %+v", got)
+	}
+}

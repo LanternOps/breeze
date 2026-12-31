@@ -8,7 +8,9 @@ import { db } from '../db';
 import {
   DR_READ_CANDIDATE_CHUNK_SIZE,
   DR_READ_MAX_CANDIDATE_PAGES,
+  DR_READ_MAX_CANDIDATES,
   collectReadableDrRows,
+  scanReadableDrRows,
   drReadSiteCeiling,
   filterReadableDrExecutions,
   filterReadableDrPlans,
@@ -137,6 +139,26 @@ describe('collectReadableDrRows — bounded candidate scan', () => {
     expect(visible).toHaveLength(2);
   });
 
+  it.each([
+    ['the last candidate read, at the cap', DR_READ_MAX_CANDIDATE_PAGES + 1, 0, `row-${DR_READ_MAX_CANDIDATES - 1}`],
+    ['nothing, at the end of the table', DR_READ_MAX_CANDIDATE_PAGES - 1, 0, null],
+    ['nothing, when the limit was filled', DR_READ_MAX_CANDIDATE_PAGES + 1, 5, null],
+  ])('says where it stopped: %s', async (_case, pages, visiblePerPage, stoppedAt) => {
+    let loads = 0;
+    const scan = await scanReadableDrRows({
+      limit: 5,
+      load: async () => {
+        const from = (loads++) * DR_READ_CANDIDATE_CHUNK_SIZE;
+        return loads > pages ? [] : Array.from({ length: DR_READ_CANDIDATE_CHUNK_SIZE }, (_, i) => ({
+          id: `row-${from + i}`, createdAt: new Date(1_000_000 - from - i),
+        }));
+      },
+      filter: async (rows) => rows.slice(0, visiblePerPage),
+    });
+    expect(scan.rows).toHaveLength(visiblePerPage);
+    expect(scan.stoppedAt?.id ?? null).toBe(stoppedAt);
+  });
+
   it('stops on a short page (end of table)', async () => {
     let loads = 0;
     const visible = await collectReadableDrRows({
@@ -156,24 +178,32 @@ describe('collectReadableDrRows — bounded candidate scan', () => {
 describe('filterReadableDrPlans — whole-plan visibility', () => {
   it('ignores an id with no surviving device row', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['gone', 'dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'p1', devices: ['gone', 'dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
     expect(await filterReadableDrPlans([{ id: 'p1' }], RESTRICTED(), 'org-1')).toEqual([{ id: 'p1' }]);
   });
 
   it('denies on a surviving device outside the ceiling', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A', 'dev-B'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'p1', devices: ['dev-a', 'dev-b'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
     expect(await filterReadableDrPlans([{ id: 'p1' }], RESTRICTED(), 'org-1')).toEqual([]);
   });
 
+  it('finds a device stored in upper case', async () => {
+    seqSelect([
+      [{ planId: 'p1', devices: ['DEV-A'] }, { planId: 'p2', devices: ['dev-a', 'DEV-B'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
+    ]);
+    expect(await filterReadableDrPlans([{ id: 'p1' }, { id: 'p2' }], RESTRICTED(), 'org-1')).toEqual([{ id: 'p1' }]);
+  });
+
   it('denies on a surviving device with a null site', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: null }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: null }],
     ]);
     expect(await filterReadableDrPlans([{ id: 'p1' }], RESTRICTED(), 'org-1')).toEqual([]);
   });
@@ -184,7 +214,7 @@ describe('filterReadableDrPlans — whole-plan visibility', () => {
   });
 
   it('denies a group array holding a non-string member', async () => {
-    seqSelect([[{ planId: 'p1', devices: ['dev-A', 42] }]]);
+    seqSelect([[{ planId: 'p1', devices: ['dev-a', 42] }]]);
     expect(await filterReadableDrPlans([{ id: 'p1' }], RESTRICTED(), 'org-1')).toEqual([]);
   });
 
@@ -208,7 +238,7 @@ describe('filterReadableDrPlans — whole-plan visibility', () => {
 describe('filterReadableDrExecutions — malformed result documents', () => {
   const row = (results: unknown) => ({ planId: 'p1', results });
   const denied = async (results: unknown, groups: unknown[] = [{ planId: 'p1', devices: [] }]) => {
-    seqSelect([groups, [{ id: 'dev-A', siteId: 'site-A' }]]);
+    seqSelect([groups, [{ id: 'dev-a', siteId: 'site-A' }]]);
     return filterReadableDrExecutions([row(results)], RESTRICTED(), 'org-1');
   };
 
@@ -233,17 +263,17 @@ describe('filterReadableDrExecutions — malformed result documents', () => {
     ['a queued command with a non-string deviceId', {
       groupResults: [], queuedCommands: [{ deviceId: 7 }], failedDispatches: [], plannedGroups: [],
     }],
-    ['a non-string entry in authorizedDeviceIds', resultsDoc([], { authorizedDeviceIds: ['dev-A', 7] })],
+    ['a non-string entry in authorizedDeviceIds', resultsDoc([], { authorizedDeviceIds: ['dev-a', 7] })],
   ])('denies when results is %s', async (_label, results) => {
     expect(await denied(results)).toEqual([]);
   });
 
   it('admits a well-formed document whose devices are all visible', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
-    const rows = [row(resultsDoc(['dev-A']))];
+    const rows = [row(resultsDoc(['dev-a']))];
     expect(await filterReadableDrExecutions(rows, RESTRICTED(), 'org-1')).toEqual(rows);
   });
 
@@ -251,36 +281,45 @@ describe('filterReadableDrExecutions — malformed result documents', () => {
     // drExecutionService declares the field `string[] | null`, so null is a
     // normal value a real execution row carries.
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
-    const rows = [row(resultsDoc(['dev-A'], { authorizedDeviceIds: null }))];
+    const rows = [row(resultsDoc(['dev-a'], { authorizedDeviceIds: null }))];
     expect(await filterReadableDrExecutions(rows, RESTRICTED(), 'org-1')).toEqual(rows);
   });
 
   it('denies when only the historical authorizedDeviceIds names a hidden device', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
-    const rows = [row(resultsDoc(['dev-A'], { authorizedDeviceIds: ['dev-B'] }))];
+    const rows = [row(resultsDoc(['dev-a'], { authorizedDeviceIds: ['dev-b'] }))];
     expect(await filterReadableDrExecutions(rows, RESTRICTED(), 'org-1')).toEqual([]);
+  });
+
+  it('finds a device that the results name in upper case', async () => {
+    const found = [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }];
+    seqSelect([[{ planId: 'p1', devices: [] }], found]);
+    expect(await filterReadableDrExecutions([row(resultsDoc(['DEV-A', 'DEV-B']))], RESTRICTED(), 'org-1')).toEqual([]);
+    seqSelect([[{ planId: 'p1', devices: [] }], found]);
+    const readable = [row(resultsDoc(['DEV-A']))];
+    expect(await filterReadableDrExecutions(readable, RESTRICTED(), 'org-1')).toEqual(readable);
   });
 
   it('denies on a hidden device named only by the CURRENT plan groups', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A', 'dev-B'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }, { id: 'dev-B', siteId: 'site-B' }],
+      [{ planId: 'p1', devices: ['dev-a', 'dev-b'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
     ]);
-    expect(await filterReadableDrExecutions([row(resultsDoc(['dev-A']))], RESTRICTED(), 'org-1')).toEqual([]);
+    expect(await filterReadableDrExecutions([row(resultsDoc(['dev-a']))], RESTRICTED(), 'org-1')).toEqual([]);
   });
 
   it('ignores a stale historical device that no longer resolves', async () => {
     seqSelect([
-      [{ planId: 'p1', devices: ['dev-A'] }],
-      [{ id: 'dev-A', siteId: 'site-A' }],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
     ]);
-    const rows = [row(resultsDoc(['dev-A', 'decommissioned']))];
+    const rows = [row(resultsDoc(['dev-a', 'decommissioned']))];
     expect(await filterReadableDrExecutions(rows, RESTRICTED(), 'org-1')).toEqual(rows);
   });
 

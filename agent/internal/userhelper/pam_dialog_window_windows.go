@@ -101,6 +101,7 @@ const (
 	pamDTVCenter     = 0x0004
 	pamDTEndEllipsis = 0x8000
 	pamDTNoPrefix    = 0x0800
+	pamDTCalcRect    = 0x0400
 
 	pamTransparent = 1
 
@@ -186,6 +187,8 @@ type pamDialogState struct {
 	hasCount   bool
 	labelWidth int32
 	margin     int32
+	denyW      int32
+	approveW   int32
 
 	fontTitle uintptr
 	fontBody  uintptr
@@ -375,7 +378,9 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 		fieldRowH   = 26
 		countBlockH = 34 // countdown text + progress bar
 		buttonH     = 30
-		buttonW     = 104
+		buttonW     = 104 // minimum; labels wider than this grow the button
+		buttonPad   = 32
+		buttonGap   = 8
 		footerGap   = 20
 		sectionGap  = 14
 	)
@@ -404,6 +409,12 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 		procPamDeleteObject.Call(state.fontLabel)
 	}()
 	state.shield, _, _ = procPamLoadIconW.Call(0, pamIDIShield)
+
+	// Size each button to its label (104 minimum) and widen the dialog when
+	// the right-aligned row would not fit inside the margins.
+	state.denyW = max(state.scale(buttonW), pamTextWidth(state.fontBody, state.denyLabel)+state.scale(buttonPad))
+	state.approveW = max(state.scale(buttonW), pamTextWidth(state.fontBody, state.approveLabel)+state.scale(buttonPad))
+	state.width = max(state.width, 2*state.margin+state.denyW+state.scale(buttonGap)+state.approveW)
 
 	stateID := pamRegisterState(state)
 	defer pamReleaseState(stateID)
@@ -490,12 +501,11 @@ func showPamDialogWindowContent(ctx context.Context, c pamDialogContent, countPr
 }
 
 func pamCreateButtons(hwnd, hInstance uintptr, state *pamDialogState) bool {
-	buttonW := state.scale(104)
 	buttonH := state.scale(30)
 	gap := state.scale(8)
 	y := state.height - state.margin - buttonH
-	approveX := state.width - state.margin - buttonW
-	denyX := approveX - gap - buttonW
+	approveX := state.width - state.margin - state.approveW
+	denyX := approveX - gap - state.denyW
 
 	buttonClass := pamUTF16("BUTTON")
 	denyLabel := state.denyLabel
@@ -506,7 +516,7 @@ func pamCreateButtons(hwnd, hInstance uintptr, state *pamDialogState) bool {
 		uintptr(unsafe.Pointer(&buttonClass[0])),
 		uintptr(unsafe.Pointer(&denyLabel[0])),
 		pamWSChild|pamWSVisible|pamWSTabStop|pamBSDefPushButton,
-		uintptr(denyX), uintptr(y), uintptr(buttonW), uintptr(buttonH),
+		uintptr(denyX), uintptr(y), uintptr(state.denyW), uintptr(buttonH),
 		hwnd, pamIDDeny, hInstance, 0,
 	)
 	approve, _, _ := procPamCreateWindowExW.Call(
@@ -514,7 +524,7 @@ func pamCreateButtons(hwnd, hInstance uintptr, state *pamDialogState) bool {
 		uintptr(unsafe.Pointer(&buttonClass[0])),
 		uintptr(unsafe.Pointer(&approveLabel[0])),
 		pamWSChild|pamWSVisible|pamWSTabStop,
-		uintptr(approveX), uintptr(y), uintptr(buttonW), uintptr(buttonH),
+		uintptr(approveX), uintptr(y), uintptr(state.approveW), uintptr(buttonH),
 		hwnd, pamIDApprove, hInstance, 0,
 	)
 	if deny == 0 || approve == 0 {
@@ -592,6 +602,24 @@ func (s *pamDialogState) setResult(result ipc.PamDialogResult) {
 	}
 	s.decided = true
 	s.result = result
+}
+
+// pamTextWidth measures text in font as a button draws it, with & mnemonic
+// prefixes stripped. It returns 0 when no screen DC is available.
+func pamTextWidth(font uintptr, text []uint16) int32 {
+	if len(text) < 2 {
+		return 0
+	}
+	hdc, _, _ := procPamGetDC.Call(0)
+	if hdc == 0 {
+		return 0
+	}
+	defer procPamReleaseDC.Call(0, hdc)
+	old, _, _ := procPamSelectObject.Call(hdc, font)
+	defer procPamSelectObject.Call(hdc, old)
+	var r pamRect
+	procPamDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)-1), uintptr(unsafe.Pointer(&r)), pamDTCalcRect|pamDTSingleLine)
+	return r.right - r.left
 }
 
 func pamDrawText(hdc uintptr, text []uint16, rect *pamRect, font uintptr, color uintptr, flags uintptr) {

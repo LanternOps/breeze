@@ -1,8 +1,12 @@
 import type { ConfigPolicy, ConfigPolicyStatus } from "./ConfigPolicyList";
+import { isCount } from "../shared/list/usePagedRead";
 
 // Wire and URL-hash helpers for the configuration-policy list (plan W03d C4).
 
 export const LIST_PAGE_SIZE = 25;
+/** The sizes to choose from; the API answers at most 100 rows. */
+export const LIST_PAGE_SIZE_CHOICES = [25, 50, 100] as const;
+export type PolicyListPageSize = (typeof LIST_PAGE_SIZE_CHOICES)[number];
 
 export type PolicyListFilters = {
   page: number;
@@ -40,9 +44,6 @@ export type ParsedPolicyList = {
   total: number;
 };
 
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
-
 /**
  * Validates the literal `{ data: [...], pagination: { page, limit, total } }`
  * body. Anything else is null, so the caller shows its fetch error instead of
@@ -67,6 +68,7 @@ export type ListHashState = {
   org: string | undefined;
   search: string;
   page: number;
+  pageSize: PolicyListPageSize;
 };
 
 export const DEFAULT_LIST_STATE: ListHashState = {
@@ -75,12 +77,13 @@ export const DEFAULT_LIST_STATE: ListHashState = {
   org: undefined,
   search: "",
   page: 1,
+  pageSize: LIST_PAGE_SIZE,
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES: readonly StatusFilter[] = ["all", "active", "inactive", "archived"];
 
-/** `#status=active&notApplied=1&org=<uuid|all>&q=text&page=2`; bad values default. */
+/** `#status=active&notApplied=1&org=<uuid|all>&q=text&size=50&page=2`; bad values default. */
 export function parseListHash(hash: string): ListHashState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const status = params.get("status");
@@ -93,6 +96,7 @@ export function parseListHash(hash: string): ListHashState {
     org: org === "all" ? "all" : org && UUID_RE.test(org) ? org : undefined,
     search: params.get("q") ?? "",
     page: Number.isInteger(page) && page >= 1 ? page : 1,
+    pageSize: LIST_PAGE_SIZE_CHOICES.find((size) => String(size) === params.get("size")) ?? LIST_PAGE_SIZE,
   };
 }
 
@@ -103,6 +107,7 @@ export function serializeListHash(state: ListHashState): string {
   if (state.notApplied) params.set("notApplied", "1");
   if (state.org !== undefined) params.set("org", state.org);
   if (state.search) params.set("q", state.search);
+  if (state.pageSize !== LIST_PAGE_SIZE) params.set("size", String(state.pageSize));
   if (state.page > 1) params.set("page", String(state.page));
   return params.toString();
 }

@@ -35,7 +35,7 @@ import {
   getSoftwareDeployment, getSoftwareDeploymentSummary, listSoftwareDeploymentResults, listSoftwareDeployments,
 } from './softwareDeploymentQueries';
 import { resolveScopedOrgId } from './softwareVersionShared';
-import { MAX_DEPLOYMENT_DEVICE_TARGETS, SOFTWARE_DEPLOYMENT_ACTIONS } from './aiToolSchemasSoftware';
+import { MAX_DEPLOYMENT_DEVICE_TARGETS, SOFTWARE_DEPLOYMENT_ACTIONS, missingScheduleType } from './aiToolSchemasSoftware';
 import {
   auditToolWrite, bounded, clampLimit, clampOffset, deviceBoundDenied, httpResult, jsonError, notFound, requireFields, str,
   thrown, verifiedUserIdOrNull,
@@ -112,7 +112,7 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
           catalogId: { type: 'string', description: 'create: a catalog item installed by its winget/Homebrew methods' },
           versionMode: { type: 'string', enum: ['latest', 'exact'], description: 'create with catalogId: version to install' },
           requestedVersion: { type: 'string', description: 'create with versionMode exact (winget only)' },
-          scheduleType: { type: 'string', enum: ['immediate', 'scheduled', 'maintenance'], description: 'create: when (default immediate)' },
+          scheduleType: { type: 'string', enum: ['immediate', 'scheduled', 'maintenance'], description: 'create: when (default immediate; required with scheduledAt or maintenanceWindowId)' },
           scheduledAt: { type: 'string', description: 'create: ISO time for scheduled' },
           maintenanceWindowId: { type: 'string', description: 'create: maintenance window UUID' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'create: target devices (max 100); retry: limit to these' },
@@ -150,6 +150,8 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
           if (auth.allowedDeviceIds !== undefined && deviceIds.some((id) => !auth.allowedDeviceIds!.includes(id))) {
             return notFound('Device');
           }
+          const scheduleTypeError = missingScheduleType(input);
+          if (scheduleTypeError) return jsonError(scheduleTypeError, 'VALIDATION_ERROR');
           const parsed = createDeploymentSchema.safeParse({
             name: str(input.name) ?? 'AI deployment',
             ...(input.softwareVersionId !== undefined ? { softwareVersionId: input.softwareVersionId } : {}),

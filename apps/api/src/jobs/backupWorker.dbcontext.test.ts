@@ -57,6 +57,7 @@ vi.mock('../services/unassignedPool/deliveryEligibility', async (importOriginal)
 }));
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => fn(),
   db: mockDb,
   // Real-ish context wrapper: tracks depth around fn so the tests can assert
   // what runs inside the context vs after it closes. Unlike
@@ -82,13 +83,13 @@ vi.mock('../db', () => ({
 // DB context (see the describe block below).
 const cleanupExpiredSnapshotsMock = vi.fn(async () => {
   ctxState.events.push(`cleanupExpiredSnapshots@depth${ctxState.depth}`);
-  return { deleted: 0, skippedLegalHold: 0, skippedImmutable: 0, skippedPinned: 0, skippedUnresolved: 0, skippedChainBase: 0, prunedByMaxVersions: 0, failed: 0 };
+  return { deleted: 0, skippedLegalHold: 0, skippedImmutable: 0, skippedPinned: 0, skippedUnresolved: 0, skippedChainBase: 0, skippedNeededBackup: 0, prunedByMaxVersions: 0, failed: 0 };
 });
 const sweepUnreferencedBackupObjectsMock = vi.fn(async () => {
   ctxState.events.push(`sweepUnreferencedBackupObjects@depth${ctxState.depth}`);
   return {
     deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-    retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+    retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
   };
 });
 vi.mock('./backupRetention', () => ({
@@ -187,7 +188,9 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
         rows = []; label = 'baseFallbackProbeSelect';
       } else if (keys.length === 1 && keys[0] === 'id') {
         rows = []; label = 'baseLockOrRetirementSelect';
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
+      } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
+        rows = [{ seedSeriesId: null }]; label = 'jobSeriesSelect';
+      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'manifestVersion' && keys[2] === 'incarnationStartedAt') {
         // stampDispatchPinAndIdentity's helper-capability read: an older
         // helper, so the legacy base selection runs.
         rows = []; label = 'deviceIntegritySelect';
@@ -214,13 +217,15 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
   function wireUpdates() {
     mockDb.update.mockImplementation((() => ({
       set: (payload: Record<string, unknown>) => ({
-        where: async () => {
+        where: () => {
           const label =
-            payload.status === 'running' ? 'statusRunning'
+            'dispatchClaimedAt' in payload ? 'dispatchClaim'
+            : payload.status === 'running' ? 'statusRunning'
             : payload.status === 'failed' ? 'markFailed'
             : 'errorLog' in payload ? 'partialErrorLog'
             : 'update';
           ctxState.events.push(`${label}@depth${ctxState.depth}`);
+          return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 'job-1' }] });
         },
       }),
     })) as never);
@@ -263,6 +268,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // send.
       'ctx:enter',
       'cancelledSelect@depth1',
+      'dispatchClaim@depth1',
       'jobSelect@depth1',
       'cancelledSelect@depth1',
       'cancelledSelect@depth1',
@@ -270,6 +276,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // tentative identity/lease stamp UPDATE, both inside this same short
       // context (no eligible base -> one candidate select, one update).
       'deviceIntegritySelect@depth1',
+      'jobSeriesSelect@depth1',
       'baseCandidateSelect@depth1',
       'update@depth1',
       'baseFallbackProbeSelect@depth1',
@@ -349,7 +356,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
     const payloads: Array<Record<string, unknown>> = [];
     mockDb.update.mockImplementation(((...args: unknown[]) => {
       const chain = (realUpdate as (...a: unknown[]) => { set: (p: Record<string, unknown>) => unknown })(...args);
-      return { set: (payload: Record<string, unknown>) => { payloads.push(payload); return chain.set(payload); } };
+      return { set: (payload: Record<string, unknown>) => { if (!('dispatchClaimedAt' in payload)) payloads.push(payload); return chain.set(payload); } };
     }) as never);
 
     await __testOnly.processDispatchBackup(DATA as any);
@@ -366,8 +373,8 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
     let updates = 0;
     mockDb.update.mockImplementation(((...args: unknown[]) => {
       updates += 1;
-      // The second UPDATE is the post-commit reason stamp (see the order above).
-      if (updates === 2) throw new Error('reason stamp failed');
+      // The third UPDATE is the post-commit reason stamp (see the order above).
+      if (updates === 3) throw new Error('reason stamp failed');
       return (realUpdate as (...a: unknown[]) => unknown)(...args);
     }) as never);
 
@@ -399,6 +406,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       'isAgentConnected@depth0',
       'ctx:enter',
       'cancelledSelect@depth1',
+      'dispatchClaim@depth1',
       'jobSelect@depth1',
       'cancelledSelect@depth1',
       'cancelledSelect@depth1',
@@ -406,6 +414,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // tentative identity/lease stamp UPDATE, both inside this same short
       // context (no eligible base -> one candidate select, one update).
       'deviceIntegritySelect@depth1',
+      'jobSeriesSelect@depth1',
       'baseCandidateSelect@depth1',
       'update@depth1',
       'baseFallbackProbeSelect@depth1',

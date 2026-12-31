@@ -9,9 +9,24 @@ import (
 	"unsafe"
 )
 
+// WatchChanges calls notify after a change of a link, an address or a route, until
+// ctx is done.
 func WatchChanges(ctx context.Context, notify func()) error {
+	return watchChanges(ctx, nil, notify)
+}
+
+// WatchReports is WatchChanges that also counts each report in reports at the
+// earliest moment, before notify runs: inside the system's callback.
+func WatchReports(ctx context.Context, reports *Reports, notify func()) error {
+	return watchChanges(ctx, reports, notify)
+}
+
+func watchChanges(ctx context.Context, reports *Reports, notify func()) error {
 	events := make(chan struct{}, 1)
 	callback := windows.NewCallback(func(_ uintptr, _ uintptr, _ uint32) uintptr {
+		if reports != nil {
+			reports.Mark()
+		}
 		select {
 		case events <- struct{}{}:
 		default:

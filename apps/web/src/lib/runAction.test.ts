@@ -18,7 +18,7 @@ vi.mock('./i18n', () => ({
   },
 }));
 
-import { runAction, ActionError } from './runAction';
+import { runAction, ActionError, mayHaveHappened, onActionFailed } from './runAction';
 import { TRUST_DENIED_EVENT } from './trustProbation';
 
 function res(body: unknown, status = 200): Response {
@@ -502,5 +502,39 @@ describe('runAction suppressErrorToast (#7386)', () => {
     });
     await expect(p).rejects.toBeInstanceOf(ActionError);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('after a failed action', () => {
+  const answer = (status: number, body: unknown = {}) => async () => new Response(JSON.stringify(body), { status });
+
+  it('tells its listeners about every failure, and nothing after a success or once they left', async () => {
+    const listener = vi.fn();
+    const leave = onActionFailed(listener);
+    await runAction({ request: answer(200), errorFallback: 'x' });
+    expect(listener).not.toHaveBeenCalled();
+    await expect(runAction({ request: answer(409), errorFallback: 'x' })).rejects.toThrow();
+    await expect(runAction({ request: answer(200, { success: false }), errorFallback: 'x' })).rejects.toThrow();
+    await expect(runAction({ request: async () => { throw new TypeError('network'); }, errorFallback: 'x' })).rejects.toThrow();
+    expect(listener).toHaveBeenCalledTimes(3);
+    leave();
+    await expect(runAction({ request: answer(409), errorFallback: 'x' })).rejects.toThrow();
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([[0, true], [409, false], [422, false], [500, true], [503, true]])('status %i: may have happened = %s', (status, may) => {
+    expect(mayHaveHappened(new ActionError('x', status))).toBe(may);
+  });
+});
+
+describe('runAction toastText', () => {
+  const toastText = (message: string) => `T-7: ${message}`;
+  it('is put to the success message and to the reason of a failure, and not to the error thrown', async () => {
+    await runAction({ request: async () => res({ ok: true }), errorFallback: 'Failed', successMessage: 'Saved', toastText });
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'T-7: Saved' });
+    await expect(runAction({ request: async () => res({ error: 'Locked' }, 409), errorFallback: 'Failed', toastText })).rejects.toMatchObject({ message: 'Locked' });
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'error', message: 'T-7: Locked' });
+    await expect(runAction({ request: async () => { throw new Error('offline'); }, errorFallback: 'Failed', toastText })).rejects.toMatchObject({ message: 'Failed' });
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'error', message: 'T-7: Failed' });
   });
 });

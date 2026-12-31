@@ -39,6 +39,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -98,7 +99,7 @@ describe('hardware_events', () => {
     runExportQuery
       .mockResolvedValueOnce([hwRow(1, '2026-11-01 10:00:00.5+00'), hwRow(2, '2026-10-31 10:00:00+00')])
       .mockResolvedValueOnce([]);
-    const pager = await hardwareEventsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await hardwareEventsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.nextCursor).not.toBeNull();
     await pager(first.nextCursor);

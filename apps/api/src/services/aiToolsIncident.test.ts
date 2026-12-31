@@ -187,10 +187,38 @@ describe('execute_containment action lifecycle (#9662)', () => {
     return chain;
   }
 
+  const SITE_ID = '55555555-5555-4555-8555-555555555555';
+
   beforeEach(() => {
     vi.mocked(verifyDeviceAccess).mockResolvedValue({
-      device: { id: OWN_DEVICE_ID, orgId: ORG_ID, hostname: 'host-1', status: 'online' },
+      device: { id: OWN_DEVICE_ID, orgId: ORG_ID, siteId: SITE_ID, hostname: 'host-1', status: 'online' },
     } as any);
+  });
+
+  it('records the device and site the action runs on, so who may see it does not depend on the command row', async () => {
+    let insertedValues: any;
+    vi.mocked(db.insert).mockImplementation(() => {
+      const chain = createInsertChain([{ id: 'action-1' }]);
+      chain.values = vi.fn((v: unknown) => { insertedValues = v; return chain; });
+      return chain as any;
+    });
+    vi.mocked(aiQueueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-1', status: 'sent' } } as any);
+
+    await buildToolMap().get('execute_containment')!.handler(input, makeAuth());
+
+    expect(insertedValues.result).toMatchObject({ deviceId: OWN_DEVICE_ID, siteId: SITE_ID });
+  });
+
+  it('a refused dispatch keeps the device and site on the record', async () => {
+    const chain = updateChain();
+    vi.mocked(db.update).mockImplementation(() => chain);
+    vi.mocked(aiQueueCommandForExecution).mockResolvedValue({ error: 'Device is offline' } as any);
+
+    await buildToolMap().get('execute_containment')!.handler(input, makeAuth());
+
+    expect(chain.set).toHaveBeenCalledWith(expect.objectContaining({
+      result: expect.objectContaining({ commandStatus: 'not_dispatched', deviceId: OWN_DEVICE_ID, siteId: SITE_ID }),
+    }));
   });
 
   it('records the action with a preallocated command id before dispatching that same id', async () => {

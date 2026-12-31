@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { AiAgentRunTicketProposalDto, TicketReplyHoldCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import type { MessageText, RunAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { getApprovalAssertion } from '../../stores/authenticator';
@@ -23,8 +24,10 @@ interface Args {
   ticketId: string;
   afterMutation: (optimistic?: Partial<TicketDetail>) => void;
   /** The resolution_note draft prefilled into the open resolve form (owned by the workbench). */
-  resolveDraftId: string | null;
   setResolveDraftId: Dispatch<SetStateAction<string | null>>;
+  /** The open ticket's: its messages name it once it is no longer on screen. */
+  runAction: RunAction;
+  messageText: MessageText;
   t: TFunction;
 }
 
@@ -33,11 +36,19 @@ interface Args {
  * (#4191) and the newest triage run's proposal card (#4211). Moved out of
  * TicketWorkbench unchanged; every write goes through runAction.
  */
-export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraftId, setResolveDraftId, t }: Args) {
+export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveDraftId, runAction, messageText, t }: Args) {
   const [triageSuggestion, setTriageSuggestion] = useState<TicketTriageSuggestion | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
-  const [applyingTriage, setApplyingTriage] = useState(false);
-  const [rejectingTriage, setRejectingTriage] = useState(false);
+  // What is under way, by ticket: an answer changes only the state of its own.
+  const [underWay, setUnderWay] = useState<ReadonlySet<string>>(new Set());
+  const mark = useCallback((action: 'apply' | 'reject' | 'post', on: boolean) => setUnderWay((prev) => {
+    const next = new Set(prev);
+    if (on) next.add(`${action} ${ticketId}`); else next.delete(`${action} ${ticketId}`);
+    return next;
+  }), [ticketId]);
+  const applyingTriage = underWay.has(`apply ${ticketId}`);
+  const rejectingTriage = underWay.has(`reject ${ticketId}`);
+  const postingProposal = underWay.has(`post ${ticketId}`);
 
   // P2-4 (#4191), Task 11 — active AI drafts (at most one `reply` + one
   // `resolution_note`, per ticket_drafts_active_uq). `draftContent` holds the
@@ -131,7 +142,6 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
   // the AI drafts above. Cleared to null after a successful post (the note
   // is now on the feed; there's nothing left to "post as me").
   const [aiProposal, setAiProposal] = useState<{ runId: string; proposal: AiAgentRunTicketProposalDto } | null>(null);
-  const [postingProposal, setPostingProposal] = useState(false);
 
   const refetchAiProposal = useCallback(async (forTicketId: string) => {
     // #4211 review: same "best-effort, never clear on failure" contract as
@@ -178,7 +188,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
   // the card (the note is now on the feed; nothing left to post).
   const postAiProposalNote = useCallback(async (content: string) => {
     if (!aiProposal || postingProposal) return;
-    setPostingProposal(true);
+    mark('post', true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/ai-proposal/post-note`, {
@@ -189,15 +199,15 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
         successMessage: t('tickets:ticketWorkbench.aiProposal.posted'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      setAiProposal(null);
+      if (ticketIdRef.current === ticketId) setAiProposal(null);
       // The post created a new private note — refresh the feed.
       afterMutation();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
-      setPostingProposal(false);
+      mark('post', false);
     }
-  }, [afterMutation, aiProposal, postingProposal, ticketId, t]);
+  }, [afterMutation, aiProposal, postingProposal, mark, runAction, ticketId, t]);
 
   const applyTriageSuggestion = useCallback(async () => {
     if (!triageSuggestion || applyingTriage) return;
@@ -206,7 +216,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
     if (triageSuggestion.priority !== null) body.priority = triageSuggestion.priority;
     if (Object.keys(body).length === 0) return;
 
-    setApplyingTriage(true);
+    mark('apply', true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/triage-suggestion/apply`, {
@@ -217,18 +227,18 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
         successMessage: t('tickets:ticketWorkbench.triage.applied'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      setTriageSuggestion(null);
+      if (ticketIdRef.current === ticketId) setTriageSuggestion(null);
       afterMutation(body);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
-      setApplyingTriage(false);
+      mark('apply', false);
     }
-  }, [afterMutation, applyingTriage, ticketId, triageSuggestion, t]);
+  }, [afterMutation, applyingTriage, mark, runAction, ticketId, triageSuggestion, t]);
 
   const rejectTriageSuggestion = useCallback(async () => {
     if (!triageSuggestion || rejectingTriage) return;
-    setRejectingTriage(true);
+    mark('reject', true);
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/triage-suggestion/reject`, {
@@ -239,13 +249,13 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
         successMessage: t('tickets:ticketWorkbench.triage.feedbackSaved'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      setTriageSuggestion(null);
+      if (ticketIdRef.current === ticketId) setTriageSuggestion(null);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
-      setRejectingTriage(false);
+      mark('reject', false);
     }
-  }, [rejectingTriage, ticketId, triageSuggestion, t]);
+  }, [mark, rejectingTriage, runAction, ticketId, triageSuggestion, t]);
 
   // "Send as me" — posts the (possibly technician-edited) draft content as a
   // PUBLIC comment under the calling technician's own identity. Reply drafts
@@ -282,9 +292,9 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
       // card actually disappears.
       if (err.status !== 401) void refetchAiDrafts(ticketId);
     } finally {
-      setSendingDraftId(null);
+      setSendingDraftId((id) => (id === draft.id ? null : id));
     }
-  }, [afterMutation, discardingDraftId, draftContent, refetchAiDrafts, sendingDraftId, ticketId, t]);
+  }, [afterMutation, discardingDraftId, draftContent, refetchAiDrafts, runAction, sendingDraftId, ticketId, t]);
 
   // "Send as AI assistant" (W07, reviewed AI replies). The first POST carries
   // no proof and runs OUTSIDE runAction so a 403 `step_up_required` can be
@@ -296,6 +306,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
   // decides only an offer that pins exactly that text, and re-offers otherwise.
   const sendAiDraftAsAi = useCallback(async (draft: TicketAiDraft, text: string): Promise<AiSendOutcome | null> => {
     if (sendingAsAiId === draft.id || sendingDraftId === draft.id || discardingDraftId === draft.id) return null;
+    const named = messageText();
     const url = `/tickets/${ticketId}/ai-drafts/${draft.id}/send-as-ai`;
     const body: { body: string } = { body: text };
     const setOutcome = (outcome: AiSendOutcome | null) =>
@@ -318,7 +329,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
         // the catch reproduces runAction's own transport-error toast.
         first = await fetchWithAuth(url, { method: 'POST', body: JSON.stringify(body), skipUnauthorizedRetry: true });
       } catch {
-        showToast({ message: t('tickets:ticketWorkbench.aiDraft.sendFailed'), type: 'error' });
+        showToast({ message: named(t('tickets:ticketWorkbench.aiDraft.sendFailed')), type: 'error' });
         setOutcome({ kind: 'failed' });
         return { kind: 'failed' };
       }
@@ -339,7 +350,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
             }
             // Cancelled or failed ceremony: nothing was sent. Say so, so a
             // failed verification never looks like a click that did nothing.
-            showToast({ message: t('tickets:ticketWorkbench.aiDraft.sendFailed'), type: 'error' });
+            showToast({ message: named(t('tickets:ticketWorkbench.aiDraft.sendFailed')), type: 'error' });
             setOutcome(null);
             return null;
           }
@@ -365,14 +376,14 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
         return held;
       }
       setOutcome({ kind: 'pending' });
-      showToast({ message: t('tickets:ticketWorkbench.aiDraft.pendingSent'), type: 'success' });
+      showToast({ message: named(t('tickets:ticketWorkbench.aiDraft.pendingSent')), type: 'success' });
       void refetchAiDrafts(ticketId);
       afterMutation();
       return { kind: 'pending' };
     } catch (err) {
       if (!(err instanceof ActionError)) {
         // Not already toasted by runAction: report it, never an unhandled rejection.
-        showToast({ message: t('tickets:ticketWorkbench.aiDraft.sendFailed'), type: 'error' });
+        showToast({ message: named(t('tickets:ticketWorkbench.aiDraft.sendFailed')), type: 'error' });
         setOutcome({ kind: 'failed' });
         return { kind: 'failed' };
       }
@@ -381,9 +392,9 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
       if (err.status !== 401) void refetchAiDrafts(ticketId);
       return null;
     } finally {
-      setSendingAsAiId(null);
+      setSendingAsAiId((id) => (id === draft.id ? null : id));
     }
-  }, [afterMutation, discardingDraftId, refetchAiDrafts, sendingAsAiId, sendingDraftId, ticketId, t]);
+  }, [afterMutation, discardingDraftId, messageText, refetchAiDrafts, runAction, sendingAsAiId, sendingDraftId, ticketId, t]);
 
   // Discards a draft (either kind) without acting on it.
   const discardAiDraft = useCallback(async (draft: TicketAiDraft) => {
@@ -398,19 +409,19 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
       setAiDrafts((prev) => prev.filter((d) => d.id !== draft.id));
-      if (resolveDraftId === draft.id) setResolveDraftId(null);
+      setResolveDraftId((id) => (id === draft.id ? null : id));
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       // Same stale-card recovery as sendAiDraft — a non-401 failure here is
       // typically a 409 (already sent/discarded/consumed elsewhere).
       if (err.status !== 401) {
         void refetchAiDrafts(ticketId);
-        if (resolveDraftId === draft.id) setResolveDraftId(null);
+        setResolveDraftId((id) => (id === draft.id ? null : id));
       }
     } finally {
-      setDiscardingDraftId(null);
+      setDiscardingDraftId((id) => (id === draft.id ? null : id));
     }
-  }, [discardingDraftId, refetchAiDrafts, resolveDraftId, sendingDraftId, setResolveDraftId, ticketId, t]);
+  }, [discardingDraftId, refetchAiDrafts, runAction, sendingDraftId, setResolveDraftId, ticketId, t]);
 
   return {
     triageSuggestion,

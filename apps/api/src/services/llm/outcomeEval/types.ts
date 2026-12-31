@@ -6,7 +6,7 @@
  */
 
 /** The decision sets this eval scores. */
-export const OUTCOME_SET_IDS = ['wisp-proposal', 'script-reviewer', 'alert-verdict'] as const;
+export const OUTCOME_SET_IDS = ['wisp-proposal', 'script-reviewer', 'alert-verdict', 'action-reviewer'] as const;
 export type OutcomeSetId = (typeof OUTCOME_SET_IDS)[number];
 
 /** One tool call the model made, as the stream observer records it. */
@@ -27,12 +27,21 @@ export interface AgentRunObservation {
   error?: string;
 }
 
-/** What a one-shot Messages call (the script reviewer) produced. */
+/** What one live Messages call took. `inputTokens` includes cached ones. */
+export interface MessageCallFacts {
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** What a one-shot Messages call (the script reviewer, the action reviewer) produced. */
 export interface MessageObservation {
   stopReason: string | null;
-  /** The first text block, exactly what production hands to its parser. */
+  /** The text exactly as production hands it to its parser. */
   text: string | undefined;
   error?: string;
+  /** Set by the live runner; absent for a scripted answer. */
+  call?: MessageCallFacts;
 }
 
 /**
@@ -53,6 +62,8 @@ export interface OutcomeCaseResult {
   observed: string;
   /** Informational tags counted in the report but never failing a case (e.g. `floor_raised_tier`). */
   flags: string[];
+  /** What the case's one Messages call took, where the runner measured it. */
+  call?: MessageCallFacts;
 }
 
 export function caseResult(

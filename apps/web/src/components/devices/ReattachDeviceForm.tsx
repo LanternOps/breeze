@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Clock } from 'lucide-react';
 import { useReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -43,6 +45,13 @@ export interface ReattachDeviceFormProps {
   onConflict?: (code: string | undefined) => void;
   /** The form is submitting or waiting for the second factor: the parent locks its own choices. */
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * #8318 §9.3: the viewer is a technician and the source is a parked device
+   * a deploy key enrolled, so a `hint` reattach needs a full partner admin.
+   * The form explains it and does not offer the request; a `tpm_continuity`
+   * candidate is unaffected. The server checks this again.
+   */
+  fullAdminRequiredForHint?: boolean;
 }
 
 /**
@@ -94,6 +103,7 @@ export default function ReattachDeviceForm({
   onTargetChanged,
   onConflict,
   onBusyChange,
+  fullAdminRequiredForHint = false,
 }: ReattachDeviceFormProps) {
   const { t } = useTranslation('devices');
 
@@ -207,7 +217,7 @@ export default function ReattachDeviceForm({
           });
         } catch (err) {
           if (!current()) return;
-          setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('reattachDialog.genericError'));
+          setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('reattachDialog.genericError')));
           return;
         }
         if (!current()) return;
@@ -280,7 +290,8 @@ export default function ReattachDeviceForm({
   const nameConfirmed = !hint || confirmTargetNameMatches(confirmName, candidate.hostname);
   const osGate = !candidate.osChanged || acknowledgeOsChange;
   const restoreGate = !candidate.requiresRestore || restoreDecommissioned;
-  const canSubmit = source.rebindSupported && possessionConfirmed && nameConfirmed && osGate && restoreGate
+  const needsFullAdmin = fullAdminRequiredForHint && hint;
+  const canSubmit = !needsFullAdmin && source.rebindSupported && possessionConfirmed && nameConfirmed && osGate && restoreGate
     && !submitting && (phase === 'form' || tier === 'passkey' || usableGrant !== null || code.length === 6);
   // Only while a request is in flight. In the step-up phase the fields stay
   // editable so a refusal (an OS change, a removed record) can be answered;
@@ -402,12 +413,20 @@ export default function ReattachDeviceForm({
         {t('reattachDialog.consequences', { target: candidate.hostname, source: source.hostname })}
       </p>
 
+      {needsFullAdmin && (
+        <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="reattach-needs-full-admin">
+          {t('reattachDialog.technicianHintBlocked')}
+        </p>
+      )}
+
       {!source.rebindSupported && (
         <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="reattach-rebind-unsupported">
           {t('reattachDialog.refusals.rebind_unsupported')}
         </p>
       )}
 
+      {/* A request this person cannot make asks for no confirmations (§9.3). */}
+      {!needsFullAdmin && (<>
       <label className="flex items-start gap-2 text-sm">
         <input
           type="checkbox"
@@ -466,6 +485,7 @@ export default function ReattachDeviceForm({
           />
         </div>
       )}
+      </>)}
 
       {phase === 'stepUp' && (
         noUsableFactor ? (
@@ -492,6 +512,7 @@ export default function ReattachDeviceForm({
                   maxLength={6}
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                   disabled={submitting}
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                 />
@@ -518,7 +539,7 @@ export default function ReattachDeviceForm({
         >
           {t('reattachDialog.cancel')}
         </button>
-        {!noUsableFactor && (
+        {!noUsableFactor && !needsFullAdmin && (
           <button
             type="button"
             onClick={handleSubmit}

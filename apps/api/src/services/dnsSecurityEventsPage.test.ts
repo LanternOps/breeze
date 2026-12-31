@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DNS_EVENTS_DEFAULT_WINDOW_DAYS,
+  buildDnsEventsPageQuery,
   decodeDnsEventsCursor,
   encodeDnsEventsCursor,
   resolveDnsEventsWindow,
@@ -10,6 +11,15 @@ import {
 const DAY_MS = 86_400_000;
 const NOW = new Date('2026-10-28T12:00:00.000Z');
 const ID = '0b5d0f4e-1c2a-4d3b-9e8f-7a6b5c4d3e2f';
+
+describe('dns events page query device columns', () => {
+  it('selects the device display name beside the hostname from the device row it already joins', () => {
+    const { sql } = buildDnsEventsPageQuery({ where: undefined, limit: 10 }).toSQL();
+    expect(sql).toContain('"devices"."hostname"');
+    expect(sql).toContain('"devices"."display_name"');
+    expect(sql.match(/left join "devices"/g)).toHaveLength(1);
+  });
+});
 
 describe('dns events cursor', () => {
   it('round-trips a microsecond timestamp and id', () => {

@@ -20,6 +20,7 @@ vi.mock('./securityIntegrationDisconnect', async (importOriginal) => ({
   })),
 }));
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { devices } from '../db/schema';
 
 // Drizzle mock pattern copied verbatim from hardwareLifecycleReport.test.ts:
 // every `db.select()` call resolves the next queued row set, in call order.
@@ -48,16 +49,26 @@ function summaryOf(result: ReportResult): ThreatDetectionSummary {
 /** Records the WHERE fragments each select chain received so a test can prove a
  *  branch pushed its own site filter rather than relying on a sibling's. */
 const whereCalls: unknown[][] = [];
+/** Records each select's projection and every join it made, so a test can
+ *  inspect how a stored device link is resolved. */
+const selectCalls: { cols: Record<string, unknown> | undefined; joins: { table: unknown; on: unknown }[] }[] = [];
 
 function queueSelects(...resultSets: unknown[][]) {
   const queue = [...resultSets];
   whereCalls.length = 0;
-  vi.mocked(db.select).mockImplementation((() => {
+  selectCalls.length = 0;
+  vi.mocked(db.select).mockImplementation(((cols?: Record<string, unknown>) => {
     const rows = queue.shift() ?? [];
+    const entry = { cols, joins: [] as { table: unknown; on: unknown }[] };
+    selectCalls.push(entry);
     const chain: Record<string, unknown> = {};
-    for (const method of ['from', 'leftJoin', 'innerJoin', 'orderBy', 'limit', 'groupBy']) {
+    for (const method of ['from', 'innerJoin', 'orderBy', 'limit', 'groupBy']) {
       chain[method] = () => chain;
     }
+    chain.leftJoin = (table: unknown, on: unknown) => {
+      entry.joins.push({ table, on });
+      return chain;
+    };
     chain.where = (...args: unknown[]) => {
       whereCalls.push(args);
       return chain;
@@ -536,6 +547,31 @@ describe('generateThreatDetectionReport', () => {
     }
     expect(dialect.sqlToQuery(whereCalls[11]![0] as never).sql).toMatch(/"s1_agents"\."org_id" = /);
     expect(dialect.sqlToQuery(whereCalls[12]![0] as never).sql).toMatch(/"edr_endpoints"\."org_id" = /);
+  });
+
+  // A Huntress incident keeps the device id it was reported against. Once that
+  // device moves to another organization, the join must not pick up the other
+  // organization's device (hostname) for this organization's report.
+  it('joins an incident to its device only while the device is in the incident org', async () => {
+    queueSelects(ORG_ROW, [], ACTIVE_INTEGRATION, [], [], [], [], [], []);
+    await generateThreatDetectionReport(ORG_ID, {}, authority('restricted', [SITE_A]), PERIOD_SEP);
+    const dialect = new PgDialect();
+    const incidentJoins = selectCalls.flatMap((c) => c.joins)
+      .filter((j) => j.table === devices)
+      .map((j) => dialect.sqlToQuery(j.on as never).sql)
+      .filter((on) => on.includes('"huntress_incidents"."device_id"'));
+    // window metrics, unattributable count, rows, carried-in, earliest
+    expect(incidentJoins).toHaveLength(5);
+    for (const on of incidentJoins) {
+      expect(on).toContain('"devices"."org_id" = "huntress_incidents"."org_id"');
+    }
+    // The table rows and carried-in rows carry the joined device, not the stored link.
+    const rowSelects = selectCalls.filter((c) => c.cols && 'hostname' in c.cols && 'recommendation' in c.cols);
+    expect(rowSelects).toHaveLength(2);
+    for (const c of rowSelects) expect(c.cols!.deviceId).toBe(devices.id);
+    // A link to a device no longer in the org is disclosed as unattributable.
+    const unattributable = dialect.sqlToQuery(whereCalls[5]![0] as never).sql;
+    expect(unattributable).toContain('"devices"."id" is null');
   });
 
   it('excludes decommissioned devices from the fleet and from agent coverage (#11562)', async () => {

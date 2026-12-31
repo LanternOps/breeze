@@ -62,6 +62,27 @@ describe('userRiskSignals', () => {
     expect(mocks.appendUserRiskSignalEventMock).not.toHaveBeenCalled();
   });
 
+  it('counts a signal the insert refuses as refused, not appended', async () => {
+    mocks.executeMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { user_id: USER_ID, session_count: 6, latest_at: new Date('2026-06-18T11:00:00.000Z') },
+      ])
+      .mockResolvedValueOnce([
+        { user_id: USER_ID, request_count: 3, approved_count: 2, latest_at: new Date('2026-06-18T10:00:00.000Z') },
+      ])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    mocks.appendUserRiskSignalEventMock
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('event-2');
+
+    const result = await evaluateUserRiskSignalsForOrg(ORG_ID, { lookbackHours: 24 });
+
+    expect(result).toMatchObject({ appended: 1, refused: 1, deduped: 0, failed: 0 });
+  });
+
   it('appends off-hours script, remote-session, and elevation burst signals', async () => {
     mocks.executeMock
       .mockResolvedValueOnce([

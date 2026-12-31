@@ -73,7 +73,7 @@ func TestWSCommandIsAnsweredOverTheSocket(t *testing.T) {
 	if err := f.pushWS(id.AgentID, "c-ws"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, 2*time.Second, func() bool { return f.result("c-ws") == "ws" }, "WS command never got a command_result frame")
+	eventually(t, 2*time.Second, func() bool { return f.resultFrameCount("c-ws") == 1 }, "WS command never got a command_result frame")
 }
 
 func TestAppPingIsAnsweredWithPong(t *testing.T) {

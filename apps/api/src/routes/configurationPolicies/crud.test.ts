@@ -40,6 +40,8 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     assignPolicy: assignPolicyMock,
     listEligibleParentPolicies: listEligibleParentPoliciesMock,
     readablePolicyIds: readablePolicyIdsMock,
+    // No parent in these cases carries a pam link (crud.securityAgents.test.ts covers that gate).
+    parentPolicyCarriesPamLink: vi.fn(async () => false),
     // #13622's automation door runs on the same create; crud.automationExecute.test.ts covers it.
     parentPolicyRunsDeviceActingAutomation: vi.fn(async () => false),
   };
@@ -803,6 +805,32 @@ describe('configurationPolicies CRUD routes', () => {
         body: JSON.stringify({ name: 'Updated' }),
       });
       expect(res.status).toBe(404);
+    });
+
+    it('activates with the caller\'s code authority, and maps the shared refusal', async () => {
+      const withPerms = new Hono();
+      withPerms.use('*', async (c, next) => {
+        c.set('auth', makeAuth());
+        c.set('permissions', makePermissions({ permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }] }));
+        await next();
+      });
+      withPerms.route('/', crudRoutes);
+      const patch = () => withPerms.request(`/${POLICY_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'active' }),
+      });
+      updateConfigPolicyMock.mockResolvedValue({ id: POLICY_ID, name: 'P', orgId: ORG_ID, status: 'active' });
+      expect((await patch()).status).toBe(200);
+      expect(updateConfigPolicyMock).toHaveBeenCalledWith(POLICY_ID, { status: 'active' }, expect.anything(), undefined, {
+        codeAuthority: expect.objectContaining({ scriptsExecute: false, devicesExecute: true, mfaSatisfied: true }),
+      });
+
+      const { ConfigPolicyCodeAuthoringError } = await import('../../services/configPolicyCodeAuthoring');
+      updateConfigPolicyMock.mockRejectedValue(new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED'));
+      const refused = await patch();
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
     });
 
     it('maps PartnerWideWriteDeniedError from the service to a 403', async () => {

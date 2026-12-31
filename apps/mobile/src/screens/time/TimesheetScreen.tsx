@@ -28,10 +28,11 @@ import { formatMinutes } from '../../lib/timeFormat';
 import { isLongEntry } from './timesheetLongEntry';
 import { reportInternalError } from '../../lib/errorReporting';
 import { ticketRef } from '../tickets/ticketCopy';
+import { ParkedEntries } from './ParkedEntries';
 import { SitePinButton } from './SitePinButton';
 import { LocationExplainerCard } from '../settings/LocationExplainerCard';
 
-import { dayLabel, daysOfWeek, shiftWeek, weekRangeLabel, weekStartFor } from './timesheetWeek';
+import { dayLabel, daysOfWeek, shiftWeek, startTimeLabel, weekRangeLabel, weekStartFor } from './timesheetWeek';
 import { entryLock } from './entryLock';
 import { bannerLabel, entryPointVisible } from './timeSuggestionCopy';
 import { getSuggestions } from '../../services/timeSuggestions';
@@ -44,14 +45,6 @@ import { entriesForWeek, timesheetPhase, type LoadedWeek } from './timesheetLoad
 
 function flattenWeek(week: TimesheetWeek | null): TimeEntry[] {
   return week?.days.flatMap((day) => day.entries) ?? [];
-}
-
-function startTimeLabel(startedAt: string): string {
-  const date = new Date(startedAt);
-  if (Number.isNaN(date.getTime())) return '';
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
-  return `${hours < 10 ? `0${hours}` : hours}:${minutes < 10 ? `0${minutes}` : minutes}`;
 }
 
 interface TimesheetProps {
@@ -443,6 +436,7 @@ export function TimesheetScreen({ navigation }: TimesheetProps = {}) {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ParkedEntries />
           {/* #8211: first-run explainer; renders nothing unless the partner enabled the feature. */}
           <LocationExplainerCard />
           {boundaryIncomplete ? (

@@ -62,7 +62,12 @@ describe('ThreatRulePanel (W04-5)', () => {
 
   it('flags a failed auto-quarantine', () => {
     render(<ThreatRulePanel rule={view({ quarantineFailed: true, quarantinedTo: null })} />);
-    expect(screen.getByTestId('threat-rule-quarantine-failed').textContent).toMatch(/Auto-quarantine failed/);
+    expect(screen.getByTestId('threat-rule-quarantine-failed').textContent).toMatch(/^Auto-quarantine failed$/);
+  });
+
+  it('gives the reason of the device for a failed auto-quarantine', () => {
+    render(<ThreatRulePanel rule={view({ quarantineFailed: true, quarantinedTo: null, quarantineError: 'the file is on a mounted volume' })} />);
+    expect(screen.getByTestId('threat-rule-quarantine-failed')).toHaveTextContent(/Auto-quarantine failed.*the file is on a mounted volume/);
   });
 
   it('ruleSet null says the set is no longer available and shows the id', () => {

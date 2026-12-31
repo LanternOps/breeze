@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BULK_ID_LIMIT } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -11,15 +11,20 @@ import { useHashState } from '@/lib/useHashState';
 import {
   listContracts,
   listContractCurrencyMismatches,
-  monthlyValue,
   CONTRACT_STATUS_ROLES,
   type ContractStatus,
   type ContractSummary,
   type ContractCurrencyMismatchReport,
 } from '../../lib/api/contracts';
-import { formatMoney, formatDate, sumByCurrency } from '../billing/invoiceTypes';
+import { formatMoney, formatDate, amountsByCode, formatByCurrency } from '../billing/invoiceTypes';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { StatCard } from '../billing/shared/StatCard';
+import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../billing/shared/useBillingTotals';
+import { TotalsUnavailableCard } from '../billing/shared/TotalsUnavailableCard';
+import { StateRegion } from '../shared/states/StateRegion';
+import { ListShownFooter } from '../billing/shared/ListShownFooter';
+import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
+import { type ListSort, useRecordListAddress } from '../billing/shared/useRecordListAddress';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { SortableTh } from '../billing/shared/SortableTh';
 import { TableSkeleton } from '../billing/shared/TableSkeleton';
@@ -31,8 +36,17 @@ import { useBulkSelection } from '../billing/bulk/useBulkSelection';
 import { BulkActionBar } from '../billing/bulk/BulkActionBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
+import { ActionMenu } from '../shared/ActionMenu';
 import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
+
+interface ContractTotals extends BillingTotalsBase {
+  activeCount: number;
+  excludedCount: number;
+  monthlyRecurring: CurrencyAmount[];
+}
 
 interface Organization {
   id: string;
@@ -78,19 +92,18 @@ function writeFilters(f: Filters): void {
   writeHashFilters(params);
 }
 
-// ---- client-side sort ----------------------------------------------------
-type SortKey = 'name' | 'org' | 'status' | 'estimate' | 'start';
-interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+// ---- sort (server-side) ----------------------------------------------------
+const SORT_KEYS = ['name', 'org', 'status', 'estimate', 'start'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
-const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
-const ts = (d: string | null | undefined) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).getTime() : null);
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 interface Props {
   /** When set (e.g. embedded in the org Contracts tab), the list is locked to
    *  this org: the org filter is hidden and the "New contract" CTA pre-selects
-   *  it. Avoids fighting the host page's own hash-based tab routing. */
+   *  it. Its filters are kept under their own names in the address, beside the
+   *  host page's tab. */
   lockedOrgId?: string;
 }
 
@@ -99,29 +112,45 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const bulk = useBulkSelection();
-  const [contracts, setContracts] = useState<ContractSummary[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  // A 403 from the contracts route is a permission denial, not a load failure, so
-  // it renders the access-denied state rather than the retryable error.
-  const [forbidden, setForbidden] = useState(false);
   // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
-  // When locked to an org (embedded in a hash-routed tab) the host owns the
-  // hash, so parse yields undefined and the locked default always wins.
+  // When locked to an org (embedded in a hash-routed tab) this reads
+  // nothing: useRecordListAddress below keeps the filters under their own names.
   // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
   // no-deep-link case keeps the default reference and never refetches.
-  const [filters, setFilters] = useHashState<Filters>(
-    lockedOrgId ? { ...EMPTY_FILTERS, orgId: lockedOrgId } : EMPTY_FILTERS,
+  const [ownFilters, setOwnFilters] = useHashState<Filters>(
+    EMPTY_FILTERS,
     (h) => (lockedOrgId || !h ? undefined : readFilters(h)),
   );
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // — but NOT in the locked embed, where `#orgId=` is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<Sort | null>(null);
-  // Monotonic id of the newest in-flight list request (see loadContracts).
-  const fetchSeq = useRef(0);
+  const [ownSearch, setOwnSearch] = useState('');
+  const [ownSort, setOwnSort] = useState<ListSort<SortKey> | null>(null);
+  // Inside an organization's record these are in the address too, under their own names.
+  const kept = useRecordListAddress('contracts', SORT_KEYS);
+  const setKeptFilters = kept.setFilters;
+  const filters = useMemo(
+    () => (lockedOrgId ? { ...readFilters(kept.filters), orgId: lockedOrgId } : ownFilters),
+    [lockedOrgId, kept.filters, ownFilters],
+  );
+  const [search, setSearch] = lockedOrgId ? [kept.search, kept.setSearch] : [ownSearch, setOwnSearch];
+  const [sort, setSort] = lockedOrgId ? [kept.sort, kept.setSort] : [ownSort, setOwnSort];
+  const searchQuery = useDebouncedSearch(search);
+  // Filters, search and sort all run on the server, over every contract.
+  const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => listContracts({
+    orgId: filters.orgId || undefined, status: filters.status || undefined,
+    search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page,
+  }), [filters.orgId, filters.status, searchQuery, sort]);
+  const list = usePagedBillingList<ContractSummary>({
+    request, loadError: t('contracts.contractsList.errors.loadContracts'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
+  });
+  // A 403 is a permission denial, not a load failure: it renders the
+  // access-denied state rather than the retryable error.
+  const { rows, loading, error, forbidden, reload } = list;
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<ContractTotals>('contracts', filters.orgId || undefined);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -140,49 +169,22 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     }
   }, [stableT]);
 
-  const loadContracts = useCallback(async (f: Filters) => {
-    // Latest-request-wins. A deep-linked load (`/contracts#status=active`) fires
-    // this twice — once with the SSR-safe default filters, then again once
-    // useHashState adopts the hash (#2421) — and the unfiltered query can
-    // resolve last, painting the wrong list. Drop every response but the newest.
-    const seq = ++fetchSeq.current;
-    try {
-      setLoading(true);
-      setError(undefined);
-      setForbidden(false);
-      const res = await listContracts({ orgId: f.orgId || undefined, status: f.status || undefined });
-      if (seq !== fetchSeq.current) return;
-      if (res.status === 401) return UNAUTHORIZED();
-      if (res.status === 403) { setForbidden(true); return; }
-      if (!res.ok) throw new Error(stableT('contracts.contractsList.errors.loadContracts'));
-      const body = (await res.json().catch(() => null)) as { data: ContractSummary[] } | null;
-      if (seq !== fetchSeq.current) return;
-      if (!body) throw new Error(stableT('contracts.contractsList.errors.loadContracts'));
-      setContracts(body.data ?? []);
-    } catch (err) {
-      if (seq !== fetchSeq.current) return;
-      setError(err instanceof Error ? err.message : stableT('contracts.contractsList.errors.loadContracts'));
-    } finally {
-      if (seq === fetchSeq.current) setLoading(false);
-    }
-  }, [stableT]);
-
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
-  useEffect(() => { void loadContracts(filters); }, [loadContracts, filters]);
 
-  // Clear bulk selection whenever the server-side filters or client-side search
-  // change so stale, now-invisible rows are never acted on.
+  // Clear bulk selection when the filters or the search change (and when other rows
+  // land: onReplaced above), so rows no longer on screen are never acted on.
   useEffect(() => {
     bulk.clear();
   }, [filters.orgId, filters.status, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
-    setFilters((prev) => {
+    if (lockedOrgId) return setKeptFilters({ ...filters, ...patch });
+    setOwnFilters((prev) => {
       const next = { ...prev, ...patch };
-      if (!lockedOrgId) writeFilters(next);
+      writeFilters(next);
       return next;
     });
-  }, [lockedOrgId]);
+  }, [lockedOrgId, filters, setKeptFilters, setOwnFilters]);
 
   const newContractHref = lockedOrgId ? `/contracts/new#orgId=${lockedOrgId}` : '/contracts/new';
 
@@ -192,79 +194,21 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   // the useful default, whereas contracts lead with a name column where A→Z reads
   // more naturally.
   const toggleSort = (key: SortKey) =>
-    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
-
-  // ---- derived rows: client-side search (name/org) then optional sort ------
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let out = contracts.filter((c) => {
-      if (!q) return true;
-      return c.name.toLowerCase().includes(q) || orgName(c.orgId).toLowerCase().includes(q);
-    });
-    if (sort) {
-      const dir = sort.dir === 'asc' ? 1 : -1;
-      out = [...out].sort((a, b) => {
-        switch (sort.key) {
-          case 'name':
-            return a.name.localeCompare(b.name) * dir;
-          case 'org':
-            return orgName(a.orgId).localeCompare(orgName(b.orgId)) * dir;
-          case 'status':
-            return a.status.localeCompare(b.status) * dir;
-          case 'estimate':
-            return (num(a.estimatedPeriodValue) - num(b.estimatedPeriodValue)) * dir;
-          case 'start': {
-            const av = ts(a.startDate);
-            const bv = ts(b.startDate);
-            if (av == null && bv == null) return 0;
-            if (av == null) return 1;
-            if (bv == null) return -1;
-            return (av - bv) * dir;
-          }
-          default:
-            return 0;
-        }
-      });
-    }
-    return out;
-  }, [contracts, search, sort, orgName]);
+    setSort(sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' });
 
   // Only DRAFT contracts can be bulk-deleted, so the action is offered only when
   // the selection actually contains one — otherwise it's a confusing no-op.
   const selectedDraftCount = useMemo(
-    () => contracts.filter((c) => c.status === 'draft' && bulk.selectedIds.has(c.id)).length,
-    [contracts, bulk.selectedIds],
+    () => rows.filter((c) => c.status === 'draft' && bulk.selectedIds.has(c.id)).length,
+    [rows, bulk.selectedIds],
   );
 
   // Distinguishes a filtered-empty result (offer "clear filters") from a genuine
   // first-run empty state (offer "create your first contract").
   const hasActiveFilters = Boolean(search.trim()) || Boolean(filters.status);
 
-  // Estimated monthly recurring across active contracts (normalized by cadence).
-  const mrr = useMemo(() => {
-    const active = contracts.filter((c) => c.status === 'active');
-    const estimated = active.filter((c) => c.estimatedPeriodValue != null && !c.estimateError);
-    const total = estimated.reduce((sum, c) => sum + monthlyValue(c.estimatedPeriodValue, c.intervalMonths), 0);
-    // Per-currency so a mixed-currency book isn't summed under one wrong code.
-    const byCurrency = sumByCurrency(
-      estimated.map((c) => ({ amount: monthlyValue(c.estimatedPeriodValue, c.intervalMonths), currencyCode: c.currencyCode })),
-    );
-    return {
-      total,
-      count: active.length,
-      excludedCount: active.length - estimated.length,
-      byCurrency,
-      ccy: estimated[0]?.currencyCode || active[0]?.currencyCode || contracts[0]?.currencyCode || 'USD',
-    };
-  }, [contracts]);
-
-  // '$12,300 + €4,100' across currencies. With one currency, label with the
-  // SUMMED SUBSET's code (byCurrency[0]) — not contracts[0]'s (`mrr.ccy`), which
-  // may come from a draft/cancelled contract in a different currency. The
-  // contracts[0] fallback only applies when nothing is active ($0.00).
-  const mrrDisplay = mrr.byCurrency.length === 0
-    ? formatMoney(mrr.total, mrr.ccy)
-    : mrr.byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
+  // ---- monthly recurring: the server's totals of the whole book -----------
+  const monthlyRecurring = useMemo(() => amountsByCode(totals?.monthlyRecurring), [totals]);
 
   const runBulkContracts = useCallback(
     async (path: string, verb: string) => {
@@ -296,14 +240,14 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
             : { type: 'success', message: t('contracts.contractsList.toast.bulkSuccess', { succeeded, verb }) }
         );
         bulk.clear();
-        void loadContracts(filters);
+        refresh();
       } catch (err) {
         handleActionError(err, t('contracts.contractsList.toast.bulkFailed', { verb }));
       } finally {
         setBulkBusy(false);
       }
     },
-    [bulk, loadContracts, filters, t],
+    [bulk, refresh, t],
   );
 
   // Spec §6: the currency-mismatch report stops being a tab and becomes a banner
@@ -342,29 +286,46 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     );
   }
 
+  const headerActions = (
+    <>
+      {can('contracts', 'write') && (
+        <a
+          href={newContractHref}
+          data-testid="new-contract-btn"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+        >
+          {t('contracts.contractsList.newContract')}
+        </a>
+      )}
+      {/* Inside an organization's record the host owns the hash that opens the report. */}
+      {!lockedOrgId && (
+        <ActionMenu
+          label={t('common:recordPage.moreActions')}
+          testId="contracts-menu"
+          items={[{
+            id: 'currency-mismatches',
+            label: t('contracts.currencyMismatches.title'),
+            testId: 'contracts-menu-currency-mismatches',
+            onSelect: () => { window.location.hash = 'tab=currency-mismatches'; },
+          }]}
+        />
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-6" data-testid="contracts-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          {lockedOrgId ? (
+      {lockedOrgId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
             <h2 className="text-lg font-semibold">{t('contracts.contractsList.title')}</h2>
-          ) : (
-            <h1 className="text-xl font-semibold">{t('contracts.contractsList.title')}</h1>
-          )}
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('contracts.contractsList.description')}
-          </p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('contracts.contractsList.description')}</p>
+          </div>
+          <div className="flex items-center gap-2">{headerActions}</div>
         </div>
-        {can('contracts', 'write') && (
-          <a
-            href={newContractHref}
-            data-testid="new-contract-btn"
-            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            {t('contracts.contractsList.newContract')}
-          </a>
-        )}
-      </div>
+      ) : (
+        <PageHeader title={t('contracts.contractsList.title')} description={t('contracts.contractsList.description')} actions={headerActions} headingTestId="contracts-heading" />
+      )}
 
       {mismatches && (
         <div className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
@@ -390,6 +351,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('contracts.contractsList.filters.searchPlaceholder')}
           aria-label={t('contracts.contractsList.filters.searchAria')}
+          maxLength={SEARCH_MAX_LENGTH}
           data-testid="contracts-search"
           className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
@@ -409,29 +371,34 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       </div>
 
       {/* Estimated monthly recurring */}
-      {!loading && !error && rows.length > 0 && (
+      <StateRegion label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} className="empty:hidden">
+      {totals !== null && totals.totalCount > 0 && (
         <StatCard
           label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')}
           value={(
             <span className="flex flex-wrap items-baseline gap-x-2">
-              <span>{mrrDisplay}</span>
-              {mrr.excludedCount > 0 && (
+              <span>{formatByCurrency(monthlyRecurring, totals.fallbackCurrencyCode)}</span>
+              {totals.excludedCount > 0 && (
                 <span className="text-xs font-normal text-muted-foreground" data-testid="contracts-summary-excluded">
-                  {t('contracts.list.estimateExcluded', { count: mrr.excludedCount })}
+                  {t('contracts.list.estimateExcluded', { count: totals.excludedCount })}
                 </span>
               )}
             </span>
           )}
-          hint={t('contracts.contractsList.stats.activeContractCount', { count: mrr.count })}
-          detail={<ApproximateMoneyLine byCurrency={mrr.byCurrency} testId="contracts-mrr-approx" />}
+          hint={t('contracts.contractsList.stats.activeContractCount', { count: totals.activeCount })}
+          detail={<ApproximateMoneyLine byCurrency={monthlyRecurring} testId="contracts-mrr-approx" />}
           className="inline-flex flex-col"
           testId="contracts-mrr-strip"
         />
       )}
+      {totalsFailed && (
+        <TotalsUnavailableCard label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="contracts" />
+      )}
+      </StateRegion>
 
       {/* Table */}
       <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
+        {loading && rows.length === 0 ? (
           <TableSkeleton cols={lockedOrgId ? 6 : 7} />
         ) : error ? (
           <div className="p-6 text-center text-sm text-destructive" data-testid="contracts-error">
@@ -439,7 +406,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
             <div>
               <button
                 type="button"
-                onClick={() => void loadContracts(filters)}
+                onClick={reload}
                 className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
               >
                 {t('contracts.contractsList.actions.tryAgain')}
@@ -477,7 +444,8 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
             </div>
           )
         ) : (
-          <div className="relative">
+          // The rows stay while a new sort or filter is read: the header that was clicked keeps the focus.
+          <div className={`relative ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
             {/* BulkActionBar is an in-flow `sticky bottom-0` element (last child),
                 so it reserves its own layout space and never occludes the last
                 row — no bottom-padding hack is needed here. */}
@@ -548,7 +516,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
                           </a>
                         )}
                       </td>
-                      {!lockedOrgId && <td className="px-3 py-3">{orgName(ctr.orgId)}</td>}
+                      {!lockedOrgId && <td className="px-3 py-3"><EntityLink kind="org" id={ctr.orgId} name={orgName(ctr.orgId)} tone="muted" /></td>}
                       <td className="px-3 py-3">
                         <StatusPill
                           role={CONTRACT_STATUS_ROLES[ctr.status].role}
@@ -583,12 +551,13 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
                 </tbody>
               </table>
             </div>
+            <ListShownFooter list={list} testIdPrefix="contracts" />
             <BulkActionBar
               count={bulk.size}
               onClear={bulk.clear}
               testIdPrefix="contracts"
               actions={[
-                ...(can('contracts', 'manage') ? [{ key: 'cancel', label: t('common:actions.cancel'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setCancelOpen(true) }] : []),
+                ...(can('contracts', 'manage') ? [{ key: 'cancel', label: t('contracts.contractsList.cancelConfirm.confirm'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setCancelOpen(true) }] : []),
                 ...(can('contracts', 'write') && selectedDraftCount > 0 ? [{ key: 'delete', label: t('contracts.contractsList.bulk.deleteDrafts', { count: selectedDraftCount }), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setDeleteOpen(true) }] : []),
               ]}
             />
@@ -599,7 +568,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       <ConfirmDialog
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
-        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', 'cancelled'); }}
+        onConfirm={() => { setCancelOpen(false); void runBulkContracts('/contracts/bulk-cancel', t('contracts.contractsList.toast.cancelledVerb')); }}
         title={t('contracts.contractsList.cancelConfirm.title')}
         message={t('contracts.contractsList.cancelConfirm.message', { count: bulk.size })}
         confirmLabel={t('contracts.contractsList.cancelConfirm.confirm')}
@@ -609,7 +578,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', 'deleted'); }}
+        onConfirm={() => { setDeleteOpen(false); void runBulkContracts('/contracts/bulk-delete', t('contracts.contractsList.toast.deletedVerb')); }}
         title={t('contracts.contractsList.deleteConfirm.title')}
         message={t('contracts.contractsList.deleteConfirm.message', {
           count: selectedDraftCount,

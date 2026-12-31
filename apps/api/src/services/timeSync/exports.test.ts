@@ -82,6 +82,36 @@ it('states observation limits and neutralizes spreadsheet formulas', async () =>
   expect(text).toContain(`"'=SUM(1,2)"`);
   expect(text).toContain('"not_reported"');
 });
+it('ends both files with the display name and whether the device is removed, after the columns they had', async () => {
+  m.rows.mockImplementation(() =>
+    stream([
+      { ...row, hostname: 'pc-1', displayName: 'Front desk', status: 'online' },
+      { ...row, hostname: 'pc-2', displayName: '=1+1', status: 'decommissioned' },
+      { ...row, hostname: 'pc-3', displayName: null, status: 'offline' },
+    ]),
+  );
+  const day = '2026-09-28';
+  const files = {
+    current: await collect(exportCurrentTimeCsv({}, auth)),
+    history: await collect(exportHistoryTimeCsv({}, { from: day, to: day }, auth)),
+  };
+  const table = (text: string) =>
+    text.trim().split('\r\n').slice(1).map((line) => JSON.parse(`[${line}]`) as string[]);
+  const before = {
+    current: ['device_id', 'hostname', 'org_id', 'organization', 'site', 'state', 'health', 'stale', 'received_at', 'collected_at', 'finding_codes', 'domain_dns', 'domain_role', 'source', 'source_kind', 'sync_type', 'last_successful_sync_at', 'expected_timezone', 'timezone_windows_id'],
+    history: ['device_id', 'hostname', 'org_id', 'organization', 'site', 'day', 'evidence_state', 'worst_health', 'finding_codes', 'source', 'source_kind', 'sync_type', 'last_successful_sync_at', 'snapshot_count', 'expected_timezone', 'timezone_windows_id'],
+  };
+  for (const file of ['current', 'history'] as const) {
+    const [header, ...lines] = table(files[file]);
+    expect(header, file).toEqual([...before[file], 'display_name', 'removed']);
+    expect(lines.map((line) => line.length), file).toEqual(Array(3).fill(header!.length));
+    expect(lines.map((line) => [line[1], ...line.slice(-2)]), file).toEqual([
+      ['pc-1', 'Front desk', 'false'],
+      ['pc-2', "'=1+1", 'true'],
+      ['pc-3', '', 'false'],
+    ]);
+  }
+});
 it('lists gaps and preserves historical timezone and source', async () => {
   m.where.mockResolvedValue([
     {

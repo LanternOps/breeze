@@ -99,8 +99,44 @@ export function generateWindowsInstallScript(serverUrl: string): string {
     # (between a deploy and the promote); the server then serves its kept copy of
     # that release from object storage (#12843).
     $downloadUrl = "$serverUrl/api/v1/agents/download/windows/amd64?version=$([uri]::EscapeDataString($version))"
+
+    # The download route answers 503 with Retry-After while the server is already
+    # serving its maximum number of downloads at once. Retry that answer only: up
+    # to 5 attempts in all, waiting what Retry-After asks (1 to 30 seconds; 10 when
+    # absent). Every other failure is rethrown untouched. The Retry-After header is
+    # read the PowerShell 7 way (HttpResponseMessage) and the Windows PowerShell 5.1
+    # way (WebHeaderCollection).
+    function Save-BreezeDownload([string]$Uri, [string]$OutFile) {
+        $attempts = 5
+        $maxWait = 30
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -UserAgent 'BreezeInstaller/1.0'
+                return
+            } catch {
+                $err = $_
+                $status = 0
+                try { $status = [int]$err.Exception.Response.StatusCode } catch { }
+                if ($status -ne 503) { throw $err }
+                if ($attempt -ge $attempts) {
+                    throw "Breeze: the server stayed busy serving other downloads (HTTP 503) after $attempts attempts - wait a few minutes and run the installer again"
+                }
+                $retryAfter = $null
+                $responseHeaders = $err.Exception.Response.Headers
+                try { $retryAfter = $responseHeaders.RetryAfter.Delta.TotalSeconds } catch { }
+                if (-not $retryAfter) { try { $retryAfter = $responseHeaders['Retry-After'] } catch { } }
+                $wait = 10
+                $parsed = 0
+                if ($retryAfter -and [int]::TryParse(([string]$retryAfter).Split('.')[0], [ref]$parsed)) { $wait = $parsed }
+                $wait = [Math]::Min([Math]::Max($wait, 1), $maxWait)
+                Write-Warning "Breeze: the server is busy serving other downloads (HTTP 503); retrying in $wait seconds (attempt $attempt of $attempts)"
+                Start-Sleep -Seconds $wait
+            }
+        }
+    }
+
     try {
-        Invoke-WebRequest -Uri $downloadUrl -OutFile $exe -UseBasicParsing -UserAgent 'BreezeInstaller/1.0'
+        Save-BreezeDownload -Uri $downloadUrl -OutFile $exe
     } catch {
         # A self-hosted server on a self-signed or private-CA certificate the machine
         # does not trust fails the download with PowerShell's raw 'underlying connection

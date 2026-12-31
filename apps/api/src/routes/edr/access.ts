@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { AuthContext } from '../../middleware/auth';
 import { edrConnections, edrTenants } from '../../db/schema';
 import {
@@ -33,6 +33,7 @@ export function resolveEdrPartnerId(auth: EdrRouteAuth): { partnerId: string } |
  * WRITE gate. A partner user with `org_access = 'selected'` may see the
  * connection card but must not rotate the key or re-map a tenant: both take
  * effect for EVERY org under the partner, including ones that user cannot see.
+ * Their tenant directory is narrowed by `edrTenantOrgReachCondition`.
  */
 export function requireEdrPartnerAdmin(auth: EdrRouteAuth): { partnerId: string } | GateFailure {
   const read = resolveEdrPartnerId(auth);
@@ -41,6 +42,26 @@ export function requireEdrPartnerAdmin(auth: EdrRouteAuth): { partnerId: string 
     return { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, status: 403 };
   }
   return read;
+}
+
+/**
+ * The org ids a partner member may see EDR tenant rows for, or `null` when the
+ * member is not narrowed (`org_access = 'all'`, or system scope). A member with
+ * `selected` (or `none`) access sees the tenants mapped to orgs in their reach
+ * and the unmapped ones, which carry no org; the same rule as the EDR status
+ * reader (services/edrProviders/read.ts).
+ */
+export function edrTenantOrgReach(auth: EdrRouteAuth): readonly string[] | null {
+  if (auth.scope !== 'partner' || auth.partnerOrgAccess === 'all') return null;
+  return auth.accessibleOrgIds ?? [];
+}
+
+/** WHERE fragment over `edr_tenants.org_id` for {@link edrTenantOrgReach}; undefined = no narrowing. */
+export function edrTenantOrgReachCondition(auth: EdrRouteAuth): SQL | undefined {
+  const reach = edrTenantOrgReach(auth);
+  if (reach === null) return undefined;
+  if (reach.length === 0) return isNull(edrTenants.orgId);
+  return or(isNull(edrTenants.orgId), inArray(edrTenants.orgId, [...reach])) as SQL;
 }
 
 export function isGateFailure(value: unknown): value is GateFailure {

@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // WASAPI COM GUIDs
@@ -188,7 +190,7 @@ func (w *wasapiCapturer) Start(callback func([]byte)) error {
 		(w.mixFormat.FormatTag == waveFormatExtensible && bitsPerSample == 32)
 
 	w.wg.Add(1)
-	go func() {
+	go rtcguard.Func("audio loop", func() {
 		defer w.wg.Done()
 		// Lock goroutine to OS thread for COM apartment safety
 		runtime.LockOSThread()
@@ -202,7 +204,7 @@ func (w *wasapiCapturer) Start(callback func([]byte)) error {
 		defer procCoUninitialize.Call()
 
 		w.captureLoop(callback, channels, sampleRate, bitsPerSample, isFloat)
-	}()
+	})()
 
 	return nil
 }

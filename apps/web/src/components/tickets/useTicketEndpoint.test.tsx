@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useTicketEndpoint, type TicketEndpoint } from './useTicketEndpoint';
@@ -60,5 +60,30 @@ describe('useTicketEndpoint', () => {
       const last = renders.at(-1)!.endpoint.state;
       expect(last.kind === 'ready' && last.device.id).toBe('dev-b');
     });
+  });
+
+  // An action on A's device can answer when B is on screen already.
+  it('ignores what the ticket before still asks of its device', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/devices/dev-a') return json(device('dev-a', 'a-host'));
+      if (url === '/devices/dev-b') return json(device('dev-b', 'b-host'));
+      if (url.endsWith('/sessions/active')) return json({ data: { activeUsers: [] } });
+      return json({ data: [{ id: `al-${url.includes('dev-a') ? 'a' : 'b'}`, title: 'Disk full', severity: 'high' }] });
+    });
+    const { rerender } = render(<Probe deviceId="dev-a" />);
+    await waitFor(() => expect(renders.at(-1)?.endpoint.alerts).toHaveLength(1));
+    const old = renders.at(-1)!.endpoint;
+    rerender(<Probe deviceId="dev-b" />);
+    await waitFor(() => expect((renders.at(-1)?.endpoint.alerts as Array<{ id: string }> | null)?.[0]?.id).toBe('al-b'));
+    fetchMock.mockClear();
+    await act(async () => {
+      old.patchAlert!('al-b', 'resolved');
+      await Promise.all([old.refreshDevice!(), old.refreshAlerts!()]);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const { state, alerts } = renders.at(-1)!.endpoint;
+    expect(state.kind === 'ready' && state.device.id).toBe('dev-b');
+    expect(alerts).toEqual([{ id: 'al-b', title: 'Disk full', severity: 'high' }]);
   });
 });

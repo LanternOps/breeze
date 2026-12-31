@@ -71,6 +71,26 @@ describe('BulkOrgImport', () => {
     expect(screen.getByTestId('bulk-org-import-map-externalId')).toHaveValue('external id');
   });
 
+  it('says how many rows without an organization name are left out', async () => {
+    render(<BulkOrgImport />);
+    await uploadCsv('organization,site\nAcme,HQ\n,Depot\nWidget,Main\n  ,Yard\n,\n');
+    expect(screen.getByTestId('bulk-org-import-preview')).toHaveTextContent('Preview 2 rows');
+    expect(screen.getByTestId('bulk-org-import-left-out')).toHaveTextContent('2 rows without an organization name are left out.');
+    // Another column for the name leaves other rows out.
+    fireEvent.change(screen.getByTestId('bulk-org-import-map-organization'), { target: { value: 'site' } });
+    expect(screen.queryByTestId('bulk-org-import-left-out')).toBeNull();
+    // Without the column nothing is known about any row.
+    fireEvent.change(screen.getByTestId('bulk-org-import-map-organization'), { target: { value: '' } });
+    expect(screen.queryByTestId('bulk-org-import-left-out')).toBeNull();
+  });
+
+  it('says so also when no row is left to preview', async () => {
+    render(<BulkOrgImport />);
+    await uploadCsv('organization,site\n,Depot\n');
+    expect(screen.getByTestId('bulk-org-import-preview')).toBeDisabled();
+    expect(screen.getByTestId('bulk-org-import-left-out')).toHaveTextContent('1 row without an organization name is left out.');
+  });
+
   it('previews rows with per-annotation badges and default selection', async () => {
     render(<BulkOrgImport />);
     await uploadAndPreview();

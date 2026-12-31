@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
-import { loginAndSaveState, persistStorageState, workerStoragePath } from './auth-state';
+import { loginAndSaveState, persistStorageState, trackRefreshes, workerStoragePath } from './auth-state';
 import { clearLoginRateLimit } from './test-helpers';
 
 type Fixtures = {
@@ -38,9 +38,10 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   // from the latest refresh rotation rather than replaying a stale one.
   authedPage: async ({ browser, workerStorageState }, use) => {
     const ctx = await browser.newContext({ storageState: workerStorageState });
+    const refreshes = trackRefreshes(ctx);
     const page = await ctx.newPage();
     await use(page);
-    await persistStorageState(ctx, workerStorageState);
+    await persistStorageState(ctx, workerStorageState, refreshes);
     await ctx.close();
   },
 

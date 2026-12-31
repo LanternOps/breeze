@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   isCommandFailure,
@@ -10,6 +12,7 @@ import {
   CLOUDFLARE_SWALLOWED_STATUSES,
 } from './fileBrowserHelpers';
 import { ERROR_CODES } from '@breeze/shared';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 import { DEVICE_UNREACHABLE_ERROR, type CommandResult } from '../../services/commandQueue';
 
 describe('isCommandFailure', () => {
@@ -331,6 +334,89 @@ describe('buildBulkItemFailure', () => {
   });
 });
 
+describe('an agent that stopped while the command ran, and says so itself', () => {
+  // As the agent writes them; the test reads them from its source.
+  const TEXTS = [
+    ['agent restarted while command was running', 'command_journal.go'],
+    ['command execution interrupted during shutdown', 'heartbeat.go'],
+  ] as const;
+  const answer = (error: string, more: Partial<CommandResult> = {}): CommandResult => ({ status: 'failed', error, provenance: 'agent_result', ...more });
+  const noAnswer: CommandResult = { status: 'timeout', error: 'Command timed out', provenance: 'server_outcome' };
+  const unreachable: CommandResult = { status: 'failed', error: DEVICE_UNREACHABLE_ERROR, provenance: 'server_outcome' };
+
+  it.each(TEXTS)('"%s" is what %s sends', (text, file) => {
+    expect(readFileSync(join(__dirname, '../../../../../agent/internal/heartbeat', file), 'utf8')).toContain(`"${text}"`);
+  });
+
+  it.each(TEXTS)('"%s": a change is told like one that got no answer, a read like a device that is not reachable', (text) => {
+    const change = classifyCommandFailure(answer(text), { mutating: true });
+    expect(change).toEqual(classifyCommandFailure(noAnswer, { mutating: true }));
+    expect(change.unverified).toBe(true);
+    expect(classifyCommandFailure(answer(text))).toEqual(classifyCommandFailure(unreachable));
+    expect(auditErrorMessage(answer(text))).toBe(`[unverified] ${text}`);
+    expect(auditErrorMessage(answer(text), { mutating: false })).toBe(text);
+  });
+
+  it.each(TEXTS)('"%s" counts too when the server could not record the answer', (text) => {
+    expect(classifyCommandFailure(answer(text, { status: 'result_processing_failed' as CommandResult['status'], agentStatus: 'failed' }), { mutating: true }).unverified).toBe(true);
+  });
+
+  it.each(TEXTS)('"%s" inside a longer text is not that answer', (text) => {
+    for (const error of [`open C:\\${text}: access denied`, `${text}.txt`, ` ${text}`, `${text}\n`, text.toUpperCase()]) {
+      const failure = classifyCommandFailure(answer(error), { mutating: true });
+      expect(failure.unverified, error).toBeUndefined();
+      expect(failure.message, error).toBe(error);
+    }
+  });
+
+  it.each(TEXTS)('"%s" counts only as an answer of the agent', (text) => {
+    for (const provenance of ['no_row', 'refused_before_send', undefined] as const) {
+      expect(classifyCommandFailure(answer(text, { provenance }), { mutating: true }).unverified, provenance).toBeUndefined();
+    }
+  });
+});
+
+describe('an action whose command was written but not answered', () => {
+  const unreachable: CommandResult = { status: 'failed', error: DEVICE_UNREACHABLE_ERROR, commandId: 'c1', provenance: 'server_outcome' };
+
+  it('is unverified when the device was not reachable: the next heartbeat can still deliver it', () => {
+    const failure = classifyCommandFailure(unreachable, { mutating: true });
+    expect(failure).toMatchObject({ code: ERROR_CODES.DEVICE_UNREACHABLE, status: 503, unverified: true });
+    expect(failure.message).toMatch(/may still .*check/i);
+    expect(buildBulkItemFailure(unreachable)).toMatchObject({ unverified: true });
+    expect(buildSingleItemUploadBody(unreachable, 'x')).toMatchObject({ unverified: true, code: ERROR_CODES.DEVICE_UNREACHABLE });
+    expect(auditErrorMessage(unreachable)).toBe(`[unverified] ${DEVICE_UNREACHABLE_ERROR}`);
+  });
+
+  it('is unverified when it was cancelled after it may have been sent', () => {
+    const cancelled: CommandResult = { status: 'failed', error: 'Command cancelled', provenance: 'server_outcome' };
+    expect(classifyCommandFailure(cancelled, { mutating: true })).toMatchObject({ code: ERROR_CODES.AGENT_EXECUTION_FAILED, unverified: true });
+  });
+
+  it.each(['no_row', 'refused_before_send', 'agent_result', undefined] as const)('stays a failure with provenance %s', (provenance) => {
+    for (const error of [DEVICE_UNREACHABLE_ERROR, 'Permission denied', 'Device is offline, cannot execute command']) {
+      const failure = classifyCommandFailure({ status: 'failed', error, provenance }, { mutating: true });
+      expect(failure.unverified, error).toBeUndefined();
+    }
+    expect(classifyCommandFailure({ ...unreachable, provenance }, { mutating: true }).message).toBe(DEVICE_UNREACHABLE_ERROR);
+  });
+
+  it('is unverified when the device said that it was done and the server could not record it', () => {
+    const parked: CommandResult = { status: 'failed', error: 'The agent reported a result, but the server could not record it. Run the command again.', agentStatus: 'completed', provenance: 'agent_result' };
+    const failure = classifyCommandFailure(parked, { mutating: true });
+    expect(failure.unverified).toBe(true);
+    expect(failure.message).not.toMatch(/Run the command/);
+    expect(classifyCommandFailure({ ...parked, agentStatus: 'failed' }, { mutating: true }).unverified).toBeUndefined();
+    expect(classifyCommandFailure(parked).unverified).toBeUndefined();
+  });
+
+  it('stays a failure for a read, which changes nothing', () => {
+    expect(classifyCommandFailure(unreachable)).toEqual({
+      kind: ERROR_CODES.DEVICE_UNREACHABLE, code: ERROR_CODES.DEVICE_UNREACHABLE, message: DEVICE_UNREACHABLE_ERROR, status: 503,
+    });
+  });
+});
+
 describe('auditErrorMessage', () => {
   it('tags timeouts with [unverified] so admins can spot them in audit logs', () => {
     const result: CommandResult = { status: 'timeout', error: 'Command timed out after 60000ms' };
@@ -483,5 +569,44 @@ describe('buildCommandFailureResponse', () => {
         }
       }
     }
+  });
+});
+
+describe('a command refused because the device organization or partner is not active', () => {
+  const refused: CommandResult = {
+    status: 'failed',
+    error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+    refusal: 'tenant_inactive',
+    provenance: 'no_row',
+  };
+
+  it('is its own failure kind: 409 TENANT_INACTIVE with the plain message', () => {
+    for (const mutating of [false, true]) {
+      const failure = classifyCommandFailure(refused, { mutating });
+      expect(failure).toEqual({
+        kind: 'TENANT_INACTIVE',
+        code: 'TENANT_INACTIVE',
+        status: 409,
+        message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      });
+    }
+  });
+
+  it('is not reported as unverified or retryable, single or bulk', () => {
+    expect(buildCommandFailureResponse(refused, 'Failed to list services.', { mutating: true })).toEqual({
+      body: { error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, code: 'TENANT_INACTIVE' },
+      status: 409,
+    });
+    expect(buildBulkItemFailure(refused)).toEqual({
+      message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      code: 'TENANT_INACTIVE',
+      unverified: false,
+    });
+    expect(auditErrorMessage(refused)).toBe(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE);
+  });
+
+  it('is recognised by its code, not by its text', () => {
+    const textOnly: CommandResult = { status: 'failed', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
+    expect(classifyCommandFailure(textOnly).code).toBe(ERROR_CODES.AGENT_EXECUTION_FAILED);
   });
 });

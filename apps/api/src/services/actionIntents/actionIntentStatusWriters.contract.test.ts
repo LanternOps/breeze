@@ -163,7 +163,7 @@ const WRITERS: Record<string, Entry> = {
     c1: 'row 12 (bumpPlanRevisionInTx)', from: ['pending_approval', 'approved'], sites: 1,
     writes: ['status', 'errorCode'],
   },
-  'apps/api/src/services/flows/versions.ts::cancelOpenFlowRunIntents': {
+  'apps/api/src/services/flows/disable.ts::cancelOpenFlowRunIntents': {
     c1: 'row 13 (cancelOpenFlowRunIntents)', from: ['pending_approval', 'approved'], sites: 1,
     writes: ['status'],
   },

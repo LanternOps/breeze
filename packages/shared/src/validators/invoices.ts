@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billingListSearchFields } from './listQuery';
 // Spread the readonly SSOT tuples into z.enum (keep it a direct spread of the
 // const — a `string[]` intermediate would widen the schema to z.enum(string)).
 import { INVOICE_STATUSES, PAYMENT_METHODS } from '../types/billing-enums';
@@ -8,8 +9,10 @@ import { currencyCodeSchema } from './currency';
 import { INVOICE_LINE_GROUPINGS } from '../utils/invoiceLineDetail';
 import { agreementDefaultsSettingsFields } from './agreementRequests';
 
-const money = z.number().nonnegative().multipleOf(0.01);
-const positiveQty = z.number().positive().multipleOf(0.01);
+// Said to people in a form's error, so it is worded for them.
+const TWO_DECIMALS = 'must have at most 2 decimals';
+const money = z.number().nonnegative().multipleOf(0.01, TWO_DECIMALS);
+const positiveQty = z.number().positive().multipleOf(0.01, TWO_DECIMALS);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD');
 const taxRate = z.number().min(0).max(1); // fraction, e.g. 0.085
 
@@ -95,7 +98,7 @@ export const idempotencyKeySchema = z.string().regex(
 );
 
 export const recordPaymentSchema = z.object({
-  amount: z.number().positive().multipleOf(0.01),
+  amount: z.number().positive().multipleOf(0.01, TWO_DECIMALS),
   method: z.enum([...PAYMENT_METHODS]),
   reference: z.string().max(255).optional(),
   receivedAt: isoDate,
@@ -109,11 +112,22 @@ export const voidInvoiceSchema = z.object({
   reissue: z.boolean().optional()
 });
 
+// The list compares these with a DATE column, so 2026-13-40 has to be a 400 here
+// and not an error from the database.
+const calendarDate = isoDate.refine((s) => {
+  const d = new Date(`${s}T00:00:00Z`);
+  // Postgres has no year 0.
+  return !Number.isNaN(d.getTime()) && !s.startsWith('0000') && d.toISOString().slice(0, 10) === s;
+}, 'invalid calendar date');
+
 export const listInvoicesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
   status: z.enum([...INVOICE_STATUSES]).optional(),
-  from: isoDate.optional(),
-  to: isoDate.optional(),
+  /** Issue date, both ends included. An invoice without an issue date (a draft) never matches. */
+  from: calendarDate.optional(),
+  to: calendarDate.optional(),
+  ...billingListSearchFields,
+  sort: z.enum(['issued', 'due', 'total', 'balance']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().guid().optional()
 });
@@ -127,7 +141,7 @@ export const partnerBillingSettingsSchema = z.object({
   // when importing catalog items. It feeds the catalog `markupPercent` field, so it
   // shares that field's bounds (numeric(6,2), 0..9999.99). The import view shows
   // the resulting gross margin alongside.
-  defaultMarkupPercent: z.number().min(0).max(9999.99).multipleOf(0.01).nullable().optional(),
+  defaultMarkupPercent: z.number().min(0).max(9999.99).multipleOf(0.01, TWO_DECIMALS).nullable().optional(),
   // When true, hardware catalog items default to taxable when added/imported.
   autoTaxHardware: z.boolean().optional(),
   // #3205 W07: include the "Billed devices" appendix on invoice PDFs. Default

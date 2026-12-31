@@ -1,6 +1,6 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import ApiKeyList from './ApiKeyList';
 
 describe('ApiKeyList status filter select accessible name (#7156)', () => {
@@ -12,6 +12,8 @@ describe('ApiKeyList status filter select accessible name (#7156)', () => {
 
 // #9950: expiry used to show only in the View modal.
 describe('ApiKeyList expiry column', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
   const base = {
     keyPrefix: 'brz_abc',
     scopes: ['devices:read'],
@@ -21,7 +23,9 @@ describe('ApiKeyList expiry column', () => {
     rateLimit: null,
   };
 
-  it('shows the expiry date, or Never for a key without one', () => {
+  it('shows the expiry date in the language of the person, or Never for a key without one', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
     const expiresAt = '2027-01-15T12:00:00.000Z';
     render(
       <ApiKeyList
@@ -31,9 +35,9 @@ describe('ApiKeyList expiry column', () => {
         ]}
       />,
     );
-    expect(screen.getByRole('columnheader', { name: 'Expires' })).toBeInTheDocument();
-    expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe(new Date(expiresAt).toLocaleDateString());
-    expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Never');
+    expect(screen.getByRole('columnheader', { name: 'Läuft ab' })).toBeInTheDocument();
+    expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe('15.1.2027');
+    expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Niemals');
   });
 });
 
@@ -65,5 +69,26 @@ describe('ApiKeyList MCP domains badge (#6156)', () => {
     expect(screen.queryByTestId('api-key-mcp-domains-k-none')).toBeNull();
     // A row without the field (older API) is unrestricted.
     expect(screen.getByTestId('api-key-mcp-domains-k-legacy').textContent).toBe('All tools');
+  });
+});
+
+describe('ApiKeyList in another language', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('translates "Never" for an unused key and "None" for one without scopes', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    render(
+      <ApiKeyList
+        apiKeys={[{
+          id: 'k-1', name: 'CI', keyPrefix: 'brz_abc', scopes: [], createdAt: '2026-09-01T00:00:00.000Z',
+          lastUsedAt: null, status: 'active', expiresAt: '2027-01-15T12:00:00.000Z', rateLimit: null,
+        }]}
+      />,
+    );
+    expect(screen.getByText('Niemals')).toBeInTheDocument();
+    expect(screen.getByText('Keine')).toBeInTheDocument();
+    expect(screen.queryByText('Never')).toBeNull();
+    expect(screen.queryByText('None')).toBeNull();
   });
 });

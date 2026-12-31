@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
+import { OrgNameLink } from './OrgNameLink';
 import type {
   AiAgentApprovalMeasureRow,
   AiAgentDraftOutcomeRow,
@@ -40,6 +41,16 @@ function agentLabel(row: { agentName: string | null }, t: T): string {
   return row.agentName ?? t('aiAgentsPage.impact.helpdesk.agentFallback');
 }
 
+/** The kind of work of a row. Literal keys, so the key-usage scanner sees them. */
+function profileLabel(t: T, profile: string): string {
+  switch (profile) {
+    case 'triage': return t('aiAgentsPage.runs.profile.triage');
+    case 'ticket_work': return t('aiAgentsPage.impact.helpdesk.profiles.ticketWork');
+    case 'full': return t('aiAgentsPage.impact.helpdesk.profiles.full');
+    default: return profile;
+  }
+}
+
 function DraftOutcomeTable({ rows, t }: { rows: AiAgentDraftOutcomeRow[]; t: T }) {
   return (
     <div className="space-y-2">
@@ -49,6 +60,7 @@ function DraftOutcomeTable({ rows, t }: { rows: AiAgentDraftOutcomeRow[]; t: T }
         <table className="w-full">
           <thead>
             <tr className="border-b">
+              <th className={HEAD}>{t('common:labels.organization')}</th>
               <th className={HEAD}>{t('aiAgentsPage.impact.helpdesk.agent')}</th>
               <th className={HEAD}>{t('aiAgentsPage.impact.helpdesk.replyClass')}</th>
               <th className={HEAD}>{t('aiAgentsPage.impact.helpdesk.acceptance')}</th>
@@ -65,6 +77,7 @@ function DraftOutcomeTable({ rows, t }: { rows: AiAgentDraftOutcomeRow[]; t: T }
                 data-testid="ai-impact-helpdesk-draft-row"
                 className="border-b last:border-b-0"
               >
+                <td className={CELL}><OrgNameLink orgId={row.orgId} /></td>
                 <td className={CELL}>{agentLabel(row, t)}</td>
                 <td className={CELL}>{t(/* i18n-dynamic */ `tickets:ticketWorkbench.aiDraft.replyClass.${row.replyClass}`)}</td>
                 <td className={NUM}>{orDash(row.acceptanceRate, (n) => formatPercent(n))}</td>
@@ -89,6 +102,7 @@ function ApprovalTable({ rows, t }: { rows: AiAgentApprovalMeasureRow[]; t: T })
         <table className="w-full">
           <thead>
             <tr className="border-b">
+              <th className={HEAD}>{t('common:labels.organization')}</th>
               <th className={HEAD}>{t('aiAgentsPage.impact.helpdesk.agent')}</th>
               <th className={HEAD}>{t('aiAgentsPage.impact.helpdesk.cardsPerTicket')}</th>
               <th className={HEAD}>{t('aiAgentsPage.impact.helpdesk.minutesToDecision')}</th>
@@ -102,9 +116,10 @@ function ApprovalTable({ rows, t }: { rows: AiAgentApprovalMeasureRow[]; t: T })
                 data-testid="ai-impact-helpdesk-approval-row"
                 className="border-b last:border-b-0"
               >
+                <td className={CELL}><OrgNameLink orgId={row.orgId} /></td>
                 <td className={CELL}>
                   {agentLabel(row, t)}
-                  <span className="ml-1 text-xs text-muted-foreground">{row.profile}</span>
+                  <span className="ml-1 text-xs text-muted-foreground">{profileLabel(t, row.profile)}</span>
                 </td>
                 <td className={NUM}>{orDash(row.cardsPerTicket, (n) => formatNumber(n))}</td>
                 <td className={NUM}>{orDash(row.medianMinutesToDecision, (n) => formatNumber(n))}</td>

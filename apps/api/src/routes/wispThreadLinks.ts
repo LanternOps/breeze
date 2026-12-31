@@ -5,6 +5,7 @@
  *   GET    /wisp/thread/:id/links/neighbours → 200 { data: { links } } (read-only previews)
  *   POST   /wisp/thread/:id/links            → 201 { data: { link } }   body linkEntitySchema
  *   DELETE /wisp/thread/:id/links/:linkId    → 204
+ *   POST   /wisp/thread/:id/mentions         → 200 { data: { mentions } } (a read: names in text → objects)
  *
  * Mounted under W02's `wispRoutes` beside W04's thread router, so every gate
  * of the hub applies (BREEZE_WISP_ENABLED 404, partner scope,
@@ -19,7 +20,7 @@
  */
 import { Hono, type Context } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import { linkEntitySchema, threadLinkParamsSchema, type WispLinkRefusal, type WispThreadLink } from '@breeze/shared';
+import { linkEntitySchema, threadLinkParamsSchema, wispMentionsBodySchema, type WispLinkRefusal, type WispThreadLink } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import type { AuthContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -35,6 +36,7 @@ import {
 } from '../services/wisp/threadLinks';
 import { isResolveFailure, resolveEntityRef } from '../services/wisp/entityRefs';
 import { neighbourRefs } from '../services/wisp/entityRelations';
+import { resolveMentions } from '../services/wisp/mentions';
 import { listConcernsForCeiling } from '../services/wisp/concerns';
 import { ceilingOf, ceilingRefusal, loadOwnThread } from './wispThreads';
 
@@ -94,6 +96,17 @@ wispThreadLinkRoutes.get('/:id/links/neighbours', zValidator('query', linkEntity
     if (links.length === 8) break;
   }
   return c.json({ data: { links } });
+});
+
+// Live names: which objects does this text name? A POST only because the text is
+// too long for a URL. Nothing is written, so nothing is audited.
+wispThreadLinkRoutes.post('/:id/mentions', zValidator('json', wispMentionsBodySchema), async (c) => {
+  const own = await loadOwnThread(c);
+  if (!own) return c.json(NOT_FOUND, 404);
+  const outcome = await ceilingOf(own);
+  if (!outcome.ok) return ceilingRefusal(c, outcome.reason);
+  const mentions = await resolveMentions({ auth: authOf(c), ceiling: outcome.ceiling }, c.req.valid('json').text);
+  return c.json({ data: { mentions } });
 });
 
 wispThreadLinkRoutes.post('/:id/links', zValidator('json', linkEntitySchema), async (c) => {

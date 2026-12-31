@@ -7,7 +7,7 @@ import { getAutopayMethod } from './paymentMethods';
 import { isAutopayEnabledForPartner } from './autopayGate';
 import { fromMinorUnits, toMinorUnits } from '../stripeMoney';
 import { coveredByAcceptedCap } from './authorizedCap';
-import type { Tx } from './types';
+import { NOTICE_DELIVERY_FAILED_REASON, type Tx } from './types';
 
 const OPEN = new Set(['sent', 'partially_paid', 'overdue']);
 const ON_HOLD = new Set(['charging_disabled', 'stripe_unavailable']);
@@ -112,7 +112,9 @@ export async function getCustomerInvoiceAutopay(
   switch (schedule.state) {
     // V2-1: a first bank still waiting for verification (the only kind that is the autopay
     // method while pending, F-1) is the caveat from the start, as the notice says.
-    case 'awaiting_notice': return status('awaiting_notice', method?.status === 'pending_verification' ? 'pending_verification' : null);
+    case 'awaiting_notice':
+      if (schedule.stateReason === NOTICE_DELIVERY_FAILED_REASON) return status('delayed', 'on_hold');
+      return status('awaiting_notice', method?.status === 'pending_verification' ? 'pending_verification' : null);
     case 'scheduled': {
       const reason = schedule.stateReason;
       if (reason === 'method_not_usable') return status('delayed', method?.status === 'pending_verification' ? 'pending_verification' : 'method_not_usable');

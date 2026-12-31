@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bot } from 'lucide-react';
 import '@/lib/i18n';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { navigateTo } from '@/lib/navigation';
 import { useAiOperatorTasksGate } from '../../stores/featuresStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -94,7 +94,7 @@ export function DelegateToOperatorButton({
     void (async () => {
       try {
         const result = await runAction<{ taskId: string }>({
-          request: () => fetchWithAuth('/ai/operator/tasks', {
+          request: () => fetchForOrg(orgId, '/ai/operator/tasks', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

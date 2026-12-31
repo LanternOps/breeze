@@ -145,7 +145,7 @@ export default function SecurityAgentsTab({
     if (result) onLinkChanged(result, 'security_agents');
   };
   const discard = async () => {
-    if (existingLink && (await remove(existingLink.id))) onLinkChanged(null, 'security_agents');
+    if (existingLink && (await remove(existingLink.id, { toParent: !!parentLink }))) onLinkChanged(null, 'security_agents');
   };
 
   const code = errorDetail?.code;

@@ -381,6 +381,94 @@ export async function casRunToRunning(runId: string, token: string): Promise<boo
   return rows.length > 0;
 }
 
+/** Which of `tokens` (dedupe keys) name a run of this flow, in this org, that has not ended (quietPeriod.ts). */
+export async function activeRunTokens(flowId: string, orgId: string, tokens: readonly string[]): Promise<Set<string>> {
+  if (tokens.length === 0) return new Set();
+  const rows = await db
+    .select({ token: flowRuns.dedupeKey })
+    .from(flowRuns)
+    .where(and(
+      eq(flowRuns.flowId, flowId),
+      eq(flowRuns.orgId, orgId),
+      inArray(flowRuns.dedupeKey, [...tokens]),
+      inArray(flowRuns.status, [...ACTIVE_FLOW_RUN_STATUSES]),
+    ));
+  return new Set(rows.map((r) => r.token));
+}
+
+export interface FlowRunDeviceHold {
+  deviceId: string;
+  token: string;
+  /** The trigger's own time as stored with the run; null when it has none. */
+  firedAt: string | null;
+  createdAt: Date;
+  active: boolean;
+}
+
+/**
+ * Which of `deviceIds` other runs of this flow, in this org, have: runs
+ * created since `since`, and runs that have not ended created since
+ * `activeSince`. A run has the device whose event started it and the devices
+ * its steps claimed (deviceGate.ts), read from the step rows:
+ *
+ *  - a core step that changes something (tier 2 and up) and `create_alert`:
+ *    the devices of its stored input, which the gate already narrowed;
+ *  - a fleet step: those it sent to. Its stored input can still name devices
+ *    the gate left out, so that counts only while the step waits for its
+ *    approval (the list is frozen then) and when its outcome is unknown.
+ *
+ * A step that only reads never has a device: it would keep the next run from
+ * acting on it. A failed step is not counted, since the row does not say
+ * whether anything was sent.
+ */
+export async function flowRunsHoldingDevices(input: {
+  flowId: string;
+  orgId: string;
+  excludeToken: string;
+  deviceIds: readonly string[];
+  since: Date;
+  activeSince: Date;
+}): Promise<FlowRunDeviceHold[]> {
+  if (input.deviceIds.length === 0) return [];
+  const wanted = sql`${`{${input.deviceIds.map((id) => id.toLowerCase()).join(',')}}`}::text[]`;
+  const active = sql`r.status IN (${sql.join(ACTIVE_FLOW_RUN_STATUSES.map((status) => sql`${status}`), sql`, `)})`;
+  const textList = (value: SQL): SQL => sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${value} ELSE '[]'::jsonb END)`;
+  const fleetStep = sql`s.tool_source = 'builtin' AND s.tool = 'run_script_on_targets'`;
+  const actedOnInput = sql`(
+    s.status IN ('running', 'awaiting_approval', 'completed', 'unknown_outcome')
+    AND CASE WHEN ${fleetStep} THEN s.status <> 'completed'
+             WHEN s.tool_source = 'builtin' THEN s.tool = 'create_alert'
+             ELSE s.tool_source = 'core' AND s.tier >= 2 END)`;
+  const rows = await db.execute(sql`
+    SELECT DISTINCT lower(held.device_id) AS device_id, r.dedupe_key AS token, r.trigger_payload->>'firedAt' AS fired_at,
+           r.created_at, ${active} AS active
+    FROM flow_runs r
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN r.trigger_kind = 'event' THEN r.trigger_payload->'device'->>'id' END AS device_id
+      UNION ALL
+      SELECT named.device_id
+      FROM flow_run_steps s
+      CROSS JOIN LATERAL (
+        SELECT v.device_id FROM (VALUES
+          (s.rendered_input->>'deviceId'), (s.rendered_input->>'device_id'), (s.rendered_input->>'targetDeviceId')) AS v(device_id)
+        WHERE ${actedOnInput}
+        UNION ALL
+        SELECT e FROM ${textList(sql`s.rendered_input->'deviceIds'`)} e WHERE ${actedOnInput}
+        UNION ALL
+        SELECT e FROM ${textList(sql`s.output->'dispatchedDeviceIds'`)} e WHERE ${fleetStep}
+      ) named
+      WHERE s.run_id = r.id AND s.org_id = r.org_id
+    ) held
+    WHERE r.flow_id = ${input.flowId}::uuid AND r.org_id = ${input.orgId}::uuid AND r.dedupe_key <> ${input.excludeToken}
+      AND (r.created_at > ${input.since.toISOString()}::timestamptz
+        OR (${active} AND r.created_at > ${input.activeSince.toISOString()}::timestamptz))
+      AND lower(held.device_id) = ANY(${wanted})
+  `) as unknown as Array<{ device_id: string; token: string; fired_at: string | null; created_at: Date | string; active: boolean }>;
+  return rows.map((row) => ({
+    deviceId: row.device_id, token: row.token, firedAt: row.fired_at, createdAt: new Date(row.created_at), active: row.active,
+  }));
+}
+
 /** queued + running + waiting + awaiting_approval runs of the owner's flows
  *  (for a partner-wide flow, in `runOrgId` only). */
 export async function countActiveRunsForOwner(owner: ToolOwnerRef, runOrgId: string): Promise<number> {

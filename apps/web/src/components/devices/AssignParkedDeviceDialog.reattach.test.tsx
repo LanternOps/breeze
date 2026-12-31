@@ -60,7 +60,7 @@ function route(view: ReinstallCandidatesView | null, reattach?: Response) {
   });
 }
 
-function renderDialog(props: { offerReattach?: boolean; devices?: ParkedDeviceSummary[] } = {}) {
+function renderDialog(props: { offerReattach?: boolean; devices?: ParkedDeviceSummary[]; fullAdmin?: boolean } = {}) {
   const onCompleted = vi.fn();
   const onClose = vi.fn();
   render(
@@ -72,6 +72,7 @@ function renderDialog(props: { offerReattach?: boolean; devices?: ParkedDeviceSu
       onClose={onClose}
       onCompleted={onCompleted}
       offerReattach={props.offerReattach ?? true}
+      fullAdmin={props.fullAdmin ?? true}
     />,
   );
   return { onCompleted, onClose };
@@ -83,6 +84,24 @@ beforeEach(() => {
 });
 
 describe('AssignParkedDeviceDialog reattach (#8318)', () => {
+  // #14488 follow-up: a technician's hint-only reattach is held to full
+  // partner admins only when the read says a deploy key parked the source.
+  it.each([
+    ['key-parked', true, true],
+    ['not key-parked', false, false],
+    ['without the field (an older API)', undefined, true],
+  ] as const)('a technician, source %s: the full-admin notice follows source.keyParked', async (_name, keyParked, blocked) => {
+    const user = userEvent.setup();
+    const source = reattachSource({ parked: true });
+    if (keyParked === undefined) delete (source as { keyParked?: boolean }).keyParked;
+    else source.keyParked = keyParked;
+    route(candidatesView({ source }));
+    renderDialog({ fullAdmin: false });
+    await user.click(await screen.findByTestId(`assign-parked-mode-reattach-${TARGET_ID}`));
+    expect(screen.queryByTestId('reattach-needs-full-admin') !== null).toBe(blocked);
+    expect(screen.queryByTestId('reattach-submit') === null).toBe(blocked);
+  });
+
   it('offers Reattach to X beside Assign as new, with the side-by-side comparison', async () => {
     const user = userEvent.setup();
     route(parkedView());

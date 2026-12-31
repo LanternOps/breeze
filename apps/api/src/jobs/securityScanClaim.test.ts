@@ -305,6 +305,24 @@ describe('claimAndDispatchScan — the locked claim', () => {
     expect(h.deliver).not.toHaveBeenCalled();
   });
 
+  it('a tenant that is not active fails the scan with its reason but logs no warning', async () => {
+    h.dispatch.mockResolvedValue({ ok: false, code: 'tenant_inactive', error: 'x' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      expect((await claimAndDispatchScan(manual)).outcome).toBe('failed');
+      expect(setOf(scanUpdates().at(-1)!)).toMatchObject({
+        status: 'failed',
+        ruleSetErrors: [{ id: '*', code: 'dispatch_refused', detail: 'tenant_inactive' }],
+      });
+      expect(warn).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      debug.mockRestore();
+    }
+  });
+
   it('non-sweep: policy auto-quarantine without authority is dispatched detect-only and recorded', async () => {
     h.policy.mockResolvedValue(policy({ autoQuarantine: true }));
     h.authority.mockResolvedValue({ allowed: false, reason: 'authority_revoked' });
@@ -703,6 +721,16 @@ describe('claimAndDispatchScan — caller-initiated Scan now (#10057 gap 2)', ()
     expect(policy.kind).toBe('queue');
     expect(policy.deliverWithinMs).toBeGreaterThan(2 * 3_600_000 - 5_000);
     expect(policy.deliverWithinMs).toBeLessThanOrEqual(2 * 3_600_000);
+  });
+
+  it('an offline-queued scheduled scan is deliverable for half of what is left of its queue life, so its slot frees while the scans waiting for it are still alive', async () => {
+    const expires = new Date(Date.now() + 2 * 3_600_000);
+    h.world = { locked: lockedManual({ callerMfaSatisfied: null, initiatedBy: null, queueExpiresAt: expires }) };
+    await claimAndDispatchScan(manual);
+    const policy = h.dispatch.mock.calls[0]![0].offlinePolicy as { kind: string; deliverWithinMs: number };
+    expect(policy.kind).toBe('queue');
+    expect(policy.deliverWithinMs).toBeGreaterThan(3_600_000 - 5_000);
+    expect(policy.deliverWithinMs).toBeLessThanOrEqual(3_600_000);
   });
 
   it('the offline window never drops below 60 s', async () => {

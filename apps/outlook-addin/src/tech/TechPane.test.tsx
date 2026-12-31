@@ -224,4 +224,173 @@ describe('TechPane', () => {
     expect(screen.getByTestId('context-card-org').textContent).toContain('Second Org');
     expect(screen.queryByText('First Org')).toBeNull();
   });
+
+  it('an item change returns the pane to loading, so the previous email cannot be acted on while the next loads', async () => {
+    getOfficeMock().setItem(
+      { subject: 'first', body: 'first body', from: { displayName: 'A', emailAddress: 'a@x.com' } },
+      'read',
+    );
+    vi.spyOn(api, 'fetchDraft').mockImplementation(() => new Promise(() => {}));
+    let resolveSecond!: (v: EmailContextResponse) => void;
+    const fetchSpy = vi.spyOn(api, 'fetchEmailContext');
+    fetchSpy.mockImplementationOnce(async () => ({ ...emptyContext(0), org: { id: 'org-1', name: 'First Org' } }));
+    fetchSpy.mockImplementationOnce(
+      () => new Promise<EmailContextResponse>((resolve) => {
+        resolveSecond = resolve;
+      }),
+    );
+
+    render(<TechPane session={session} />);
+    await waitFor(() => expect(screen.getByTestId('create-ticket-button')).toBeTruthy());
+
+    getOfficeMock().switchItem(
+      { subject: 'second', body: 'second body', from: { displayName: 'B', emailAddress: 'b@x.com' } },
+      'read',
+    );
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+
+    // While the second email's context is loading, nothing from the first
+    // email is rendered or clickable.
+    expect(screen.getByTestId('tech-loading-state')).toBeTruthy();
+    expect(screen.queryByTestId('create-ticket-button')).toBeNull();
+    expect(screen.queryByText('First Org')).toBeNull();
+
+    resolveSecond({ ...emptyContext(1), org: { id: 'org-2', name: 'Second Org' } });
+    await waitFor(() => expect(screen.getByTestId('context-card-org').textContent).toContain('Second Org'));
+    fireEvent.click(screen.getByTestId('create-ticket-button'));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
+    expect((screen.getByTestId('create-ticket-subject') as HTMLInputElement).value).toBe('second');
+  });
+
+  it('a ticket form opened and edited on one email is not carried to the next email', async () => {
+    getOfficeMock().setItem(
+      { subject: 'first', body: 'first body', from: { displayName: 'A', emailAddress: 'a@x.com' } },
+      'read',
+    );
+    vi.spyOn(api, 'fetchDraft').mockImplementation(() => new Promise(() => {}));
+    const fetchSpy = vi.spyOn(api, 'fetchEmailContext');
+    fetchSpy.mockImplementationOnce(async () => emptyContext(0));
+    fetchSpy.mockImplementationOnce(async () => emptyContext(1));
+
+    render(<TechPane session={session} />);
+    await waitFor(() => expect(screen.getByTestId('create-ticket-button')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-button'));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('create-ticket-subject'), { target: { value: 'typed for the first email' } });
+
+    getOfficeMock().switchItem(
+      { subject: 'second', body: 'second body', from: { displayName: 'B', emailAddress: 'b@x.com' } },
+      'read',
+    );
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-button')).toBeTruthy());
+    if (!screen.queryByTestId('create-ticket-form')) fireEvent.click(screen.getByTestId('create-ticket-button'));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
+    expect((screen.getByTestId('create-ticket-subject') as HTMLInputElement).value).toBe('second');
+  });
+  it('a ticket create that completes after the email changes selects nothing on the next email', async () => {
+    getOfficeMock().setItem(
+      { subject: 'first', body: 'first body', from: { displayName: 'A', emailAddress: 'a@x.com' } },
+      'read',
+    );
+    vi.spyOn(api, 'fetchDraft').mockImplementation(() => new Promise(() => {}));
+    const fetchSpy = vi.spyOn(api, 'fetchEmailContext');
+    fetchSpy.mockImplementationOnce(async () => ({ ...emptyContext(0), org: { id: 'org-a', name: 'Customer A' } }));
+    fetchSpy.mockImplementationOnce(async () => ({ ...emptyContext(1), org: { id: 'org-b', name: 'Customer B' } }));
+    let resolveCreate!: (v: Awaited<ReturnType<typeof api.createTicketFromEmail>>) => void;
+    vi.spyOn(api, 'createTicketFromEmail').mockImplementation(
+      () => new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+
+    render(<TechPane session={session} />);
+    await waitFor(() => expect(screen.getByTestId('create-ticket-button')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-button'));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(api.createTicketFromEmail).toHaveBeenCalledTimes(1));
+
+    // The technician moves to another customer's email while the create is in flight.
+    getOfficeMock().switchItem(
+      { subject: 'second', body: 'second body', from: { displayName: 'B', emailAddress: 'b@x.com' } },
+      'read',
+    );
+    await waitFor(() => expect(screen.getByTestId('context-card-org').textContent).toContain('Customer B'));
+
+    resolveCreate({
+      ticket: { id: 't-a', internalNumber: 'T-A', subject: 'first', status: 'new', priority: null, updatedAt: '', submitterEmail: null, matchesSubmitter: false },
+      alreadyExisted: false,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+
+    // The first email's ticket must not become linkable from the second email.
+    expect(screen.queryByTestId('link-email-action')).toBeNull();
+    expect(screen.queryByText(/T-A/)).toBeNull();
+  });
+
+  it('a create that fails after the form was dismissed still reports the failure for the same email', async () => {
+    getOfficeMock().setItem(
+      { subject: 'first', body: 'first body', from: { displayName: 'A', emailAddress: 'a@x.com' } },
+      'read',
+    );
+    vi.spyOn(api, 'fetchDraft').mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(api, 'fetchEmailContext').mockResolvedValue({ ...emptyContext(0), org: { id: 'org-a', name: 'Customer A' } });
+    let rejectCreate!: (e: unknown) => void;
+    vi.spyOn(api, 'createTicketFromEmail').mockImplementation(
+      () => new Promise((_resolve, reject) => {
+        rejectCreate = reject;
+      }),
+    );
+
+    render(<TechPane session={session} />);
+    await waitFor(() => expect(screen.getByTestId('create-ticket-button')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-button'));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(api.createTicketFromEmail).toHaveBeenCalledTimes(1));
+
+    // Dismissed while the create is in flight, on the same email.
+    fireEvent.click(screen.getByTestId('create-ticket-cancel'));
+    expect(screen.queryByTestId('create-ticket-form')).toBeNull();
+
+    rejectCreate(new api.TechApiError(500, 'server_error'));
+    await waitFor(() => expect(screen.getByTestId('tech-banner').textContent).toContain('Failed to create ticket'));
+  });
+
+  it('a create that fails after the email changes raises no banner on the next email', async () => {
+    getOfficeMock().setItem(
+      { subject: 'first', body: 'first body', from: { displayName: 'A', emailAddress: 'a@x.com' } },
+      'read',
+    );
+    vi.spyOn(api, 'fetchDraft').mockImplementation(() => new Promise(() => {}));
+    const fetchSpy = vi.spyOn(api, 'fetchEmailContext');
+    fetchSpy.mockImplementationOnce(async () => ({ ...emptyContext(0), org: { id: 'org-a', name: 'Customer A' } }));
+    fetchSpy.mockImplementationOnce(async () => ({ ...emptyContext(1), org: { id: 'org-b', name: 'Customer B' } }));
+    let rejectCreate!: (e: unknown) => void;
+    vi.spyOn(api, 'createTicketFromEmail').mockImplementation(
+      () => new Promise((_resolve, reject) => {
+        rejectCreate = reject;
+      }),
+    );
+
+    render(<TechPane session={session} />);
+    await waitFor(() => expect(screen.getByTestId('create-ticket-button')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-button'));
+    await waitFor(() => expect(screen.getByTestId('create-ticket-form')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(api.createTicketFromEmail).toHaveBeenCalledTimes(1));
+
+    getOfficeMock().switchItem(
+      { subject: 'second', body: 'second body', from: { displayName: 'B', emailAddress: 'b@x.com' } },
+      'read',
+    );
+    await waitFor(() => expect(screen.getByTestId('context-card-org').textContent).toContain('Customer B'));
+
+    rejectCreate(new api.TechApiError(500, 'server_error'));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId('tech-banner')).toBeNull();
+  });
 });

@@ -26,7 +26,7 @@ import { deploymentInvites } from '../../db/schema/deploymentInvites';
 import { enrollmentKeys } from '../../db/schema/orgs';
 import { scripts } from '../../db/schema/scripts';
 import { automations } from '../../db/schema/automations';
-import type { AuthContext } from '../../middleware/auth';
+import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
 import { computeInviteFunnel } from '../../services/aiToolsFleetStatus';
 import { dualAxisResourceCondition } from '../../routes/mcpServer';
 import { createOrganization, createPartner } from './db-utils';
@@ -66,8 +66,8 @@ function partnerCtx(partnerId: string, orgIds: string[]): DbAccessContext {
 function orgAuth(orgId: string, partnerId: string): AuthContext {
   return { scope: 'organization', orgId, partnerId } as AuthContext;
 }
-function partnerAuth(partnerId: string): AuthContext {
-  return { scope: 'partner', orgId: null, partnerId } as AuthContext;
+function partnerAuth(partnerId: string, orgIds: string[]): AuthContext {
+  return { scope: 'partner', orgId: null, partnerId, accessibleOrgIds: orgIds, ...buildOrgAccessClosures(orgIds) } as AuthContext;
 }
 
 const createdPartners: string[] = [];
@@ -122,7 +122,7 @@ async function seedInvite(partnerId: string, orgId: string, enrollmentKeyId: str
 }
 
 describe('MCP-OAUTH-06 — invite funnel org/partner axis separation', () => {
-  it('org scope counts only its own org; partner scope aggregates the whole partner', async () => {
+  it('org scope counts only its own org; partner scope counts the orgs the caller can access', async () => {
     const partner = await createPartner();
     createdPartners.push(partner.id);
     const orgA = await createOrganization({ partnerId: partner.id });
@@ -147,12 +147,26 @@ describe('MCP-OAUTH-06 — invite funnel org/partner axis separation', () => {
     );
     expect(funnelOrgAWideOpen.total_invited).toBe(2);
 
-    // (3) Partner scope aggregates across the whole partner: all 3 invites.
+    // (3) Partner scope aggregates across the partner's orgs it can access:
+    //     all 3 invites for an all-org caller.
     const funnelPartner = await withDbAccessContext(
       partnerCtx(partner.id, [orgA.id, orgB.id]),
-      () => computeInviteFunnel(partnerAuth(partner.id)),
+      () => computeInviteFunnel(partnerAuth(partner.id, [orgA.id, orgB.id])),
     );
     expect(funnelPartner.total_invited).toBe(3);
+
+    // (4) A partner caller limited to org A (selected organizations, or an
+    //     OAuth client org B has blocked) counts only org A's invites, under
+    //     its own RLS context and under a wide-open one alike.
+    const funnelPartnerOrgA = await withDbAccessContext(
+      partnerCtx(partner.id, [orgA.id]),
+      () => computeInviteFunnel(partnerAuth(partner.id, [orgA.id])),
+    );
+    expect(funnelPartnerOrgA.total_invited).toBe(2);
+    const funnelPartnerOrgAWideOpen = await withDbAccessContext(SYSTEM_CTX, () =>
+      computeInviteFunnel(partnerAuth(partner.id, [orgA.id])),
+    );
+    expect(funnelPartnerOrgAWideOpen.total_invited).toBe(2);
   });
 
   it('rejects malformed/ambiguous scope instead of leaning on RLS', async () => {
@@ -231,7 +245,7 @@ describe('MCP-OAUTH-06 — dual-axis resource visibility (scripts vs automations
     expect(orgAutomations.map((r) => r.id)).not.toContain(automation!.id);
 
     // Partner scope — sees BOTH partner-wide rows.
-    const pAuth = partnerAuth(partner.id);
+    const pAuth = partnerAuth(partner.id, [orgA.id]);
     const partnerScripts = await withDbAccessContext(partnerCtx(partner.id, [orgA.id]), () => {
       const cond = dualAxisResourceCondition(
         pAuth,

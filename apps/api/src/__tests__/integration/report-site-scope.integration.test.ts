@@ -56,6 +56,7 @@ import {
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { clearPermissionCache } from '../../services/permissions';
 import { withSystemDbAccessContext } from '../../db';
+import { predicateCallsOrgAccessOn } from '../../db/rlsPolicyShape';
 import {
   alertRules,
   alertTemplates,
@@ -934,7 +935,7 @@ describe('Wave 2 · forced RLS blocks cross-organization report forgery', () => 
     expect(ownerPolicies.map((p) => `${p.policyname}:${p.cmd}`)).toEqual(['report_runs_owner_isolation:ALL']);
     for (const policy of ownerPolicies) {
       for (const predicate of [policy.qual ?? '', policy.with_check ?? '']) {
-        expect(predicate).toContain('breeze_has_org_access(org_id)');
+        expect(predicateCallsOrgAccessOn(predicate, 'org_id')).toBe(true);
         expect(predicate).toContain('breeze_has_partner_access(partner_id)');
         expect(predicate).not.toContain('FROM reports');
       }

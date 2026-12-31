@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { canonicalizeTopologyContext, canonicalizeTopologySection, networkContextV1Schema, type NetworkContextFull } from '@breeze/shared';
+import { withoutPerHostRows } from './perHostRows';
 import { sourceKey, type AuthenticatedTopologyProducer, type NormalizedTopologyReport } from './collectionTypes';
 
 export function topologyContextDigest(report: NetworkContextFull, sourceIdentity: string): string {
@@ -21,6 +22,6 @@ export function normalizeNetworkContext(producer: AuthenticatedTopologyProducer,
     if (!matches(topologySectionDigest(report,section,producer.sourceIdentity),section.contentDigest)) throw new Error('section_digest_mismatch');
     return {reportKind:'full',snapshot:{key:sourceKey(section),snapshotId:report.snapshotId,producerEpoch:report.producerEpoch,
       sequence:report.sequence,capturedAt:report.capturedAt,captureAgeAtSendMs:report.captureAgeAtSendMs,
-      expectedIntervalSeconds:report.expectedIntervalSeconds,contentDigest:section.contentDigest,manifest:report.contextManifest,section}};
+      expectedIntervalSeconds:report.expectedIntervalSeconds,contentDigest:section.contentDigest,manifest:report.contextManifest,section:withoutPerHostRows(section)}};
   });
 }

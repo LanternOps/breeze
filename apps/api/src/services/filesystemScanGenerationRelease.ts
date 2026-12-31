@@ -6,20 +6,21 @@ import { clearFilesystemScanGeneration } from './filesystemAnalysis';
 
 /**
  * #8509/#8945/#9105: a filesystem_analysis command ended without a result
- * (agent refusal, agent-reported failed/timeout, or a server-side timeout from
- * staleCommandReaper). Producers register the command as its volume's scan
+ * (agent refusal, agent-reported failed/timeout, a server-side timeout from
+ * staleCommandReaper, or a cancel before delivery). Producers register the command as its volume's scan
  * generation when they queue it, so a dead command left as the generation makes
  * other scans' (or older good) results look superseded. Release it
  * conditionally so a newer producer's registration is never cleared.
  *
- * Shared by the agent-result handler and the stale-command reaper.
+ * Shared by the agent-result handler, the stale-command reaper and the cancel
+ * propagation, which passes the executor of the transaction it cancels in.
  */
 export async function releaseFilesystemScanGenerationForCommand(command: {
   id: string;
   deviceId: string;
   payload: unknown;
-}, reason: string): Promise<void> {
-  const [deviceRow] = await db
+}, reason: string, executor: Pick<typeof db, 'select' | 'update' | 'insert'> = db): Promise<void> {
+  const [deviceRow] = await executor
     .select({ osType: devices.osType })
     .from(devices)
     .where(eq(devices.id, command.deviceId))
@@ -36,5 +37,5 @@ export async function releaseFilesystemScanGenerationForCommand(command: {
       : {};
   const rawPath = typeof payload.path === 'string' ? payload.path : undefined;
   const scanPath = normalizeScanPath(deviceRow.osType, rawPath ?? osRootScanPath(deviceRow.osType));
-  await clearFilesystemScanGeneration(command.deviceId, scanPath, command.id);
+  await clearFilesystemScanGeneration(command.deviceId, scanPath, command.id, executor);
 }

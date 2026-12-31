@@ -18,21 +18,30 @@
 //
 // Order (each step tested in edr.test.ts):
 //   1. :connectionId not a uuid                                  -> 404 (route shape not confirmed)
-//   2. per-connection Redis limit, BEFORE any DB read           -> 429 (fails closed without Redis)
+//   2. per-(connection, source address) Redis limit, BEFORE any DB read -> 429 (fails closed without Redis)
 //   3. raw body (the global gate caps this path at 256 KB)
 //   4. connection missing / inactive / push off / no verifier   -> uniform 404
 //   5. no stored secret or it does not decrypt (row-bound AAD)  -> 403
 //   6. adapter.verifyWebhook fails                              -> 401, uniform body
-//   7. record the hint outside any DB context, enqueue one detections sync -> 202 { accepted: true }
+//   7. verified: the step-2 slot is given back, the per-connection limit is charged -> 429
+//   8. record the hint outside any DB context, enqueue one detections sync -> 202 { accepted: true }
+//
+// Two budgets. A call that has not shown the secret only spends the allowance
+// of its own source address for that connection (step 2), so someone who knows
+// a connection id cannot use up the budget its vendor console relies on; the
+// key includes the connection because one vendor egress address delivers for
+// every partner, so one partner's misconfigured secret never throttles another.
+// The per-connection budget (step 7) is spent only by pushes that verified.
 //
 // The body is never echoed in a response and never logged. NOT in
 // SELF_MANAGED_DB_CONTEXT_ROUTES: there is no ambient auth transaction on an
 // unauthenticated route; the lookup runs in its own short system context.
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { edrConnections } from '../../db/schema';
-import { rateLimiter } from '../../services/rate-limit';
+import { rateLimiter, refundRateLimitEntries } from '../../services/rate-limit';
+import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
 import { getRedis } from '../../services/redis';
 import { decryptEdrSecret } from '../../services/edrProviders/credentials';
 import { getEdrProvider } from '../../services/edrProviders/registry';
@@ -42,8 +51,10 @@ import { enqueueEdrSync } from '../../jobs/edrProviderSync';
 
 export const edrWebhookRoutes = new Hono();
 
-/** Per connection, per minute. GravityZone batches events, so a real console sends far fewer. */
+/** Verified pushes per connection, per minute. GravityZone batches events, so a real console sends far fewer. */
 export const EDR_WEBHOOK_RATE_LIMIT = 60;
+/** Calls not yet verified, per connection and source address, per minute. */
+export const EDR_WEBHOOK_UNVERIFIED_RATE_LIMIT = 60;
 const RATE_WINDOW_SECONDS = 60;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,17 +68,21 @@ function adapterFor(provider: string): EdrProviderAdapter | null {
   }
 }
 
+function tooManyRequests(c: Context, resetAt: Date) {
+  const retryAfter = Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000));
+  c.header('Retry-After', String(retryAfter));
+  return c.json({ error: 'Too many requests' }, 429);
+}
+
 edrWebhookRoutes.post('/edr/:connectionId', async (c) => {
   const raw = c.req.param('connectionId');
   if (!UUID_RE.test(raw)) return c.json(NOT_FOUND, 404);
   const connectionId = raw.toLowerCase();
 
-  const rate = await rateLimiter(getRedis(), `edr-webhook:${connectionId}`, EDR_WEBHOOK_RATE_LIMIT, RATE_WINDOW_SECONDS);
-  if (!rate.allowed) {
-    const retryAfter = Math.max(1, Math.ceil((rate.resetAt.getTime() - Date.now()) / 1000));
-    c.header('Retry-After', String(retryAfter));
-    return c.json({ error: 'Too many requests' }, 429);
-  }
+  const redis = getRedis();
+  const sourceKey = `edr-webhook-src:${connectionId}:${rateLimitIpKey(getTrustedClientIp(c, 'unknown'))}`;
+  const sourceRate = await rateLimiter(redis, sourceKey, EDR_WEBHOOK_UNVERIFIED_RATE_LIMIT, RATE_WINDOW_SECONDS);
+  if (!sourceRate.allowed) return tooManyRequests(c, sourceRate.resetAt);
 
   const body = await c.req.text();
 
@@ -94,13 +109,19 @@ edrWebhookRoutes.post('/edr/:connectionId', async (c) => {
     secret = plain;
   } catch (error) {
     // Server-side breakage (key rotation, AAD mismatch): every push fails until
-    // push is re-enabled. Row id + message only; bounded by the per-connection limit.
+    // push is re-enabled. Row id + message only; bounded by the per-source limit.
     console.warn(`[edrWebhook] stored push secret for ${row.id} could not be read:`, error instanceof Error ? error.message : 'unknown error');
     return c.json({ error: 'Forbidden' }, 403);
   }
 
   const verdict = adapter.verifyWebhook({ headers: c.req.header(), body }, secret);
   if (!verdict.ok) return c.json({ error: 'Unauthorized' }, 401);
+
+  // Verified: this call belongs to the connection's budget, not its source's.
+  // A failed give-back only leaves the source charged, never lets a call through.
+  if (sourceRate.entries) await refundRateLimitEntries(redis, sourceKey, sourceRate.entries);
+  const rate = await rateLimiter(redis, `edr-webhook:${row.id}`, EDR_WEBHOOK_RATE_LIMIT, RATE_WINDOW_SECONDS);
+  if (!rate.allowed) return tooManyRequests(c, rate.resetAt);
 
   let recorded: boolean;
   try {

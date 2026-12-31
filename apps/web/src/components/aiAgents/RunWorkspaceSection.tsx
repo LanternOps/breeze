@@ -2,6 +2,18 @@ import { useTranslation } from 'react-i18next';
 import type { AiAgentRunWorkspaceDto } from '@breeze/shared';
 import { downloadArtifact } from '@/lib/downloadArtifact';
 
+/** Literal keys, so that the key-usage scan sees them. */
+function statusLabel(t: (key: string) => string, status: string): string {
+  switch (status) {
+    case 'creating': return t('aiAgentsPage.runs.detail.workspace.statuses.creating');
+    case 'ready': return t('aiAgentsPage.runs.detail.workspace.statuses.ready');
+    case 'destroying': return t('aiAgentsPage.runs.detail.workspace.statuses.destroying');
+    case 'destroyed': return t('aiAgentsPage.runs.detail.workspace.statuses.destroyed');
+    case 'destroy_failed': return t('aiAgentsPage.runs.detail.workspace.statuses.destroy_failed');
+    default: return status;
+  }
+}
+
 /**
  * What actually ran inside the sandbox (execution-plane spec §5.8).
  *
@@ -32,7 +44,7 @@ export default function RunWorkspaceSection({
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.workspace.status')}</dt>
-          <dd>{workspace.status}</dd>
+          <dd data-testid="run-workspace-status">{statusLabel(t, workspace.status)}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.workspace.cpu')}</dt>

@@ -396,6 +396,13 @@ describe('GET /wisp/grants/preview', () => {
     expect((await buildApp().request('/wisp/grants/preview?grantId=nope')).status).toBe(400);
   });
 
+  it('the second consent reaches the preview on its own flag; anything else is 400', async () => {
+    h.svc.previewGrantCeiling.mockResolvedValue({ scope: {}, ceilingSnapshot: {}, ceilingHash: 'a'.repeat(64) });
+    await buildApp().request('/wisp/grants/preview?unattendedReads=true&unattendedEventLogs=true');
+    expect(h.svc.previewGrantCeiling).toHaveBeenCalledWith(expect.objectContaining({ unattendedReads: true, unattendedEventLogs: true }));
+    expect((await buildApp().request('/wisp/grants/preview?unattendedReads=true&unattendedEventLogs=1')).status).toBe(400);
+  });
+
   it('#10973: a plain preview asks for neither', async () => {
     h.svc.previewGrantCeiling.mockResolvedValue({ scope: {}, ceilingSnapshot: {}, ceilingHash: 'a'.repeat(64) });
     await buildApp().request('/wisp/grants/preview');
@@ -437,6 +444,21 @@ describe('POST /wisp/grants/:id/{refresh,revoke}', () => {
     h.svc.refreshGrant.mockClear();
     expect((await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, unattendedReads: false })).status).toBe(400);
     expect(h.svc.refreshGrant).not.toHaveBeenCalled();
+  });
+
+  it('refresh passes the second consent only when the caller names it, and the DTO reports it', async () => {
+    h.svc.refreshGrant.mockResolvedValueOnce(grant({ unattendedReads: true, unattendedReadsPinned: true, unattendedEventLogs: true }));
+    const both = await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, unattendedReads: true, unattendedEventLogs: true });
+    expect(await both.json()).toMatchObject({ unattendedReads: true, unattendedEventLogs: true });
+    expect(h.svc.refreshGrant).toHaveBeenLastCalledWith(expect.objectContaining({ unattendedReads: true, unattendedEventLogs: true }));
+
+    h.svc.refreshGrant.mockResolvedValueOnce(grant({ unattendedReads: true, unattendedReadsPinned: true }));
+    const first = await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, unattendedReads: true });
+    expect(await first.json()).toMatchObject({ unattendedReads: true, unattendedEventLogs: false });
+    expect(h.svc.refreshGrant.mock.lastCall![0]).not.toHaveProperty('unattendedEventLogs');
+
+    expect((await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, unattendedEventLogs: false })).status).toBe(400);
+    expect((await patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { unattendedEventLogs: true })).status).toBe(400);
   });
 
   it('#10973: a plain refresh passes no flag, so the service keeps the current state', async () => {

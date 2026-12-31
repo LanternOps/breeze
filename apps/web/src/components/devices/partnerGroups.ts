@@ -1,6 +1,6 @@
 import type { FilterFieldDefinition, FilterRoot } from '@breeze/shared';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { extractApiError } from '@/lib/apiError';
 import { i18n } from '@/lib/i18n';
 import { useAuthStore } from '@/stores/auth';
@@ -29,8 +29,7 @@ export function groupApiErrorMessage(body: unknown, fallback: string): string {
 export function usePartnerGroupCapabilities() {
   const { isPartnerScope } = useDefaultOwnerScope();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
-  // Subscribe to token refresh so system write controls also update after hydration.
-  useAuthStore((s) => s.tokens?.accessToken);
+  const jwt = useJwtClaims();
   const canCreatePartnerGroup = isPartnerScope && canManagePartnerWide;
-  return { canCreatePartnerGroup, canWritePartnerGroups: canCreatePartnerGroup || getJwtClaims().scope === 'system' };
+  return { canCreatePartnerGroup, canWritePartnerGroups: canCreatePartnerGroup || (jwt.status === 'resolved' && jwt.claims.scope === 'system') };
 }

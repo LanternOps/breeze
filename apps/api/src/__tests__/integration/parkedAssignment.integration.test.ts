@@ -27,6 +27,7 @@ import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite, createUser, setupTestEnvironment } from './db-utils';
 import { seedHoldingOrg } from './unassignedPoolFixtures';
 import { declareParkedDeviceAdmission } from '../../services/unassignedPool/admission';
+import { setHoldingAreaTechnicianAccess } from '../../services/unassignedPool/incidentActions';
 import { devicePoolAssignmentEvents, devices, partners, refreshTokenFamilies } from '../../db/schema';
 import { preAssignmentRoutes } from '../../routes/preAssignment';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
@@ -136,6 +137,18 @@ function deferred() {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Waits until some backend is queued on an advisory lock (the holding-area lock). */
+async function waitForAdvisoryLockWaiter(timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const [row] = await getTestDb().execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`) as unknown as Array<{ n: number }>;
+    if (Number(row?.n ?? 0) > 0) return;
+    await sleep(25);
+  }
+  throw new Error('no backend became queued on an advisory lock');
+}
 
 /** A live sign-in session (refresh-token family) for `userId`; returns its id. */
 async function seedSession(userId: string): Promise<string> {
@@ -519,5 +532,89 @@ describe('HTTP routes — self-managed DB context, end to end', () => {
 
     for (const d of [one, two, three]) expect((await deviceRow(d.id)).orgId).toBe(orgId);
     expect((await (await call('GET', '/devices')).json() as { devices: unknown[] }).devices).toEqual([]);
+  });
+});
+
+// #8318 §9 (wave H): a technician limited to selected orgs, against real Postgres.
+describe('technician triage', () => {
+  let technician: ParkedAssignmentActor;
+  let otherOrgId: string;
+  let otherSiteId: string;
+
+  beforeEach(async () => {
+    const other = await createOrganization({ partnerId, status: 'active' });
+    otherOrgId = other.id;
+    otherSiteId = (await createSite({ orgId: other.id })).id;
+    const user = await createUser({ partnerId, email: `tech-${randomUUID()}@example.com` });
+    technician = {
+      partnerId,
+      allowedSiteIds: undefined,
+      auth: {
+        scope: 'partner',
+        partnerId,
+        partnerOrgAccess: 'selected',
+        accessibleOrgIds: [targetOrgId],
+        user: { id: user.id, email: user.email, name: 'Tech' },
+        token: { aep: user.authEpoch, mep: user.mfaEpoch, sid: await seedSession(user.id) },
+      } as any,
+    };
+  });
+
+  const setSwitch = (enabled: boolean) => getTestDb().update(partners)
+    .set({ holdingAreaTechnicianAccess: enabled })
+    .where(eq(partners.id, partnerId));
+
+  it('switch off: refused, the device stays parked', async () => {
+    const parked = await seedParked();
+    const result = await assignParkedDevice({ actor: technician, item: { deviceId: parked.id, targetOrgId, targetSiteId }, stepUp: null, audit: request });
+    expect(result).toMatchObject({ ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' });
+    expect((await deviceRow(parked.id)).orgId).toBe(pool.orgId);
+  });
+
+  it('switch on: assigns into their org with the technician on the ledger; another org is refused', async () => {
+    await setSwitch(true);
+    const parked = await seedParked();
+    const outside = await assignParkedDevice({ actor: technician, item: { deviceId: parked.id, targetOrgId: otherOrgId, targetSiteId: otherSiteId }, stepUp: null, audit: request });
+    expect(outside).toMatchObject({ ok: false, code: 'TARGET_ORG_ACCESS_DENIED' });
+    expect((await deviceRow(parked.id)).orgId).toBe(pool.orgId);
+
+    const inside = await assignParkedDevice({ actor: technician, item: { deviceId: parked.id, targetOrgId, targetSiteId }, stepUp: null, audit: request });
+    expect(inside).toMatchObject({ ok: true, targetOrgId });
+    expect((await deviceRow(parked.id)).orgId).toBe(targetOrgId);
+    const ledger = await assignedLedgerRows(parked.id);
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ assignedByUserId: technician.auth.user.id, toOrgId: targetOrgId });
+  });
+
+  it('the real switch writer turning it off mid-batch stops the remaining items', async () => {
+    await setSwitch(true);
+    const [a, b] = [await seedParked(), await seedParked()];
+    let writer: Promise<unknown> | null = null;
+    const out = await assignParkedDevicesBulk(
+      {
+        actor: technician,
+        items: [a, b].map((d) => ({ deviceId: d.id, targetOrgId, targetSiteId })),
+        stepUp: null,
+        audit: request,
+      },
+      {
+        hooks: {
+          // Inside item 1's transaction, which holds the holding-area lock:
+          // the writer queues on that lock (it takes it before the partners
+          // row), so it commits OFF before item 2 can take the lock.
+          afterLedgerInsert: async () => {
+            if (writer) return;
+            writer = setHoldingAreaTechnicianAccess({ partnerId, enabled: false, stepUp: null });
+            await waitForAdvisoryLockWaiter();
+          },
+        },
+      },
+    );
+    await writer;
+    expect(out).toMatchObject({ ok: true, results: [
+      { ok: true, deviceId: a.id },
+      { ok: false, deviceId: b.id, code: 'PARTNER_WIDE_WRITE_DENIED' },
+    ] });
+    expect((await deviceRow(b.id)).orgId).toBe(pool.orgId);
   });
 });

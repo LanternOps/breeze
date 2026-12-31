@@ -38,6 +38,7 @@ const NORMALIZED_PATCH_FACTS = {
   rebootPromptTitle: null,
   rebootPromptBody: null,
   rebootPromptButton: null,
+  rebootSuspendBitLocker: false,
   exclusiveWindowsUpdate: false,
 };
 

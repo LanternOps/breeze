@@ -44,6 +44,13 @@ export function attemptsOf(job) {
   return flaky ? { source: 'report', first: null, second: null, flaky } : null;
 }
 
+// Older schema-2 reports omit the flag. Their logs can still show that
+// attempt two ran on a database changed by attempt one.
+export function hasSharedSchemaDrift(job) {
+  return job.report?.noRetry === 'schema_drift' || job.report?.first?.schemaDrift === true
+    || job.report?.second?.schemaDrift === true || job.logAttempts?.some(a => a.schemaDrift === true) === true;
+}
+
 const pathsCache = new Map();
 function pathsFor(ledger, repoRoot) {
   const key = `${ledger}\0${repoRoot}`;
@@ -99,7 +106,7 @@ export function candidateSightings(facts, { repo, repoRoot }) {
   for (const job of facts.jobs) {
     const ledger = job.runner && job.label ? ledgerRunner(job.runner, job.label) : null;
     const a = ledger && attemptsOf(job);
-    if (!a) continue;
+    if (!a || hasSharedSchemaDrift(job)) continue;
     const add = (id, kind) => {
       const failure = failureFromId(job.runner, id);
       out.push({

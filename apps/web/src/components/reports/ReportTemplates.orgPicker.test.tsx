@@ -81,7 +81,7 @@ describe('ReportTemplates org picker under All organizations (multi-org series W
     render(<ReportTemplates />);
 
     await userEvent.setup().selectOptions(await screen.findByTestId('report-templates-org-picker-select'), 'org-a');
-    await userEvent.setup().click(screen.getByRole('button', { name: /create custom template/i }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'New report' }));
 
     expect(await screen.findByTestId('report-org-picker-select')).toHaveValue('org-a');
   });

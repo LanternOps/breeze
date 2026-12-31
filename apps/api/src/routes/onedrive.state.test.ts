@@ -207,6 +207,35 @@ describe('GET /onedrive/state', () => {
     expect(body.stats).toEqual({ total: 2, signedIn: 1, kfmProtected: 1, withDrift: 1 });
   });
 
+  it('passes a map or list stored as unknown (null) through as null and counts it neither protected nor drifting', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([
+            {
+              deviceId: 'device-1',
+              hostname: 'host-1',
+              signedIn: true,
+              filesOnDemandOn: true,
+              oneDriveVersion: null,
+              kfmFolderStates: null,
+              mountedLibraries: null,
+              entitledLibraries: null,
+              driftEntries: null,
+              lastReportedAt: new Date('2026-07-01T00:00:00Z'),
+            },
+          ]),
+        }),
+      }),
+    } as any);
+
+    const res = await onedriveRoutes.request(`/state?orgId=${ORG_A}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.devices[0]).toMatchObject({ kfmFolderStates: null, mountedLibraries: null, entitledLibraries: null, driftEntries: null });
+    expect(body.stats).toEqual({ total: 1, signedIn: 1, kfmProtected: 0, withDrift: 0 });
+  });
+
   it('narrows the rollup to the allowed sites for a site-restricted tech (stats follow)', async () => {
     permsState = { allowedSiteIds: ['site-allowed'] };
     vi.mocked(db.select).mockReturnValueOnce({

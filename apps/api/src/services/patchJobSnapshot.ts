@@ -41,6 +41,13 @@ export interface PatchesSnapshot {
   ringAppRules: PatchRingResolution['appRules'];
   /** The ring's Windows feature-release policy, frozen with the job. */
   ringFeatureUpdates: PatchRingResolution['featureUpdates'];
+  /**
+   * The ring's outcome switches, frozen with the job (#14133). A job frozen
+   * before these keys existed carries neither; `readSnapshotRingSwitches`
+   * reads that as on.
+   */
+  ringHoldFailingVersions: boolean;
+  ringRestorePreviousOnMissing: boolean;
   ringValidation: {
     classification: PatchRingResolution['classification'];
     valid: boolean;
@@ -58,9 +65,31 @@ export function buildPatchesSnapshot(policyLocal: PatchesSnapshotInput): Patches
     sources: policyLocal.settings.sources,
     ringAppRules: policyLocal.ring.appRules,
     ringFeatureUpdates: policyLocal.ring.featureUpdates,
+    ringHoldFailingVersions: policyLocal.ring.holdFailingVersions,
+    ringRestorePreviousOnMissing: policyLocal.ring.restorePreviousOnMissing,
     ringValidation: {
       classification: policyLocal.ring.classification,
       valid: policyLocal.ring.valid,
     },
+  };
+}
+
+export interface SnapshotRingSwitches {
+  holdFailingVersions: boolean;
+  restorePreviousOnMissing: boolean;
+}
+
+/**
+ * Read the ring's outcome switches from a stored job snapshot (#14133). A key
+ * that is absent (a job frozen before the switches existed) or not a boolean
+ * resolves to true, the column default; only a frozen `false` turns a switch off.
+ */
+export function readSnapshotRingSwitches(patches: unknown): SnapshotRingSwitches {
+  const snapshot = patches !== null && typeof patches === 'object'
+    ? patches as Partial<Record<'ringHoldFailingVersions' | 'ringRestorePreviousOnMissing', unknown>>
+    : {};
+  return {
+    holdFailingVersions: snapshot.ringHoldFailingVersions !== false,
+    restorePreviousOnMissing: snapshot.ringRestorePreviousOnMissing !== false,
   };
 }

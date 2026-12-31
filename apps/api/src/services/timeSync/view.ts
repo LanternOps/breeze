@@ -76,6 +76,25 @@ export interface DeviceTimeStatusView {
   }>;
   enforcement: TimeSyncEnforcementState | null;
 }
+/** The findings of the last report that no policy can change. */
+export function storedFindings(
+  row: Pick<
+    typeof deviceTimeStatus.$inferSelect,
+    'findings' | 'findingDetails'
+  >,
+): TimeSyncFinding[] {
+  return TIME_SYNC_FINDING_CODES.filter(
+    (code) =>
+      code !== 'timezone_mismatch' &&
+      code !== 'policy_not_applied' &&
+      code !== 'policy_conflict_gpo' &&
+      row.findings.includes(code),
+  ).map((code) => ({
+    code,
+    severity: TIME_SYNC_FINDING_SEVERITY[code],
+    detail: row.findingDetails[code] ?? {},
+  }));
+}
 export async function getDeviceTimeStatusView(
   deviceId: string,
 ): Promise<DeviceTimeStatusView | null> {
@@ -129,17 +148,7 @@ export async function getDeviceTimeStatusView(
     policy: resolvedTimeSettings.policy,
   });
   const enforcement = readEnforcement(row.enforcement);
-  const findings: TimeSyncFinding[] = TIME_SYNC_FINDING_CODES.filter(
-    (code) =>
-      code !== 'timezone_mismatch' &&
-      code !== 'policy_not_applied' &&
-      code !== 'policy_conflict_gpo' &&
-      row.findings.includes(code),
-  ).map((code) => ({
-    code,
-    severity: TIME_SYNC_FINDING_SEVERITY[code],
-    detail: row.findingDetails[code] ?? {},
-  }));
+  const findings = storedFindings(row);
   findings.push(
     ...managementFindings(enforcement, row.policyManagedValues, {
       enforceNtp: resolvedTimeSettings.settings.enforceNtp,

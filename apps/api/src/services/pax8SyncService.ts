@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import {
   contractLines,
   organizations,
@@ -14,6 +14,7 @@ import { decryptForColumn, encryptSecret } from './secretCrypto';
 import { DEFAULT_PAX8_API_BASE_URL, DEFAULT_PAX8_TOKEN_URL, Pax8Client, type Pax8CompanyRecord, type Pax8SubscriptionRecord } from './pax8Client';
 
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
@@ -469,6 +470,7 @@ export async function mapPax8Company(input: {
       .limit(1);
     if (!org || org.partnerId !== input.partnerId) throw new Pax8MapRefusedError('Target organization does not belong to this partner');
     if (isUnassignedPoolOrgType(org.type)) throw new Pax8MapRefusedError('The unassigned-device holding area cannot be a mapping target');
+    if (managedOrgRefusalForType(org.type)) throw new Pax8MapRefusedError('The Quick Support organization cannot be a mapping target');
   }
 
   const [updated] = await db.update(pax8CompanyMappings).set({
@@ -545,12 +547,13 @@ export async function linkPax8SubscriptionToContractLine(input: {
   // contract_line_id, so linking a *different* subscription to an
   // already-linked contract line raises a raw 23505. Map it to a clear message
   // instead of surfacing the opaque Postgres constraint error to the caller.
+  const { orgId } = snapshot;
   let link: typeof pax8ContractLineLinks.$inferSelect | undefined;
   try {
-    [link] = await db.insert(pax8ContractLineLinks).values({
+    [link] = await withDbTransactionIfHeld(() => db.insert(pax8ContractLineLinks).values({
       integrationId: input.integrationId,
       partnerId: input.partnerId,
-      orgId: snapshot.orgId,
+      orgId,
       subscriptionSnapshotId: input.subscriptionSnapshotId,
       contractLineId: input.contractLineId,
       syncEnabled: input.syncEnabled,
@@ -564,7 +567,7 @@ export async function linkPax8SubscriptionToContractLine(input: {
         syncEnabled: sql`excluded.sync_enabled`,
         updatedAt: sql`excluded.updated_at`,
       },
-    }).returning();
+    }).returning());
   } catch (err) {
     if (isUniqueViolation(err, 'pax8_contract_line_links_contract_line_uq')) {
       throw new Error('This contract line is already linked to another Pax8 subscription.');

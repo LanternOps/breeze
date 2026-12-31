@@ -5,6 +5,7 @@ import { invoices, invoicePayments } from '../db/schema/invoices';
 import { invoiceStripePayments } from '../db/schema/stripePayments';
 import { recomputeInvoiceStatus } from './invoiceService';
 import { emitInvoiceEvent } from './invoiceEvents';
+import { onlinePaymentDay } from './partnerCalendarDay';
 import { fromMinorUnits, toMinorUnits } from './stripeMoney';
 import { captureException } from './sentry';
 import { requestPaymentPush } from './accounting/accountingPaymentPush';
@@ -169,7 +170,7 @@ export async function recordStripePayment(
       return terminalFail('overpayment: principal exceeds balance');
     }
 
-    const receivedAt = input.receivedAt ?? new Date().toISOString().slice(0, 10);
+    const receivedAt = onlinePaymentDay(input.receivedAt ?? new Date().toISOString().slice(0, 10), inv.issueDate);
     const [payment] = await db.insert(invoicePayments).values({
       invoiceId: inv.id, orgId: inv.orgId,
       amount: fromMinorUnits(principalMinor, inv.currencyCode),

@@ -128,7 +128,7 @@ describe('completePortalSelfRegistration — instant (D10)', () => {
     expect(out).toEqual({ outcome: 'account_created', orgId: ORG, portalUserId: 'new-user', inviteToken: 'invite-raw' });
     expect(mocks.lockPortalInviteAddresses).toHaveBeenCalledWith(expect.anything(), ORG, ['pat@contoso.example.com']);
     expect(mocks.linkLoginToContact).toHaveBeenCalledWith(expect.anything(), {
-      orgId: ORG, email: 'pat@contoso.example.com', name: 'Pat Doe', actor: { userId: null }, createdVia: 'portal', roles: ['portal'], unionRoles: ['portal'],
+      orgId: ORG, email: 'pat@contoso.example.com', name: 'Pat Doe', actor: { userId: null, seriesRecipientGrowth: 'login_self_provisioned_address' }, createdVia: 'portal', roles: ['portal'], unionRoles: ['portal'],
     });
     expect(mocks.inserted).toEqual([{
       orgId: ORG, email: 'pat@contoso.example.com', name: 'Pat Doe', passwordHash: null, authMethod: 'password',

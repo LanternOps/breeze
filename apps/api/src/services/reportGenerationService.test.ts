@@ -154,6 +154,7 @@ function selectChain(rows: unknown[] = []) {
     'leftJoin',
     'orderBy',
     'groupBy',
+    'as',
     'limit',
   ]) {
     chain[method] = vi.fn(() => chain);
@@ -741,6 +742,7 @@ describe('partner preflight refuses org/site selectors in config (#3198 W02, add
   it.each([
     ['filters.siteIds', { filters: { siteIds: [SITE_A] } }],
     ['filters.deviceIds', { filters: { deviceIds: ['dddddddd-dddd-4ddd-8ddd-dddddddddddd'] } }],
+    ['filters.groupIds', { filters: { groupIds: ['dddddddd-dddd-4ddd-8ddd-dddddddddddd'] } }],
     ['sites', { sites: [SITE_A] }],
     ['orgId', { orgId: OTHER_ORG_ID }],
     ['orgIds', { orgIds: [OTHER_ORG_ID] }],

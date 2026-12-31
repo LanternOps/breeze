@@ -1,5 +1,5 @@
 {
-  "_comment": "Regression fixture built from the shape of a REAL agent manifest (KIT lab, Ubuntu 24.04, incremental snapshot-20260921T192625Z-2e609375 referencing base snapshot-20260921T184722Z-3f770c73; PR #6491 lab report). Every trait that broke hydration on 94d07c466 is present: content-less dir/symlink entries carry backupPath \"\" (D-W09-1), systemd unit filenames carry a literal backslash (system-systemd\\x2dcryptsetup.slice, D-W09-2), and dpkg info files carry a colon. Consumed by apps/api/src/services/backupSnapshotFileIndex.test.ts, agent/internal/backup/bmr/objectkey_test.go and agent/internal/backup/bmr/fakeserver/fakeserver_test.go. Expected split: 4 external content entries (base snapshot), 2 own-prefix content entries, 4 content-less entries.",
+  "_comment": "Regression fixture built from the shape of a REAL agent manifest (KIT lab, Ubuntu 24.04, incremental snapshot-20260921T192625Z-2e609375 referencing base snapshot-20260921T184722Z-3f770c73; PR #6491 lab report). Every trait that broke hydration on 94d07c466 is present: content-less dir/symlink entries carry backupPath \"\" (D-W09-1), systemd unit filenames carry a literal backslash (system-systemd\\x2dcryptsetup.slice, D-W09-2), and dpkg info files carry a colon. Consumed by apps/api/src/services/backupSnapshotFileIndex.test.ts, agent/internal/backup/bmr/objectkey_test.go and agent/internal/backup/bmr/fakeserver/fakeserver_test.go. Expected split: 4 external content entries (base snapshot), 2 own-prefix content entries, 4 content-less entries. The pathUsers of the links was added by hand.",
   "id": "snapshot-20260921T192625Z-2e609375",
   "timestamp": "2026-09-21T19:26:25.142Z",
   "size": 14338224,
@@ -15,7 +15,8 @@
       "kind": "symlink",
       "linkTarget": "usr/bin",
       "modeBits": 511,
-      "owner": { "uid": 0, "gid": 0 }
+      "owner": { "uid": 0, "gid": 0 },
+      "pathUsers": { "uids": [] }
     },
     {
       "sourcePath": "/etc",
@@ -44,7 +45,8 @@
       "kind": "symlink",
       "linkTarget": "/usr/lib/systemd/system/ssh.service",
       "modeBits": 511,
-      "owner": { "uid": 0, "gid": 0 }
+      "owner": { "uid": 0, "gid": 0 },
+      "pathUsers": { "uids": [] }
     },
     {
       "sourcePath": "/etc/hostname",

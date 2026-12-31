@@ -554,6 +554,22 @@ describe('device custom-field value routes (#2066)', () => {
       expect(vi.mocked(persistDeviceCustomFieldValues)).not.toHaveBeenCalled();
     });
 
+    it('a stored value that breaks a newer rule may be sent back, a changed one may not', async () => {
+      mockVisibleDefinitions([{ fieldKey: 'asset_tag', type: 'text', options: { minLength: 4 } }]);
+      const send = (asset_tag: string) => app.request(`/devices/${DEVICE_ID}/custom-fields`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer session-token' },
+        body: JSON.stringify({ asset_tag }),
+      });
+      rigDeviceLookup(makeDevice({ customFields: { asset_tag: 'OLD' } }));
+      rigProjectionRead({ customFields: { asset_tag: 'OLD' } });
+      expect((await send('OLD')).status).toBe(200);
+      rigDeviceLookup(makeDevice({ customFields: { asset_tag: 'OLD' } }));
+      const res = await send('NEW');
+      expect(res.status).toBe(400);
+      expect((await res.json()).fields).toEqual([{ fieldKey: 'asset_tag', reason: 'too_short' }]);
+    });
+
     it('rejects a key with no visible definition', async () => {
       mockVisibleDefinitions([]);
       rigDeviceLookup(makeDevice());

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 const BARE_REMOTE_PAGES = [
   'src/pages/remote/vnc/[tunnelId].astro',
   'src/pages/remote/terminal/[deviceId].astro',
+  'src/pages/remote/desktop/[deviceId].astro',
   'src/pages/remote/tools.astro',
 ];
 

@@ -14,7 +14,10 @@
 export type PackagePlatform = 'windows' | 'macos';
 export type InstallMethodKind = 'winget' | 'homebrew_cask' | 'homebrew_formula';
 
-export const WINGET_PACKAGE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+// "+" is valid in a winget id ("Notepad++.Notepad++", #14566). Kept in step with
+// the API's WINGET_PACKAGE_ID_RE and the agent's validWingetPkgID; the API's
+// wingetPackageId.contract.test.ts compares this literal with them.
+export const WINGET_PACKAGE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/;
 export const BREW_PACKAGE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9+._/@-]{0,255}$/;
 
 export const MAX_PACKAGE_ID_LENGTH = 256;

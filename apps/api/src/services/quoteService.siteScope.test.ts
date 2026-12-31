@@ -28,6 +28,14 @@ vi.mock('../db', () => {
 
 import * as svc from './quoteService';
 import { db } from '../db';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+
+/** The condition of the last read, as Postgres gets it. */
+const lastWhere = () => {
+  const calls = (db as unknown as { where: { mock: { calls: unknown[][] } } }).where.mock.calls;
+  return new PgDialect().sqlToQuery(calls.at(-1)![0] as SQL);
+};
 
 // A site-restricted org actor (allowedSiteIds present) that can reach org1 and only siteA.
 const restricted = { userId: 'u1', partnerId: 'p1', accessibleOrgIds: ['org1'], allowedSiteIds: ['siteA'] };
@@ -79,17 +87,20 @@ describe('quoteService site-axis guard', () => {
     ).rejects.toMatchObject({ code: 'SITE_DENIED', status: 403 });
   });
 
-  it('listQuotes adds a site filter for a restricted actor (where receives a defined condition)', async () => {
+  it('listQuotes adds a site filter for a restricted actor beside the organizations', async () => {
     queueResult([]); // rows
     await svc.listQuotes({ limit: 25 } as never, restricted);
-    const whereMock = (db as unknown as { where: { mock: { calls: unknown[][] } } }).where;
-    expect(whereMock.mock.calls.at(-1)![0]).toBeDefined();
+    const where = lastWhere();
+    expect(where.sql).toContain('"quotes"."org_id" in');
+    expect(where.sql).toContain('"quotes"."site_id" in');
+    expect(where.params).toEqual(['org1', 'siteA']);
   });
 
-  it('listQuotes adds NO site filter for an unrestricted actor (where receives undefined)', async () => {
+  it('listQuotes adds NO site filter for an unrestricted actor and names the organizations', async () => {
     queueResult([]); // rows
     await svc.listQuotes({ limit: 25 } as never, unrestricted);
-    const whereMock = (db as unknown as { where: { mock: { calls: unknown[][] } } }).where;
-    expect(whereMock.mock.calls.at(-1)![0]).toBeUndefined();
+    const where = lastWhere();
+    expect(where.sql).toBe('"quotes"."org_id" in ($1)');
+    expect(where.params).toEqual(['org1']);
   });
 });

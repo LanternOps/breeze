@@ -129,6 +129,7 @@ See the MCP server documentation.
 | `GET /api/v1/partner-api/configuration-assignments` | `configuration:read` |
 | `GET /api/v1/partner-api/scripts` | `scripts:read` |
 | `GET /api/v1/partner-api/automations` | `configuration:read` |
+| `GET /api/v1/partner-api/flows` | `configuration:read` |
 | `GET /api/v1/partner-api/backup-configurations` | `backup-configuration:read` |
 | `GET /api/v1/partner-api/custom-fields` | `custom-fields:read` |
 | `GET /api/v1/partner-api/custom-field-values` | `custom-fields:read` |

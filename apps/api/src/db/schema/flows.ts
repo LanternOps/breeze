@@ -27,7 +27,7 @@ import { aiAgents } from './aiAgents';
  * migration, per the house convention), together with the slug, status,
  * paused-reason, tier and definition-shape CHECKs.
  *
- * `definition` is the validated FlowDocumentV1. It is overwritten on every
+ * `definition` is the validated FlowDocument. It is overwritten on every
  * draft save (`definition_version` + 1); W04 runs pin an immutable
  * `flow_versions` publication instead (flowRuns.ts).
  * Export policy: excludedOpen (jsonb).

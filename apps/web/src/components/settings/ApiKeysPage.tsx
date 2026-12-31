@@ -1,13 +1,19 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import ApiKeyList, { type ApiKey } from './ApiKeyList';
+import ApiKeyList, { ApiKeyOrganization, apiKeyStatusLabelKeys, type ApiKey, type ApiKeyStatusFilter } from './ApiKeyList';
 import ApiKeyForm, { CreatedKeyModal, type ApiKeyFormValues } from './ApiKeyForm';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
+import { Dialog } from '../shared/Dialog';
+import { useRequesterName } from '../auditBaselines/applyRequestParties';
+import { useDiscardGuard } from './useDiscardGuard';
 import McpToolListModeField from '../shared/McpToolListModeField';
 import type { McpToolListMode } from '@breeze/shared';
 
@@ -23,12 +29,24 @@ export default function ApiKeysPage() {
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedRef = useRef(false);
   const [error, setError] = useState<string>();
+  const { can } = usePermissions();
+  const canManage = can('organizations', 'write');
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedKey, setSelectedKey] = useState<ApiKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [createdKey, setCreatedKey] = useState<string | null>(null);
+  const [createdKey, setCreatedKey] = useState<{ key: string; rotatedName?: string } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState<number>();
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<ApiKeyStatusFilter>('all');
+  // What the rows on screen were asked for. A refetch after a change keeps it,
+  // and an answer to an older question is dropped.
+  const filterRef = useRef<{ query: string; status: ApiKeyStatusFilter }>({ query: '', status: 'all' });
+  const requestRef = useRef(0);
+  const requestedPageRef = useRef(1);
+  // Whether the rows on screen are the answer to a search or a status.
+  const [rowsFiltered, setRowsFiltered] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   // #12429: what a key with no mode of its own is shown; an API that does not
   // say is an older one, whose only behaviour is `full`.
@@ -43,11 +61,18 @@ export default function ApiKeysPage() {
   const organizations = useOrgStore((s) => s.organizations);
 
   const fetchApiKeys = useCallback(async (page = 1) => {
+    const request = ++requestRef.current;
+    requestedPageRef.current = page;
+    const params = new URLSearchParams({ page: String(page) });
+    const { query: search, status: onlyStatus } = filterRef.current;
+    if (search) params.set('search', search);
+    if (onlyStatus !== 'all') params.set('status', onlyStatus);
     try {
       if (hasLoadedRef.current) setRefreshing(true);
       else setLoading(true);
       setError(undefined);
-      const response = await fetchWithAuth(`/api-keys?page=${page}`);
+      const response = await fetchWithAuth(`/api-keys?${params.toString()}`);
+      if (request !== requestRef.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -56,22 +81,53 @@ export default function ApiKeysPage() {
         throw new Error(t('apiKeysPage.failedToFetchAPIKeys'));
       }
       const data = await response.json();
-      setApiKeys(data.data ?? data.apiKeys ?? []);
+      if (request !== requestRef.current) return;
+      const rows = data.data ?? data.apiKeys ?? [];
       const pagination = data.pagination;
+      // The page asked for is gone (its last key was revoked): show the last one there is.
+      if (rows.length === 0 && page > 1 && pagination?.total > 0) {
+        const lastPage = Math.ceil(pagination.total / pagination.limit);
+        if (lastPage < page) {
+          await fetchApiKeys(lastPage);
+          return;
+        }
+      }
+      setApiKeys(rows);
+      setRowsFiltered(search !== '' || onlyStatus !== 'all');
       if (pagination) {
         setTotalPages(Math.ceil(pagination.total / pagination.limit) || 1);
         setCurrentPage(pagination.page ?? page);
+        setTotal(pagination.total);
       }
       setIsAdmin(data.isAdmin ?? false);
       setMcpToolListDefault(data.mcpToolListDefault ?? 'full');
       hasLoadedRef.current = true;
     } catch (err) {
+      if (request !== requestRef.current) return;
       setError(err instanceof Error ? err.message : t('apiKeysPage.anErrorOccurred'));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === requestRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
+
+  // The search runs on the server, over every page, once typing pauses.
+  useEffect(() => {
+    const next = { query: query.trim(), status };
+    if (next.query === filterRef.current.query && next.status === filterRef.current.status) return;
+    const run = () => {
+      filterRef.current = next;
+      void fetchApiKeys(1);
+    };
+    if (next.query === filterRef.current.query) {
+      run();
+      return;
+    }
+    const timer = window.setTimeout(run, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, status, fetchApiKeys]);
 
   useEffect(() => {
     fetchApiKeys();
@@ -103,6 +159,20 @@ export default function ApiKeysPage() {
     setSelectedKey(null);
   };
 
+  const creatorId = modalMode === 'view' ? selectedKey?.createdBy : undefined;
+  const userName = useRequesterName(creatorId ? [creatorId] : []);
+
+  const toolListDirty =
+    modalMode === 'view' &&
+    selectedKey !== null &&
+    toolListDraft?.keyId === selectedKey.id &&
+    toolListDraft.mode !== (selectedKey.mcpToolListMode ?? null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: toolListDirty,
+    busy: submitting,
+    onClose: handleCloseModal,
+  });
+
   const handleCloseCreatedKeyModal = () => {
     setCreatedKey(null);
   };
@@ -133,9 +203,11 @@ export default function ApiKeysPage() {
         errorFallback: t('apiKeysPage.failedToCreateAPIKey'),
         onUnauthorized: handleSessionExpired,
       });
-      setCreatedKey(data?.key ?? null);
-      await fetchApiKeys(currentPage);
+      // The windows change over before the list is read again: closing the first
+      // one later would take the focus out of the window with the new key.
+      setCreatedKey(data?.key ? { key: data.key } : null);
       handleCloseModal();
+      await fetchApiKeys(currentPage);
     } catch (err) {
       handleActionError(err, t('apiKeysPage.failedToCreateAPIKey'));
     } finally {
@@ -187,9 +259,11 @@ export default function ApiKeysPage() {
         errorFallback: t('apiKeysPage.failedToRotateAPIKey'),
         onUnauthorized: handleSessionExpired,
       });
-      setCreatedKey(data?.key ?? null);
-      await fetchApiKeys(currentPage);
+      // The windows change over before the list is read again: closing the first
+      // one later would take the focus out of the window with the new key.
+      setCreatedKey(data?.key ? { key: data.key, rotatedName: selectedKey.name } : null);
       handleCloseModal();
+      await fetchApiKeys(currentPage);
     } catch (err) {
       handleActionError(err, t('apiKeysPage.failedToRotateAPIKey'));
     } finally {
@@ -239,7 +313,7 @@ export default function ApiKeysPage() {
     );
   }
 
-  if (error && apiKeys.length === 0) {
+  if (error && !hasLoadedRef.current) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
         <p className="text-sm text-destructive">{error}</p>
@@ -255,13 +329,10 @@ export default function ApiKeysPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('apiKeysPage.aPIKeys')}</h1>
-          <p className="text-muted-foreground">
-            {t('apiKeysPage.manageAPIKeysForProgrammaticAccessToYourAccount')}</p>
-        </div>
-        <button
+      <PageHeader
+        title={t('apiKeysPage.aPIKeys')}
+        description={t('apiKeysPage.manageAPIKeysForProgrammaticAccessToYourAccount')}
+        actions={canManage && <button
           type="button"
           onClick={handleCreate}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
@@ -269,8 +340,8 @@ export default function ApiKeysPage() {
           <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
-          {t('apiKeysPage.createKey')}</button>
-      </div>
+          {t('apiKeysPage.createKey')}</button>}
+      />
 
       {refreshing && (
         <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -282,14 +353,26 @@ export default function ApiKeysPage() {
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+          <button type="button" onClick={() => fetchApiKeys(requestedPageRef.current)} className="ml-2 font-medium underline" data-testid="api-keys-retry">
+            {t('apiKeysPage.tryAgain')}</button>
         </div>
       )}
 
       <ApiKeyList
         apiKeys={apiKeys}
+        total={total}
+        rowsFiltered={rowsFiltered}
+        unsettled={refreshing || !!error}
+        query={query}
+        onQueryChange={setQuery}
+        status={status}
+        onStatusChange={setStatus}
+        onClearFilters={() => { setQuery(''); setStatus('all'); }}
+        showOrganization={!currentOrgId}
         onView={handleView}
-        onRotate={handleRotate}
-        onRevoke={handleRevoke}
+        canCreate={canManage}
+        onRotate={canManage ? handleRotate : undefined}
+        onRevoke={canManage ? handleRevoke : undefined}
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={handlePageChange}
@@ -312,13 +395,23 @@ export default function ApiKeysPage() {
 
       {/* View Modal */}
       {modalMode === 'view' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('apiKeysPage.aPIKeyDetails')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('apiKeysPage.aPIKeyDetails')}
+          labelledBy="api-key-view-title"
+          dismissOnBackdrop={!toolListDirty}
+          className="max-h-[90vh] overflow-y-auto p-6"
+        >
+            <h2 id="api-key-view-title" className="text-lg font-semibold">{t('apiKeysPage.aPIKeyDetails')}</h2>
             <div className="mt-4 space-y-4">
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.name')}</label>
                 <p className="mt-1 text-sm font-medium">{selectedKey.name}</p>
+              </div>
+              <div>
+                <label className="text-xs font-medium uppercase text-muted-foreground">{t('common:labels.organization')}</label>
+                <p className="mt-1 text-sm"><ApiKeyOrganization apiKey={selectedKey} /></p>
               </div>
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.keyPrefix')}</label>
@@ -326,7 +419,7 @@ export default function ApiKeysPage() {
               </div>
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.status')}</label>
-                <p className="mt-1 text-sm capitalize">{selectedKey.status}</p>
+                <p className="mt-1 text-sm">{t(/* i18n-dynamic */ apiKeyStatusLabelKeys[selectedKey.status])}</p>
               </div>
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.scopes')}</label>
@@ -341,18 +434,24 @@ export default function ApiKeysPage() {
                   ))}
                 </div>
               </div>
+              {creatorId && (
+                <div>
+                  <p className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.createdBy')}</p>
+                  <p className="mt-1 text-sm" data-testid="api-key-creator">{userName(creatorId)}</p>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.created')}</label>
                   <p className="mt-1 text-sm">
-                    {new Date(selectedKey.createdAt).toLocaleDateString()}
+                    {formatDate(selectedKey.createdAt)}
                   </p>
                 </div>
                 <div>
                   <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.lastUsed')}</label>
                   <p className="mt-1 text-sm">
                     {selectedKey.lastUsedAt
-                      ? new Date(selectedKey.lastUsedAt).toLocaleDateString()
+                      ? formatDate(selectedKey.lastUsedAt)
                       : t('apiKeysPage.never')}
                   </p>
                 </div>
@@ -362,7 +461,7 @@ export default function ApiKeysPage() {
                   <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.expires')}</label>
                   <p className="mt-1 text-sm">
                     {selectedKey.expiresAt
-                      ? new Date(selectedKey.expiresAt).toLocaleDateString()
+                      ? formatDate(selectedKey.expiresAt)
                       : t('apiKeysPage.never')}
                   </p>
                 </div>
@@ -388,9 +487,9 @@ export default function ApiKeysPage() {
                     }
                     deploymentDefault={mcpToolListDefault}
                     onChange={mode => setToolListDraft({ keyId: selectedKey.id, mode })}
-                    disabled={submitting || selectedKey.status !== 'active'}
+                    disabled={submitting || !canManage || selectedKey.status !== 'active'}
                   />
-                  {selectedKey.status === 'active' && (
+                  {canManage && selectedKey.status === 'active' && (
                     <div className="flex justify-end">
                       <button
                         type="button"
@@ -414,20 +513,28 @@ export default function ApiKeysPage() {
               >
                 {t('apiKeysPage.close')}</button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Rotate Confirmation Modal */}
       {modalMode === 'rotate' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('apiKeysPage.rotateAPIKey')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('apiKeysPage.rotateAPIKey')}
+          labelledBy="api-key-rotate-title"
+          maxWidth="md"
+          className="p-6"
+        >
+            <h2 id="api-key-rotate-title" className="text-lg font-semibold">{t('apiKeysPage.rotateAPIKey')}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('apiKeysPage.areYouSureYouWantToRotate')}{' '}
               <span className="font-medium">{selectedKey.name}</span>{t('apiKeysPage.thisWillGenerateANewKeyAndInvalidateTheCurrentOneImmedia')}</p>
-            <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
-              <p className="text-xs text-amber-800">
+            <p className="mt-2 text-sm" data-testid="api-key-rotate-org">
+              {t('common:labels.organization')}: <ApiKeyOrganization apiKey={selectedKey} />
+            </p>
+            <div className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3">
+              <p className="text-xs text-warning-ink">
                 {t('apiKeysPage.anyApplicationsUsingThisKeyWillNeedToBeUpdatedWithTheNew')}</p>
             </div>
             <div className="mt-6 flex justify-end gap-3">
@@ -446,20 +553,28 @@ export default function ApiKeysPage() {
                 {submitting ? t('apiKeysPage.rotating') : t('apiKeysPage.rotateKey')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Revoke Confirmation Modal */}
       {modalMode === 'revoke' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('apiKeysPage.revokeAPIKey')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('apiKeysPage.revokeAPIKey')}
+          labelledBy="api-key-revoke-title"
+          maxWidth="md"
+          className="p-6"
+        >
+            <h2 id="api-key-revoke-title" className="text-lg font-semibold">{t('apiKeysPage.revokeAPIKey')}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('apiKeysPage.areYouSureYouWantToRevoke')}{' '}
               <span className="font-medium">{selectedKey.name}</span>{t('apiKeysPage.thisActionCannotBeUndone')}</p>
+            <p className="mt-2 text-sm" data-testid="api-key-revoke-org">
+              {t('common:labels.organization')}: <ApiKeyOrganization apiKey={selectedKey} />
+            </p>
             <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-              <p className="text-xs text-destructive">
+              <p className="text-xs text-destructive-ink">
                 {t('apiKeysPage.anyApplicationsUsingThisKeyWillImmediatelyLoseAccess')}</p>
             </div>
             <div className="mt-6 flex justify-end gap-3">
@@ -478,14 +593,16 @@ export default function ApiKeysPage() {
                 {submitting ? t('apiKeysPage.revoking') : t('apiKeysPage.revokeKey')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
+
+      {discardDialog}
 
       {/* Created Key Modal */}
       <CreatedKeyModal
         isOpen={!!createdKey}
-        apiKey={createdKey ?? ''}
+        apiKey={createdKey?.key ?? ''}
+        rotatedName={createdKey?.rotatedName}
         onClose={handleCloseCreatedKeyModal}
       />
     </div>

@@ -28,6 +28,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { checkAgentGuardrails, type AgentGuardrailPolicy } from '../aiGuardrails';
 import { captureException } from '../sentry';
 import { hasExactDeviceCeiling } from '../siteCeilingAccess';
+import { isOnDemandOnly } from './definitionSql';
 import type { FlowToolCallInput, FlowToolDescriptor } from './flowTools';
 import type { FlowToolRunStarter } from './sdkFlowTools';
 import { FLOW_TOOL_PREFIX, MAX_AGENT_FLOW_TOOLS, isFlowToolName } from './toolNames';
@@ -154,7 +155,7 @@ export function buildKnownFlowSlugsQuery(owner: { orgId: string | null; partnerI
     .innerJoin(flowVersions, and(eq(flowVersions.flowId, flows.id), sql`${flowVersions.publicationSeq} = ${flows.enabledPublicationSeq}`))
     .where(and(
       eq(flows.status, 'enabled'),
-      sql`${flowVersions.definition}->'trigger'->>'type' = ${'manual'}`,
+      isOnDemandOnly(flowVersions.definition),
       inArray(flows.slug, slugs),
       predicate,
     ));

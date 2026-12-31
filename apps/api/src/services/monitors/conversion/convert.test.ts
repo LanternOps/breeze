@@ -622,14 +622,21 @@ it('template group preserves two targets and disabled member in exactly one live
   const preview = await previewTemplateGroup('template', auth, h.tx);
   expect(preview.blockedBy).toBeNull();
   expect(h.persisted().get(monitorConversions) ?? []).toEqual([]); // preview rolled back
+  // The preview's writes are rolled back, so they are not judged on the caller's rights; the kept ones are.
+  const staged = vi.mocked(createMonitorDefinition).mock.calls.map((call) => call[2]);
+  expect(staged).toHaveLength(2);
+  for (const options of staged) expect(options).toMatchObject({ rolledBackTrial: true });
   const result = await convertTemplateGroup('template', preview.previewHash, auth, h.tx);
   expect(result.convertedRuleIds).toEqual(['r1', 'r2']);
+  const kept = vi.mocked(createMonitorDefinition).mock.calls.slice(staged.length).map((call) => call[2]);
+  // The confirmation stages the group once more before it writes it.
+  expect(kept.map((options) => options && 'rolledBackTrial' in options)).toEqual([true, true, false, false]);
   expect(result.outputs.map((o) => o.sourceRuleId)).toEqual(['r1', 'r2']);
   expect(h.persisted().get(monitorConversions)).toHaveLength(1);
   expect(h.persisted().get(monitorConversionOutputs)).toHaveLength(2);
   expect(assignPolicy).toHaveBeenCalledWith(expect.any(String), 'organization', 'o', 0, 'u', undefined, undefined, h.tx);
   expect(assignPolicy).toHaveBeenCalledWith(expect.any(String), 'site', 'site', 0, 'u', undefined, undefined, h.tx);
-  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }), expect.anything(), {}, h.tx);
+  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array), heldActions: expect.any(Array) }, h.tx);
   expect(h.mutations.filter((m) => m.table === alertRules).every((m) => !('isActive' in m.value) && !('overrideSettings' in m.value))).toBe(true);
 });
 
@@ -767,7 +774,7 @@ it('template group preserves effective autoResolve overrides', async () => {
   expect(preview.blockedBy).toBeNull();
   expect(preview.plans[0]!.mapped).toMatchObject({ ok: true, proposed: [expect.objectContaining({ autoResolve: false })] });
   await convertTemplateGroup('template', preview.previewHash, auth, h.tx);
-  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ autoResolve: false }), expect.anything(), {}, h.tx);
+  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ autoResolve: false }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array), heldActions: expect.any(Array) }, h.tx);
 });
 
 it('template group refuses custom autoResolve conditions before staging', async () => {
@@ -961,10 +968,16 @@ it('commits other partner sources when network capability is missing', async () 
   m.networkPreview.mockResolvedValue({ orgId: 'o', previewHash: '', items: [], blockedBy: 'prerequisite_missing', missingPrerequisites: ['capability'] });
   m.transaction.mockImplementationOnce(async fn => h.tx.transaction(fn));
   const preview = await previewPartnerConversion('p', partnerAuth);
+  // The whole partner preview is rolled back: no write in it is judged on the caller's rights.
+  const staged = vi.mocked(createMonitorDefinition).mock.calls.map((call) => call[2]);
+  // Two template previews (the plan hash, then the plan) and the staged conversion itself.
+  expect(staged).toHaveLength(3);
+  for (const options of staged) expect(options).toMatchObject({ rolledBackTrial: true });
   m.transaction.mockImplementationOnce(async fn => h.tx.transaction(fn));
   expect(await convertPartnerLegacy('p', preview.previewHash, partnerAuth)).toMatchObject({
     converted: 1, unconvertible: 0, blocked: [{ sourceTable: 'network_monitors', reason: 'prerequisite_missing' }],
   });
+  expect(vi.mocked(createMonitorDefinition).mock.calls.at(-1)![2]).not.toHaveProperty('rolledBackTrial');
   expect(h.persisted().get(monitorConversions)).toHaveLength(1);
   expect(m.networkAdopt).not.toHaveBeenCalled();
 });

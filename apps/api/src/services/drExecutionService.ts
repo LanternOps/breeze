@@ -22,9 +22,8 @@ import {
   createBareMetalRecovery,
   mintRecoveryTokenForRecovery,
 } from './bareMetalRecoveryService';
-import { queueBareMetalRebuildWithSystemPrecheck, type BareMetalRebuildPayload } from './bareMetalRebuildCommand';
 import { rebuildPathMatchesHostOs } from './bareMetalRebuildSchemas';
-import { CommandTypes, queueCommandForExecutionWithSystemPrecheck } from './commandQueue';
+import { CommandTypes } from './commandTypes';
 import {
   BACKUP_READ_CREDENTIAL_COMMAND_TYPES,
   backupReadCredentialPayload,
@@ -32,6 +31,7 @@ import {
 import { withoutCredentialShapedKeys } from './drStoredCredentialKeys';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 import { resolveServerUrl } from './recoveryBootstrap';
+import { captureException } from './sentry';
 import {
   authorizeQueuedRecoveryWork,
   captureRecoveryAuthorizationSubject,
@@ -44,7 +44,29 @@ import {
   ResilienceAuthorizationError,
   type ResilienceResourceRef,
 } from './resilienceSiteAuthorization';
-import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared/constants';
+import { checkpointRestoreRefusal } from '@breeze/shared';
+import {
+  DR_STEP_TYPES,
+  drGroupsWithoutRehearsal,
+  hasDrRehearsalForm,
+  normalizeDrStepType,
+} from '@breeze/shared/constants';
+import { drRecoveredDevices } from './drGroupDevices';
+import { drGroupsReadable } from './drReadAuthorization';
+import {
+  adoptSentDrWork,
+  drNextStepRefusal,
+  drRunStartRefusal,
+  writeDrCommands,
+  type DrDelivery,
+  type FailedDispatch,
+  type PendingDrDispatch,
+  type QueuedDrCommand,
+  type QueuedDrRecovery,
+} from './drRunDispatch';
+import { cancelledCommandError } from './commandCancelMessage';
+import { cancelWaitingDrRecoveries } from './drRunStop';
+import { NO_REHEARSAL_FORM_MESSAGE, REHEARSAL_NOT_SUPPORTED, wasRefusedAsRehearsal } from './drRehearsalDelivery';
 import { isFeatureVisible } from './featureMaturity';
 import { DR_STEP_FEATURE, DR_STEP_TYPE_UNAVAILABLE, isDrStepTypeHidden } from './drStepFeature';
 import {
@@ -78,47 +100,11 @@ export const DR_RECOVERY_AUTHORIZATION_INTENT: RecoveryAuthorizationIntent = {
   requiredAiTool: 'execute_dr_plan',
 };
 
-// #242 hardening: dispatchGroup/dispatchBareMetalRebuildGroup no longer call
-// the agent-socket dispatch themselves. They run inside the reconcile tick's
-// ambient system transaction and must only record what SHOULD be dispatched;
-// the actual dispatch (and the DB write recording its outcome) happens after
-// that transaction has committed — see dispatchDrPendingWork below. Doing the
-// dispatch inside the ambient transaction, even via a "with system precheck"
-// helper wrapped in `runOutsideDbContext`, held a SECOND pooled connection
-// open concurrently with the tick's own connection — the exact shape behind
-// two production pool-wedge incidents (#2417, #6671).
-export type PendingCommandDispatch = {
-  kind: 'command';
-  groupId: string;
-  groupName: string;
-  deviceId: string;
-  commandType: string;
-  payload: Record<string, unknown>;
-  userId?: string;
-  expectedOrgId: string;
-};
-
-export type PendingBareMetalRebuildDispatch = {
-  kind: 'bare_metal_rebuild';
-  groupId: string;
-  groupName: string;
-  deviceId: string;
-  recoveryId: string;
-  hostDeviceId: string;
-  orgId: string;
-  userId: string | null;
-  payload: BareMetalRebuildPayload;
-  /** The already-committed recovery row's createdAt, threaded through for the eventual queuedRecoveries entry. */
-  createdAt: string;
-};
-
-export type PendingDrDispatch = PendingCommandDispatch | PendingBareMetalRebuildDispatch;
-
 export type DrReconcileOutcome = {
   execution: DrExecutionRecord | null;
   nextDelayMs: number | null;
-  /** Dispatch work recorded this tick but not yet sent — dispatch after the caller's transaction commits. */
-  pending: PendingDrDispatch[];
+  /** Sends the commands this tick wrote. Run them after the caller's transaction has committed, and only then. */
+  deliveries: DrDelivery[];
 };
 
 type PlannedGroup = {
@@ -129,40 +115,6 @@ type PlannedGroup = {
   estimatedDurationMinutes: number | null;
   dependsOnGroupId: string | null;
   restoreConfig: Record<string, unknown>;
-};
-
-type QueuedDrCommand = {
-  groupId: string;
-  groupName: string;
-  deviceId: string;
-  commandId: string;
-  commandType: string;
-  status: string;
-};
-
-/**
- * W05b: one entry per (group, device) whose step created a `bare_metal_recoveries`
- * row instead of (failover/failback) or in addition to (rehearsal) a device
- * command. The dedupe key at dispatch is `(groupId, deviceId)`, so reconcile
- * can never mint a second recovery for a device. `commandId` is the
- * rehearsal's `bare_metal_rebuild` command on the HOST, or null.
- */
-export type QueuedDrRecovery = {
-  groupId: string;
-  groupName: string;
-  deviceId: string;
-  recoveryId: string;
-  executingDeviceId: string | null;
-  commandId: string | null;
-  createdAt: string;
-};
-
-type FailedDispatch = {
-  groupId: string;
-  groupName: string;
-  deviceId?: string;
-  commandType?: string;
-  error: string;
 };
 
 export type GroupDeviceStatus = {
@@ -317,16 +269,30 @@ function buildInitialResults(groups: DrPlanGroupRecord[], queuedAt: Date): DrExe
 function normalizeCommandStatus(command: DeviceCommandRecord | undefined): GroupDeviceStatus['status'] {
   if (!command) return 'running';
   if (command.status === 'completed') return 'completed';
-  if (command.status === 'failed') return 'failed';
+  // Cancelled: refused when it was handed over. It never reached the device and never will.
+  if (command.status === 'failed' || command.status === 'cancelled') return 'failed';
   return 'running';
 }
 
 function extractCommandError(command: DeviceCommandRecord | undefined): string | undefined {
+  if (wasRefusedAsRehearsal(command)) return NO_REHEARSAL_FORM_MESSAGE;
   const result = asRecord(command?.result);
   if (typeof result.error === 'string' && result.error.trim()) return result.error;
   if (typeof result.stderr === 'string' && result.stderr.trim()) return result.stderr;
+  if (command?.status === 'cancelled') return cancelledCommandError(typeof result.reason === 'string' ? result.reason : null);
   return undefined;
 }
+
+export const DR_WORK_GONE_MESSAGE =
+  'The record of this restore is no longer there, so its outcome is not known. Check the device, then start a new run.';
+
+/**
+ * What the last read of a tick did not find: commands and recoveries whose rows
+ * were removed with their device or by retention, and what the run knew of
+ * their devices before. Without it, a missing row is one that this same tick
+ * wrote, and its device runs.
+ */
+type MissingDrWork = { ids: ReadonlySet<string>; before: readonly GroupResult[] };
 
 /** The group's wait budget for a BARE_METAL_REBUILD step (schema default when unset/invalid). */
 function bareMetalRebuildWaitTimeoutMs(group: Pick<DrPlanGroupRecord, 'restoreConfig'>): number {
@@ -341,6 +307,8 @@ function recoveryDeviceStatus(
   deviceId: string,
   queued: QueuedDrRecovery,
   row: BareMetalRecoveryRecord | undefined,
+  command: DeviceCommandRecord | undefined,
+  missing: ReadonlySet<string>,
   waitTimeoutMs: number,
   now: Date,
 ): GroupDeviceStatus {
@@ -357,9 +325,16 @@ function recoveryDeviceStatus(
   if (status === 'checked_in' || status === 'completed') {
     return { ...base, status: 'completed' };
   }
+  // The host's rebuild command ended without the host having begun.
+  const commandGone = !!queued.commandId && missing.has(queued.commandId);
+  const commandEnded = commandGone || normalizeCommandStatus(command) === 'failed';
+  const commandError = commandGone ? DR_WORK_GONE_MESSAGE : extractCommandError(command);
   if (status === 'failed' || status === 'refused') {
-    return { ...base, status: 'failed', ...(row?.failureReason ? { error: row.failureReason } : {}) };
+    // `cancelled` is what this service wrote when the command ended: say why instead.
+    const error = commandEnded && row?.failureReason === 'cancelled' ? commandError ?? row.failureReason : row?.failureReason;
+    return { ...base, status: 'failed', ...(error ? { error } : {}) };
   }
+  if (missing.has(queued.recoveryId)) return { ...base, status: 'failed', error: DR_WORK_GONE_MESSAGE };
   const createdAt = row?.createdAt ?? new Date(queued.createdAt);
   if (!Number.isNaN(createdAt.getTime()) && now.getTime() - createdAt.getTime() > waitTimeoutMs) {
     return {
@@ -384,8 +359,10 @@ export function computeGroupResults(
   commandMap: Map<string, DeviceCommandRecord>,
   recoveryMap: Map<string, BareMetalRecoveryRecord>,
   now: Date = new Date(),
+  missing: MissingDrWork = { ids: new Set(), before: [] },
 ): GroupResult[] {
   return groups.map((group) => {
+    const before = missing.before.find((entry) => entry.groupId === group.id);
     const devices = Array.isArray(group.devices) ? group.devices : [];
     const queuedForGroup = queuedCommands.filter((entry) => entry.groupId === group.id);
     const recoveriesForGroup = queuedRecoveries.filter((entry) => entry.groupId === group.id);
@@ -408,20 +385,31 @@ export function computeGroupResults(
         };
       }
 
+      const queuedId = queuedRecovery?.recoveryId ?? queued?.commandId;
+      if (queuedId && missing.ids.has(queuedId)) {
+        // A device that had ended keeps its end when its row is removed later.
+        const ended = before?.devices.find((entry) => entry.id === deviceId && ['completed', 'failed'].includes(entry.status));
+        if (ended) return ended;
+      }
+
       if (queuedRecovery) {
-        return recoveryDeviceStatus(deviceId, queuedRecovery, recoveryMap.get(queuedRecovery.recoveryId), waitTimeoutMs, now);
+        return recoveryDeviceStatus(
+          deviceId, queuedRecovery, recoveryMap.get(queuedRecovery.recoveryId),
+          queuedRecovery.commandId ? commandMap.get(queuedRecovery.commandId) : undefined, missing.ids, waitTimeoutMs, now,
+        );
       }
 
       if (!queued) {
         return { id: deviceId, status: 'pending' };
       }
 
+      const gone = missing.ids.has(queued.commandId);
       return {
         id: deviceId,
-        status: normalizeCommandStatus(command),
+        status: gone ? 'failed' : normalizeCommandStatus(command),
         commandId: queued.commandId,
         commandType: queued.commandType,
-        error: extractCommandError(command),
+        error: gone ? DR_WORK_GONE_MESSAGE : extractCommandError(command),
       };
     });
 
@@ -467,8 +455,8 @@ export function computeGroupResults(
       sequence: group.sequence,
       dependsOnGroupId: group.dependsOnGroupId ?? null,
       status,
-      startedAt: startedAt ? startedAt.toISOString() : null,
-      completedAt: completedAt ? completedAt.toISOString() : null,
+      startedAt: startedAt ? startedAt.toISOString() : before?.startedAt ?? null,
+      completedAt: completedAt ? completedAt.toISOString() : status === before?.status ? before.completedAt : null,
       devices: deviceStatuses,
     };
   });
@@ -513,7 +501,8 @@ export type DrPlanDefinitionErrorCode =
   | 'dr_plan_changed'
   | 'dr_plan_execution_in_progress'
   | 'backup_write_required'
-  | 'step_type_unavailable';
+  | 'step_type_unavailable'
+  | typeof REHEARSAL_NOT_SUPPORTED;
 
 const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 403 | 404 | 409> = {
   plan_not_found: 404,
@@ -522,12 +511,16 @@ const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 4
   dr_plan_execution_in_progress: 409,
   backup_write_required: 403,
   step_type_unavailable: 400,
+  rehearsal_not_supported: 400,
 };
+
+/** What a refusal says beyond its code: a sentence, and the names of the groups it is about. */
+type DrRefusalDetail = { message: string; groups: string[] };
 
 export class DrPlanDefinitionError extends Error {
   readonly retriable = false;
 
-  constructor(readonly code: DrPlanDefinitionErrorCode) {
+  constructor(readonly code: DrPlanDefinitionErrorCode, readonly detail?: DrRefusalDetail) {
     super(code);
     this.name = 'DrPlanDefinitionError';
   }
@@ -536,7 +529,7 @@ export class DrPlanDefinitionError extends Error {
 export type DrExecutionAuthorizationFailure = {
   status: 400 | 403 | 404 | 409 | 503;
   code: string;
-};
+} & Partial<DrRefusalDetail>;
 
 /**
  * Translate an authorization failure raised while starting a DR execution into
@@ -572,7 +565,7 @@ export function classifyDrExecutionAuthorizationError(
     };
   }
   if (error instanceof DrPlanDefinitionError) {
-    return { status: DR_PLAN_DEFINITION_ERROR_STATUS[error.code], code: error.code };
+    return { status: DR_PLAN_DEFINITION_ERROR_STATUS[error.code], code: error.code, ...error.detail };
   }
   return null;
 }
@@ -589,21 +582,31 @@ type DrAuthorizationRefDependencies = {
   resolveLatestRestorableSnapshotId?(orgId: string, deviceId: string): Promise<string | null>;
 };
 
-function defaultAuthorizationRefDependencies(tx?: DrDb): DrAuthorizationRefDependencies {
+function defaultAuthorizationRefDependencies(tx?: DrDb) {
+  // Resolve identity first. Never disclose coverage until every source and
+  // target in the plan (or the current reconciliation group) is authorized.
+  let checkpoint: { coverageKind: string } | undefined;
   return {
-    resolveProviderSnapshotId: (ownerOrgId, snapshotId) => resolveProviderSnapshotIdWithDb(ownerOrgId, snapshotId, tx),
-    resolveLatestRestorableSnapshotId: (ownerOrgId, deviceId) =>
+    async resolveProviderSnapshotId(ownerOrgId: string, snapshotId: string) {
+      const row = await resolveProviderSnapshotWithDb(ownerOrgId, snapshotId, tx);
+      if (row.coverageKind === 'seed_checkpoint') checkpoint = { coverageKind: row.coverageKind };
+      return row.id;
+    },
+    assertRestorable() {
+      if (checkpoint) throw new DrRecoveryAuthorizationDeniedError(checkpointRestoreRefusal(checkpoint, 'full').code);
+    },
+    resolveLatestRestorableSnapshotId: (ownerOrgId: string, deviceId: string) =>
       resolveLatestRestorableSnapshotIdWithDb(ownerOrgId, deviceId, tx),
   };
 }
 
-async function resolveProviderSnapshotIdWithDb(
+async function resolveProviderSnapshotWithDb(
   orgId: string,
   snapshotId: string,
   tx: DrDb = db,
-): Promise<string> {
+) {
   const rows = await tx
-    .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId })
+    .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId, coverageKind: backupSnapshots.coverageKind })
     .from(backupSnapshots)
     .where(and(
       eq(backupSnapshots.orgId, orgId),
@@ -613,14 +616,14 @@ async function resolveProviderSnapshotIdWithDb(
     ));
 
   const internal = rows.filter((row) => row.id === snapshotId);
-  if (internal.length === 1) return internal[0]!.id;
+  if (internal.length === 1) return internal[0]!;
   const external = rows.filter((row) => row.snapshotId === snapshotId);
   if (external.length !== 1) {
     throw new DrRecoveryAuthorizationDeniedError(
       external.length > 1 ? 'ambiguous_snapshot_reference' : 'resource_not_found',
     );
   }
-  return external[0]!.id;
+  return external[0]!;
 }
 
 /**
@@ -635,7 +638,7 @@ async function resolveProviderSnapshotIdWithDb(
 async function resolveDrStepStorageReference(
   orgId: string,
   payload: Record<string, unknown>,
-): Promise<{ reference: ReturnType<typeof backupReadCredentialPayload>; snapshotDbId: string } | null> {
+): Promise<{ reference: ReturnType<typeof backupReadCredentialPayload>; snapshotDbId: string } | { refusal: string } | null> {
   const snapshotRef =
     typeof payload.snapshotId === 'string' && payload.snapshotId.trim()
       ? payload.snapshotId
@@ -648,6 +651,7 @@ async function resolveDrStepStorageReference(
     .select({
       id: backupSnapshots.id,
       snapshotId: backupSnapshots.snapshotId,
+      coverageKind: backupSnapshots.coverageKind,
       configId: backupSnapshots.configId,
       provider: backupConfigs.provider,
     })
@@ -666,6 +670,10 @@ async function resolveDrStepStorageReference(
   const internal = rows.filter((row) => row.id === snapshotRef);
   const matches = internal.length === 1 ? internal : rows.filter((row) => row.snapshotId === snapshotRef);
   if (matches.length !== 1 || !matches[0]!.configId) return null;
+  if (matches[0]!.coverageKind === 'seed_checkpoint') {
+    const refusal = checkpointRestoreRefusal(matches[0]!, 'full');
+    return { refusal: `${refusal.code}: ${refusal.error}` };
+  }
   return {
     reference: backupReadCredentialPayload(matches[0]!.configId, orgId, matches[0]!.provider),
     snapshotDbId: matches[0]!.id,
@@ -700,6 +708,7 @@ const EXPLICIT_SOURCE_FIELDS: ReadonlyArray<{
 export async function resolveDrGroupAuthorizationRefs(
   group: Pick<DrPlanGroupRecord, 'devices' | 'restoreConfig'>,
   orgId: string,
+  executionType: string,
   deps: DrAuthorizationRefDependencies = defaultAuthorizationRefDependencies(),
 ): Promise<ResilienceResourceRef[]> {
   const rawDeviceIds = Array.isArray(group.devices) ? group.devices : [];
@@ -725,14 +734,15 @@ export async function resolveDrGroupAuthorizationRefs(
 
   // W05b BARE_METAL_REBUILD: the sources are each device's latest restorable
   // snapshot (a group holds N devices, so one pinned snapshot id cannot
-  // describe N sources), and the rebuild host is an authorized target too —
-  // a rehearsal writes N disk images onto it.
+  // describe N sources). A rehearsal writes N disk images onto the rebuild
+  // host, so there the host is an authorized target too. No other execution
+  // uses it: a failover starts also when the host was deleted or moved.
   if (isBareMetalRebuildConfig(restoreConfig)) {
     const parsed = drBareMetalRebuildConfigSchema.safeParse(restoreConfig);
     if (!parsed.success) {
       throw new DrRecoveryAuthorizationDeniedError('invalid_step_config');
     }
-    const host = parsed.data.rebuildHostDeviceId;
+    const host = executionType === 'rehearsal' ? parsed.data.rebuildHostDeviceId : undefined;
     if (host && !deviceIds.includes(host)) {
       refs.push({ kind: 'device', id: host, role: 'target' });
     }
@@ -771,17 +781,20 @@ export async function resolveDrGroupAuthorizationRefs(
   return refs;
 }
 
-async function resolveAllExecutionRefs(
+async function authorizeDrGroups(
+  subject: RecoveryAuthorizationSubjectRow,
   groups: readonly DrPlanGroupRecord[],
   orgId: string,
+  executionType: string,
   tx: DrDb,
-): Promise<ResilienceResourceRef[]> {
+): Promise<void> {
   const refs: ResilienceResourceRef[] = [];
   const deps = defaultAuthorizationRefDependencies(tx);
   for (const group of groups) {
-    refs.push(...await resolveDrGroupAuthorizationRefs(group, orgId, deps));
+    refs.push(...await resolveDrGroupAuthorizationRefs(group, orgId, executionType, deps));
   }
-  return refs;
+  await authorizeQueuedRecoveryWork(subject, orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
+  deps.assertRestorable();
 }
 
 /**
@@ -794,12 +807,16 @@ async function resolveAllExecutionRefs(
  * approved intents, or two HTTP requests) waits for the first to commit, then
  * sees its pending execution and refuses, so no restore is sent twice.
  * An approved execution (`verified`) must still match the definition its
- * approval digest covered; anything else refuses with `dr_plan_changed`.
+ * approval digest covered; anything else refuses with `dr_plan_changed`. So
+ * does a start that names the plan revision its caller read
+ * (`expectedUpdatedAt`): every plan writer moves `updated_at` under this lock.
+ * The digest covers the stored rows; the device lists are normalised after it.
  */
 async function captureExecutionDefinition(
   planId: string,
   orgId: string,
   verified: VerifiedDrPlan | undefined,
+  expectedUpdatedAt: string | undefined,
   tx: Database,
 ): Promise<DrPlanGroupRecord[]> {
   if (verified && (verified.definition.planId !== planId || verified.definition.orgId !== orgId)) {
@@ -819,11 +836,38 @@ async function captureExecutionDefinition(
   if (verified && drPlanDefinitionDigest(live) !== verified.digest) {
     throw new DrPlanDefinitionError('dr_plan_changed');
   }
+  if (expectedUpdatedAt !== undefined && new Date(expectedUpdatedAt).getTime() !== new Date(live.updatedAt).getTime()) {
+    throw new DrPlanDefinitionError('dr_plan_changed');
+  }
   if (live.status === 'archived') throw new DrPlanDefinitionError('plan_archived');
   if (live.groups.some((group) => group.planId !== planId || group.orgId !== orgId)) {
     throw new Error('DR plan group does not belong to the plan being executed');
   }
-  return structuredClone(verified ? verified.definition.groups : live.groups);
+  return structuredClone(verified ? verified.definition.groups : live.groups)
+    .map((group) => (Array.isArray(group.devices) ? { ...group, devices: drRecoveredDevices(group.devices) } : group));
+}
+
+/**
+ * A rehearsal starts only when every group has a step with a rehearsal form
+ * (DR_REHEARSAL_STEP_TYPES); the other step types belong to a failover or a
+ * failback. The refusal names the groups to a caller who can read them.
+ */
+async function assertPlanCanBeRehearsed(
+  groups: readonly DrPlanGroupRecord[],
+  auth: AuthContext,
+  orgId: string,
+): Promise<void> {
+  const blocking = drGroupsWithoutRehearsal(groups);
+  if (blocking.length === 0) return;
+  const names = await drGroupsReadable([...groups], auth, orgId) ? blocking.map((group) => group.name) : [];
+  throw new DrPlanDefinitionError(REHEARSAL_NOT_SUPPORTED, {
+    message: [
+      'This plan cannot be rehearsed: a rehearsal runs only bare-metal rebuild steps, onto a rebuild host.',
+      ...(names.length > 0 ? [`Groups that cannot be rehearsed: ${names.join(', ')}.`] : []),
+      'Test those restores separately, or move those groups to a plan of their own.',
+    ].join(' '),
+    groups: names,
+  });
 }
 
 export async function createDrExecutionAndEnqueue(input: {
@@ -834,6 +878,8 @@ export async function createDrExecutionAndEnqueue(input: {
   auth: AuthContext;
   /** The definition an approved release verified; execution refuses unless the plan still matches it. */
   verifiedDefinition?: VerifiedDrPlan;
+  /** The plan's `updatedAt` as the caller read it; execution refuses a plan changed since. */
+  expectedUpdatedAt?: string;
   /** Caller-specific checks run against the captured groups before any execution row exists. */
   validateDefinition?: (groups: readonly DrPlanGroupRecord[]) => void | Promise<void>;
 }): Promise<DrExecutionRecord | null> {
@@ -845,14 +891,16 @@ export async function createDrExecutionAndEnqueue(input: {
   const now = new Date();
   const execution = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const tx = db;
-    const groups = await captureExecutionDefinition(input.planId, input.orgId, input.verifiedDefinition, tx);
+    const groups = await captureExecutionDefinition(
+      input.planId, input.orgId, input.verifiedDefinition, input.expectedUpdatedAt, tx,
+    );
+    if (input.executionType === 'rehearsal') await assertPlanCanBeRehearsed(groups, input.auth, input.orgId);
     // A plan with a step type of a hidden feature is refused before any group runs, so a failover
     // never completes its earlier groups and then halts on that one. Dispatch checks again for
     // executions already running when the feature is hidden.
     if (groups.some((group) => drStepFeatureHidden(group))) throw new DrPlanDefinitionError(DR_STEP_TYPE_UNAVAILABLE);
     await input.validateDefinition?.(groups);
-    const refs = await resolveAllExecutionRefs(groups, input.orgId, tx);
-    await authorizeQueuedRecoveryWork(subject, input.orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
+    await authorizeDrGroups(subject, groups, input.orgId, input.executionType, tx);
     const definition: DrExecutionDefinition = {
       version: 1,
       planId: input.planId,
@@ -877,8 +925,15 @@ export async function createDrExecutionAndEnqueue(input: {
   }));
 
   if (!execution) return null;
-  const { enqueueDrExecutionReconcile } = await import('../jobs/drExecutionWorker');
-  await runOutsideDbContext(() => enqueueDrExecutionReconcile(execution.id));
+  try {
+    const { enqueueDrExecutionReconcile } = await import('../jobs/drExecutionWorker');
+    await runOutsideDbContext(() => enqueueDrExecutionReconcile(execution.id));
+  } catch (error) {
+    // The run is committed. The sweep (jobs/drExecutionSweep.ts) offers it to
+    // the queue again, or it ends with the reason that it did not start in time.
+    console.error(`[drExecutionService] run ${execution.id} was started but could not be queued; the sweep takes it:`, error);
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
   return execution;
 }
 
@@ -1045,17 +1100,9 @@ async function dispatchBareMetalRebuildGroup(
         failDevice(error.code);
         continue;
       }
-      // #242 hardening: the recovery row and its one-time token are plain DB
-      // writes with no socket I/O, so they stay inside the tick's transaction
-      // (this IS "recording the intended dispatch"). The actual
-      // `bare_metal_rebuild` socket send is deferred to after the tick
-      // commits — see dispatchDrPendingWork. Until that post-commit call
-      // records an outcome, this device has NO queuedRecoveries entry (same
-      // as a device that failed above), so a crash before the post-commit
-      // dispatch runs is a safe re-plan on the next tick, not a duplicate
-      // agent dispatch: createBareMetalRecovery's one-non-terminal-recovery
-      // constraint rejects the retry as `recovery_in_progress` until this
-      // recovery resolves.
+      // The host's `bare_metal_rebuild` row and this recovery's
+      // queuedRecoveries entry are written by the same tick (writeDrCommands),
+      // in the transaction that holds the recovery row and its token.
       pending.push({
         kind: 'bare_metal_rebuild',
         groupId: group.id,
@@ -1089,9 +1136,8 @@ async function dispatchBareMetalRebuildGroup(
   }
 
   // Covers only pre-dispatch failures (config/snapshot/recovery/token) known
-  // synchronously in this tick. A rehearsal device's actual dispatch outcome
-  // is audited separately by queueBareMetalRebuildWithSystemPrecheck's own
-  // 'bmr.rebuild.command' entry once dispatchDrPendingWork runs it, post-commit.
+  // so far. A rehearsal device's command is audited separately, by
+  // queueBareMetalRebuild's own 'bmr.rebuild.command' entry.
   const groupFailures = nextResults.failedDispatches.filter((entry) => entry.groupId === group.id);
   void createAuditLogAsync({
     orgId: execution.orgId,
@@ -1186,6 +1232,24 @@ export async function dispatchGroup(
     return { results: nextResults, pending: [] };
   }
 
+  // Checked at start, at dispatch and at delivery. Only a failover or a failback
+  // may send work to the devices.
+  if (
+    execution.executionType !== 'failover'
+    && execution.executionType !== 'failback'
+    && !hasDrRehearsalForm(commandType)
+  ) {
+    nextResults.failedDispatches.push({
+      groupId: group.id,
+      groupName: group.name,
+      commandType,
+      error: NO_REHEARSAL_FORM_MESSAGE,
+    });
+    nextResults.dispatchStatus = 'failed';
+    nextResults.haltReason = `Group ${group.name} cannot run in a rehearsal`;
+    return { results: nextResults, pending: [] };
+  }
+
   // Two step types belong to hidden features (feature maturity registry). A saved group keeps its
   // step type; dispatch records it as not available instead of queuing a command.
   const stepFeature = DR_STEP_FEATURE[commandType];
@@ -1225,14 +1289,11 @@ export async function dispatchGroup(
   );
 
   // `dispatchGroup` runs inside the reconcile tick's ambient system
-  // transaction (drExecutionWorker.ts). It must ONLY record which devices
-  // need a command — never call the agent-socket dispatch itself. Dispatching
-  // here, even through a "with system precheck" helper wrapped in
-  // `runOutsideDbContext`, held a SECOND pooled connection open concurrently
-  // with the tick's own connection — the exact double-hold shape behind two
-  // production pool-wedge incidents (#2417, #6671). The real dispatch happens
-  // in dispatchDrPendingWork, called by the worker strictly after the tick's
-  // transaction has committed and released its connection.
+  // transaction (drExecutionWorker.ts). It only decides which devices need a
+  // command. The tick writes the rows on that same transaction
+  // (writeDrCommands), and the worker sends them after it has committed and
+  // released its connection: a send from in here would hold a second pooled
+  // connection beside the tick's own (#2417, #6671).
   const pending: PendingDrDispatch[] = [];
 
   // Steps whose agent handler reads a storage destination from the payload get
@@ -1242,8 +1303,10 @@ export async function dispatchGroup(
   let stepSnapshotDbId: string | null = null;
   if (DR_STORAGE_DESTINATION_COMMAND_TYPES.has(commandType)) {
     const resolved = await resolveDrStepStorageReference(execution.orgId, payload);
-    storageReference = resolved?.reference ?? null;
-    stepSnapshotDbId = resolved?.snapshotDbId ?? null;
+    if (resolved && 'reference' in resolved) {
+      storageReference = resolved.reference;
+      stepSnapshotDbId = resolved.snapshotDbId;
+    }
     if (!storageReference) {
       for (const deviceId of deviceIds) {
         if (alreadyQueued.has(deviceId)) continue;
@@ -1252,7 +1315,8 @@ export async function dispatchGroup(
           groupName: group.name,
           deviceId,
           commandType,
-          error: 'The step snapshot has no tracked backup destination; set payload.snapshotId to a snapshot of this organization',
+          error: resolved && 'refusal' in resolved ? resolved.refusal
+            : 'The step snapshot has no tracked backup destination; set payload.snapshotId to a snapshot of this organization',
         });
       }
     }
@@ -1282,14 +1346,15 @@ export async function dispatchGroup(
       groupName: group.name,
       deviceId,
       commandType,
+      // The ids of the run come after the plan's payload.
       payload: {
+        ...payload,
+        ...(storageReference ?? {}),
         drExecutionId: execution.id,
         drPlanId: execution.planId,
         drGroupId: group.id,
         executionType: execution.executionType,
         groupName: group.name,
-        ...payload,
-        ...(storageReference ?? {}),
       },
       ...(execution.initiatedBy ? { userId: execution.initiatedBy } : {}),
       expectedOrgId: execution.orgId,
@@ -1297,150 +1362,15 @@ export async function dispatchGroup(
   }
 
   // The only failures recorded inside the tick are the storage-reference
-  // refusals above (agent dispatch failures are recorded post-commit), so a
-  // group that has any halts the same tick, as it did before dispatch moved
-  // out of the transaction.
+  // refusals above, so a group that has any halts the same tick. A device the
+  // command queue refuses is recorded after this, and ends the group on the
+  // next tick.
   if (nextResults.failedDispatches.some((entry) => entry.groupId === group.id)) {
     nextResults.dispatchStatus = pending.length > 0 ? 'partial' : 'failed';
     nextResults.haltReason = `Group ${group.name} did not dispatch cleanly`;
   }
 
   return { results: nextResults, pending };
-}
-
-// ── Post-commit dispatch (#242 hardening) ───────────────────────────────────
-//
-// Called by drExecutionWorker.ts strictly AFTER the reconcile tick's ambient
-// `withSystemDbAccessContext` has returned (transaction committed, pooled
-// connection released). Every function below therefore assumes NO ambient DB
-// context is held — `queueCommandForExecutionWithSystemPrecheck` and
-// `queueBareMetalRebuildWithSystemPrecheck` both throw otherwise, which is the
-// guard that keeps a future caller from reintroducing the double pool-hold.
-
-/** Read-merge-write one dispatch outcome into `drExecutions.results`, in its own short transaction. */
-async function withDrResultsUpdate(
-  executionId: string,
-  mutate: (current: {
-    queuedCommands: QueuedDrCommand[];
-    queuedRecoveries: QueuedDrRecovery[];
-    failedDispatches: FailedDispatch[];
-  }) => void,
-): Promise<void> {
-  await withSystemDbAccessContext(async () => {
-    const [row] = await db.select().from(drExecutions).where(eq(drExecutions.id, executionId)).limit(1);
-    if (!row) return; // Execution vanished (erasure/cleanup) — nothing left to patch.
-    const record = asRecord(row.results);
-    const current = {
-      queuedCommands: normalizeQueuedCommands(record.queuedCommands),
-      queuedRecoveries: normalizeQueuedRecoveries(record.queuedRecoveries),
-      failedDispatches: normalizeFailedDispatches(record.failedDispatches),
-    };
-    mutate(current);
-    await db
-      .update(drExecutions)
-      .set({ results: { ...record, ...current } })
-      .where(eq(drExecutions.id, executionId));
-  });
-}
-
-async function recordCommandDispatchOutcome(
-  executionId: string,
-  item: PendingCommandDispatch,
-  outcome: { command: { id: string; status: string } | null; error?: string },
-): Promise<void> {
-  await withDrResultsUpdate(executionId, (current) => {
-    if (outcome.command) {
-      current.queuedCommands.push({
-        groupId: item.groupId,
-        groupName: item.groupName,
-        deviceId: item.deviceId,
-        commandId: outcome.command.id,
-        commandType: item.commandType,
-        status: outcome.command.status,
-      });
-    } else {
-      current.failedDispatches.push({
-        groupId: item.groupId,
-        groupName: item.groupName,
-        deviceId: item.deviceId,
-        commandType: item.commandType,
-        error: outcome.error ?? 'Failed to queue DR command',
-      });
-    }
-  });
-}
-
-async function recordBareMetalRebuildDispatchOutcome(
-  executionId: string,
-  item: PendingBareMetalRebuildDispatch,
-  outcome: { command: { id: string; status: string } | null; error?: string },
-): Promise<void> {
-  if (outcome.command) {
-    await withDrResultsUpdate(executionId, (current) => {
-      current.queuedRecoveries.push({
-        groupId: item.groupId,
-        groupName: item.groupName,
-        deviceId: item.deviceId,
-        recoveryId: item.recoveryId,
-        executingDeviceId: item.hostDeviceId,
-        commandId: outcome.command!.id,
-        createdAt: item.createdAt,
-      });
-    });
-    return;
-  }
-
-  // Free the "one non-terminal recovery per device" slot so a retry can
-  // proceed, mirroring the pre-#242 in-transaction failure path exactly —
-  // just moved to after the tick has committed.
-  await withSystemDbAccessContext(() =>
-    cancelBareMetalRecovery({
-      recoveryId: item.recoveryId,
-      orgId: item.orgId,
-      userId: item.userId,
-      reason: outcome.error ?? 'dispatch_failed',
-    }).catch(() => {})
-  );
-  await withDrResultsUpdate(executionId, (current) => {
-    current.failedDispatches.push({
-      groupId: item.groupId,
-      groupName: item.groupName,
-      deviceId: item.deviceId,
-      commandType: DR_STEP_BARE_METAL_REBUILD,
-      error: outcome.error ?? 'Failed to queue bare-metal rebuild',
-    });
-  });
-}
-
-/**
- * Dispatch every pending device command/rebuild recorded by this tick's
- * `dispatchGroup`/`dispatchBareMetalRebuildGroup` call, then persist each
- * outcome. Processed sequentially — these share one execution row's `results`
- * JSONB, and a sequential read-merge-write avoids a lost update between two
- * of this tick's own devices (a concern this function owns alone: BullMQ's
- * stable job id already keeps two ticks of the SAME execution from running
- * this concurrently).
- */
-export async function dispatchDrPendingWork(executionId: string, pending: PendingDrDispatch[]): Promise<void> {
-  for (const item of pending) {
-    if (item.kind === 'command') {
-      const { command, error } = await queueCommandForExecutionWithSystemPrecheck(
-        item.deviceId,
-        item.commandType,
-        item.payload,
-        { ...(item.userId ? { userId: item.userId } : {}), expectedOrgId: item.expectedOrgId },
-      );
-      await recordCommandDispatchOutcome(executionId, item, { command: command ? { id: command.id, status: command.status } : null, error });
-    } else {
-      const { command, error } = await queueBareMetalRebuildWithSystemPrecheck({
-        orgId: item.orgId,
-        hostDeviceId: item.hostDeviceId,
-        ...(item.userId ? { userId: item.userId } : {}),
-        payload: item.payload,
-      });
-      await recordBareMetalRebuildDispatchOutcome(executionId, item, { command, error: error ?? undefined });
-    }
-  }
 }
 
 function pickNextGroup(groups: DrPlanGroupRecord[], groupResults: GroupResult[]): DrPlanGroupRecord | null {
@@ -1534,13 +1464,7 @@ export async function persistDrAuthorizationDenial(
 }
 
 async function authorizeDrGroup(execution: DrExecutionRecord, group: DrPlanGroupRecord): Promise<Date> {
-  const refs = await resolveDrGroupAuthorizationRefs(group, execution.orgId);
-  await authorizeQueuedRecoveryWork(
-    execution as RecoveryAuthorizationSubjectRow,
-    execution.orgId,
-    refs,
-    DR_RECOVERY_AUTHORIZATION_INTENT,
-  );
+  await authorizeDrGroups(execution as RecoveryAuthorizationSubjectRow, [group], execution.orgId, execution.executionType, db);
   return new Date();
 }
 
@@ -1582,32 +1506,31 @@ const DR_EXECUTION_TERMINAL = ['completed', 'failed', 'aborted'] as const;
 /**
  * Reconcile one DR execution.
  *
- * **Serialisation contract (#6322).** BullMQ's stable `jobId`
- * (`dr-execution-<id>`) keeps a second *queued* tick for the same execution
- * from being added, which covers the common case — but it is not mutual
- * exclusion: the id is reusable once the job completes, and the worker runs
- * with `concurrency: 4` (see jobs/drExecutionWorker.ts). The real guard is the
- * compare-and-swap write-back at the end of this function.
+ * Runs inside the caller's system transaction (drExecutionWorker.ts), which
+ * holds the row of the run from the first read to the commit. BullMQ's stable
+ * `jobId` keeps a second *queued* tick away, but it is not mutual exclusion:
+ * the id is reusable once the job completes, a stalled job runs again, and the
+ * worker runs with `concurrency: 4`. A second tick waits on the row and then
+ * reads what the first one stored, so it sends nothing again. A stop or a
+ * device's result waits the same way.
  *
- * This function used to open with a bare
- * `SELECT id FROM dr_executions ... FOR UPDATE` outside `db.transaction(...)`,
- * which auto-committed and released the lock on the spot — it read as mutual
- * exclusion while providing none. It is not re-added inside a transaction
- * because the body performs external side effects (authorization checks,
- * command dispatch, recovery creation) that must not run with a row lock held
- * open. The compare-and-swap refuses to resurrect an execution another writer
- * has already made terminal, so a second tick that slips through is a no-op
- * rather than a state regression.
+ * The lock is NO KEY UPDATE: a recovery row that references the run can still
+ * be written beside it. Nothing in here talks to a device; the returned
+ * `deliveries` do, after the commit.
+ *
+ * The write at the end stays a compare-and-swap on the status, so a run that
+ * another writer ended is never moved again (#6322).
  */
 export async function reconcileDrExecution(executionId: string): Promise<DrReconcileOutcome> {
   const [execution] = await db
     .select()
     .from(drExecutions)
     .where(eq(drExecutions.id, executionId))
-    .limit(1);
+    .limit(1)
+    .for('no key update');
 
   if (!execution || (DR_EXECUTION_TERMINAL as readonly string[]).includes(execution.status)) {
-    return { execution: execution ?? null, nextDelayMs: null, pending: [] };
+    return { execution: execution ?? null, nextDelayMs: null, deliveries: [] };
   }
 
   if (
@@ -1621,7 +1544,7 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
         new Date(),
       ),
       nextDelayMs: null,
-      pending: [],
+      deliveries: [],
     };
   }
 
@@ -1634,7 +1557,7 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
     return {
       execution: await persistDrAuthorizationDenial(execution, 'execution_definition_unavailable', new Date()),
       nextDelayMs: null,
-      pending: [],
+      deliveries: [],
     };
   }
   let results: DrExecutionResults = {
@@ -1646,7 +1569,12 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
     failedDispatches: normalizeFailedDispatches(currentResultsRecord.failedDispatches),
   };
 
-  const commandIds = results.queuedCommands.map((entry) => entry.commandId);
+  const now = new Date();
+  const earlierVersionMaySend = await adoptSentDrWork(execution, groups, results, now);
+
+  // A rebuild command too: when it ends before its host begins, its recovery never moves.
+  const commandIds = [...results.queuedCommands, ...results.queuedRecoveries]
+    .map((entry) => entry.commandId).filter((id): id is string => !!id);
   const commands = commandIds.length > 0
     ? await db
         .select()
@@ -1664,9 +1592,33 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
     : [];
   const recoveryMap = new Map(recoveries.map((row) => [row.id, row]));
 
-  const now = new Date();
+  // Read under the row of the run, so each stored id that has no row here had one before.
+  const missing: MissingDrWork = {
+    ids: new Set([
+      ...commandIds.filter((id) => !commandMap.has(id)),
+      ...results.queuedRecoveries.map((entry) => entry.recoveryId).filter((id) => !recoveryMap.has(id)),
+    ]),
+    before: Array.isArray(results.groupResults) ? results.groupResults : [],
+  };
+  // A rebuild command that ended before its host began: the recovery never
+  // moves by itself, so it ends here, and its device with it.
+  for (const { recoveryId, commandId } of results.queuedRecoveries) {
+    const row = recoveryMap.get(recoveryId);
+    if (row?.status !== 'created' || !commandId) continue;
+    if (!missing.ids.has(commandId) && normalizeCommandStatus(commandMap.get(commandId)) !== 'failed') continue;
+    try {
+      recoveryMap.set(recoveryId, await cancelBareMetalRecovery({
+        recoveryId, orgId: execution.orgId, userId: null, reason: 'command_ended', onlyIfNotBegun: true,
+      }));
+    } catch (error) {
+      if (!(error instanceof BareMetalRecoveryError)) throw error;
+      // The host has begun after all: go by what the row says now.
+      const [current] = await db.select().from(bareMetalRecoveries).where(eq(bareMetalRecoveries.id, recoveryId)).limit(1);
+      if (current) recoveryMap.set(recoveryId, current);
+    }
+  }
   results.groupResults = computeGroupResults(
-    groups, results.queuedCommands, results.queuedRecoveries, results.failedDispatches, commandMap, recoveryMap, now,
+    groups, results.queuedCommands, results.queuedRecoveries, results.failedDispatches, commandMap, recoveryMap, now, missing,
   );
 
   // A device that ran out of its wait budget is failed in the results; make
@@ -1702,16 +1654,22 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
         new Date(),
       ),
       nextDelayMs: null,
-      pending: [],
+      deliveries: [],
     };
   }
 
   let nextStatus: DrExecutionRecord['status'] = hasRunningGroup ? 'running' : 'pending';
   let completedAt: Date | null = null;
-  // Only populated when this tick actually dispatches a new group. Returned
-  // to the caller ONLY once the CAS below durably commits this tick's plan —
-  // see the `updated` check.
-  let tickPending: PendingDrDispatch[] = [];
+  // Only filled when this tick starts a new group.
+  let deliveries: DrDelivery[] = [];
+  const endRun = (haltReason: string) => {
+    nextStatus = 'failed';
+    completedAt = new Date();
+    results.dispatchStatus = 'failed';
+    results.haltReason = haltReason;
+    results.activeGroupId = null;
+  };
+  const startRefusal = drRunStartRefusal(execution, now);
 
   if (groups.length === 0) {
     nextStatus = 'failed';
@@ -1731,9 +1689,16 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
     results.dispatchStatus = 'completed';
     results.activeGroupId = null;
     results.haltReason = null;
+  } else if (startRefusal) {
+    endRun(startRefusal);
+  } else if (!hasRunningGroup && earlierVersionMaySend) {
+    nextStatus = 'running';
   } else if (!hasRunningGroup) {
     const nextGroup = pickNextGroup(groups, results.groupResults);
-    if (nextGroup) {
+    const stepRefusal = nextGroup ? drNextStepRefusal(nextGroup, results.groupResults, now) : null;
+    if (stepRefusal) {
+      endRun(stepRefusal);
+    } else if (nextGroup) {
       try {
         authorizationCheckedAt = await authorizeDrGroup(execution, nextGroup);
       } catch (error) {
@@ -1745,25 +1710,21 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
             new Date(),
           ),
           nextDelayMs: null,
-          pending: [],
+          deliveries: [],
         };
       }
       const dispatched = await dispatchGroup(execution, nextGroup, results);
       results = dispatched.results;
-      tickPending = dispatched.pending;
+      deliveries = await writeDrCommands(execution.id, dispatched.pending, results);
       nextStatus = results.dispatchStatus === 'failed' ? 'failed' : 'running';
       results.groupResults = computeGroupResults(
-        groups, results.queuedCommands, results.queuedRecoveries, results.failedDispatches, commandMap, recoveryMap, now,
+        groups, results.queuedCommands, results.queuedRecoveries, results.failedDispatches, commandMap, recoveryMap, now, missing,
       );
       if (results.dispatchStatus === 'failed') {
         completedAt = new Date();
       }
     } else {
-      nextStatus = 'failed';
-      completedAt = new Date();
-      results.dispatchStatus = 'failed';
-      results.haltReason = results.haltReason ?? 'No eligible DR group could be dispatched';
-      results.activeGroupId = null;
+      endRun(results.haltReason ?? 'No eligible DR group could be dispatched');
     }
   } else {
     results.dispatchStatus = results.failedDispatches.length > 0 ? 'partial' : 'running';
@@ -1811,14 +1772,18 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
       // live reconcile. Loud, because it means the row vanished mid-tick.
       console.error(`[drExecutionService] reconcile ${executionId}: execution row disappeared mid-tick`);
     }
-    // This tick's plan never committed — nothing may be dispatched from it.
-    return { execution: current ?? null, nextDelayMs: null, pending: [] };
+    // The row lock keeps other writers out, so this tick should never get here
+    // with rows of its own. If it does, they must not commit without the plan.
+    if (deliveries.length > 0) throw new Error(`DR run ${executionId} ended while its commands were written`);
+    // Stopped while this tick created recoveries: the stop did not see them.
+    if (current?.status === 'aborted') await cancelWaitingDrRecoveries(current, null);
+    return { execution: current ?? null, nextDelayMs: null, deliveries: [] };
   }
 
   const finalExecution = updated;
   return {
     execution: finalExecution,
-    pending: tickPending,
+    deliveries,
     nextDelayMs: ['pending', 'running'].includes(finalExecution.status)
       ? (hasRunningGroup ? 10_000 : 2_000)
       : null,

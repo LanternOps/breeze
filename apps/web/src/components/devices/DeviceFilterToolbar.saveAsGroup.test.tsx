@@ -7,6 +7,7 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
@@ -70,11 +71,23 @@ beforeEach(() => {
 });
 
 describe('Save as group', () => {
+  it('names the page\'s own filter as not saved: the group would hold more devices than the list', async () => {
+    renderToolbar({ presetChip: { label: 'Missing: Edge 131' } });
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current!.notSaved).toEqual(['Missing: Edge 131']);
+  });
+
   it('opens the group dialog in place with the list filter as its rule', async () => {
     renderToolbar();
     await saveAsGroupFromMenu();
     expect(dialogProps.current).toMatchObject({ open: true, mode: 'create', initialFilter: windowsRule });
     expect(window.location.pathname).toBe('/devices');
+  });
+
+  it('leaves the owner organization to the dialog when the list follows the switcher (the Devices page)', async () => {
+    renderToolbar();
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current!.ownerOrgId).toBeUndefined();
   });
 
   it('names nothing as not saved when the list has only a filter', async () => {
@@ -126,6 +139,19 @@ describe('Save as group', () => {
     await waitFor(() => expect(mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/device-groups')).length).toBeGreaterThan(groupReads));
   });
 
+  it('names the new group on its chip right after the save (#13568)', async () => {
+    function Stateful() {
+      const [value, setValue] = useState<FilterConditionGroup | null>(windowsRule);
+      return <DeviceFilterToolbar value={value} onChange={setValue} listFilters={{ search: '', vpn: 'all' }} onListFiltersChange={vi.fn()} groups={[]} />;
+    }
+    render(<Stateful />);
+    await saveAsGroupFromMenu();
+    fireEvent.click(screen.getByTestId('group-dialog-stub-save'));
+    const chip = await screen.findByTestId('filter-chip-groupId');
+    expect(chip).toHaveTextContent('New');
+    expect(chip).not.toHaveTextContent('g-new');
+  });
+
   it('leaves the list as it was when the dialog is closed without saving', async () => {
     const { onChange } = renderToolbar();
     await saveAsGroupFromMenu();
@@ -152,7 +178,7 @@ describe('Groups menu through the toolbar', () => {
     const { onChange } = renderToolbar({ value: null });
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-1'));
-    expect(onChange).toHaveBeenLastCalledWith(stored);
+    expect(onChange).toHaveBeenLastCalledWith(stored, { stored: true });
   });
 });
 

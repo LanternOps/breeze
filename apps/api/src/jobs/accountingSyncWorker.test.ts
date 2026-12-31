@@ -97,6 +97,17 @@ vi.mock('../services/accounting/accountingPaymentPush', async (importOriginal) =
   };
 });
 
+// #15344: the row's own reads and writes run on real Postgres in
+// accountingInvoiceOutbox.integration.test.ts; here only which one is called.
+const { outbox } = vi.hoisted(() => ({
+  outbox: {
+    automaticPushStillOwed: vi.fn(async () => true), oweInvoiceVoid: vi.fn(async () => {}), voidStillOwed: vi.fn(async () => true), closeInvoiceWork: vi.fn(async () => {}), dropAutomaticPush: vi.fn(async () => {}),
+    failInvoiceWork: vi.fn(async () => {}), postponeInvoiceWork: vi.fn(async () => {}),
+    giveUpOldInvoiceWork: vi.fn(async () => []), listOwedInvoiceWork: vi.fn(async () => []),
+  },
+}));
+vi.mock('../services/accounting/accountingInvoiceOutbox', () => outbox);
+
 import {
   processAccountingSyncJob,
   enqueueAccountingInvoicePush,
@@ -105,6 +116,7 @@ import {
   enqueueAccountingPaymentDelete,
 } from './accountingSyncWorker';
 import { AccountingInvoicePushError, type AccountingInvoicePushErrorCode } from '../services/accounting/accountingInvoicePush';
+import { hmacFingerprint } from '../services/secretCrypto';
 import {
   AccountingPaymentPushError,
   PAYMENT_NOT_CONNECTED_MESSAGE,
@@ -118,6 +130,112 @@ function connectionRow(overrides: Record<string, unknown> = {}) {
   return { id: 'conn-1', provider: 'quickbooks', status: 'connected', pushMode: 'auto', ...overrides };
 }
 
+describe('what an invoice job settles on the mapping row (#15344)', () => {
+  beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  const REF = { invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1' };
+  const push = { type: 'push-invoice' as const, invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1' };
+  const voidJob = { type: 'void-invoice' as const, invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1' };
+  const refuse = (code: AccountingInvoicePushErrorCode) => new AccountingInvoicePushError(code, 409, `refused: ${code}`);
+
+  it('an automatic push that is in the books already does nothing', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    outbox.automaticPushStillOwed.mockResolvedValueOnce(false);
+    await processAccountingSyncJob(push);
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+  it('tells the coordinator that nobody is watching an automatic push', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    await processAccountingSyncJob(push);
+    expect(pushInvoiceMock.mock.calls[0]![4]).toEqual({ automatic: true });
+  });
+  it('a void that the row no longer owes is not sent again; a job from before the outbox still runs', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    outbox.voidStillOwed.mockResolvedValue(false);
+    try {
+      await processAccountingSyncJob({ ...voidJob, owed: true });
+      expect(voidInvoiceMock).not.toHaveBeenCalled();
+      await processAccountingSyncJob(voidJob);
+      expect(voidInvoiceMock).toHaveBeenCalledOnce();
+    } finally { outbox.voidStillOwed.mockResolvedValue(true); }
+  });
+  it('a void that went through is closed', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    await processAccountingSyncJob(voidJob);
+    expect(outbox.closeInvoiceWork).toHaveBeenCalledWith(REF, 'void');
+  });
+  it.each(['customer_not_mapped', 'number_in_use', 'outcome_unknown', 'invoice_not_pushable'] as const)('%s ends the debt with its reason', async (code) => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    pushInvoiceMock.mockRejectedValueOnce(refuse(code));
+    await processAccountingSyncJob(push);
+    expect(outbox.failInvoiceWork).toHaveBeenCalledWith(REF, 'push', `refused: ${code}`);
+    expect(outbox.postponeInvoiceWork).not.toHaveBeenCalled();
+  });
+  it.each(['not_connected', 'reauth_required'] as const)('%s keeps it owed', async (code) => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    voidInvoiceMock.mockRejectedValueOnce(refuse(code));
+    await processAccountingSyncJob(voidJob);
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'void', `refused: ${code}`);
+    expect(outbox.failInvoiceWork).not.toHaveBeenCalled();
+  });
+  it('a provider failure keeps it owed and still uses the job retries', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    pushInvoiceMock.mockRejectedValueOnce(new AccountingInvoicePushError('provider_error', 502, 'down'));
+    await expect(processAccountingSyncJob(push)).rejects.toThrow('down');
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'push');
+  });
+  it('a failed note about the failure does not replace the failure', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    pushInvoiceMock.mockRejectedValueOnce(new AccountingInvoicePushError('provider_error', 502, 'down'));
+    outbox.postponeInvoiceWork.mockRejectedValueOnce(new Error('database down'));
+    await expect(processAccountingSyncJob(push)).rejects.toThrow('down');
+  });
+  it('a void of an invoice that may still become visible stays owed: no failure, no job retry', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    voidInvoiceMock.mockRejectedValue(refuse('create_unconfirmed'));
+    await processAccountingSyncJob({ ...voidJob, owed: true });
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'void');
+    expect(outbox.closeInvoiceWork).not.toHaveBeenCalled();
+    expect(outbox.oweInvoiceVoid).not.toHaveBeenCalled();
+    // A job from an API version without the outbox: the debt is written now.
+    outbox.voidStillOwed.mockResolvedValueOnce(false);
+    await processAccountingSyncJob(voidJob);
+    expect(outbox.oweInvoiceVoid).toHaveBeenCalledWith(expect.anything(), INV_ID, PARTNER_ID);
+    voidInvoiceMock.mockReset();
+  });
+  it('a push that may still become visible stays owed: no failure, no job retry', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    pushInvoiceMock.mockRejectedValueOnce(refuse('create_unconfirmed'));
+    await processAccountingSyncJob(push);
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'push');
+    expect(outbox.failInvoiceWork).not.toHaveBeenCalled();
+  });
+  it('a push on the wire keeps its claim while the void waits', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    voidInvoiceMock.mockRejectedValueOnce(refuse('sync_in_progress'));
+    await expect(processAccountingSyncJob(voidJob)).rejects.toThrow('sync_in_progress');
+    expect(outbox.postponeInvoiceWork).not.toHaveBeenCalled();
+  });
+  it('no connection: the reason goes on the row', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow({ status: 'reauth_required' }));
+    await processAccountingSyncJob(push);
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'push', 'QuickBooks is not connected');
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+  it('manual mode drops an automatic push that has not run', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow({ pushMode: 'manual' }));
+    await processAccountingSyncJob(push);
+    expect(outbox.dropAutomaticPush).toHaveBeenCalledWith(REF);
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+  it('an operator push settles nothing: the person sees the answer', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    pushInvoiceMock.mockRejectedValueOnce(refuse('customer_not_mapped'));
+    await processAccountingSyncJob({ ...push, requestedBy: 'operator' });
+    expect(pushInvoiceMock.mock.calls[0]![4]).toEqual({ automatic: false });
+    for (const fn of [outbox.automaticPushStillOwed, outbox.failInvoiceWork, outbox.postponeInvoiceWork]) expect(fn).not.toHaveBeenCalled();
+  });
+});
+
 describe('processAccountingSyncJob', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -128,12 +246,13 @@ describe('processAccountingSyncJob', () => {
     await processAccountingSyncJob({ type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID });
 
     expect(runOutsideDbContextMock).toHaveBeenCalledOnce();
-    // Exactly ONE context so far — the connection gate read. The coordinator
-    // opens the rest itself, per phase, through the runner it was handed.
+    // Two short contexts so far: the connection gate read, and whether this
+    // push is still owed (#15344). The coordinator opens the rest itself, per
+    // phase, through the runner it was handed.
     // Wrapping the whole job in one context (the old shape) held a pooled
     // connection across every QuickBooks call and rolled back the
     // coordinator's error markers.
-    expect(withSystemDbAccessContextMock).toHaveBeenCalledOnce();
+    expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(2);
     expect(withSystemDbAccessContextMock).toHaveBeenCalledWith(expect.any(Function), 'accountingSync.push-invoice');
 
     const [invoiceId, partnerId, runInDbContext] = pushInvoiceMock.mock.calls[0]!;
@@ -174,14 +293,143 @@ describe('processAccountingSyncJob', () => {
   });
 
   // #7251: pushMode gates AUTOMATIC pushes (issue / quote-accept hooks) only.
-  // An operator who bulk-pushes in manual mode asked for exactly this push.
-  it('runs an OPERATOR push job when pushMode is manual (#7251)', async () => {
+  // An operator who bulk-pushes in manual mode asked for exactly this push. The
+  // request is recorded in the job as a server-keyed digest over the invoice,
+  // partner, connection, the company the connection points at (provider,
+  // environment, realm fingerprint) and the requesting user, made by the
+  // operator route; in manual mode the worker pushes only when that digest
+  // verifies against the live connection row.
+  const OPERATOR_ID = '33333333-3333-3333-3333-333333333333';
+  const REALM_A = 'realm-company-a';
+  const REALM_B = 'realm-company-b';
+  function manualRow(realmId: string | null = REALM_A, overrides: Record<string, unknown> = {}) {
+    return connectionRow({
+      pushMode: 'manual', environment: 'production', realmId,
+      realmIdFingerprint: realmId === null ? null : hmacFingerprint(realmId), ...overrides,
+    });
+  }
+  async function operatorJob(
+    invoiceId = INV_ID, partnerId = PARTNER_ID, connectionId = 'conn-1', userId = OPERATOR_ID,
+    recordedFor: Record<string, unknown> = manualRow(),
+  ) {
+    queueAddMock.mockResolvedValue({ id: 'j-op' });
+    await enqueueAccountingInvoicePush(invoiceId, partnerId, connectionId, {
+      requestedBy: 'operator', requestedByUserId: userId,
+      destination: {
+        provider: recordedFor.provider as string, environment: recordedFor.environment as string,
+        company: recordedFor.realmIdFingerprint as string,
+      },
+    } as never);
+    const job = queueAddMock.mock.calls.at(-1)![1] as Record<string, unknown>;
+    queueAddMock.mockClear();
+    return job;
+  }
+
+  it('runs an OPERATOR push job the operator route enqueued when pushMode is manual (#7251)', async () => {
+    getConnectionMock.mockResolvedValue(manualRow());
+    pushInvoiceMock.mockResolvedValue({});
+
+    await processAccountingSyncJob(await operatorJob() as never);
+
+    // The company the request verified against travels with the target, so the
+    // coordinator's own read refuses a reconnect that lands after this gate.
+    expect(pushInvoiceMock).toHaveBeenCalledWith(INV_ID, PARTNER_ID, expect.any(Function), {
+      connectionId: 'conn-1', destination: { provider: 'quickbooks', environment: 'production', realmId: REALM_A },
+    }, { automatic: false });
+  });
+
+  it('refuses, terminally, an operator-marked push in manual mode that carries no recorded request', async () => {
     getConnectionMock.mockResolvedValue(connectionRow({ pushMode: 'manual' }));
     pushInvoiceMock.mockResolvedValue({});
 
-    await processAccountingSyncJob({ type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1', requestedBy: 'operator' });
+    await expect(processAccountingSyncJob({
+      type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1', requestedBy: 'operator',
+    })).resolves.toBeUndefined();
 
-    expect(pushInvoiceMock).toHaveBeenCalledWith(INV_ID, PARTNER_ID, expect.any(Function), { connectionId: 'conn-1' });
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another invoice', { invoiceId: '44444444-4444-4444-4444-444444444444' }],
+    ['another partner', { partnerId: '55555555-5555-5555-5555-555555555555' }],
+    ['another connection', { connectionId: 'conn-2' }],
+    ['another user', { requestedByUserId: '66666666-6666-6666-6666-666666666666' }],
+  ])('refuses in manual mode a recorded request copied onto %s', async (_case, swap) => {
+    const job: Record<string, unknown> = { ...(await operatorJob()), ...swap };
+    getConnectionMock.mockResolvedValue(manualRow(REALM_A, { id: job.connectionId as string }));
+    pushInvoiceMock.mockResolvedValue({});
+
+    await processAccountingSyncJob(job as never);
+
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses in manual mode a request digest that does not verify', async () => {
+    const job = { ...(await operatorJob()), operatorRequestSeal: `v2.${'A'.repeat(43)}` };
+    getConnectionMock.mockResolvedValue(manualRow());
+
+    await processAccountingSyncJob(job as never);
+
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses, terminally, a request recorded for one company after the connection was reconnected in place to another', async () => {
+    const job = await operatorJob();
+    // Same connection row (a same-provider reconnect updates it in place), another company behind it.
+    getConnectionMock.mockResolvedValue(manualRow(REALM_B));
+    pushInvoiceMock.mockResolvedValue({});
+
+    await expect(processAccountingSyncJob(job as never)).resolves.toBeUndefined();
+
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another environment', { environment: 'sandbox' }],
+    ['another provider', { provider: 'xero' }],
+  ])('refuses a request recorded before the connection moved to %s', async (_case, moved) => {
+    const job = await operatorJob();
+    getConnectionMock.mockResolvedValue(manualRow(REALM_A, moved));
+    pushInvoiceMock.mockResolvedValue({});
+
+    await processAccountingSyncJob(job as never);
+
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('pushes the request an operator made after the reconnect, to the company the connection now points at', async () => {
+    const job = await operatorJob(INV_ID, PARTNER_ID, 'conn-1', OPERATOR_ID, manualRow(REALM_B));
+    getConnectionMock.mockResolvedValue(manualRow(REALM_B));
+    pushInvoiceMock.mockResolvedValue({});
+
+    await processAccountingSyncJob(job as never);
+
+    expect(pushInvoiceMock).toHaveBeenCalledWith(INV_ID, PARTNER_ID, expect.any(Function), {
+      connectionId: 'conn-1', destination: { provider: 'quickbooks', environment: 'production', realmId: REALM_B },
+    }, { automatic: false });
+  });
+
+  it('refuses, terminally and with its reason, a job queued in the earlier request format', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const job = { ...(await operatorJob()), operatorRequestSeal: 'A'.repeat(43) };
+    getConnectionMock.mockResolvedValue(manualRow());
+    pushInvoiceMock.mockResolvedValue({});
+
+    await expect(processAccountingSyncJob(job as never)).resolves.toBeUndefined();
+
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+    expect(warn.mock.calls.flat().join(' ')).toContain('earlier format');
+    warn.mockRestore();
+  });
+
+  it('carries no realm, fingerprint or company in the queued job', async () => {
+    const job = await operatorJob();
+    expect(Object.keys(job).sort()).toEqual([
+      'connectionId', 'invoiceId', 'operatorRequestSeal', 'partnerId', 'requestedBy', 'requestedByUserId', 'type',
+    ]);
+    const text = JSON.stringify(job);
+    expect(text).not.toContain(REALM_A);
+    expect(text).not.toContain(hmacFingerprint(REALM_A));
   });
 
   it('still skips an AUTOMATIC push job (no marker — also every job enqueued before #7251) when pushMode is manual', async () => {
@@ -200,6 +448,28 @@ describe('processAccountingSyncJob', () => {
     await processAccountingSyncJob({ type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1' });
 
     expect(pushInvoiceMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses in auto mode an operator request recorded for one company after the connection was reconnected in place to another', async () => {
+    const job = await operatorJob();
+    getConnectionMock.mockResolvedValue(manualRow(REALM_B, { pushMode: 'auto' }));
+    pushInvoiceMock.mockResolvedValue({});
+
+    await expect(processAccountingSyncJob(job as never)).resolves.toBeUndefined();
+
+    expect(pushInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('pushes in auto mode an operator request that verifies for the company the connection points at', async () => {
+    const job = await operatorJob();
+    getConnectionMock.mockResolvedValue(manualRow(REALM_A, { pushMode: 'auto' }));
+    pushInvoiceMock.mockResolvedValue({});
+
+    await processAccountingSyncJob(job as never);
+
+    expect(pushInvoiceMock).toHaveBeenCalledWith(INV_ID, PARTNER_ID, expect.any(Function), {
+      connectionId: 'conn-1', destination: { provider: 'quickbooks', environment: 'production', realmId: REALM_A },
+    }, { automatic: false });
   });
 
   it('still processes a void job when pushMode is manual — books must not keep a voided invoice open', async () => {
@@ -373,12 +643,18 @@ describe('enqueueAccountingInvoicePush / enqueueAccountingInvoiceVoid (Redis-out
 
   it('marks an operator push and gives it its OWN jobId so a pending automatic job cannot swallow it (#7251)', async () => {
     queueAddMock.mockResolvedValue({ id: 'j1' });
-    await expect(enqueueAccountingInvoicePush(INV_ID, PARTNER_ID, 'conn-1', { requestedBy: 'operator' })).resolves.toBe(true);
+    await expect(enqueueAccountingInvoicePush(INV_ID, PARTNER_ID, 'conn-1', {
+      requestedBy: 'operator', requestedByUserId: '33333333-3333-3333-3333-333333333333',
+      destination: { provider: 'quickbooks', environment: 'production', company: 'fp1:legacy:00aa' },
+    } as never)).resolves.toBe(true);
     expect(queueAddMock).toHaveBeenCalledWith(
       'push-invoice',
-      { type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1', requestedBy: 'operator' },
+      {
+        type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1', requestedBy: 'operator',
+        requestedByUserId: '33333333-3333-3333-3333-333333333333', operatorRequestSeal: expect.stringMatching(/^v2\.[A-Za-z0-9_-]{43}$/),
+      },
       expect.objectContaining({
-        jobId: `accounting-push-operator-${INV_ID}`,
+        jobId: expect.stringMatching(new RegExp(`^accounting-push-operator-${INV_ID}-[0-9a-f]{16}$`)),
         attempts: 5,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: true,
@@ -393,12 +669,59 @@ describe('enqueueAccountingInvoicePush / enqueueAccountingInvoiceVoid (Redis-out
     expect(jobId).not.toContain(':');
   });
 
+  it('scopes an operator push jobId to its destination, so a queued job for another company does not absorb a new request', async () => {
+    queueAddMock.mockResolvedValue({ id: 'j1' });
+    const enqueueFor = async (company: string, environment = 'production', provider = 'quickbooks') => {
+      await enqueueAccountingInvoicePush(INV_ID, PARTNER_ID, 'conn-1', {
+        requestedBy: 'operator', requestedByUserId: '33333333-3333-3333-3333-333333333333',
+        destination: { provider, environment, company },
+      } as never);
+      return queueAddMock.mock.calls.at(-1)![2].jobId as string;
+    };
+    const a1 = await enqueueFor('fp1:k1:company-a');
+    const a2 = await enqueueFor('fp1:k1:company-a');
+    const b = await enqueueFor('fp1:k1:company-b');
+    const sandbox = await enqueueFor('fp1:k1:company-a', 'sandbox');
+    const xero = await enqueueFor('fp1:k1:company-a', 'production', 'xero');
+    // The same destination still dedups an in-flight request.
+    expect(a1).toBe(a2);
+    // Another company, environment or provider gets its own job.
+    expect(new Set([a1, b, sandbox, xero]).size).toBe(4);
+    for (const id of [a1, b, sandbox, xero]) {
+      expect(id.startsWith(`accounting-push-operator-${INV_ID}-`)).toBe(true);
+      expect(id).not.toContain(':');
+      // The jobId carries only a digest, never the company value.
+      expect(id).not.toContain('company-');
+      expect(id).not.toContain('fp1');
+    }
+  });
+
+  it('gives operator pushes of one invoice to different companies different jobIds, and repeats of one request the same', async () => {
+    queueAddMock.mockResolvedValue({ id: 'j1' });
+    const user = '33333333-3333-3333-3333-333333333333';
+    const push = (company: string) => enqueueAccountingInvoicePush(INV_ID, PARTNER_ID, 'conn-1', {
+      requestedBy: 'operator', requestedByUserId: user,
+      destination: { provider: 'quickbooks', environment: 'production', company },
+    } as never);
+
+    await push('fp1:company-a');
+    await push('fp1:company-b');
+    await push('fp1:company-a');
+
+    const ids = queueAddMock.mock.calls.map((call) => call[2].jobId as string);
+    // A push still waiting for the old company must not swallow one for the new company.
+    expect(ids[0]).not.toBe(ids[1]);
+    // The same request queued twice still dedupes.
+    expect(ids[2]).toBe(ids[0]);
+    for (const id of ids) expect(id).not.toContain(':');
+  });
+
   it('enqueues a void-invoice job with a stable, colon-free jobId and the retry policy', async () => {
     queueAddMock.mockResolvedValue({ id: 'j1' });
     await enqueueAccountingInvoiceVoid(INV_ID, PARTNER_ID, 'conn-1');
     expect(queueAddMock).toHaveBeenCalledWith(
       'void-invoice',
-      { type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1' },
+      { type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1', owed: true },
       expect.objectContaining({ jobId: `accounting-void-${INV_ID}` }),
     );
     const opts = queueAddMock.mock.calls[0]![2] as Record<string, unknown>;
@@ -777,10 +1100,12 @@ describe('connectionId + capability gates (Xero W01)', () => {
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('[AccountingSyncWorker] job dropped'), 'reason=connection_gone', 'type=push-invoice', expect.anything(), expect.anything());
   });
 
-  it('a targeted job passes { connectionId } through to the coordinator', async () => {
-    getConnectionByIdMock.mockResolvedValue(connectionRow({ id: 'c1', provider: 'quickbooks' }));
+  it('a targeted push passes { connectionId } and the company the gate read through to the coordinator', async () => {
+    getConnectionByIdMock.mockResolvedValue(connectionRow({ id: 'c1', provider: 'quickbooks', environment: 'sandbox', realmId: 'r-1' }));
     await processAccountingSyncJob({ type: 'push-invoice', invoiceId: 'i1', partnerId: 'p1', connectionId: 'c1' });
-    expect(pushInvoiceMock).toHaveBeenCalledWith('i1', 'p1', expect.any(Function), { connectionId: 'c1' });
+    expect(pushInvoiceMock).toHaveBeenCalledWith('i1', 'p1', expect.any(Function), {
+      connectionId: 'c1', destination: { provider: 'quickbooks', environment: 'sandbox', realmId: 'r-1' },
+    }, { automatic: true });
   });
 
   it('a targeted void passes { connectionId } through to the coordinator', async () => {
@@ -847,7 +1172,7 @@ describe('connectionId + capability gates (Xero W01)', () => {
     await enqueueAccountingMappingSync('org', INV_ID, PARTNER_ID, 'c1');
     expect(queueAddMock.mock.calls.map((c) => [c[1], (c[2] as { jobId: string }).jobId])).toEqual([
       [{ type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'c1' }, `accounting-push-${INV_ID}`],
-      [{ type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'c1' }, `accounting-void-${INV_ID}`],
+      [{ type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'c1', owed: true }, `accounting-void-${INV_ID}`],
       [{ ...mappingJob, connectionId: 'c1' }, `accounting-mapping-${PARTNER_ID}-org-${INV_ID}`],
     ]);
   });

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { overflowPanelId } from '../../shared/OverflowTabs';
 import { DocumentWorkspace } from './DocumentWorkspace';
 
 const TABS = [
@@ -57,15 +58,15 @@ describe('DocumentWorkspace', () => {
 
   it('moves selection with ArrowRight (roving tabindex) and calls onTabChange', () => {
     const { onTabChange } = renderWs();
-    fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByTestId('doc-tab-editor'), { key: 'ArrowRight' });
     expect(onTabChange).toHaveBeenCalledWith('preview');
   });
 
   it('jumps to the last tab on End and the first on Home', () => {
     const { onTabChange } = renderWs();
-    fireEvent.keyDown(screen.getByRole('tablist'), { key: 'End' });
+    fireEvent.keyDown(screen.getByTestId('doc-tab-editor'), { key: 'End' });
     expect(onTabChange).toHaveBeenCalledWith('detail');
-    fireEvent.keyDown(screen.getByRole('tablist'), { key: 'Home' });
+    fireEvent.keyDown(screen.getByTestId('doc-tab-editor'), { key: 'Home' });
     expect(onTabChange).toHaveBeenCalledWith('editor');
   });
 
@@ -78,7 +79,7 @@ describe('DocumentWorkspace', () => {
   it('renders the active panel with tabpanel semantics', () => {
     renderWs();
     const panel = screen.getByRole('tabpanel');
-    expect(panel).toHaveAttribute('id', 'doc-tabpanel-editor');
+    expect(panel).toHaveAttribute('id', overflowPanelId('editor', 'doc-tab-'));
     expect(panel).toHaveAttribute('aria-labelledby', 'doc-tab-editor');
     expect(screen.getByTestId('panel-body')).toBeInTheDocument();
   });
@@ -148,5 +149,10 @@ describe('DocumentWorkspace', () => {
     expect(identitySide.className).toMatch(/\bmin-w-52\b/);
     expect(identitySide.className).not.toMatch(/\bmin-w-0\b/);
     expect(identitySide.className).toMatch(/\bflex-wrap\b/);
+  });
+
+  it('names the tab strip for a screen reader', () => {
+    renderWs();
+    expect(screen.getByRole('tablist')).toHaveAccessibleName('Sections of this record');
   });
 });

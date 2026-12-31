@@ -3,7 +3,10 @@ import { render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 // #12601: the owner-scope fieldset depends on JWT claims, which only exist in
@@ -29,7 +32,7 @@ const { claims, orgState } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: () => claims.current };
+  return { ...actual, getJwtClaims: () => claims.current, useJwtClaims: () => ({ status: 'resolved', claims: claims.current }) };
 });
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector?: (s: typeof orgState.current) => unknown) =>

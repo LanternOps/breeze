@@ -2,14 +2,14 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceCard from './DeviceCard';
-import type { Device, DeviceStatus } from './DeviceList';
+import type { Device, DeviceStatus } from './deviceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
 }));
 
-const perms = vi.hoisted(() => ({ granted: new Set<string>(['remote:access']) }));
+const perms = vi.hoisted(() => ({ granted: new Set<string>() }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => perms.granted.has(`${r}:${a}`) }),
 }));
@@ -48,41 +48,68 @@ function openCardMenu(status: DeviceStatus, onAction = vi.fn()) {
   return { onAction };
 }
 
-const terminalBtn = () => screen.getByRole('button', { name: /remote terminal/i });
-const runScriptBtn = () => screen.getByRole('button', { name: /run script/i });
-const rebootBtn = () => screen.getByRole('button', { name: /^reboot/i });
+// #14316: the card draws the shared ActionMenu, as the table row does. A gated
+// item is `aria-disabled` (still reachable by the arrow keys) with its reason as
+// a visible second line, so the reason is part of its accessible name.
+const terminalBtn = () => screen.getByRole('menuitem', { name: /remote terminal/i });
+const runScriptBtn = () => screen.getByRole('menuitem', { name: /run script/i });
+const rebootBtn = () => screen.getByRole('menuitem', { name: /^reboot/i });
+const expectDisabled = (el: HTMLElement) => expect(el).toHaveAttribute('aria-disabled', 'true');
+const expectEnabled = (el: HTMLElement) => expect(el).not.toHaveAttribute('aria-disabled');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // Exercise status gates with permission for each command and removal.
+  perms.granted = new Set(['remote:access', 'scripts:execute', 'devices:execute', 'devices:delete']);
+  fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
+});
 
 // #2488: the grid DeviceCard menu previously had zero gating — Run Script fired
 // on decommissioned devices (reproducing #2426 in grid view) and Remote
 // Terminal fired doomed requests on offline devices.
 describe('DeviceCard action gating (#2488)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    perms.granted = new Set(['remote:access']);
-    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
-  });
-
   it('hides Remote Terminal without remote:access (the terminal session requires it)', () => {
-    perms.granted = new Set(['devices:read']);
+    perms.granted = new Set(['devices:read', 'scripts:execute']);
     openCardMenu('online');
     expect(runScriptBtn()).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /remote terminal/i })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /remote terminal/i })).toBeNull();
+  });
+
+  it.each([
+    ['wake', 'offline', 'wake'],
+    ['move-site', 'online', 'move-site'],
+    ['maintenance-on', 'online', 'maintenance'],
+    ['maintenance-off', 'maintenance', 'maintenance'],
+  ] as const)('dispatches %s and closes the menu without opening the card', (id, status, action) => {
+    perms.granted.add('devices:write');
+    const device: Device = { ...baseDevice, status,
+      wakeAvailability: { show: true, mode: 'always', state: 'ready', testWakeAllowed: false, flaggedTimeouts: false },
+    };
+    const onAction = vi.fn();
+    const onClick = vi.fn();
+    render(<DeviceCard device={device} onClick={onClick} onAction={onAction} />);
+    fireEvent.click(screen.getByTestId(`device-${device.id}-actions-menu`));
+    const item = document.querySelector(`[data-device-action="${id}"]`)!;
+    fireEvent.click(item);
+    expect(onAction).toHaveBeenCalledWith(action, device);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(item).not.toBeInTheDocument();
   });
 
   it('online device: all command actions are enabled', () => {
     openCardMenu('online');
-    expect(terminalBtn()).toBeEnabled();
-    expect(runScriptBtn()).toBeEnabled();
-    expect(rebootBtn()).toBeEnabled();
+    expectEnabled(terminalBtn());
+    expectEnabled(runScriptBtn());
+    expectEnabled(rebootBtn());
   });
 
   it('offline device: Remote Terminal (live session) is disabled; queued commands stay enabled', () => {
     const { onAction } = openCardMenu('offline');
 
-    expect(terminalBtn()).toBeDisabled();
+    expectDisabled(terminalBtn());
     // Queued commands run on reconnect, so offline devices keep them.
-    expect(runScriptBtn()).toBeEnabled();
-    expect(rebootBtn()).toBeEnabled();
+    expectEnabled(runScriptBtn());
+    expectEnabled(rebootBtn());
 
     // The real failure mode is a disabled gate that still dispatches.
     fireEvent.click(terminalBtn());
@@ -104,10 +131,10 @@ describe('DeviceCard action gating (#2488)', () => {
     'Remote Terminal on a %s device is disabled and names the actual status',
     (status, expectedTitle) => {
       openCardMenu(status);
-      // `disabled` and `title` come from independent expressions, so assert
-      // both — the tooltip alone does NOT imply the gate is actually applied.
-      expect(terminalBtn()).toBeDisabled();
-      expect(terminalBtn()).toHaveAttribute('title', expectedTitle);
+      // The gate and the reason come from independent fields, so assert
+      // both: the reason alone does NOT imply the gate is actually applied.
+      expectDisabled(terminalBtn());
+      expect(terminalBtn()).toHaveTextContent(expectedTitle);
     },
   );
 
@@ -120,27 +147,27 @@ describe('DeviceCard action gating (#2488)', () => {
     (status) => {
       const { onAction } = openCardMenu(status);
 
-      expect(runScriptBtn()).toBeEnabled();
-      expect(rebootBtn()).toBeEnabled();
+      expectEnabled(runScriptBtn());
+      expectEnabled(rebootBtn());
 
       fireEvent.click(rebootBtn());
       expect(onAction).toHaveBeenCalledWith('reboot', expect.objectContaining({ status }));
     },
   );
 
-  it('an enabled action carries no tooltip', () => {
+  it('an enabled action carries no reason line', () => {
     openCardMenu('online');
-    for (const btn of [terminalBtn(), runScriptBtn(), rebootBtn()]) {
-      expect(btn).not.toHaveAttribute('title');
-    }
+    expect(terminalBtn()).toHaveAccessibleName('Remote Terminal');
+    expect(runScriptBtn()).toHaveAccessibleName('Run script');
+    expect(rebootBtn()).toHaveAccessibleName('Reboot');
   });
 
   it('decommissioned device: queued commands + live session all disabled and do not dispatch', () => {
     const { onAction } = openCardMenu('decommissioned');
 
-    expect(runScriptBtn()).toBeDisabled();
-    expect(rebootBtn()).toBeDisabled();
-    expect(terminalBtn()).toBeDisabled();
+    expectDisabled(runScriptBtn());
+    expectDisabled(rebootBtn());
+    expectDisabled(terminalBtn());
 
     fireEvent.click(runScriptBtn());
     fireEvent.click(rebootBtn());
@@ -171,47 +198,36 @@ describe('DeviceCard action gating (#2488)', () => {
 });
 
 // #2630: a `title` never renders on touch, and a `disabled` button is removed
-// from the tab order — so for a keyboard or screen-reader user the reason was
-// literally unreachable. The reason is therefore also visible text, wired to the
-// disabled control via aria-describedby (pattern: QuoteActions, #1975).
+// from the tab order, so for a keyboard or screen-reader user the reason was
+// unreachable. In the shared menu a gated item stays in the arrow-key order
+// (`aria-disabled`, not `disabled`) and shows its reason as visible text inside
+// the item, which is also read as part of its name (#14316).
 describe('DeviceCard disabled-action reason is reachable without hover (#2630)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
-  });
-
-  const hint = () => screen.queryByTestId(`device-${baseDevice.id}-action-gate-hint`);
-
-  it('online device: no gate, so no hint and no description on any action', () => {
+  it('online device: no gate, so no reason on any action', () => {
     openCardMenu('online');
-    expect(hint()).toBeNull();
-    expect(terminalBtn()).not.toHaveAttribute('aria-describedby');
-    expect(runScriptBtn()).not.toHaveAttribute('aria-describedby');
+    expect(terminalBtn()).toHaveAccessibleName('Remote Terminal');
+    expect(runScriptBtn()).toHaveAccessibleName('Run script');
   });
 
-  it('offline device: hint names the reason AND scopes it to the live session only', () => {
+  it('offline device: the reason is on the live-session action only, and the arrow keys reach it', () => {
     openCardMenu('offline');
+    expect(terminalBtn()).toHaveAccessibleName(/Device is offline/);
+    expect(terminalBtn()).not.toBeDisabled();
+    // Run Script still runs (queued), so it carries no reason.
+    expect(runScriptBtn()).toHaveAccessibleName('Run script');
 
-    const el = hint();
-    expect(el).not.toBeNull();
-    expect(el).toHaveTextContent('Device is offline');
-    // Must not read as though everything is blocked — Run Script and Reboot are
-    // still enabled here, and saying otherwise would teach the false premise.
-    expect(el).toHaveTextContent(/Remote Terminal needs a connected agent/i);
-
-    expect(terminalBtn()).toHaveAttribute('aria-describedby', el!.id);
-    expect(runScriptBtn()).not.toHaveAttribute('aria-describedby');
+    const items = screen.getAllByRole('menuitem');
+    const terminalAt = items.indexOf(terminalBtn());
+    items[0].focus();
+    for (let i = 0; i < terminalAt; i += 1) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(terminalBtn()).toHaveFocus();
   });
 
-  it('decommissioned device: hint covers all commands and every disabled action points at it', () => {
+  it('decommissioned device: every gated command states why', () => {
     openCardMenu('decommissioned');
-
-    const el = hint();
-    expect(el).toHaveTextContent('Device is removed');
-    expect(el).toHaveTextContent(/no agent to run commands/i);
-
     for (const btn of [terminalBtn(), runScriptBtn(), rebootBtn()]) {
-      expect(btn).toHaveAttribute('aria-describedby', el!.id);
+      expectDisabled(btn);
+      expect(btn).toHaveAccessibleName(/Device is removed/);
     }
   });
 });

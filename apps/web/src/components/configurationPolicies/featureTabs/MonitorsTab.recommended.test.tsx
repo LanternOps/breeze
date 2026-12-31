@@ -6,7 +6,7 @@ import MonitorsTab from './MonitorsTab';
 import type { FeatureLink, FeatureTabProps } from './types';
 
 const { fetchMock, saveMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), saveMock: vi.fn() }));
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: fetchMock }));
 vi.mock('./useFeatureLink', () => ({ useFeatureLink: () => ({
   save: saveMock, remove: vi.fn(), saving: false, error: undefined, clearError: vi.fn(),
 }) }));

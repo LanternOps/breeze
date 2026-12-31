@@ -24,6 +24,7 @@ export const EXECUTION_REFUSED_FIELDS: readonly string[] = [
   'hostsWorkloads',
   'workloadRuntimes',
   'logShippingFailing',
+  'hasBrokenInstall',
 ];
 
 const REFUSED = new Set(EXECUTION_REFUSED_FIELDS);

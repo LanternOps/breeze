@@ -487,13 +487,13 @@ describe('platform admin actions (spec §9.1 kill switch)', () => {
   it('unsuspend returns the row to provisioning when it has no provider object, else pending', async () => {
     rows.push([{ id: DOMAIN_ID, providerDomainId: null }]);
     rows.push([{ id: DOMAIN_ID, status: 'provisioning' }]);
-    await unsuspendSendingDomain(DOMAIN_ID);
+    expect(await unsuspendSendingDomain(DOMAIN_ID)).toBe('provisioning');
     expect(updates.at(-1)).toMatchObject({ status: 'provisioning' });
 
     updates.length = 0; rows.length = 0;
     rows.push([{ id: DOMAIN_ID, providerDomainId: 'pd-1' }]);
     rows.push([{ id: DOMAIN_ID, status: 'pending' }]);
-    await unsuspendSendingDomain(DOMAIN_ID);
+    expect(await unsuspendSendingDomain(DOMAIN_ID)).toBe('pending');
     expect(updates.at(-1)).toMatchObject({ status: 'pending' });
   });
 

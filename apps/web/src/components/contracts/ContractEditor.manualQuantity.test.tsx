@@ -11,6 +11,8 @@ import { showToast } from '../shared/Toast';
 // raw Zod text "Manual quantity: must be a 2-decimal money string". The form now
 // checks the shared grammar inline and maps a server field error onto the field.
 
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(

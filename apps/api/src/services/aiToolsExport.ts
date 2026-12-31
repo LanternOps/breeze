@@ -184,6 +184,7 @@ export function registerExportTools(aiTools: Map<string, AiTool>): void {
           runTargets: runTargets && runTargets.length > 0 ? [...runTargets] : null,
           siteId: typeof input.siteId === 'string' ? input.siteId : null,
           pageSize: EXPORT_PAGE_SIZE,
+          maxRows,
           exportGrants: grants,
           notes,
         });

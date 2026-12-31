@@ -22,6 +22,7 @@ import {
   canAccessAlertRuleTargets,
   canAccessTemplateDependents,
   legacyRuleTarget,
+  readableAlertRulesBySiteScope,
 } from './siteScope';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -50,6 +51,28 @@ describe('alert-template site-scope helpers', () => {
     selectQueue.push([{ id: 'device-a', orgId: ORG_ID, siteId: ALLOWED_SITE }]);
     await expect(canAccessAlertRuleTargets(restricted as any, ORG_ID, 'device', ['device-a'], true)).resolves.toBe(true);
     await expect(canAccessAlertRuleTargets({ allowedSiteIds: undefined } as any, ORG_ID, 'org', [], true)).resolves.toBe(true);
+  });
+
+  it('lists a rule whose stored secondary target id differs from the database spelling only in case', async () => {
+    const PRIMARY = '44444444-4444-4444-8444-44444444abcd';
+    const SECONDARY = '55555555-5555-4555-8555-55555555abcd';
+    const rule = {
+      targetType: 'device',
+      targetId: PRIMARY,
+      overrideSettings: { targets: { type: 'device', ids: [PRIMARY, SECONDARY.toUpperCase()] } },
+    };
+    const restricted = { allowedSiteIds: [ALLOWED_SITE] };
+    // Postgres resolves either spelling and returns the canonical lowercase id.
+    const resolved = [
+      { id: PRIMARY, orgId: ORG_ID, siteId: ALLOWED_SITE },
+      { id: SECONDARY, orgId: ORG_ID, siteId: ALLOWED_SITE },
+    ];
+    selectQueue.push(resolved);
+    await expect(canAccessAlertRuleTargets(
+      restricted as any, ORG_ID, 'device', [PRIMARY, SECONDARY.toUpperCase()], false,
+    )).resolves.toBe(true);
+    selectQueue.push(resolved);
+    await expect(readableAlertRulesBySiteScope(restricted as any, ORG_ID, [rule])).resolves.toEqual([true]);
   });
 
   it('fails closed on a nullable partner-owned group target', async () => {

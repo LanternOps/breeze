@@ -109,8 +109,8 @@ func applySystemStateValidation(result *ValidationResult, state SystemStateOutco
 }
 
 // checkNetwork tests basic network connectivity by trying to resolve
-// and dial a well-known host.
-func checkNetwork() bool {
+// and dial a well-known host. A var like runServiceProbeCommand, for tests.
+var checkNetwork = func() bool {
 	conn, err := net.DialTimeout("tcp", "dns.google:443", 5*time.Second)
 	if err != nil {
 		slog.Warn("bmr: network check failed", "error", err.Error())

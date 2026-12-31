@@ -12,16 +12,26 @@ const TROUBLESHOOTING_URL = 'https://docs.breezermm.com/backup/troubleshooting/#
 type DisplayCategory = BackupFailureCategory | 'skipped';
 
 const CATEGORY_TONE: Record<DisplayCategory, string> = {
-  device_offline: 'border-destructive/30 bg-destructive/10 text-destructive',
-  timeout: 'border-destructive/30 bg-destructive/10 text-destructive',
-  storage: 'border-destructive/30 bg-destructive/10 text-destructive',
-  staging_volume_low: 'border-destructive/30 bg-destructive/10 text-destructive',
-  agent: 'border-destructive/30 bg-destructive/10 text-destructive',
-  configuration: 'border-destructive/30 bg-destructive/10 text-destructive',
-  source_access: 'border-warning/40 bg-warning/10 text-warning',
+  device_offline: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  timeout: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  storage: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  staging_volume_low: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  device_disk_low: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  agent: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  configuration: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+  source_access: 'border-warning/40 bg-warning/10 text-warning-ink',
   cancelled: 'border-border bg-muted text-muted-foreground',
   skipped: 'border-border bg-muted text-muted-foreground',
-  unknown: 'border-destructive/30 bg-destructive/10 text-destructive',
+  unknown: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
+};
+
+// Causes whose own name replaces the category's on the badge, and in which
+// category. #13804: a run ended by the agent's own update is a cancel, but
+// "Cancelled" reads as if someone stopped it. A lost shadow copy stops the whole
+// run, but "Files could not be read" reads as if single files were locked.
+const CAUSES_WITH_LABEL: Partial<Record<BackupFailureCause, DisplayCategory>> = {
+  agent_restarted: 'cancelled',
+  shadow_copy_lost: 'source_access',
 };
 
 /** The muted "what this means and where to read more" lines under a category. */
@@ -69,6 +79,9 @@ export default function BackupFailureCategoryBadge({
   const hint = cause && !isSkipped
     ? t(/* i18n-dynamic */ `failureCause.${cause}.hint`)
     : t(/* i18n-dynamic */ `failureCategory.${display}.hint`);
+  const label = cause && CAUSES_WITH_LABEL[cause] === display
+    ? t(/* i18n-dynamic */ `failureCause.${cause}.label`)
+    : t(/* i18n-dynamic */ `failureCategory.${display}.label`);
 
   const badge = (
     <span
@@ -81,7 +94,7 @@ export default function BackupFailureCategoryBadge({
         CATEGORY_TONE[display],
       )}
     >
-      {t(/* i18n-dynamic */ `failureCategory.${display}.label`)}
+      {label}
     </span>
   );
   if (!showHint) return badge;

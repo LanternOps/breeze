@@ -21,6 +21,7 @@
  *
  * Documented leniencies (do NOT rely on these in src/ production code):
  *  - Font property *writes* are accepted before sync (Office.js queues them too)
+ *  - Shape.id and Shape.name are readable without load()
  *  - load() calls are recorded (state.loadCalls) but NOT enforced: a read is gated on
  *    sync() having hydrated it, not on a matching load() (same stance as the Excel/Word
  *    mocks — all current executors load() correctly).
@@ -38,7 +39,13 @@ export type FontPatch = {
 };
 
 /** Seed-state for a single shape on a slide. */
+let shapeIdCounter = 0;
+
 export class MockShapeState {
+  /** Stable per-shape id (PowerPoint.Shape.id). */
+  readonly id: string = `shape-${(shapeIdCounter += 1)}`;
+  /** Shape name as PowerPoint shows it in the selection pane. */
+  name: string;
   /** Whether this shape carries a text frame at all (e.g. a picture has none). */
   hasTextFrame: boolean;
   /** The shape's text (empty string ⇒ textFrame.hasText === false). */
@@ -48,6 +55,7 @@ export class MockShapeState {
   constructor(text = '', hasTextFrame = true) {
     this.text = text;
     this.hasTextFrame = hasTextFrame;
+    this.name = `Shape ${shapeIdCounter}`;
   }
 }
 
@@ -261,6 +269,14 @@ class MockShape {
   load(props: unknown): this {
     this.ctx.state.loadCalls.push({ target: 'shape', props });
     return this;
+  }
+  /** Leniency: readable without load(). */
+  get id(): string {
+    return this.state.id;
+  }
+  /** Leniency: readable without load(). */
+  get name(): string {
+    return this.state.name;
   }
 }
 

@@ -59,6 +59,13 @@ export interface EdrCapabilities {
   estimatedCalls?: { perTenantDetection: number; perTenantInventory: number; perConnectionOverhead: number };
   /** Open detections re-read per mapped tenant per inventory run. Default 20; only read when `detectionStatusModel === 'reread_open_on_inventory'`. */
   rereadOpenPerRun?: number;
+  /** Opt-in. The adapter may return `kind: 'closed'` from `rereadDetectionStatus`. Default false: such updates are dropped and logged. */
+  closesAbsentDetections?: boolean;
+  /**
+   * Opt-in. A budget shared by EVERY connection of this provider on this deployment (one Redis per
+   * region), for a vendor that also meters per calling IP. Checked in addition to `requestBudget`.
+   */
+  providerBudget?: { perSecond?: number; perMinute?: number; perHour?: number; perDay?: number };
 }
 
 export interface VendorEdrTenant {
@@ -113,8 +120,9 @@ export interface EdrDetectionRef {
   groupKey: string | null;
 }
 
-/** The vendor's current verdict for one re-read detection row. */
-export interface EdrDetectionStatusUpdate {
+/** The vendor's current record of one re-read detection row. */
+export interface EdrDetectionFullUpdate {
+  kind?: 'full';
   vendorDetectionId: string;
   vendorKind: EdrVendorKind;
   status: EdrDetectionStatus;
@@ -124,6 +132,23 @@ export interface EdrDetectionStatusUpdate {
   resolvedAt: Date | null;
   lastVendorUpdateAt: Date | null;
 }
+
+/**
+ * The object is no longer open at the vendor, and the vendor has no record to read a severity from:
+ * the row closes and keeps the severity it had. Only from an adapter that declares
+ * `capabilities.closesAbsentDetections`.
+ */
+export interface EdrDetectionClosedUpdate {
+  kind: 'closed';
+  vendorDetectionId: string;
+  vendorKind: EdrVendorKind;
+  status: 'resolved';
+  vendorStatus: string;
+  resolvedAt: Date;
+}
+
+/** What a re-read established about one detection row. */
+export type EdrDetectionStatusUpdate = EdrDetectionFullUpdate | EdrDetectionClosedUpdate;
 
 export interface EdrDetectionPage {
   detections: VendorEdrDetection[];
@@ -246,7 +271,10 @@ export interface EdrProviderAdapter {
   listDetections(ctx: EdrAdapterContext, tenant: VendorEdrTenantRef, cursor: string | null, now: Date): Promise<EdrDetectionPage>;
   /**
    * Present iff `detectionStatusModel === 'reread_open_on_inventory'`. Read-only vendor calls. Returns
-   * updates ONLY for refs the vendor still knows: a ref it cannot find is omitted and never closed.
+   * updates only for refs whose current state the adapter can establish: a `full` update from a vendor
+   * record, or (only when `capabilities.closesAbsentDetections`) a `closed` update when the adapter has
+   * affirmative, adapter-documented evidence that the object is no longer open. A ref whose state cannot
+   * be established is omitted and never closed.
    * ALL-OR-NOTHING per tenant like `listEndpoints`: a failure throws.
    */
   rereadDetectionStatus?(ctx: EdrAdapterContext, tenant: VendorEdrTenantRef, refs: EdrDetectionRef[]): Promise<EdrDetectionStatusUpdate[]>;

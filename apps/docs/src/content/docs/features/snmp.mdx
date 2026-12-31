@@ -13,11 +13,11 @@ The system supports SNMP v1, v2c, and v3 (including SNMPv3 authentication and pr
 
 ## In the console
 
-SNMP is managed from **Network** in the sidebar (`/monitoring`; called **Monitoring** before v0.114.0) and from the Network Discovery page. Printers monitored this way also get their own supplies and page-count view; see [Printer Supplies and Usage](/features/printer-supplies/):
+SNMP is managed from **Fleet → Network** (`/monitoring`; called **Monitoring** before v0.114.0) and from the Network Discovery page. Printers monitored this way also get their own supplies and page-count view; see [Printer Supplies and Usage](/features/printer-supplies/):
 
-- **Monitoring > SNMP Templates tab** lists built-in and custom OID templates. **Add template** lets you name a template and add the OIDs to poll (name, OID, data type). Custom templates can be edited or deleted; built-in templates cannot.
-- **Monitoring > Assets tab** lists every asset with SNMP configured, showing its version, polling interval, last-polled time, and status (online/warning/offline). Each row can pause or resume polling.
-- To enable SNMP on a new asset, go to **Network Discovery** (`/discovery`), open the asset's detail view, and use its Monitoring section's **Enable Monitoring** form: pick the SNMP version, enter credentials (community string for v1/v2c, or username/auth/priv protocol and passwords for v3), choose a template, and set the polling interval.
+- **Fleet → Network → SNMP Templates** tab lists built-in and custom OID templates. **Add template** lets you name a template and add the OIDs to poll (name, OID, data type). Custom templates can be edited or deleted. A built-in template opens to be read; **Make a copy** fills a new custom template with its OIDs and their settings. With all organizations selected, the editor asks which organization a new template belongs to. Opening another template with unsaved changes asks first. The OID browser shows up to 25 matches and says how many there are.
+- **Fleet → Network → Assets** tab lists every asset with SNMP configured, showing its version, polling interval, last-polled time, and collection state. The tiles **Configured**, **Active**, **Paused** and **SNMP Warnings** each list the assets they count; the list can also be searched and filtered by type and status, a click on a column heading sorts it, and the filters and the order stay in the address. **SNMP Warnings** counts every asset whose polling fails, also one with no template or with no agent at its site. The asset's name opens its page. **Open Web UI** on a row opens the asset's own web page, or says that the network scan found none, and the row menu opens its page or its monitoring settings, pauses or resumes polling, and disables SNMP monitoring (after a question that names the asset and its address).
+- To enable SNMP on a new asset, go to **Fleet → Network Discovery** (`/discovery`), open the asset, and use the Monitoring section of its settings: the **Enable Monitoring** form lets you pick the SNMP version, enter credentials (community string for v1/v2c, or username/auth/priv protocol and passwords for v3), choose a template, and set the polling interval.
 
 ## Key Concepts
 
@@ -423,7 +423,7 @@ The response includes per-OID validation results:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| **GET** | `/monitoring/assets` | List monitored assets with SNMP status |
+| **GET** | `/monitoring/assets` | List monitored assets with SNMP status (`?orgId=&siteId=&includeUnconfigured=`) |
 | **GET** | `/monitoring/assets/:id` | Get asset detail with recent metrics |
 | **PUT** | `/monitoring/assets/:id/snmp` | Create or replace SNMP configuration for an asset |
 | **PATCH** | `/monitoring/assets/:id/snmp` | Partially update SNMP configuration |
@@ -470,7 +470,7 @@ Verify the template is assigned to the SNMP device by checking the `templateId` 
 This is expected behavior. The SNMP retention worker prunes metrics older than the configured retention period (default: 7 days). The retention job runs every 6 hours. If you need longer retention, this must be configured at the worker level.
 
 **Built-in template cannot be modified.**
-Built-in templates are read-only. To customize a built-in template, create a new custom template with the desired OIDs. You can use the OID browser (`GET /snmp/oids/browse`) to find and copy OIDs from existing templates.
+Built-in templates are read-only. To customize one, open it under **Fleet → Network → SNMP Templates**, choose **Make a copy** and change the copy. You can use the OID browser (`GET /snmp/oids/browse`) to find and copy OIDs from existing templates.
 
 **A metric value reads as a run of hex digits.**
 Some devices answer bridge, forwarding-table, or LLDP OIDs with a raw MAC address or another binary payload rather than readable text. Breeze stores those as a lowercase hex string (for example `788a20c3d4e1`) so the reading is kept rather than mangled. On agents older than v0.107.0 a single such value could fail the whole poll batch for that device -- the device looked like it had simply stopped reporting. If a device's SNMP metrics went blank and never came back, upgrade its agent.

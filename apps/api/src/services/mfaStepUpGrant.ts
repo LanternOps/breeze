@@ -84,6 +84,11 @@ export type StepUpOperation =
   // only accepts enabled=true. Turning it OFF is a kill switch and needs no
   // step-up.
   | 'pre_assignment_enable'
+  // Turning ON holding-area triage by technicians limited to selected orgs
+  // (#8318 §9, wave H): it widens who sees and assigns the partner's parked
+  // devices. Bound to the partner; the resource schema only accepts
+  // enabled=true. Turning it OFF only narrows, so it needs no step-up.
+  | 'holding_area_technician_access_enable'
   // Minting or rotating a holding-area deploy key (#8318 wave D-1): each opens
   // a new way for devices to enroll into the partner's holding area. Mint is
   // bound to { partnerId, imageLabel }; rotate to { partnerId, deployKeyId }
@@ -197,7 +202,26 @@ export type StepUpOperation =
   // to the exact { orgId, opKey, attempts (id, kind, adverse time), reason }
   // the person was shown (wispAcknowledgeResourceDigest), so a grant can never
   // acknowledge an attempt the page did not show. Single-use, default TTL.
-  | 'wisp_acknowledge_failures';
+  | 'wisp_acknowledge_failures'
+  // Revealing a device's disk-encryption recovery key
+  // (middleware/provenSecondFactor.ts). Bound by resourceDigest to
+  // { deviceId, keyId }: one grant reveals one key, once. Validated before
+  // the route's limits and spent immediately before the key is decrypted.
+  | 'recovery_key_reveal'
+  // Minting a bare-metal recovery credential that is shown to the person: a
+  // recovery token or a recovery (with its one-time code) for one snapshot,
+  // or a fresh code for one existing recovery. Bound by resourceDigest to the
+  // kind of credential AND its target (recoveryCredentialMintResourceDigest),
+  // so a grant for one never mints another. Spent immediately before the
+  // credential is created.
+  | 'recovery_credential_mint'
+  // Moving a partner team member into one of the partner's organizations
+  // (#12683, spec 2026-11-28 D2/D6): it ends a partner identity, signs the
+  // person out everywhere and revokes their human API keys, and no single call
+  // undoes it. Bound by resourceDigest to the exact { userId, orgId, roleId,
+  // siteIds } the operator confirmed (userMoveOrgResourceDigest), so a grant
+  // can never move another person, or into another org, role or site set.
+  | 'user_move_org';
 
 export interface StepUpGrant {
   id: string;
@@ -415,6 +439,31 @@ export function moveOrgResourceDigest(input: {
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
+/**
+ * Canonical digest for a member move into an organization (#12683 spec D2).
+ * Ids are canonicalized; `siteIds` is de-duplicated and sorted, and `null`
+ * (or absent) means every site of the org, so the mint route and the move
+ * route hash the same bytes for the same intent in any order or case.
+ */
+export function userMoveOrgResourceDigest(input: {
+  userId: string;
+  orgId: string;
+  roleId: string;
+  siteIds?: readonly string[] | null;
+}): `sha256:${string}` {
+  const siteIds = input.siteIds == null
+    ? null
+    : [...new Set(canonicalIds(input.siteIds))].sort();
+  const canonical = JSON.stringify({
+    kind: 'user_move_org',
+    orgId: canonicalId(input.orgId),
+    roleId: canonicalId(input.roleId),
+    siteIds,
+    userId: canonicalId(input.userId),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
 export interface ParkedAssignResource {
   deviceId: string;
   targetOrgId: string;
@@ -442,6 +491,12 @@ export function parkedBulkAssignResourceDigest(items: readonly ParkedAssignResou
     .map((item) => ({ deviceId: canonicalId(item.deviceId), targetOrgId: canonicalId(item.targetOrgId), targetSiteId: canonicalId(item.targetSiteId) }))
     .sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   const canonical = JSON.stringify({ kind: 'parked_device_assign_bulk', items: sorted });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/** Binding for turning ON holding-area triage by technicians for one partner (#8318 §9). */
+export function holdingAreaTechnicianAccessEnableResourceDigest(input: { partnerId: string }): `sha256:${string}` {
+  const canonical = JSON.stringify({ kind: 'holding_area_technician_access_enable', partnerId: canonicalId(input.partnerId), enabled: true });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
@@ -526,7 +581,34 @@ export interface ScriptLaneWideningDelta {
   unattendedAllowedClasses: string[];
   maxUnattendedPerHour: number;
   protectedResourcesEmptied: boolean;
+  /**
+   * The protected resources the save leaves in force. Hashed trimmed, de-
+   * duplicated and sorted per list, so a grant minted for one resulting set
+   * never redeems for a save that keeps a different one.
+   */
+  protectedResources: {
+    services: string[];
+    paths: string[];
+    registryKeys: string[];
+    deviceTags: string[];
+  };
   proposingEnabled: boolean;
+}
+
+/** The four protected-resource lists for a widening delta, from a stored or submitted value that may be null or partial. */
+export function wideningProtectedResources(
+  pr: Partial<ScriptLaneWideningDelta['protectedResources']> | null | undefined,
+): ScriptLaneWideningDelta['protectedResources'] {
+  return {
+    services: [...(pr?.services ?? [])],
+    paths: [...(pr?.paths ?? [])],
+    registryKeys: [...(pr?.registryKeys ?? [])],
+    deviceTags: [...(pr?.deviceTags ?? [])],
+  };
+}
+
+function canonicalEntries(entries: readonly string[] | undefined): string[] {
+  return [...new Set((entries ?? []).map((entry) => entry.trim()).filter((entry) => entry.length > 0))].sort();
 }
 
 /**
@@ -544,6 +626,12 @@ function canonicalWidening(widening: ScriptLaneWideningDelta | undefined) {
     unattendedAllowedClasses: [...widening.unattendedAllowedClasses].sort(),
     maxUnattendedPerHour: widening.maxUnattendedPerHour,
     protectedResourcesEmptied: widening.protectedResourcesEmptied,
+    protectedResources: {
+      services: canonicalEntries(widening.protectedResources?.services),
+      paths: canonicalEntries(widening.protectedResources?.paths),
+      registryKeys: canonicalEntries(widening.protectedResources?.registryKeys),
+      deviceTags: canonicalEntries(widening.protectedResources?.deviceTags),
+    },
     proposingEnabled: widening.proposingEnabled,
   };
 }
@@ -810,6 +898,40 @@ export function wispAcknowledgeResourceDigest(input: {
 /** Code-unit order, independent of locale. */
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** `recovery_key_reveal` binding: one device and one of its escrowed keys. */
+export interface RecoveryKeyRevealResource {
+  deviceId: string;
+  keyId: string;
+}
+
+/** `recovery_credential_mint` binding: the kind of credential and its target. */
+export type RecoveryCredentialMintResource =
+  | { kind: 'bmr_token'; snapshotId: string }
+  | { kind: 'bmr_recovery'; snapshotId: string }
+  | { kind: 'bmr_recovery_code'; recoveryId: string };
+
+/** Canonical digest for a `recovery_key_reveal` grant. Both ids are uuid-typed at the source. */
+export function recoveryKeyRevealResourceDigest(input: RecoveryKeyRevealResource): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'recovery_key_reveal',
+    deviceId: canonicalId(input.deviceId),
+    keyId: canonicalId(input.keyId),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Canonical digest for a `recovery_credential_mint` grant. The credential kind
+ * is part of the digest, so a grant minted for a recovery token on a snapshot
+ * cannot create a recovery on the same snapshot, and the reverse.
+ */
+export function recoveryCredentialMintResourceDigest(input: RecoveryCredentialMintResource): `sha256:${string}` {
+  const canonical = input.kind === 'bmr_recovery_code'
+    ? JSON.stringify({ kind: input.kind, recoveryId: canonicalId(input.recoveryId) })
+    : JSON.stringify({ kind: input.kind, snapshotId: canonicalId(input.snapshotId) });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 export function passkeyRemovalResourceDigest(passkeyId: string): `sha256:${string}` {

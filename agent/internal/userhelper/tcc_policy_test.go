@@ -11,7 +11,7 @@ import (
 // desktop helper may prompt or report the remote-desktop permission.
 func TestTCCLoopPolicyFor(t *testing.T) {
 	desktop := tccLoopPolicyFor(ipc.HelperBinaryDesktopHelper, false)
-	if !desktop.requestScreenRecording || !desktop.promptAccessibility || !desktop.reportRemoteDesktop || !desktop.diagnoseDenial {
+	if !desktop.requestScreenRecording || !desktop.promptAccessibility || !desktop.reportRemoteDesktop || !desktop.needsScreenAndInput || !desktop.diagnoseDenial {
 		t.Fatalf("desktop helper policy = %+v, want prompts, remote-desktop reporting and denial diagnosis allowed", desktop)
 	}
 	for _, kind := range []string{ipc.HelperBinaryUserHelper, "", "something-else"} {

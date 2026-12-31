@@ -21,6 +21,12 @@ vi.mock('./peripheralLinkReconcileTrigger', async (importOriginal) => {
   return { ...original, schedulePeripheralLinkReconcile: peripheralMock };
 });
 
+// This suite pins other checks; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -55,8 +61,7 @@ const EXISTING = {
 
 function chain(rows: unknown[]) {
   const c: any = {};
-  for (const m of ['from', 'where', 'set', 'values', 'innerJoin', 'orderBy']) c[m] = vi.fn(() => c);
-  c.limit = vi.fn(() => Promise.resolve(rows));
+  for (const m of ['from', 'where', 'set', 'values', 'innerJoin', 'orderBy', 'limit', 'for']) c[m] = vi.fn(() => c);
   c.returning = vi.fn(() => Promise.resolve(rows));
   c.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
   return c;
@@ -87,6 +92,16 @@ describe('updateAssignment', () => {
     expect(setArg).not.toHaveProperty('configPolicyId');
     expect(setArg).not.toHaveProperty('level');
     expect(setArg).not.toHaveProperty('targetId');
+  });
+
+  it('reads the row it compares under a row lock, so a concurrent edit cannot change it before the write', async () => {
+    const selectChain = chain([EXISTING]);
+    vi.mocked(db.select).mockReturnValue(selectChain);
+    vi.mocked(db.update).mockReturnValue(chain([{ ...EXISTING, priority: 12 }]));
+
+    await updateAssignment(ASSIGNMENT_ID, POLICY_ID, { priority: 12 });
+
+    expect(selectChain.for).toHaveBeenCalledWith('update');
   });
 
   it('updateAssignment returns null for another policy\'s row', async () => {

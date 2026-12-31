@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 import { closeDb } from '../src/db';
-import { rollupDeviceMetricsRange } from '../src/services/metricRollups';
+import { writeRollups } from '../src/services/metricsStore';
 import { parseMetricRollupBackfillArgs } from './metric-rollup-backfill.lib';
 
 async function main(): Promise<void> {
@@ -18,16 +18,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  // No context wrap (#4276): rollupDeviceMetricsRange owns one short-lived
+  // No context wrap (#4276): the rollup pass owns one short-lived
   // labeled context per statement, and each escapes any ambient context — an
   // outer wrap here would do no work, just pin an idle-in-transaction
   // connection for the whole (up to 31-day) pass, and a mid-pass
   // idle_in_transaction_session_timeout would fail the script on COMMIT after
   // every inner statement had already committed.
-  const result = await rollupDeviceMetricsRange({
-    orgId: options.orgId,
-    from: options.from,
-    to: options.to,
+  const result = await writeRollups(options.orgId, { from: options.from, to: options.to }, {
     expectedSampleSeconds: options.expectedSampleSeconds,
   });
 

@@ -181,6 +181,8 @@ describe('DR reconciliation authorization against real PostgreSQL', () => {
     if (!plan) throw new Error('DR plan fixture insert failed');
 
     const principalId = crypto.randomUUID();
+    const commandId = crypto.randomUUID();
+    const deviceId = crypto.randomUUID();
     const [execution] = await testDb.insert(drExecutions).values({
       planId: plan.id,
       orgId: org.id,
@@ -194,14 +196,15 @@ describe('DR reconciliation authorization against real PostgreSQL', () => {
       results: {
         plannedGroups: [{ groupId: 'group-1', deviceCount: 1 }],
         groupResults: [],
+        queuedCommands: [{ groupId: 'group-1', deviceId, commandId }],
       },
     }).returning({ id: drExecutions.id });
     if (!execution) throw new Error('DR execution fixture insert failed');
 
     await withSystemDbAccessContext(() => handleDrCommandResult({
-      commandId: crypto.randomUUID(),
+      commandId,
       commandType: 'vm_restore_from_backup',
-      deviceId: crypto.randomUUID(),
+      deviceId,
       status: 'completed',
       result: { ok: true },
       payload: { drExecutionId: execution.id, drGroupId: 'group-1' },
@@ -209,6 +212,7 @@ describe('DR reconciliation authorization against real PostgreSQL', () => {
 
     const [after] = await testDb.select().from(drExecutions).where(eq(drExecutions.id, execution.id));
     expect(after).toMatchObject({
+      status: 'completed',
       authorizationPrincipalKind: 'api_key',
       authorizationPrincipalId: principalId,
       authorizationGrantRevision: 'durable-grant-revision',

@@ -17,7 +17,7 @@ vi.mock('../../services', () => ({}));
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'limit', 'returning', 'values', 'set', 'orderBy', 'innerJoin']) {
+  for (const method of ['from', 'where', 'limit', 'returning', 'values', 'set', 'orderBy', 'innerJoin', 'leftJoin', 'groupBy']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
@@ -53,6 +53,7 @@ vi.mock('../../db', () => ({
 }));
 
 vi.mock('../../db/schema', () => ({
+  organizations: { id: 'organizations.id', name: 'organizations.name' },
   backupProfiles: {
     id: 'backup_profiles.id',
     orgId: 'backup_profiles.org_id',
@@ -132,6 +133,19 @@ function partnerAuth(orgAccess: 'all' | 'selected'): AuthState {
 describe('backup profiles routes', () => {
   let app: Hono;
 
+  it.each([
+    ['GET', '/backup/profiles/0c1fc9b7-', 'id'],
+    ['PATCH', '/backup/profiles/0c1fc9b7-', 'id'],
+    ['DELETE', '/backup/profiles/0c1fc9b7-', 'id'],
+  ])('rejects a malformed path ID on %s %s', async (method, path, field) => {
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { [field]: [expect.any(String)] } },
+    });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();
@@ -152,6 +166,38 @@ describe('backup profiles routes', () => {
     app = new Hono();
     app.use('*', authMiddleware as any);
     app.route('/backup', profilesRoutes);
+  });
+
+  describe('GET /profiles', () => {
+    const list = (query = '') => app.request(`/backup/profiles${query}`, { headers: { Authorization: 'Bearer token' } });
+    /** The condition the list was read with, as text. */
+    const conditionOf = (chain: ReturnType<typeof chainMock>) => JSON.stringify(chain.where.mock.calls[0]);
+
+    it('lists the named organization and the profiles for all organizations', async () => {
+      const chain = chainMock([]);
+      selectMock.mockReturnValueOnce(chain);
+      expect((await list(`?includeInactive=true&orgId=${ORG_ID}`)).status).toBe(200);
+      expect(conditionOf(chain)).toContain(ORG_ID);
+
+      const all = chainMock([]);
+      selectMock.mockReturnValueOnce(all);
+      await list('?includeInactive=true');
+      expect(conditionOf(all)).not.toContain(ORG_ID);
+    });
+
+    it('refuses an organization that is no id', async () => {
+      expect((await list('?orgId=nonsense')).status).toBe(400);
+    });
+
+    it('names the owner of each profile and says whether the caller may change profiles', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ profile: { id: PROFILE_ID, orgId: ORG_ID, name: 'Server' }, orgName: 'Acme' }]));
+      const body = await (await list()).json();
+      expect(body.data[0]).toMatchObject({ id: PROFILE_ID, name: 'Server', orgName: 'Acme', inUseByPolicies: 0 });
+      expect(body.canWrite).toBe(true);
+
+      authState = { ...authState, allowedSiteIds: [] } as AuthState;
+      expect((await (await list()).json()).canWrite).toBe(false);
+    });
   });
 
   describe('POST /profiles — ownerScope', () => {

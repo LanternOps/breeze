@@ -125,6 +125,8 @@ export interface CreateUserOptions {
    * the many RLS/isolation fixtures (which only need the `users` row) unchanged.
    */
   withMembership?: boolean;
+  /** Grants of the role that `withMembership` creates. Default: none. */
+  membershipPermissions?: Array<{ resource: string; action: string }>;
 }
 
 export async function createUser(options: CreateUserOptions) {
@@ -147,9 +149,11 @@ export async function createUser(options: CreateUserOptions) {
   if (options.withMembership) {
     if (options.orgId) {
       const role = await createRole({ scope: 'organization', orgId: options.orgId, partnerId: options.partnerId });
+      await grantRolePermissions(role.id, options.membershipPermissions ?? []);
       await assignUserToOrganization(user.id, options.orgId, role.id);
     } else {
       const role = await createRole({ scope: 'partner', partnerId: options.partnerId });
+      await grantRolePermissions(role.id, options.membershipPermissions ?? []);
       await assignUserToPartner(user.id, options.partnerId, role.id, 'all');
     }
   }
@@ -167,7 +171,7 @@ export interface CreatePartnerOptions {
   type?: 'msp' | 'enterprise' | 'internal';
   plan?: PlanType;
   /** Defaults to 'active'. Use 'suspended' / 'churned' / 'pending' to test the tenant-status gate. */
-  status?: 'pending' | 'active' | 'suspended' | 'churned';
+  status?: 'pending' | 'active' | 'suspended' | 'churned' | 'offboarding';
   /** Set to a Date to soft-delete the partner (drives the deletedAt branch in tenantStatus.ts). */
   deletedAt?: Date | null;
   /** ISO-4217 partner default currency (multi-currency). Defaults to 'USD'. */
@@ -207,7 +211,7 @@ export interface CreateOrganizationOptions {
   name?: string;
   slug?: string;
   type?: 'customer' | 'internal' | 'quick_support' | 'unassigned_pool';
-  status?: 'active' | 'suspended' | 'trial' | 'churned';
+  status?: 'active' | 'suspended' | 'trial' | 'churned' | 'offboarding';
   /** Set to a Date to soft-delete the org (drives the deletedAt branch in tenantStatus.ts). */
   deletedAt?: Date | null;
   /** ISO-4217 org billing currency (multi-currency wave 1). Defaults to 'USD'. */
@@ -542,6 +546,12 @@ export interface SetupTestEnvironmentOptions {
    * explicit array (or `[]` for a permissionless role) to test RBAC denials.
    */
   rolePermissions?: Array<{ resource: string; action: string }>;
+  /**
+   * Sign the session the way a sign-in that completed a second factor does
+   * (`mfa: true`, `mfa_src: 'factor'`, as `routes/auth/mfa.ts` mints it).
+   * Default: a session without MFA (`mfa: false`).
+   */
+  sessionWithSecondFactor?: boolean;
 }
 
 /**
@@ -604,7 +614,9 @@ export async function setupTestEnvironment(
     orgId: scope === 'organization' ? organization.id : null,
     partnerId: scope !== 'system' ? partner.id : null,
     scope,
-    mfa: false,
+    ...(options.sessionWithSecondFactor
+      ? { mfa: true, mfa_src: 'factor' as const }
+      : { mfa: false }),
     // Seeded fixture users keep the DB default auth_epoch/mfa_epoch = 1
     // (see users.ts), so the minted token matches the live row. sid must
     // be non-empty — Task 8's authMiddleware rejects sid-less access

@@ -23,6 +23,8 @@
  *  - a partner-wide effect (no org argument, `ownerScope: 'partner'`, a partner baseline, an
  *    org-less row of the caller's own partner) stays in the session org. Who may approve it
  *    is `partnerWideEffect.ts`'s business, not this module's.
+ *  - a call that names its target as a DEVICE (`intentDeviceTarget.ts`) is filed in the
+ *    device's org, asked for once the call is known to need an approval.
  *
  * Which arguments name the changed org is a per-action fact of each handler, not a
  * property of the argument's name: many tools take `orgId` only to create or list, and
@@ -73,7 +75,6 @@ export const INTENT_ORG_ARGUMENT: Readonly<Record<string, ArgumentTarget>> = {
   manage_billing_catalog: { arg: 'orgId', actions: ['set_org_price', 'remove_org_price'] },
   manage_billing_profiles: { arg: 'orgId', actions: ['set_org_profile', 'clear_org_profile'] },
   manage_billing_settings: { arg: 'orgId', actions: ['update_org'] },
-  manage_browser_policy: { arg: 'orgId', actions: ['create'] },
   manage_c2c_configs: { arg: 'orgId', actions: ['create', 'update', 'delete'] },
   manage_configuration_policy: { arg: 'orgId', actions: ['create'], when: notPartnerOwned },
   manage_deliverables: { arg: 'orgId', actions: ['apply_template'] },
@@ -93,7 +94,7 @@ export const INTENT_ORG_ARGUMENT: Readonly<Record<string, ArgumentTarget>> = {
     actions: ['archive', 'add_version', 'update_version', 'promote_version', 'add_install_method', 'update_install_method', 'delete_install_method'],
   },
   manage_software_deployments: { arg: 'orgId', actions: ['create', 'retry'] },
-  manage_software_inventory: { arg: 'orgId', actions: ['approve', 'deny', 'clear'] },
+  manage_software_inventory: { arg: 'orgId', actions: ['approve', 'deny', 'clear', 'keep_removing_off', 'remove', 'stop_removal'] },
   manage_software_policies: { arg: 'orgId', actions: ['create'], when: notPartnerOwned },
   manage_software_policy: { arg: 'orgId', actions: ['create'] },
   manage_tenant_variables: { arg: 'orgId', actions: ['create'], when: notPartnerOwned },
@@ -103,6 +104,24 @@ export const INTENT_ORG_ARGUMENT: Readonly<Record<string, ArgumentTarget>> = {
   manage_ticket_routing_rules: { arg: 'orgId', actions: ['create'], when: notPartnerOwned },
   s1_isolate_device: { arg: 'orgId', actions: 'all' },
   s1_threat_action: { arg: 'orgId', actions: 'all' },
+};
+
+/**
+ * The same for tools that exist only in the chat (`aiAgentSdkTools.ts`) and never enter the
+ * shared registry, so the registry contract cannot see them. Each handler resolves the
+ * customer's Microsoft tenant from this argument. `intentTargetOrg.contract.test.ts` holds
+ * this list to the Tier-3 chat-only tools that take an org argument.
+ */
+const M365_WRITE: ArgumentTarget = { arg: 'orgId', actions: 'all' };
+export const CHAT_ONLY_INTENT_ORG_ARGUMENT: Readonly<Record<string, ArgumentTarget>> = {
+  m365_revoke_sessions: M365_WRITE,
+  m365_assign_license: M365_WRITE,
+  m365_remove_license: M365_WRITE,
+  m365_add_to_group: M365_WRITE,
+  m365_remove_from_group: M365_WRITE,
+  m365_retire_intune_device: M365_WRITE,
+  m365_create_user: M365_WRITE,
+  m365_set_auto_reply: M365_WRITE,
 };
 
 /**
@@ -118,7 +137,6 @@ export const ORG_ARGUMENT_NOT_TARGET: Readonly<Record<string, string>> = {
   manage_billing_catalog: 'the catalog item writes are partner-wide',
   manage_billing_profiles: 'the profile and work-type writes are partner-wide',
   manage_billing_settings: '`update_partner` is partner-wide',
-  manage_browser_policy: 'update and apply name the policy by `policyId`',
   manage_configuration_policy: 'update and delete name the policy by `policyId`; a partner-owned create is partner-wide',
   manage_contract_documents: '`link` names the document and contract by id; `orgId` is a list filter',
   manage_contract_templates: 'the version writes name the template by `templateId`',
@@ -155,7 +173,7 @@ export const ORG_ARGUMENT_NOT_TARGET: Readonly<Record<string, string>> = {
 
 /** The org this call's ARGUMENT names as the one it changes, or null. */
 export function argumentTargetOrg(toolName: string, input: Record<string, unknown>): string | null {
-  const entry = INTENT_ORG_ARGUMENT[toolName];
+  const entry = INTENT_ORG_ARGUMENT[toolName] ?? CHAT_ONLY_INTENT_ORG_ARGUMENT[toolName];
   if (!entry) return null;
   if (entry.actions !== 'all' && !entry.actions.includes(input.action as string)) return null;
   if (entry.when && !entry.when(input)) return null;

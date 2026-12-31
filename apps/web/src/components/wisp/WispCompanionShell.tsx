@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { CurrentActivity } from '@breeze/shared';
 import { useAiStore, type WispState } from '@/stores/aiStore';
 import { wispPaneHandedOff } from '@/stores/aiPageContext';
-import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import WispRailStrip from './WispRailStrip';
 
 /** Tailwind's `lg`: the rail sits beside the thread from here up, and collapses to the strip below. */
@@ -37,6 +37,7 @@ export default function WispCompanionShell({
   testId,
   wisp,
   current,
+  currentUnread = false,
   needsYouCount,
   banners,
   column,
@@ -45,6 +46,8 @@ export default function WispCompanionShell({
   testId: string;
   wisp: NonNullable<WispState>;
   current: CurrentActivity;
+  /** The live activity could not be read: `current` null does not mean idle. */
+  currentUnread?: boolean;
   needsYouCount: number;
   /** Stale and partner-disabled notices, above the column. */
   banners?: ReactNode;
@@ -67,7 +70,7 @@ export default function WispCompanionShell({
       <div className="mx-auto flex min-w-0 max-w-[60rem] flex-1 flex-col gap-3">
         {banners}
         {!showAside && (
-          <WispRailStrip wisp={wisp} current={current} needsYouCount={needsYouCount} rail={rail} visibleWhenWide={wide} />
+          <WispRailStrip wisp={wisp} current={current} currentUnread={currentUnread} needsYouCount={needsYouCount} rail={rail} visibleWhenWide={wide} />
         )}
         {column}
       </div>

@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import CreateTicketFromAlertDialog, { SEVERITY_TO_PRIORITY, orderCategoriesForSelect } from './CreateTicketFromAlertDialog';
+import CreateTicketFromAlertDialog, { SEVERITY_TO_PRIORITY } from './CreateTicketFromAlertDialog';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
@@ -102,6 +102,35 @@ describe('CreateTicketFromAlertDialog', () => {
     }));
   });
 
+  it('the whole request: the alert is in the address; organization, device and source come from it on the server', async () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} initialDescription="CPU at 100 %" />);
+    await screen.findByRole('option', { name: 'Hardware' });
+    fireEvent.change(screen.getByTestId('alert-ticket-category'), { target: { value: CAT_ID } });
+    fireEvent.click(screen.getByTestId('alert-ticket-submit'));
+    await waitFor(() => expect(baseProps.onCreated).toHaveBeenCalled());
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [url, JSON.parse(String(init!.body))]);
+    expect(posts).toEqual([[`/alerts/${ALERT_ID}/create-ticket`, { subject: 'CPU pegged on SRV-01', description: 'CPU at 100 %', priority: 'urgent', categoryId: CAT_ID }]]);
+  });
+
+  it('is the shared dialog: named by its heading, Escape closes it', () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    const dialog = screen.getByRole('dialog', { name: 'Create ticket from alert' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(baseProps.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('two quick presses create one ticket', async () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    const submit = screen.getByTestId('alert-ticket-submit');
+    act(() => { submit.click(); submit.click(); });
+    await waitFor(() => expect(baseProps.onCreated).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+
   it('omits categoryId when none selected', async () => {
     mockApi();
     render(<CreateTicketFromAlertDialog {...baseProps} />);
@@ -163,17 +192,44 @@ describe('CreateTicketFromAlertDialog', () => {
     await waitFor(() => expect(screen.getByTestId('alert-ticket-categories-failed')).toBeInTheDocument());
     expect(screen.getByTestId('alert-ticket-submit')).not.toBeDisabled();
   });
-});
 
-describe('orderCategoriesForSelect', () => {
-  it('regroups children under their parent regardless of input order; orphans render as roots', () => {
-    const cats = [
-      { id: 'child', name: 'Printers', parentId: 'root', isActive: true },
-      { id: 'root', name: 'Hardware', parentId: null, isActive: true },
-      { id: 'orphan', name: 'Lost', parentId: 'missing', isActive: true }
-    ];
-    expect(orderCategoriesForSelect(cats).map((c) => `${c.depth}:${c.id}`)).toEqual([
-      '0:root', '1:child', '0:orphan'
-    ]);
+  it('asks before it drops what somebody typed; an unchanged form closes at once', () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} initialDescription="RCA" />);
+    fireEvent.change(screen.getByTestId('alert-ticket-description'), { target: { value: 'RCA, and what I found' } });
+    for (const leave of [
+      () => fireEvent.click(screen.getByTestId('alert-ticket-cancel')),
+      () => fireEvent.keyDown(screen.getByRole('dialog', { name: 'Create ticket from alert' }), { key: 'Escape' }),
+    ]) {
+      leave();
+      expect(baseProps.onClose).not.toHaveBeenCalled();
+      expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole('dialog', { name: /discard/i })).getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByTestId('alert-ticket-description')).toHaveValue('RCA, and what I found');
+    }
+    fireEvent.click(screen.getByTestId('alert-ticket-cancel'));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(baseProps.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what is missing while Create is off', () => {
+    mockApi();
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    fireEvent.change(screen.getByTestId('alert-ticket-subject'), { target: { value: ' ' } });
+    expect(screen.getByTestId('alert-ticket-submit')).toHaveAccessibleDescription(/Subject/);
+  });
+
+  it('names a category as the Create ticket page does, and has no Retry after a refusal', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [
+      { id: 'c', name: 'Printers', parentId: 'p', isActive: true },
+      { id: 'p', name: 'Hardware', parentId: null, isActive: true },
+    ] }));
+    const { unmount } = render(<CreateTicketFromAlertDialog {...baseProps} />);
+    expect(await screen.findByRole('option', { name: 'Hardware / Printers' })).toBeInTheDocument();
+    unmount();
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'no' }, false, 403));
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    const failed = await screen.findByTestId('alert-ticket-categories-failed');
+    expect(within(failed).queryByRole('button')).toBeNull();
   });
 });

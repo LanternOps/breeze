@@ -51,6 +51,8 @@ Profiles are linked from the **device list**, not the detail tab:
 
 A group holds between **2 and 10** profiles. On the device list, an online member renders as a normal row with its offline siblings shown as thin "expected offline" strips beneath it; an all-offline group is marked with a subtle left-edge bar.
 
+The offline profiles are folded under the active one. To show or fold them, use **More actions → Collapse linked inactive profiles** on the Devices list. It is on by default, and your browser remembers the choice.
+
 ---
 
 ## Unlinking and removing a link
@@ -59,6 +61,8 @@ The Linked Profiles tab hosts two actions:
 
 - **Unlink this device** — removes just the current device from the group, leaving the other profiles linked.
 - **Remove link** — dissolves the entire group, unlinking every profile.
+
+Breeze asks before it unlinks. For a VM host, it says that unlinking the host dissolves the group and names how many guests are unlinked with it.
 
 If removing a profile would leave the group with only one member, Breeze automatically dissolves the group (a single-profile group is meaningless).
 

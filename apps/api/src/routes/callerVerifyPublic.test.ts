@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const m = vi.hoisted(() => ({
-  enabled: vi.fn(), lookup: vi.fn(), limit: vi.fn(), exhausted: vi.fn(), miss: vi.fn(), decide: vi.fn(),
-  contexts: [] as string[], redisCalls: 0,
+  enabled: vi.fn(), lookup: vi.fn(), limit: vi.fn(), exhausted: vi.fn(), miss: vi.fn(), release: vi.fn(), decide: vi.fn(),
+  reserve: vi.fn(), noteRefusal: vi.fn(), contexts: [] as string[], redisCalls: 0,
 }));
 vi.mock('../services/callerVerification/gate', () => ({ isCallerVerificationEnabled: m.enabled }));
 vi.mock('../services/callerVerification/publicLookup', async (orig) => ({
@@ -13,7 +13,8 @@ vi.mock('../services/callerVerification/publicLookup', async (orig) => ({
 vi.mock('../services/callerVerification/service', () => ({ applyDecision: m.decide }));
 vi.mock('../services/redis', () => ({ getRedis: () => { m.redisCalls++; return null; } }));
 vi.mock('../services/rate-limit', () => ({ rateLimiter: m.limit }));
-vi.mock('../services/supportCodeMissBudget', () => ({ isSupportCodeMissBudgetExhausted: m.exhausted, recordSupportCodeMiss: m.miss }));
+// A reserved slot: `m.exhausted` decides refusal, `m.miss` = kept as a miss, `m.release` = given back.
+vi.mock('../services/supportCodeMissBudget', () => ({ reserveSupportCodeMissSlot: m.reserve, noteCallerVerificationRefusal: m.noteRefusal }));
 vi.mock('../db', () => ({
   runOutsideDbContext: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: (fn: () => unknown) => { m.contexts.push('system'); return fn(); },
@@ -47,6 +48,9 @@ beforeEach(() => {
   m.enabled.mockReturnValue(true);
   m.limit.mockResolvedValue({ allowed: true, remaining: 1, resetAt: new Date() });
   m.exhausted.mockResolvedValue(false);
+  m.reserve.mockImplementation(async (...args: unknown[]) => ({
+    refused: await m.exhausted(...args), keepAsMiss: m.miss, release: m.release,
+  }));
   m.lookup.mockResolvedValue(null);
   m.decide.mockResolvedValue({});
 });
@@ -93,13 +97,16 @@ describe('GET /verify/:token', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store, private');
   });
 
-  it('spends miss budget only on an unknown well-formed token', async () => {
+  it('spends miss budget only on an unknown well-formed token, and gives the slot back for a real one', async () => {
     await app.request(path);
-    expect(m.miss).toHaveBeenCalledWith(null, '198.51.100.10', 'caller-verification');
+    expect(m.reserve).toHaveBeenCalledWith(null, '198.51.100.10', 'caller-verification');
+    expect(m.miss).toHaveBeenCalledTimes(1);
+    expect(m.release).not.toHaveBeenCalled();
     m.miss.mockClear();
     m.lookup.mockResolvedValue(live({ status: 'expired' }));
     await app.request(path);
     expect(m.miss).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledTimes(1);
   });
 
   it('answers a malformed token generically without a lookup', async () => {
@@ -125,12 +132,33 @@ describe('GET /verify/:token', () => {
     m.limit.mockImplementation(async (_r: unknown, key: string) => ({ allowed: !match(key), remaining: 0, resetAt: new Date() }));
     expect((await app.request(path)).status).toBe(429);
     expect(m.lookup).not.toHaveBeenCalled();
+    expect(m.miss).not.toHaveBeenCalled();
+  });
+
+  it.each(['GET', 'POST'])('a %s refused by the per-source request limit is logged and counted like the other refusals', async (method) => {
+    m.limit.mockImplementation(async (_r: unknown, key: string) => ({
+      allowed: !key.startsWith('caller-verification:public:'), remaining: 0, resetAt: new Date(),
+    }));
+    const res = method === 'GET' ? await app.request(path) : await post({ choice: '42' });
+    expect(res.status).toBe(429);
+    expect(m.noteRefusal).toHaveBeenCalledTimes(1);
+    expect(m.noteRefusal).toHaveBeenCalledWith('198.51.100.10', 'source_limit');
+    expect(m.reserve).not.toHaveBeenCalled();
+  });
+
+  it('a per-link refusal gives the reserved slot back and is logged and counted', async () => {
+    m.limit.mockImplementation(async (_r: unknown, key: string) => ({
+      allowed: !key.startsWith('caller-verification:token:'), remaining: 0, resetAt: new Date(),
+    }));
+    expect((await app.request(path)).status).toBe(429);
+    expect(m.release).toHaveBeenCalledTimes(1);
+    expect(m.noteRefusal).toHaveBeenCalledWith('198.51.100.10', 'link_limit');
   });
 
   it('an exhausted miss budget refuses before lookup', async () => {
     m.exhausted.mockResolvedValue(true);
     expect((await app.request(path)).status).toBe(429);
-    expect(m.exhausted).toHaveBeenCalledWith(null, '198.51.100.10', 'caller-verification');
+    expect(m.reserve).toHaveBeenCalledWith(null, '198.51.100.10', 'caller-verification');
     expect(m.lookup).not.toHaveBeenCalled();
   });
 });

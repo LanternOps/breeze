@@ -15,6 +15,7 @@ import { sql } from 'drizzle-orm';
 import { organizations, partners } from './orgs';
 import { users } from './users';
 import { devices } from './devices';
+import type { SoftwarePolicyRule } from '@breeze/shared';
 
 export const softwarePolicyModeEnum = pgEnum('software_policy_mode', [
   'allowlist',
@@ -22,14 +23,7 @@ export const softwarePolicyModeEnum = pgEnum('software_policy_mode', [
   'audit',
 ]);
 
-export type SoftwarePolicyRuleDefinition = {
-  name: string;
-  vendor?: string;
-  minVersion?: string;
-  maxVersion?: string;
-  catalogId?: string;
-  reason?: string;
-};
+export type SoftwarePolicyRuleDefinition = SoftwarePolicyRule;
 
 export type SoftwarePolicyExecutableRule = {
   name: string;
@@ -41,6 +35,10 @@ export type SoftwarePolicyExecutableRule = {
 
 export type SoftwarePolicyRulesDefinition = {
   software: SoftwarePolicyRuleDefinition[];
+  /** On a blocklist: titles a person looked at and approved. */
+  approved?: SoftwarePolicyRuleDefinition[];
+  /** On an allowlist: titles that are denied, whatever else the list says. */
+  denied?: SoftwarePolicyRuleDefinition[];
   allowUnknown?: boolean;
   executable?: SoftwarePolicyExecutableRule[];
 };
@@ -181,6 +179,11 @@ export const softwareComplianceStatus = pgTable('software_compliance_status', {
   // cooldown bound the RATE of a mismatched-rule reinstall loop but never stop
   // it; this counter is what terminates it, at 'gave_up'.
   installRemediationAttempts: integer('install_remediation_attempts').notNull().default(0),
+  // #14640 W1 (spec OD-7): the same CONSECUTIVE guard for the uninstall verb. The
+  // remediation worker adds one per automatic dispatch, a verified manual retry
+  // resets it, and the compliance pass resets it once no armed `unauthorized`
+  // violation is left; at the limit the pass writes remediation_status 'gave_up'.
+  uninstallRemediationAttempts: integer('uninstall_remediation_attempts').notNull().default(0),
   // #6958 PR E: the `service_running` names (OS-filtered, deduped, capped) the
   // compliance worker derived for this (policy, device) on its last pass. The
   // agent heartbeat unions them into the device's monitoring watches; restart

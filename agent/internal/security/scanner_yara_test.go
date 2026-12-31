@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/yarascan"
@@ -174,6 +175,33 @@ func TestAutoQuarantineSkipsFileChangedSinceScan(t *testing.T) {
 	}
 	if bqzCount(t, q) != 0 {
 		t.Fatal("no payload may be written for a skipped file")
+	}
+}
+
+// A file that stays at its place is reported as such, with the reason, for
+// every rule that matched it.
+func TestAutoQuarantineSaysWhyAFileStays(t *testing.T) {
+	requireSymlinks(t)
+	dir, other := t.TempDir(), t.TempDir()
+	victim, sum := writeVictim(t, other, "v.bin")
+	if err := os.Symlink(other, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	writableForAll(t, dir)
+	q := filepath.Join(dir, "q")
+	p := filepath.Join(dir, "link", "v.bin")
+	threats := []Threat{
+		{Name: "a", Path: p, SHA256: sum, RuleSetID: "s1", autoQuarantine: true},
+		{Name: "b", Path: p, SHA256: sum, RuleSetID: "s2", autoQuarantine: true},
+	}
+	(&SecurityScanner{QuarantineDir: q}).autoQuarantine(threats)
+	for _, th := range threats {
+		if !th.QuarantineFailed || th.QuarantinedTo != "" || !strings.Contains(th.QuarantineError, "is a link to another place") {
+			t.Errorf("%+v", th)
+		}
+	}
+	if _, err := os.Stat(victim); err != nil || bqzCount(t, q) != 0 {
+		t.Errorf("the file did not stay: %v", err)
 	}
 }
 

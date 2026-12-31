@@ -25,7 +25,8 @@ import { Hono } from 'hono';
 import { describe, it, expect } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { auditLogs } from '../../db/schema';
+import { auditLogs, partnerUsers } from '../../db/schema';
+import { aiRoutes } from '../../routes/ai';
 import { auditLogRoutes } from '../../routes/auditLogs';
 import { createAccessToken } from '../../services/jwt';
 import { registerAuditTools } from '../../services/aiToolsAudit';
@@ -34,7 +35,7 @@ import { requestLikeFromSnapshot, writeAuditEvent, writeRouteAudit } from '../..
 import { cascadeDeletePartner } from '../../services/tenantCascade';
 import type { AiTool } from '../../services/aiTools';
 import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
-import { auditLogReadCondition } from '../../services/auditReadScope';
+import { auditLogReadCondition, type AuditReadAuth } from '../../services/auditReadScope';
 import {
   assignUserToOrganization,
   assignUserToPartner,
@@ -46,11 +47,11 @@ import {
 } from './db-utils';
 import { getTestDb } from './setup';
 
-const app = new Hono().route('/audit-logs', auditLogRoutes);
+const app = new Hono().route('/audit-logs', auditLogRoutes).route('/ai', aiRoutes);
 
 type Scope = 'partner' | 'organization';
 
-async function mintClient(scope: Scope, partnerId: string, orgId: string) {
+async function mintClient(scope: Scope, partnerId: string, orgId: string, orgAccess: 'all' | 'selected' = 'all') {
   const user = await createUser({
     partnerId,
     orgId: scope === 'organization' ? orgId : null,
@@ -62,7 +63,10 @@ async function mintClient(scope: Scope, partnerId: string, orgId: string) {
     orgId: scope === 'organization' ? orgId : undefined,
   });
   await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
-  if (scope === 'partner') await assignUserToPartner(user.id, partnerId, role.id, 'all');
+  if (scope === 'partner') {
+    await assignUserToPartner(user.id, partnerId, role.id, orgAccess);
+    if (orgAccess === 'selected') await getTestDb().update(partnerUsers).set({ orgIds: [orgId] }).where(eq(partnerUsers.userId, user.id));
+  }
   else await assignUserToOrganization(user.id, orgId, role.id);
   const token = await createAccessToken({
     sub: user.id,
@@ -89,14 +93,14 @@ async function mintClient(scope: Scope, partnerId: string, orgId: string) {
   };
 }
 
-async function seedRow(values: { orgId: string | null; partnerId: string | null; action: string; resourceName?: string }) {
+async function seedRow(values: { orgId: string | null; partnerId: string | null; action: string; resourceName?: string; actorId?: string }) {
   const [row] = await getTestDb()
     .insert(auditLogs)
     .values({
       orgId: values.orgId,
       partnerId: values.partnerId,
       actorType: 'user',
-      actorId: randomUUID(),
+      actorId: values.actorId ?? randomUUID(),
       actorEmail: 'tech@example.com',
       action: values.action,
       resourceType: 'configuration_policy',
@@ -361,12 +365,43 @@ describe('Audit Trail routes — partner-scoped rows (#7696)', () => {
   });
 });
 
+describe('partner-level records of AI calls', () => {
+  it('are open to staff with every organization; limited staff see their own and every other partner row', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const limited = await mintClient('partner', partner.id, org.id, 'selected');
+    const full = await mintClient('partner', partner.id, org.id);
+    const row = (action: string, actorId?: string) => seedRow({ orgId: null, partnerId: partner.id, action, actorId });
+    const ids = {
+      own: await row('ai.tool.get_quote', limited.user.id), other: await row('ai.tool.get_quote'),
+      mcp: await row('mcp.tool.get_quote'), setting: await row('partner.settings.update'),
+    };
+    const seen = async (client: typeof limited, path: string, key: string) => {
+      const res = await client.get(path);
+      expect(res.status, path).toBe(200);
+      const found = new Set(idsOf((await res.json())[key]));
+      return Object.entries(ids).filter(([, id]) => found.has(id)).map(([name]) => name);
+    };
+    // The filtered list, and the per-organization fast path behind `skipCount`.
+    for (const [path, key] of [['/audit-logs?limit=100', 'entries'], ['/audit-logs/logs?limit=100&skipCount=true', 'data']] as const) {
+      expect(await seen(limited, path, key), path).toEqual(['own', 'setting']);
+      expect(await seen(full, path, key), path).toEqual(['own', 'other', 'mcp', 'setting']);
+    }
+    // The AI risk page lists AI tool and security events only.
+    expect(await seen(limited, `/ai/admin/security-events?orgId=${org.id}`, 'data')).toEqual(['own']);
+    expect(await seen(full, `/ai/admin/security-events?orgId=${org.id}`, 'data')).toEqual(['own', 'other']);
+
+    expect((await limited.get(`/audit-logs/logs/${ids.own}`)).status).toBe(200);
+    expect((await limited.get(`/audit-logs/logs/${ids.other}`)).status).toBe(404);
+  });
+});
+
 describe('auditLogReadCondition — app-layer predicate without RLS (#7696)', () => {
   // RLS hides cross-tenant rows on every route above, so those negatives cannot
   // tell a correct app predicate from a too-wide one. Evaluate the predicate
   // under system scope (RLS out of the picture) to prove it independently.
   function predicateAuth(scope: 'partner' | 'organization', partnerId: string, orgIds: string[]) {
-    return { scope, partnerId, ...buildOrgAccessClosures(orgIds) };
+    return { scope, partnerId, partnerOrgAccess: 'all' as const, principal: { kind: 'user_session' as const }, user: { id: randomUUID() } as AuditReadAuth['user'], ...buildOrgAccessClosures(orgIds) };
   }
 
   async function matching(f: Fixture, auth: ReturnType<typeof predicateAuth>) {

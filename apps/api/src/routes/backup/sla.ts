@@ -11,6 +11,7 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { groupSiteAllowed } from '../../services/groupSiteAccess';
 import { resolveScopedOrgId } from './helpers';
+import { attachDeviceNames } from './deviceNames';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { hasSlaTarget, slaScopeChanged, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
@@ -20,8 +21,7 @@ import {
   slaEventsQuerySchema,
 } from './schemas';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 export const slaRoutes = new Hono();
 
 const idParamSchema = z.object({ id: z.string().guid() });
@@ -30,6 +30,34 @@ async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions
   if (!perms?.allowedSiteIds) return null;
   const orgDevices = await db.select({ id: devices.id, siteId: devices.siteId }).from(devices).where(eq(devices.orgId, orgId));
   return orgDevices.filter((d) => typeof d.siteId === 'string' && canAccessSite(perms, d.siteId)).map((d) => d.id);
+}
+
+/**
+ * What a site-restricted reader sees of each config's targets: only devices
+ * inside its sites, and only groups it can reach under the group routes' rule
+ * (groupSiteAllowed: an org-wide group or an id with no group row fails
+ * closed) (#13578). Shared by the config list and the dashboard so the two
+ * reads cannot drift (#13643).
+ */
+async function narrowSlaTargets<T extends { targetDevices: string[] | null; targetGroups: string[] | null }>(
+  rows: T[],
+  allowedDeviceIds: string[],
+  perms: UserPermissions | undefined,
+): Promise<T[]> {
+  const allowed = new Set(allowedDeviceIds);
+  const targetGroupIds = [...new Set(rows.flatMap((row) => row.targetGroups ?? []))];
+  const groupRows = targetGroupIds.length === 0
+    ? []
+    : await db
+      .select({ id: deviceGroups.id, siteId: deviceGroups.siteId })
+      .from(deviceGroups)
+      .where(inArray(deviceGroups.id, targetGroupIds));
+  const reachableGroups = new Set(groupRows.filter((group) => groupSiteAllowed(group, perms)).map((group) => group.id));
+  return rows.map((row) => ({
+    ...row,
+    targetDevices: (row.targetDevices ?? []).filter((id) => allowed.has(id)),
+    targetGroups: (row.targetGroups ?? []).filter((id) => reachableGroups.has(id)),
+  }));
 }
 
 // ── POST /configs — create SLA config ────────────────────────────────────────
@@ -57,9 +85,11 @@ slaRoutes.post(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const now = new Date();
     const [row] = await db
       .insert(backupSlaConfigs)
@@ -68,6 +98,7 @@ slaRoutes.post(
         name: payload.name,
         rpoTargetMinutes: payload.rpoTargetMinutes,
         rtoTargetMinutes: payload.rtoTargetMinutes,
+        ...(payload.seedOverdueGraceDays !== undefined ? { seedOverdueGraceDays: payload.seedOverdueGraceDays } : {}),
         targetDevices: payload.targetDevices ?? [],
         targetGroups: payload.targetGroups ?? [],
         alertOnBreach: payload.alertOnBreach ?? true,
@@ -87,7 +118,11 @@ slaRoutes.post(
       resourceType: 'backup_sla_config',
       resourceId: row.id,
       resourceName: row.name,
-      details: { rpoMinutes: row.rpoTargetMinutes, rtoMinutes: row.rtoTargetMinutes },
+      details: {
+        rpoMinutes: row.rpoTargetMinutes,
+        rtoMinutes: row.rtoTargetMinutes,
+        seedOverdueGraceDays: row.seedOverdueGraceDays,
+      },
     });
 
     return c.json({ data: row }, 201);
@@ -118,25 +153,10 @@ slaRoutes.get('/configs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async
   const perms = c.get('permissions') as UserPermissions | undefined;
   const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, perms);
   if (allowedDeviceIds) {
-    const allowed = new Set(allowedDeviceIds);
-    const targetGroupIds = [...new Set(rows.flatMap((row) => row.targetGroups ?? []))];
-    const groupRows = targetGroupIds.length === 0
-      ? []
-      : await db
-        .select({ id: deviceGroups.id, siteId: deviceGroups.siteId })
-        .from(deviceGroups)
-        .where(inArray(deviceGroups.id, targetGroupIds));
-    const reachableGroups = new Set(groupRows.filter((group) => groupSiteAllowed(group, perms)).map((group) => group.id));
-    return c.json({
-      data: rows.map((row) => ({
-        ...row,
-        targetDevices: (row.targetDevices ?? []).filter((id) => allowed.has(id)),
-        targetGroups: (row.targetGroups ?? []).filter((id) => reachableGroups.has(id)),
-      })),
-    });
+    return c.json({ data: await narrowSlaTargets(rows, allowedDeviceIds, perms), canWrite: canMutateOrgWideGovernance(auth) });
   }
 
-  return c.json({ data: rows });
+  return c.json({ data: rows, canWrite: canMutateOrgWideGovernance(auth) });
 });
 
 // ── PATCH /configs/:id — update SLA config ───────────────────────────────────
@@ -165,6 +185,8 @@ slaRoutes.patch(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const { id } = c.req.valid('param');
 
@@ -194,6 +216,7 @@ slaRoutes.patch(
     if (payload.name !== undefined) updateData.name = payload.name;
     if (payload.rpoTargetMinutes !== undefined) updateData.rpoTargetMinutes = payload.rpoTargetMinutes;
     if (payload.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = payload.rtoTargetMinutes;
+    if (payload.seedOverdueGraceDays !== undefined) updateData.seedOverdueGraceDays = payload.seedOverdueGraceDays;
     if (payload.targetDevices !== undefined) updateData.targetDevices = payload.targetDevices;
     if (payload.targetGroups !== undefined) updateData.targetGroups = payload.targetGroups;
     // A changed scope has not been evaluated yet: read as not measured until the worker re-checks it.
@@ -330,7 +353,7 @@ slaRoutes.get(
       .orderBy(desc(backupSlaEvents.detectedAt))
       .limit(limit);
 
-    return c.json({ data: rows });
+    return c.json({ data: await attachDeviceNames(orgId, rows) });
   }
 );
 
@@ -374,9 +397,8 @@ slaRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
   if (siteCeiling?.length === 0) {
     return c.json({ data: emptySlaDashboard() });
   }
-  const allowedDeviceIds = siteCeiling
-    ? await resolveSiteAllowedDeviceIds(orgId, { ...(perms ?? {}), allowedSiteIds: siteCeiling } as UserPermissions)
-    : null;
+  const sitePerms = siteCeiling ? { ...(perms ?? {}), allowedSiteIds: siteCeiling } as UserPermissions : perms;
+  const allowedDeviceIds = siteCeiling ? await resolveSiteAllowedDeviceIds(orgId, sitePerms) : null;
   if (allowedDeviceIds && allowedDeviceIds.length === 0) {
     return c.json({ data: emptySlaDashboard() });
   }
@@ -441,8 +463,17 @@ slaRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
       .where(and(eq(backupSlaEvents.orgId, orgId), isNull(backupSlaEvents.resolvedAt), eventSiteCondition)),
   ]);
 
+  // A site-restricted reader is judged on its own sites: a config counts only
+  // if it targets something the reader can see. Breaches are already
+  // site-filtered above. A config that targets nothing at all stays counted
+  // as unscoped: that is a misconfiguration, not another site's devices.
+  const scopedConfigRows = allowedDeviceIds
+    ? (await narrowSlaTargets(activeConfigRows, allowedDeviceIds, sitePerms)).filter((row, i) =>
+      hasSlaTarget(row.targetDevices, row.targetGroups)
+      || !hasSlaTarget(activeConfigRows[i]!.targetDevices, activeConfigRows[i]!.targetGroups))
+    : activeConfigRows;
   const summary = summarizeSlaCompliance(
-    activeConfigRows,
+    scopedConfigRows,
     breachedConfigRows.map((r) => r.slaConfigId).filter((id): id is string => typeof id === 'string'),
   );
   // RPO/RTO averages come from recovery_readiness, which is org/device wide,

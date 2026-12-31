@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -175,7 +180,8 @@ func TestAdjacencyTransportFullThenUnchanged(t *testing.T) {
 		t.Fatalf("state not persisted: %+v", st)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm()&0077 != 0 {
+	// Windows has no such bits: Go reports 0666 for every writable file.
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		t.Fatalf("state file perms: %v %v", info, err)
 	}
 }
@@ -357,5 +363,56 @@ func TestAdjacencyStateMalformedAndBounded(t *testing.T) {
 	}
 	if st := s.Target("10.0.0.0"); st.ProducerEpoch != "" {
 		t.Fatal("oldest target not evicted")
+	}
+}
+
+var fixtureVerified = map[string]any{"networkId": "n-1", "gatewayId": "g-1", "gatewayAddress": "192.168.1.1", "gatewayMac": "a4:2b:b0:11:22:9c", "interfaceName": "Ethernet"}
+
+func postOneRaw(t *testing.T, verified map[string]any) []byte {
+	t.Helper()
+	f := &fakeServer{}
+	srv := httptest.NewServer(http.HandlerFunc(f.handler))
+	defer srv.Close()
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	tr, _ := newTestTransport(t, srv, &now)
+	tr.VerifiedNetwork = verified
+	if out := tr.Send(context.Background(), []TargetPhysical{testTarget("192.168.1.20", 1)}); len(out) != 1 || !out[0].Accepted || len(f.posts) != 1 {
+		t.Fatalf("%+v", out)
+	}
+	return f.posts[0].raw
+}
+
+func TestAdjacencyTransport_VerifiedNetworkOnlyWhenSet(t *testing.T) {
+	var body map[string]any
+	if err := json.Unmarshal(postOneRaw(t, nil), &body); err != nil {
+		t.Fatal(err)
+	}
+	if keys := slices.Sorted(maps.Keys(body)); !slices.Equal(keys, []string{"parentJobId", "report"}) {
+		t.Fatal(keys)
+	}
+	if err := json.Unmarshal(postOneRaw(t, fixtureVerified), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body["verifiedNetwork"], fixtureVerified) {
+		t.Fatal(body["verifiedNetwork"])
+	}
+}
+
+// A refused report of a guarded scan is logged without the host.
+func TestAdjacencyTransport_GuardedRefusalLogsNoHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+	defer srv.Close()
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	for _, verified := range []map[string]any{nil, fixtureVerified} {
+		var log strings.Builder
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+		tr, _ := newTestTransport(t, srv, &now)
+		tr.VerifiedNetwork = verified
+		tr.Send(context.Background(), []TargetPhysical{testTarget("192.168.1.20", 1)})
+		if got := log.String(); !strings.Contains(got, "not accepted") || strings.Contains(got, "192.168.1.20") != (verified == nil) {
+			t.Errorf("guarded %t: %s", verified != nil, got)
+		}
 	}
 }

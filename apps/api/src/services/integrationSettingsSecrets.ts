@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { encryptSecret, getActiveSecretEncryptionKeyId, isEncryptedSecret } from './secretCrypto';
+import { urlOriginChanged } from './credentialOriginBinding';
 
 export const INTEGRATION_MASKED_SECRET = '********';
 
@@ -81,6 +82,42 @@ export function isSecretFieldName(field: string): boolean {
   if (!normalized) return false;
   if (NON_SECRET_FIELD_NAMES.has(normalized)) return false;
   return SECRET_NAME_PARTS.some((part) => normalized.includes(part));
+}
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A non-secret field naming where a sibling credential is sent: `url`, `endpointUrl`, `baseUrl`, ... */
+function isDestinationFieldName(field: string): boolean {
+  return normalizedFieldName(field).endsWith('url') && !isSecretFieldName(field);
+}
+
+function presentDestination(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+}
+
+/**
+ * The destination field of a settings record that a masked (kept) credential
+ * must not follow, or null. A stored credential is only reused for a
+ * destination that the stored and the incoming record both name, with the same
+ * origin (same rule as credentialOriginBinding.urlOriginChanged): a new
+ * origin, a URL that is added, dropped or emptied, all count as a change. A
+ * masked destination is the edit form sending back a sealed value it was
+ * shown, so it is unchanged.
+ */
+export function maskedSecretDestinationChange(incoming: unknown, stored: unknown): string | null {
+  const next = isRecord(incoming) ? incoming : {};
+  const current = isRecord(stored) ? stored : {};
+  const fields = new Set([...Object.keys(next), ...Object.keys(current)].filter(isDestinationFieldName));
+  for (const field of fields) {
+    if (next[field] === INTEGRATION_MASKED_SECRET) continue;
+    const storedUrl = presentDestination(current[field]);
+    const incomingUrl = presentDestination(next[field]);
+    if (storedUrl === undefined && incomingUrl === undefined) continue;
+    if (storedUrl === undefined || incomingUrl === undefined || urlOriginChanged(storedUrl, incomingUrl)) return field;
+  }
+  return null;
 }
 
 function isSecretPath(path: readonly string[]): boolean {
@@ -171,6 +208,7 @@ function sealSecretLeaf(
   family: string,
   orgId: string,
   path: readonly string[],
+  destinationChange: string | null,
 ): unknown {
   if (typeof value !== 'string') {
     throw new InvalidIntegrationSecretError(`Secret field ${path.join('.')} must be a string`);
@@ -178,6 +216,11 @@ function sealSecretLeaf(
   if (value === INTEGRATION_MASKED_SECRET) {
     if (typeof existing !== 'string' || existing.length === 0) {
       throw new InvalidIntegrationSecretError(`Secret field ${path.join('.')} is not already configured`);
+    }
+    if (destinationChange) {
+      throw new InvalidIntegrationSecretError(
+        `Secret field ${path.join('.')} must be entered again because ${destinationChange} changed`,
+      );
     }
     return existing;
   }
@@ -203,6 +246,7 @@ function sealValue(
   family: string,
   orgId: string,
   path: readonly string[],
+  destinationChange: string | null,
 ): unknown {
   // A credential-shaped NAME can label either a leaf secret (`apiKey: "..."`)
   // or a container of them (`credentials: { username, password }` — 'credentials'
@@ -221,7 +265,7 @@ function sealValue(
   // path is still only ever decided by the enclosing field's own name.
   const pathIsSecret = isSecretPath(path);
   if (pathIsSecret && !(value !== null && typeof value === 'object')) {
-    return sealSecretLeaf(value, existing, family, orgId, path);
+    return sealSecretLeaf(value, existing, family, orgId, path, destinationChange);
   }
 
   if (Array.isArray(value)) {
@@ -230,16 +274,20 @@ function sealValue(
       const context = arrayEntryContext(entries, existing, entry, index, path);
       const elementPath = [...path, context.pathPart];
       if (pathIsSecret && !(entry !== null && typeof entry === 'object')) {
-        return sealSecretLeaf(entry, context.existingEntry, family, orgId, elementPath);
+        return sealSecretLeaf(entry, context.existingEntry, family, orgId, elementPath, destinationChange);
       }
-      return sealValue(entry, context.existingEntry, family, orgId, elementPath);
+      return sealValue(entry, context.existingEntry, family, orgId, elementPath, destinationChange);
     });
   }
   if (value && typeof value === 'object') {
+    // A masked credential anywhere under a record whose destination changed
+    // (including a nested `credentials: { password }`) must be typed again.
+    const ownChange = maskedSecretDestinationChange(value, existing);
+    const change = destinationChange ?? (ownChange ? [...path, ownChange].join('.') : null);
     return Object.fromEntries(
       Object.entries(value as JsonRecord).map(([key, entry]) => [
         key,
-        sealValue(entry, valueAtPath(existing, [key]), family, orgId, [...path, key]),
+        sealValue(entry, valueAtPath(existing, [key]), family, orgId, [...path, key], change),
       ]),
     );
   }
@@ -252,7 +300,7 @@ export function sealIntegrationSettings(
   family: string,
   orgId: string,
 ): JsonRecord {
-  return sealValue(value, existing, family, orgId, []) as JsonRecord;
+  return sealValue(value, existing, family, orgId, [], null) as JsonRecord;
 }
 
 function maskSecretLeaf(value: unknown): unknown {

@@ -158,11 +158,18 @@ describe('flow conversion routes', () => {
     expect(createConversion).not.toHaveBeenCalled();
   });
 
-  it('bulk returns the counts', async () => {
-    vi.mocked(createConversionsForOwner).mockResolvedValue({ ok: true, created: 2, skipped: { managed_row: 1 } });
+  it('bulk answers 200 with the counts when some Jobs failed', async () => {
+    vi.mocked(createConversionsForOwner).mockResolvedValue({ ok: true, created: 2, skipped: {}, failed: { busy: 1 }, notAttempted: 4 });
     const res = await post('/conversions/bulk', { ownerScope: 'organization', orgId: ORG });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ created: 2, skipped: { managed_row: 1 } });
+    expect(await res.json()).toEqual({ created: 2, skipped: {}, failed: { busy: 1 }, notAttempted: 4 });
+  });
+
+  it('bulk returns the counts', async () => {
+    vi.mocked(createConversionsForOwner).mockResolvedValue({ ok: true, created: 2, skipped: { managed_row: 1 }, failed: {}, notAttempted: 0 });
+    const res = await post('/conversions/bulk', { ownerScope: 'organization', orgId: ORG });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ created: 2, skipped: { managed_row: 1 }, failed: {}, notAttempted: 0 });
     expect(createConversionsForOwner).toHaveBeenCalledWith(expect.anything(), { ownerScope: 'organization', orgId: ORG });
   });
 
@@ -303,6 +310,21 @@ describe('flow conversion routes', () => {
         expect(res.status, JSON.stringify(result)).toBe(status);
         const body = await res.json();
         expect(body).toEqual({ error: (result as { error: string }).error });
+      }
+    });
+
+    it('a Job whose actions the caller may not turn on answers 403 (400 for an unusable script) with its code', async () => {
+      const cases: Array<[string, number]> = [
+        ['SCRIPTS_EXECUTE_REQUIRED', 403],
+        ['SOFTWARE_DEPLOY_EXECUTE_REQUIRED', 403],
+        ['MFA_REQUIRED', 403],
+        ['SCRIPT_NOT_ACCESSIBLE', 400],
+      ];
+      for (const [error, status] of cases) {
+        vi.mocked(revertConversion).mockResolvedValueOnce({ ok: false, error, message: `m-${error}` } as never);
+        const res = await post(`/conversions/${CONV}/revert`, {});
+        expect(res.status, error).toBe(status);
+        expect(await res.json()).toEqual({ error: `m-${error}`, code: error });
       }
     });
   });

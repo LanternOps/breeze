@@ -1,54 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'crypto';
 
-// In-memory Redis stand-in. `getdel` deletes-on-read synchronously inside the
-// callback body (no interleaving await before the delete), so two concurrent
-// consumes resolve to exactly one winner — the property under test.
 const store = new Map<string, string>();
+const secondsLeft = new Map<string, number>();
 const fakeRedis = {
-  setex: vi.fn(async (key: string, _ttl: number, value: string) => {
-    store.set(key, value);
-    return 'OK';
-  }),
+  ttl: vi.fn(async (key: string) => (store.has(key) ? secondsLeft.get(key) ?? 3600 : -2)),
+  eval: vi.fn(async (_script: string, _keys: number, key: string, named: string) => (store.get(key) === named && store.delete(key) ? 1 : 0)),
   get: vi.fn(async (key: string) => store.get(key) ?? null),
-  del: vi.fn(async (key: string) => {
-    const existed = store.delete(key);
-    return existed ? 1 : 0;
-  }),
+  del: vi.fn(async (...keys: string[]) => keys.filter((key) => store.delete(key)).length),
   getdel: vi.fn(async (key: string) => {
     const value = store.get(key) ?? null;
-    if (value !== null) store.delete(key);
+    store.delete(key);
     return value;
   }),
-  // Models real Redis Lua-script semantics: the whole callback body runs as
-  // one uninterrupted step (no internal await), same as the server executing
-  // a script atomically — this is what lets the concurrency test below
-  // actually exercise interleaving-vs-not, rather than just asserting on
-  // call counts.
-  eval: vi.fn(async (_script: string, numKeys: number, ...rest: string[]) => {
-    const keys = rest.slice(0, numKeys);
-    const argv = rest.slice(numKeys);
-    const [emailIndexKey, newPendingKey] = keys as [string, string];
-    const [prefix, , jsonValue, tokenHash] = argv as [string, string, string, string];
-    const prevHash = store.get(emailIndexKey) ?? null;
-    if (prevHash) {
-      store.delete(`${prefix}${prevHash}`);
-    }
-    store.set(newPendingKey, jsonValue);
-    store.set(emailIndexKey, tokenHash);
-    return prevHash;
-  }),
 };
-
 const getRedisMock = vi.fn(() => fakeRedis as never);
-vi.mock('./redis', () => ({
-  getRedis: () => getRedisMock(),
-}));
+vi.mock('./redis', () => ({ getRedis: () => getRedisMock() }));
+vi.mock('./mailLinks/store', async () => (await import('../testUtils/fakeMailLinkStore')).fakeMailLinkStore);
 
-import {
-  createPendingRegistration,
-  consumePendingRegistration,
-  peekPendingRegistration,
-} from './pendingRegistration';
+import { fakeMailLinkFailure, fakeMailLinks, resetFakeMailLinks } from '../testUtils/fakeMailLinkStore';
+import { previousSignup, type PreviousVersionEntry } from '../testUtils/previousVersionLinks';
+import { adoptPendingRegistration, createPendingRegistration, consumePendingRegistration, peekPendingRegistration, signupOf } from './pendingRegistration';
+import { encryptSecret } from './secretCrypto';
+import { sealServerSealedGrant } from './serverSealedGrant';
 
 const baseRecord = {
   email: 'new@corp.com',
@@ -61,162 +35,149 @@ const baseRecord = {
   signupIp: '203.0.113.7',
   signupUserAgent: 'Mozilla/5.0 (signup)',
 };
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+const put = (entries: PreviousVersionEntry[]) => { for (const { key, value } of entries) store.set(key, value); };
 
-describe('pendingRegistration service', () => {
-  beforeEach(() => {
-    store.clear();
-    fakeRedis.setex.mockClear();
-    fakeRedis.get.mockClear();
-    fakeRedis.del.mockClear();
-    fakeRedis.getdel.mockClear();
-    fakeRedis.eval.mockClear();
-    getRedisMock.mockReturnValue(fakeRedis as never);
+/** Gives a stored request its link, as the worker does when it mails it. */
+function link(id: string, token: string): string {
+  const row = fakeMailLinks.find((l) => l.id === id)!;
+  row.tokenHash = sha256(token);
+  row.claims = {};
+  return row.tokenHash;
+}
+
+beforeEach(() => {
+  store.clear();
+  secondsLeft.clear();
+  resetFakeMailLinks();
+  getRedisMock.mockReturnValue(fakeRedis as never);
+});
+
+describe('a new sign-up', () => {
+  it('is stored as a request, under the normalized address, and Redis is not involved', async () => {
+    getRedisMock.mockReturnValue(null as never);
+    const id = await createPendingRegistration({ ...baseRecord, email: ' New@Corp.com' });
+    expect(fakeMailLinks).toEqual([expect.objectContaining({ id, purpose: 'signup', subject: 'new@corp.com', tokenHash: null })]);
+    expect(signupOf(fakeMailLinks[0]!.mail)).toEqual({ ...baseRecord, signupIntent: { intent: 'cloud' }, createdAt: expect.any(Number) });
   });
 
-  it('mints a >=256-bit raw token and a 64-hex sha256 hash', async () => {
-    const { rawToken, tokenHash } = await createPendingRegistration(baseRecord);
-    // base64url of 32 random bytes decodes back to exactly 32 bytes.
-    expect(Buffer.from(rawToken, 'base64url').length).toBe(32);
-    expect(tokenHash).toMatch(/^[0-9a-f]{64}$/);
+  it('keeps the sign-up intent and drops a smuggled legacy launch tuple', async () => {
+    const signupIntent = { intent: 'wisp' as const, offer: 'founding' };
+    await createPendingRegistration({ ...baseRecord, signupIntent, purchaseSelection: { plan: 'x' } } as never);
+    expect(fakeMailLinks[0]!.mail.signupIntent).toEqual(signupIntent);
+    expect(fakeMailLinks[0]!.mail).not.toHaveProperty('purchaseSelection');
   });
 
-  it('stores the record at pending-reg:<sha256> with a 3600s TTL', async () => {
-    const { tokenHash } = await createPendingRegistration(baseRecord);
-    // The record write + the email→token supersession index write happen
-    // inside the single atomic eval call (see SUPERSEDE_AND_STORE_SCRIPT).
-    expect(fakeRedis.eval).toHaveBeenCalledTimes(1);
-    const evalCall = fakeRedis.eval.mock.calls[0]!;
-    expect(evalCall[5]).toBe('3600');
-    const stored = await peekPendingRegistration(tokenHash);
-    expect(stored).toMatchObject({ ...baseRecord });
-    expect(typeof stored?.createdAt).toBe('number');
-    // The raw token lives INSIDE the value (never in the queue job) so the
-    // worker can build the verification URL after a peek.
-    expect(typeof stored?.rawToken).toBe('string');
+  it.each([['unknown', { intent: 'nope' }], ['shapeless', 'wisp']])('rejects an %s intent', async (_name, signupIntent) => {
+    await expect(createPendingRegistration({ ...baseRecord, signupIntent: signupIntent as never })).rejects.toThrow();
+    expect(fakeMailLinks).toEqual([]);
   });
 
-  it('drops a smuggled legacy launch tuple at runtime', async () => {
-    const purchaseSelection = { catalogVersion: 'launch-2026-10', capacity: 250, billingPeriod: 'monthly' };
-    await createPendingRegistration({ ...baseRecord, purchaseSelection } as never);
-    const stored = JSON.parse([...store.values()][0]!);
-    expect(Object.hasOwn(stored, 'purchaseSelection')).toBe(false);
+  it('fails closed when it cannot be stored', async () => {
+    fakeMailLinkFailure.error = new Error('postgres down');
+    await expect(createPendingRegistration(baseRecord)).rejects.toThrow('postgres down');
   });
 
-  it('retains the signup intent through storage and consumption, and never writes a purchaseSelection key', async () => {
-    const signupIntent = { intent: 'cloud' as const, offer: 'founding' };
-    const { tokenHash } = await createPendingRegistration({ ...baseRecord, signupIntent });
-    const stored = JSON.parse([...store.values()][0]!);
-    expect(stored.signupIntent).toEqual(signupIntent);
-    // Rollback safety (plan 3.7): an older deploy reading this record must not see a launch tuple.
-    expect(Object.hasOwn(stored, 'purchaseSelection')).toBe(false);
-    expect((await peekPendingRegistration(tokenHash))?.signupIntent).toEqual(signupIntent);
-    expect((await consumePendingRegistration(tokenHash))?.signupIntent).toEqual(signupIntent);
+  it('can be read any number of times and used up once, without Redis', async () => {
+    getRedisMock.mockReturnValue(null as never);
+    const hash = link(await createPendingRegistration(baseRecord), 'token');
+    expect(await peekPendingRegistration(hash)).toMatchObject(baseRecord);
+    expect(await peekPendingRegistration(hash)).toMatchObject(baseRecord);
+    const uses = await Promise.all([consumePendingRegistration(hash), consumePendingRegistration(hash)]);
+    expect(uses.filter((u) => u !== null)).toEqual([expect.objectContaining(baseRecord)]);
+    expect(await peekPendingRegistration(hash)).toBeNull();
   });
 
-  it('stores the cloud default when a caller omits intent', async () => {
-    const { tokenHash } = await createPendingRegistration(baseRecord);
-    const stored = JSON.parse([...store.values()][0]!);
-    expect(stored.signupIntent).toEqual({ intent: 'cloud' });
-    expect(Object.hasOwn(stored, 'purchaseSelection')).toBe(false);
-    expect((await consumePendingRegistration(tokenHash))?.signupIntent).toEqual({ intent: 'cloud' });
+  it('that does not open reads as no sign-up, and Redis is not asked instead', async () => {
+    const hash = link(await createPendingRegistration(baseRecord), 'token');
+    fakeMailLinks[0]!.claims = null;
+    put(previousSignup('token', baseRecord));
+    expect(await peekPendingRegistration(hash)).toBeNull();
   });
 
-  it.each([null, {}, { intent: 'hosting' }, { intent: 'cloud', priceId: 'price_untrusted' }])(
-    'rejects invalid signup intent without parking or superseding a pending signup: %j', async (signupIntent) => {
-      await expect(createPendingRegistration({ ...baseRecord, signupIntent: signupIntent as never })).rejects.toThrow();
-      expect(fakeRedis.eval).not.toHaveBeenCalled();
-      expect(store.size).toBe(0);
-    },
-  );
-
-  it('peek is non-consuming and exposes rawToken; a subsequent consume still wins', async () => {
-    const { rawToken, tokenHash } = await createPendingRegistration(baseRecord);
-    const peeked = await peekPendingRegistration(tokenHash);
-    expect(peeked?.email).toBe('new@corp.com');
-    expect(peeked?.rawToken).toBe(rawToken);
-    // Still present after peek.
-    const consumed = await consumePendingRegistration(tokenHash);
-    expect(consumed?.email).toBe('new@corp.com');
+  it('ends a sign-up of the previous version for the same address, and only that', async () => {
+    put(previousSignup('mine', baseRecord));
+    put(previousSignup('theirs', { ...baseRecord, email: 'other@corp.com' }));
+    await createPendingRegistration({ ...baseRecord, email: 'NEW@corp.com' });
+    expect(await peekPendingRegistration(sha256('mine'))).toBeNull();
+    expect(await peekPendingRegistration(sha256('theirs'))).not.toBeNull();
   });
 
-  it('consume is single-winner under concurrency: one record, one null', async () => {
-    const { tokenHash } = await createPendingRegistration(baseRecord);
-    const [a, b] = await Promise.all([
-      consumePendingRegistration(tokenHash),
-      consumePendingRegistration(tokenHash),
-    ]);
-    const winners = [a, b].filter((r) => r !== null);
-    const losers = [a, b].filter((r) => r === null);
-    expect(winners).toHaveLength(1);
-    expect(losers).toHaveLength(1);
+  it('is absent once the previous version has stored a newer one for the address', async () => {
+    const hash = link(await createPendingRegistration(baseRecord), 'token');
+    put(previousSignup('newer', { ...baseRecord, passwordHash: 'argon2-hash-of-the-newer' }));
+    expect(await peekPendingRegistration(hash)).toBeNull();
+    // One from before, that Redis kept because it was away when this one was stored.
+    secondsLeft.set(`pending-reg-email:${sha256(baseRecord.email)}`, 3600 - 60);
+    expect(await peekPendingRegistration(hash)).toMatchObject(baseRecord);
   });
 
-  it('createPendingRegistration throws (fails closed) when Redis is unavailable', async () => {
-    getRedisMock.mockReturnValueOnce(null as never);
-    await expect(createPendingRegistration(baseRecord)).rejects.toThrow();
+  it('is not replaced by itself: Redis still holds what was moved here', async () => {
+    const id = await createPendingRegistration(baseRecord);
+    const hash = link(id, 'token');
+    const { createdAt } = (await peekPendingRegistration(hash))!;
+    put(previousSignup('moved', { ...baseRecord, createdAt }));
+    expect(await peekPendingRegistration(hash)).toMatchObject(baseRecord);
+    // An index whose sign-up is gone is not known to be the same one.
+    store.delete(`pending-reg:${sha256('moved')}`);
+    expect(await peekPendingRegistration(hash)).toBeNull();
   });
 
-  // As the recommended default: a second step-1 call for the SAME normalized email must supersede the
-  // first — only the latest requester's record (and password hash) may ever
-  // be confirmed by a click.
-  describe('per-email supersession', () => {
-    it('invalidates an OLDER pending registration for the same normalized email', async () => {
-      const first = await createPendingRegistration({ ...baseRecord, passwordHash: 'first-requester-hash' });
-      const second = await createPendingRegistration({ ...baseRecord, passwordHash: 'real-requester-hash' });
+  it('is accepted although the old one could not be ended', async () => {
+    fakeRedis.get.mockRejectedValueOnce(new Error('redis blip'));
+    await expect(createPendingRegistration(baseRecord)).resolves.toEqual(expect.any(String));
+  });
+});
 
-      expect(await consumePendingRegistration(first.tokenHash)).toBeNull();
-      const winner = await consumePendingRegistration(second.tokenHash);
-      expect(winner?.passwordHash).toBe('real-requester-hash');
-    });
+describe('a sign-up of the previous version', () => {
+  it('can still be confirmed, once, and its token goes no further', async () => {
+    put(previousSignup('old-token', baseRecord));
+    const hash = sha256('old-token');
+    expect(await peekPendingRegistration(hash)).toMatchObject(baseRecord);
+    expect(await peekPendingRegistration(hash)).not.toHaveProperty('rawToken');
+    const uses = await Promise.all([consumePendingRegistration(hash), consumePendingRegistration(hash)]);
+    expect(uses.filter((u) => u !== null)).toHaveLength(1);
+    expect(store.size).toBe(0);
+  });
 
-    it('is case/whitespace-insensitive on the email (matches the route\'s own normalization)', async () => {
-      const first = await createPendingRegistration({ ...baseRecord, email: 'Person@Corp.com ', passwordHash: 'first-hash' });
-      const second = await createPendingRegistration({ ...baseRecord, email: ' person@corp.com', passwordHash: 'second-hash' });
+  it('leaves Redis when it is moved, and nothing else does', async () => {
+    put(previousSignup('mine', baseRecord));
+    const mine = (await peekPendingRegistration(sha256('mine')))!;
+    expect(await adoptPendingRegistration(mine, sha256('mine'))).toEqual(expect.any(String));
+    expect(signupOf(fakeMailLinks[0]!.mail)).toMatchObject({ ...baseRecord, createdAt: mine.createdAt });
+    expect(store.size).toBe(0);
 
-      expect(await consumePendingRegistration(first.tokenHash)).toBeNull();
-      const winner = await consumePendingRegistration(second.tokenHash);
-      expect(winner?.passwordHash).toBe('second-hash');
-    });
+    // A newer one took the address over after this one was read.
+    put(previousSignup('mine', baseRecord));
+    put(previousSignup('newer', { ...baseRecord, passwordHash: 'argon2-hash-of-the-newer' }));
+    await adoptPendingRegistration(mine, sha256('mine'));
+    expect([...store.keys()].sort()).toEqual([`pending-reg-email:${sha256(baseRecord.email)}`, `pending-reg:${sha256('newer')}`].sort());
+  });
 
-    it('does not affect a pending registration for a DIFFERENT email', async () => {
-      const other = await createPendingRegistration({ ...baseRecord, email: 'someone-else@corp.com', passwordHash: 'other-hash' });
-      await createPendingRegistration({ ...baseRecord, email: 'new@corp.com', passwordHash: 'unrelated-hash' });
+  it('is absent, not an error, without Redis', async () => {
+    getRedisMock.mockReturnValue(null as never);
+    expect(await peekPendingRegistration('a'.repeat(64))).toBeNull();
+    expect(await consumePendingRegistration('a'.repeat(64))).toBeNull();
+  });
 
-      const stillGood = await consumePendingRegistration(other.tokenHash);
-      expect(stillGood?.passwordHash).toBe('other-hash');
-    });
-
-    it('three registrations in a row: only the third (latest) confirms', async () => {
-      const a = await createPendingRegistration({ ...baseRecord, passwordHash: 'a' });
-      const b = await createPendingRegistration({ ...baseRecord, passwordHash: 'b' });
-      const c = await createPendingRegistration({ ...baseRecord, passwordHash: 'c' });
-
-      expect(await consumePendingRegistration(a.tokenHash)).toBeNull();
-      expect(await consumePendingRegistration(b.tokenHash)).toBeNull();
-      expect((await consumePendingRegistration(c.tokenHash))?.passwordHash).toBe('c');
-    });
-
-    // Two step-1 calls for the SAME normalized email, issued close enough
-    // together to race: with a non-atomic supersession (separate GET, DEL,
-    // SETEX, SETEX round-trips), both calls can read "no previous token"
-    // before either writes the email index, so neither ever deletes the
-    // other's record and both stay independently live/confirmable — the
-    // exact two-live-tokens shape supersession exists to prevent. Concurrent
-    // Promise.all with a mock that resolves each redis call in its own
-    // microtask reproduces the interleaving deterministically.
-    it('a race between two concurrent step-1 calls for the same email never leaves more than one token confirmable', async () => {
-      const [a, b] = await Promise.all([
-        createPendingRegistration({ ...baseRecord, passwordHash: 'racer-a' }),
-        createPendingRegistration({ ...baseRecord, passwordHash: 'racer-b' }),
-      ]);
-
-      const [peekA, peekB] = await Promise.all([
-        peekPendingRegistration(a.tokenHash),
-        peekPendingRegistration(b.tokenHash),
-      ]);
-
-      const liveCount = [peekA, peekB].filter((record) => record !== null).length;
-      expect(liveCount).toBeLessThanOrEqual(1);
-    });
+  const key = `pending-reg:${sha256('old-token')}`;
+  const record = { ...baseRecord, createdAt: 1, rawToken: 'old-token' };
+  const encrypted = (purpose: string, storageKey: string, r: unknown) =>
+    encryptSecret(JSON.stringify({ p: purpose, k: storageKey, r }), { aad: `server-sealed-grant:pending-registration\0${key}` });
+  const seal = (claims: Record<string, unknown>) => sealServerSealedGrant('pending-registration', key, claims, { ttlSeconds: 60 });
+  it.each([
+    ['bare JSON', () => JSON.stringify(record)],
+    ['a sealed record of an earlier format', () => seal(record)],
+    ['a record copied from another token', () => previousSignup('another-token', baseRecord)[0]!.value],
+    ['an edited record', () => previousSignup('old-token', baseRecord)[0]!.value.replace(/\.(.)/, (_m, c: string) => `.${c === 'e' ? 'f' : 'e'}`)],
+    ['a body that does not decrypt', () => seal({ body: 'enc:v1:AAAA.BBBB.CCCC' })],
+    ['a body written for another purpose', () => seal({ body: encrypted('password-reset', key, record) })],
+    ['a body written for another key', () => seal({ body: encrypted('pending-registration', 'pending-reg:other', record) })],
+    ['a body for another token', () => seal({ body: encrypted('pending-registration', key, { ...record, rawToken: 'x' }) })],
+    ['a body without a password hash', () => seal({ body: encrypted('pending-registration', key, { ...record, passwordHash: '' }) })],
+  ])('reads as none when it is %s', async (_name, value) => {
+    store.set(key, value());
+    expect(await peekPendingRegistration(sha256('old-token'))).toBeNull();
+    expect(await consumePendingRegistration(sha256('old-token'))).toBeNull();
   });
 });

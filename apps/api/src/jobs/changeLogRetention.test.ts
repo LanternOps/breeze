@@ -166,13 +166,39 @@ describe('Change log retention worker', () => {
     createChangeLogRetentionWorker();
     const before = Date.now();
 
-    await capturedWorkerProcessor.current!({ data: { retentionDays: 30, batchSize: 4, maxBatches: 5 } });
+    await capturedWorkerProcessor.current!({ data: { retentionDays: 120, batchSize: 4, maxBatches: 5 } });
 
     const iso = JSON.stringify(dbExecuteMock.mock.calls).match(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/)?.[0];
     expect(iso).toBeTruthy();
     const ageDays = (before - new Date(iso!).getTime()) / 86_400_000;
-    expect(ageDays).toBeGreaterThan(29.9);
-    expect(ageDays).toBeLessThan(30.1);
+    expect(ageDays).toBeGreaterThan(119.9);
+    expect(ageDays).toBeLessThan(120.1);
+  });
+
+  // The window comes from the server: a queued job can lengthen it but never
+  // shorten it, so a job asking for one day still keeps the configured window.
+  it('uses the server window when a job asks for retentionDays: 1', async () => {
+    dbExecuteMock.mockResolvedValueOnce({ rowCount: 0 });
+    createChangeLogRetentionWorker();
+    const before = Date.now();
+
+    const result = await capturedWorkerProcessor.current!({ data: { retentionDays: 1, batchSize: 4, maxBatches: 5 } });
+
+    expect(result).toMatchObject({ retentionDays: __testOnly.DEFAULT_RETENTION_DAYS });
+    const iso = JSON.stringify(dbExecuteMock.mock.calls).match(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/)?.[0];
+    const ageDays = (before - new Date(iso!).getTime()) / 86_400_000;
+    expect(ageDays).toBeGreaterThan(__testOnly.DEFAULT_RETENTION_DAYS - 0.1);
+  });
+
+  it('never lets a job raise the batch size above the server value', async () => {
+    dbExecuteMock.mockResolvedValueOnce({ rowCount: 0 });
+    createChangeLogRetentionWorker();
+
+    await capturedWorkerProcessor.current!({ data: { batchSize: __testOnly.BATCH_SIZE * 100, maxBatches: 1 } });
+
+    const { params } = new PgDialect().sqlToQuery(dbExecuteMock.mock.calls[0]![0] as SQL);
+    expect(params).toContain(__testOnly.BATCH_SIZE);
+    expect(params).not.toContain(__testOnly.BATCH_SIZE * 100);
   });
 
   // Repeatable jobs already queued in Redis from the previous release carry no

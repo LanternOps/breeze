@@ -185,6 +185,55 @@ describe('featureLinks routes — automation inlineSettings validation (#13623)'
         );
       });
 
+      it('six triggers on one item → 400 TRIGGER_LIMIT, nothing written (at most 5, #13838)', async () => {
+        const res = await run(app, { items: [{
+          name: 'Fix', enabled: true, actions: [{ type: 'run_script', scriptId: SCRIPT_ID }],
+          triggers: [
+          { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' },
+          { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+          { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' },
+          { kind: 'event', eventType: 'device.online' },
+          { kind: 'event', eventType: 'device.offline' },
+          { kind: 'event', eventType: 'alert.triggered' },
+        ],
+        }] });
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { code: string }).code).toBe('TRIGGER_LIMIT');
+        expect(writeMock).not.toHaveBeenCalled();
+      });
+
+      it('an invalid trigger list or quiet period → 400 TRIGGER_INVALID, nothing written (#13837)', async () => {
+        for (const extra of [
+          { triggers: [{ kind: 'schedule', cron: '0 0 2 * * *', timezone: 'UTC' }] },
+          { triggers: [{ kind: 'event', eventType: 'patch.available' }] },
+          { triggers: [{ kind: 'webhook' }] },
+          { triggers: 'nightly' },
+          { quietPeriodMinutes: 2000 },
+        ]) {
+          const res = await run(app, { items: [{ name: 'Fix', enabled: true, actions: [{ type: 'run_script', scriptId: SCRIPT_ID }], ...extra }] });
+          expect(res.status).toBe(400);
+          expect(((await res.json()) as { code: string }).code).toBe('TRIGGER_INVALID');
+        }
+        expect(writeMock).not.toHaveBeenCalled();
+      });
+
+      it('a trigger refusal thrown by the service write is mapped to 400 with its code (#13837)', async () => {
+        const { AutomationTriggerError } = await import('../../services/configPolicyAutomationTriggers');
+        writeMock.mockRejectedValueOnce(new AutomationTriggerError('TRIGGER_CONFLICT', 'Automation "Fix": triggers and the legacy trigger fields disagree.'));
+        const res = await run(app, items([{ type: 'run_script', scriptId: SCRIPT_ID }]));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'Automation "Fix": triggers and the legacy trigger fields disagree.', code: 'TRIGGER_CONFLICT' });
+      });
+
+      it('one schedule trigger → unchanged success (#13837)', async () => {
+        const res = await run(app, { items: [{
+          name: 'Fix', enabled: true, actions: [{ type: 'run_script', scriptId: SCRIPT_ID }],
+          triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }], quietPeriodMinutes: 30,
+        }] });
+        expect(res.status).toBe(label === 'POST' ? 201 : 200);
+        expect(writeMock).toHaveBeenCalled();
+      });
+
       it('valid automation → unchanged success', async () => {
         const res = await run(app, items([{ type: 'run_script', scriptId: SCRIPT_ID }]));
         expect(res.status).toBe(label === 'POST' ? 201 : 200);

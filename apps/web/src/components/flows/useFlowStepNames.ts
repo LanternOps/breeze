@@ -3,8 +3,14 @@ import { isDenied, useFlowLookup } from './flowLookups';
 
 export interface FlowStepNames {
   scripts: ReadonlyMap<string, string>;
-  channels: ReadonlyMap<string, string>;
+  /** With the organization that a channel belongs to; null for one of the MSP. */
+  channels: ReadonlyMap<string, { name: string; orgId: string | null }>;
+  /** The scripts were read: one without a name here is not among them. */
+  scriptsRead: boolean;
 }
+
+/** The step kinds whose input names a library script by `scriptId`. */
+export const SCRIPT_TOOLS: ReadonlySet<string> = new Set(['run_script_on_targets', 'run_script']);
 
 function warnUnlessDenied(reason: unknown) {
   // A viewer without read access to the list falls back to ids by design.
@@ -18,7 +24,7 @@ const toMap = (rows: ReadonlyArray<{ id: string; name: string }>) => new Map(row
  * Flows pages. A list is requested only when a step references it; a failed load leaves ids (display-only).
  */
 export function useFlowStepNames(steps: ReadonlyArray<{ tool: string }>): FlowStepNames {
-  const scripts = useFlowLookup('scripts', steps.some((s) => s.tool === 'run_script_on_targets'), warnUnlessDenied);
+  const scripts = useFlowLookup('scripts', steps.some((s) => SCRIPT_TOOLS.has(s.tool)), warnUnlessDenied);
   const channels = useFlowLookup('channels', steps.some((s) => s.tool === 'notify'), warnUnlessDenied);
-  return useMemo(() => ({ scripts: toMap(scripts.rows), channels: toMap(channels.rows) }), [scripts.rows, channels.rows]);
+  return useMemo(() => ({ scripts: toMap(scripts.rows), channels: new Map(channels.rows.map((r) => [r.id, { name: r.name, orgId: r.orgId ?? null }])), scriptsRead: scripts.loaded }), [scripts.rows, scripts.loaded, channels.rows]);
 }

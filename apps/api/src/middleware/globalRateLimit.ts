@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler, Next } from 'hono';
-import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
+import { rateLimitIpKey } from '../services/clientIp';
+import { getRateLimitClientIp } from '../services/requestTransport';
 import { verifyToken } from '../services/jwt';
 import {
   markUserRateBudgetOwed,
@@ -30,7 +31,10 @@ export { __resetInMemoryCountersForTests } from './rateLimitBudget';
  * so requests are still metered (albeit per-process only).
  */
 
-const SKIP_PATHS = new Set(['/health', '/ready']);
+// `/health/serving` is the probe of a proxy with several API upstreams
+// (#14533): it checks every upstream every few seconds from one address, and a
+// full bucket would take every upstream out of the rotation at once.
+const SKIP_PATHS = new Set(['/health', '/ready', '/health/serving']);
 
 // Agent routes have their own per-agent rate limiter (agentAuthMiddleware),
 // so exclude them from the global per-IP limit.  Without this, agent heartbeats
@@ -134,8 +138,9 @@ export const ISOLATED_BUCKETS: readonly IsolatedBucket[] = [
   // EDR vendor push hints (W03 PR-B). One vendor egress IP delivers every
   // partner's console events, so the shared per-IP budget would couple partners
   // to each other and to anything else on it. The route carries its own
-  // per-connection 60/min limiter (checked before any DB read) and rejects
-  // anything without the connection's secret.
+  // per-(connection, source) 60/min limiter for calls not yet verified (checked
+  // before any DB read), a per-connection 60/min limiter spent only by verified
+  // pushes, and rejects anything without the connection's secret.
   { prefix: '/api/v1/webhooks/edr/', name: 'edrwebhook', limit: 1200 },
   { prefix: '/api/v1/webhooks/flows/', name: 'flowwebhook', limit: 1200 },
   // Portal SCIM provisioning (W9 #11386, plan D9). Microsoft's provisioning
@@ -234,7 +239,9 @@ export function globalRateLimit(options?: GlobalRateLimitOptions): MiddlewareHan
     // Bucket identity, not the client's address: rateLimitIpKey folds IPv6 to
     // its /64 so a subscriber holding 2^64 addresses gets one bucket rather
     // than an unlimited supply. IPv4 and the 'unknown' sentinel pass through.
-    const clientIp = rateLimitIpKey(getTrustedClientIp(c, 'unknown'));
+    // getRateLimitClientIp also charges the portal's server-side calls to the
+    // end client they render for, instead of one shared 'unknown' bucket.
+    const clientIp = rateLimitIpKey(await getRateLimitClientIp(c, 'unknown'));
 
     // Route into a dedicated bucket when the path has one, so high-volume
     // endpoints can't drain the budget shared by the dashboard and auth.

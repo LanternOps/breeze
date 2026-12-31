@@ -109,6 +109,18 @@ describe('clearAuthData', () => {
     expect(keys).toContain('breeze.applock.state.v1');
   });
 
+  it('keeps the approver record, so the same user signing back in does not register a new key', async () => {
+    // The record names the user who registered it, and every reader checks that
+    // owner against the signed-in user (approverCredentialStore.ts), so another
+    // account on this phone can never use it.
+    await clearAuthData({ deliberate: true });
+
+    const keys = secureStore.deleteItemAsync.mock.calls.map((c) => c[0]);
+    expect(keys).not.toContain('breeze_approver_credential_id');
+    expect(keys).not.toContain('breeze_approver_attested');
+    expect(keys).not.toContain('breeze_approver_owner_user_id');
+  });
+
   it('removes the CSRF token, so the next account cannot inherit a stale double-submit value', async () => {
     // The token is account-scoped: a survivor hands the next account a value
     // that fails every write. This assertion is deliberately separate from the

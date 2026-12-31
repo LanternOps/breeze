@@ -31,6 +31,7 @@ import {
 function renderForm(opts: {
   source?: ReinstallCandidatesView['source'];
   candidate?: ReattachCandidate;
+  fullAdminRequiredForHint?: boolean;
 } = {}) {
   const onRequested = vi.fn();
   const onTargetChanged = vi.fn();
@@ -48,6 +49,7 @@ function renderForm(opts: {
       onTargetChanged={onTargetChanged}
       onConflict={onConflict}
       onBusyChange={onBusyChange}
+      fullAdminRequiredForHint={opts.fullAdminRequiredForHint}
     />,
   );
   return { onRequested, onTargetChanged, onConflict, onBusyChange, onClose, rerender: view.rerender };
@@ -137,6 +139,20 @@ describe('ReattachDeviceForm', () => {
       resource: expect.objectContaining({ restoreDecommissioned: true }),
     }));
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({ restoreDecommissioned: true });
+  });
+
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderForm();
+    await fillGates(user);
+    await user.click(submitButton());
+    // An incomplete code is not sent.
+    await user.type(await screen.findByTestId('reattach-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await user.type(screen.getByTestId('reattach-stepup-code'), '6{Enter}');
+    expect(await screen.findByText(/^This code is wrong\./)).toBeTruthy();
   });
 
   it('two-factor off: the first submit is accepted with no grant and the request shows as pending', async () => {
@@ -501,3 +517,33 @@ describe('ReattachDeviceForm', () => {
     expect(submitButton().disabled).toBe(true);
   });
 });
+
+// #8318 §9.3 (wave H): a technician on a parked source a deploy key enrolled.
+describe('ReattachDeviceForm — technician on a deploy-key-parked source', () => {
+  it('a hint candidate says a full partner admin is needed and offers no request', () => {
+    renderForm({ candidate: reattachCandidate({ evidenceLevel: 'hint' }), fullAdminRequiredForHint: true });
+    expect(screen.getByTestId('reattach-needs-full-admin').textContent).toContain('full partner administrator');
+    // No confirmations to fill and no request button: only Cancel.
+    expect(screen.queryByTestId('reattach-possession')).toBeNull();
+    expect(screen.queryByTestId('reattach-confirm-name')).toBeNull();
+    expect(screen.queryByTestId('reattach-submit')).toBeNull();
+    expect(screen.getByTestId('reattach-cancel')).toBeTruthy();
+  });
+
+  it('a TPM key candidate is unaffected', async () => {
+    const user = userEvent.setup();
+    renderForm({
+      candidate: reattachCandidate({ evidence: 'tpm_ek', evidenceLevel: 'tpm_continuity' }),
+      fullAdminRequiredForHint: true,
+    });
+    expect(screen.queryByTestId('reattach-needs-full-admin')).toBeNull();
+    await user.click(screen.getByTestId('reattach-possession'));
+    expect(submitButton().disabled).toBe(false);
+  });
+
+  it('a full partner admin sees no notice', () => {
+    renderForm({ candidate: reattachCandidate({ evidenceLevel: 'hint' }) });
+    expect(screen.queryByTestId('reattach-needs-full-admin')).toBeNull();
+  });
+});
+

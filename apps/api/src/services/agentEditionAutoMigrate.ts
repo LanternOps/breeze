@@ -520,6 +520,13 @@ async function prepareEditionMigration(args: EditionMigrationArgs): Promise<Prep
         );
         return null;
       }
+      if (result.code === 'tenant_inactive') {
+        // Also an ordinary stand-down: the organization or partner is not
+        // active. No veto (the device migrates on the first heartbeat after
+        // reactivation) and nothing to report.
+        console.debug(`[edition-auto-migrate] deferred for device ${device.id}: organization or partner not active`);
+        return null;
+      }
       failedDevices.add(device.id);
       console.error(
         `[edition-auto-migrate] dispatch refused for device ${device.id} (${result.code}): ${result.error}`,
