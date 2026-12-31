@@ -12,7 +12,10 @@ const SEARCH_MAX = 200;
 export const PLANS_HASH_PREFIX = 'plans';
 export const EXECUTIONS_HASH_PREFIX = 'runs';
 
-/** `#executions/<id>&plan=<id>&status=<status>`, or `#q=<text>&status=<status>` on the plans. */
+/**
+ * `#executions/<id>&plan=<id>&status=<status>`, or `#q=<text>&status=<status>` on
+ * the plans, where `#plan=<id>` shows that one plan.
+ */
 export type DrAddress = {
   tab: DrTab;
   /** The execution that is open. */
@@ -31,9 +34,12 @@ function parseAddress(hash: string): DrAddress {
     execution: onExecutions && selection && /^[\w-]+$/.test(selection) ? selection : null,
     search: onExecutions ? '' : readText(params, 'q', SEARCH_MAX) ?? '',
     status: readChoice<string>(params, 'status', onExecutions ? EXECUTION_STATUSES : PLAN_STATUSES) ?? '',
-    planId: onExecutions ? readId(params, 'plan') ?? '' : '',
+    planId: readId(params, 'plan') ?? '',
   };
 }
+
+/** The address of one plan in the list of plans. By id: a name can be part of another one. */
+export const planHash = (planId: string): string => `#plan=${encodeURIComponent(planId)}`;
 
 const filterOf = (hash: string): string => {
   const at = hash.indexOf('&');

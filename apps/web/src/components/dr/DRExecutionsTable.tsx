@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ObjectList, type ListColumn, type ListSource, type ObjectAction, type Page } from '../shared/list';
+import { DRPlanName } from './DRPlanName';
 import { DrDate, DrMinutes, drMinutesTaken, DrStatusChip, drStatusLabel, drTypeLabel } from './drLabels';
 import type { ExecutionList } from './drExecutionList';
 import { EXECUTIONS_HASH_PREFIX } from './useDrAddress';
 import { useInitiators } from './useInitiators';
-import type { DRExecution, MoreState } from './useDrDashboardData';
+import type { DRExecution, DRPlan, MoreState } from './useDrDashboardData';
 
 type DRExecutionsTableProps = {
   /** Null until a read succeeded. */
@@ -13,7 +14,9 @@ type DRExecutionsTableProps = {
   /** The last read failed; the page says so. */
   failed: boolean;
   more: MoreState;
-  planNames: Record<string, string>;
+  /** Null while they are read, or when they could not be (`plansFailed`). */
+  plans: DRPlan[] | null;
+  plansFailed: boolean;
   /** The filters in one word: other rows are asked for when it changes. */
   filterKey: string;
   toolbar: ReactNode;
@@ -69,11 +72,12 @@ function usePartSource(rows: DRExecution[], hasMore: boolean, more: MoreState, o
 }
 
 export function DRExecutionsTable({
-  list, failed, more, planNames, filterKey, toolbar, empty, onView, onLoadMore,
+  list, failed, more, plans, plansFailed, filterKey, toolbar, empty, onView, onLoadMore,
 }: DRExecutionsTableProps) {
   const { t } = useTranslation('backup');
   const rows = list?.rows ?? NO_ROWS;
   const inPart = !!list?.hasMore && rows.length > 0;
+  const planOf = useMemo(() => new Map((plans ?? []).map((plan) => [plan.id, plan])), [plans]);
   const initiator = useInitiators(rows.map((execution) => execution.initiatedBy));
   const { load, revision } = usePartSource(rows, inPart, more, onLoadMore);
 
@@ -87,8 +91,12 @@ export function DRExecutionsTable({
     },
     {
       id: 'plan', ...sortBy('plan'), label: t('dRExecutionView.plan'),
-      exportValue: (execution) => planNames[execution.planId] ?? null,
-      cell: (execution) => <span className="text-muted-foreground">{planNames[execution.planId] ?? execution.planId.slice(0, 8)}</span>,
+      exportValue: (execution) => planOf.get(execution.planId)?.name ?? null,
+      cell: (execution) => (
+        <span className="text-muted-foreground">
+          <DRPlanName planId={execution.planId} plan={planOf.get(execution.planId) ?? null} unread={plans ? undefined : plansFailed ? 'failed' : 'loading'} />
+        </span>
+      ),
     },
     {
       id: 'status', ...sortBy('status'), label: t('dRDashboard.status'), exportValue: (execution) => drStatusLabel(t, execution.status),
@@ -109,7 +117,7 @@ export function DRExecutionsTable({
   ];
 
   const rowLabel = (execution: DRExecution) =>
-    [drTypeLabel(t, execution.executionType), planNames[execution.planId]].filter(Boolean).join(', ');
+    [drTypeLabel(t, execution.executionType), planOf.get(execution.planId)?.name].filter(Boolean).join(', ');
   const actions: ObjectAction<DRExecution, PageQuery>[] = [{
     id: 'view', label: t('dRDashboard.view'), primary: true, surfaces: ['row'], appliesTo: () => true,
     accessibleName: (execution) => `${t('dRDashboard.view')}: ${rowLabel(execution)}`,

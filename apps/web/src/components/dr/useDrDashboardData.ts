@@ -7,6 +7,7 @@ import {
   appendExecutions, EXECUTION_PAGE_SIZE, mergeRefreshed, refreshLimit, settleRows, type ExecutionList,
 } from './drExecutionList';
 import { isActiveExecution } from './drExecutionProgress';
+import { useRepeatedRead } from './useRepeatedRead';
 
 export type DRPlan = {
   id: string;
@@ -135,14 +136,15 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     });
   }, []);
 
-  const fetchExecutions = useCallback(async () => {
-    if (query === null) return;
+  /** False when it failed. */
+  const fetchExecutions = useCallback(async (): Promise<boolean> => {
+    if (query === null) return true;
     const read = ++executionReads.current.started;
     const supersedes = () => wantedQuery.current === query && read > executionReads.current.applied;
     try {
       const limit = refreshLimit(heldRows.current.length);
       const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}${query}`));
-      if (!supersedes()) return;
+      if (!supersedes()) return true;
       executionReads.current.applied = read;
       setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh, limit), error: null, readAt: new Date().toISOString() }));
 
@@ -150,19 +152,21 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
       // stay so for ever, so it is read on its own.
       const answered = new Set(fresh.rows.map((row) => row.id));
       const unanswered = heldRows.current.filter((row) => isActiveExecution(row.status) && !answered.has(row.id));
-      if (unanswered.length === 0 || !fresh.hasMore) return;
+      if (unanswered.length === 0 || !fresh.hasMore) return true;
       const rows = await Promise.all(unanswered.map(async ({ id }) => [id, await readExecutionRow(id)] as const));
-      if (wantedQuery.current !== query || executionReads.current.applied !== read) return;
+      if (wantedQuery.current !== query || executionReads.current.applied !== read) return true;
       const settled = new Map(rows.flatMap(([id, row]) => {
         if (row === undefined) return [];
         return [[id, row && wantedStatus && row.status !== wantedStatus ? null : row] as const];
       }));
       setExecutions((held) => (held.data ? { ...held, data: settleRows(held.data, settled, fresh.nextCursor) } : held));
+      return true;
     } catch (err) {
-      if (!supersedes()) return;
+      if (!supersedes()) return true;
       executionReads.current.applied = read;
       const error = loadErrorFromThrown(err);
       setExecutions((held) => ({ ...held, error }));
+      return false;
     }
   }, [query, wantedStatus]);
 
@@ -184,8 +188,12 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   }, [fetchExecutions]);
 
   const cursor = executions.data?.nextCursor ?? null;
+  /** The part being read now: a second press, or a page that waits for it, does not ask again. */
+  const partInFlight = useRef<string | null>(null);
   const loadMoreExecutions = useCallback(async () => {
-    if (!cursor) return;
+    const part = `${query} ${cursor}`;
+    if (!cursor || partInFlight.current === part) return;
+    partInFlight.current = part;
     setMore('loading');
     try {
       const older = readExecutionList(await readJson(
@@ -198,16 +206,13 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
       setMore(older.hasMore && older.rows.every((row) => known.has(row.id)) ? 'nothing' : 'idle');
     } catch {
       if (wantedQuery.current === query) setMore('failed');
+    } finally {
+      if (partInFlight.current === part) partInFlight.current = null;
     }
   }, [cursor, query]);
 
-  // Goes on after a failed read too: the run is still under way.
   const hasRunningExecution = (executions.data?.rows ?? []).some((execution) => isActiveExecution(execution.status));
-  useEffect(() => {
-    if (!hasRunningExecution) return;
-    const timer = window.setInterval(() => void fetchExecutions(), 5000);
-    return () => window.clearInterval(timer);
-  }, [fetchExecutions, hasRunningExecution]);
+  const { gaveUp } = useRepeatedRead(hasRunningExecution, fetchExecutions, executions.readAt);
 
-  return { plans, planSizes, executions, more, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions };
+  return { plans, planSizes, executions, more, gaveUp, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions };
 }

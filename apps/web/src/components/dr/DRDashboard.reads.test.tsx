@@ -131,7 +131,68 @@ describe('the automatic refresh (#14917 F13)', () => {
   });
 });
 
+describe('reading a running execution again', () => {
+  const LIST = '/dr/executions?limit=100';
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  beforeEach(async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers[LIST] = () => json({ data: [execution('e-1', 'running')], page: page(false) });
+    render(<DRDashboard />);
+    await openExecutions();
+    await screen.findByRole('table', { name: 'Executions' });
+  });
+
+  it('sends one read at a time', async () => {
+    let answer!: (response: Response) => void;
+    answers[LIST] = () => new Promise<Response>((resolve) => { answer = resolve; });
+    await pass(20_000);
+    expect(calls(LIST)).toBe(2);
+    await act(async () => answer(json({ data: [execution('e-1')], page: page(false) })));
+    await pass(20_000);
+    expect(calls(LIST)).toBe(2);
+  });
+
+  it('waits while the browser tab is hidden', async () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    try {
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await pass(20_000);
+      expect(calls(LIST)).toBe(1);
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(calls(LIST)).toBe(2);
+  });
+
+  it('gives up after three failures and says so, and a refresh that works starts it again', async () => {
+    answers[LIST] = () => json({}, 503);
+    await pass(5100);
+    await pass(5100);
+    expect(screen.getByTestId('dr-executions-stale')).not.toHaveTextContent(/Automatic refresh has stopped/);
+    await pass(5100);
+    expect(screen.getByTestId('dr-executions-stale')).toHaveTextContent(/Automatic refresh has stopped/);
+    await pass(20_000);
+    expect(calls(LIST)).toBe(4);
+    answers[LIST] = () => json({ data: [execution('e-1', 'running')], page: page(false) });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+    expect(screen.queryByTestId('dr-executions-stale')).toBeNull();
+    await pass(5100);
+    expect(calls(LIST)).toBe(6);
+  });
+});
+
 describe('more executions than one page (#14917 F12)', () => {
+  it('reads one older part once, however often it is asked for', async () => {
+    answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-3')], page: page(true, 'c-2') });
+    answers['/dr/executions?limit=100&cursor=c-2'] = () => new Promise<Response>(() => {});
+    render(<DRDashboard />);
+    await openExecutions();
+    const button = screen.getByRole('button', { name: 'Load more' });
+    act(() => { button.click(); button.click(); });
+    expect(calls('/dr/executions?limit=100&cursor=c-2')).toBe(1);
+  });
+
   it('says only the newest are shown and loads the older ones', async () => {
     answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-3'), execution('e-2')], page: page(true, 'c-2') });
     let broken = true;

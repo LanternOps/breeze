@@ -36,7 +36,7 @@ function DRDashboardInner() {
   const { search = '', status = '', planId = '' } = address ?? {};
   // On the plans tab the status is one of a plan; the executions stay unfiltered then.
   const {
-    plans: planRead, planSizes, executions: executionRead, more,
+    plans: planRead, planSizes, executions: executionRead, more, gaveUp,
     fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
   } = useDrDashboardData(address && (activeTab === 'executions' ? { planId, status } : { planId: '', status: '' }));
   const plans = planRead.data;
@@ -52,13 +52,15 @@ function DRDashboardInner() {
     void fetchPlans();
   }, [fetchExecutions, fetchPlans]);
 
-  const planNames = useMemo(() => Object.fromEntries((plans ?? []).map((plan) => [plan.id, plan.name])), [plans]);
+  // The one plan a link to the plans asks for; an id that is none of them narrows nothing.
+  const onePlan = plans?.some(({ id }) => id === planId) ? planId : '';
   const shownPlans = useMemo(() => {
     const wanted = search.trim().toLowerCase();
     return (plans ?? []).filter((plan) =>
-      (!status || plan.status === status)
+      (!onePlan || plan.id === onePlan)
+      && (!status || plan.status === status)
       && (!wanted || plan.name.toLowerCase().includes(wanted) || !!plan.description?.toLowerCase().includes(wanted)));
-  }, [plans, search, status]);
+  }, [plans, onePlan, search, status]);
 
   const editPlan = (id: string | null) => {
     setEditingPlanId(id);
@@ -69,6 +71,20 @@ function DRDashboardInner() {
     <FilterSelect label={t('dRDashboard.status')} value={status} onChange={(event) => setFilter({ status: event.target.value })}>
       <option value="">{t('dRDashboard.allStatuses')}</option>
       {statuses.map((entry) => <option key={entry} value={entry}>{drStatusLabel(t, entry)}</option>)}
+    </FilterSelect>
+  );
+
+  const planFilter = (
+    <FilterSelect
+      label={t('dRExecutionView.plan')}
+      value={planId}
+      onChange={(event) => setFilter({ plan: event.target.value })}
+      className="max-w-full sm:max-w-80"
+    >
+      <option value="">{t('dRDashboard.allPlans')}</option>
+      {/* The address may name a plan that is not in the list, or not read yet. */}
+      {planId && !plans?.some(({ id }) => id === planId) && <option value={planId}>{planId.slice(0, 8)}</option>}
+      {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
     </FilterSelect>
   );
 
@@ -144,10 +160,11 @@ function DRDashboardInner() {
                   <>
                     <SearchBox value={search} onChange={(q) => setFilter({ q })} scope={t('dRDashboard.searchPlans')} maxLength={200} testId="dr-plans-search" />
                     {statusFilter(PLAN_STATUSES)}
+                    {onePlan && planFilter}
                   </>
                 )}
-                empty={<NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '' })} />}
-                narrowKey={JSON.stringify([search, status])}
+                empty={<NoMatchState object={t('dRDashboard.plansObject')} onClearFilters={() => setFilter({ q: '', status: '', plan: '' })} />}
+                narrowKey={JSON.stringify([onePlan, search, status])}
                 onExecute={(plan) => {
                   setExecutionPlan(plan);
                   // The question states the devices of the plan as they are now.
@@ -169,6 +186,7 @@ function DRDashboardInner() {
                     ? t('dRDashboard.executionsStale', { time: formatDrDate(executionRead.readAt) })
                     : t('dRDashboard.executionsLoadFailed')
                 }
+                hint={gaveUp ? t('dRExecutionView.autoRefreshStopped') : undefined}
                 message={executionRead.error.message}
                 onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
               />
@@ -177,21 +195,12 @@ function DRDashboardInner() {
               list={executions}
               failed={!!executionRead.error}
               more={more}
-              planNames={planNames}
+              plans={plans}
+              plansFailed={!!planRead.error}
               filterKey={JSON.stringify([planId, status])}
               toolbar={(
                 <>
-                  <FilterSelect
-                    label={t('dRExecutionView.plan')}
-                    value={planId}
-                    onChange={(event) => setFilter({ plan: event.target.value })}
-                    className="max-w-full sm:max-w-80"
-                  >
-                    <option value="">{t('dRDashboard.allPlans')}</option>
-                    {/* The address may name a plan that is not in the list, or not read yet. */}
-                    {planId && !planNames[planId] && <option value={planId}>{planId.slice(0, 8)}</option>}
-                    {(plans ?? []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
-                  </FilterSelect>
+                  {planFilter}
                   {statusFilter(EXECUTION_STATUSES)}
                 </>
               )}
