@@ -47,6 +47,7 @@ import {
   type ManagedRuleApplicability,
 } from '../services/securityAgents/managedRuleApplicability';
 import {
+  isSoftwareRemediationQueued,
   scheduleSoftwareInstallRemediation,
   scheduleSoftwareRemediation,
   type InstallRemediationTarget,
@@ -60,6 +61,7 @@ import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { detectionRulesSchema } from '@breeze/shared';
+import { findLostUninstalls, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
 import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
@@ -125,6 +127,9 @@ type ExistingComplianceState = {
   // #14640 W1: the uninstall verb's consecutive counter.
   uninstallRemediationAttempts: number;
 };
+
+/** The row waits for an uninstall that was queued or sent. */
+const isUninstallWaiting = (status: string | null): boolean => status === 'pending' || status === 'in_progress';
 
 function parseComplianceStatus(value: unknown): SoftwarePolicyComplianceStatus {
   if (value === 'compliant' || value === 'violation' || value === 'unknown') {
@@ -938,6 +943,13 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     ? await readLatestPolicyOwnedInstallByDevice(policy.id, reconcileCandidateIds)
     : new Map<string, Date>();
   // ---- end reconcile sweep, part 1 ----------------------------------------
+  // The same question for the uninstall verb, decided per device below.
+  const lostUninstalls = await findLostUninstalls(
+    policy.id,
+    Array.from(existingByDevice.values()).filter((state) => isUninstallWaiting(state.remediationStatus)).map((state) => state.deviceId),
+    (deviceId) => isSoftwareRemediationQueued(policy.id, deviceId),
+  );
+  const reportedLostUninstalls: string[] = [];
   const inventoryByDevice = await getSoftwareInventoryByDeviceIds(deviceIds);
   const now = new Date();
 
@@ -1226,12 +1238,35 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         if (existing?.remediationStatus === 'gave_up' && remediationStatus === undefined) {
           remediationStatus = 'none';
         }
+        // Asked for by a person (the policy orders no removal), and not sent in time.
+        if (status === 'violation' && lostUninstalls.has(deviceId)) {
+          remediationStatus = 'failed';
+          reportedLostUninstalls.push(deviceId);
+          recordSoftwareRemediationDecision('uninstall_lost');
+        }
       } else {
-        const attempts = existing?.uninstallRemediationAttempts ?? 0;
-        const previous = existing?.remediationStatus ?? null;
+        const lost = lostUninstalls.has(deviceId);
+        const lostTooLongAgo = lost && !lostUninstallIsRecent({
+          earliestDetectedAt: readEarliestViolationDetection(armedUnauthorized, 'unauthorized'),
+          lastAttemptAt: existing?.lastRemediationAttempt ?? null,
+          policySavedAt: policy.updatedAt,
+          now,
+          ...remediationOptions,
+        });
+        if (lost) {
+          remediationStatus = 'none';
+          recordSoftwareRemediationDecision('uninstall_lost');
+        }
+        // A budget that is used up is what keeps a given-up row given up.
+        if (lostTooLongAgo) {
+          uninstallRemediationAttempts = uninstallMaxAttempts;
+          reportedLostUninstalls.push(deviceId);
+        }
+        const attempts = lostTooLongAgo ? uninstallMaxAttempts : existing?.uninstallRemediationAttempts ?? 0;
+        const previous = lost ? 'none' : existing?.remediationStatus ?? null;
         // An attempt still in flight is waited for first, so the give-up
         // carries the last attempt's result and a late result cannot undo it.
-        const inFlight = previous === 'pending' || previous === 'in_progress';
+        const inFlight = isUninstallWaiting(previous);
         if (!inFlight && attempts >= uninstallMaxAttempts) {
           remediationStatus = 'gave_up';
           recordSoftwareRemediationDecision('attempts_exhausted');
@@ -1246,7 +1281,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
               actor: 'system',
               details: {
                 policyName: policy.name,
-                attempts,
+                ...(lostTooLongAgo ? { reason: 'not_sent_in_time' } : { attempts }),
                 maxAttempts: uninstallMaxAttempts,
               },
             });
@@ -1339,6 +1374,12 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   if (complianceUpserts.length > 0) {
     await upsertSoftwareComplianceStatuses(complianceUpserts);
   }
+  for (const chunk of chunkArray(reportedLostUninstalls)) {
+    await db
+      .update(softwareComplianceStatus)
+      .set({ remediationErrors: [{ message: LOST_UNINSTALL_MESSAGE }] })
+      .where(and(eq(softwareComplianceStatus.policyId, policy.id), inArray(softwareComplianceStatus.deviceId, chunk)));
+  }
 
   let remediationQueued = 0;
   const remediationTargetIds = Array.from(remediationTargets);
@@ -1389,6 +1430,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       policy.id,
       installTargets,
       policy.approvalGeneration,
+      now,
     );
     installRemediationQueued = enqueuedDeviceIds.length;
 

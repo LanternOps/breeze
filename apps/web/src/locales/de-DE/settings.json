@@ -8278,6 +8278,12 @@
       "removeOrg": "Entfernen Sie {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "E-Mail nicht gesendet",
+    "notSentHint": "Die Einladungs-E-Mail wurde nicht versendet. Senden Sie die Einladung erneut.",
+    "pending": "E-Mail wird gesendet",
+    "pendingHint": "Die Einladungs-E-Mail ist unterwegs oder wird in Kürze erneut versucht."
+  },
   "userList": {
     "title": "Benutzer",
     "description": "Zugriff und Rollen verwalten.",

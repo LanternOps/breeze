@@ -14,7 +14,7 @@ import (
 // report a plain success (#7416).
 func TestHandleSetLogLevelReportsPersistFailure(t *testing.T) {
 	logging.InitShipper(logging.ShipperConfig{
-		ServerURL:         func() string { return "http://localhost:3001" },
+		ServerURL:         logSink(t),
 		AgentID:           "test-agent",
 		AuthToken:         secmem.NewSecureString("test-token"),
 		AgentVersion:      "1.0.0",

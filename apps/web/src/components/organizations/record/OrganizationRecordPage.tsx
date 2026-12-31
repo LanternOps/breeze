@@ -45,6 +45,7 @@ import { runAction, handleActionError } from '@/lib/runAction';
 import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import { showToast } from '@/components/shared/Toast';
 import { useOrgStore, type Organization } from '@/stores/orgStore';
+import { erasureRefusalText } from '../erasureRefusalText';
 import InactiveOrgCard, { inactiveOrgRow } from './InactiveOrgCard';
 import OrgActivityTab from './OrgActivityTab';
 import OrgBillingTab from './OrgBillingTab';
@@ -317,12 +318,16 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     setRestoring(true);
     let unknown = false;
     try {
-      await runAction({
+      const answer = await runAction<{ erasureWithdrawn?: boolean } | null>({
         request: () => orgFetch(`/orgs/organizations/${orgId}/restore`, { method: 'POST' }),
         errorFallback: t('orgRecord.archived.restoreError'),
-        successMessage: () => t('orgRecord.archived.restored', { orgName }),
+        friendly: (code) => erasureRefusalText(code, orgName, t),
         suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
       });
+      const restored = t('orgRecord.archived.restored', { orgName });
+      showToast(answer?.erasureWithdrawn
+        ? { type: 'warning', message: `${restored} ${t('orgBoard.restore.erasureWithdrawnNote')}` }
+        : { type: 'success', message: restored });
       await source.reload({ silent: true });
       await refreshStore('restore');
     } catch (err) {
