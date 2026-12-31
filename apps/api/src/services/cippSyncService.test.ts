@@ -166,7 +166,7 @@ describe('syncCippIntegration — m365_connections credential shape', () => {
 
     const inserts = connectionInserts();
     expect(inserts).toHaveLength(1);
-    const [insert] = inserts;
+    const insert = inserts[0]!;
     // The check constraint only allows a raw client_secret with a null
     // vault_ref on legacy-direct.
     expect(insert.text).toContain("'legacy-direct', 'client-secret-legacy', 'legacy-direct'");
@@ -186,7 +186,7 @@ describe('syncCippIntegration — m365_connections credential shape', () => {
 
     const inserts = connectionInserts();
     expect(inserts).toHaveLength(1);
-    const [insert] = inserts;
+    const insert = inserts[0]!;
     expect(insert.text).toContain("'customer-graph-read', 'application-certificate', 'customer-graph-read'");
     expect(insert.values).toContain('https://breeze-vault.vault.azure.net/secrets/m365-customer-graph-read/abc123');
     // The inline secret must NOT be written alongside the vault ref.
