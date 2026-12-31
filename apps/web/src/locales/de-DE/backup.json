@@ -1339,7 +1339,6 @@
     "deviceNotReady": "Das Gerät konnte noch nicht geprüft werden. Warten Sie auf die Geräteliste oder laden Sie sie erneut, und speichern Sie dann.",
     "deviceNotFound": "Das Gerät dieses Tresors wurde nicht gefunden.",
     "loadingDevices": "Geräte werden geladen...",
-    "selectADevice": "Wählen Sie ein Gerät aus...",
     "vaultPath": "Tresorpfad",
     "vaultType": "Tresortyp",
     "enterPath": "Geben Sie einen Tresorpfad ein.",

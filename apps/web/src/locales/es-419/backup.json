@@ -1339,7 +1339,6 @@
     "deviceNotReady": "Todavía no se pudo comprobar el dispositivo. Espere la lista de dispositivos o vuelva a cargarla, y luego guarde.",
     "deviceNotFound": "No se encontró el dispositivo de esta bóveda.",
     "loadingDevices": "Cargando dispositivos...",
-    "selectADevice": "Seleccione un dispositivo...",
     "vaultPath": "Ruta de la bóveda",
     "vaultType": "Tipo de bóveda",
     "enterPath": "Ingrese una ruta de la bóveda.",

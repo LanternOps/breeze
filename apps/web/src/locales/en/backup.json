@@ -1339,7 +1339,6 @@
     "deviceNotReady": "The device could not be checked yet. Wait for the device list or load it again, then save.",
     "deviceNotFound": "The device of this vault could not be found.",
     "loadingDevices": "Loading devices...",
-    "selectADevice": "Select a device...",
     "vaultPath": "Vault Path",
     "vaultType": "Vault Type",
     "enterPath": "Enter a vault path.",

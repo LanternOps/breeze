@@ -1339,7 +1339,6 @@
     "deviceNotReady": "L’appareil n’a pas encore pu être vérifié. Attendez la liste des appareils ou rechargez-la, puis enregistrez.",
     "deviceNotFound": "L’appareil de ce coffre est introuvable.",
     "loadingDevices": "Chargement des dispositifs...",
-    "selectADevice": "Sélectionnez un appareil...",
     "vaultPath": "Chemin de la voûte",
     "vaultType": "Type de voûte",
     "enterPath": "Saisissez un chemin pour le coffre.",

@@ -1339,7 +1339,6 @@
     "deviceNotReady": "Ainda não foi possível verificar o dispositivo. Aguarde a lista de dispositivos ou carregue-a novamente e depois salve.",
     "deviceNotFound": "O dispositivo deste vault não foi encontrado.",
     "loadingDevices": "Carregando dispositivos...",
-    "selectADevice": "Selecione um dispositivo...",
     "vaultPath": "Caminho do vault",
     "vaultType": "Tipo de vault",
     "enterPath": "Informe um caminho para o vault.",

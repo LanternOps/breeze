@@ -1339,7 +1339,6 @@
     "deviceNotReady": "Cihaz henüz doğrulanamadı. Cihaz listesini bekleyin veya yeniden yükleyin, ardından kaydedin.",
     "deviceNotFound": "Bu kasanın cihazı bulunamadı.",
     "loadingDevices": "Cihazlar yükleniyor...",
-    "selectADevice": "Bir cihaz seçin...",
     "vaultPath": "Kasa Yolu",
     "vaultType": "Kasa Tipi",
     "enterPath": "Bir kasa yolu girin.",
