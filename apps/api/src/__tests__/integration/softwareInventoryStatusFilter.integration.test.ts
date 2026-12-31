@@ -366,4 +366,73 @@ describe('software inventory policy status in SQL — real bearer/PostgreSQL', (
     await insertPolicy({ partnerId: other.partner.id }, 'blocklist', [{ name: '*' }]);
     expect(await statuses(env, s)).toEqual({ [`${s} app|Acme`]: 'no_policy' });
   });
+
+  describe('the order and the pages, against a plain computation of the same rows', () => {
+    const STATUSES = ['no_policy', 'allowed', 'blocked', 'audit'] as const;
+    const COLUMNS = ['name', 'vendor', 'deviceCount', 'lastSeen'] as const;
+    type Expected = ListRow & { lastSeen: number };
+
+    /** 24 titles on up to 4 devices, with equal names, vendors, counts and dates among them, and rules of every kind. */
+    async function seedTitles() {
+      const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: DEVICES_READ });
+      const orgId = env.organization.id;
+      const deviceIds: string[] = [];
+      for (let i = 0; i < 4; i += 1) deviceIds.push((await createDevice({ orgId, siteId: env.site.id })).id);
+      const statusOf = (i: number) => STATUSES[i % 4]!;
+      const titles = Array.from({ length: 24 }, (_, i) => ({
+        // Two vendors for each name, so the name alone does not order them.
+        name: `title ${String(Math.floor(i / 8)).padStart(2, '0')} ${statusOf(i)}`,
+        vendor: i % 8 < 4 ? `vendor ${i % 3}` : `vendor ${3 + (i % 2)}`,
+        deviceCount: 1 + (i % 3),
+        lastSeen: Date.UTC(2026, 0, 1 + (i % 5)),
+        policyStatus: statusOf(i),
+        allowedRequired: statusOf(i) === 'allowed' && i % 8 < 4,
+      })) satisfies Expected[];
+      await getTestDb().insert(softwareInventory).values(titles.flatMap((title) =>
+        deviceIds.slice(0, title.deviceCount).map((deviceId) => ({
+          orgId, deviceId, name: title.name, vendor: title.vendor, version: '1.0', lastSeen: new Date(title.lastSeen),
+        }))));
+      const rules = (status: ListRow['policyStatus']) => titles.filter((title) => title.policyStatus === status)
+        .map(({ name, vendor, allowedRequired }) => ({ name, vendor, ...(status === 'allowed' && !allowedRequired ? { permittedOnly: true } : {}) }));
+      await insertPolicy({ orgId }, 'allowlist', rules('allowed'));
+      await insertPolicy({ orgId }, 'audit', rules('audit'));
+      // The denials: half by their own rule, half by a wildcard.
+      await insertPolicy({ orgId }, 'blocklist', [...rules('blocked').slice(0, 3), { name: 'title * blocked' }]);
+      return { env, titles };
+    }
+
+    const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+    const keysOf = (rows: Array<{ name: string; vendor: string | null }>) => rows.map((row) => `${row.name} | ${row.vendor}`);
+
+    runDb('every filter, sorted by every column in both directions', async () => {
+      const { env, titles } = await seedTitles();
+      const filters: Array<{ query: string; keep: (title: Expected) => boolean }> = [
+        { query: '', keep: () => true },
+        ...STATUSES.map((status) => ({ query: `&policyStatus=${status}`, keep: (title: Expected) => title.policyStatus === status })),
+        { query: '&policyStatus=blocked&policyStatus=no_policy', keep: (title) => ['blocked', 'no_policy'].includes(title.policyStatus) },
+        { query: '&search=title%2001', keep: (title) => title.name.includes('title 01') },
+        { query: '&vendor=vendor%203', keep: (title) => title.vendor === 'vendor 3' },
+        { query: '&policyStatus=blocked&vendor=vendor%203', keep: (title) => title.policyStatus === 'blocked' && title.vendor === 'vendor 3' },
+      ];
+      for (const { query, keep } of filters) {
+        for (const column of COLUMNS) {
+          for (const direction of ['asc', 'desc'] as const) {
+            const expected = titles.filter(keep).sort((a, b) => (direction === 'asc' ? 1 : -1)
+              * (compare(a[column]!, b[column]!) || compare(a.name, b.name) || compare(a.vendor!, b.vendor!)));
+            const pages: ListRow[] = [];
+            for (let offset = 0; offset < Math.max(expected.length, 1); offset += 7) {
+              const body = await list(env.token, `sortBy=${column}&sortOrder=${direction}&limit=7&offset=${offset}${query}`);
+              expect(body.pagination).toEqual({ total: expected.length, limit: 7, offset });
+              expect(body.data).toHaveLength(Math.min(7, expected.length - offset));
+              pages.push(...body.data);
+            }
+            const what = `${query || 'no filter'} by ${column} ${direction}`;
+            expect(keysOf(pages), what).toEqual(keysOf(expected));
+            const facts = (rows: ListRow[]) => rows.map(({ deviceCount, policyStatus, allowedRequired }) => ({ deviceCount, policyStatus, allowedRequired }));
+            expect(facts(pages), what).toEqual(facts(expected));
+          }
+        }
+      }
+    });
+  });
 });

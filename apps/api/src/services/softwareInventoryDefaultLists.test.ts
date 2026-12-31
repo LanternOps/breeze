@@ -276,7 +276,22 @@ describe('planDefaultListChange', () => {
 });
 
 describe('ruleMatchesTitle', () => {
-  it('matches by lowered name and vendor, and needs literalName when the rule name carries *', () => {
+  it('tells names apart as the evaluator does, not as lower case does', () => {
+    expect(ruleMatchesTitle({ name: '\u212aiosk' }, { name: 'Kiosk', vendor: null })).toBe(false);
+    // Two spellings of one letter that upper case joins and lower case does not.
+    expect(ruleMatchesTitle({ name: 'ΟΔΟΣ' }, { name: 'οδος', vendor: null })).toBe(true);
+    expect(ruleMatchesTitle({ name: 'οδος' }, { name: 'οδοσ', vendor: null })).toBe(true);
+  });
+
+  it.each(['approve', 'deny', 'clear'] as const)('%s leaves the rule of the other name where it is', (action) => {
+    const other = { name: '\u212aiosk' };
+    const rows = [allowlist([other]), blocklist([other])];
+    const plan = planDefaultListChange({ action, rows, titles: [{ name: 'Kiosk', vendor: null }] });
+    for (const row of rows) expect(softwareOf(plan.changed.get(row.id) ?? row.rules)).toContainEqual(other);
+    if (action === 'clear') expect(plan.results[0]?.outcome).toBe('unchanged');
+  });
+
+  it('matches by name and vendor, and needs literalName when the rule name carries *', () => {
     expect(ruleMatchesTitle({ name: 'ZOOM', vendor: 'Zoom' }, { name: 'zoom', vendor: 'zoom' })).toBe(true);
     expect(ruleMatchesTitle({ name: 'Zoom' }, { name: 'Zoom', vendor: 'Zoom' })).toBe(false);
     expect(ruleMatchesTitle({ name: 'Zoom*' }, { name: 'Zoom*', vendor: null })).toBe(false);
@@ -401,7 +416,9 @@ describe('applyDefaultListChange', () => {
     it('nothing could be stored: 409 for the whole request, nothing written', async () => {
       const { tx, updates, inserts } = fakeTx({ locked: [blocklist([{ name: 'Other' }])] });
       expect(await approve(tx, ['Zoom', 'Slack'])).toEqual({
-        refused: { status: 409, body: { error: 'This version cannot store this answer yet.', code: 'SOFTWARE_ANSWER_NOT_STORABLE' } },
+        refused: { status: 409, body: {
+          error: expect.stringMatching(/no "Default Allowlist".*Create an allowlist.*under Software policies/), code: 'SOFTWARE_ANSWER_NOT_STORABLE',
+        } },
       });
       expect([updates, inserts]).toEqual([[], []]);
     });

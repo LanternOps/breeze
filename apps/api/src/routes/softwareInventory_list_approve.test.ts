@@ -6,7 +6,7 @@ vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: v
 // Postgres by softwarePolicyTie.integration.test.ts.
 vi.mock('../services/softwarePolicyCoverage', () => ({ checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })) }));
 // The reads behind the extra fields of an Approve: softwareApproveHarmless.integration.test.ts.
-vi.mock('../services/softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})) }));
+vi.mock('../services/softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})), readReachBeforeApprove: vi.fn(async () => ({ activeListIds: [], reach: undefined })) }));
 import { Hono } from 'hono';
 import { inArray } from 'drizzle-orm';
 
@@ -105,7 +105,7 @@ vi.mock('../middleware/auth', () => ({
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
-vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
+vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticUninstallsOfPolicies: vi.fn(async (_scope: unknown, cancels: readonly unknown[]) => cancels.map(() => 0)) }));
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
@@ -390,7 +390,7 @@ describe('software inventory routes', () => {
       });
 
       expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ error: 'This version cannot store this answer yet.', code: 'SOFTWARE_ANSWER_NOT_STORABLE' });
+      expect(await res.json()).toEqual({ error: expect.stringContaining('has no "Default Allowlist"'), code: 'SOFTWARE_ANSWER_NOT_STORABLE' });
       for (const spy of [db.insert, db.update, writeRouteAudit, recordSoftwarePolicyAudit]) expect(spy).not.toHaveBeenCalled();
     });
 

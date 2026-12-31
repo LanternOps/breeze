@@ -66,9 +66,9 @@ vi.mock('./softwarePolicyService', async (importOriginal) => ({
 
 // #9635 placement guard: real resolver behaviour is pinned on Postgres by
 // softwarePolicyTie.integration.test.ts; here only its contract with the writes.
-vi.mock('./softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
+vi.mock('./softwarePolicyUninstallCancel', () => ({ cancelAutomaticUninstallsOfPolicies: vi.fn(async (_scope: unknown, cancels: readonly unknown[]) => cancels.map(() => 0)) }));
 // The reads behind the extra answer fields run on Postgres in softwareApproveHarmless.integration.test.ts.
-vi.mock('./softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})) }));
+vi.mock('./softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})), readReachBeforeApprove: vi.fn(async () => ({ activeListIds: [], reach: undefined })) }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./softwarePolicyCoverage', () => ({
   checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })),
@@ -142,7 +142,7 @@ import { checkDefaultListPlacement } from './softwarePolicyCoverage';
 import { captureException } from './sentry';
 import { readApproveFacts } from './softwareApproveFacts';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
-import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { cancelAutomaticUninstallsOfPolicies } from './softwarePolicyUninstallCancel';
 import {
   approveInventorySoftware,
   clearInventorySoftware,
@@ -284,13 +284,15 @@ describe('softwareInventoryPolicy writes', () => {
     it('the automatic uninstalls that are not sent are cancelled, those of a person are counted in the answer', async () => {
       // Both lists changed: the strict allowlist that removes by itself holds uninstalls of its own.
       lists({ enforceMode: true, remediationOptions: { autoUninstall: true } }, [{ name: 'Acme' }]);
-      vi.mocked(cancelAutomaticPolicyUninstalls).mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+      vi.mocked(cancelAutomaticUninstallsOfPolicies).mockResolvedValueOnce([2, 1]);
       vi.mocked(readApproveFacts).mockResolvedValueOnce({ waitingRemovals: 4 });
       expect((await approve()).body).toEqual({
         success: true, policyId: 'a1', approval: 'allowed', uninstallsCancelled: 3, waitingRemovals: 4,
       });
-      expect(vi.mocked(cancelAutomaticPolicyUninstalls).mock.calls.map(([call]) => [(call as { policyId: string }).policyId, call.names]))
-        .toEqual([['a1', ['Acme']], ['b1', ['Acme']]]);
+      expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledTimes(1);
+      expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledWith({ orgId: ORG }, [
+        expect.objectContaining({ policyId: 'a1', names: ['Acme'] }), expect.objectContaining({ policyId: 'b1', names: ['Acme'] }),
+      ]);
     });
 
     it('the answer has the number of devices and the policy', async () => {
@@ -305,7 +307,7 @@ describe('softwareInventoryPolicy writes', () => {
       mockLockedSelect([], vi.fn());
       const audit = vi.fn();
       expect(await approve({ audit })).toEqual({
-        status: 409, body: { error: 'This version cannot store this answer yet.', code: 'SOFTWARE_ANSWER_NOT_STORABLE' },
+        status: 409, body: { error: expect.stringContaining('has no "Default Allowlist"'), code: 'SOFTWARE_ANSWER_NOT_STORABLE' },
       });
       for (const spy of [readApproveFacts, audit, db.insert, db.update]) expect(spy).not.toHaveBeenCalled();
     });
@@ -323,16 +325,16 @@ describe('softwareInventoryPolicy writes', () => {
       { id: 'b1', name: 'Default Blocklist', mode: 'blocklist', rules: { software: [{ name: 'Acme', autoRemove: true }] } },
     ], vi.fn());
     vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
-    vi.mocked(cancelAutomaticPolicyUninstalls).mockImplementation(async ({ policyId }) => (policyId === 'b1' ? 2 : 0));
+    vi.mocked(cancelAutomaticUninstallsOfPolicies).mockImplementation(async (_scope, cancels) => cancels.map(({ policyId }) => (policyId === 'b1' ? 2 : 0)));
     const audit = vi.fn();
 
     await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit });
 
-    expect(cancelAutomaticPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG, policyId: 'b1', names: ['Acme'] }));
+    expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledWith({ orgId: ORG }, expect.arrayContaining([expect.objectContaining({ policyId: 'b1', names: ['Acme'] })]));
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'software_policy.inventory_uninstalls_cancelled', resourceId: 'b1', details: expect.objectContaining({ cancelled: 2 }),
     }));
-    vi.mocked(cancelAutomaticPolicyUninstalls).mockReset().mockResolvedValue(0);
+    vi.mocked(cancelAutomaticUninstallsOfPolicies).mockReset().mockImplementation(async (_scope, cancels) => cancels.map(() => 0));
   });
 
   it('never links or assigns an existing default-named config policy that runs code', async () => {
@@ -552,7 +554,7 @@ describe('softwareInventoryPolicy writes', () => {
   it('approve of a denied title without an allowlist: off the blocklist, no link, audited, and the answer says so', async () => {
     mockLockedSelect([{ id: 'b1', name: 'Default Blocklist', rules: { software: [{ name: 'Acme', autoRemove: true }] } }], vi.fn());
     vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
-    vi.mocked(cancelAutomaticPolicyUninstalls).mockResolvedValueOnce(3);
+    vi.mocked(cancelAutomaticUninstallsOfPolicies).mockResolvedValueOnce([3]);
     const audit = vi.fn();
 
     // The assistant's call too: nothing is linked, so a default config policy with other settings does not matter.
@@ -564,7 +566,7 @@ describe('softwareInventoryPolicy writes', () => {
       status: 200, body: { success: true, policyId: 'b1', approval: 'taken_off_blocklist', uninstallsCancelled: 3 },
     });
     expect(db.insert).not.toHaveBeenCalled();
-    expect(cancelAutomaticPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ policyId: 'b1', names: ['Acme'] }));
+    expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledWith({ orgId: ORG }, [expect.objectContaining({ policyId: 'b1', names: ['Acme'] })]);
     expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'inventory_approve', policyId: 'b1', actor: 'ai',
       details: expect.objectContaining({ softwareName: 'Acme', mode: 'blocklist', takenOffBlocklist: true }),
@@ -635,7 +637,7 @@ describe('softwareInventoryPolicy writes', () => {
     expect(audit).toHaveBeenCalledTimes(1);
     expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({ actor: 'user', actorId: USER }));
     // Only an allowlist row changed: no blocklist uninstall to cancel.
-    expect(cancelAutomaticPolicyUninstalls).not.toHaveBeenCalled();
+    expect(cancelAutomaticUninstallsOfPolicies).not.toHaveBeenCalled();
   });
 
   it('clear from the Default Blocklist cancels its queued automatic uninstalls of the title (#8959)', async () => {
@@ -650,9 +652,7 @@ describe('softwareInventoryPolicy writes', () => {
     });
 
     expect(result.body).toMatchObject({ cleared: true });
-    expect(cancelAutomaticPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({
-      orgId: ORG, policyId: 'b', names: ['acme'],
-    }));
+    expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledWith({ orgId: ORG }, expect.arrayContaining([expect.objectContaining({ policyId: 'b', names: ['acme'] })]));
   });
 
   // #14794: the toast says how many automatic uninstalls the Clear cancelled.
@@ -661,10 +661,10 @@ describe('softwareInventoryPolicy writes', () => {
       { id: 'a', name: 'Default Allowlist', rules: { software: [{ name: 'Other' }], denied: [{ name: 'Acme', autoRemove: true }] } },
     ], vi.fn());
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) } as any);
-    vi.mocked(cancelAutomaticPolicyUninstalls).mockResolvedValueOnce(1);
+    vi.mocked(cancelAutomaticUninstallsOfPolicies).mockResolvedValueOnce([1]);
     const result = await clearInventorySoftware({ auth, orgId: ORG, softwareName: 'acme', actorUserId: USER, audit: vi.fn() });
     expect(result.body).toEqual({ success: true, cleared: true, uninstallsCancelled: 1 });
-    expect(cancelAutomaticPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ policyId: 'a', names: ['acme'] }));
+    expect(cancelAutomaticUninstallsOfPolicies).toHaveBeenCalledWith({ orgId: ORG }, [expect.objectContaining({ policyId: 'a', names: ['acme'] })]);
   });
 
   it('clear answers how many queued automatic uninstalls it cancelled', async () => {
@@ -673,7 +673,7 @@ describe('softwareInventoryPolicy writes', () => {
       { id: 'b', name: 'Default Blocklist', mode: 'blocklist', rules: { software: [{ name: 'Acme', autoRemove: true }] } },
     ], vi.fn());
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) } as any);
-    vi.mocked(cancelAutomaticPolicyUninstalls).mockResolvedValueOnce(3);
+    vi.mocked(cancelAutomaticUninstallsOfPolicies).mockResolvedValueOnce([3]);
 
     const result = await clearInventorySoftware({
       auth, orgId: ORG, softwareName: 'acme', actorUserId: USER, audit: vi.fn(),

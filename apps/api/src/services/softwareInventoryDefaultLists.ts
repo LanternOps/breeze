@@ -38,12 +38,12 @@ import type {
   SoftwareTitleApproveSkipCode, SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleCoveringRule, SoftwareTitleKey,
 } from '@breeze/shared/types';
 import { titleKeyIdentity } from '@breeze/shared/validators';
-import type { db } from '../db';
+import { db } from '../db';
 import { organizations, softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
-import { readRuleList, SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE } from './softwarePolicyRuleLists';
+import { readRuleList } from './softwarePolicyRuleLists';
 import { foldRuleName } from './softwareRuleNameMatch';
 import { evaluateRuleArming, matchesSoftwareRule } from './softwarePolicyService';
 
@@ -95,14 +95,15 @@ function lower(value: unknown): string {
 }
 
 /**
- * True when a stored rule is the rule for this inventory title: same name and
- * vendor, case-insensitively, and literal. A rule whose name carries `*`
+ * True when a stored rule is the rule for this inventory title: same name, as
+ * the evaluator folds it, same vendor, case-insensitively, and literal. Two
+ * names that only lower case joins (the Kelvin sign and K) are two titles. A rule whose name carries `*`
  * without `literalName` is a person's wildcard pattern, not this title's rule:
  * the write leaves it alone and keeps the title's own literal rule beside it.
  */
 export function ruleMatchesTitle(rule: StoredRule, title: SoftwareTitleKey): boolean {
   if (typeof rule.name !== 'string') return false;
-  if (rule.name.toLowerCase() !== title.name.toLowerCase()) return false;
+  if (foldRuleName(rule.name) !== foldRuleName(title.name)) return false;
   if (lower(rule.vendor) !== (title.vendor ?? '').toLowerCase()) return false;
   return !rule.name.includes('*') || rule.literalName === true;
 }
@@ -118,15 +119,10 @@ function ruleForTitle(title: SoftwareTitleKey, action: 'approve' | 'deny'): Stor
 
 const blank = (value: unknown) => typeof value !== 'string' || value.trim() === '';
 
-/**
- * True when the title's own rule allows it in every version. The names are
- * compared as the evaluator folds them, so a rule that only looks the same
- * (the Kelvin sign and K) gets the title's own rule beside it.
- */
+/** True when the title's own rule allows it in every version. */
 function allowsEveryVersion(rule: StoredRule, title: SoftwareTitleKey): boolean {
   return ruleMatchesTitle(rule, title)
-    && blank(rule.minVersion) && blank(rule.maxVersion) && blank(rule.catalogId)
-    && foldRuleName(String(rule.name).trim()) === foldRuleName(title.name.trim());
+    && blank(rule.minVersion) && blank(rule.maxVersion) && blank(rule.catalogId);
 }
 
 /** The evaluation's own match, without the version and catalog bounds: whether the rule is about the title. */
@@ -142,7 +138,7 @@ type DefaultMode = 'allowlist' | 'blocklist';
 const DENIES = { allowlist: 'denied', blocklist: 'software' } as const satisfies Record<DefaultMode, SoftwareRuleList>;
 const ALLOWS = { allowlist: 'software', blocklist: 'approved' } as const satisfies Record<DefaultMode, SoftwareRuleList>;
 
-function isDefaultList(row: DefaultListRow, mode: DefaultMode): boolean {
+function isDefaultList(row: Pick<DefaultListRow, 'name' | 'mode'>, mode: DefaultMode): boolean {
   return row.mode === mode && row.name === (mode === 'allowlist' ? DEFAULT_ALLOWLIST_NAME : DEFAULT_BLOCKLIST_NAME);
 }
 
@@ -352,11 +348,15 @@ function planApprove(rows: DefaultListRow[], titles: SoftwareTitleKey[]): Defaul
  */
 export const SOFTWARE_DEFAULT_LIST_OFF = 'SOFTWARE_DEFAULT_LIST_OFF';
 
+/** Only an organization without a Default Allowlist, switched off or not, gets this refusal. */
+const NO_ALLOWLIST_MESSAGE = `This organization has no "${DEFAULT_ALLOWLIST_NAME}", so this answer was not saved. `
+  + `Create an allowlist with the name "${DEFAULT_ALLOWLIST_NAME}" under Software policies, then try again.`;
+
 /** The refusal of an Approve of which no title could be stored, or null. */
 function approveRefusal(rows: DefaultListRow[], results: DefaultListTitleResult[]): DefaultListRefusal | null {
   if (results.length === 0 || results.some((result) => result.outcome !== 'skipped')) return null;
   if (results.some((result) => result.code !== 'SOFTWARE_DEFAULT_LIST_OFF')) {
-    return { status: 409, body: { error: SOFTWARE_ANSWER_NOT_STORABLE_MESSAGE, code: ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE } };
+    return { status: 409, body: { error: NO_ALLOWLIST_MESSAGE, code: ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE } };
   }
   // The list that could take the answer: a blocklist only where it is the one that denies the title.
   const off = defaultLists(rows).filter(({ row }) => !row.isActive);
@@ -405,6 +405,20 @@ export async function takeDefaultListsLock(tx: DefaultListTx, orgId: string): Pr
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`software-default-lists:${orgId}`}, 0))`);
 }
 
+/** The rows named as a default list. #6960: never a policy generated from a config policy. */
+const defaultListRows = (orgId: string) => and(
+  eq(softwarePolicies.orgId, orgId),
+  inArray(softwarePolicies.name, [DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME]),
+  isNull(softwarePolicies.managedByLinkId),
+);
+
+/** The organization's active default lists as stored now, read without a lock. */
+export async function activeDefaultListIds(orgId: string): Promise<string[]> {
+  const rows = await db.select({ id: softwarePolicies.id, name: softwarePolicies.name, mode: softwarePolicies.mode })
+    .from(softwarePolicies).where(and(defaultListRows(orgId), eq(softwarePolicies.isActive, true)));
+  return rows.filter((row) => isDefaultList(row, 'allowlist') || isDefaultList(row, 'blocklist')).map((row) => row.id);
+}
+
 /** Both default rows of the organization, locked in one statement, Allowlist before Blocklist. */
 async function lockDefaultListRows(tx: DefaultListTx, orgId: string): Promise<DefaultListRow[]> {
   const rows = await tx
@@ -418,12 +432,7 @@ async function lockDefaultListRows(tx: DefaultListTx, orgId: string): Promise<De
       rules: softwarePolicies.rules,
     })
     .from(softwarePolicies)
-    .where(and(
-      eq(softwarePolicies.orgId, orgId),
-      inArray(softwarePolicies.name, [DEFAULT_ALLOWLIST_NAME, DEFAULT_BLOCKLIST_NAME]),
-      // #6960: never adopt a policy generated from a config policy.
-      isNull(softwarePolicies.managedByLinkId),
-    ))
+    .where(defaultListRows(orgId))
     .orderBy(asc(softwarePolicies.name), asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
     .for('update');
   return rows as DefaultListRow[];
@@ -457,11 +466,11 @@ async function titlesNamedByOtherPolicies(
     ));
   const named = new Set<string>();
   for (const policy of others as Array<{ id: string; rules: unknown }>) {
-    const { software } = readRules(policy.rules);
+    const software = readRules(policy.rules).software.flatMap((rule) => (typeof rule.name === 'string' ? [{ name: foldRuleName(rule.name), vendor: rule.vendor }] : []));
     for (const title of titles) {
       const identity = titleKeyIdentity(title);
       if (named.has(identity)) continue;
-      if (software.some((rule) => lower(rule.name) === title.name.toLowerCase() && lower(rule.vendor) === (title.vendor ?? '').toLowerCase())) {
+      if (software.some((rule) => rule.name === foldRuleName(title.name) && lower(rule.vendor) === (title.vendor ?? '').toLowerCase())) {
         named.add(identity);
       }
     }

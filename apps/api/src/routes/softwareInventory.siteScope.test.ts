@@ -6,7 +6,7 @@ vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: v
 // Postgres by softwarePolicyTie.integration.test.ts.
 vi.mock('../services/softwarePolicyCoverage', () => ({ checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })) }));
 // The reads behind the extra fields of an Approve: softwareApproveHarmless.integration.test.ts.
-vi.mock('../services/softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})) }));
+vi.mock('../services/softwareApproveFacts', () => ({ readApproveFacts: vi.fn(async () => ({})), readReachBeforeApprove: vi.fn(async () => ({ activeListIds: [], reach: undefined })) }));
 import { Hono } from 'hono';
 
 const { authRef } = vi.hoisted(() => ({ authRef: { current: {} as any } }));
@@ -67,7 +67,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
-vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
+vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticUninstallsOfPolicies: vi.fn(async (_scope: unknown, cancels: readonly unknown[]) => cancels.map(() => 0)) }));
 vi.mock('../services/softwarePolicyService', () => ({ recordSoftwarePolicyAudit: vi.fn().mockResolvedValue(undefined) }));
 
 import { softwareInventoryRoutes } from './softwareInventory';

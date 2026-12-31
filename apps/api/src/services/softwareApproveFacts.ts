@@ -4,8 +4,11 @@
  * removals that a person ordered and that still wait, the switched-off lists
  * that hold a title, and the other vendors a rule without a vendor allows.
  *
- * Reads only, after the write and in its transaction. Runs in the caller's DB
- * context, so a policy that the caller may not see is counted without a name.
+ * Reads only, in the request's transaction and the caller's DB context. The
+ * devices that another policy decides are read before the write locks a row
+ * (`readReachBeforeApprove`), the rest after it, because it is about the titles
+ * that were answered. A policy that the caller may not open is counted without
+ * a name.
  */
 import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type {
@@ -26,9 +29,13 @@ import {
   softwareInventory,
   softwarePolicies,
 } from '../db/schema';
+import type { AuthContext } from '../middleware/auth';
 import { CommandTypes } from './commandTypes';
+import { readExecutionGroupMembers } from './executionGroupMembers';
+import { createExecutionTargetScan, type ExecutionTargetScan } from './executionTargetGating';
 import { resolveSoftwarePolicyWinnersForDevices } from './featureConfigResolver';
-import type { DefaultListTitleResult } from './softwareInventoryDefaultLists';
+import { activeDefaultListIds, type DefaultListTitleResult } from './softwareInventoryDefaultLists';
+import { softwarePolicyAccessCondition } from './softwarePolicyAccess';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 const MAX_NAMED = 50;
@@ -40,9 +47,10 @@ const orgDevices = (orgId: string) => and(eq(devices.orgId, orgId), eq(devices.i
  * The devices of the organization that an assignment could bring another
  * software policy than `activeListIds`, as a condition on `devices`. Null when
  * there is no such assignment. Every other device keeps one of the lists, or no
- * policy, so only these are asked of the resolver.
+ * policy, so only these are asked of the resolver. A group is the devices that
+ * it executes on, as the resolver reads it; `scan` shares that read with it.
  */
-async function reachedByAnotherPolicy(orgId: string, activeListIds: readonly string[]): Promise<SQL | null> {
+async function reachedByAnotherPolicy(orgId: string, activeListIds: readonly string[], scan: ExecutionTargetScan): Promise<SQL | null> {
   const linked = configPolicyEffectiveFeatureLinks.featurePolicyId;
   const rows = await db
     .selectDistinct({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
@@ -62,13 +70,17 @@ async function reachedByAnotherPolicy(orgId: string, activeListIds: readonly str
   // Another organization's assignment of a partner policy reaches no device here.
   const reaching = rows.filter((row) => row.level !== 'organization' || row.targetId === orgId);
   if (reaching.length === 0) return null;
-  const targets = (level: 'site' | 'device') => reaching.filter((row) => row.level === level).map((row) => row.targetId);
-  const [sites, single] = [targets('site'), targets('device')];
-  if (sites.length + single.length < reaching.length) return sql`TRUE`;
+  const targets = (level: 'site' | 'device' | 'device_group') => reaching.filter((row) => row.level === level).map((row) => row.targetId);
+  const [sites, single, groupIds] = [targets('site'), targets('device'), targets('device_group')];
+  if (sites.length + single.length + groupIds.length < reaching.length) return sql`TRUE`;
+  const members = groupIds.length > 0
+    ? (await readExecutionGroupMembers(groupIds, { scan })).groups.flatMap((group) => group.deviceIds)
+    : [];
+  const ids = [...new Set([...single, ...members])];
   return or(
     sites.length > 0 ? inArray(devices.siteId, sites) : undefined,
-    single.length > 0 ? inArray(devices.id, single) : undefined,
-  )!;
+    ids.length > 0 ? sql`${devices.id} = ANY(${sql.param(ids)}::uuid[])` : undefined,
+  ) ?? null;
 }
 
 /**
@@ -76,13 +88,14 @@ async function reachedByAnotherPolicy(orgId: string, activeListIds: readonly str
  * resolver that the compliance worker uses. A device that no software policy
  * decides is not counted. Undefined when there is none.
  */
-export async function readListReach(orgId: string, activeListIds: readonly string[]): Promise<SoftwareListReach | undefined> {
-  const reached = await reachedByAnotherPolicy(orgId, activeListIds);
+async function readListReach(auth: AuthContext, orgId: string, activeListIds: readonly string[]): Promise<SoftwareListReach | undefined> {
+  const scan = createExecutionTargetScan();
+  const reached = await reachedByAnotherPolicy(orgId, activeListIds, scan);
   if (!reached) return undefined;
   const ids = (await db.select({ id: devices.id }).from(devices).where(and(orgDevices(orgId), reached))).map((row) => row.id);
   const ours = new Set(activeListIds);
   const counts = new Map<string | null, number>();
-  for (const winner of (await resolveSoftwarePolicyWinnersForDevices(ids)).values()) {
+  for (const winner of (await resolveSoftwarePolicyWinnersForDevices(ids, { scan })).values()) {
     if (!winner || (winner.featurePolicyId !== null && ours.has(winner.featurePolicyId))) continue;
     counts.set(winner.featurePolicyId, (counts.get(winner.featurePolicyId) ?? 0) + 1);
   }
@@ -91,12 +104,31 @@ export async function readListReach(orgId: string, activeListIds: readonly strin
   const names = new Map(policyIds.length === 0 ? [] : (await db
     .select({ id: softwarePolicies.id, name: softwarePolicies.name })
     .from(softwarePolicies)
-    .where(inArray(softwarePolicies.id, policyIds))).map((row) => [row.id, row.name]));
+    .where(and(inArray(softwarePolicies.id, policyIds), softwarePolicyAccessCondition(auth)))).map((row) => [row.id, row.name]));
   const by = [...counts]
     .map(([id, deviceCount]) => ({ name: (id && names.get(id)) ?? null, deviceCount }))
     .sort((a, b) => b.deviceCount - a.deviceCount || (a.name ?? '').localeCompare(b.name ?? ''));
   return { decidedElsewhere: by.reduce((sum, entry) => sum + entry.deviceCount, 0), by };
 }
+
+/** The reach as read before the write, and the active default lists that it was read for. */
+export interface ReachBeforeApprove {
+  activeListIds: readonly string[];
+  reach: SoftwareListReach | undefined;
+}
+
+/**
+ * The reach, read before the write locks a row: it asks the resolver about
+ * devices, which can take long. The write changes rules only, and no rule, and
+ * no removal that it cancels, decides which policy a device follows. Without an
+ * active default list no answer can be stored, so nothing is asked.
+ */
+export async function readReachBeforeApprove(auth: AuthContext, orgId: string): Promise<ReachBeforeApprove> {
+  const activeListIds = await activeDefaultListIds(orgId);
+  return { activeListIds, reach: activeListIds.length > 0 ? await readListReach(auth, orgId, activeListIds) : undefined };
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
 /** One bind for the lower-cased names of the titles. */
 const nameSet = (titles: readonly SoftwareTitleKey[]) =>
@@ -146,8 +178,10 @@ async function readAlsoAllowed(orgId: string, titles: readonly SoftwareTitleKey[
 
 /** Everything an Approve says beside its answer; a field with nothing to say is absent. */
 export async function readApproveFacts(params: {
+  auth: AuthContext;
   orgId: string;
-  /** The organization's active default lists. */
+  reachBefore: ReachBeforeApprove;
+  /** The organization's active default lists, as the write locked them. */
   activeListIds: readonly string[];
   /** The answer is on a Default Allowlist. */
   allowlisted: boolean;
@@ -170,7 +204,10 @@ export async function readApproveFacts(params: {
     }
   }
 
-  const reach = await readListReach(orgId, params.activeListIds);
+  // Only when a person switched, made or deleted a default list between the read and the lock.
+  const reach = sameIds(params.reachBefore.activeListIds, params.activeListIds)
+    ? params.reachBefore.reach
+    : await readListReach(params.auth, orgId, params.activeListIds);
   const waitingRemovals = titles.length > 0 ? await countWaitingRemovals(orgId, titles) : 0;
   const alsoAllows = params.allowlisted ? await readAlsoAllowed(orgId, titles) : [];
   return {

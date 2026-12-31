@@ -28,11 +28,11 @@ import {
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
 import { captureException } from './sentry';
-import { readApproveFacts } from './softwareApproveFacts';
+import { readApproveFacts, readReachBeforeApprove } from './softwareApproveFacts';
 import { aiCallerArmRemovalRefusal, aiCallerDevicesExecuteRefusal } from './softwarePolicyAuthorization';
 import { emptyAllowlistRefusal } from './softwarePolicyRemovalArming';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
-import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { cancelAutomaticUninstallsOfPolicies } from './softwarePolicyUninstallCancel';
 import type { SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import {
   applyDefaultListChange,
@@ -533,6 +533,9 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     if (relinkRefusal) return { refusal: relinkRefusal };
   }
 
+  // Before the write locks a row: what decides a device is not what an Approve writes.
+  const reachBefore = action === 'approve' ? await readReachBeforeApprove(params.auth, orgId) : null;
+
   const change = await db.transaction((tx) => applyDefaultListChange(tx, {
     orgId,
     action,
@@ -583,20 +586,18 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
   // person ordered goes on, and the answer counts it. Nothing is reinstalled.
   let uninstallsCancelled = 0;
   if (action === 'clear' || action === 'approve') {
-    for (const row of changedRows) {
-      const titleNames = results
+    const ended = changedRows.flatMap((row) => {
+      const names = results
         .filter((result) => result.outcome === 'succeeded' && (result.changedRows ?? []).includes(row.id)
           && (action === 'approve' || row.mode === 'blocklist' || (result.leftDenied ?? []).includes(row.id)))
         .map((result) => result.title.name);
-      if (titleNames.length === 0) continue;
-      const cancelled = await cancelAutomaticPolicyUninstalls({
-        orgId,
-        policyId: row.id,
-        names: titleNames,
-        reason: action === 'clear'
-          ? `The application was cleared from the ${row.name}`
-          : 'The application was approved',
-      });
+      const reason = action === 'clear' ? `The application was cleared from the ${row.name}` : 'The application was approved';
+      return names.length > 0 ? [{ row, policyId: row.id, names, reason }] : [];
+    });
+    // One call for all lists, so their commands and compliance rows are locked in one order.
+    const counts = ended.length > 0 ? await cancelAutomaticUninstallsOfPolicies({ orgId }, ended) : [];
+    for (const [index, { row, names: titleNames }] of ended.entries()) {
+      const cancelled = counts[index]!;
       uninstallsCancelled += cancelled;
       if (cancelled > 0) {
         const details = { softwareNames: titleNames, cancelled, reason: `inventory_${action}`, ...(params.batchId ? { batchId: params.batchId } : {}) };
@@ -665,8 +666,8 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     }
   }
 
-  const facts = action === 'approve'
-    ? await readApproveFacts({ orgId, activeListIds: activeListIds ?? [], allowlisted: target !== null, results })
+  const facts = reachBefore
+    ? await readApproveFacts({ auth: params.auth, orgId, reachBefore, activeListIds: activeListIds ?? [], allowlisted: target !== null, results })
     : undefined;
   return {
     action, target, ...(blocklist ? { blocklist } : {}),

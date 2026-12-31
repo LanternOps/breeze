@@ -12,7 +12,7 @@
  * the name queued by that policy is cancelled. The cancel propagation settles
  * each command's compliance row, so the next pass may decide again.
  */
-import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceCommands, devices, organizations, type SoftwarePolicyRuleDefinition } from '../db/schema';
 import { cancelDeviceCommands } from './commandCancelPropagation';
@@ -48,27 +48,43 @@ function queuedAutomaticUninstalls(policyId: string, scope: UninstallScope): SQL
   )!;
 }
 
-export async function cancelAutomaticPolicyUninstalls(params: UninstallScope & {
+/** The titles of one policy whose automatic uninstalls end, and why. */
+export interface PolicyUninstallCancel {
   policyId: string;
   names: readonly string[];
   reason: string;
-}): Promise<number> {
-  const names = Array.from(new Set(params.names.map((name) => name.trim().toLowerCase()).filter(Boolean)));
-  if (names.length === 0) return 0;
-  const where = and(
-    queuedAutomaticUninstalls(params.policyId, params),
-    sql`lower(${deviceCommands.payload} ->> 'name') IN (${sql.join(names.map((name) => sql`${name}`), sql`, `)})`,
-  )!;
-  // The commands in id order, then their compliance rows in id order, as a
-  // person's removal locks the same rows (`softwareRemoval/run.ts`), so the two
-  // wait for each other and never deadlock.
+}
+
+export async function cancelAutomaticPolicyUninstalls(params: UninstallScope & PolicyUninstallCancel): Promise<number> {
+  return (await cancelAutomaticUninstallsOfPolicies(params, [params]))[0]!;
+}
+
+/** {@link cancelAutomaticPolicyUninstalls} for several policies under one round of locks; the count of each, in their order. */
+export async function cancelAutomaticUninstallsOfPolicies(
+  scope: UninstallScope,
+  cancels: readonly PolicyUninstallCancel[],
+): Promise<number[]> {
+  const wheres = cancels.map((cancel): SQL | null => {
+    const names = Array.from(new Set(cancel.names.map((name) => name.trim().toLowerCase()).filter(Boolean)));
+    if (names.length === 0) return null;
+    return and(
+      queuedAutomaticUninstalls(cancel.policyId, scope),
+      sql`lower(${deviceCommands.payload} ->> 'name') IN (${sql.join(names.map((name) => sql`${name}`), sql`, `)})`,
+    )!;
+  });
+  const where = or(...wheres.flatMap((one) => one ?? []));
+  if (!where) return cancels.map(() => 0);
+  // The commands of every policy in id order, then their compliance rows in id
+  // order, as a person's removal locks the same rows (`softwareRemoval/run.ts`),
+  // so the two wait for each other and never deadlock.
   await db.select({ id: deviceCommands.id }).from(deviceCommands).where(where).orderBy(deviceCommands.id).for('update');
   await lockComplianceRows(await complianceRowIdsOfCommands(where));
-  const cancelled = await cancelDeviceCommands({
-    where,
-    result: { status: 'cancelled', error: params.reason },
-  });
-  return cancelled.length;
+  const counts: number[] = [];
+  for (const [index, { reason }] of cancels.entries()) {
+    const own = wheres[index];
+    counts.push(own ? (await cancelDeviceCommands({ where: own, result: { status: 'cancelled', error: reason } })).length : 0);
+  }
+  return counts;
 }
 
 export const POLICY_SAVE_CANCEL_REASONS = {

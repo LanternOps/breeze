@@ -64,6 +64,13 @@ describe('newlyArmedTitles', () => {
 });
 
 describe('planRuleFlags', () => {
+  it('never flags the rule of a name that the evaluator tells apart, and counts it as another title', () => {
+    const rules = { software: [{ name: '\u212aiosk' }, { name: 'Kiosk' }] };
+    const plan = planRuleFlags(rules, [{ name: 'Kiosk', vendor: null }], true);
+    expect(plan.rules.software).toEqual([{ name: '\u212aiosk' }, { name: 'Kiosk', autoRemove: true }]);
+    expect(otherFlaggedTitles({ software: [{ name: '\u212aiosk', autoRemove: true }] }, [{ name: 'Kiosk', vendor: null }])).toHaveLength(1);
+  });
+
   const rules = {
     software: [
       { name: 'Example Toolbar', vendor: 'Example' },
