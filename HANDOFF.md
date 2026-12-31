@@ -1,8 +1,8 @@
 # Handoff: wave A5, each title waits for itself
 
 PR: none, as the brief asks. Finished text below under "Pull request text".
-Branch: `feature/15430-software-approve-and-deny/wave-15435`, head `1581c7c129`, from wave 15434 (`822b3e38ac`).
-Compare with `822b3e38ac`: 29 files changed, 1483 insertions(+), 30 deletions(-).
+Branch: `feature/15430-software-approve-and-deny/wave-15435`, head `0ec9a46c50`, from wave 15434 (`822b3e38ac`).
+Compare with `822b3e38ac`: 42 files changed, 2059 insertions(+), 75 deletions(-).
 
 ## Contract
 
@@ -26,13 +26,15 @@ New exports: `earliestWaitStart`, `cameDueSince`, `forceAfterPass` (`softwareRem
 | Order | Before | Now |
 |---|---|---|
 | Waiting time made shorter while a title waits | due at the finding plus the new time | due at the latest start plus the new time; the save asks as before |
-| Waiting time made longer | the job that was queued before removed the title | that job removes nothing; the title waits the longer time |
+| Waiting time made longer | the job, or the command of an offline device, that was queued before removed the title | neither removes anything; the title waits the longer time |
 | "Keep removing" off and on | the wait ran on | the same (K3) |
-| Denial taken away and given again | the wait ran on from the old finding | starts again, also for the job of before |
+| Denial taken away and given again | the wait ran on from the old finding | starts again, also for the job and the command of before |
 | Newer denial taken away beside an older one | the wait ran on | the wait it started stays |
 | Policy to audit and back | the wait ran on | the policy stays in force; the denial's own start decides |
-| Policy switched off and on | the wait ran on | starts again |
-| Device out of the policy and back | the wait ran on | starts again, if a pass saw the device outside (K2) |
+| Clear and Deny again in the inventory | the wait ran on from the old finding | starts again, also before the next pass |
+| Policy switched off and on | the wait ran on | starts again, also when a mark failed or a delayed pass wrote its rows in between |
+| Device out of the policy and back | the wait ran on | starts again, if a pass saw the device outside (K2); a command queued before is cancelled |
+| A save or a mark beside a job that starts | the job could decide on the older state | the job waits for it, or the save meets the job's commands |
 | Two passes at the same time | one uninstall | the same, of the due title only |
 | Job from before the change of the code | removed every armed title | the job carries no time; it removes the due titles only |
 
@@ -47,12 +49,14 @@ Clear and Approve in the inventory, and the assistant's tools, use the same func
 ## Deviations
 
 - **The attempt counter.** It is one for a device and a policy, and the titles of a device now come due one after another. So a title that came due after the last attempt starts it again, also on a device that was given up. Without this, a title could use up all attempts and one that comes due later would never be tried. It happens at most once for each title that comes due, only for one that came due in the last 24 hours, and not without a waiting time. The limit and the cooldown are unchanged.
-- **The lock of the saves.** The policy route and both tools now lock the policy row `FOR NO KEY UPDATE`. A save that switches a policy off waits for status rows, and a job that holds one writes an audit that refers to the policy. With the lock of before the two could stop each other. Saves still wait for each other.
-- The scan and the three saves both mark a policy that is switched off. A mark that fails in the scan is logged and reported, and the scan goes on. The mark comes after the cancel of the queued uninstalls, so that commands are locked before status rows.
+- **The locks.** The policy route, both tools, the assistant's delete, Approve, Deny and Clear in the inventory and "stop removing" lock the policy row `FOR NO KEY UPDATE`. They wait for status rows, and who holds such a row may write an audit that refers to the policy. "Keep removing" stays at `FOR UPDATE`: it waits for no status row, and this lock is what keeps a pass from writing over its restart of a device that was given up. The remediation job takes its policy `FOR SHARE` first, then the device, then the status row.
+- **`orgMerge.ts` is not in the plan's list.** The job now holds its policy before the device. An organization merge took the two the other way round, so it takes the policies first now.
+- `commandClaimEligibility.ts`: one more member in the type `PolicyRemovals`. The cancel code is unchanged.
+- The scan and the three saves both mark a policy that is switched off; the saves also when it is switched on again. A mark that fails in the scan is logged and reported, and the scan goes on. The mark comes after the cancel of the queued uninstalls, so that commands are locked before status rows.
 - `softwarePolicyUninstallCancel.ts`: when the save switches the policy off, the cancel locks all status rows of the policy in its one statement. What it cancels is unchanged.
 - The cancel does not use the `vendor` of the command. The check at delivery judges the vendor already, and commands from before wave A4 have none.
 - `softwarePolicyRemovalArming.ts` and the cancel file are not in the plan's list for this wave; the brief allows both.
-- An uninstall that is queued already for a device that is offline does not wait again when the policy leaves the device and comes back, or when the waiting time gets longer. The check at delivery asks the policy and the rule, as before; its file is not in this wave.
+- A title that updated itself counts as a new finding in the pass. The check at delivery does the same, so its queued uninstall waits again.
 - A row that is out of force on its device settles as `none`, with the decision `out_of_force` in the remediation metric.
 
 ## For the next waves
@@ -70,26 +74,26 @@ Review run: in-session reviewer subagent.
 
 The reviewer read the first version and found no path that removes a title sooner than before. Findings:
 
-- Fixed: a save that switches a policy off and a running job could stop each other (test first, seen red).
+- Fixed: a save that switches a policy off and a running job could stop each other (the test was written after the change and seen red with the lock of before).
 - Fixed: a title that waits could stay without an attempt after another title used them all up.
 - Fixed: a mark that fails in the scan no longer stops the scan.
 - Fixed: the first version set the counter back in more cases than its comment said; the rule above replaces it.
-- Not changed: an uninstall that is queued already does not wait again (see "Deviations").
-
-The fixes were not reviewed a second time.
+- An uninstall that is queued already did not wait again: changed in round 2.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| API: software policy, inventory, keep removing, both assistant tools, workers, `autoMigrate`, `migrationRlsScope` | 112 files, 3082 passed |
+| API: software policy, inventory, keep removing, both assistant tools, workers, delivery, organization merge, `autoMigrate`, `migrationRlsScope` | 126 files, 3486 passed |
 | `cd apps/api && npx vitest run contract` | 293 files, 9669 passed, 3 skipped |
-| Integration: `software*`, `securityAgent*`, `aiToolsPolicyWritesScope`, `aiToolsDeviceSoftwareScope`, `reviewedGroupSoftwarePolicy`, the export and cascade suites, `orgMergeRegistry` | 83 files, 916 passed |
-| `pnpm db:check-drift`, `scripts/check-migration-naming.sh`, eslint on the changed files | no findings |
-| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck. It found one type error, since corrected, and its test half ran out of memory |
-| API typecheck after the correction: source half; the 18 changed test files alone | no errors in either |
+| Integration: `software*` and every organization merge suite | 83 files, 876 passed |
+| Integration: `securityAgent*`, `aiToolsPolicyWritesScope`, `aiToolsDeviceSoftwareScope`, `reviewedGroupSoftwarePolicy`, the export and cascade suites | passed; run before the change of the merge |
+| `scripts/check-migration-naming.sh`, eslint on the changed files | no findings |
+| `pnpm db:check-drift` | no findings in round 1; round 2 changes no schema |
+| API typecheck: `tsc --build` of the source half, then of the test half | source half: no errors. The test half ran out of memory as one program, also after the source half. Its files checked in five batches: no errors, after 7 files that need type declarations from another batch were checked together with those |
+| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
 
-Seen red, before the change:
+Seen red, before the change (round 1; round 2 is at the end):
 
 - `softwareRemovalWait.test.ts`: 12 of 16, against a stub with the old rule.
 - Unit tests of the workers and the service: 14.
@@ -106,9 +110,9 @@ None.
 
 ## Not verified
 
-- The full API typecheck of the test files, the whole API and web unit suites and the other integration suites: left to CI, which has not run on this branch.
+- The whole API and web unit suites and the other integration suites: left to CI, which has not run on this branch.
+- The test half of the API typecheck in one run: CI does that.
 - Nothing was looked at in a browser, and no real agent uninstalled anything.
-- The suites and `pnpm pre-pr` were not run again after the last commit. It changes one type and no behaviour.
 
 ## What a person should look at in a browser
 
@@ -120,6 +124,7 @@ Nothing new is visible. On a local stack with one device:
 
 ## Decisions for the owner
 
+- An update of a title starts its wait again, in the pass and now at delivery too. A title that updates itself more often than its waiting time is not removed automatically. Taken: the same answer in both places.
 - The attempt counter (see "Deviations"). Taken: a title that comes due later starts it again. The other choice is a counter for each title, which needs a new column or table.
 - A save that ends the wait of a newer denial beside an older rule now asks for `devices.execute` and MFA. Titles that a pass has found already keep their wait through `waitsSince`; the question is for those not found yet. Taken: ask, as the brief wants it "in every case".
 
@@ -137,13 +142,13 @@ Title: `feat(software): each title waits for itself before an automatic uninstal
 A software policy can wait some hours before it uninstalls a title by itself. This wave counts that waiting time for each title.
 
 - **When the wait starts.** At the latest of: the denial, the finding on the device, and the moment the policy came into force on the device. A time that is not known is not counted. A damaged time counts as now.
-- **Only what is due.** A device with one due and one waiting title is queued for the due one. The job reads the policy, the finding and the times again before it removes anything. A title that waits uses up no attempt.
+- **Only what is due.** A device with one due and one waiting title is queued for the due one. The job reads the policy, the finding and the times again before it removes anything, under a lock that it holds until its commands are written. A title that waits uses up no attempt.
+- **At delivery.** An uninstall that waited for an offline device is judged on the waiting time of that moment. If the title has to wait again, the command is cancelled with a text that says why, and the next pass decides.
 - **In force.** `software_compliance_status` has two new columns, `in_force_since` and `out_of_force_at`. A full compliance pass marks the devices that the policy no longer decides. Switching a policy off marks all its devices. When the policy comes back, the wait starts again.
-- **Never shorter.** A denial that is taken away and given again waits its full time. Taking a newer denial away does not shorten the wait it started.
+- **Never shorter.** A denial that is taken away and given again waits its full time, also through Clear and Deny in the inventory. Taking a newer denial away does not shorten the wait it started.
 - **What a save asks for.** A save that takes away a denial whose titles still wait needs `devices.execute` and MFA when another rule of the policy removes them sooner. A shorter waiting time needs both, as before.
 - **The attempt counter** starts again when a title comes due after the last attempt, so each title has its attempts.
-
-- **Switching a policy off** waits for uninstall jobs that are running, and they finish meanwhile.
+- **Switching a policy off** waits for uninstall jobs that are running, and they finish meanwhile. An organization merge takes the software policies before the devices, in the order of those jobs.
 
 Orders by a person do not wait, and the install side is unchanged.
 
@@ -157,7 +162,7 @@ Refs #15430
 
 **Door:** two-way. The migration adds two nullable columns and writes no row.
 
-**Blast radius:** automatic uninstalls by software policies; saving software policies
+**Blast radius:** automatic uninstalls by software policies, also at delivery; saving software policies; Approve, Deny and Clear in the inventory; the lock order of an organization merge
 
 ## Type of Change
 
@@ -176,12 +181,14 @@ Refs #15430
 
 | Check | Result |
 |---|---|
-| API: software policy, inventory, keep removing, both assistant tools, workers, `autoMigrate`, `migrationRlsScope` | 112 files, 3082 passed |
+| API: software policy, inventory, keep removing, both assistant tools, workers, delivery, organization merge, `autoMigrate`, `migrationRlsScope` | 126 files, 3486 passed |
 | `cd apps/api && npx vitest run contract` | 293 files, 9669 passed, 3 skipped |
-| Integration: `software*`, `securityAgent*`, `aiToolsPolicyWritesScope`, `aiToolsDeviceSoftwareScope`, `reviewedGroupSoftwarePolicy`, the export and cascade suites, `orgMergeRegistry` | 83 files, 916 passed |
-| `pnpm db:check-drift`, `scripts/check-migration-naming.sh`, eslint on the changed files | no findings |
-| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck. It found one type error, since corrected, and its test half ran out of memory |
-| API typecheck after the correction: source half; the 18 changed test files alone | no errors in either |
+| Integration: `software*` and every organization merge suite | 83 files, 876 passed |
+| Integration: `securityAgent*`, `aiToolsPolicyWritesScope`, `aiToolsDeviceSoftwareScope`, `reviewedGroupSoftwarePolicy`, the export and cascade suites | passed; run before the change of the merge |
+| `scripts/check-migration-naming.sh`, eslint on the changed files | no findings |
+| `pnpm db:check-drift` | no findings in round 1; round 2 changes no schema |
+| API typecheck: `tsc --build` of the source half, then of the test half | source half: no errors. The test half ran out of memory as one program, also after the source half. Its files checked in five batches: no errors, after 7 files that need type declarations from another batch were checked together with those |
+| `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
 
 The tests of new behaviour were seen red, except the unit tests of the attempt counter that were added after the review. Cases that expect "needs neither" or "as before" are guards.
 
@@ -189,9 +196,9 @@ Export and cascade registration: none needed. The table has no `org_id` and is i
 
 ### Not verified
 
-- The full API typecheck of the test files, the whole API and web unit suites and the other integration suites: left to CI, which has not run on this branch.
+- The whole API and web unit suites and the other integration suites: left to CI, which has not run on this branch.
+- The test half of the API typecheck in one run: CI does that.
 - Nothing was looked at in a browser, and no real agent uninstalled anything.
-- The suites and `pnpm pre-pr` were not run again after the last commit. It changes one type and no behaviour.
 
 ## Checklist
 
@@ -204,3 +211,33 @@ Export and cascade registration: none needed. The table has no `org_id` and is i
 
 https://claude.ai/code/session_013fj5Mikj7vRHA3y32UYu86
 ```
+
+## Round 2
+
+Every point holds in the code and is changed. The database tests are in `softwareRemovalWait.integration.test.ts` unless another file is named.
+
+| Point | What changed | Seen red first |
+|---|---|---|
+| 1. The wait at delivery | `softwareUninstallRevalidation.ts` asks for the wait of now with the stored finding of the same copy. It cancels with the code of before and a text about the waiting time. Without a stored finding, and for a person's order, as before | 5 tests: the uninstall was delivered |
+| 2. The job's locks | Policy `FOR SHARE`, device, status row `FOR UPDATE`, all until the commands are written | 3 tests with two real transactions |
+| 3. `since` in the inventory | One call where the lists are written, for an update and for a new list. The other writers were looked at: the route, both tools and "keep removing" pass through it or keep the stored start; generated policies have automatic uninstall off | 2 tests |
+| 4. The mark at switch-off | Each row gets the time of the save. The scan still marks only rows without a mark. A switch-on marks too, so a mark that failed or was cleared in between does no harm | 4 tests |
+| 5. The locks on the policy | `FOR NO KEY UPDATE` in the assistant's delete, the inventory lists and "stop removing"; "keep removing" stays (see "Deviations"). The comment in `settlePolicyForce` says which | 4 tests: a deadlock, or the write failed |
+| 6. Missing tests | Seven titles whose denials change together between two passes; a mark that fails in the scan, then switching on; both tools when a save takes a newer denial away beside an older one, next to the case of a shorter waiting time that was there | only the failed mark (counted under 4); the others are guards |
+
+"Not to change" is left as it was.
+
+Review run: in-session reviewer subagent. It read the first commit of this round and found no title that is removed sooner. Findings:
+
+- Fixed: the new order of the job and an organization merge could stop each other. `softwareRemediationOrgMerge.integration.test.ts` showed the deadlock first.
+- Fixed: comments that named only the pass and the job.
+- Not changed: `managedPolicyGenerator.ts` locks its policy `FOR UPDATE` and then waits for status rows, so it and a pass can stop each other. It was so before, and the file is not in this wave.
+- Not changed: when the account of the person who ordered a removal is deleted before the job runs, the command carries no person and is judged like an automatic one. It waits, and nothing is removed sooner.
+
+These fixes were not reviewed a second time.
+
+The test in which jobs, passes, a cancel and a switch-off run at the same time passed before the change too. It is a guard and depends on timing.
+
+Eight tests of the inventory lists expected a rule without `since`. They expect it now.
+
+The assistant tool `manage_software_policies` has no delete, so point 5 concerns `manage_software_policy` alone.
