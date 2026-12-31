@@ -131,6 +131,8 @@ Nothing new is visible. On a local stack with one device:
 - The attempt counter (see "Deviations"). Taken: a title that comes due after the last attempt was sent starts it again. On the first pass with this code, a device that was given up earlier can therefore start again for a title that came due since and was never tried. The other choice is a counter for each title, which needs a new column or table.
 - A save that ends the wait of a newer denial beside an older rule now asks for `devices.execute` and MFA. Titles that a pass has found already keep their wait through `waitsSince`; the question is for those not found yet. Taken: ask, as the brief wants it "in every case".
 
+- The lock of "keep removing" on its policy is still `FOR UPDATE`. See "Round 4" at the end: the change that was asked for needs one more step, and that is a choice.
+
 ## Release note
 
 Breeze now counts the waiting time before an automatic uninstall for each application on its own.
@@ -155,6 +157,12 @@ A software policy can wait some hours before it uninstalls a title by itself. Th
 - **One lock order.** Deleting a policy, "remediate now" and the generated security agent policies lock the status rows of a policy in the order in which a pass does.
 
 Orders by a person do not wait, and the install side is unchanged.
+
+### Known limits
+
+- The attempt counter belongs to the device. When a new title comes due, the earlier titles are tried again too, at most five times.
+- A title that comes due between a pass and its job shares the attempts that were left.
+- A device whose uninstall was reported as lost does not start again by itself for a title that came due more than 24 hours before the next pass. "Remediate now" starts it.
 
 ## Linked Issues
 
@@ -272,3 +280,56 @@ These fixes were not reviewed a second time.
 Two unit tests of the counter are guards: attempts that left no command still end after five, and a lost uninstall is not sent again. The one for a newer title on such a device fails without the change.
 
 If a title comes due in the short time in which a job starts, the counter can start again once more for it. That gives at most five more attempts and no earlier removal.
+
+## Round 4
+
+**Stopped, as the order says: something needs the stronger lock. No code is changed; the branch is still at `935553bd92`.**
+
+**The point holds.** The new test (below) ends in "deadlock detected" on this branch. With `FOR NO KEY UPDATE` at both places in `softwareKeepRemoving.ts` it passes.
+
+**What needs `FOR UPDATE`.** `restartGivenUpDevices`, against a compliance pass. The pass writes its audits first (`FOR KEY SHARE` on the policy) and its rows after them. `FOR UPDATE` makes "keep removing" wait for such a pass and then restart what it wrote. `FOR NO KEY UPDATE` does not wait: "keep removing" restarts the devices, and the pass then writes its older decision over them.
+
+Measured with the real pass, held just before it writes its rows, and the real "keep removing" route. Two devices, one at `gave_up` and one at `failed` with five attempts:
+
+| Lock | "Keep removing" waits | Devices restarted | After the pass | After the next pass |
+|---|---|---|---|---|
+| `FOR UPDATE` (now) | yes | 2 | both `none`, 0 attempts | both queued |
+| `FOR NO KEY UPDATE` | no | 1 | `gave_up` 0 and `gave_up` 5 | one queued, the other still `gave_up` 5 |
+
+So the newly chosen title is not removed on the second device. The next pass did not start it again.
+
+**The existing tests.** With the change, 3 tests of `softwareKeepRemovingRestart.integration.test.ts` fail. "A compliance pass that has audited and then writes its rows" guards the wait above. The other two only use `FOR KEY SHARE` to see that the policy is locked, and would need another probe.
+
+**Ways on (a choice for the owner; none is tried):**
+
+1. Recommended: the weaker lock, and the pass takes the policy `FOR SHARE` just before its first row (`settlePolicyForce`), reads `approval_generation` again there, and writes nothing when it has changed. "Keep removing" then waits for the pass as today. A save would wait for the rest of such a pass too. The order against the delete of a policy must be checked first.
+2. Leave it. The deadlock needs a removal with "keep removing" beside a writer that holds a row of the same device. Postgres ends one of the two with an error.
+
+**What ran.** `softwareKeepRemovingRestart` with the new test and the measurement: 10 of 11 passed with the lock of today (the new test failed), 8 of 11 with the weaker one (the three above failed). The other suites, ESLint and the typecheck were not run again, because no code is changed.
+
+**Not done.** The comments and the sentence in `settlePolicyForce` belong to the change and are as they were. That sentence is still too wide: it is true of `restartGivenUpDevices` only. The pull request text has the three "Known limits".
+
+The new test, for the describe "Keep removing against the workers that write the same rows". It is not on the branch, because it fails there:
+
+```ts
+  it('Remove from devices with keep removing waits for a row whose holder then writes its audit: no deadlock', async () => {
+    const f = await seed();
+    const d = await f.device('failed', 3);
+    // The row names the title that is removed, so the removal resets its counter and waits for it.
+    await getTestDb().update(softwareComplianceStatus)
+      .set({ violations: [{ type: 'unauthorized', software: { name: 'Fresh', version: '1.0' } }] as never })
+      .where(eq(softwareComplianceStatus.id, d.rowId));
+    let removed: Promise<SoftwareRemovalRunResult> | undefined;
+    const holder = asSystem(async () => {
+      await db.update(softwareComplianceStatus).set({ lastChecked: new Date() }).where(eq(softwareComplianceStatus.id, d.rowId));
+      removed = f.post<SoftwareRemovalRunResult>('/remove', { name: 'Fresh', vendor: 'Example', deviceIds: [d.deviceId], keepRemoving: true });
+      removed.catch(() => {});
+      await waitsForLock('%software_compliance_status%');
+      await recordSoftwarePolicyAudit({ orgId: f.orgId, policyId: f.policyId, deviceId: d.deviceId, action: 'remediation_requested', actor: 'user' });
+    });
+    const [held] = await Promise.allSettled([holder]);
+    await removed;
+    expect(held.status, String((held as PromiseRejectedResult).reason?.cause)).toBe('fulfilled');
+    expect(await f.state(d.rowId)).toEqual(['failed', 0]);
+  });
+```
