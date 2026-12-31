@@ -46,8 +46,9 @@ export const PATCH_SKIP_REASONS: ReadonlySet<string> = new Set([
   'device_pending_assignment',
   'tenant_inactive',
   'trust_denied',
-  // An install that waited for the device and was cancelled.
+  // An install that waited for the device and was cancelled; `user_cancelled` stands in the device's history.
   'cancelled',
+  'user_cancelled',
   'device_moved_org',
   'device_lifecycle',
   'requester_inactive',

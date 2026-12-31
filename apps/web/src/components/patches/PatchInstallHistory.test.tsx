@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PatchInstallHistory from './PatchInstallHistory';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -162,6 +162,35 @@ describe('PatchInstallHistory on the shared list', () => {
     expect(window.location.hash).not.toContain('history.open');
   });
 
+  it('closing an operation leaves no second step for Back', async () => {
+    fetchMock.mockResolvedValue(answer([entry({})]));
+    const back = vi.spyOn(window.history, 'back');
+    render(<PatchInstallHistory deviceId="device-1" />);
+    const drawer = await openOperation();
+    fireEvent.click(drawer.getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(window.location.hash).not.toContain('history.open'));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('patch-history-drawer')).toBeNull();
+  });
+
+  it.each([
+    ['patch_scan', { installedCount: 90, pendingCount: 3 }, '3'],
+    ['install_patches', { installedCount: 2, failedCount: 1 }, '3'],
+  ])('%s with %o is about %s patches', async (type, result, count) => {
+    fetchMock.mockResolvedValue(answer([{ ...entry(result), type }]));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await table();
+    expect(within(screen.getByTestId('patch-history-table-row-cmd-1')).getByText(count)).toBeTruthy();
+  });
+
+  it('a rollback does not say that it installed something', async () => {
+    fetchMock.mockResolvedValue(answer([{ ...entry({ installedCount: 2, results: [{ id: 'p', title: 'Old update', status: 'completed' }] }), type: 'rollback_patches' }]));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    const drawer = await openOperation('Rollback');
+    expect(drawer.getAllByText('Rolled back').length).toBeGreaterThan(1);
+    expect(drawer.queryByText('Installed')).toBeNull();
+  });
+
   it('says so when the operation of a link is not among those read', async () => {
     window.history.replaceState({}, '', '/devices/device-1#patches&history.open=cmd-9');
     fetchMock.mockResolvedValue(answer([entry({})]));
@@ -202,6 +231,64 @@ describe('PatchInstallHistory on the shared list', () => {
     await table();
     view.rerender(<PatchInstallHistory deviceId="device-2" />);
     await waitFor(() => expect(screen.queryByTestId('patch-history-table-row-cmd-1')).toBeNull());
+  });
+});
+
+describe('PatchInstallHistory while it is read again', () => {
+  const answer = (history: unknown[], total = history.length, status = 200) => ({ ok: status < 400, status, json: async () => ({ history, total }) }) as unknown as Response;
+  const running = { ...entry({ installedCount: 7 }), status: 'sent', completedAt: null };
+  const requests = () => fetchMock.mock.calls.map(([url]) => String(url));
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('an operation that was sent to the device is read again until it ends', async () => {
+    fetchMock.mockResolvedValue(answer([running]));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await table();
+    fetchMock.mockResolvedValue(answer([entry({})]));
+    await wait(30_000);
+    expect(requests()).toHaveLength(2);
+    expect(within(screen.getByTestId('patch-history-table-row-cmd-1')).getByText('Completed')).toBeTruthy();
+    await wait(90_000);
+    expect(requests()).toHaveLength(2);
+  });
+
+  it('a refusal closes the open operation and is not asked again and again', async () => {
+    fetchMock.mockResolvedValue(answer([running]));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await openOperation();
+    fetchMock.mockResolvedValue(answer([], 0, 403));
+    await wait(30_000);
+    expect(await screen.findByTestId('patch-history-state-forbidden')).toBeTruthy();
+    expect(screen.queryByTestId('patch-history-drawer')).toBeNull();
+    const asked = requests().length;
+    await wait(90_000);
+    expect(requests()).toHaveLength(asked);
+  });
+
+  it('a page that could not be read stays the page asked for, and nothing says that its rows were kept', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('offset=0') ? answer([running], 120) : answer([], 0, 500)));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await table();
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByTestId('patch-history-state-error')).toBeTruthy();
+    expect(screen.queryByTestId('patch-history-stale')).toBeNull();
+    // The list's own Retry reads this page again; a second button would not.
+    expect(screen.queryByTestId('patch-history-refresh')).toBeNull();
+    await wait(60_000);
+    expect(window.location.hash).toContain('history.page=2');
+    fetchMock.mockResolvedValue(answer([entry({})], 120));
+    fireEvent.click(screen.getByTestId('patch-history-state-retry'));
+    await table();
+    expect(requests().at(-1)).toContain('offset=50');
+    expect(screen.getByTestId('patch-history-refresh')).toBeTruthy();
   });
 });
 

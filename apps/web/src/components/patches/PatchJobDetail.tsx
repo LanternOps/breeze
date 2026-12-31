@@ -1,11 +1,10 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Drawer } from '../shared/Drawer';
 import { fetchWithAuth } from '../../stores/auth';
 import '../../lib/i18n';
-import { LoadErrorState, LoadingState, MissingValue, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
-import type { PatchJobStatus } from './PatchJobsList';
+import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
+import { jobEnded, jobTime, type PatchJobStatus } from './PatchJobsList';
 import { patchJobName } from './patchJobName';
 import { PatchJobResultsList } from './PatchJobResultsList';
 import { listedResults, normalizeResult, type PatchJobResultRow } from './patchJobResults';
@@ -84,11 +83,11 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.createdBy')}</dt>
               <dd className="text-right">{job.createdByName ?? t('patchJobsList.createdBySystem')}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.scheduled')}</dt>
-              <dd className="text-right">{job.scheduledAt ? formatDateTime(job.scheduledAt) : <MissingValue reason="notReported" />}</dd>
+              <dd className="text-right">{jobTime(job.scheduledAt, false)}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.started')}</dt>
-              <dd className="text-right">{job.startedAt ? formatDateTime(job.startedAt) : <MissingValue reason="notReported" />}</dd>
+              <dd className="text-right">{jobTime(job.startedAt, job.status === 'running')}</dd>
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.completed')}</dt>
-              <dd className="text-right">{job.completedAt ? formatDateTime(job.completedAt) : <MissingValue reason="notReported" />}</dd>
+              <dd className="text-right">{jobTime(job.completedAt, jobEnded(job))}</dd>
             </dl>
 
             <section className="space-y-2">

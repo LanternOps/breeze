@@ -31,6 +31,9 @@ import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
+import { patchOperationFilterFields } from '../patches/patchHistory';
+import { patchJobResultFilterFields } from '../patches/patchJobResults';
+import { patchJobFilterFields } from '../patches/PatchJobsList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
 import { postureFilterFields } from './fleetPostureList';
 import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
@@ -77,7 +80,10 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
+  patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
+  patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
+  patchOperationFilterFields: { factory: patchOperationFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
   scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },

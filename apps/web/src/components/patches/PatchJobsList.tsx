@@ -95,7 +95,10 @@ const statusLabels = (t: T): Record<PatchJobStatus, string> => ({
   cancelled: t('patchJobsList.status.cancelled'),
 });
 
-const dateCell = (value: string | null) => (value ? formatDateTime(value) : <MissingValue reason="notReported" />);
+const ENDED: readonly PatchJobStatus[] = ['completed', 'failed', 'cancelled'];
+/** A time of the job. `due`: there should be one by now. */
+export const jobTime = (value: string | null, due: boolean) => (value ? formatDateTime(value) : <MissingValue reason={due ? 'notReported' : 'notApplicable'} />);
+export const jobEnded = ({ status }: { status: PatchJobStatus }) => ENDED.includes(status);
 const isPlainClick = (event: MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 function OrgOfJob({ orgId }: { orgId: string | null }) {
@@ -148,12 +151,19 @@ function columnsOf(t: T, showOrg: boolean, onSelectJob: (jobId: string) => void)
       },
     },
     { id: 'createdBy', label: t('patchJobsList.columns.createdBy'), cell: (job) => job.createdByName ?? t('patchJobsList.createdBySystem') },
-    { id: 'scheduled', label: t('patchJobsList.columns.scheduled'), cell: (job) => dateCell(job.scheduledAt) },
-    { id: 'started', label: t('patchJobsList.columns.started'), cell: (job) => dateCell(job.startedAt) },
-    { id: 'completed', label: t('patchJobsList.columns.completed'), cell: (job) => dateCell(job.completedAt) },
+    { id: 'scheduled', label: t('patchJobsList.columns.scheduled'), cell: (job) => jobTime(job.scheduledAt, false) },
+    { id: 'started', label: t('patchJobsList.columns.started'), cell: (job) => jobTime(job.startedAt, job.status === 'running') },
+    { id: 'completed', label: t('patchJobsList.columns.completed'), cell: (job) => jobTime(job.completedAt, jobEnded(job)) },
   ];
   // The server sends one page, newest first, and takes no other order.
   return columns.map((column) => ({ ...column, sortDisabledReason }));
+}
+
+export function patchJobFilterFields(t: T): FilterFieldDefinition[] {
+  return [{
+    key: 'status', label: t('patchJobsList.columns.status'), category: 'patchJob', categoryLabel: t('patchJobsList.object'),
+    type: 'enum', operators: ['equals'], enumValues: [...PATCH_JOB_STATUSES], enumLabels: statusLabels(t),
+  }];
 }
 
 const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'devices', 'createdBy', 'scheduled', 'started', 'completed'];
@@ -175,9 +185,15 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
   // A link from before the list wrote its page size counts its pages by 25. Written before the list reads the address.
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
-    const hash = withJobsPageSize(window.location.hash);
-    if (hash !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+    const nameSize = () => {
+      const hash = withJobsPageSize(window.location.hash);
+      if (hash !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+    };
+    nameSize();
     setReady(true);
+    // A link pasted into the open page; `capture`, so that it comes before the list reads the address.
+    window.addEventListener('hashchange', nameSize, true);
+    return () => window.removeEventListener('hashchange', nameSize, true);
   }, []);
 
   const load = useCallback(async (query: string, signal: AbortSignal) => {
@@ -188,10 +204,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
 
   const columns = useMemo(() => columnsOf(t, showOrg, onSelectJob), [t, showOrg, onSelectJob]);
   const supports = useMemo(() => oneValuePerField(STATUS_VALUES, t('patchJobsList.filterNotHere')), [t]);
-  const fields = useMemo<FilterFieldDefinition[]>(() => [{
-    key: 'status', label: t('patchJobsList.columns.status'), category: 'patchJob', categoryLabel: t('patchJobsList.object'),
-    type: 'enum', operators: ['equals'], enumValues: [...PATCH_JOB_STATUSES], enumLabels: statusLabels(t),
-  }], [t]);
+  const fields = useMemo(() => patchJobFilterFields(t), [t]);
   const quickFilters = useMemo<QuickFilter[]>(() => (['running', 'failed', 'scheduled'] as const).map((value) => ({
     id: value, label: statusLabels(t)[value], condition: { field: 'status', operator: 'equals', value },
   })), [t]);

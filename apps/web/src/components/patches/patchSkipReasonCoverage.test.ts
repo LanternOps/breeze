@@ -26,6 +26,7 @@ const dispatch = read('../../../../api/src/services/dispatchDeviceCommand.ts');
 const authorization = read('../../../../api/src/services/commandAuthorizationSubject.ts');
 const parked = read('../../../../api/src/services/unassignedPool/deliveryEligibility.ts');
 const incarnation = read('../../../../api/src/services/commandIncarnation.ts');
+const deviceCommands = read('../../../../api/src/routes/devices/commands.ts');
 const requesterCheck = read('../../../../api/src/services/scriptCommandRevalidation.ts');
 
 const constants = new Map<string, string>();
@@ -105,6 +106,8 @@ function apiSkipCodes(): string[] {
     ...['RUN_NOT_STARTED_IN_TIME', 'RUN_STOPPED_BEFORE_DEVICE', 'SUPERSEDED_ERROR_MESSAGE', 'REQUESTED_PATCHES_NO_LONGER_ELIGIBLE', 'HELD_VERSIONS_CHANGED'].map(codeOf),
     ...[...cancelPropagation.matchAll(/patchCancelReason \?\? ('[^']+')/g)].map((m) => codeOf(m[1]!)),
     ...[...executor.matchAll(/patchCancelReason: ('[^']+')/g)].map((m) => codeOf(m[1]!)),
+    // A person's own cancel, as the device's history has it.
+    ...[...deviceCommands.matchAll(/status: 'cancelled', reason: ('[^']+')/g)].map((m) => codeOf(m[1]!)),
     ...union(claim, /export type ClaimCancelReason =/).filter((token) => !OTHER_COMMANDS_CLAIM.has(token)).map(codeOf),
     ...[...requesterCheck.matchAll(/return ('[a-z_]+');/g)].map((m) => codeOf(m[1]!)),
   ])].sort();
@@ -115,7 +118,7 @@ describe('patch skip reason coverage', () => {
     const codes = apiSkipCodes();
     expect(codes).toEqual(expect.arrayContaining([
       'no_approved_patches', 'device_offline', 'device_offline_deadline_stale', 'held_version', 'declined', 'ring_deleted',
-      'cancelled', 'superseded_by_next_occurrence', 'scope_changed', 'all_patches_held', 'command_creation_failed',
+      'cancelled', 'superseded_by_next_occurrence', 'scope_changed', 'all_patches_held', 'command_creation_failed', 'user_cancelled',
     ]));
     expect(codes.length).toBeGreaterThan(38);
     expect(skipArguments().length).toBeGreaterThan(20);

@@ -289,6 +289,7 @@ while IFS= read -r path; do
     apps/api/src/routes/security/schemas.ts) web=true ;;
     # patches/patchSkipReasonCoverage.test.ts reads the codes a skipped patch job result can carry, so a new one gets a sentence.
     apps/api/src/jobs/patchJobExecutor.ts|\
+    apps/api/src/routes/devices/commands.ts|\
     apps/api/src/services/commandAuthorizationSubject.ts|\
     apps/api/src/services/commandCancelPropagation.ts|\
     apps/api/src/services/commandClaimEligibility.ts|\

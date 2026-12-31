@@ -11,7 +11,7 @@ import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { MissingValue } from '../shared/states';
 import { JOB_RESULTS_HASH_PREFIX, encodePatchListHash } from './patchesHash';
 import {
-  RESULT_STATES, RESULT_STATE_CHIP, holdOncePerDevice, matchesResult, resultFilterFields, resultFilterSupports, resultQuickFilters,
+  RESULT_STATES, RESULT_STATE_CHIP, holdOncePerDevice, matchesResult, patchJobResultFilterFields, resultFilterSupports, resultQuickFilters,
   resultStateText, type PatchJobResult,
 } from './patchJobResults';
 import { patchFailureText, patchSkipReasonText } from './patchSkipReasons';
@@ -112,8 +112,7 @@ const getRowId = (row: PatchJobResult) => row.id;
 export function PatchJobResultsList({ rows }: { rows: PatchJobResult[] }) {
   const { t } = useTranslation('patches');
   const columns = useMemo(() => columnsOf(t), [t]);
-  const fields = useMemo(() => resultFilterFields(t), [t]);
-  const quickFilters = useMemo(() => resultQuickFilters(t, rows), [t, rows]);
+  const fields = useMemo(() => patchJobResultFilterFields(t), [t]);
   const supports = useMemo(() => resultFilterSupports(t('patchJobDetail.filterNotHere')), [t]);
   return (
     <ObjectList<PatchJobResult>
@@ -133,7 +132,7 @@ export function PatchJobResultsList({ rows }: { rows: PatchJobResult[] }) {
         <FilterBar
           state={api}
           fields={fields}
-          quickFilters={quickFilters}
+          quickFilters={resultQuickFilters(t, rows, api.search)}
           supports={supports}
           search={{ scope: t('patchJobDetail.searchScope'), wait: false }}
           testId="patch-job-detail-results-filter"

@@ -395,6 +395,15 @@ describe('PatchJobDetail results list', () => {
     expect((await rowNames())[0]).toBe('bad');
   });
 
+  it('the number on a quick filter is of the rows that the search leaves', async () => {
+    load([result('a', { status: 'failed' }), result('b', { status: 'failed', deviceHostname: 'SERVER-9' })]);
+    await table();
+    expect(screen.getByRole('button', { name: /^Failed\b.*2/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('patch-job-detail-results-filter-search'), { target: { value: 'server-9' } });
+    fireEvent.click(await screen.findByRole('button', { name: /^Failed\b.*1/ }));
+    await waitFor(async () => expect(await rowNames()).toEqual(['b']));
+  });
+
   it('finds rows by device and by patch, and keeps the search in the address', async () => {
     load([result('a'), result('b', { deviceHostname: 'SERVER-9' }), result('c', { patchTitle: 'Browser 9.1' })]);
     await table();

@@ -146,6 +146,15 @@ describe('PatchJobsList', () => {
     expect(jobRequests()).toEqual(['/patches/jobs?page=2&limit=25']);
   });
 
+  it('such a link pasted into the open page does the same', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [JOB_2], pagination: { total: 60 } }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await table();
+    window.location.hash = '#jobs&jobs.page=2';
+    await waitFor(() => expect(jobRequests()).toHaveLength(2));
+    expect(jobRequests().at(-1)).toBe('/patches/jobs?page=2&limit=25');
+  });
+
   it('asks the server for one status, and keeps it in the address', async () => {
     fetchMock.mockImplementation(async (url) => makeJsonResponse(String(url).includes('status=failed')
       ? { data: [JOB_2], pagination: { total: 1 } } : { data: [JOB_1, JOB_2], pagination: { total: 2 } }));

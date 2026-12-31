@@ -133,18 +133,19 @@ export function resultStateText(t: T, row: PatchJobResult): string {
   return row.state === 'other' && row.status !== '' ? t('patches:patchJobDetail.states.otherNamed', { status: row.status }) : label;
 }
 
-export function resultFilterFields(t: T): FilterFieldDefinition[] {
+export function patchJobResultFilterFields(t: T): FilterFieldDefinition[] {
   return [{
     key: 'state', label: t('patches:patchJobDetail.columns.status'), category: 'patchJobResult', categoryLabel: t('patches:patchJobDetail.resultsObject'),
     type: 'enum', operators: ['equals', 'in'], enumValues: [...RESULT_STATES], enumLabels: resultStateLabels(t),
   }];
 }
 
-/** The states a person looks for first, each with how many rows of the job have it. */
-export function resultQuickFilters(t: T, rows: readonly PatchJobResult[]): QuickFilter[] {
+/** The states a person looks for first, each with how many rows it would leave beside the search. */
+export function resultQuickFilters(t: T, rows: readonly PatchJobResult[], search: string): QuickFilter[] {
   const labels = resultStateLabels(t);
+  const found = rows.filter((row) => matchesResult(row, { filter: null, search }));
   return (['failed', 'skipped', 'restartNeeded'] as const).map((value) => ({
-    id: value, label: labels[value], count: rows.filter((row) => row.state === value).length, condition: { field: 'state', operator: 'equals', value },
+    id: value, label: labels[value], count: found.filter((row) => row.state === value).length, condition: { field: 'state', operator: 'equals', value },
   }));
 }
 

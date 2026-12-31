@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import type { FilterFieldDefinition } from '@breeze/shared';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
 import { PATCH_CHIP } from './patchChips';
 
@@ -73,6 +74,26 @@ export const operationStatusLabels = (t: T): Record<string, string> => ({
 export const operationStatusText = (t: T, status: string): string =>
   operationStatusLabels(t)[status.toLowerCase()] ?? t('patches:patchInstallHistory.status.unknownNamed', { status });
 
+/** What the server can filter the history by. */
+export const HISTORY_FILTER_VALUES = {
+  type: ['install', 'scan', 'rollback'],
+  status: ['completed', 'failed', 'pending', 'timeout'],
+} as const;
+
+export function patchOperationFilterFields(t: T): FilterFieldDefinition[] {
+  const field = (key: 'type' | 'status', label: string, labelOf: (value: string) => string): FilterFieldDefinition => ({
+    key, label, category: 'patchOperation', categoryLabel: t('patches:patchInstallHistory.object'), type: 'enum', operators: ['equals'],
+    enumValues: [...HISTORY_FILTER_VALUES[key]], enumLabels: Object.fromEntries(HISTORY_FILTER_VALUES[key].map((value) => [value, labelOf(value)])),
+  });
+  return [
+    field('type', t('patches:patchInstallHistory.table.operation'), (type) => operationName(t, type)),
+    field('status', t('patches:patchInstallHistory.table.status'), (status) => operationStatusText(t, status)),
+  ];
+}
+
+export const isScan = (entry: PatchHistoryEntry): boolean => entry.type.toLowerCase().includes('scan');
+export const isRollback = (entry: PatchHistoryEntry): boolean => entry.type.toLowerCase().includes('rollback');
+
 export const isInProgress = (entry: PatchHistoryEntry): boolean => ['pending', 'sent', 'running'].includes(entry.status);
 
 /** How long the operation took, or null while that is not known. */
@@ -85,8 +106,11 @@ export function durationText(t: T, { createdAt, completedAt }: PatchHistoryEntry
   return t('patches:patchInstallHistory.duration.minutesSeconds', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }
 
-export function patchCount({ result }: PatchHistoryEntry): number | null {
+/** How many updates the operation was about. For a scan: those it found missing, not those already installed. */
+export function patchCount(entry: PatchHistoryEntry): number | null {
+  const { result } = entry;
   if (!result) return null;
+  if (isScan(entry)) return result.pendingCount ?? result.scannedCount ?? null;
   if (result.results && result.results.length > 0) return result.results.length;
   const total = (result.installedCount ?? 0) + (result.failedCount ?? 0);
   return total > 0 ? total : result.scannedCount ?? result.pendingCount ?? null;
