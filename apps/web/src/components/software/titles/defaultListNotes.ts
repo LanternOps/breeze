@@ -13,11 +13,11 @@ import type {
 import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { navigateTo } from '../../../lib/navigation';
-import { applyOrgSwitch } from '../../../lib/orgSwitch';
+import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '../../../lib/orgSwitch';
 import { useOrgStore } from '../../../stores/orgStore';
 import { showToast } from '../../shared/Toast';
 import { parseListHash, writeListHash } from '../../shared/list/useListHashState';
-import { inventorySiteHash, readSiteHash, SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
+import { closeDrawerHash, inventorySiteHash, readSiteHash, SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
 import { competitorList, firstNames, reachNote, type SoftwarePolicyCompetitor } from '../softwarePolicyCompetitors';
 import type { SoftwareTitleKey } from './types';
 
@@ -128,7 +128,7 @@ function otherVendorsNote(name: string | null, also: readonly SoftwareTitleAlsoA
   return i18n.t('policies:software.softwareInventory.approved.otherVendorsMany', { titles: firstNames(titles, ALSO_ALLOWS_MAX) });
 }
 
-function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer): ApproveNotes {
+function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer, notSaved: readonly string[]): ApproveNotes {
   // One title is named; many are counted.
   const one = titles.length === 1 ? titles[0]!.name : null;
   const removing = denials(answer.covered, true);
@@ -139,13 +139,13 @@ function approveNotes(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer
   if (removing.count > 0) act.push(deniedNote(one, removing, true));
   if (waiting > 0) act.push(waitingNote(one, waiting));
   if (denying.count > 0) act.push(deniedNote(one, denying, false));
+  act.push(...notSaved.map((line) => `${line}.`));
   act.push(...switchedOffLists.map((list) => switchedOffNote(one, list)));
 
   const info: string[] = [];
   if (reach && reach.decidedElsewhere > 0) info.push(reachNote(reach));
   if (also.length > 0) info.push(otherVendorsNote(one, also));
-  // One title says it in its first sentence.
-  if (one === null && required > 0) {
+  if (required > 0) {
     info.push(i18n.t('policies:software.softwareInventory.approved.requiredMany', { count: required, formatted: formatNumber(required) }));
   }
   return { act, info, warns: removing.count + denying.count + waiting > 0 };
@@ -170,7 +170,15 @@ function openIn(orgId: string, href: string): void {
     return;
   }
   const message = i18n.t('common:layout.org.toast.switched', { name: organizationName(orgId) ?? '' });
-  applyOrgSwitch(orgId, message, href).catch((err: unknown) => console.error('[software] opening the organization of an Approve failed', err));
+  const { pathname, hash } = new URL(href, window.location.origin);
+  let release = () => {};
+  let destination: [string?] = [href];
+  if (pathname === window.location.pathname) {
+    // A new hash alone would not load the page again, and what it shows would stay the other organization's.
+    release = keepHashAcrossOrgSwitch(() => hash);
+    destination = [];
+  }
+  applyOrgSwitch(orgId, message, ...destination).finally(release).catch((err: unknown) => console.error('[software] opening the organization of an Approve failed', err));
 }
 
 const INVENTORY_PATH = '/software-inventory';
@@ -178,10 +186,10 @@ const INVENTORY_PATH = '/software-inventory';
 /** The inventory with the title's devices open, filtered to the ones whose removal is queued. */
 function waitingRemovalsHref(title: SoftwareTitleKey, { orgId, siteId }: WrittenIn): string {
   const { pathname, hash } = window.location;
-  // On the list it was clicked from, its search, filter and sort stay behind the drawer.
+  // On the list it was clicked from, its search, filter and sort stay behind the drawer; those of an open drawer go.
   const stays = pathname === INVENTORY_PATH && !hash.startsWith('#policies')
     && useOrgStore.getState().currentOrgId === orgId && readSiteHash(hash) === siteId;
-  const base = stays ? hash : siteId ? `#${inventorySiteHash(siteId)}` : '#inventory';
+  const base = stays ? closeDrawerHash(hash) : siteId ? `#${inventorySiteHash(siteId)}` : '#inventory';
   const opened = writeDrawerHash(base, title);
   const opts = { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX };
   return INVENTORY_PATH + writeListHash(opened, {
@@ -224,20 +232,20 @@ function approveLink(titles: readonly SoftwareTitleKey[], answer: ApproveAnswer,
 /**
  * The answer of an Approve as one toast. `toast.message` says what was saved;
  * what the person has to act on follows it, and the rest goes into the detail
- * between `toast.lead` and `toast.details`. A toast to act on names its
- * organization and stays until it is dismissed.
+ * between `toast.lead` and `toast.details`. `toast.notSaved` are the lines of the
+ * titles that no list could take, which a person can put right. A toast to act
+ * on names its organization and stays until it is dismissed.
  */
 export function showApproveAnswer(
-  toast: { type: 'success' | 'warning' | 'info'; message: string; lead?: string[]; details: string[] },
+  toast: { type: 'success' | 'warning' | 'info'; message: string; notSaved?: string[]; lead?: string[]; details: string[] },
   titles: readonly SoftwareTitleKey[],
   answer: ApproveAnswer,
   where: WrittenIn,
 ): void {
-  const { act, info, warns } = approveNotes(titles, answer);
+  const { act, info, warns } = approveNotes(titles, answer, toast.notSaved ?? []);
   const action = approveLink(titles, answer, where);
-  const { SOFTWARE_ANSWER_NOT_STORABLE: noList = 0, SOFTWARE_DEFAULT_LIST_OFF: listOff = 0 } = answer.skippedReasons ?? {};
-  const stays = act.length > 0 || noList + listOff > 0;
-  const said = act.length > 0 && !/[.!?]$/.test(toast.message) ? `${toast.message}.` : toast.message;
+  const stays = act.length > 0;
+  const said = stays && !/[.!?]$/.test(toast.message) ? `${toast.message}.` : toast.message;
   const detail = [
     ...(stays ? organizationLine(where.orgId) : movedOrganizationLine(where.orgId)),
     ...(toast.lead ?? []),

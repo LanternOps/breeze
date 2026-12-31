@@ -1,3 +1,4 @@
+import { orgSwitchKeptHash } from '../../../lib/orgSwitch';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
@@ -27,7 +28,10 @@ const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>(), inactive: f
 // The removals a status line counted as queued, by organization, title and site.
 const queuedRemovals = vi.hoisted(() => new Map<string, number>());
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('../../../lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('../../../lib/orgSwitch', async (original) => ({
+  ...(await original<typeof import('../../../lib/orgSwitch')>()),
+  applyOrgSwitch: applyOrgSwitchMock,
+}));
 vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../removal/TitleRemovalStatus')>()),
   knownTitleRemovalSummary: (orgId: string | null, title: { name: string }, siteId: string | null = null) => {
@@ -1057,15 +1061,40 @@ describe('what an Approve did', () => {
   });
 
   it('titles skipped with the new codes say why, and what to do', async () => {
-    const { type, detail, duration, action } = await approveMany({
+    const { type, message, detail, duration, action } = await approveMany({
       total: 5, succeeded: 2, skipped: 3, skippedReasons: { SOFTWARE_ANSWER_NOT_STORABLE: 2, SOFTWARE_DEFAULT_LIST_OFF: 1 },
     });
     expect(type).toBe('warning');
     expect([duration, action?.label]).toEqual([0, 'Show inactive policies']);
-    expect(detail).toBe(
-      'Organization: First Org · 2 skipped: there is no Default Allowlist; create one under Software Policies · '
-      + '1 skipped: the default list that could take the answer is switched off',
+    // In the message: the detail is cut after three lines.
+    expect(message).toBe(
+      '2 of 5 changed. 2 skipped: there is no Default Allowlist; create one under Software Policies. '
+      + '1 skipped: the default list that could take the answer is switched off.',
     );
+    expect(detail).toBe('Organization: First Org');
+  });
+
+  it('titles skipped only because the list is switched off, beside ones taken off the blocklist', async () => {
+    const { message, detail, action } = await approveMany({
+      total: 3, succeeded: 1, skipped: 2, approval: { allowed: 0, takenOffBlocklist: 1 },
+      skippedReasons: { SOFTWARE_DEFAULT_LIST_OFF: 1, GOVERNED_BY_OTHER_POLICY: 1 },
+    });
+    expect(message).toBe('1 of 3 changed. 1 skipped: the default list that could take the answer is switched off.');
+    // The other reasons stay where they were.
+    expect(detail).toMatch(/^Organization: First Org · 1 skipped: /);
+    expect(detail).not.toContain('switched off');
+    expect(action?.label).toBe('Show inactive policies');
+  });
+
+  it('"all matching" that comes to one title still says that a rule requires it', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(resolution({ eligibleIds: [{ name: 'Zoom', vendor: 'Zoom Video' }] })));
+    await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    fetchMock.mockResolvedValueOnce(json(bulkResult({ total: 1, succeeded: 1, alreadyRequired: 1 })));
+    fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(onlyToast().detail).toMatch(/already allowed and required/);
   });
 
   it.each([
@@ -1132,6 +1161,15 @@ describe('what an Approve did', () => {
       expectDrawer(lastHref(), 'Zoom', 'Zoom Video', null);
     });
 
+    it('does not keep what narrowed the devices of another open application', async () => {
+      window.history.replaceState(null, '', '/software-inventory#inventory&q=zo&app=Slack&devices.q=srv&devices.class=agent&devices.group=site');
+      queuedRemovals.set(`${ORG_A}|Zoom|`, 2);
+      (await approveOne(waiting)).action!.onClick();
+      expectDrawer(lastHref(), 'Zoom', 'Zoom Video', null);
+      expect(parseListHash(hashOf(lastHref())).search).toBe('zo');
+      expect(hashOf(lastHref())).not.toMatch(/devices\.(q|class|group)=/);
+    });
+
     it('opens the inventory from the policies tab of the same page', async () => {
       queuedRemovals.set(`${ORG_A}|Zoom|`, 2);
       const { action } = await approveOne(waiting);
@@ -1174,10 +1212,23 @@ describe('what an Approve did', () => {
       expect((await approveOne({ ...off, ...waiting })).action!.label).toBe('Show waiting uninstalls');
     });
 
+    it('on the page it opens, an organization switch loads the page again and keeps the hash', async () => {
+      const { action } = await approveOne({ switchedOffLists: [{ name: 'Default Blocklist', answer: 'denied', titleCount: 1 }] });
+      // The policies list reads its organization when it mounts: a change of the hash alone would leave the other one's.
+      window.history.replaceState(null, '', '/software-policies#policies&policyStatus=inactive');
+      useOrgStore.setState({ currentOrgId: ORG_B });
+      let kept: string | null = null;
+      applyOrgSwitchMock.mockImplementationOnce(async () => { kept = orgSwitchKeptHash(); });
+      action!.onClick();
+      expect(applyOrgSwitchMock).toHaveBeenCalledWith(ORG_A, 'Switched to First Org');
+      expect(kept).toBe('policies&policyStatus=inactive');
+      await waitFor(() => expect(orgSwitchKeptHash()).toBeNull());
+    });
+
     it('after an organization switch goes back to the organization the write went to', async () => {
       queuedRemovals.set(`${ORG_A}|Zoom|`, 2);
       const { action } = await approveOne(waiting);
-      window.history.replaceState(null, '', '/software-inventory#inventory&q=other');
+      window.history.replaceState(null, '', '/devices#q=other');
       useOrgStore.setState({ currentOrgId: ORG_B });
       action!.onClick();
       expect(navigateMock).not.toHaveBeenCalled();

@@ -123,11 +123,12 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
     // The success is toasted below: its words depend on the answer.
     friendly: friendlyFor(action, orgId, t),
   });
+  const required = action === 'approve' && result?.approval !== 'taken_off_blocklist' && (result?.alreadyRequired ?? 0) > 0;
   const message =
     action === 'approve'
       ? result?.approval === 'taken_off_blocklist'
         ? t('software.softwareInventory.takenOffBlocklist', { name: title.name })
-        : (result?.alreadyRequired ?? 0) > 0
+        : required
           ? t('software.softwareInventory.approved.required', { name: title.name })
           : t('software.softwareInventory.addedToAllowlist', { name: title.name })
       : action === 'deny'
@@ -137,7 +138,13 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, wher
   if (action === 'approve') {
     const details = detail ? [detail] : [];
     describeSaved(action, t, () =>
-      showApproveAnswer({ type: 'success', message, details }, [title], { ...result, covered: [result?.stillCoveredBy ?? []], queuedOn: queuedOn(where) }, where));
+      showApproveAnswer({ type: 'success', message, details }, [title], {
+        ...result,
+        // Said in `message`.
+        ...(required ? { alreadyRequired: 0 } : {}),
+        covered: [result?.stillCoveredBy ?? []],
+        queuedOn: queuedOn(where),
+      }, where));
   } else {
     showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
   }
@@ -186,7 +193,11 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
   }
   if (action === 'approve') {
     const covered = (result.stillCovered ?? []).map((title) => title.rules);
-    showApproveAnswer({ type, message, lead: counts, details }, titles, { ...result, covered, queuedOn: queuedOn(where) }, where);
+    const listMissing = [labels.SOFTWARE_ANSWER_NOT_STORABLE, labels.SOFTWARE_DEFAULT_LIST_OFF];
+    const isNotSaved = (line: string) => listMissing.some((label) => line.includes(label));
+    const notSaved = counts.filter(isNotSaved);
+    const lead = counts.filter((line) => !isNotSaved(line));
+    showApproveAnswer({ type, message, notSaved, lead, details }, titles, { ...result, covered, queuedOn: queuedOn(where) }, where);
     return;
   }
   showToast(details.length > 0 ? { type, message, detail: details.join(' · ') } : { type, message });

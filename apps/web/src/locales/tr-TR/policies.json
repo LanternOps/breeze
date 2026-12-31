@@ -2763,8 +2763,8 @@
       "noDefaultAllowlist": "Hiçbir şey kaydedilmedi. Bu kuruluşta \"{{policy}}\" yok. Yazılım İlkeleri bölümünde bu adla bir izin listesi oluşturup yeniden deneyin.",
       "approved": {
         "required": "\"{{name}}\" onaylandı. Bir kural ona zaten izin veriyor ve onu zorunlu tutuyor; bu kural kalır.",
-        "requiredMany_one": "{{formatted}} yazılıma zaten izin verilmişti ve zorunluydu. Kuralı kalır.",
-        "requiredMany_other": "{{formatted}} yazılıma zaten izin verilmişti ve zorunluydu. Kuralları kalır.",
+        "requiredMany_one": "{{formatted}} yazılım zaten izinli ve zorunluydu. Kuralı kalır.",
+        "requiredMany_other": "{{formatted}} yazılım zaten izinli ve zorunluydu. Kuralları kalır.",
         "deniedRemoves": "\"{{name}}\" yazılımını kaldırabilen başka bir kural onu hâlâ reddediyor: {{rules}}.",
         "deniedRemovesMany_one": "Onaylanan {{formatted}} yazılımı, onu kaldırabilen başka bir kural hâlâ reddediyor: {{rules}}.",
         "deniedRemovesMany_other": "Onaylanan {{formatted}} yazılımı, onları kaldırabilen başka bir kural hâlâ reddediyor: {{rules}}.",
