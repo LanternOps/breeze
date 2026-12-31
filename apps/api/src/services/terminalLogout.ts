@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { refreshTokenFamilies } from '../db/schema/refreshTokenFamilies';
 import { users } from '../db/schema/users';
 import {
@@ -13,15 +13,18 @@ import {
 import {
   advanceUserEpochs,
   revokeAllRefreshFamilies,
+  revokeMobileDeviceRefreshFamilies,
   revokeRefreshFamilyById,
   type Tx,
 } from './authLifecycle';
+import { recordDeliberateSignOut } from './deliberateSignOut';
 import { cancelPendingEmailChange } from './pendingEmailCancellation';
 import {
   classifyRefreshTokenAuthority,
   type RefreshAuthority,
 } from './refreshTokenFamily';
 import { verifyToken } from './jwt';
+import { stopPushesToSignedOutPhone } from './mobileDeviceIdentity';
 import { clearPermissionCache } from './permissions';
 import { revokeAllUserTokens, revokeRefreshTokenJti } from './tokenRevocation';
 
@@ -38,6 +41,8 @@ export type TerminalLogoutInput = Readonly<{
   binding: AuthBindingSource;
   access: TerminalAccessAuthority;
   refreshToken: string | null;
+  /** The person asked for it, so their direct desktops end too (deliberateSignOut.ts). */
+  deliberate?: boolean;
 }>;
 
 export type TerminalLogoutUser = Readonly<{
@@ -74,6 +79,13 @@ export interface TerminalLogoutTransaction {
   classifyRefreshAuthority(token: string): Promise<RefreshAuthority>;
   globallyRevokeUser(userId: string): Promise<void>;
   exactlyRevokeFamily(familyId: string): Promise<void>;
+  recordDeliberateSignOut(userId: string, authEpoch: number): Promise<unknown>;
+  /**
+   * End this user's use of the phone that `familyId` was signed for: revoke its
+   * older live families, and stop push notifications to it unless a newer
+   * session is still signed in there.
+   */
+  endPhoneSessions(userId: string, familyId: string): Promise<void>;
   retireWithSuccessor(): Promise<AuthBindingSource>;
   markLogoutPending(input: Readonly<{
     logoutId: string;
@@ -248,6 +260,12 @@ export function createTerminalLogoutService(dependencies: TerminalLogoutDependen
         input.refreshToken,
         refresh,
       );
+      // For the person who asked, not for another one whose refresh cookie or
+      // binding is signed out along with them. Also when a sign-out that nobody
+      // asked for won the race: it left the desktops running.
+      if (input.deliberate === true) {
+        await tx.recordDeliberateSignOut(input.access.userId, input.access.authEpoch);
+      }
       if (mode === 'ordinary') {
         return { globalUserIds, replacement: await tx.retireWithSuccessor() } as const;
       }
@@ -282,6 +300,32 @@ export function createTerminalLogoutService(dependencies: TerminalLogoutDependen
       const result = await prepare(input, 'ordinary');
       if (!('replacement' in result)) throw new Error('Terminal logout mode mismatch');
       return Object.freeze({ replacement: result.replacement!, cleanupOk: result.cleanupOk });
+    },
+    /**
+     * Sign-out of the phone app. The signed binding is the only credential and
+     * names its session. Ends that session and the older ones of the same phone,
+     * never a newer one: this request can arrive late or twice, after the person
+     * has signed in again. The person stays signed in elsewhere, unlike the web sign-out
+     * above, which ends every session of a live user.
+     */
+    async performNativeTerminalLogout(
+      binding: Extract<AuthBindingSource, { kind: 'native' }>,
+    ): Promise<Readonly<{ userId: string | null; alreadyEnded: boolean }>> {
+      return dependencies.withLockedTransition(binding, async (tx) => {
+        const { currentUserId, currentFamilyId } = tx.transition;
+        // Same lock order as the ordinary path: binding, users, families.
+        await tx.lockUsers(sortedUnique([currentUserId]));
+        await tx.lockFamilies(sortedUnique([currentUserId]), sortedUnique([currentFamilyId]));
+        if (currentFamilyId) {
+          if (currentUserId) await tx.endPhoneSessions(currentUserId, currentFamilyId);
+          await tx.exactlyRevokeFamily(currentFamilyId);
+        }
+        await tx.retireWithSuccessor();
+        return Object.freeze({
+          userId: currentUserId,
+          alreadyEnded: tx.transition.state === 'retired',
+        });
+      });
     },
     async prepareCfTerminalLogout(input: TerminalLogoutInput): Promise<Readonly<{
       transitionId: string;
@@ -398,6 +442,34 @@ const productionDependencies: TerminalLogoutDependencies = {
         globallyRevokeUser: (userId) => revokeAllSessionsForTerminalLogout(mutation.tx, userId),
         exactlyRevokeFamily: (familyId) =>
           revokeRefreshFamilyById(mutation.tx, familyId, 'terminal_logout'),
+        recordDeliberateSignOut: (userId, authEpoch) =>
+          recordDeliberateSignOut(mutation.tx, userId, authEpoch),
+        endPhoneSessions: async (userId, familyId) => {
+          const [family] = await mutation.tx
+            .select({
+              mobileDeviceId: refreshTokenFamilies.mobileDeviceId,
+              createdAt: refreshTokenFamilies.createdAt,
+            })
+            .from(refreshTokenFamilies)
+            .where(and(
+              eq(refreshTokenFamilies.familyId, familyId),
+              eq(refreshTokenFamilies.userId, userId),
+            ))
+            .limit(1);
+          if (!family?.mobileDeviceId) return;
+          await revokeMobileDeviceRefreshFamilies(
+            mutation.tx,
+            userId,
+            family.mobileDeviceId,
+            'terminal_logout',
+            { createdAtOrBefore: family.createdAt },
+          );
+          await stopPushesToSignedOutPhone(mutation.tx, {
+            userId,
+            installationId: family.mobileDeviceId,
+            endedFamilyId: familyId,
+          });
+        },
         retireWithSuccessor: mutation.retireWithSuccessor,
         markLogoutPending: async (input) => ({
           ...await mutation.markLogoutPending(input),
@@ -415,6 +487,7 @@ const defaultTerminalLogoutService = createTerminalLogoutService(productionDepen
 
 export const performOrdinaryTerminalLogout =
   defaultTerminalLogoutService.performOrdinaryTerminalLogout;
+export const performNativeTerminalLogout = defaultTerminalLogoutService.performNativeTerminalLogout;
 export const prepareCfTerminalLogout = defaultTerminalLogoutService.prepareCfTerminalLogout;
 export function completeCfTerminalLogout(input: CompleteTerminalLogoutInput) {
   return completeTerminalLogout(input);

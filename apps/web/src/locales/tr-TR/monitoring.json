@@ -785,6 +785,7 @@
     "title": "Etkin monitörler",
     "empty": "Bu cihaza uygulanan monitör yok.",
     "error": "Etkin monitörler yüklenemedi.",
+    "resetConfirm": "{{device}} cihazındaki “{{monitor}}” monitörünün yükseltmesi sıfırlansın mı? Bu, tekrarlama sayacını sıfırlar ve otomatik yanıtları devam ettirir. Açık olayı kapatmaz veya uyarıyı çözmez.",
     "monitor": "Monitör",
     "kind": "Tür",
     "policy": "Kaynak ilke",

@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { NoMatchState } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { InviteMailChip } from './InviteMailChip';
 import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
@@ -944,6 +945,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     {portalState && (
                       <td className="px-3 py-2" data-testid={`org-contacts-portal-status-${c.id}`}>
                         {t(/* i18n-dynamic */ PORTAL_STATUS_LABEL_KEYS[portalState.status])}
+                        <InviteMailChip state={portalState.inviteMail} testId={`org-contacts-invite-mail-${c.id}`} className="ml-1" />
                       </td>
                     )}
                     <td className="px-3 py-2 text-muted-foreground" data-testid={`org-contacts-site-${c.id}`}>

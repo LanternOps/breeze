@@ -1538,14 +1538,6 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
-    name: 'browserSecurityWorker',
-    placement: 'global',
-    load: async () => {
-      const m = await import('../jobs/browserSecurityJobs');
-      return { init: m.initializeBrowserSecurityJobs, shutdown: m.shutdownBrowserSecurityJobs };
-    },
-  },
-  {
     name: 'c2cBackupWorker',
     placement: 'global',
     load: async () => {

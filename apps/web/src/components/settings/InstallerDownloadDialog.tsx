@@ -1,7 +1,9 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT } from '@breeze/shared';
+import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from './useDiscardGuard';
 
 /** Upper bound the installer route's `count` query param accepts. */
 export const INSTALLER_MAX_DEVICE_COUNT = 100000;
@@ -47,9 +49,9 @@ function InstallerDownloadForm({
   onConfirm,
 }: Omit<Props, 'target'> & { target: InstallerDownloadTarget }) {
   const { t } = useTranslation('settings');
-  const [value, setValue] = useState(() =>
-    String(target.remainingUses ?? PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT),
-  );
+  const [initial] = useState(() => String(target.remainingUses ?? PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT));
+  const [value, setValue] = useState(initial);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: value !== initial, busy: downloading, onClose: onCancel });
 
   const max = target.remainingUses ?? INSTALLER_MAX_DEVICE_COUNT;
   const count = /^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN;
@@ -61,19 +63,15 @@ function InstallerDownloadForm({
     onConfirm(target, count);
   };
 
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !downloading) onCancel();
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="installer-download-title"
-        aria-describedby="installer-download-description"
-        onKeyDown={handleKeyDown}
-        className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs"
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={t('enrollmentKeys.installerDialogTitle', { name: target.keyName })}
+        labelledBy="installer-download-title"
+        maxWidth="md"
+        className="p-6"
       >
         <h2 id="installer-download-title" className="text-lg font-semibold">
           {t('enrollmentKeys.installerDialogTitle', { name: target.keyName })}
@@ -91,14 +89,13 @@ function InstallerDownloadForm({
               data-testid="installer-device-count"
               type="number"
               inputMode="numeric"
-              autoFocus
               min={1}
               max={max}
               step={1}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               aria-invalid={!valid}
-              aria-describedby="installer-device-count-help"
+              aria-describedby="installer-download-description installer-device-count-help"
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
             />
             <p id="installer-device-count-help" className="mt-1 text-xs text-muted-foreground">
@@ -132,7 +129,8 @@ function InstallerDownloadForm({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }
