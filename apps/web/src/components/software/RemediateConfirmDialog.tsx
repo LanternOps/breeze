@@ -46,8 +46,9 @@ type RemediationPreview = {
   }>;
   /** There are more titles than one order may name, and `targets` is empty. */
   targetsCapped?: boolean;
-  /** Findings that Breeze itself manages on these devices, so they stay. */
-  managedTitles?: unknown;
+  /** Findings that Breeze itself manages, so they stay: the shape of `targets`.
+   *  They are in no count above. An older server sends none. */
+  managedByBreeze?: unknown;
 };
 
 type RemediationAnswer = {
@@ -94,13 +95,23 @@ function titlesToConfirm(preview: RemediationPreview): RemediationPreview["targe
   return Array.isArray(targets) && targets.length > 0 && !targetsCapped ? targets : null;
 }
 
-function readManagedTitles(preview: RemediationPreview): Array<{ name: string; deviceCount: number | null }> {
-  if (!Array.isArray(preview.managedTitles)) return [];
-  return (preview.managedTitles as Array<{ name?: unknown; deviceCount?: unknown } | null>).flatMap((title) =>
-    typeof title?.name === "string" && title.name
-      ? [{ name: title.name, deviceCount: typeof title.deviceCount === "number" ? title.deviceCount : null }]
-      : [],
-  );
+/** The managed titles by name, with the number of devices, grouped as the server groups `software`. */
+function readManagedTitles(preview: RemediationPreview): Array<{ name: string; deviceCount: number }> {
+  if (!Array.isArray(preview.managedByBreeze)) return [];
+  const byName = new Map<string, { name: string; devices: Set<string> }>();
+  for (const device of preview.managedByBreeze as Array<{ deviceId?: unknown; titles?: unknown } | null>) {
+    if (typeof device?.deviceId !== "string" || !Array.isArray(device.titles)) continue;
+    for (const title of device.titles as Array<{ name?: unknown } | null>) {
+      const name = typeof title?.name === "string" ? title.name.trim() : "";
+      if (!name) continue;
+      const entry = byName.get(name.toLowerCase()) ?? { name, devices: new Set<string>() };
+      entry.devices.add(device.deviceId);
+      byName.set(name.toLowerCase(), entry);
+    }
+  }
+  return [...byName.values()]
+    .map(({ name, devices }) => ({ name, deviceCount: devices.size }))
+    .sort((a, b) => b.deviceCount - a.deviceCount || a.name.localeCompare(b.name));
 }
 
 /**
@@ -274,11 +285,9 @@ export default function RemediateConfirmDialog({
         {managedTitles.map((title) => (
           <li key={title.name} className="flex justify-between gap-2">
             <span className="truncate">{title.name}</span>
-            {title.deviceCount !== null && (
-              <span className="shrink-0 text-muted-foreground">
-                {t("software.remediateConfirm.onDevices", { count: title.deviceCount })}
-              </span>
-            )}
+            <span className="shrink-0 text-muted-foreground">
+              {t("software.remediateConfirm.onDevices", { count: title.deviceCount })}
+            </span>
           </li>
         ))}
       </ul>
