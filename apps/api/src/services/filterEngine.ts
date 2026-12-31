@@ -1219,8 +1219,8 @@ export class FilterQueryTimeoutError extends Error {
  * bound is the caller's to apply, so run the statements here. Catch
  * {@link FilterQueryTimeoutError} OUTSIDE this call, and do not start it beside
  * sibling statements in a `Promise.all` (it opens savepoints when a request
- * context is held; docs/agents/tenancy-rls.md). `timeoutMs` is for
- * tests and {@link ALL_ORGS_PREVIEW_TIMEOUT_MS}; other callers take the default.
+ * context is held; docs/agents/tenancy-rls.md). `timeoutMs`
+ * defaults to {@link FILTER_QUERY_TIMEOUT_MS}.
  *
  * `run` may lower the limit further. The limit in force before the call is
  * back when it returns or throws.
