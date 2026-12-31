@@ -26,6 +26,10 @@ type Content struct {
 	RTF         []byte
 	Image       []byte
 	ImageFormat string
+
+	// fromBitmap marks an image converted from a plain Windows bitmap, the
+	// last resort when nothing better was readable. It does not cross IPC.
+	fromBitmap bool
 }
 
 // ErrNoSupportedFormat: the clipboard is empty or holds only formats the agent

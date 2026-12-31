@@ -474,3 +474,38 @@ func TestWatchWithHostToViewerOffNeverAsksUserHelper(t *testing.T) {
 		t.Fatalf("policy off, but user helper asked %d and local read %d time(s)", user.count(), local.gets)
 	}
 }
+
+// SYSTEM can see the standard bitmap while the PNG of the same copy is a
+// registered format only the user reads (#15142).
+func TestFallbackPrefersUserImageOverSystemBitmap(t *testing.T) {
+	bitmap := Content{Type: ContentTypeImage, Image: []byte("from-bitmap"), ImageFormat: "png", fromBitmap: true}
+	original := Content{Type: ContentTypeImage, Image: []byte("original-png"), ImageFormat: "png"}
+	cases := map[string]struct {
+		user    Content
+		userErr error
+		want    Content
+	}{
+		"user has the original": {user: original, want: original},
+		"user reads nothing":    {userErr: ErrNoSupportedFormat, want: bitmap},
+		"no user helper":        {userErr: ErrUserClipboardUnavailable, want: bitmap},
+		"relay failed":          {userErr: errors.New("timeout"), want: bitmap},
+		"user image too large": {
+			user: Content{Type: ContentTypeImage, Image: make([]byte, MaxImageBytes+1), ImageFormat: "png"},
+			want: bitmap,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			user := &fakeUserProxy{content: tc.user, err: tc.userErr}
+			seq := &fakeSeq{n: 1, ok: true}
+			p := NewUserClipboardFallback(&fakeLocal{content: bitmap}, user.read, seq.read)
+			got, err := p.GetContent()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Image, tc.want.Image) {
+				t.Fatalf("image = %d bytes, want %q", len(got.Image), tc.want.Image)
+			}
+		})
+	}
+}
