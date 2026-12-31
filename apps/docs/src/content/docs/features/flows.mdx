@@ -44,12 +44,15 @@ If your access is limited to some sites, a draft can name only devices and devic
 
 For a webhook-triggered flow, use **Save** only in the editor, then create the secret and enable the flow on the flow's **Webhook** tab. Saving a draft again after you create a secret invalidates that secret at the next enable.
 
-### Editing, disabling and deleting
+### Editing, disabling, archiving and deleting
 
 - A draft, disabled or paused flow can be edited. **Edit** on an enabled flow opens it read-only; choose **Disable and edit** and confirm to disable it first. Pressing **Edit** never disables a flow. Disabling cancels queued and waiting runs and pending approvals; running runs stop at their next checkpoint.
 - A flow moved from a Job that is still being compared: saving a change resets the comparison evidence, and the editor asks you to confirm. The editor offers **Save** only for such a flow, and its flow page has no **Enable**: it goes live from the job's **Switch**.
 - **Disable and edit** on a flow with a webhook trigger warns that re-enabling after an edit clears the webhook secret. Give the sender the new secret.
 - **Delete draft** on the flow page removes a draft that was never enabled and was not moved from a Job. It needs the delete permission and MFA.
+- **Archive** takes a flow you no longer use out of the flow list and keeps it with its runs, steps and webhook deliveries. The flow keeps its own address. Only a disabled flow, or a draft moved from a Job, can be archived: disable an enabled or paused flow first. An archived flow cannot be enabled, edited or run, and cannot get a new webhook secret. Unarchive it to use it again: it comes back switched off. Its slug stays taken while it is archived. Archiving and unarchiving need the same permission and MFA as disabling, and both are in the audit log.
+
+Archiving is available over the API: `POST /flows/:id/archive` and `POST /flows/:id/unarchive`. `GET /flows` leaves archived flows out; add `archived=only` to list just those, or `archived=include` to list all flows.
 
 The same operations are available over the API: see [Flows in the API reference](/reference/api/#flows).
 
