@@ -336,7 +336,7 @@ func handleDevUpdateAgent(h *Heartbeat, start time.Time, downloadURL, checksum, 
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
 		return tools.NewErrorResult(fmt.Errorf("failed to create backup directory %s: %w", backupDir, err), time.Since(start).Milliseconds())
 	}
-	backupPath := filepath.Join(backupDir, "breeze-agent.backup")
+	backupPath := filepath.Join(backupDir, updater.AgentBackupName)
 
 	updaterCfg := devUpdaterConfig(h)
 	updaterCfg.BinaryPath = binaryPath
