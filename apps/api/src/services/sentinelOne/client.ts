@@ -66,6 +66,7 @@ export interface S1Threat {
 
 export interface PagedResult<T> {
   results: T[];
+  /** The list is not complete: the page limit was reached, or a page was empty but named a next one. */
   truncated: boolean;
 }
 
@@ -431,10 +432,11 @@ export class SentinelOneClient {
       const params: Record<string, string> = cursor ? { ...query, cursor } : query;
       const payload: Record<string, unknown> = await this.requestJson<Record<string, unknown>>(path, 'GET', undefined, params);
 
-      if (payload.data && !Array.isArray(payload.data)) {
-        const msg = `[SentinelOneClient] Expected array at payload.data but got ${typeof payload.data} for ${path}`;
-        console.warn(msg);
-        captureException(new Error(msg));
+      // Not an empty page: whoever takes the list for complete would lose what is behind it.
+      if (!Array.isArray(payload.data)) {
+        const error = new Error(`SentinelOne API GET ${path} returned no array in "data"`);
+        captureException(error);
+        throw error;
       }
       const pageData = asArray(payload.data);
       results.push(...pageData);
@@ -446,22 +448,22 @@ export class SentinelOneClient {
         str(pagination?.next) ??
         null;
 
-      if (!nextCursor || pageData.length === 0) {
-        cursor = null;
-        break;
+      if (!nextCursor) return { results, truncated: false };
+      if (pageData.length === 0) {
+        console.warn(
+          `[SentinelOneClient] ${path} answered an empty page that names a next one; ` +
+          `page=${pageCount}, fetched=${results.length}. Results are incomplete.`
+        );
+        return { results, truncated: true };
       }
       cursor = nextCursor;
     }
 
-    const truncated = cursor !== null && pageCount >= this.maxPages;
-    if (truncated) {
-      console.warn(
-        `[SentinelOneClient] Pagination limit reached for ${path}; ` +
-        `maxPages=${this.maxPages}, fetched=${results.length}. Results are truncated.`
-      );
-    }
-
-    return { results, truncated };
+    console.warn(
+      `[SentinelOneClient] Pagination limit reached for ${path}; ` +
+      `maxPages=${this.maxPages}, fetched=${results.length}. Results are truncated; S1_SYNC_MAX_PAGES raises the limit.`
+    );
+    return { results, truncated: true };
   }
 
   private extractActivityId(payload: Record<string, unknown>): string | null {

@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SentinelOneClient, SentinelOneHttpError } from './client';
 
 const ORIGINAL_MAX_PAGES = process.env.S1_SYNC_MAX_PAGES;
-const { safeFetchMock } = vi.hoisted(() => ({
+const { safeFetchMock, captureExceptionMock } = vi.hoisted(() => ({
   safeFetchMock: vi.fn(),
+  captureExceptionMock: vi.fn(),
 }));
+vi.mock('../sentry', () => ({ captureException: captureExceptionMock }));
 
 vi.mock('../urlSafety', () => ({
   safeFetch: (...args: unknown[]) => safeFetchMock(...(args as [])),
@@ -41,7 +43,7 @@ describe('SentinelOneClient pagination safeguards', () => {
 
     expect(results).toHaveLength(1);
     expect(truncated).toBe(true);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Pagination limit reached'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/Pagination limit reached.*S1_SYNC_MAX_PAGES/));
   });
 
   it('allows overriding page limit per client instance', async () => {
@@ -200,25 +202,53 @@ describe('SentinelOneClient error handling', () => {
     expect(results[0]!.id).toBe('agent-1');
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Dropping agent record'));
   });
+});
 
-  it('warns when payload.data is not an array', async () => {
+describe('a page the vendor answers wrongly', () => {
+  const page = (body: Record<string, unknown>) => ({ ok: true, json: async () => body });
+  const good = page({ data: [{ id: 'row-1' }], pagination: { nextCursor: 'cursor-2' } });
+  const makeClient = () => new SentinelOneClient({ managementUrl: 'https://example.sentinelone.net', apiToken: 'token' });
+
+  it.each([
+    ['is missing', {}],
+    ['is null', { data: null }],
+    ['is an object', { data: { secret: 'vendor-text' } }],
+  ])('fails the read when data %s, on the first page and on a later one', async (_name, body) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const before of [[], [good]]) {
+      for (const list of ['listThreats', 'listAgents'] as const) {
+        safeFetchMock.mockReset();
+        captureExceptionMock.mockClear();
+        for (const answer of before) safeFetchMock.mockResolvedValueOnce(answer);
+        safeFetchMock.mockResolvedValueOnce(page({ ...body, pagination: {} }));
+
+        const error = await makeClient()[list]().then(() => null, (e: Error) => e);
+        expect(error?.message).toContain(list === 'listThreats' ? '/web/api/v2.1/threats' : '/web/api/v2.1/agents');
+        expect(error?.message).not.toMatch(/secret|vendor-text/);
+        expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+      }
+    }
+  });
+
+  it.each([
+    ['first', [], 0],
+    ['second', [good], 1],
+  ])('calls the list cut off when the %s page is empty but names a next one', async (_name, before, count) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    safeFetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        data: { agents: [{ id: 'agent-1' }] }, // object instead of array
-        pagination: {}
-      }),
-    });
+    for (const answer of before) safeFetchMock.mockResolvedValueOnce(answer);
+    safeFetchMock.mockResolvedValueOnce(page({ data: [], pagination: { nextCursor: 'cursor-3' } }));
 
-    const client = new SentinelOneClient({
-      managementUrl: 'https://example.sentinelone.net',
-      apiToken: 'token',
-    });
-    const { results } = await client.listAgents();
+    const { results, truncated } = await makeClient().listThreats();
+    expect(results).toHaveLength(count);
+    expect(truncated).toBe(true);
+    const warnings = warnSpy.mock.calls.map(String).join('\n');
+    expect(warnings).toContain('empty page');
+    expect(warnings).not.toMatch(/limit|S1_SYNC_MAX_PAGES/i);
+  });
 
-    expect(results).toHaveLength(0);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Expected array at payload.data'));
+  it('takes an empty last page as the end of the list', async () => {
+    safeFetchMock.mockResolvedValueOnce(good).mockResolvedValueOnce(page({ data: [], pagination: { nextCursor: null } }));
+    expect(await makeClient().listThreats()).toMatchObject({ results: [{ id: 'row-1' }], truncated: false });
   });
 });
 

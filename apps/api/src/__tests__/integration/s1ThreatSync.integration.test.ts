@@ -500,6 +500,75 @@ describe('a console with more threats than one run may read', () => {
   });
 });
 
+describe('a page the vendor answers wrongly', () => {
+  const T1 = minutesAgo(4).toISOString();
+  const T2 = minutesAgo(3).toISOString();
+  const both = () => [newRecord('t1', T1), newRecord('t2', T2)];
+  /** The answer to the request with this cursor is replaced; all others are good. */
+  function vendorSpoils(cursor: string | null, body: Record<string, unknown>) {
+    vendorHolds(both(), 1);
+    const answer = safeFetchMock.getMockImplementation()!;
+    safeFetchMock.mockImplementation(async (raw: string) =>
+      new URL(raw).searchParams.get('cursor') === cursor ? { ok: true, json: async () => body } : answer(raw));
+  }
+
+  it('a page without a list fails the run: nothing is stored, and the next run reads all again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const start = minutesAgo(5);
+    const { integrationId } = await seed({ startedAt: start });
+    vendorSpoils('1', { data: { t2: {} }, pagination: {} });
+
+    await expect(syncThreats(integrationId)).rejects.toThrow('/web/api/v2.1/threats');
+    expect(await threatsOf(integrationId)).toEqual([]);
+    expect(await getTestDb().select().from(eventDeliveryReceipts)).toEqual([]);
+    expect(await integrationRow(integrationId)).toMatchObject({
+      threatsReadUntil: start, threatsNewsSince: start, lastSyncStatus: 'error',
+    });
+
+    vendorHolds(both(), 1);
+    await syncThreats(integrationId);
+    await syncThreats(integrationId);
+    expect(await threatsOf(integrationId)).toHaveLength(2);
+    expect((await announced()).sort()).toEqual(['t1', 't2']);
+  });
+
+  it('an empty page that names a next one: the position stays at the last threat read, and the next run goes on there', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const start = minutesAgo(5);
+    const { integrationId } = await seed({ startedAt: start });
+    vendorSpoils('1', { data: [], pagination: { nextCursor: '2' } });
+
+    await syncThreats(integrationId);
+    expect((await threatsOf(integrationId)).map((t) => t.s1ThreatId)).toEqual(['t1']);
+    const row = await integrationRow(integrationId);
+    expect(row).toMatchObject({ threatsReadUntil: new Date(T1), threatsNewsSince: start, lastSyncStatus: 'partial' });
+    expect(row.lastSyncError).not.toMatch(/limit/i);
+
+    safeFetchMock.mockClear();
+    vendorHolds(both(), 1);
+    await syncThreats(integrationId);
+    expect(askedSince()[0]).toBe(T1);
+    expect(await threatsOf(integrationId)).toHaveLength(2);
+    expect((await announced()).sort()).toEqual(['t1', 't2']);
+  });
+
+  it.each([
+    ['with a position', minutesAgo(5)],
+    ['on the first reading', null],
+  ])('an empty first page that names a next one moves nothing, %s', async (_name, start) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { integrationId } = await seed({ startedAt: start });
+    vendorSpoils(null, { data: [], pagination: { nextCursor: '1' } });
+
+    await syncThreats(integrationId);
+    expect(await integrationRow(integrationId)).toMatchObject({
+      threatsReadUntil: start, threatsNewsSince: start, lastSyncStatus: 'partial',
+    });
+    expect(warnSpy.mock.calls.map(String).join('\n')).not.toContain('S1_SYNC_MAX_PAGES');
+  });
+});
+
 describe('the event of a threat', () => {
   const receipts = () => getTestDb().select().from(eventDeliveryReceipts);
 

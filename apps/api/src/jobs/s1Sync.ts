@@ -1011,7 +1011,8 @@ async function syncThreatsForIntegration(
 
   // In the transaction that stored the threats, so a failed run does not move the
   // position. A run that was cut off got as far as its last threat (skipped ones
-  // count as read); that date is the vendor's own, so it needs no clock margin.
+  // count as read), and nowhere when it read none; that date is the vendor's own,
+  // so it needs no clock margin.
   const readUntil = threatResult.truncated
     ? lastChange(fetchedThreats)
     : new Date(startedAt.getTime() - S1_CLOCK_MARGIN_MS);
@@ -1031,7 +1032,7 @@ async function syncThreatsForIntegration(
       })
       .where(eq(s1Integrations.id, integration.id));
   } else if (extendsPosition && threatResult.truncated) {
-    console.warn(`[S1SyncJob] Threat read of integration ${integration.id} was cut off without getting further; raise S1_SYNC_MAX_PAGES`);
+    console.warn(`[S1SyncJob] Threat read of integration ${integration.id} was cut off without getting further; the warning of SentinelOneClient names the cause`);
   }
 
     // Stored with the threats and published after the commit (services/eventOutbox.ts):
@@ -1149,7 +1150,7 @@ export async function processSyncIntegration(data: SyncIntegrationJobData) {
         .set({
           lastSyncAt: new Date(),
           lastSyncStatus: wasTruncated ? 'partial' : 'success',
-          lastSyncError: wasTruncated ? 'Results were truncated due to pagination limits' : null,
+          lastSyncError: wasTruncated ? 'The list from SentinelOne was not read to the end' : null,
           updatedAt: new Date()
         })
         .where(stillConnected)
