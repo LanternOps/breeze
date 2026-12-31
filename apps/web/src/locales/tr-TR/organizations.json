@@ -724,6 +724,7 @@
       "newTicket": "Yeni bilet",
       "workHere": "Bu kuruluşta çalış",
       "settings": "Ayarlar",
+      "edit": "Organizasyonu düzenle",
       "archive": "Kuruluşu arşivle",
       "merge": "Başka bir kuruluşla birleştir",
       "restore": "Geri yükle",
@@ -869,6 +870,12 @@
       "description": "Aşağıdaki ayrıntılarla yeni bir kuruluş oluşturun.",
       "submit": "Kuruluş oluştur",
       "created": "{{name}} eklendi. Satırı sırada ne kurulacağını gösterir."
+    },
+    "edit": {
+      "title": "Organizasyonu düzenle",
+      "description": "Aşağıdaki organizasyon bilgilerini güncelleyin.",
+      "submit": "Değişiklikleri kaydet",
+      "updated": "{{name}} güncellendi."
     },
     "errors": {
       "fetchOrganizations": "Kuruluşlar getirilemedi",

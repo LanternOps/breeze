@@ -724,6 +724,7 @@
       "newTicket": "New ticket",
       "workHere": "Work in this organization",
       "settings": "Settings",
+      "edit": "Edit organization",
       "archive": "Archive organization",
       "merge": "Merge into another organization",
       "restore": "Restore",
@@ -875,6 +876,12 @@
       "description": "Create a new organization with the details below.",
       "submit": "Create organization",
       "created": "{{name}} added. Its row shows what to set up next."
+    },
+    "edit": {
+      "title": "Edit organization",
+      "description": "Update the organization's details below.",
+      "submit": "Save changes",
+      "updated": "{{name}} updated."
     },
     "errors": {
       "fetchOrganizations": "Failed to fetch organizations",

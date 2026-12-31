@@ -724,6 +724,7 @@
       "newTicket": "Novo chamado",
       "workHere": "Trabalhar nesta organização",
       "settings": "Configurações",
+      "edit": "Editar organização",
       "archive": "Arquivar organização",
       "merge": "Mesclar com outra organização",
       "restore": "Restaurar",
@@ -869,6 +870,12 @@
       "description": "Crie uma nova organização com os detalhes abaixo.",
       "submit": "Criar organização",
       "created": "{{name}} adicionada. A linha mostra o que configurar a seguir."
+    },
+    "edit": {
+      "title": "Editar organização",
+      "description": "Atualize os dados da organização abaixo.",
+      "submit": "Salvar alterações",
+      "updated": "{{name}} atualizada."
     },
     "errors": {
       "fetchOrganizations": "Falha ao buscar organizações",

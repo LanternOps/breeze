@@ -73,6 +73,8 @@ export interface BoardApi {
   /** What the list GET returns; mutate to model a server whose order or membership changed. */
   state: { orgs: Organization[] };
   readinessCalls: string[][];
+  /** Every PATCH to a bare `/orgs/organizations/:id` (the edit dialog), in order. */
+  editCalls: Array<{ id: string; values: Record<string, unknown> }>;
 }
 
 /** Routes every fetch the page and its modals issue. The archived branch applies
@@ -80,6 +82,7 @@ export interface BoardApi {
 export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): BoardApi {
   const state = { orgs: [...(opts.orgs ?? [ALPHA, BETA, GAMMA])] };
   const readinessCalls: string[][] = [];
+  const editCalls: Array<{ id: string; values: Record<string, unknown> }> = [];
   let orderCalls = 0;
   fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -118,6 +121,14 @@ export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): Board
       orderCalls += 1;
       return opts.onOrder ? opts.onOrder(orderCalls) : jsonResponse({ ok: true });
     }
+    if (method === 'PATCH' && /\/organizations\/[^/]+$/.test(url)) {
+      const values = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const id = url.split('/').pop()!;
+      const org = state.orgs.find((o) => o.id === id);
+      if (org) Object.assign(org, values);
+      editCalls.push({ id, values });
+      return jsonResponse(org ?? { id });
+    }
     if (url === '/orgs/organizations' && method === 'POST') {
       const values = JSON.parse(String(init?.body)) as { name: string; status: Organization['status'] };
       state.orgs = [...state.orgs, { id: NEW_ORG_ID, name: values.name, status: values.status, type: 'customer', deviceCount: 0, createdAt: '2026-09-13T12:00:00Z' }];
@@ -140,7 +151,7 @@ export function mockBoardApi(fetchMock: Mock, opts: BoardApiOptions = {}): Board
     }
     return jsonResponse({ data: [] });
   });
-  return { state, readinessCalls };
+  return { state, readinessCalls, editCalls };
 }
 
 /** Signs a person in to the real auth store, which the list reads for its saved columns and sorting. */

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
-import OrganizationForm from '@/components/settings/OrganizationForm';
+import OrganizationForm, { slugifyOrganizationName } from '@/components/settings/OrganizationForm';
 import MergeOrgModal, { type UnknownMerge } from '@/components/settings/MergeOrgModal';
 import { MergeNotice, type NoticedMerge } from './MergeNotice';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
@@ -41,7 +41,7 @@ import { erasureRefusalText } from '../erasureRefusalText';
 
 type BoardOrganization = Organization & { partnerId?: string };
 
-type ModalMode = 'closed' | 'add' | 'archive' | 'merge';
+type ModalMode = 'closed' | 'add' | 'edit' | 'archive' | 'merge';
 
 export const ROW_HIGHLIGHT_MS = 2000;
 /**
@@ -53,6 +53,7 @@ export const ROW_HIGHLIGHT_MS = 2000;
  */
 export const RESTORE_PURGING_ERROR_TEXT = 'Organization is already purging and can no longer be restored';
 const ADD_ORG_TITLE_ID = 'org-board-add-dialog-title';
+const EDIT_ORG_TITLE_ID = 'org-board-edit-dialog-title';
 const noop = () => {};
 const NO_ROWS: BoardRow[] = [];
 const rowId = (row: BoardRow) => row.org.id;
@@ -379,6 +380,10 @@ export default function OrganizationsBoardPage() {
     setTargetOrg(org);
     setModalMode('merge');
   };
+  const handleEdit = (org: Organization) => {
+    setTargetOrg(org);
+    setModalMode('edit');
+  };
   const handleCloseModal = () => setModalMode('closed');
   /** LIST-STATE UPDATE ONLY: the modal stays open on its own `done` phase. */
   const handleArchiveComplete = (archivedId: string) => {
@@ -505,6 +510,29 @@ export default function OrganizationsBoardPage() {
     }
   };
 
+  const handleSubmitEdit = async (values: OrganizationFormValues) => {
+    if (!targetOrg) return;
+    setSubmitting(true);
+    try {
+      // runAction, not setError: the page banner renders behind the dialog overlay.
+      await runAction<unknown>({
+        request: () => fetchWithAuth(`/orgs/organizations/${targetOrg.id}`, { method: 'PATCH', body: JSON.stringify(values) }),
+        errorFallback: t('orgBoard.errors.saveOrganization'),
+        onUnauthorized: handleSessionExpired,
+        parseSuccess: (data) => data,
+      });
+      await refreshOrgs();
+      handleCloseModal();
+      showToast({ type: 'success', message: t('orgBoard.edit.updated', { name: values.name }) });
+    } catch (err) {
+      if (!(err instanceof ActionError)) {
+        showToast({ message: err instanceof Error ? err.message : t('orgBoard.errors.generic'), type: 'error' });
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const actions = useBoardActions({
     rows: listedRows,
     mayCreateTickets: mode === 'native' && can('tickets', 'write'),
@@ -512,6 +540,7 @@ export default function OrganizationsBoardPage() {
     mayMerge: canMergeOrgs,
     restoringOrgId,
     onWorkHere: handleWorkHere,
+    onEdit: handleEdit,
     onArchive: handleArchive,
     onMerge: handleMerge,
     onRestore: handleRestore,
@@ -715,6 +744,35 @@ export default function OrganizationsBoardPage() {
             <p className="text-sm text-muted-foreground">{t('orgBoard.add.description')}</p>
           </div>
           <OrganizationForm onSubmit={handleSubmit} onCancel={handleCloseModal} submitLabel={t('orgBoard.add.submit')} loading={submitting} className="space-y-6 p-6" />
+        </Dialog>
+      )}
+      {modalMode === 'edit' && targetOrg && (
+        <Dialog open onClose={submitting ? noop : handleCloseModal} title={t('orgBoard.edit.title')} labelledBy={EDIT_ORG_TITLE_ID} maxWidth="2xl" alignTop>
+          <div className="border-b px-6 py-4">
+            <h2 id={EDIT_ORG_TITLE_ID} className="text-lg font-semibold">
+              {t('orgBoard.edit.title')}
+            </h2>
+            <p className="text-sm text-muted-foreground">{t('orgBoard.edit.description')}</p>
+          </div>
+          {/* key: a different org must remount the form — its initial values are read once, on mount. */}
+          <OrganizationForm
+            key={targetOrg.id}
+            defaultValues={{
+              name: targetOrg.name,
+              // The schema requires a slug; orgs predating slugs have none, so
+              // seed the generated one rather than presenting an invalid empty field.
+              slug: targetOrg.slug ?? slugifyOrganizationName(targetOrg.name),
+              type: targetOrg.type === 'internal' ? 'internal' : 'customer',
+              status: targetOrg.status as OrganizationFormValues['status'],
+              contractStart: targetOrg.contractStart ?? undefined,
+              contractEnd: targetOrg.contractEnd ?? undefined,
+            }}
+            onSubmit={handleSubmitEdit}
+            onCancel={handleCloseModal}
+            submitLabel={t('orgBoard.edit.submit')}
+            loading={submitting}
+            className="space-y-6 p-6"
+          />
         </Dialog>
       )}
       {modalMode === 'archive' && targetOrg && (

@@ -724,6 +724,7 @@
       "newTicket": "Nuovo ticket",
       "workHere": "Lavora in questa organizzazione",
       "settings": "Impostazioni",
+      "edit": "Modifica organizzazione",
       "archive": "Archivia organizzazione",
       "merge": "Unisci a un'altra organizzazione",
       "restore": "Ripristina",
@@ -869,6 +870,12 @@
       "description": "Crea una nuova organizzazione con i dettagli qui sotto.",
       "submit": "Crea organizzazione",
       "created": "{{name}} aggiunta. La riga mostra cosa configurare adesso."
+    },
+    "edit": {
+      "title": "Modifica organizzazione",
+      "description": "Aggiorna i dati dell'organizzazione sottostanti.",
+      "submit": "Salva modifiche",
+      "updated": "{{name}} aggiornata."
     },
     "errors": {
       "fetchOrganizations": "Impossibile recuperare le organizzazioni",
