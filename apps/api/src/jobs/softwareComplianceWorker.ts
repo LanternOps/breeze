@@ -64,7 +64,7 @@ import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { detectionRulesSchema } from '@breeze/shared';
-import { findLostUninstalls, lastUninstallSentBeforeItsResult, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
+import { findLostUninstalls, lastUninstallSentBeforeStamp, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
 import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
 import { cameDueSince, dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
@@ -986,12 +986,13 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     (deviceId) => isSoftwareRemediationQueued(policy.id, deviceId),
   );
   const reportedLostUninstalls: string[] = [];
-  // #15435: which rows carry the time of a result, not of the attempt, for the
-  // devices whose attempt counter may start again below.
+  // #15435: which rows carry the time of a result or a click, not of the
+  // attempt, for the devices whose attempt counter may start again below.
   const countedDeviceIds = remediationOptions.gracePeriodHours === 0 ? [] : Array.from(existingByDevice.values())
-    .filter((state) => state.uninstallRemediationAttempts > 0 && state.lastRemediationAttempt && !isUninstallWaiting(state.remediationStatus))
+    .filter((state) => state.uninstallRemediationAttempts > 0 && state.lastRemediationAttempt
+      && (!isUninstallWaiting(state.remediationStatus) || lostUninstalls.has(state.deviceId)))
     .map((state) => state.deviceId);
-  const sentBeforeResult = await lastUninstallSentBeforeItsResult(policy.id, countedDeviceIds);
+  const sentBeforeStamp = await lastUninstallSentBeforeStamp(policy.id, countedDeviceIds);
   const inventoryByDevice = await getSoftwareInventoryByDeviceIds(deviceIds);
   const now = new Date();
 
@@ -1326,7 +1327,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         // unsent: there only a title that came due within that same limit counts.
         const lastSentAt = existing?.uninstallReportedLost
           ? new Date(Math.max(existing.lastRemediationAttempt?.getTime() ?? 0, now.getTime() - LOST_UNINSTALL_MAX_AGE_HOURS * 3_600_000))
-          : sentBeforeResult.get(deviceId) ?? existing?.lastRemediationAttempt ?? null;
+          : sentBeforeStamp.get(deviceId) ?? existing?.lastRemediationAttempt ?? null;
         if (attempts > 0 && !inFlight && !lostTooLongAgo && cameDueSince(due, wait, lastSentAt, now)) {
           attempts = 0;
           uninstallRemediationAttempts = 0;

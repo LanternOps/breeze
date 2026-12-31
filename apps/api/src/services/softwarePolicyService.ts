@@ -1002,8 +1002,9 @@ export async function upsertSoftwareComplianceStatuses(
  * now" and the generator of managed policies each write many rows of one policy.
  * They lock them in id order in one statement before the first write (here,
  * markOutOfForce, services/softwareComplianceRowLock.ts), so they wait for each
- * other. So does a cancel of a policy's or a removal's commands; any other
- * cancel settles one row for each command. A pass that holds rows still writes
+ * other. So does a cancel of a policy's or a removal's commands. Any other
+ * cancel and the reaper of stale commands settle one row for each command, in
+ * the order of the commands. A pass that holds rows still writes
  * audits and rows that refer to the policy. The writers that wait for rows
  * while they hold the policy (the saves, a delete, the generator, Approve and
  * Clear in the inventory, "stop removing") lock it FOR NO KEY UPDATE, which

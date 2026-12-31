@@ -29,6 +29,7 @@ import {
   softwareInventory,
   softwarePolicies,
   softwarePolicyAudit,
+  softwareRemediationRequests,
   type SoftwarePolicyRulesDefinition,
   type SoftwarePolicyViolation,
 } from '../../db/schema';
@@ -54,7 +55,7 @@ import '../../services/deviceActionCommandRevalidation';
 import { closeRedis } from '../../services/redis';
 import { stampDenialsSince } from '../../services/softwarePolicyRuleLists';
 import { markInactivePoliciesOutOfForce, upsertSoftwareComplianceStatuses } from '../../services/softwarePolicyService';
-import { lastUninstallSentBeforeItsResult } from '../../services/softwareUninstallRecovery';
+import { lastUninstallSentBeforeStamp } from '../../services/softwareUninstallRecovery';
 import { createDevice, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
 import { besideRowsLockedById } from './helpers/complianceRowOrder';
@@ -818,6 +819,43 @@ describe('a title that comes due while the last attempt at another is on its way
       expect((await rowOf(policyId))!.remediationStatus).toBe('gave_up');
     }
   });
+
+  it.each([
+    ['the result of a removal that a person ordered came in last', async (policyId: string) => {
+      const [ordered] = await getTestDb().insert(deviceCommands).values({
+        deviceId, type: 'software_uninstall', status: 'sent', createdBy: world.a.user.id, payload: { name: 'Other', source: 'software_inventory', policyId },
+      }).returning();
+      expect(ordered).toBeDefined();
+      await fail();
+    }],
+    ['a person clicked "remediate now" and its job was lost', async (policyId: string) => { await remediateNow(policyId); }],
+    ['a person clicked "remediate now" and its job came too late', async (policyId: string) => {
+      await remediateNow(policyId);
+      expect((await job(policyId)).commandsQueued).toBe(0);
+      expect((await rowOf(policyId))!.remediationStatus).toBe('none');
+    }],
+  ])('has its own attempts when %s', async (_what, last) => {
+    const policyId = await fifthOnItsWay();
+    await goBy(policyId, 3);
+    await fail();
+    await goBy(policyId, 0.1);
+    await last(policyId);
+    await pass(policyId);
+    const row = (await rowOf(policyId))!;
+    expect(row.remediationStatus).not.toBe('gave_up');
+    expect(row.uninstallRemediationAttempts).toBe(0);
+  });
+
+  async function remediateNow(policyId: string) {
+    const app = new Hono();
+    app.route('/software-policies', softwarePoliciesRoutes);
+    const res = await app.request(`/software-policies/${policyId}/remediate`, {
+      method: 'POST', headers: { Authorization: `Bearer ${world.a.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ deviceIds: [deviceId] }),
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    await getSoftwareRemediationQueue().obliterate({ force: true });
+    await getTestDb().update(softwareRemediationRequests).set({ expiresAt: hoursAgo(0.01) });
+  }
 });
 
 describe('an attempt that left no command', () => {
@@ -826,7 +864,7 @@ describe('an attempt that left no command', () => {
     await job(policyId);
     const { id } = (await rowOf(policyId))!;
     await getTestDb().update(deviceCommands).set({ status: 'failed', createdAt: hoursAgo(9), completedAt: hoursAgo(8) });
-    const lastSent = () => asSystem(() => lastUninstallSentBeforeItsResult(policyId, [deviceId]));
+    const lastSent = () => asSystem(() => lastUninstallSentBeforeStamp(policyId, [deviceId]));
     const stamp = (at: Date) => getTestDb().update(softwareComplianceStatus).set({ lastRemediationAttempt: at }).where(eq(softwareComplianceStatus.id, id));
     await stamp(new Date(hoursAgo(8).getTime() + 1_000));
     expect((await lastSent()).get(deviceId)!.getTime()).toBeCloseTo(hoursAgo(9).getTime(), -4);
