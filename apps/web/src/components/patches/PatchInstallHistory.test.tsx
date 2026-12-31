@@ -263,6 +263,21 @@ describe('PatchInstallHistory while it is read again', () => {
     expect(requests()).toHaveLength(2);
   });
 
+  it('nothing is read while the browser tab is hidden, and one read at a time when it is back', async () => {
+    fetchMock.mockResolvedValue(answer([running]));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await table();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await wait(120_000);
+    expect(requests()).toHaveLength(1);
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    visibility.mockReturnValue('visible');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await wait(120_000);
+    expect(requests()).toHaveLength(2);
+    visibility.mockRestore();
+  });
+
   it('a refusal closes the open operation and is not asked again and again', async () => {
     fetchMock.mockResolvedValue(answer([running]));
     render(<PatchInstallHistory deviceId="device-1" />);

@@ -434,6 +434,17 @@ describe('PatchJobDetail results list', () => {
     }
   });
 
+  it('the number on a quick filter counts what is left beside a group of the advanced filter', async () => {
+    const state = (value: string) => ({ field: 'state', operator: 'equals' as const, value });
+    window.history.replaceState(null, '', `/patches#jobs&job=job-1&job.filters=${encodeListFilter({ operator: 'AND', conditions: [{ operator: 'OR', conditions: [state('completed'), state('failed')] }] })}`);
+    load([result('a'), result('b', { status: 'failed' }), result('c', { status: 'skipped' }), result('d', { status: 'skipped' })]);
+    await waitFor(async () => expect((await rowNames()).sort()).toEqual(['a', 'b']));
+    // The group stays when a chip is pressed, so no skipped result would be listed.
+    expect(screen.getByRole('button', { name: /^Skipped\b/ })).not.toHaveTextContent('2');
+    fireEvent.click(screen.getByRole('button', { name: /^Failed\b.*1/ }));
+    await waitFor(async () => expect(await rowNames()).toEqual(['b']));
+  });
+
   it('"Restart held" finds a device whose hold stands beside a failed update', async () => {
     window.history.replaceState(null, '', `/patches#jobs&job=job-1&job.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'state', operator: 'equals', value: 'restartHeld' }] })}`);
     load([
