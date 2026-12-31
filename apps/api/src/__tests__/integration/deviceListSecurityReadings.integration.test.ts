@@ -10,8 +10,11 @@
  *   export (`POST /devices/query/export`) writes "Unknown" for it too, and
  *   "Not reported" for a device with no report.
  * - Password policy: a device that reported without a local-administrator
- *   summary has no Local or Admin count (null), not 0; a device whose summary
+ *   summary, or with one that holds neither a list of accounts nor the count
+ *   (`{}`), has no Local or Admin count (null), not 0; a device whose summary
  *   says 0 has 0. A count filter never matches a null, and a sort puts it last.
+ * - Threats: a report without a count is stored as 0, by the agent's own
+ *   ingest, so it is 0 everywhere and never unknown.
  *
  * Run:
  *   pnpm test-stack up
@@ -20,7 +23,9 @@
 import './setup';
 import { getTestDb } from './setup';
 import { describe, expect, it } from 'vitest';
+import { withSystemDbAccessContext } from '../../db';
 import { securityStatus } from '../../db/schema';
+import { upsertSecurityStatusForDevice } from '../../routes/agents/helpers';
 import { insertDevices, listQuery, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -151,5 +156,89 @@ describe('security readings a report can leave out (#14388)', () => {
       const values = sorted.map((row) => row.projections.securityStatus.localAccounts);
       expect({ dir, values }).toEqual({ dir, values: dir === 'asc' ? [0, 1, 2, 3, null, null] : [3, 2, 1, 0, null, null] });
     }
+  });
+
+  /** Reports by host name: an empty summary, one with no list and no count, one with the local count alone, a list alone, 0, and a count below it. */
+  const SUMMARIES: Record<string, { summary: unknown; local: number | null; admin: number | null }> = {
+    'empty': { summary: {}, local: null, admin: null },
+    'source-only': { summary: { source: 'getent_admin_group', adminCount: 'many' }, local: null, admin: null },
+    'local-only': { summary: { localAccountCount: 5 }, local: 5, admin: null },
+    'list-only': { summary: { accounts: [] }, local: 0, admin: 0 },
+    'says-zero': { summary: { adminCount: 0 }, local: 0, admin: 0 },
+    'negative': { summary: { adminCount: -4 }, local: 0, admin: 0 },
+  };
+
+  runDb('Password policy: an empty account summary is no count in the list, the tiles, a sort and the export', async () => {
+    const f = await seedTwoPartners();
+    const hosts = Object.keys(SUMMARIES);
+    const deviceIds = await insertDevices(hosts.map((hostname) => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname, osType: 'windows' as const })));
+    await getTestDb().insert(securityStatus).values(hosts.map((host, i) => (
+      { provider: 'other' as const, deviceId: deviceIds[i]!, orgId: f.p1.orgA, localAdminSummary: SUMMARIES[host]!.summary })));
+    const caller = await partnerCaller(f.p1.id);
+    const hostOf = (id: string) => hosts[deviceIds.indexOf(id)]!;
+
+    // The list, which the Password policy page draws.
+    const { rows } = await listed(caller, f.p1.orgA);
+    expect(Object.fromEntries(rows.map(({ id, projections: { securityStatus: v } }) => [hostOf(id), [v.localAccounts, v.adminAccounts]])))
+      .toEqual(Object.fromEntries(Object.entries(SUMMARIES).map(([host, { local, admin }]) => [host, [local, admin]])));
+
+    for (const [name, field] of [['local', 'securityStatus.localAccounts'], ['admin', 'securityStatus.adminAccounts']] as const) {
+      const unknown = hosts.filter((host) => SUMMARIES[host]![name] === null).sort();
+      const zero = hosts.filter((host) => SUMMARIES[host]![name] === 0).sort();
+      const filters = { unknown: { field, operator: 'isNull', value: '' }, zero: { field, operator: 'equals', value: 0 } };
+      expect(await counts(caller, f.p1.orgA, filters), field).toEqual({ unknown: unknown.length, zero: zero.length });
+      for (const [key, hostsWanted] of [['unknown', unknown], ['zero', zero]] as const) {
+        const found = await listed(caller, f.p1.orgA, { filter: where(filters[key]) });
+        expect(found.rows.map((row) => hostOf(row.id)).sort(), `${field} ${key}`).toEqual(hostsWanted);
+      }
+      for (const dir of ['asc', 'desc'] as const) {
+        const sorted = (await listed(caller, f.p1.orgA, { sort: { key: field, dir } })).rows.map((row) => hostOf(row.id));
+        expect(sorted.slice(-unknown.length).sort(), `${field} ${dir}`).toEqual(unknown);
+      }
+    }
+
+    const res = await caller.post({
+      query: pageQuery(f.p1.orgA), columns: ['hostname'],
+      projectionColumns: ['localAccounts', 'adminAccounts'].map((field) => ({ header: field, projection: 'securityStatus', field })),
+    }, '/query/export');
+    expect(res.status).toBe(200);
+    const lines = (await res.text()).split('\n').slice(1).map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '')));
+    const cell = (count: number | null) => (count === null ? 'Unknown' : String(count));
+    expect(Object.fromEntries(lines.map(([, host, local, admin]) => [host, [local, admin]])))
+      .toEqual(Object.fromEntries(Object.entries(SUMMARIES).map(([host, { local, admin }]) => [host, [cell(local), cell(admin)]])));
+  });
+
+  runDb('Threats: a report without a count is 0, as one that says 0, and never unknown', async () => {
+    const f = await seedTwoPartners();
+    const [without, zero, silent] = await insertDevices(['no-count', 'says-zero', 'no-report'].map((hostname) => (
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname, osType: 'windows' as const })));
+    await withSystemDbAccessContext(async () => {
+      await upsertSecurityStatusForDevice(without!, f.p1.orgA, { provider: 'windows_defender', realTimeProtection: true });
+      await upsertSecurityStatusForDevice(zero!, f.p1.orgA, { provider: 'windows_defender', realTimeProtection: true, threatCount: 0 });
+    });
+    const caller = await partnerCaller(f.p1.id);
+    const threats = 'securityStatus.threatsDetected';
+
+    const all = await caller.post({ ...pageQuery(f.p1.orgA) });
+    expect(all.status).toBe(200);
+    const { data } = await all.json() as { data: Array<{ id: string; projections: { securityStatus: { threatsDetected: number | null } } }> };
+    expect(new Map(data.map((row) => [row.id, row.projections.securityStatus.threatsDetected]))).toEqual(new Map([[without!, 0], [zero!, 0], [silent!, null]]));
+
+    // "Is 0" finds both, with and without the projection; "is not 0" finds neither.
+    for (const over of [{}, { include: undefined }]) {
+      expect(ids((await listed(caller, f.p1.orgA, { ...over, filter: where({ field: threats, operator: 'equals', value: 0 }) })).rows)).toEqual([without!, zero!].sort());
+      expect((await listed(caller, f.p1.orgA, { ...over, filter: where({ field: threats, operator: 'notEquals', value: 0 }) })).rows).toEqual([]);
+    }
+    expect(await counts(caller, f.p1.orgA, { zero: { field: threats, operator: 'equals', value: 0 } })).toEqual({ zero: 2 });
+    // There is no unknown to ask for.
+    const refused = await caller.post({ ...pageQuery(f.p1.orgA), filter: where({ field: threats, operator: 'isNull' }) });
+    expect(refused.status).toBe(400);
+
+    const file = await caller.post({
+      query: pageQuery(f.p1.orgA), columns: ['hostname'], projectionColumns: [{ header: 'Threats', projection: 'securityStatus', field: 'threatsDetected' }],
+    }, '/query/export');
+    expect(file.status).toBe(200);
+    const cells = (await file.text()).split('\n').slice(1).map((line) => line.slice(1, -1).split('","').slice(1));
+    expect(Object.fromEntries(cells)).toEqual({ 'no-count': 'None reported', 'says-zero': 'None reported', 'no-report': 'Not reported' });
   });
 });

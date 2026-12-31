@@ -5,7 +5,8 @@
  * `readEncryptionState`, `deriveEncryptionMethod`, `parseEncryptionVolumes`,
  * `parsePasswordPolicySummary`, `parseLocalAdminSummary`) and in the
  * `/security/encryption` handler. The helpers stay the definition; the
- * projection's integration suite holds the two equal on a corpus of reports.
+ * projection's integration suite holds the two equal on a corpus of reports,
+ * but for an account count that a report does not give (`largestReported`).
  *
  * The agent's JSON is read as the helpers read it: booleans and numbers as
  * values, numeric strings and words (`"yes"`, `"off"`), the first non-null of
@@ -130,6 +131,9 @@ const passwordSetting = (name: PasswordPolicySetting): SQL => {
 const accountNumber = (...keys: string[]) => round(toNumber(firstOf(accounts, keys)));
 const listAt = (object: SQL, key: string): SQL => sql`(CASE WHEN jsonb_typeof(${object} -> ${key}::text) = 'array' THEN ${object} -> ${key}::text END)`;
 
+/** The summary's first list of accounts present, or NULL. */
+const accountList = sql`coalesce(${sql.join(ACCOUNT_LISTS.map((key) => listAt(accounts, key)), sql`, `)})`;
+
 /** `encryptionDetails.source`, in lower case. */
 const sourceOf = (details: SQL): SQL => sql`lower(${toText(sql`${details} -> 'source'`)})`;
 /** The first `VOLUMES_READ` volumes, NULL where none are listed. */
@@ -155,12 +159,10 @@ const REPORT_COLUMNS = {
   maxAge: ['json_max_age', () => toNumber(passwordSetting('maxAge'))],
   lockout: ['json_lockout', () => toNumber(passwordSetting('lockout'))],
   history: ['json_history', () => toNumber(passwordSetting('history'))],
-  /** How many accounts the first list present holds, over its first `ACCOUNTS_READ` entries. */
-  listedAccounts: ['json_listed_accounts', () => sql`(SELECT count(*)::float8
-      FROM jsonb_array_elements(${firstEntries(sql`coalesce(${sql.join(ACCOUNT_LISTS.map((key) => listAt(accounts, key)), sql`, `)})`, ACCOUNTS_READ)}) a(account)
-     WHERE jsonb_typeof(a.account) = 'object')`],
-  /** Whether the report carries a local-administrator summary: a JSON object, as `toObject` reads it. */
-  accountSummary: ['json_account_summary', () => sql`(jsonb_typeof(${accounts}) = 'object')`],
+  /** How many accounts the first list present holds, over its first `ACCOUNTS_READ` entries; NULL where the summary has no list. */
+  listedAccounts: ['json_listed_accounts', () => sql`(CASE WHEN ${accountList} IS NOT NULL THEN (SELECT count(*)::float8
+      FROM jsonb_array_elements(${firstEntries(accountList, ACCOUNTS_READ)}) a(account)
+     WHERE jsonb_typeof(a.account) = 'object') END)`],
   adminCount: ['json_admin_count', () => accountNumber('adminCount', 'totalAdmins', 'count')],
   localAccountCount: ['json_local_account_count', () => accountNumber('localAccountCount', 'localAccounts', 'accountCount')],
 } as const satisfies Record<string, readonly [string, () => SQL]>;
@@ -359,18 +361,23 @@ export const passwordChecks = (report: SecurityReport): SQL => {
 // ---------------------------------------------------------------------------
 
 /**
- * A count made from the local-administrator summary, or NULL when the report
- * carries none (#14388). `parseLocalAdminSummary` reads a missing summary as 0
- * accounts; the list shows no count instead, so 0 means the device said 0.
+ * The largest of the counts the report gives, never below 0, or NULL when it
+ * gives none of them (#14388): no summary, an empty one, or one that says other
+ * things only. `parseLocalAdminSummary` reads such a summary as 0 accounts (and,
+ * when it holds no list and no count at all, as `reported: false`); the list
+ * shows no count instead, so 0 means the device said 0. (`greatest` skips a NULL.)
  */
-const ifAccountSummary = (report: SecurityReport, count: SQL): SQL => sql`(CASE WHEN ${report.accountSummary} THEN ${count} END)`;
+const largestReported = (...counts: SQL[]): SQL => {
+  const given = sql.join(counts, sql`, `);
+  return sql`(CASE WHEN coalesce(${given}) IS NOT NULL THEN greatest(${given}, 0) END)`;
+};
 
-/** `parseLocalAdminSummary(...).totalAdmins`: the larger of the accounts listed and the count reported (`greatest` skips an unreadable one). */
-export const adminAccounts = (report: SecurityReport): SQL => ifAccountSummary(report, sql`greatest(${report.listedAccounts}, ${report.adminCount})`);
+/** `parseLocalAdminSummary(...).totalAdmins`: the larger of the accounts listed and the count reported. */
+export const adminAccounts = (report: SecurityReport): SQL => largestReported(report.listedAccounts, report.adminCount);
 
 /** `parseLocalAdminSummary(...).localAccounts`, never below the administrators. */
 export const localAccounts = (report: SecurityReport): SQL =>
-  ifAccountSummary(report, sql`greatest(${report.listedAccounts}, ${report.adminCount}, ${report.localAccountCount})`);
+  largestReported(report.listedAccounts, report.adminCount, report.localAccountCount);
 
 // ---------------------------------------------------------------------------
 // Antivirus posture

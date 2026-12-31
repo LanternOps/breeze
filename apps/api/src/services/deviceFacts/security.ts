@@ -12,6 +12,9 @@
  * - On a device with a row, a NULL value (a reading the agent did not give)
  *   matches `notEquals`, `notIn` and `isNull`, and no other. Counts are the
  *   exception: "is not 3" leaves an unknown count out.
+ * - `threatsDetected` has no unknown: a report without a count is stored as 0
+ *   (`upsertSecurityStatusForDevice`), so "is 0" finds a device that sent no
+ *   count and one that found no threats alike.
  * - `reported` alone selects the devices with no row (`equals false`).
  *   `recoveryKeyEscrowed` is read from the escrowed keys, not from the report,
  *   and is tested on every device.
@@ -153,7 +156,7 @@ const FACTS: Record<string, FactCompiler> = {
   antivirusStatus: (key, operator, value) => onReport(antivirusStatus, choice(key, operator, value)),
   realTimeProtection: (key, operator, value) => onReport((row) => row.realTimeProtection, booleanComparison(key, operator, value, true)),
   firewallEnabled: (key, operator, value) => onReport((row) => row.firewallEnabled, booleanComparison(key, operator, value, true)),
-  // Stored as 0 where a report has no count: never unknown.
+  // A report without a count is stored as 0 and answers as one that says 0: never unknown.
   threatsDetected: (key, operator, value) => onReport((row) => sql`coalesce(${row.threatCount}, 0)`, countComparison(key, operator, value, false)),
   recoveryKeyEscrowed: (key, operator, value) => {
     const comparison = booleanComparison(key, operator, value, false);

@@ -8,7 +8,8 @@
  * (`securityStatusValues.ts`) when it has one, and NULL when it has none (the
  * endpoints give such a device defaults: unencrypted, non-compliant, provider
  * Other; the list does not). `recoveryKeyEscrowed` is read from the escrowed
- * keys, not the report, and keeps its value either way. Reading the list
+ * keys, not the report, and keeps its value either way. An account count the
+ * report does not give is NULL too, where the endpoint says 0. Reading the list
  * takes the same `devices:read` grant as those endpoints.
  *
  * Each value reads at most the device's own `security_status` row (unique per
@@ -22,6 +23,7 @@
  *   (`candidateSortKeys`), joined to their report rows. A device with no row
  *   sorts by NULL: last in both directions (`NULLS LAST`), so the default
  *   status order is protected, offline, at risk, unprotected, then not reported.
+ *   The recovery key is the exception (`escrowedCandidates`).
  * - A filter field is the device fact of the same name, compiled by its one
  *   function (`services/deviceFacts/security.ts`, which says what an unknown
  *   value and a device with no row match), or one of the five fields on the
@@ -218,6 +220,12 @@ export const ENCRYPTION_STATE_ORDER = ['unencrypted', 'unknown', 'partial', 'enc
 const postureRank = (field: 'status' | 'riskLevel', order: readonly string[]) => (): SQL =>
   perCandidate((row) => rank(sql`(CASE WHEN ${online} THEN ${onlinePosture(row)[field]} ELSE ${OFFLINE_POSTURE[field]} END)`, order), { deviceStatus: true });
 
+/**
+ * Whether each candidate has an escrowed key: from the keys, not from the
+ * report, so it is a yes or a no for a device with no report row too. Such a
+ * device stands with the devices of its answer: with a key and in descending
+ * order, before every device that reported and has none.
+ */
 const escrowedCandidates = (): SQL => sql`SELECT c.id, (e.device_id IS NOT NULL) AS sort_value
       FROM ${candidates}
       LEFT JOIN (SELECT DISTINCT k.device_id FROM ${deviceRecoveryKeys} k
@@ -291,7 +299,7 @@ export const securityStatusProjection: DeviceListProjection = {
     ...Object.keys(securityListFields),
   ].map((key) => [key.slice(key.indexOf('.') + 1), missing]))),
   exportCell: Object.freeze({
-    // Stored as 0 also where a report has no count, so 0 does not say that there are none.
+    // Stored as 0 also where a report has no count: "None reported" says that none was reported, not that there is none.
     threatsDetected: (values: RowValues) => {
       const { threatsDetected } = values;
       if (typeof threatsDetected !== 'number') return missing(values);

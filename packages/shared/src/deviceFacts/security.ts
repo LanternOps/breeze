@@ -35,9 +35,9 @@ export const SECURITY_FACTS: DeviceFactFamilyDefinition = {
       key: 'securityStatus.firewallEnabled', label: 'Firewall', type: 'boolean',
       operators: [...FACT_IS, ...FACT_KNOWN], sortKey: 'securityStatus.firewallEnabled',
     },
-    // Stored as 0 when a report has no count, so it is never unknown on a device that reported.
+    // A report without a count is stored as 0: 0 is "none reported", not "none found", and a device that reported is never unknown.
     { key: 'securityStatus.threatsDetected', label: 'Threats', type: 'number', operators: FACT_NUMBER, sortKey: 'securityStatus.threatsDetected' },
-    // Read from the escrowed keys, not from the report.
+    // Read from the escrowed keys, not from the report: a device without a report has a yes or no too, by which it filters and sorts.
     {
       key: 'securityStatus.recoveryKeyEscrowed', label: 'Recovery key', type: 'boolean', operators: FACT_IS,
       sortKey: 'securityStatus.recoveryKeyEscrowed', alwaysKnown: true,

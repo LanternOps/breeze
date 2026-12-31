@@ -17,6 +17,7 @@ import './setup';
 import { getTestDb } from './setup';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
+import { and, eq } from 'drizzle-orm';
 import { devices, securityStatus } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { securityRoutes } from '../../routes/security';
@@ -106,13 +107,20 @@ describe('the security endpoints', () => {
   });
 
   runDb('admin audit: a device that never sent its administrators is not clean', async () => {
-    const { get, names } = await seed();
-    const body = await get('admin-audit');
-    expect(body.summary).toMatchObject({ totalDevices: 5, devicesWithIssues: 1, notReported: 2 });
-    expect(Object.fromEntries(body.data.map((d) => [d.deviceName, d.reported])))
-      .toEqual({ good: true, bad: true, partly: true, blank: false, silent: false });
-    expect(await names('admin-audit?issue=no_issues')).toEqual(['good', 'partly']);
-    expect(await names('admin-audit?issue=not_reported')).toEqual(['blank', 'silent']);
+    const { orgId, get, names } = await seed();
+    const check = async () => {
+      const body = await get('admin-audit');
+      expect(body.summary).toMatchObject({ totalDevices: 5, devicesWithIssues: 1, notReported: 2 });
+      expect(Object.fromEntries(body.data.map((d) => [d.deviceName, d.reported])))
+        .toEqual({ good: true, bad: true, partly: true, blank: false, silent: false });
+      expect(await names('admin-audit?issue=no_issues')).toEqual(['good', 'partly']);
+      expect(await names('admin-audit?issue=not_reported')).toEqual(['blank', 'silent']);
+    };
+    await check();
+    // An empty summary says as little as none.
+    const [blank] = await getTestDb().select({ id: devices.id }).from(devices).where(and(eq(devices.orgId, orgId), eq(devices.hostname, 'blank')));
+    await getTestDb().update(securityStatus).set({ localAdminSummary: {} }).where(eq(securityStatus.deviceId, blank!.id));
+    await check();
   });
 
   runDb('recommendations: only measured problems are affected, and no data is its own number', async () => {
