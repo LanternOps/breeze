@@ -8,6 +8,7 @@ import { Dialog } from '../shared/Dialog';
 import { enableFlow, type EnableFlowResult } from './api';
 import { dropShadowedIssues, useDescribeFlowIssue } from './flowIssueMessage';
 import { FlowTargetCount } from './FlowTargetCount';
+import { SCRIPT_TOOLS, useFlowStepNames } from './useFlowStepNames';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from './FleetMaxTargetsField';
 
 interface EnableErrorBody {
@@ -82,6 +83,26 @@ export function FlowEnableDialog({
   const triggers = flowTriggerViews(flow.definition);
   const isWebhook = triggers.every((trigger) => trigger.type === 'webhook');
   const partnerWide = flow.ownerScope === 'partner';
+
+  // A step id says nothing about what runs, so a script step also names its script.
+  // Read from the definition, so scripts are only listed when a step shown here has one.
+  const tier3Ids = new Set(tier3.map((s) => s.id));
+  const names = useFlowStepNames(flow.definition.steps.filter((s) => tier3Ids.has(s.id)));
+  const scriptName = (stepId: string): string | undefined => {
+    const step = flow.definition.steps.find((s) => s.id === stepId);
+    if (!step || !SCRIPT_TOOLS.has(step.tool)) return undefined;
+    return names.scripts.get(String(step.input?.scriptId));
+  };
+  const stepLabel = (stepId: string, tool: string) => {
+    const name = scriptName(stepId);
+    return (
+      <>
+        {name !== undefined && <span className="block font-medium">{name}</span>}
+        <span className="font-mono">{stepId}</span>{' '}
+        <span className="text-muted-foreground">{tool}</span>
+      </>
+    );
+  };
 
   // The one list both the payload and the Confirm gate are computed from: a
   // tick on a step that is not (or no longer) eligible authorizes nothing.
@@ -167,8 +188,7 @@ export function FlowEnableDialog({
               <ul className="space-y-2">
                 {tier3.map((step) => (
                   <li key={step.id} className="rounded border p-2 text-sm" data-testid={`flow-enable-step-${step.id}`}>
-                    <span className="font-mono">{step.id}</span>{' '}
-                    <span className="text-muted-foreground">{step.tool}</span>
+                    {stepLabel(step.id, step.tool)}
                   </li>
                 ))}
               </ul>
@@ -191,8 +211,7 @@ export function FlowEnableDialog({
                         onChange={() => toggle(step.id)}
                       />
                       <span>
-                        <span className="font-mono">{step.id}</span>{' '}
-                        <span className="text-muted-foreground">{step.tool}</span>
+                        {stepLabel(step.id, step.tool)}
                         <span className="block text-xs">{t('enable.preApprove')}</span>
                       </span>
                     </label>
