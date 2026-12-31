@@ -30,6 +30,9 @@ import { afterAll, describe, expect, it } from 'vitest';
  */
 const MAX_TEST_FILES_PER_PART = 3_000;
 
+/** Reading every source file takes about 1 s here, much longer on a loaded CI runner. */
+const SOURCE_SCAN_TIMEOUT_MS = 30_000;
+
 // apps/api/src/config -> apps/api is 2 levels up, the repo root 4.
 const API_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO_ROOT = path.resolve(API_ROOT, '../..');
@@ -112,9 +115,10 @@ describe('api type-check projects cover every file once', () => {
   it('no test file is imported by another file', () => {
     // It would be checked again in the program of the importer, and its tests would
     // run there too. Put what they share in a helper or a *.fixtures.ts file.
-    const importsTest = /^(?:import|export|\}).*\bfrom\s+['"][^'"]+\.test(?:\.[jt]sx?)?['"]/m;
+    const importsTest =
+      /(?:\bfrom\s*|\bimport\s*\(?\s*|\bimport(?:Actual|Original)(?:<[^>\n]*>)?\(\s*)['"](?:\.{1,2}|@)\/[^'"\n]+\.test(?:\.[jt]sx?)?['"]/;
     expect(sourceFiles.filter((file) => importsTest.test(readFileSync(path.join(API_ROOT, file), 'utf8')))).toEqual([]);
-  });
+  }, SOURCE_SCAN_TIMEOUT_MS);
 
   it.each(parts)('%s stays small enough to check', (_name, project) => {
     const count = project.files.filter(isTestFile).length;
@@ -174,7 +178,7 @@ describe('api type-check projects check the same way', () => {
     for (const [name, project] of projects) {
       if (name !== SRC) expect(project.files, name).toContain(ADDITIONS);
     }
-  });
+  }, SOURCE_SCAN_TIMEOUT_MS);
 
   it('no project changes how strictly files are checked', () => {
     const plain = parseProject(API_ROOT, 'tsconfig.json').options;

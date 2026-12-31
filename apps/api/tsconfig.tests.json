@@ -1,7 +1,7 @@
 {
   // The api type check. This is the one command, here and in CI:
   //   tsc -b apps/api/tsconfig.tests.json
-  // It checks no file itself. Build mode checks the projects below one after
+  // Only with -b: `tsc -p` on this file checks nothing and passes. Build mode checks the projects below one after
   // another and frees the memory of each before the next:
   //   src            runtime code; emits .d.ts, so it is checked once (#6270)
   //   tests.support  test helpers and fixtures; emits .d.ts for the same reason
