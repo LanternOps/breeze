@@ -23,6 +23,12 @@ const LISTED_ROOTS = [
   'public.device_custom_field_values',
   'public.organizations',
   'public.device_patches',
+  'public.discovered_assets',
+  'public.snmp_devices',
+  'public.network_monitors',
+  'public.discovery_jobs',
+  'public.discovery_profiles',
+  'public.sites',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';

@@ -22,7 +22,7 @@ import {
   devices,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
-import { eq, and, desc, sql, gte, SQL } from 'drizzle-orm';
+import { eq, and, desc, isNull, sql, gte, SQL } from 'drizzle-orm';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { CommandTypes } from './commandQueue';
@@ -152,7 +152,7 @@ async function markBackupJobDispatchFailed(jobId: string, error: string): Promis
       updatedAt: new Date(),
       errorLog: error,
     })
-    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, 'pending')));
+    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, 'pending'), isNull(backupJobs.dispatchClaimedAt)));
 }
 
 async function markRestoreJobFailed(restoreJobId: string, error: string): Promise<void> {

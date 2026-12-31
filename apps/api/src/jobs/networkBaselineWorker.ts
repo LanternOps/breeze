@@ -12,6 +12,7 @@ import { compareBaselineScan, normalizeBaselineScanSchedule } from '../services/
 import { enqueueDiscoveryScanAfterCommit } from './discoveryWorker';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { attachWorkerObservability } from './workerObservability';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import { scanScheduleDue } from './scanScheduleDue';
 import {
   resolveBaselineDispatchAuthority,
@@ -114,7 +115,8 @@ function createNetworkBaselineWorker(): Worker<NetworkBaselineJobData> {
   );
 }
 
-async function processScheduleScans(): Promise<{ enqueued: number; blocked: number }> {
+/** Exported for tests and for the BullMQ processor switch. */
+export async function processScheduleScans(): Promise<{ enqueued: number; blocked: number }> {
   const now = new Date();
 
   const dueBaselines = await db
@@ -162,8 +164,11 @@ async function processScheduleScans(): Promise<{ enqueued: number; blocked: numb
         continue;
       }
 
-      await queue.add(
+      // The queue keeps ended jobs, and a kept one would swallow this scan.
+      await enqueueOrReplaceStale(
+        queue,
         'execute-baseline-scan',
+        `baseline-scan-${baseline.id}`,
         {
           type: 'execute-baseline-scan',
           baselineId: baseline.id,
@@ -173,11 +178,8 @@ async function processScheduleScans(): Promise<{ enqueued: number; blocked: numb
           trigger: 'schedule',
           authorityGeneration: baseline.authorityGeneration
         },
-        {
-          jobId: `baseline-scan-${baseline.id}`,
-          removeOnComplete: { count: 50 },
-          removeOnFail: { count: 100 }
-        }
+        { removeOnComplete: { count: 50 }, removeOnFail: { count: 100 } },
+        '[NetworkBaselineWorker]',
       );
 
       enqueued++;

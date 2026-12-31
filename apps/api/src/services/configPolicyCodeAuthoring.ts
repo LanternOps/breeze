@@ -40,7 +40,7 @@ import {
 import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
 import { automationLinkIsCandidate, automationRowInEffect } from './configPolicyAutomationRows';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
-import { softwarePolicyUninstallsInForce } from './configPolicyAutomaticUninstall';
+import { softwarePolicyChangeInForce } from './configPolicyAutomaticSoftwareChange';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import { assertPamAuthority } from './configPolicyPamLink';
 import { isAutomationPrincipal } from '../middleware/principalKind';
@@ -125,6 +125,10 @@ export const UNINSTALL_HANDOFF_EXECUTE_REQUIRED_MESSAGE =
   'This change hands devices to another policy whose software policy uninstalls software automatically, '
   + 'which requires the devices:execute permission and MFA.';
 
+export const INSTALL_HANDOFF_EXECUTE_REQUIRED_MESSAGE =
+  'This change hands devices to another policy whose software policy installs software automatically, '
+  + 'which requires the devices:execute permission and MFA.';
+
 export const SIGNED_IN_USER_REQUIRED_MESSAGE =
   'This action needs a signed-in user. An AI agent or flow run cannot do it.';
 
@@ -135,6 +139,7 @@ const REFUSALS = {
   MFA_REQUIRED: { status: 403, error: 'MFA required' },
   AUTOMATION_EXECUTE_REQUIRED: { status: 403, error: AUTOMATION_HANDOFF_EXECUTE_REQUIRED_MESSAGE },
   ARM_REMOVE_EXECUTE_DENIED: { status: 403, error: UNINSTALL_HANDOFF_EXECUTE_REQUIRED_MESSAGE },
+  DEVICES_EXECUTE_REQUIRED: { status: 403, error: INSTALL_HANDOFF_EXECUTE_REQUIRED_MESSAGE },
   [RUN_AS_CHOICE_CODE]: { status: 403, error: RUN_AS_CHOICE_MESSAGE },
 } as const satisfies Record<
   Exclude<PolicyHandoverRefusalCode, 'PAM_MANAGE_POLICY_REQUIRED'> | 'MFA_REQUIRED' | typeof RUN_AS_CHOICE_CODE,
@@ -530,11 +535,11 @@ function isHandoffFeatureType(featureType: string): featureType is HandoffFeatur
 
 /**
  * devices:execute with MFA, what direct assignment of a device-acting
- * automation, or of a software policy that uninstalls by itself, needs.
+ * automation, or of a software policy that uninstalls or installs by itself, needs.
  */
 function assertDeviceActingHandoffAuthority(
   authority: ConfigPolicyCodeAuthority | null | undefined,
-  code: 'AUTOMATION_EXECUTE_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' = 'AUTOMATION_EXECUTE_REQUIRED',
+  code: 'AUTOMATION_EXECUTE_REQUIRED' | 'ARM_REMOVE_EXECUTE_DENIED' | 'DEVICES_EXECUTE_REQUIRED' = 'AUTOMATION_EXECUTE_REQUIRED',
 ): void {
   const message = authority?.automationRun ? SIGNED_IN_USER_REQUIRED_MESSAGE : undefined;
   if (!authority?.devicesExecute) throw new ConfigPolicyCodeAuthoringError(code, message);
@@ -959,8 +964,9 @@ async function assertHandoffLinksAllowed(
     }
   }
   for (const softwarePolicyId of softwarePolicyIds) {
-    if (await softwarePolicyUninstallsInForce(softwarePolicyId, executor)) {
-      assertDeviceActingHandoffAuthority(authority, 'ARM_REMOVE_EXECUTE_DENIED');
+    const change = await softwarePolicyChangeInForce(softwarePolicyId, executor);
+    if (change) {
+      assertDeviceActingHandoffAuthority(authority, change === 'install' ? 'DEVICES_EXECUTE_REQUIRED' : 'ARM_REMOVE_EXECUTE_DENIED');
       break;
     }
   }

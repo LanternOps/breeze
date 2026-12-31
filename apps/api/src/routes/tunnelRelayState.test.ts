@@ -72,7 +72,7 @@ vi.mock('../services/viewerTokenRevocation', () => ({
 vi.mock('../services/redis', () => ({ getRedis: vi.fn(() => 'redis-client') }));
 vi.mock('../services/tokenRevocation', () => ({
   isUserTokenRevoked: vi.fn(async () => false),
-  isTimestampRevoked: vi.fn(async () => false),
+  lookupTimestampRevocation: vi.fn(async () => 'clear'),
 }));
 vi.mock('../services/rate-limit', () => ({
   rateLimiter: vi.fn(async () => ({ allowed: true, remaining: 9, resetAt: new Date() })),
