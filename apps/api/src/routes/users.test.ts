@@ -1959,6 +1959,56 @@ describe('user routes', () => {
       expect(vi.mocked(getUserPermissions)).toHaveBeenCalledWith('user-123', expected);
     });
 
+    describe('siteRestricted', () => {
+      const SITE = '33333333-3333-4333-8333-333333333333';
+      const perms = (overrides: Record<string, unknown>) => ({
+        permissions: [{ resource: 'devices', action: 'read' }],
+        partnerId: null,
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'organization',
+        ...overrides,
+      }) as any;
+      const readMe = (query = '') =>
+        app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+
+      it.each([
+        ['a person limited to one site', perms({ orgId: 'org-9', allowedSiteIds: [SITE] }), true],
+        ['a person limited to an empty set of sites', perms({ orgId: 'org-9', allowedSiteIds: [] }), true],
+        ['a person of an organization without the limit', perms({ orgId: 'org-9' }), false],
+        ['a person of the MSP with full access', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'all' }), false],
+        ['a person of the MSP with selected organizations', perms({ scope: 'partner', partnerId: 'partner-123', orgAccess: 'selected', allowedOrgIds: ['org-9'] }), false],
+        ['a platform administrator', perms({ scope: 'system', permissions: [{ resource: '*', action: '*' }] }), false],
+        ['a person without a role', null, false],
+      ])('%s', async (_who, resolved, expected) => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(resolved);
+
+        const res = await readMe();
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(JSON.parse(text).siteRestricted).toBe(expected);
+        // The boolean only: neither the sites nor the field that holds them.
+        expect(text).not.toContain(SITE);
+        expect(text).not.toContain('allowedSiteIds');
+      });
+
+      it('takes nothing from the request', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(perms({ orgId: 'org-9', allowedSiteIds: [SITE] }));
+        const res = await readMe('?siteRestricted=false');
+        expect((await res.json() as { siteRestricted: boolean }).siteRestricted).toBe(true);
+      });
+
+      it('fails when the permissions cannot be read, and gives no answer about sites', async () => {
+        mockMeRow(meRow());
+        vi.mocked(getUserPermissions).mockRejectedValueOnce(new Error('permissions unavailable'));
+        const res = await readMe();
+        expect(res.status).toBe(500);
+        expect(await res.text()).not.toContain('siteRestricted');
+      });
+    });
+
     // The web app hides billing nav and action buttons off this list. If /me
     // stops surfacing the user's grants, gated controls would render for users
     // who lack the permission (server still 403s, but it's a UX regression).
@@ -2036,6 +2086,64 @@ describe('user routes', () => {
       });
       expect(eq).toHaveBeenCalledWith({ __column: 'partners.id' }, 'partner-123');
       expect(eq).not.toHaveBeenCalledWith({ __column: 'partners.id' }, 'other-partner');
+    });
+
+    // The web learns the partner's Service Management mode from here for
+    // organization users: GET /orgs/partners/me is for partner users.
+    describe('serviceManagementMode', () => {
+      const selectAnswer = (rows: unknown[]) => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      }) as any;
+      const as = (shape: Record<string, unknown>) =>
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', { ...shape, user: { id: 'user-123', email: 'admin@example.com' } });
+          return next();
+        });
+      const readMe = async (partnerRow: Record<string, unknown> | null, query = '') => {
+        vi.mocked(db.select).mockReset()
+          .mockReturnValueOnce(selectAnswer([meRow()]))
+          .mockReturnValue(selectAnswer(partnerRow ? [partnerRow] : []));
+        const res = await app.request(`/users/me${query}`, { headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(200);
+        return await res.json() as Record<string, unknown>;
+      };
+
+      it.each(['native', 'external', 'off'])('answers %s to an organization user', async (mode) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe({ serviceManagementMode: mode })).serviceManagementMode).toBe(mode);
+      });
+
+      it('answers it to a partner user too', async () => {
+        expect((await readMe({ serviceManagementMode: 'off' })).serviceManagementMode).toBe('off');
+      });
+
+      it.each([
+        ['a value it does not know', { serviceManagementMode: 'brand_new' }],
+        ['no partner row', null],
+      ])('answers native for %s', async (_case, row) => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        expect((await readMe(row)).serviceManagementMode).toBe('native');
+      });
+
+      it('takes the partner from the session, never from the request, and answers nothing else of it', async () => {
+        as({ scope: 'organization', partnerId: 'partner-123', orgId: 'org-9' });
+        vi.mocked(eq).mockClear();
+        const body = await readMe(
+          { serviceManagementMode: 'off', serviceManagementPsaConnectionId: 'conn-1', name: 'Acme MSP' },
+          '?partnerId=other-partner',
+        );
+        expect(body.serviceManagementMode).toBe('off');
+        expect(vi.mocked(eq).mock.calls.flat()).toContain('partner-123');
+        expect(vi.mocked(eq).mock.calls.flat()).not.toContain('other-partner');
+        expect(JSON.stringify(body)).not.toMatch(/conn-1|Acme MSP/);
+      });
+
+      it('leaves the field out for a session without a partner', async () => {
+        as({ scope: 'system', partnerId: null, orgId: null });
+        expect(await readMe({ serviceManagementMode: 'off' })).not.toHaveProperty('serviceManagementMode');
+      });
     });
 
     it.each([

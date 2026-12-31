@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceRecoveryKeys } from '../db/schema';
+import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
 import { encryptColumnValueForWrite } from './encryptedColumnRegistry';
 
 export type IncomingRecoveryKey = {
@@ -94,6 +95,17 @@ export async function escrowRecoveryKeys(
       status: 'active',
     });
     inserted++;
+  }
+
+  // Whether the device has an active key is a fact its groups can use
+  // (`services/deviceFacts/`). Which key it is, is not.
+  const hadKey = active.length > 0;
+  const hasKey = active.length - toSupersede.length + inserted > 0;
+  if (hadKey !== hasKey) {
+    requestDeviceGroupReevaluationAfterCommit({
+      deviceId, orgId, eventType: 'device.updated',
+      changedFields: ['securityStatus.recoveryKeyEscrowed'], reason: 'recovery_key_escrow_change',
+    });
   }
 
   return { inserted, superseded: toSupersede.length, unchanged };

@@ -20,6 +20,7 @@ vi.mock('../jobs/peripheralJobs', () => ({
 }));
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   hasDbAccessContext: () => false,
   db: {
     insert: insertMock,

@@ -2015,7 +2015,26 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'Current user profile',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/User' }
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/User' },
+                    {
+                      type: 'object',
+                      required: ['siteRestricted'],
+                      properties: {
+                        siteRestricted: {
+                          type: 'boolean',
+                          description: 'Whether this person is limited to a set of sites'
+                        },
+                        serviceManagementMode: {
+                          type: 'string',
+                          enum: ['native', 'external', 'off'],
+                          description: "The Service Management mode of this person's partner. Absent for a session without a partner"
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },

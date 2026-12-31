@@ -29,11 +29,14 @@ import { getTestDb } from './setup';
  *
  * Months in 2020 are used so no other suite's fixtures (2026-06, the current
  * month) can already sit in metric_rollups_default for them. Retention is
- * passed explicitly — 5m: 30 days (so a 2020 month is expired), hourly/daily:
+ * passed explicitly — 5m: a year (so a 2020 month is expired), hourly/daily:
  * far longer than 2020 is old (so it is not) — rather than read from env.
  */
 
-const RETENTION = { fiveMinute: 30, hourly: 5000, daily: 6000 } as const;
+// A year for 5-minute rows, not the production 30 days: on the 31st of a month
+// all of the previous month is older than 30 days, so a run with today's date
+// would drop that month's real `_5m` leaf from the shared test database.
+const RETENTION = { fiveMinute: 365, hourly: 5000, daily: 6000 } as const;
 const SUB_MONTH = { start: '2020-01-01 00:00:00', end: '2020-02-01 00:00:00', name: 'metric_rollups_y2020m01' };
 const LEGACY_MONTH = { start: '2020-03-01 00:00:00', end: '2020-04-01 00:00:00', name: 'metric_rollups_y2020m03' };
 const LEGACY_OLD_MONTH = { start: '2020-06-01 00:00:00', end: '2020-07-01 00:00:00', name: 'metric_rollups_y2020m06' };
@@ -386,7 +389,7 @@ describe('metric rollup bucket retention by partition drop (#7531, real DB, bree
     // Now the hourly window has passed too: only daily rows survive.
     const result = await runMetricRollupMaintenance({
       now: new Date(),
-      retentionDays: { fiveMinute: 30, hourly: 365, daily: 6000 },
+      retentionDays: { fiveMinute: 365, hourly: 365, daily: 6000 },
     });
 
     expect(result.compactedPartitions).toContain(LEGACY_OLD_MONTH.name);

@@ -109,7 +109,7 @@ func (b runBuilder) buildBackupRunResult(job *backup.BackupJob, err error, index
 		return b.fitRunResult(raw, int64(len(raw.Stdout)), nil)
 	}
 	// Keep the manifest source unchanged. Only this copy has a placeholder.
-	summary := *withoutSecurityDescriptorTable(job)
+	summary := *withoutManifestTables(job)
 	snap := *summary.Snapshot
 	snap.Files = []backup.SnapshotFile{}
 	summary.Snapshot = &snap
