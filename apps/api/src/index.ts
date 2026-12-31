@@ -170,6 +170,7 @@ import { monitoringPrintersRoutes } from './routes/monitoringPrinters';
 import { topologyRoutes } from './routes/topology';
 import { circuitRoutes } from './routes/circuits';
 import { networkBaselineRoutes } from './routes/networkBaselines';
+import { networkAssetsRoutes } from './routes/networkAssets';
 import { networkChangeRoutes } from './routes/networkChanges';
 import { portalRoutes } from './routes/portal';
 import { clientAiRoutes } from './routes/clientAi';
@@ -1243,6 +1244,8 @@ api.route('/discovery', discoveryAssetPlacementRoutes);
 api.route('/discovery', discoveryAssetCircuitsRoutes);
 api.route('/network/baselines', networkBaselineRoutes);
 api.route('/network/changes', networkChangeRoutes);
+// The network asset list of Discovery, Monitoring and Printers (#15691).
+api.route('/network/assets', networkAssetsRoutes);
 api.route('/portal', portalRoutes);
 api.route('/client-ai', clientAiRoutes);
 api.route('/office-addin', officeAddinRoutes);
