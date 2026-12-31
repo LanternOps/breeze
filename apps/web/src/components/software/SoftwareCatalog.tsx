@@ -14,6 +14,9 @@ import { runAction, handleActionError } from "../../lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Dialog } from "../shared/Dialog";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
+import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
+import { withoutPickerHash } from "./deploymentWizard/DeploymentDevicePicker";
 import { PageHeader } from "../shared/PageHeader";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
@@ -338,11 +341,32 @@ export default function SoftwareCatalog() {
     setDeployDeviceIds(undefined);
     setShowDeployWizard(true);
   };
+  // The numbers above the deployments and the list below are read again together.
+  const [deploymentsChanged, setDeploymentsChanged] = useState(0);
+  const noteDeploymentsChanged = useCallback(() => setDeploymentsChanged((n) => n + 1), []);
   const closeDeployWizard = () => {
+    // What was deployed in it belongs in the list behind it.
+    noteDeploymentsChanged();
     setShowDeployWizard(false);
     setDeployPackage(undefined);
     setDeployDeviceIds(undefined);
   };
+  // A deployment that was begun is lost with the window: closing it, or leaving the page, asks first.
+  const [wizardUnfinished, setWizardUnfinished] = useState(false);
+  // While it is being created closing would not stop it, so the window stays until the answer.
+  const [wizardCreating, setWizardCreating] = useState(false);
+  const discardQuestion = i18n.t("policies:software.deploymentWizard.discardMessage");
+  useUnsavedGuard(wizardUnfinished, discardQuestion);
+  const { requestClose: requestCloseWizard, discardDialog: discardWizardDialog } = useDiscardGuard({
+    dirty: wizardUnfinished,
+    busy: wizardCreating,
+    onClose: closeDeployWizard,
+    question: {
+      title: i18n.t("policies:software.deploymentWizard.discardTitle"),
+      message: discardQuestion,
+      confirmLabel: i18n.t("policies:software.deploymentWizard.discardConfirm"),
+    },
+  });
   const selectTab = (next: "catalog" | "deployments") => {
     if (next === "catalog") {
       if (view.tab === "catalog") return;
@@ -355,7 +379,8 @@ export default function SoftwareCatalog() {
   // The list as it was left, with its filters and page: Back returns to it.
   const listHash = useRef<string>(DEPLOYMENT_LIST_TAB);
   const keepListHash = () => {
-    const hash = window.location.hash.replace(/^#/, "");
+    // The wizard is still open here: the filter of its device list is not the deployments'.
+    const hash = withoutPickerHash(window.location.hash).replace(/^#/, "");
     if (hash.split("&")[0] === DEPLOYMENT_LIST_TAB) listHash.current = hash;
   };
   const openDeploymentDetail = (id: string, orgId?: string, fleetRequestId?: string) => {
@@ -813,8 +838,10 @@ export default function SoftwareCatalog() {
           />
         ) : (
           <div className="space-y-6">
-            <DeploymentSummaryCards />
+            <DeploymentSummaryCards refreshToken={deploymentsChanged} />
             <DeploymentList
+              refreshToken={deploymentsChanged}
+              onChanged={noteDeploymentsChanged}
               onSelectDeployment={openDeploymentDetail}
               onSelectFleetRequest={openFleetRequest}
               canDeploy={canDeploy}
@@ -1348,10 +1375,10 @@ export default function SoftwareCatalog() {
       {showDeployWizard && !deployRefused && (
         <Dialog
           open={showDeployWizard}
-          onClose={closeDeployWizard}
+          onClose={requestCloseWizard}
           title={i18n.t("policies:software.softwareCatalog.softwareDeployment")}
           labelledBy="deploy-wizard-title"
-          maxWidth="4xl"
+          maxWidth="5xl"
           alignTop
           className="flex max-h-[90vh] flex-col"
         >
@@ -1365,7 +1392,8 @@ export default function SoftwareCatalog() {
             </h2>
             <button
               type="button"
-              onClick={closeDeployWizard}
+              onClick={requestCloseWizard}
+              disabled={wizardCreating}
               aria-label={i18n.t("common:actions.close")}
               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
             >
@@ -1382,10 +1410,13 @@ export default function SoftwareCatalog() {
               onViewDeployment={handleViewDeployment}
               onViewFleetRequest={handleViewFleetRequest}
               onOrganizationChosen={rereadLibrary}
+              onUnfinishedChange={setWizardUnfinished}
+              onCreatingChange={setWizardCreating}
             />
           </div>
         </Dialog>
       )}
+      {discardWizardDialog}
       {matchingDeploy && deployAction && (
         <MatchingConfirmDialog
           action={deployAction}

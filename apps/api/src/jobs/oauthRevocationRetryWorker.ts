@@ -2,12 +2,15 @@ import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { oauthRevocationRetries } from '../db/schema';
 import { writeOAuthRevocationMarkerDurably } from '../oauth/revocationRetry';
+import { describeError } from '../services/mailLinks/errors';
+import { sweepMailLinks } from '../services/mailLinks/sweep';
 
 const RETRY_INTERVAL_MS = 30_000;
 const RETRY_BATCH_SIZE = 50;
 
 let retryTimer: NodeJS.Timeout | null = null;
 let activeDrain: Promise<number> | null = null;
+let activeMailLinkSweep: Promise<void> | null = null;
 
 export async function drainOAuthRevocationRetries(limit: number): Promise<number> {
   const boundedLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
@@ -72,9 +75,31 @@ function runScheduledDrain(): void {
     });
 }
 
+/**
+ * The second durable access store this timer looks after: links sent by mail
+ * whose mail never left (services/mailLinks/sweep.ts). Its own guard and catch, so
+ * neither pass holds up the other.
+ */
+function runScheduledMailLinkSweep(): void {
+  if (activeMailLinkSweep) return;
+  activeMailLinkSweep = runOutsideDbContext(sweepMailLinks)
+    .then(({ queued, givenUp }) => {
+      if (queued + givenUp > 0) console.warn('[mail-links] unsent mails found', { queued, givenUp });
+    })
+    .catch((error: unknown) => {
+      console.error('[mail-links] sweep failed:', describeError(error));
+    })
+    .finally(() => {
+      activeMailLinkSweep = null;
+    });
+}
+
 export function initializeOAuthRevocationRetryWorker(): void {
   if (retryTimer) return;
-  retryTimer = setInterval(runScheduledDrain, RETRY_INTERVAL_MS);
+  retryTimer = setInterval(() => {
+    runScheduledDrain();
+    runScheduledMailLinkSweep();
+  }, RETRY_INTERVAL_MS);
   retryTimer.unref?.();
 }
 
@@ -84,6 +109,7 @@ export async function shutdownOAuthRevocationRetryWorker(): Promise<void> {
     retryTimer = null;
   }
   await activeDrain;
+  await activeMailLinkSweep;
 }
 
 export const __testOnly = {

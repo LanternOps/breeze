@@ -79,7 +79,7 @@ export default defineConfig({
       'src/services/authenticatorPolicy.test.ts',
       'src/services/apiKeyAuthorization.test.ts',
       'src/services/approverWebAuthn.test.ts',
-      'src/services/authEmailQueue.test.ts',
+      'src/services/mailLinks/*.test.ts',
       // Password-change token check (users.password_changed_at vs iat).
       'src/services/tokenRevocation.test.ts',
       // Scheduler seams that compare an offsetless `timestamp` read with the

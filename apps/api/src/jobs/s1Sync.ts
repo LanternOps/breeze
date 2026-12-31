@@ -17,7 +17,8 @@ import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { S1_THREAT_ACTIONS, SentinelOneClient, SentinelOneHttpError, type S1ThreatAction, type S1ActionStatus } from '../services/sentinelOne/client';
 import { captureException } from '../services/sentry';
 import { redactLogMessage } from '../services/logRedaction';
-import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
+import { stageEvents } from '../services/eventOutbox';
 import {
   recordS1ActionDispatch,
   recordS1ActionPollTransition,
@@ -720,16 +721,17 @@ async function syncAgentsForIntegration(
 async function syncThreatsForIntegration(
   integration: IntegrationForSync,
   client: SentinelOneClient
-): Promise<{ fetched: number; upserted: number; skipped: number; emitted: number; emitFailures: number; truncated: boolean }> {
+): Promise<{ fetched: number; upserted: number; skipped: number; emitted: number; truncated: boolean }> {
   // Phase 1 — fetch threats from SentinelOne with NO DB context held (#1896).
   const threatResult = await dbModule.runOutsideDbContext(() =>
     client.listThreats(integration.lastSyncAt ?? undefined)
   );
   const fetchedThreats = threatResult.results;
 
-  // Phase 2 — load contexts + upsert threats in ONE short context; collect the
-  // detections to emit so the event-bus publishes (Phase 3) run OUTSIDE it.
-  const { upserted, skipped, threatsToEmit } = await runWithSystemDbAccess(async () => {
+  // Phase 2 — load contexts, upsert threats and store the detections to announce
+  // in ONE short context. They are published after it (#1896): the event bus
+  // must not hold a pooled connection.
+  const { upserted, skipped, emitted } = await runWithSystemDbAccess(async () => {
   // Load agent contexts from already-synced s1_agents rows.
   // If an agent was skipped during agent sync (unmapped site), it won't appear here
   // and its threats will be skipped too — consistent with the partner-wide model.
@@ -845,41 +847,32 @@ async function syncThreatsForIntegration(
     upserted += inserted.length;
   }
 
-    return { upserted, skipped, threatsToEmit };
-  });
+    // Stored with the threats and published after the commit. The next sync can
+    // list the same threat again (a worker that ended before it moved
+    // last_sync_at); the id names this detection, so it is one event.
+    const detections = dedupeThreatDetections(threatsToEmit);
+    await stageEvents(detections.map((threat) => ({
+      type: 's1.threat_detected',
+      orgId: threat.orgId,
+      payload: {
+        integrationId: integration.id,
+        s1ThreatId: threat.s1ThreatId,
+        severity: threat.severity,
+        deviceId: threat.deviceId,
+        detectedAt: threat.detectedAt?.toISOString() ?? null
+      },
+      source: 's1-sync-worker',
+      options: { eventId: stableEventId('s1.threat_detected', integration.id, threat.orgId, threat.s1ThreatId, threat.detectedAt) }
+    })));
 
-  // Phase 3 — publish threat-detected events OUTSIDE any DB context (#1896): the
-  // event-bus (Redis) round-trips must not hold a pooled connection.
-  let emitted = 0;
-  let emitFailures = 0;
-  for (const threat of dedupeThreatDetections(threatsToEmit)) {
-    try {
-      await publishEvent(
-        's1.threat_detected',
-        threat.orgId,
-        {
-          integrationId: integration.id,
-          s1ThreatId: threat.s1ThreatId,
-          severity: threat.severity,
-          deviceId: threat.deviceId,
-          detectedAt: threat.detectedAt?.toISOString() ?? null
-        },
-        's1-sync-worker'
-      );
-      emitted += 1;
-    } catch (error) {
-      emitFailures += 1;
-      console.error('[S1SyncJob] Failed to publish s1.threat_detected:', error);
-      captureException(error);
-    }
-  }
+    return { upserted, skipped, emitted: detections.length };
+  });
 
   return {
     fetched: fetchedThreats.length,
     upserted,
     skipped,
     emitted,
-    emitFailures,
     truncated: threatResult.truncated
   };
 }
@@ -939,7 +932,7 @@ export async function processSyncIntegration(data: SyncIntegrationJobData) {
       : { fetched: 0, upserted: 0, truncated: false };
     const threatResult = data.syncThreats
       ? await syncThreatsForIntegration(integration, client)
-      : { fetched: 0, upserted: 0, emitted: 0, emitFailures: 0, truncated: false };
+      : { fetched: 0, upserted: 0, emitted: 0, truncated: false };
 
     const wasTruncated = agentResult.truncated || threatResult.truncated;
     // Final status write in its own SHORT context (#1896). Only onto an active
@@ -1179,8 +1172,8 @@ export async function processPollActions() {
       nextPayload.lastPollAt = new Date().toISOString();
 
       try {
-        await runWithSystemDbAccess(() =>
-          db
+        await runWithSystemDbAccess(async () => {
+          await db
           .update(s1Actions)
           .set({
             status: nextStatus,
@@ -1188,8 +1181,24 @@ export async function processPollActions() {
             error: nextStatus === 'failed' ? truncateError(activity.details) : null,
             payload: nextPayload
           })
-          .where(eq(s1Actions.id, action.id))
-        );
+          .where(eq(s1Actions.id, action.id));
+          if (nextStatus !== 'completed') return;
+          // An action completes once and is not polled again, so its event is
+          // stored with that write and published after the commit.
+          const isolated = action.action === 'isolate';
+          await stageEvents([{
+            type: isolated ? 's1.device_isolated' : 's1.threat_action_completed',
+            orgId: action.orgId,
+            payload: {
+              actionId: action.id,
+              ...(isolated ? {} : { action: action.action }),
+              deviceId: action.deviceId,
+              providerActionId: action.providerActionId
+            },
+            source: 's1-sync-worker',
+            options: { eventId: stableEventId('s1.action_completed', action.id) }
+          }]);
+        });
       } catch (dbError) {
         console.error(`[S1SyncJob] Failed to persist poll result for action ${action.id}:`, dbError);
         captureException(dbError);
@@ -1201,39 +1210,6 @@ export async function processPollActions() {
 
       recordS1ActionPollTransition(nextStatus);
       updated += 1;
-
-      if (nextStatus === 'completed') {
-        if (action.action === 'isolate') {
-          await publishEvent(
-            's1.device_isolated',
-            action.orgId,
-            {
-              actionId: action.id,
-              deviceId: action.deviceId,
-              providerActionId: action.providerActionId
-            },
-            's1-sync-worker'
-          ).catch((error) => {
-            console.error('[S1SyncJob] Failed to publish s1.device_isolated:', error);
-            captureException(error);
-          });
-        } else {
-          await publishEvent(
-            's1.threat_action_completed',
-            action.orgId,
-            {
-              actionId: action.id,
-              action: action.action,
-              deviceId: action.deviceId,
-              providerActionId: action.providerActionId
-            },
-            's1-sync-worker'
-          ).catch((error) => {
-            console.error('[S1SyncJob] Failed to publish s1.threat_action_completed:', error);
-            captureException(error);
-          });
-        }
-      }
     } catch (error) {
       // Full detail (incl. redacted upstream body) → server-side log only. The
       // tenant-visible s1_actions.error is set via applyPollFailure →
