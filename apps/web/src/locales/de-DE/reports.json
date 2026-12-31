@@ -1098,7 +1098,7 @@
       "useTemplate": "Vorlage verwenden",
       "useTemplateTitle": "Vorlage {{name}} verwenden",
       "savedReport": "Gespeicherter Bericht",
-      "linkGone": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Sie wurde möglicherweise gelöscht, oder Sie haben keinen Zugriff darauf.",
+      "linkGone": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise wurde sie gelöscht, gehört zu einer anderen Organisation oder ist für Sie nicht verfügbar.",
       "groups": {
         "business": "Geschäftlich",
         "general": "Allgemein",

@@ -24,10 +24,11 @@ import {
 import { cn } from '@/lib/utils';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { usePermissions } from '@/lib/permissions';
-import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
+import { pushUrl, replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { claimHashChange } from '@/lib/samePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
 import { BUILDER_STATE_KEYS, reportTypeSurvivesBuilder, storableConfig } from './builderReportConfig';
 import { PostureReportOptionsForm } from './PostureReportOptionsForm';
@@ -814,6 +815,8 @@ export default function ReportTemplates() {
   const [typeFilter, setTypeFilter] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  /** The last read of the saved reports failed. */
+  const [readFailed, setReadFailed] = useState(false);
   const [backupRequired, setBackupRequired] = useState(false);
   // #8796: who a curated template's report is for and where it is sent —
   // Covers (W03), the single-org schedule, contacts and addresses. One value
@@ -883,6 +886,7 @@ export default function ReportTemplates() {
     const isCurrent = () => readSeq.current === seq;
     setLoading(true);
     setError(undefined);
+    setReadFailed(false);
     try {
       let next = NO_SAVED;
       for (let page = 1; page <= pages && (page === 1 || next.total > next.read); page++) {
@@ -903,7 +907,10 @@ export default function ReportTemplates() {
       }
       setSaved(next);
     } catch (err) {
-      if (isCurrent()) setError(err instanceof Error ? err.message : stableT('reports.reportTemplates.errors.loadTemplates'));
+      if (isCurrent()) {
+        setError(err instanceof Error ? err.message : stableT('reports.reportTemplates.errors.loadTemplates'));
+        setReadFailed(true);
+      }
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -930,25 +937,41 @@ export default function ReportTemplates() {
   const closeTemplate = useCallback(() => {
     const { pathname, search, hash } = window.location;
     const next = stepTo.current ?? writeHashKeys(hash, { template: null }, []);
-    if (next !== hash) replaceUrl(`${pathname}${search}${next}`);
+    stepTo.current = null;
+    replaceUrl(`${pathname}${search}${next}`);
     setLinkedId(templateInHash(next));
     setOpened(null);
     setBlankOpen(false);
   }, [setLinkedId]);
 
-  // Back and Forward close the dialog as its Cancel does. A claim, so that the
-  // address stays while the question is open or the report is being made.
+  /** The form is sending the report: as in the other dialogs, nothing closes it. */
+  const formSaving = useRef(false);
+  const noteFormSaving = useCallback((saving: boolean) => {
+    formSaving.current = saving;
+  }, []);
+
+  // Back and Forward close the dialog as its Cancel does. While it stays open
+  // (its question, or the report is being made) it gets an entry of its own
+  // again, so that the next Back is one more step on this page.
   const onScreen = useRef<{ id: string | null } | null>(null);
   onScreen.current = opened ? { id: opened.id } : blankOpen ? { id: null } : null;
   useEffect(() => claimHashChange((event) => {
     const { hash } = window.location;
     if (!onScreen.current || !cancelRef.current || templateInHash(hash) === onScreen.current.id) return false;
     seedRouterHistoryState();
-    replaceUrl(event.oldURL);
     stepTo.current = hash;
-    cancelRef.current();
-    stepTo.current = null;
+    if (!formSaving.current) cancelRef.current();
+    if (stepTo.current !== null) {
+      stepTo.current = null;
+      pushUrl(event.oldURL);
+    }
     return true;
+  }), []);
+
+  // A link that waits for its organization, or was looked for in another one, is still good after the switch.
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    const id = onScreen.current ? null : templateInHash(window.location.hash);
+    return id === null ? null : writeHashKeys('', { template: [id] }, []);
   }), []);
 
   /** The report is made: the way to it does not ask about the options. */
@@ -1359,7 +1382,7 @@ export default function ReportTemplates() {
     if (linked && linkOpens) openTemplate(linked);
   }, [linked, linkOpens, openTemplate]);
   // A saved report behind the first page.
-  const looksOn = wanted !== null && !linked && saved.page > 0 && !loading && !error && readsOn;
+  const looksOn = wanted !== null && !linked && saved.page > 0 && !loading && !readFailed && readsOn;
   useEffect(() => {
     if (looksOn) void fetchTemplates(LINK_PAGE_CAP);
   }, [looksOn, fetchTemplates]);
@@ -1567,7 +1590,7 @@ export default function ReportTemplates() {
       <Dialog
         open={builderOpen}
         // The form's own Cancel: it asks first when there are unsaved edits.
-        onClose={() => (cancelRef.current ?? closeTemplate)()}
+        onClose={() => { if (!formSaving.current) (cancelRef.current ?? closeTemplate)(); }}
         title={activeTemplate
           ? t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(activeTemplate) })
           : t('reports.reportTemplates.newReport')}
@@ -1593,6 +1616,7 @@ export default function ReportTemplates() {
                 defaultOrgId={orgTarget.orgId}
                 onSubmit={handleSubmit}
                 onCancel={closeTemplate}
+                onSavingChange={noteFormSaving}
                 cancelRef={cancelRef}
               />
             </div>

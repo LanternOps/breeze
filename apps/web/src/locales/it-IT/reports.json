@@ -1098,7 +1098,7 @@
       "useTemplate": "Usa template",
       "useTemplateTitle": "Usa {{name}}",
       "savedReport": "Report salvato",
-      "linkGone": "Impossibile aprire il modello di questo link. Potrebbe essere stato eliminato oppure non hai accesso.",
+      "linkGone": "Impossibile aprire il modello di questo link. Potrebbe essere stato eliminato, appartenere a un'altra organizzazione o non essere disponibile per te.",
       "groups": {
         "business": "Attività",
         "general": "Generale",

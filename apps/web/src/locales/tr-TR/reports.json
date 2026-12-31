@@ -1098,7 +1098,7 @@
       "useTemplate": "Şablonu kullan",
       "useTemplateTitle": "{{name}} kullanın",
       "savedReport": "Kayıtlı rapor",
-      "linkGone": "Bu bağlantıdaki şablon açılamadı. Silinmiş olabilir veya erişiminiz olmayabilir.",
+      "linkGone": "Bu bağlantıdaki şablon açılamadı. Silinmiş, başka bir kuruluşa ait veya sizin için kullanılamıyor olabilir.",
       "groups": {
         "business": "İş",
         "general": "Genel",

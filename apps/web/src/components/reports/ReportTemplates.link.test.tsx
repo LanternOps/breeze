@@ -24,6 +24,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import ReportTemplates from './ReportTemplates';
 import { navigateTo } from '@/lib/navigation';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 const signIn = (scope: string, permissions: unknown = [{ resource: '*', action: '*' }]) => {
   session.state = { user: { permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` } };
@@ -43,12 +44,13 @@ function serve(pages: Record<string, unknown>[][] = [[]], total = pages.flat().l
 }
 const at = (hash: string) => window.history.replaceState(null, '', `/reports/templates${hash}`);
 const age = () => screen.findByTestId('lifecycle-replace-age-years');
-const back = () => act(async () => {
+const step = (by: 1 | -1) => act(async () => {
   const moved = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
-  window.history.back();
+  window.history.go(by);
   await moved;
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
+const back = () => step(-1);
 /** What a reload or a closed tab asks. */
 const reloadAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 
@@ -91,6 +93,18 @@ describe('the address of the opened template', () => {
     render(<ReportTemplates />);
     expect(await age()).toHaveValue(9);
     expect(screen.queryByTestId('report-templates-link-gone')).toBeNull();
+  });
+
+  it('a list that cannot be read on is an error, not a missing template', async () => {
+    serve([[saved('s1')], [saved('s2')]], 2);
+    const read = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.includes('page=2') ? { ok: false, status: 500, json: async () => ({}) } : read(url, init)));
+    at('#template=s2');
+    render(<ReportTemplates />);
+    expect(await screen.findByText('Failed to fetch report templates')).toBeInTheDocument();
+    expect(screen.queryByTestId('report-templates-link-gone')).toBeNull();
+    expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).includes('page=2'))).toHaveLength(1);
   });
 
   it('says that a template is gone, and shows the page', async () => {
@@ -136,6 +150,18 @@ describe('the address of the opened template', () => {
   });
 });
 
+describe('an organization switch', () => {
+  it('keeps a link that is not open yet, and not one that is', async () => {
+    at('#template=elsewhere');
+    render(<ReportTemplates />);
+    await screen.findByTestId('report-templates-link-gone');
+    expect(orgSwitchKeptHash()).toBe('template=elsewhere');
+    fireEvent.click(screen.getByTestId('report-template-use-hardware_lifecycle'));
+    await age();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+});
+
 describe('leaving an opened template', () => {
   async function open() {
     render(<ReportTemplates />);
@@ -159,6 +185,46 @@ describe('leaving an opened template', () => {
     expect(window.location.hash).toBe('#template=hardware_lifecycle');
     fireEvent.click(question.getByRole('button', { name: /discard/i }));
     await waitFor(() => expect(screen.queryByTestId('lifecycle-replace-age-years')).toBeNull());
+    expect(window.location.hash).toBe('');
+  });
+
+  it('Forward opens the template again', async () => {
+    await open();
+    await back();
+    await step(1);
+    expect(await age()).toBeInTheDocument();
+  });
+
+  it('after the options were kept, Back is still a step on this page', async () => {
+    fireEvent.change(await open(), { target: { value: '8' } });
+    for (let round = 0; round < 2; round++) {
+      await back();
+      fireEvent.click(within(await screen.findByRole('dialog', { name: /discard/i })).getByRole('button', { name: /keep|cancel/i }));
+      expect(screen.getByTestId('lifecycle-replace-age-years')).toHaveValue(8);
+      expect(window.location.hash).toBe('#template=hardware_lifecycle');
+    }
+  });
+
+  it.each(['hardware_lifecycle', 'form'])('Back leaves the dialog open while the report is being made (%s)', async (kind) => {
+    serve([[saved('s1', { type: 'software_inventory' })]]);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId(`report-template-use-${kind === 'form' ? 's1' : kind}`));
+    const submit = await screen.findByTestId(kind === 'form' ? 'report-builder-submit' : 'lifecycle-create-report');
+    fetchWithAuth.mockImplementation(() => new Promise(() => undefined));
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toBeDisabled());
+    await back();
+    expect(submit).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#template=${kind === 'form' ? 's1' : kind}`);
+  });
+
+  it('Back closes the form of a template too', async () => {
+    serve([[saved('s1', { type: 'software_inventory' })]]);
+    render(<ReportTemplates />);
+    fireEvent.click(await screen.findByTestId('report-template-use-s1'));
+    await screen.findByTestId('report-builder-submit');
+    await back();
+    expect(screen.queryByTestId('report-builder-submit')).toBeNull();
     expect(window.location.hash).toBe('');
   });
 

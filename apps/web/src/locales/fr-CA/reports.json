@@ -1098,7 +1098,7 @@
       "useTemplate": "Utiliser le modèle",
       "useTemplateTitle": "Utilisez {{name}}",
       "savedReport": "Rapport enregistré",
-      "linkGone": "Impossible d’ouvrir le modèle de ce lien. Il a peut-être été supprimé, ou vous n’y avez pas accès.",
+      "linkGone": "Impossible d’ouvrir le modèle de ce lien. Il a peut-être été supprimé, appartient à une autre organisation ou ne vous est pas accessible.",
       "groups": {
         "business": "Affaires",
         "general": "Général",

@@ -1098,7 +1098,7 @@
       "useTemplate": "Usar plantilla",
       "useTemplateTitle": "Utilice {{name}}",
       "savedReport": "Informe guardado",
-      "linkGone": "No se pudo abrir la plantilla de este enlace. Es posible que se haya eliminado o que no tengas acceso a ella.",
+      "linkGone": "No se pudo abrir la plantilla de este enlace. Es posible que se haya eliminado, que pertenezca a otra organización o que no esté disponible para ti.",
       "groups": {
         "business": "Negocio",
         "general": "Otros",

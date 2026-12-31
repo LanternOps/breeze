@@ -1098,7 +1098,7 @@
       "useTemplate": "Usar modelo",
       "useTemplateTitle": "Usar {{name}}",
       "savedReport": "Relatório salvo",
-      "linkGone": "Não foi possível abrir o modelo deste link. Ele pode ter sido excluído ou você pode não ter acesso a ele.",
+      "linkGone": "Não foi possível abrir o modelo deste link. Ele pode ter sido excluído, pertencer a outra organização ou não estar disponível para você.",
       "groups": {
         "business": "Negócio",
         "general": "Geral",
