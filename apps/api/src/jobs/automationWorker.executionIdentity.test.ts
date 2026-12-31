@@ -23,7 +23,7 @@ const queueGetJob = vi.fn(async () => null);
 vi.mock('../db', () => ({
   db: { select: vi.fn() },
   withSystemDbAccessContext: <T>(fn: () => Promise<T>) => fn(),
-  runOutsideDbContext: <T>(fn: () => T) => fn(),
+  withDbTransaction: <T>(fn: () => Promise<T>) => fn(),
 }));
 
 vi.mock('../db/schema', () => ({

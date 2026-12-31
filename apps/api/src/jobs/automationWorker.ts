@@ -155,7 +155,7 @@ const runOutsideDbAccess = <T>(fn: () => T): T => {
   return typeof outside === 'function' ? outside(fn) : fn();
 };
 
-/** Devices per bulk read of maintenance settings; each read is a short transaction of its own (#1105, #1896). */
+/** Devices per bulk read of maintenance settings. */
 const MAINTENANCE_READ_CHUNK = 500;
 
 /** Check if a Drizzle/Postgres error is "relation does not exist" (42P01). */
@@ -1921,8 +1921,7 @@ async function processTriggerConfigPolicySchedule(
     const chunk = allDeviceIds.slice(i, i + MAINTENANCE_READ_CHUNK);
     // A chunk that cannot be read in bulk is read device by device below, so
     // one unreadable device does not decide for the others.
-    const settingsByDevice = await runOutsideDbAccess(() =>
-      runWithSystemDbAccess(() => resolveMaintenanceSettingsForDevices(chunk))).catch((err: unknown) => {
+    const settingsByDevice = await runInSavepoint(() => resolveMaintenanceSettingsForDevices(chunk)).catch((err: unknown) => {
       console.warn(`[AutomationWorker] Bulk maintenance read failed for ${chunk.length} devices, reading them one by one:`, err);
       return null;
     });

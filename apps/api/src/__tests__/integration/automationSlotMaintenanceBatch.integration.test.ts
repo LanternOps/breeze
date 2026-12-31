@@ -1,8 +1,7 @@
 /**
  * A scheduled automation slot reads maintenance windows in bulk: the devices it
  * runs on are the ones the one-device reader lets through, a failed read never
- * counts as no window, and each chunk is read in a transaction of its own
- * (#1105, #1896).
+ * counts as no window, and the chunks are read in the job's own transaction.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
@@ -203,7 +202,7 @@ describe('scheduled automation slot maintenance reads (real Postgres + real Redi
     expect(await targetsOf(slot)).toEqual([]);
   });
 
-  it('reads 501 devices in two chunks, each in a transaction of its own', async () => {
+  it('reads 501 devices in two chunks, in the transaction of the job', async () => {
     const t = await alertTenant();
     const ids = await manyDevices(t, 501);
     const slot = await scheduledAutomation(t, orgOwned(t));
@@ -212,13 +211,14 @@ describe('scheduled automation slot maintenance reads (real Postgres + real Redi
     await runSlot(slot, minutesAfterSlot(0));
 
     expect(await targetsOf(slot)).toEqual(ids.sort());
-    const readsPerTransaction: number[] = [];
-    const open = new Map<number, number>();
-    for (const { connection, query } of recorder.statements) {
-      if (/^\s*begin/i.test(query)) open.set(connection, readsPerTransaction.push(0) - 1);
-      else if (query.includes('"config_policy_maintenance_settings"')) readsPerTransaction[open.get(connection)!]! += 1;
-    }
     expect(reads.chunks).toEqual([500, 1]);
-    expect(readsPerTransaction.filter((n) => n > 0)).toEqual([1, 1]);
+    const { statements } = recorder;
+    const isRead = ({ query }: { query: string }) => query.includes('"config_policy_maintenance_settings"');
+    const untilLastRead = statements.slice(0, statements.map(isRead).lastIndexOf(true) + 1);
+    expect(untilLastRead.filter(isRead)).toHaveLength(2);
+    // One device at a time, this took over 2,500.
+    expect(untilLastRead.length).toBeLessThan(100);
+    expect(untilLastRead.filter(({ query }) => /^\s*begin/i.test(query))).toHaveLength(1);
+    expect(new Set(untilLastRead.map(({ connection }) => connection)).size).toBe(1);
   });
 });
