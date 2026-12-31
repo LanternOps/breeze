@@ -796,7 +796,18 @@ const dialogOf = (type: string | undefined): 'own' | 'business' | 'plain' | 'for
   return type && !reportTypeSurvivesBuilder(type) ? 'plain' : 'form';
 };
 
-const NO_SAVED: { templates: ReportTemplate[]; read: number; total: number; page: number } = { templates: [], read: 0, total: 0, page: 0 };
+type SavedList = {
+  templates: ReportTemplate[];
+  /** Rows in front of the last page that was read, and with it: more than the cards made of them, when some have none. */
+  before: number;
+  read: number;
+  total: number;
+  /** The last page that was read; 0 before the first. */
+  page: number;
+  /** The organization of the switcher for which they were read; null for all. */
+  orgId: string | null;
+};
+const NO_SAVED: SavedList = { templates: [], before: 0, read: 0, total: 0, page: 0, orgId: null };
 
 export default function ReportTemplates() {
   const { t } = useTranslation('reports');
@@ -807,9 +818,13 @@ export default function ReportTemplates() {
   const orgTarget = useReportTargetOrg();
   const jwtClaims = useJwtClaims();
   const canUseBusinessReportType = useCanUseBusinessReportType();
-  const { permissions } = usePermissions();
-  const { currentOrgId } = useOrgStore();
-  /** `read`: how many rows were read, which can be more than the cards made of them. */
+  // POST /reports asks for `reports:write`. While the grants are being read nothing is offered, and nothing refused.
+  const { permissions, can } = usePermissions();
+  const mayCreate = permissions !== undefined && can('reports', 'write');
+  const createReason = permissions !== undefined && !mayCreate ? t('reports.reportActions.locked.permission') : null;
+  const { currentOrgId, allOrgs, organizations } = useOrgStore();
+  /** False while the switcher is about to choose its organization: it names none, and nobody asked for all of them. */
+  const scopeChosen = currentOrgId !== null || allOrgs !== false || (organizations ?? []).length === 0;
   const [saved, setSaved] = useState(NO_SAVED);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -823,6 +838,8 @@ export default function ReportTemplates() {
   // for whichever curated modal is open; reset on every modal open. The
   // single-org target stays W01's page-level orgTarget.
   const [templateDelivery, setTemplateDelivery] = useState<TemplateDeliveryValue>(() => initialTemplateDelivery(undefined));
+  /** An address in the field of the dialog that is not added yet. */
+  const [emailText, setEmailText] = useState('');
   const [seriesScheduleMissing, setSeriesScheduleMissing] = useState(false);
   const [lifecycleOptions, setLifecycleOptions] = useState<HardwareLifecycleOptions>(DEFAULT_HARDWARE_LIFECYCLE_OPTIONS);
   const [threatOptions, setThreatOptions] = useState<ThreatDetectionOptions>(DEFAULT_THREAT_DETECTION_OPTIONS);
@@ -880,16 +897,22 @@ export default function ReportTemplates() {
   const [createLost, setCreateLost] = useState(false);
 
   const readSeq = useRef(0);
-  /** Reads the first `pages` pages: a deleted report moves the ones behind it, so a page alone could skip one. */
-  const fetchTemplates = useCallback(async (pages = 1) => {
+  /**
+   * Reads the saved reports up to page `toPage`: from the start, or on from a
+   * list that is shown (`from`). That one begins with its last page again: a
+   * report that was deleted since moves the ones behind it over the border. What
+   * it read stays when a later page fails, and it ends as soon as `enough`.
+   */
+  const fetchTemplates = useCallback(async (toPage = 1, from?: SavedList, enough?: (list: SavedList) => boolean) => {
     const seq = ++readSeq.current;
     const isCurrent = () => readSeq.current === seq;
     setLoading(true);
     setError(undefined);
     setReadFailed(false);
     try {
-      let next = NO_SAVED;
-      for (let page = 1; page <= pages && (page === 1 || next.total > next.read); page++) {
+      const firstPage = from?.page || 1;
+      let next = from ?? { ...NO_SAVED, orgId: currentOrgId };
+      for (let page = firstPage; page <= toPage && (page === firstPage || next.total > next.read); page++) {
         const response = await fetchWithAuth(page === 1 ? '/reports/templates' : `/reports/templates?page=${page}`);
         if (!response.ok) {
           throw new Error(stableT('reports.reportTemplates.errors.fetchTemplates'));
@@ -897,15 +920,20 @@ export default function ReportTemplates() {
         const data = await response.json();
         if (!isCurrent()) return;
         const items = asList<TemplateApiItem>(data, 'templates');
-        const read = next.read + items.length;
+        const before = page === next.page ? next.before : next.read;
+        const read = before + items.length;
         next = {
           templates: withoutRepeats([...next.templates, ...savedTemplates(items)]),
+          before,
           read,
           total: Math.max(Number(data?.pagination?.total ?? 0), read),
           page,
+          orgId: next.orgId,
         };
+        if (from) setSaved(next);
+        if (enough?.(next)) break;
       }
-      setSaved(next);
+      if (!from) setSaved(next);
     } catch (err) {
       if (isCurrent()) {
         setError(err instanceof Error ? err.message : stableT('reports.reportTemplates.errors.loadTemplates'));
@@ -914,13 +942,13 @@ export default function ReportTemplates() {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [stableT]);
+  }, [stableT, currentOrgId]);
 
   // The reports of the organization before leave with it, and its late answer is dropped.
   useEffect(() => {
     setSaved(NO_SAVED);
     void fetchTemplates();
-  }, [fetchTemplates, currentOrgId]);
+  }, [fetchTemplates]);
 
   const actions = useReportActions<ActionableReport>({
     onGenerated: () => {},
@@ -946,9 +974,31 @@ export default function ReportTemplates() {
 
   /** The form is sending the report: as in the other dialogs, nothing closes it. */
   const formSaving = useRef(false);
+  /** The form that is open has sent its report, with success or not. */
+  const formSent = useRef(false);
   const noteFormSaving = useCallback((saving: boolean) => {
     formSaving.current = saving;
+    if (saving) formSent.current = true;
   }, []);
+
+  /** Before the page leaves for the report that was made: Back must not open the filled dialog again. */
+  const dropTemplate = useCallback(() => {
+    const { pathname, search, hash } = window.location;
+    const next = writeHashKeys(hash, { template: null }, []);
+    if (next !== hash) replaceUrl(`${pathname}${search}${next}`);
+  }, []);
+
+  // The form leaves by itself after a multi-org report and after contacts that
+  // could not be stored. That way has no link behind it; a link that the person
+  // clicks, Back and the way to the login keep the template in the address.
+  useEffect(() => {
+    const onLeave = (event: Event) => {
+      const { sourceElement, navigationType } = event as Event & { sourceElement?: Element; navigationType?: string };
+      if (formSent.current && !sourceElement && navigationType === 'push') dropTemplate();
+    };
+    document.addEventListener('astro:before-preparation', onLeave);
+    return () => document.removeEventListener('astro:before-preparation', onLeave);
+  }, [dropTemplate]);
 
   // Back and Forward close the dialog as its Cancel does. While it stays open
   // (its question, or the report is being made) it gets an entry of its own
@@ -975,7 +1025,10 @@ export default function ReportTemplates() {
   }), []);
 
   /** The report is made: the way to it does not ask about the options. */
-  const leaveFinished = () => flushSync(() => setFinished(true));
+  const leaveFinished = () => {
+    flushSync(() => setFinished(true));
+    dropTemplate();
+  };
 
   // Reports whose type the freeform builder would downgrade are saved directly
   // with their true type instead of being routed through it.
@@ -1127,6 +1180,8 @@ export default function ReportTemplates() {
       }
       setOpened(template);
       setFinished(false);
+      setEmailText('');
+      formSent.current = false;
       setTemplateDelivery(initialTemplateDelivery(template.defaults.schedule));
       setSeriesScheduleMissing(false);
       setCreateLost(false);
@@ -1288,9 +1343,10 @@ export default function ReportTemplates() {
     optionsForm: (cancel: () => void) => ReactNode,
   ) => (
     <TemplateDialog
+      key={template.id}
       testId={`template-modal-${template.defaults.type}`}
       title={t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(template) })}
-      values={[options, templateDelivery]}
+      values={[options, templateDelivery, emailText]}
       busy={creatingId === template.id}
       lost={createLost}
       onContinue={() => setCreateLost(false)}
@@ -1308,6 +1364,7 @@ export default function ReportTemplates() {
               setTemplateDelivery(next);
               if (next.seriesSchedule) setSeriesScheduleMissing(false);
             }}
+            onEmailText={setEmailText}
             orgTarget={orgTarget}
             seriesScheduleMissing={seriesScheduleMissing}
           />
@@ -1335,8 +1392,9 @@ export default function ReportTemplates() {
   }, [activeTemplate, orgTarget.orgId]);
 
   const handleSubmit = useCallback(() => {
+    dropTemplate();
     void navigateTo('/reports');
-  }, []);
+  }, [dropTemplate]);
 
   const getReportTypeLabel = (type: string) => t(/* i18n-dynamic */ `reports.reportTemplates.reportTypes.${type}`);
   const getScheduleLabel = (schedule: ReportSchedule) => t(/* i18n-dynamic */ `reports.reportTemplates.schedules.${schedule}`);
@@ -1371,20 +1429,29 @@ export default function ReportTemplates() {
 
   // The template of the address, until it is on screen.
   const wanted = opened || blankOpen ? null : linkedId;
-  const linked = defaultTemplates.find(template => template.id === wanted) ?? saved.templates.find(template => template.id === wanted);
+  const wantedNow = useRef(wanted);
+  wantedNow.current = wanted;
+  // Only a list of the present choice says what is there: the one before is on screen until the next is read.
+  const listIsCurrent = saved.page > 0 && saved.orgId === currentOrgId && scopeChosen;
+  const linked = defaultTemplates.find(template => template.id === wanted)
+    ?? (listIsCurrent ? saved.templates.find(template => template.id === wanted) : undefined);
   // What the reader may use is known with their permissions, and for a business template with their token.
   const accessKnown = permissions !== undefined && (jwtClaims.status === 'resolved' || !isBusinessReportType(linked?.defaults.type));
-  const orgKnown = !orgTarget.pending && (jwtClaims.status === 'resolved' || !orgTarget.missing);
+  const orgKnown = !orgTarget.pending && scopeChosen && (jwtClaims.status === 'resolved' || !orgTarget.missing);
   const readsOn = saved.total > saved.read && saved.page < LINK_PAGE_CAP;
-  const linkFailed = wanted !== null && (linked ? accessKnown && !mayUse(linked) : saved.page > 0 && !loading && !readsOn);
-  const linkOpens = linked !== undefined && accessKnown && mayUse(linked) && orgKnown;
+  const linkFailed = wanted !== null && (linked ? accessKnown && !mayUse(linked) : listIsCurrent && !loading && !readFailed && !readsOn);
+  const linkOpens = linked !== undefined && accessKnown && mayCreate && mayUse(linked) && orgKnown;
   useEffect(() => {
     if (linked && linkOpens) openTemplate(linked);
   }, [linked, linkOpens, openTemplate]);
-  // A saved report behind the first page.
-  const looksOn = wanted !== null && !linked && saved.page > 0 && !loading && !readFailed && readsOn;
+  // A saved report behind the pages that are loaded.
+  const savedNow = useRef(saved);
+  savedNow.current = saved;
+  const looksOn = wanted !== null && !linked && createReason === null && listIsCurrent && !loading && !readFailed && readsOn;
   useEffect(() => {
-    if (looksOn) void fetchTemplates(LINK_PAGE_CAP);
+    if (!looksOn) return;
+    void fetchTemplates(LINK_PAGE_CAP, savedNow.current, ({ templates }) =>
+      wantedNow.current === null || templates.some(template => template.id === wantedNow.current));
   }, [looksOn, fetchTemplates]);
 
   const nothingFound = businessTemplates.length + generalTemplates.length + shownSaved.length === 0;
@@ -1466,7 +1533,8 @@ export default function ReportTemplates() {
             type="button"
             data-testid={`report-template-use-${template.id}`}
             onClick={() => handleUseTemplate(template)}
-            disabled={creatingId === template.id}
+            disabled={!mayCreate || creatingId === template.id}
+            title={createReason ?? undefined}
             className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {creatingId === template.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -1494,7 +1562,10 @@ export default function ReportTemplates() {
             <button
               type="button"
               onClick={() => setBlankOpen(true)}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+              disabled={!mayCreate}
+              title={createReason ?? undefined}
+              data-testid="report-templates-new"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
               {t('reports.reportTemplates.newReport')}
@@ -1524,9 +1595,9 @@ export default function ReportTemplates() {
         </div>
       )}
 
-      {linkFailed && (
+      {(linkFailed || (wanted !== null && createReason)) && (
         <p role="status" data-testid="report-templates-link-gone" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-          {t('reports.reportTemplates.linkGone')}
+          {createReason ?? t('reports.reportTemplates.linkGone')}
         </p>
       )}
 
@@ -1580,7 +1651,7 @@ export default function ReportTemplates() {
             shown={saved.read}
             total={saved.total}
             loading={loading}
-            onLoadMore={() => void fetchTemplates(saved.page + 1)}
+            onLoadMore={() => void fetchTemplates(saved.page + 1, saved)}
             note={words || typeFilter ? t('reports.reportTemplates.searchOnShown') : undefined}
             testId="report-templates-cut"
           />
@@ -1737,6 +1808,7 @@ export default function ReportTemplates() {
 
       {businessTemplate && (
         <TemplateDialog
+          key={businessTemplate.id}
           testId="business-report-options-modal"
           title={t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(businessTemplate) })}
           values={[ownerScope, ticketSlaOptions, technicianTimeOptions, arAgingOptions, aiUsageOptions, mrrRenewalsOptions, quoteWinRateOptions, clientProfitabilityOptions]}

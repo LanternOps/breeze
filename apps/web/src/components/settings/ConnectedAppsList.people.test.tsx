@@ -92,6 +92,13 @@ describe('the people of a connected app', () => {
     expect(dialog.getByText(/used by Person 1, Person 2,? and Person 3\..*stops within 10 minutes.*must authorize it again/)).toBeInTheDocument();
   });
 
+  it('the question speaks of one person when it is one', async () => {
+    await show(usedBy('a', people(1)));
+    const text = (await ask('App a')).getByText(/used by Person 1\./);
+    expect(text).toHaveTextContent('this person must authorize it again');
+    expect(text).not.toHaveTextContent('each of them');
+  });
+
   it.each([
     ['many', usedBy('a', people(6)), /6 people use it/],
     ['more than the server named', usedBy('a', people(2), 3), /3 people use it/],

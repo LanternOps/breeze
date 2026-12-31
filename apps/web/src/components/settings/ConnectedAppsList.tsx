@@ -211,7 +211,7 @@ export default function ConnectedAppsList() {
     }
     const names = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' })
       .format(people.labels.map(({ label }) => label));
-    return t('connectedAppsList.revokeConfirmPeople', { name, people: names });
+    return t('connectedAppsList.revokeConfirmPeople', { name, people: names, count: people.count });
   };
 
   if (status.kind === 'loading') {
