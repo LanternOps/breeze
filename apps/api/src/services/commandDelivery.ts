@@ -10,7 +10,11 @@ import { backupSnapshots, devices, scriptExecutions } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { BROKERED_READ_COMMAND_TYPES, deliverBrokeredReadCommand } from './backupStorageSessions';
 import { RECOVERY_INTEGRITY_COMMAND_TYPES, deliverRecoveryCommandIntegrity } from './backupRecoveryCommandIntegrity';
-import { expireRefusedClaimedCommandDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
+import {
+  expireRefusedClaimedCommandDelivery,
+  releaseClaimedCommandDelivery,
+  type ClaimReleaseContext,
+} from './commandDispatch';
 import {
   agentSupportsInstallScripts,
   agentUpdateRequiredInstallMessage,
@@ -316,7 +320,7 @@ export async function prepareClaimedCommandsForDelivery(
         // silently stranding the command as `sent`.
         throw new Error('claimed command row has no executedAt — cannot release');
       }
-      await releaseClaimedCommandDelivery(cmd.id, cmd.executedAt);
+      await releaseClaimedCommandDelivery(cmd.id, cmd.executedAt, 'same_transaction');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error(
@@ -397,13 +401,14 @@ async function expireRefusedClaim(
   commandId: string,
   type: string,
   claimedAt: Date | null,
+  context: ClaimReleaseContext,
   reason: string,
 ): Promise<void> {
   try {
     if (!claimedAt) {
       throw new Error('claimed command row has no executedAt — cannot expire');
     }
-    await expireRefusedClaimedCommandDelivery(commandId, claimedAt, reason);
+    await expireRefusedClaimedCommandDelivery(commandId, claimedAt, context, reason);
   } catch (expireErr) {
     const expireMessage = expireErr instanceof Error ? expireErr.message : String(expireErr);
     console.error(
@@ -434,6 +439,7 @@ async function releaseDeferredClaim(
   commandId: string,
   type: string,
   claimedAt: Date | null,
+  context: ClaimReleaseContext,
   reason: string,
 ): Promise<void> {
   console.warn('[commandDelivery] delivery deferred; releasing the row for a later attempt', {
@@ -445,7 +451,7 @@ async function releaseDeferredClaim(
     if (!claimedAt) {
       throw new Error('claimed command row has no executedAt — cannot release');
     }
-    await releaseClaimedCommandDelivery(commandId, claimedAt, reason);
+    await releaseClaimedCommandDelivery(commandId, claimedAt, context, reason);
   } catch (releaseErr) {
     const releaseMessage = releaseErr instanceof Error ? releaseErr.message : String(releaseErr);
     console.error(
@@ -559,11 +565,11 @@ async function refreshClaimedCommandPayloads(
           type: cmd.type,
           reason: message,
         });
-        await expireRefusedClaim(cmd.id, cmd.type, cmd.executedAt, message);
+        await expireRefusedClaim(cmd.id, cmd.type, cmd.executedAt, 'same_transaction', message);
         continue;
       }
       if (isCommandDeliveryDeferral(err)) {
-        await releaseDeferredClaim(cmd.id, cmd.type, cmd.executedAt, message);
+        await releaseDeferredClaim(cmd.id, cmd.type, cmd.executedAt, 'same_transaction', message);
         continue;
       }
       console.error(
@@ -574,7 +580,7 @@ async function refreshClaimedCommandPayloads(
         if (!cmd.executedAt) {
           throw new Error('claimed command row has no executedAt — cannot release');
         }
-        await releaseClaimedCommandDelivery(cmd.id, cmd.executedAt, DELIVERY_PREPARATION_FAILED_MESSAGE);
+        await releaseClaimedCommandDelivery(cmd.id, cmd.executedAt, 'same_transaction', DELIVERY_PREPARATION_FAILED_MESSAGE);
       } catch (releaseErr) {
         const releaseMessage = releaseErr instanceof Error ? releaseErr.message : String(releaseErr);
         console.error(
@@ -610,6 +616,8 @@ export async function refreshClaimedPayloadForPush(
 ): Promise<PushRefreshOutcome> {
   const refresher = refresherForClaimedPayload(type, payload);
   if (!refresher) return { ok: true, payload };
+  // Inside a held transaction the claim joined it, so that transaction still holds the command.
+  const releaseContext: ClaimReleaseContext = hasDbAccessContext() ? 'same_transaction' : 'later';
   try {
     return { ok: true, payload: await runRefresher(refresher, payload, ctx) };
   } catch (err) {
@@ -620,13 +628,13 @@ export async function refreshClaimedPayloadForPush(
         type,
         reason: message,
       });
-      await expireRefusedClaim(ctx.commandId, type, ctx.claimedAt, message);
+      await expireRefusedClaim(ctx.commandId, type, ctx.claimedAt, releaseContext, message);
       return { ok: false, refusal: message };
     }
     if (isCommandDeliveryDeferral(err)) {
       // Released here with its reason, so the caller's own release is a 0-row
       // no-op; the next claim tries again.
-      await releaseDeferredClaim(ctx.commandId, type, ctx.claimedAt, message);
+      await releaseDeferredClaim(ctx.commandId, type, ctx.claimedAt, releaseContext, message);
       return { ok: false, refusal: null };
     }
     console.error('[commandDelivery] delivery refresher failed on a direct push', {
@@ -641,7 +649,7 @@ export async function refreshClaimedPayloadForPush(
     // Released here with an operator-facing reason, so the caller's own
     // release is a 0-row no-op; the next claim tries again.
     if (ctx.claimedAt) {
-      await releaseDeferredClaim(ctx.commandId, type, ctx.claimedAt, DELIVERY_PREPARATION_FAILED_MESSAGE);
+      await releaseDeferredClaim(ctx.commandId, type, ctx.claimedAt, releaseContext, DELIVERY_PREPARATION_FAILED_MESSAGE);
     }
     return { ok: false, refusal: null };
   }

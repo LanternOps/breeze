@@ -992,7 +992,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
             deviceId: device.id,
             deliveryOutcome,
           });
-          await releaseClaimedCommandDelivery(commandId, claimed.executedAt);
+          await releaseClaimedCommandDelivery(commandId, claimed.executedAt, 'later');
         }
       } else {
         deliveryOutcome = 'claim_lost';

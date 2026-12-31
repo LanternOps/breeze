@@ -52,6 +52,8 @@ import { withStructuredAgentResult } from '../../services/agentStructuredResult'
 import {
   reconcileSoftwareInstallResult,
 } from '../../services/softwareDeploymentResult';
+import { deploymentIdOfInstall, lockInstallRowOfCommand } from '../../services/softwareInstallRowLock';
+import { retryOnTransientLockError } from '../../utils/pgErrors';
 
 import {
   ACCEPTED_COMMAND_RESULT_STATUSES,
@@ -580,7 +582,10 @@ commandsRoutes.post(
 
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
     try {
-      finalized = await withDbTransaction(async () => {
+      const finalize = (): Promise<typeof finalized> => withDbTransaction(async () => {
+        // An install's result row before its command, as every path takes them
+        // (softwareInstallRowLock.ts).
+        if (deploymentIdOfInstall(command) !== null) await lockInstallRowOfCommand(db, commandId);
         // #12714: a failed self_uninstall may be re-delivered below, which
         // reads the devices row under lock. Take that lock BEFORE the CAS,
         // in the order restore uses (devices, then the command row).
@@ -797,6 +802,10 @@ commandsRoutes.post(
         }
         return 'recorded';
       });
+      // An install that loses a lock race is stored again instead of parked.
+      finalized = await (command.type === 'software_install'
+        ? retryOnTransientLockError('agents.commandResult.finalize', finalize)
+        : finalize());
     } catch (persistErr) {
       // The savepoint rolled back: the CAS and any partial persistence are
       // gone and the request transaction is usable again. Park the row as

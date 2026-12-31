@@ -338,7 +338,7 @@ async function pushCommittedPamCommand(agentId: string | null, command: AgentCom
     // since); `agentId` above only decides whether a claim is worth taking.
     const outcome = await dispatchCommandToAgent(claim.agentId, command, { recordUnder: claim.recordUnder });
     if (outcome.status === 'sent' || outcome.status === 'indeterminate') return;
-    await releaseClaimedCommandDelivery(command.id, claim.executedAt);
+    await releaseClaimedCommandDelivery(command.id, claim.executedAt, 'later');
   } catch (error) {
     // Persisted work remains recoverable by heartbeat/reaper. A thrown send may
     // already have reached the agent, so never release an uncertain claim.

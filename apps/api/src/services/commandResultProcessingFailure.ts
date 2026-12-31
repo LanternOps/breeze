@@ -5,6 +5,7 @@ import {
   RESULT_PROCESSING_FAILED_RESULT_STATUS,
   commandAcceptsAgentResultCondition,
 } from './commandResultAcceptance';
+import { lockInstallRowOfCommand } from './softwareInstallRowLock';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import type { CommandCallerIncarnation } from './commandIncarnation';
 
@@ -57,6 +58,8 @@ export async function markCommandResultProcessingFailed(input: {
 }): Promise<boolean> {
   const failedAt = input.failedAt ?? new Date();
   const agentError = input.storedResult.error;
+  // An install's result row before its command (softwareInstallRowLock.ts).
+  await lockInstallRowOfCommand(db, input.commandId);
   const rows = await db
     .update(deviceCommands)
     .set({

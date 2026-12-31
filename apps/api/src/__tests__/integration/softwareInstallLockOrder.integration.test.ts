@@ -14,7 +14,7 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
@@ -26,9 +26,10 @@ import {
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { lockInstallRowOfCommand, lockInstallRowsOfCommands } from '../../services/softwareInstallRowLock';
-import { pgErrorCode } from '../../utils/pgErrors';
 import { deviceAgentId } from './db-utils';
-import { waitForLockWaiter } from './helpers/lockWaiters';
+import {
+  commandOf, endOpenPaths, endsWhileHeld, endsWithoutWaiting, holdOpen, isHeld, rowOf, started, startUntilItWaits,
+} from './helpers/heldLocks';
 import {
   createPolicyWindowDeployment, seedWindowOrganizations, type PolicyWindowRow, type WindowOrganization,
 } from './policyWindowDeployment.fixtures';
@@ -49,13 +50,7 @@ beforeEach(async () => {
   ({ partnerId, first, second } = await seedWindowOrganizations());
 });
 
-/** What a test has left open: the gates are opened first, then every path ends, whatever became of the test. */
-const gates: Array<() => void> = [];
-const started: Promise<unknown>[] = [];
-afterEach(async () => {
-  for (const open of gates.splice(0)) open();
-  await Promise.allSettled(started.splice(0));
-});
+afterEach(endOpenPaths);
 
 type Install = PolicyWindowRow & { commandId: string; deploymentId: string };
 
@@ -63,9 +58,6 @@ const command = async (id: string) => (await getTestDb().select().from(deviceCom
 const result = async (id: string) => (await getTestDb().select().from(deploymentResults).where(eq(deploymentResults.id, id)))[0]!;
 const setCommand = (id: string, set: Partial<typeof deviceCommands.$inferInsert>) =>
   getTestDb().update(deviceCommands).set(set).where(eq(deviceCommands.id, id));
-
-const rowOf = (id: string) => sql`SELECT id FROM deployment_results WHERE id = ${id}::uuid`;
-const commandOf = (id: string) => sql`SELECT id FROM device_commands WHERE id = ${id}::uuid`;
 
 async function installs(state: 'queued' | 'handed_over', count = 1): Promise<Install[]> {
   const { deploymentId, rows } = await createPolicyWindowDeployment({ org: first, rows: Array.from({ length: count }, () => state) });
@@ -109,80 +101,6 @@ async function reaperRun(): Promise<Record<string, number>> {
   const counts = await runStaleCommandReaperCycle();
   expect(Object.entries(counts).filter(([, count]) => count < 0)).toEqual([]);
   return counts;
-}
-
-/**
- * The answer of `path`, which must end without waiting for a lock. On a wait it
- * throws at once; the path is then waited for at the end of the test, when every
- * lock has been given back.
- */
-async function endsWithoutWaiting<T>(path: () => Promise<T>): Promise<T> {
-  const stop = new AbortController();
-  const running = path();
-  started.push(running);
-  running.catch(() => undefined);
-  const waits = waitForLockWaiter('the path', stop.signal).then(async () => {
-    const waiting = await getTestDb().execute<{ query: string }>(sql`
-      SELECT query FROM pg_catalog.pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0`);
-    throw new Error(`the path waits for a lock: ${waiting.map(({ query }) => query).join('; ')}`);
-  });
-  waits.catch(() => undefined);
-  try {
-    return await Promise.race([running, waits]);
-  } finally {
-    stop.abort();
-  }
-}
-
-/** Starts `path` and returns when it waits for a lock. Throws when it ends before that. */
-async function startUntilItWaits<T>(path: () => Promise<T>): Promise<Promise<T>[]> {
-  const stop = new AbortController();
-  const running = path();
-  started.push(running);
-  const waits = waitForLockWaiter('the path', stop.signal);
-  waits.catch(() => undefined);
-  try {
-    await Promise.race([waits, running.then(() => { throw new Error('the path ended without waiting for a lock'); })]);
-    return [running];
-  } finally {
-    stop.abort();
-  }
-}
-
-/** {@link endsWithoutWaiting} while this connection holds what `held` selects. */
-const endsWhileHeld = <T>(held: SQL, path: () => Promise<T>): Promise<T> =>
-  getTestDb().transaction(async (tx) => {
-    expect(await tx.execute(sql`${held} FOR UPDATE`)).toHaveLength(1);
-    return endsWithoutWaiting(path);
-  });
-
-/** Runs `path` in a transaction that stays open, with all its locks, until `release` or the end of the test. */
-async function holdOpen<T>(path: () => Promise<T>): Promise<{ value: T; release: () => Promise<void> }> {
-  let open!: () => void;
-  const gate = new Promise<void>((resolve) => { open = resolve; });
-  let done!: (value: T) => void;
-  const reached = new Promise<T>((resolve) => { done = resolve; });
-  const ended = withSystemDbAccessContext(async () => {
-    done(await path());
-    await gate;
-  });
-  const release = async () => { open(); await ended; };
-  gates.push(open);
-  started.push(ended);
-  ended.catch(() => undefined);
-  const value = await Promise.race([reached, ended.then((): never => { throw new Error('the transaction ended early'); })]);
-  return { value, release };
-}
-
-/** Whether another connection holds what `row` selects. */
-async function isHeld(row: SQL): Promise<boolean> {
-  try {
-    expect(await getTestDb().transaction((tx) => tx.execute(sql`${row} FOR UPDATE NOWAIT`))).toHaveLength(1);
-    return false;
-  } catch (err) {
-    if (pgErrorCode(err) === '55P03') return true;
-    throw err;
-  }
 }
 
 describe('the row of an install', () => {

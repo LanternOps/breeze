@@ -518,10 +518,12 @@ async function deliverPreparedDeviceCommand(
   // reaper's EXECUTION clock times it out (`no response from agent`), which is
   // recoverable; throwing here would 500 a request whose write already
   // committed.
+  // Inside a held transaction the claim joined it, so that transaction still holds the command.
+  const releaseContext = getCurrentDbAccessContext() ? 'same_transaction' : 'later';
   try {
     // A savepoint when a context is held: the caller's transaction also holds
     // the queued command, so a failed release must not fail its commit (#11225).
-    await withSystemDbAccessContextIsolated(() => releaseClaimedCommandDelivery(command.id, claimed.executedAt));
+    await withSystemDbAccessContextIsolated(() => releaseClaimedCommandDelivery(command.id, claimed.executedAt, releaseContext));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(

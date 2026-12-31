@@ -691,7 +691,7 @@ export async function dispatchWake(
     }
     if (result !== 'delivered') {
       await closeAttemptUnlessSeveral();
-      await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+      await releaseClaimedCommandDelivery(command.id, claimed.executedAt, 'later');
       return {
         ok: false,
         code: 'WS_SEND_FAILED',

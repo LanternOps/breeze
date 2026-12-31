@@ -15,6 +15,7 @@ import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDe
 import { claimOrder, holdBehindOlder } from './commandOlderInFlight';
 import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
+import { lockInstallRowOfCommand } from './softwareInstallRowLock';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { agentRunsPamCleanup } from './pamAgentCapability';
@@ -306,6 +307,16 @@ export async function countInFlightCommandsForDevice(
 }
 
 /**
+ * Where a claimed command is given back.
+ * - `same_transaction`: the claim is not committed yet, so its transaction holds
+ *   the command and no other one can close it. The result row of an install must
+ *   not be waited for here.
+ * - `later`: the claim committed before. The row of an install is locked first
+ *   (softwareInstallRowLock.ts).
+ */
+export type ClaimReleaseContext = 'same_transaction' | 'later';
+
+/**
  * Put a claimed-but-undelivered command back to `pending`. Keyed on
  * `(id, status='sent', executedAt=<claim ts>)` so a stale release can never
  * clobber a newer claim or resurrect a terminal command (0-row no-op is the
@@ -323,10 +334,12 @@ export async function countInFlightCommandsForDevice(
 export async function releaseClaimedCommandDelivery(
   commandId: string,
   executedAt: Date,
+  context: ClaimReleaseContext,
   /** Why delivery was deferred, kept on the row for the stale reaper to report. */
   deferral?: string,
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
+    if (context === 'later') await lockInstallRowOfCommand(db, commandId);
     const released = await db
       .update(deviceCommands)
       .set(
@@ -367,9 +380,11 @@ export async function releaseClaimedCommandDelivery(
 export async function expireRefusedClaimedCommandDelivery(
   commandId: string,
   executedAt: Date,
+  context: ClaimReleaseContext,
   reason: string,
 ): Promise<void> {
   await withSystemDbAccessContext(async () => {
+    if (context === 'later') await lockInstallRowOfCommand(db, commandId);
     const released = await db
       .update(deviceCommands)
       .set({
@@ -721,7 +736,7 @@ async function recordClaimedDeliveries(
     );
     return claimed;
   } catch { // counted and logged there
-    for (const { id, executedAt } of claimed) await releaseClaimedCommandDelivery(id, executedAt!);
+    for (const { id, executedAt } of claimed) await releaseClaimedCommandDelivery(id, executedAt!, 'same_transaction');
     return [];
   }
 }

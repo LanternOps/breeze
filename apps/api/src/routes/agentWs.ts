@@ -134,6 +134,8 @@ import { resolvePendingAgentCommand } from '../services/agentCommandAwait';
 import {
   reconcileSoftwareInstallResult,
 } from '../services/softwareDeploymentResult';
+import { deploymentIdOfInstall, lockInstallRowOfCommand } from '../services/softwareInstallRowLock';
+import { retryOnTransientLockError } from '../utils/pgErrors';
 import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
 import { BoundedTtlMap } from '../utils/boundedTtlMap';
 import {
@@ -3047,7 +3049,10 @@ async function processCommandResult(
     // #12502: queue work the handler owes once the finalize transaction commits.
     let afterCommit: CommandResultAfterCommit | undefined;
     try {
-      finalized = await runWithAgentOrgDbAccess('agentWs.commandResult.finalize', orgId, partnerId, async () => {
+      const finalize = (): Promise<typeof finalized> => runWithAgentOrgDbAccess('agentWs.commandResult.finalize', orgId, partnerId, async () => {
+        // An install's result row before its command, as every path takes them
+        // (softwareInstallRowLock.ts).
+        if (deploymentIdOfInstall(finalizedCommand) !== null) await lockInstallRowOfCommand(db, result.commandId);
         await lockDeviceForAuditApplyResult(finalizedCommand, normalizedResult.status);
         const updatedCommands = await dbWriteExpectingRows(
           'device_commands.ws_result_terminal_cas',
@@ -3149,6 +3154,10 @@ async function processCommandResult(
         }
         return 'recorded';
       });
+      // An install that loses a lock race is stored again instead of parked.
+      finalized = await (finalizedCommand.type === 'software_install'
+        ? retryOnTransientLockError('agentWs.commandResult.finalize', finalize)
+        : finalize());
     } catch (persistErr) {
       // The transaction rolled back: the CAS and any partial persistence are
       // gone, so the row still holds its pre-result state. Park it as failed +

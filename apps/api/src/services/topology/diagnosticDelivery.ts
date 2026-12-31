@@ -63,7 +63,7 @@ export const deliverTopologyDiagnosticCommand: TopologyDiagnosticDelivery = asyn
   if (disposition === 'not_delivered') {
     // Put the row back so the heartbeat leg can still pick it up.
     await withSystemDbAccessContext(
-      () => releaseClaimedCommandDelivery(input.commandId, claimed.executedAt),
+      () => releaseClaimedCommandDelivery(input.commandId, claimed.executedAt, 'later'),
       'topology diagnostic socket delivery release',
     );
     return false;

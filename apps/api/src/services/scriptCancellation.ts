@@ -578,7 +578,7 @@ export async function deliverCancelCommand(
 
   // Release rather than strand as `sent`: otherwise the eventual reaper timeout
   // misattributes a server-side send failure to agent unreachability.
-  await releaseClaimedCommandDelivery(cancelCommandId, claimed.executedAt);
+  await releaseClaimedCommandDelivery(cancelCommandId, claimed.executedAt, 'later');
   console.warn('[scriptCancellation] failed to deliver script_cancel to a connected agent', {
     cancelCommandId,
     deviceId,

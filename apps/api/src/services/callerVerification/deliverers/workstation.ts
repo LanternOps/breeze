@@ -187,7 +187,7 @@ export async function deliverWorkstation(verificationId: string): Promise<void> 
   // finds it. The next claim looks at the verification again (`partitionClaimable`).
   const ended = await system(async () => {
     const [verification] = await db.select({ status: v.status }).from(v).where(eq(v.id, verificationId)).limit(1).for('update');
-    await releaseClaimedCommandDelivery(row.commandId, claim.executedAt);
+    await releaseClaimedCommandDelivery(row.commandId, claim.executedAt, 'later');
     if (verification?.status === 'pending') return false;
     await withdrawCommand(row.commandId, `caller_verification_${verification?.status ?? 'deleted'}`);
     return true;

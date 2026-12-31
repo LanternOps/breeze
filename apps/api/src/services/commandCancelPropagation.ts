@@ -5,6 +5,8 @@ import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
 import { threatDetailsWithActionFailure } from './threatActions';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
+import { CommandTypes } from './commandTypes';
+import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
 import { captureException } from './sentry';
 import { PG_UUID_REGEX } from '../utils/uuid';
 // Type-only: this module stays a leaf at runtime (see the header comment).
@@ -122,6 +124,10 @@ export async function propagateCancelledDeviceCommands(
  * sweep rather than flipped without its payload; only rows the UPDATE returns
  * get hooks (a row that lost a race to a concurrent claim is not ours).
  *
+ * A `software_install` that is queued while this runs, and whose result row
+ * another transaction holds, is left as it is and not returned: the next sweep
+ * takes it.
+ *
  * Failure semantics (`isolateFailures`):
  *  - `false` (default inside a caller transaction): a hook failure propagates
  *    and rolls the cancel back, atomic with the caller (single user cancel,
@@ -157,6 +163,14 @@ export async function cancelDeviceCommands(params: {
     params.isolateFailures ??
     (params.executor === undefined && getCurrentDbAccessContext() === undefined);
 
+  // The result rows of the installs before any command (softwareInstallRowLock.ts):
+  // read them without a lock, then lock all their rows in one statement.
+  const installs = await executor
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(params.where, eq(deviceCommands.type, CommandTypes.SOFTWARE_INSTALL)));
+  const rowLocks = await lockInstallRowsOfCommands(executor, installs.map(({ id }) => id));
+
   // Read type + payload BEFORE the UPDATE: `terminalPayloadErasureSet()` nulls
   // the payload, `returning()` reflects post-update values, and the hooks key on
   // `payload.executionId` / `batchId` / `runId`.
@@ -165,8 +179,12 @@ export async function cancelDeviceCommands(params: {
     .from(deviceCommands)
     .where(params.where)
     .for('update');
-  if (before.length === 0) return [];
-  const beforeById = new Map(before.map((row) => [row.id, row]));
+  // An install queued since the first read: its command is held now, so its row
+  // is taken without waiting. A busy one keeps its command, for the next sweep.
+  const unlocked = before.filter((row) => deploymentIdOfInstall(row) !== null && rowLocks.get(row.id)?.kind !== 'locked');
+  const lateLocks = await lockInstallRowsOfCommands(executor, unlocked.map(({ id }) => id), { skipLocked: true });
+  const beforeById = new Map(before.filter(({ id }) => lateLocks.get(id)?.kind !== 'busy').map((row) => [row.id, row]));
+  if (beforeById.size === 0) return [];
 
   const flipped = await executor
     .update(deviceCommands)

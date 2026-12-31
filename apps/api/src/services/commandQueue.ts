@@ -483,7 +483,7 @@ export async function rearmIdempotentCommandForDelivery(input: {
     return { delivered: false, reason: 'delivery_indeterminate' };
   }
   await withSystemDbAccessContext(() =>
-    releaseClaimedCommandDelivery(input.commandId, claimed.executedAt),
+    releaseClaimedCommandDelivery(input.commandId, claimed.executedAt, 'later'),
   );
   return { delivered: false, reason: 'delivery_failed' };
 }
@@ -2103,7 +2103,7 @@ async function claimAndPushCommand(
       }
     }
     if (disposition === 'not_delivered') {
-      await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+      await releaseClaimedCommandDelivery(command.id, claimed.executedAt, 'later');
       console.warn('[commandQueue] dispatch did not deliver; claim released', {
         commandId: command.id,
         deviceId,

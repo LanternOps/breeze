@@ -32,6 +32,7 @@ import { dispatchWake, type WakeFailure, type WakeFailureCode, type WakePrepared
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
 import type { QueuedCommand } from '../../services/commandQueue';
 import { terminalPayloadErasureSet } from '../../services/sensitiveCommandPayload';
+import { deploymentIdOfInstall, lockInstallRowOfCommand } from '../../services/softwareInstallRowLock';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from '../../services/partnerTrust.commands';
@@ -1418,6 +1419,9 @@ commandsRoutes.post(
         const eligibleAt = new Date(startedAt.getTime() + MARK_FAILED_MIN_AGE_MS);
         return { kind: 'too_recent' as const, eligibleAt };
       }
+
+      // An install's result row before its command; the propagation below writes the row in this transaction.
+      if (deploymentIdOfInstall(existing) !== null) await lockInstallRowOfCommand(tx, commandId);
 
       const ageMs = now - startedAt.getTime();
       const errorMsg = `Marked failed by an operator: no response from agent after ${Math.floor(ageMs / 60000)} minutes`;
