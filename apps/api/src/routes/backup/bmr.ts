@@ -70,6 +70,7 @@ import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
 import { rateLimiter, refundRateLimitEntries } from '../../services/rate-limit';
 import { getRedis } from '../../services/redis';
 import { resolveScopedOrgId } from './helpers';
+import { tokenMadeFor } from './bmrTokenMadeFor';
 import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
@@ -672,6 +673,7 @@ bmrRoutes.get(
         deviceId: recoveryTokens.deviceId,
         snapshotId: recoveryTokens.snapshotId,
         restoreType: recoveryTokens.restoreType,
+        targetConfig: recoveryTokens.targetConfig,
         status: recoveryTokens.status,
         createdAt: recoveryTokens.createdAt,
         expiresAt: recoveryTokens.expiresAt,
@@ -695,7 +697,8 @@ bmrRoutes.get(
       .where(listed);
 
     return c.json({
-      data: rows.map(toTokenSummary),
+      // `targetConfig` itself stays here: it is free JSON.
+      data: rows.map((row) => ({ ...toTokenSummary(row), madeFor: tokenMadeFor(row.restoreType, row.targetConfig) })),
       pagination: {
         limit: query.limit,
         offset: query.offset,

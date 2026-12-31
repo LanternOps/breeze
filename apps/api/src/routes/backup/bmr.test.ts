@@ -546,6 +546,34 @@ describe('bmr routes', () => {
     expect((await res.json()).data).toHaveLength(2);
   });
 
+  it('says for each listed token what it was made for, and never returns the stored object', async () => {
+    const stored = {
+      targetPaths: { '/home/anna': '/restore/anna', '/srv': '/restore/srv' },
+      notes: 'password hunter2',
+      providerConfig: { bucket: 'b', secretKey: 'S3CR3T' },
+      colour: 'blue',
+    };
+    const rows = chainMock([
+      makeTokenSummary({ restoreType: 'selective', targetConfig: stored }),
+      makeTokenSummary({ targetConfig: null }),
+    ]);
+    // The first read is of the expired tokens.
+    selectMock.mockReturnValueOnce(chainMock([])).mockReturnValueOnce(rows);
+
+    const res = await app.request('/backup/bmr/tokens', { headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(JSON.parse(text).data.map((row: any) => row.madeFor)).toEqual([
+      { restoreKind: 'selective', mappedPathCount: 2 },
+      { restoreKind: 'bare_metal' },
+    ]);
+    for (const hidden of ['targetConfig', 'anna', '/restore', 'hunter2', 'S3CR3T', 'colour', 'blue']) {
+      expect(text).not.toContain(hidden);
+    }
+    expect(selectMock.mock.calls[1]).toEqual([expect.objectContaining({ targetConfig: 'recovery_tokens.target_config' })]);
+  });
+
   // W09 (#6464): this route mints a bare_metal token WITHOUT going through
   // createBareMetalRecovery, so it carries the same preflight — a referenced
   // snapshot with a KNOWN storage identity is now allowed (hydration is
