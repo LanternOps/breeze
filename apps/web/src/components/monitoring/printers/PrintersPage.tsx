@@ -23,8 +23,7 @@ import { useListFilterHash } from '../../shared/filter/useListFilterHash';
 import { StateRegion, useStateRegion } from '../../shared/states/StateRegion';
 import { sameFilter } from '../../devices/deviceGroupMenuData';
 import { PRINTER_LEGACY_KEYS } from '../../networkAssets/legacyPrinterKeys';
-import { withHeldChoices } from '../../networkAssets/networkAssetFilters';
-import { printerFields, printerSupports, type PrinterFilterChoices } from '../../networkAssets/printerFilters';
+import { printerFilterFields, printerSupports, type PrinterFilterChoices } from '../../networkAssets/printerFilters';
 import { matchesPrinterRow, toPrinterRows } from '../../networkAssets/printerRows';
 import { PrinterSummaryCards, RUNS_OUT_SOON } from './PrinterSummaryCards';
 import { PrinterSuppliesTable } from './PrinterSuppliesTable';
@@ -217,9 +216,9 @@ export default function PrintersPage() {
       sites: [...sites].map(([id, site]) => ({ id, ...site })).sort((a, b) => a.name.localeCompare(b.name)),
     };
   }, [printerRows, showOrg]);
+  // A list that was cut names only some of the sites: one that is not in it is not known to be gone.
   const fields = useMemo(
-    // A list that was cut names only some of the sites: one that is not in it is not known to be gone.
-    () => withHeldChoices(t, printerFields(t, choices), filter, !fleetData ? 'loading' : fleetData.truncated ? 'failed' : 'known'),
+    () => printerFilterFields(t, choices, filter, !fleetData ? 'loading' : fleetData.truncated ? 'failed' : 'known'),
     [t, choices, filter, fleetData],
   );
   // Named on the chip of a link that has it, but not offered: what cannot narrow this page now.
