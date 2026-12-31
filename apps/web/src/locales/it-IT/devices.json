@@ -2296,6 +2296,10 @@
   "devicePatchStatusTab": {
     "released": "Rilasciato il {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} esclusa",
+      "excluded_other": "{{count}} escluse",
+      "excludedHidden_one": "{{count}} esclusa (nascosta)",
+      "excludedHidden_other": "{{count}} escluse (nascoste)",
       "compliant": "{{percent}}% conforme",
       "description": "Aggiornamenti in sospeso rispetto a quelli installati",
       "installed": "{{count}} installati",
@@ -2316,6 +2320,7 @@
       "message_other": "Mettere in coda l’installazione di {{count}} patch su questo dispositivo? Potrebbe essere necessario un riavvio."
     },
     "controls": {
+      "hideExcluded": "Nascondi escluse",
       "description": "Metti in coda scansioni e installazioni per questo dispositivo",
       "installOsPatches": "Installa patch OS in sospeso ({{count}})",
       "installThirdPartyPatches": "Installa patch di terze parti ({{count}})",

@@ -2296,6 +2296,10 @@
   "devicePatchStatusTab": {
     "released": "Released {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluded",
+      "excluded_other": "{{count}} excluded",
+      "excludedHidden_one": "{{count}} excluded (hidden)",
+      "excludedHidden_other": "{{count}} excluded (hidden)",
       "compliant": "{{percent}}% compliant",
       "description": "Pending vs installed updates",
       "installed": "{{count}} installed",
@@ -2316,6 +2320,7 @@
       "message_other": "Queue installation of {{count}} patches on this device? This may require a reboot."
     },
     "controls": {
+      "hideExcluded": "Hide excluded",
       "description": "Queue scans and installs for this device",
       "installOsPatches": "Install pending OS patches ({{count}})",
       "installThirdPartyPatches": "Install 3rd-party patches ({{count}})",

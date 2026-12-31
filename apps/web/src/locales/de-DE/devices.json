@@ -2296,6 +2296,10 @@
   "devicePatchStatusTab": {
     "released": "Veröffentlicht am {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} ausgeschlossen",
+      "excluded_other": "{{count}} ausgeschlossen",
+      "excludedHidden_one": "{{count}} ausgeschlossen (ausgeblendet)",
+      "excludedHidden_other": "{{count}} ausgeschlossen (ausgeblendet)",
       "compliant": "{{percent}} % konform",
       "description": "Ausstehende vs. installierte Updates",
       "installed": "{{count}} installiert",
@@ -2316,6 +2320,7 @@
       "message_other": "Installation von {{count}} Patches auf diesem Gerät einreihen? Möglicherweise ist ein Neustart erforderlich."
     },
     "controls": {
+      "hideExcluded": "Ausgeschlossene ausblenden",
       "description": "Scans und Installationen für dieses Gerät einreihen",
       "installOsPatches": "Ausstehende Betriebssystem-Patches installieren ({{count}})",
       "installThirdPartyPatches": "Installieren Sie Patches von Drittanbietern ({{count}})",
