@@ -2227,7 +2227,8 @@ func newRestoreScratch(root string) (string, func(), error) {
 	return dir, func() { release(); removeRestoreScratch(dir) }, nil
 }
 
-// CleanupRestoreScratch reclaims interrupted runs before accepting commands.
+// CleanupRestoreScratch reclaims interrupted runs. It may take minutes, and is
+// safe beside running commands: a live run holds the lock of its folder.
 func CleanupRestoreScratch(configured string) {
 	cleanupRestoreScratch(configured, os.TempDir())
 }
@@ -2338,6 +2339,12 @@ func sweepRestoreScratch(root string) {
 			var size int64
 			if discard {
 				size = scratchBytes(child)
+				// The marks go last, so an interrupted sweep can be repeated.
+				for e := range restoreScratchEntries(child) {
+					if e.Name() != "owner" && e.Name() != "ready" && !remove(child, e.Name()) {
+						discard = false
+					}
+				}
 			}
 			_ = child.Close()
 			if depth == 1 {

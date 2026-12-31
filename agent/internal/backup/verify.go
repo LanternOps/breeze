@@ -97,7 +97,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	start := time.Now()
 	result, err := verifyIntegrity(ctx, provider, snapshotID, opts)
 	if isNoRoom(err) { // for the manifest or the list of files, so before the first file
-		result = &VerifyResult{SnapshotID: snapshotID, Status: "partial", Error: nothingChecked(opts.WorkRoot, "the check"),
+		result = &VerifyResult{SnapshotID: snapshotID, Status: "partial", Error: nothingChecked(err, opts.WorkRoot, "the check"),
 			DurationMs: time.Since(start).Milliseconds()}
 		err = nil
 	}
@@ -230,7 +230,7 @@ func verifyIntegrity(ctx context.Context, provider providers.BackupProvider, sna
 		}
 		result.Code = ResultCodeStorageSessionLost
 		result.Error = joinSentences(sessionLostMessage("verification", sessionLost,
-			result.FilesVerified, result.FilesFailed, entries.content), left.message(scratch, "the check", 0))
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(opts.WorkRoot, "the check", 0))
 		log.Warn("verification stopped: storage session ended; reporting partial counts",
 			"phase", "verify", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
@@ -245,14 +245,14 @@ func verifyIntegrity(ctx context.Context, provider providers.BackupProvider, sna
 			result.Status = "partial"
 		}
 		result.Error = joinSentences(timeBudgetMessage("verification", opts.TimeBudget,
-			result.FilesVerified, result.FilesFailed, entries.content), left.message(scratch, "the check", 0))
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(opts.WorkRoot, "the check", 0))
 		log.Warn("verification stopped at its time budget; reporting partial counts",
 			"phase", "verify", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
 			"filesUnchecked", result.FilesUnchecked)
 	case left.total() > 0:
 		result.Status = left.status(result.FilesVerified, result.FilesFailed)
-		result.Error = left.message(scratch, "the check", result.FilesFailed)
+		result.Error = left.message(opts.WorkRoot, "the check", result.FilesFailed)
 		left.log("verify", snapshotID, scratch)
 	case total == 0:
 		result.Status = "failed"
@@ -429,8 +429,11 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, nil, "", "", ctxErr
 		}
-		if isNoRoom(dlErr) || runCtx.Err() == nil && isNoRoom(context.Cause(fetchCtx)) {
-			return nil, nil, "", "", errNoRoom
+		if isNoRoom(dlErr) {
+			return nil, nil, "", "", dlErr
+		}
+		if cause := context.Cause(fetchCtx); runCtx.Err() == nil && isNoRoom(cause) {
+			return nil, nil, "", "", cause
 		}
 		if endsVerifyRun(dlErr) {
 			return nil, nil, fmt.Sprintf("storage session ended before the snapshot manifest finished downloading: %v", dlErr), ResultCodeStorageSessionLost, nil
@@ -516,7 +519,7 @@ func TestRestoreContext(ctx context.Context, provider providers.BackupProvider, 
 func TestRestoreWithOptions(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, opts VerifyOptions) (*TestRestoreResult, error) {
 	result, err := testRestore(ctx, provider, snapshotID, workRoot, opts)
 	if isNoRoom(err) { // see VerifyIntegrityWithOptions
-		result = &TestRestoreResult{SnapshotID: snapshotID, Status: "partial", CleanedUp: true, Error: nothingChecked(workRoot, "the test restore")}
+		result = &TestRestoreResult{SnapshotID: snapshotID, Status: "partial", CleanedUp: true, Error: nothingChecked(err, workRoot, "the test restore")}
 		err = nil
 	}
 	return result, err
@@ -699,7 +702,7 @@ func testRestore(ctx context.Context, provider providers.BackupProvider, snapsho
 		}
 		result.Code = ResultCodeStorageSessionLost
 		result.Error = joinSentences(sessionLostMessage("test restore", sessionLost,
-			result.FilesVerified, result.FilesFailed, entries.content), left.message(scratch, "the test restore", 0))
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(workRoot, "the test restore", 0))
 		log.Warn("test restore stopped: storage session ended; reporting partial counts",
 			"phase", "restore", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
@@ -714,14 +717,14 @@ func testRestore(ctx context.Context, provider providers.BackupProvider, snapsho
 			result.Status = "partial"
 		}
 		result.Error = joinSentences(timeBudgetMessage("test restore", opts.TimeBudget,
-			result.FilesVerified, result.FilesFailed, entries.content), left.message(scratch, "the test restore", 0))
+			result.FilesVerified, result.FilesFailed, entries.content), left.message(workRoot, "the test restore", 0))
 		log.Warn("test restore stopped at its time budget; reporting partial counts",
 			"phase", "restore", "snapshotId", snapshotID,
 			"filesVerified", result.FilesVerified, "filesFailed", result.FilesFailed,
 			"filesUnchecked", result.FilesUnchecked)
 	case left.total() > 0:
 		result.Status = left.status(result.FilesVerified, result.FilesFailed)
-		result.Error = left.message(scratch, "the test restore", result.FilesFailed)
+		result.Error = left.message(workRoot, "the test restore", result.FilesFailed)
 		left.log("restore", snapshotID, scratch)
 	case result.FilesVerified+result.FilesFailed == 0:
 		result.Status = "failed"

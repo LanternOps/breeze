@@ -20,6 +20,18 @@ import (
 // errNoRoom: writing a file would leave the computer too little free space.
 var errNoRoom = errors.New("not enough free space on this drive")
 
+// noRoomError is errNoRoom with the measurement behind it.
+type noRoomError struct {
+	dir        string
+	need, free uint64
+}
+
+func (e *noRoomError) Error() string {
+	return fmt.Sprintf("%v: %s needs %d bytes free, has %d", errNoRoom, e.dir, e.need, e.free)
+}
+
+func (e *noRoomError) Is(target error) bool { return target == errNoRoom }
+
 // errFileTaken: another program removed or locked a temporary file.
 var errFileTaken = errors.New("another program blocked the temporary file")
 
@@ -94,7 +106,7 @@ func (r *driveRoom) take(ctx context.Context, dir, path string, size int64) (rel
 		freed := r.freed
 		r.mu.Unlock()
 		if free+back < need {
-			return nil, errNoRoom
+			return nil, &noRoomError{dir, need, free}
 		}
 		select {
 		case <-ctx.Done():
@@ -108,8 +120,8 @@ func (r *driveRoom) take(ctx context.Context, dir, path string, size int64) (rel
 // fit beside the reserve.
 func checkRoom(dir string, need int64) error {
 	free, total, err := driveSpace(dir)
-	if err == nil && free < uint64(max(need, 0))+keepFree(total) {
-		return errNoRoom
+	if least := uint64(max(need, 0)) + keepFree(total); err == nil && free < least {
+		return &noRoomError{dir, least, free}
 	}
 	return nil
 }
@@ -118,8 +130,8 @@ func checkRoom(dir string, need int64) error {
 // used up half of the reserve.
 func roomLeft(dir string) error {
 	free, total, err := driveSpace(dir)
-	if err == nil && free < keepFree(total)/2 {
-		return errNoRoom
+	if least := keepFree(total) / 2; err == nil && free < least {
+		return &noRoomError{dir, least, free}
 	}
 	return nil
 }
@@ -243,8 +255,15 @@ func (l leftOut) message(dir, run string, failed int) string {
 	return strings.Join(parts, " ")
 }
 
-// nothingChecked is the message of a run that had no room to start.
-func nothingChecked(dir, run string) string {
+// nothingChecked is the message of a run that had no room to start. err knows
+// the folder when it is not in workRoot: the parts of a large manifest go to
+// the staging folder.
+func nothingChecked(err error, workRoot, run string) string {
+	dir := workRoot
+	if e, ok := errors.AsType[*noRoomError](err); ok && workRoot != "" && !strings.HasPrefix(e.dir, filepath.Clean(workRoot)+string(filepath.Separator)) {
+		dir = e.dir
+	}
+	log.Warn("no room to start: nothing was checked", "path", dir, "error", err.Error())
 	return fmt.Sprintf("Nothing was checked because %s does not have enough free space. %s", driveName(dir), freeUpSpace(run))
 }
 

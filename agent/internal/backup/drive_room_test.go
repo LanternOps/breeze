@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -258,20 +259,10 @@ func TestFileLargerThanTheVolumeIsNotChecked(t *testing.T) {
 		if got.status != "partial" || got.verified != 2 || got.failed != 0 || got.unchecked != 2 || progress != 4 {
 			t.Errorf("%+v, progress %d", got, progress)
 		}
-		if want := "2 files (4.0 TiB) were not checked because " + driveName(got.dirIn(vol)) + " does not have enough free space. Free up space on this drive, then run the"; !strings.HasPrefix(got.err, want) {
+		if want := "2 files (4.0 TiB) were not checked because " + driveName(vol.dir) + " does not have enough free space. Free up space on this drive, then run the"; !strings.HasPrefix(got.err, want) {
 			t.Errorf("got  %q\nwant %q", got.err, want)
 		}
 	})
-}
-
-// dirIn returns the run's folder as the message names it.
-func (r roomResult) dirIn(vol *fakeVolume) string {
-	_, rest, _ := strings.Cut(r.err, "the drive with the folder ")
-	dir, _, _ := strings.Cut(rest, " does not")
-	if !strings.HasPrefix(dir, vol.dir) {
-		return vol.dir
-	}
-	return dir
 }
 
 func TestFreeSpaceFallsDuringADownload(t *testing.T) {
@@ -464,6 +455,68 @@ func TestTestRestoreWritesIntoItsOwnRunFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("a test restore that may still run was removed: %v", err)
+	}
+}
+
+// The parts of a large manifest go to the staging folder, on another drive.
+func TestNoRoomNamesTheDriveThatIsFull(t *testing.T) {
+	v := committedVector(t, "one")
+	staging, work := t.TempDir(), t.TempDir()
+	oldDir, oldSpace := providers.ManifestStagingDir, driveSpace
+	t.Cleanup(func() { providers.ManifestStagingDir, driveSpace = oldDir, oldSpace })
+	providers.ManifestStagingDir = func() string { return staging }
+	driveSpace = func(dir string) (uint64, uint64, error) {
+		if strings.HasPrefix(dir, staging) {
+			return 9 * mib, 100 * mib, nil
+		}
+		return 90 * mib, 100 * mib, nil
+	}
+	r, err := VerifyIntegrityWithOptions(t.Context(), v.store(), "s1", VerifyOptions{WorkRoot: work})
+	if err != nil || r.Status != "partial" || !strings.Contains(r.Error, staging) || strings.Contains(r.Error, work) {
+		t.Fatalf("%+v, %v", r, err)
+	}
+}
+
+// A helper that is killed during the sweep must not leave a folder that the
+// next sweep does not recognize.
+func TestInterruptedSweepCanBeRepeated(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user cannot empty")
+	}
+	root := filepath.Join(t.TempDir(), "restore-work")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "restore-run-0123")
+	stuck := filepath.Join(dir, "breeze-restore-test-1", "data")
+	if err := os.MkdirAll(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stuck, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) })
+	owner, ready := filepath.Join(dir, "owner"), filepath.Join(dir, "ready")
+	for _, mark := range []string{owner, ready} {
+		if err := os.WriteFile(mark, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweepRestoreScratch(root)
+	for _, mark := range []string{owner, ready} {
+		if _, err := os.Stat(mark); err != nil {
+			t.Fatalf("mark removed before the files: %v", err)
+		}
+	}
+	if err := os.Chmod(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sweepRestoreScratch(root)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("folder kept: %v", err)
 	}
 }
 

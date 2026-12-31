@@ -690,7 +690,7 @@ func TestSingleRootDiskFull(t *testing.T) {
 		t.Errorf("restore: %v", err)
 	}
 	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
-	if err != nil || msg != "failed to download snapshot manifest: "+syscall.ENOSPC.Error() {
+	if !isNoRoom(err) || msg != "" {
 		t.Errorf("verify: %q %v", msg, err)
 	}
 }
@@ -699,8 +699,11 @@ func TestSegmentDiskFullMessage(t *testing.T) {
 	v := committedVector(t, "one")
 	p := &manifestProbe{vectorStore: v.store(), partErr: syscall.ENOSPC}
 	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
-	if err != nil || !strings.HasPrefix(msg, "disk_full: ") || !strings.Contains(msg, fmt.Sprintf("needs %d bytes,", len(v.Parts[0].Stored))) || !strings.HasSuffix(msg, "bytes free") {
-		t.Errorf("verify: %q %v", msg, err)
+	if msg != "" || !isNoRoom(err) {
+		t.Fatalf("verify: %q %v", msg, err)
+	}
+	if detail := err.Error(); !strings.HasPrefix(detail, "disk_full: ") || !strings.Contains(detail, fmt.Sprintf("needs %d bytes,", len(v.Parts[0].Stored))) || !strings.HasSuffix(detail, "bytes free") {
+		t.Errorf("verify: %q", detail)
 	}
 }
 
