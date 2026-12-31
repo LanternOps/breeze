@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { deviceCommands, devices, organizations, softwareComplianceStatus, softwarePolicies, softwareRemediationRequests, type RemediationError, type SoftwarePolicyRulesDefinition, type SoftwarePolicyViolation, type SoftwareRemediationTitle } from '../db/schema';
 import { recordSoftwareRemediationDecision } from '../routes/metrics';
@@ -186,6 +186,8 @@ export type ManualAuthorizationResult = {
   requestedByUserId: string | null;
   /** Null: not authorized, or an order from before orders held titles. That one covers every finding. */
   order: RemediationOrder | null;
+  /** Not authorized because an earlier run of the same job used the order. Absent for every other reason. */
+  alreadyUsed?: true;
 };
 
 /**
@@ -198,7 +200,8 @@ export type ManualAuthorizationResult = {
  * AND the device is still governed by the policy's tenancy — org policy: the
  * device's current org is the policy's org; partner-wide policy: the device's
  * current org still belongs to the policy's partner. Any miss returns
- * `authorized:false` and the caller downgrades to `auto` (fail closed). Returns
+ * `authorized:false` and the caller downgrades to `auto` (fail closed), except
+ * for an order that was used already (`alreadyUsed`): that job ends. Returns
  * the TRUSTED requester from the row (never job data) for the audit trail. Runs
  * in the worker's system DB context (breeze_has_org_access short-circuits true),
  * so RLS never silently zeroes the UPDATE.
@@ -244,7 +247,18 @@ export async function consumeManualRemediationAuthorization(input: {
       createdAt: softwareRemediationRequests.createdAt,
     });
   if (!row) {
-    return { authorized: false, requestedByUserId: null, order: null };
+    // After the UPDATE, so that a run it waited for has committed and is seen here.
+    const [used] = await db
+      .select({ id: softwareRemediationRequests.id })
+      .from(softwareRemediationRequests)
+      .where(and(
+        eq(softwareRemediationRequests.id, input.manualRequestId),
+        eq(softwareRemediationRequests.policyId, input.policyId),
+        eq(softwareRemediationRequests.deviceId, input.deviceId),
+        isNotNull(softwareRemediationRequests.consumedAt),
+      ))
+      .limit(1);
+    return { authorized: false, requestedByUserId: null, order: null, ...(used ? { alreadyUsed: true as const } : {}) };
   }
   // Only a missing list is an order for everything. One that cannot be read covers nothing.
   const titles = row.titles ?? null;
@@ -574,17 +588,28 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
   // #3553: `trigger:'manual'` is authorization state living in forgeable BullMQ
   // job data. Verify+consume its durable single-use record; a claim that does
   // not resolve to a matching, unconsumed, unexpired, ownership-coherent row is
-  // downgraded to 'auto' so the arming gate applies (fail closed). Placed after
+  // downgraded to 'auto' so the arming gate applies (fail closed); one whose
+  // record was used already ends below. Placed after
   // the policy/device/compliance early-returns so an ineligible job never burns
   // the one-time authorization.
   const claimedTrigger = readTrigger(data);
-  const manualAuth = claimedTrigger === 'manual'
+  const manualAuth: ManualAuthorizationResult = claimedTrigger === 'manual'
     ? await consumeManualRemediationAuthorization({
         manualRequestId: data.manualRequestId,
         policyId: data.policyId,
         deviceId: data.deviceId,
       })
     : { authorized: false, requestedByUserId: null, order: null };
+  // #15436: the job was delivered twice. The run that used the order wrote the
+  // result; as an automatic job this one would overwrite it, or remove titles
+  // that nobody confirmed. A run that failed gave its order back.
+  if (manualAuth.alreadyUsed) {
+    console.warn('[SoftwareRemediationWorker] Order was used already, skipping the repeated job', {
+      policyId: data.policyId, deviceId: data.deviceId, manualRequestId: data.manualRequestId,
+    });
+    recordSoftwareRemediationDecision('order_already_used');
+    return { policyId: data.policyId, deviceId: data.deviceId, commandsQueued: 0, errors: 0 };
+  }
   const trigger: SoftwareRemediationTrigger = manualAuth.authorized ? 'manual' : 'auto';
   const { order } = manualAuth;
   /** For an order that queues nothing: an uninstall of an earlier one may still be on its way, and the row waits for it. */

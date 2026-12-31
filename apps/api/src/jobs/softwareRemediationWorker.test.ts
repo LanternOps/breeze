@@ -1809,6 +1809,27 @@ describe('processRemediateDevice: an order covers the titles that the person saw
     expect((await run()).commandsQueued).toBe(0);
   });
 
+  it.each([
+    ['without automatic uninstall', {}],
+    ['armed', ARMED],
+  ])('a job whose order was used already returns at once (policy %s)', async (_case, over) => {
+    // The first read after the UPDATE that found no row finds the used order.
+    primeDb(policyRow(over), { consumeResult: [], inFlight: [{ id: 'req-1' }] });
+    expect(await run()).toEqual({ policyId: POLICY_ID, deviceId: DEVICE_ID, commandsQueued: 0, errors: 0 });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    // The one update is the try to use the order.
+    expect(setSpy.mock.calls.map(([values]: any[]) => Object.keys(values))).toEqual([['consumedAt']]);
+    expect(policyAuditActions()).toEqual([]);
+    expect(recordDecisionMock.mock.calls).toEqual([['order_already_used']]);
+  });
+
+  it('a job whose order is not there goes on as an automatic one', async () => {
+    primeDb(policyRow(), { consumeResult: [], inFlight: [] });
+    await run();
+    expect(policyAuditActions()).toEqual(['remediation_skipped_unarmed']);
+    expect(recordDecisionMock.mock.calls).toEqual([['policy_not_armed']]);
+  });
+
   it('stores the titles of each device with its order; a device that is not in the list gets an empty one', async () => {
     const values = vi.fn((..._args: any[]) => chain([{ id: 'req-1', deviceId: DEVICE_ID }]));
     selectMock.mockReturnValueOnce(chain([{ orgId: ORG_ID, partnerId: null }])).mockReturnValueOnce(chain([{ id: DEVICE_ID, orgId: ORG_ID }, { id: 'dev-2', orgId: ORG_ID }]));

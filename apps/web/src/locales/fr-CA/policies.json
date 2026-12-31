@@ -2610,6 +2610,11 @@
       "executableRulesKept_other": "Cette politique contient aussi {{count}} règles exécutables. Elles restent inchangées à l'enregistrement.",
       "executableRulesKeptNewMode_one": "Cette politique contient aussi {{count}} règle exécutable. Elle reste inchangée à l'enregistrement et suit le nouveau mode.",
       "executableRulesKeptNewMode_other": "Cette politique contient aussi {{count}} règles exécutables. Elles restent inchangées à l'enregistrement et suivent le nouveau mode.",
+      "approvedRulesKept_one": "Cette politique contient aussi {{count}} titre approuvé. Il reste inchangé à l'enregistrement.",
+      "approvedRulesKept_other": "Cette politique contient aussi {{count}} titres approuvés. Ils restent inchangés à l'enregistrement.",
+      "deniedRulesKept_one": "Cette politique contient aussi {{count}} titre refusé. Il reste inchangé à l'enregistrement.",
+      "deniedRulesKept_other": "Cette politique contient aussi {{count}} titres refusés. Ils restent inchangés à l'enregistrement.",
+      "modeFixedByAnswers": "Cette politique contient des titres approuvés ou refusés; son mode ne peut donc pas être modifié ici. Pour un autre mode, créez une nouvelle politique.",
       "autoRemove": "Désinstaller si trouvée",
       "autoRemoveHelp": "La supprime de chaque appareil régi par cette liste chaque fois qu'elle est trouvée, tant que Appliquer est activé.",
       "scope": "Portée",
@@ -3009,7 +3014,13 @@
       "modeAllowlist": "liste d'autorisation",
       "modeBlocklist": "liste de blocage",
       "queuedNone": "Rien n'a été mis en file d'attente : les appareils de l'aperçu n'ont plus besoin d'assainissement ou en ont déjà un en attente.",
-      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente."
+      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente.",
+      "everything": "Breeze supprime tout ce que cette stratégie trouve sur ces appareils au moment où vous confirmez, y compris les titres qui ne figurent pas ici.",
+      "managed": "Breeze gère ces logiciels sur ces appareils; l'assainissement les laisse donc en place.",
+      "droppedTitles_one": "{{count}} désinstallation confirmée a été ignorée, car la stratégie ne trouve plus exactement ce logiciel sur l'appareil.",
+      "droppedTitles_other": "{{count}} désinstallations confirmées ont été ignorées, car la stratégie ne trouve plus exactement ces logiciels sur l'appareil.",
+      "withoutTitles_one": "{{count}} appareil a été ignoré, car rien de ce qui a été confirmé ne s'y trouve maintenant.",
+      "withoutTitles_other": "{{count}} appareils ont été ignorés, car rien de ce qui a été confirmé ne s'y trouve maintenant."
     },
     "builtinPackagesPanel": {
       "title": "Packages intégrés",

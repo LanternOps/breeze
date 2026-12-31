@@ -127,12 +127,13 @@ describe("ComplianceDashboard: editing a policy with executable rules", () => {
 
     expect(await screen.findByTestId(NOTE)).toHaveTextContent("This policy also has 2 executable rules.");
 
+    fireEvent.change(screen.getAllByPlaceholderText("Reason")[0]!, { target: { value: "Checked" } });
     fireEvent.click(screen.getByText("Update Policy", { selector: 'button[type="submit"]' }));
     const call = () =>
       fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PATCH");
     await waitFor(() => expect(call()).toBeTruthy());
     expect(JSON.parse((call()![1] as RequestInit).body as string).rules).toEqual({
-      software: [{ name: "Zoom" }],
+      software: [{ name: "Zoom", reason: "Checked" }],
       allowUnknown: true,
     });
   });
