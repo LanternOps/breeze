@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { DeviceListQuery, FilterCondition } from '@breeze/shared';
+import type { DeviceListQuery, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 
 import { i18n } from '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
@@ -141,17 +141,21 @@ it.each(PAGE_FIELDS)('showing the column of %s alone reads the projection', asyn
 });
 
 it.each(PAGE_FIELDS)('a filter by %s is never saved as a device group, also where rules take the facts, and says why', async (name, _label, value) => {
-  const saveButton = async (...conditions: FilterCondition[]) => {
-    await open(filterHash(...conditions), factsInRules);
+  const saveButton = async (...conditions: Array<FilterCondition | FilterConditionGroup>) => {
+    await open(filterHash(...(conditions as FilterCondition[])), factsInRules);
     await settle();
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     return screen.findByTestId('device-group-menu-save-as-group');
   };
-  const button = await saveButton(FIREWALL_OFF, { field: `securityStatus.${name}`, operator: 'equals', value });
-  expect(button).toBeDisabled();
-  expect(button).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.saveAsGroupPageFields'));
-  cleanup();
-  forgetDeviceFacts();
+  const condition: FilterCondition = { field: `securityStatus.${name}`, operator: 'equals', value };
+  // Beside a fact, and inside a nested group.
+  for (const entry of [condition, { operator: 'OR', conditions: [FIREWALL_OFF, condition] } as FilterConditionGroup]) {
+    const button = await saveButton(FIREWALL_OFF, entry);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.saveAsGroupPageFields'));
+    cleanup();
+    forgetDeviceFacts();
+  }
   expect(await saveButton(FIREWALL_OFF)).toBeEnabled();
 });
 
