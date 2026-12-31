@@ -44,8 +44,10 @@ function serve(pages: Record<string, unknown>[][] = [[]], total = pages.flat().l
 }
 const at = (hash: string) => window.history.replaceState(null, '', `/reports/templates${hash}`);
 const age = () => screen.findByTestId('lifecycle-replace-age-years');
+/** The page of the entry that the last step went to, before anything rewrote it. */
+let landedOn = '';
 const step = (by: 1 | -1) => act(async () => {
-  const moved = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+  const moved = new Promise((resolve) => window.addEventListener('popstate', () => { landedOn = window.location.pathname; resolve(null); }, { once: true }));
   window.history.go(by);
   await moved;
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -196,9 +198,12 @@ describe('leaving an opened template', () => {
   });
 
   it('after the options were kept, Back is still a step on this page', async () => {
+    window.history.replaceState(null, '', '/reports');
+    window.history.pushState(null, '', '/reports/templates');
     fireEvent.change(await open(), { target: { value: '8' } });
     for (let round = 0; round < 2; round++) {
       await back();
+      expect(landedOn).toBe('/reports/templates');
       fireEvent.click(within(await screen.findByRole('dialog', { name: /discard/i })).getByRole('button', { name: /keep|cancel/i }));
       expect(screen.getByTestId('lifecycle-replace-age-years')).toHaveValue(8);
       expect(window.location.hash).toBe('#template=hardware_lifecycle');
