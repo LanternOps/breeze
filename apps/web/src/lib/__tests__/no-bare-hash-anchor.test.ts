@@ -321,7 +321,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/agreements/AgreementsShell.tsx': 'the two agreement pages, each its own path, no fragment',
   'components/ai/AiChatMessages.tsx': 'a documentation link that opens the Help pane and prevents default',
   'components/ai/ChatMentions.tsx': 'the server names record pages (/devices/<id>, /tickets/<id>) without a fragment',
-  'components/aiAgents/ImpactEstimateBand.tsx': 'the impact page links to other pages',
   'components/aiAgents/RunDetailPage.tsx': 'a run links to the report it wrote and to other record pages',
   'components/aiOperator/OperatorTaskAccounts.tsx': 'an operator task links to the approvals tab of the AI risk page',
   'components/aiOperator/OperatorTaskDetail.tsx': 'an operator task links to the Approvals page and to its agent in the settings',

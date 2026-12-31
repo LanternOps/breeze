@@ -132,6 +132,7 @@
     "error": "Error",
     "exec": "Exec: {{duration}}ms",
     "noTier3ToolExecutionsFound": "No actions that need approval in this period, among the tool calls and requests you can see.",
+    "linkedMissing": "The entry you opened is not in this list. It may be older than the entries shown, or belong to another organization.",
     "pending": "Pending",
     "rejected": "Denied",
     "status": {
@@ -141,6 +142,7 @@
       "completed": "Completed",
       "failed": "Failed",
       "rejected": "Denied",
+      "refused": "Stopped",
       "expired": "Expired",
       "cancelled": "Cancelled"
     },
@@ -182,6 +184,8 @@
     "error": "Error",
     "failed": "Failed",
     "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
+    "noMatch": "No entry matches your search.",
+    "titlesIncomplete": "Not every conversation title is known, so an entry may be missing here.",
     "rejected": "Denied",
     "rejectionsAndDenials": "Denied & blocked",
     "stopped": "Stopped",
@@ -1169,8 +1173,14 @@
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refused: device decision record unavailable",
+    "endedWithAnother": "Ended early: another elevation on this device had to end.",
+    "notConfirmed": "Not confirmed by the device.",
+    "notConfirmedYet": "Not confirmed by the device yet.",
+    "notDispatchedInTime": "Not sent in time. Will not start.",
+    "userDecisionPending": "No answer on the device",
     "userDeclined": "Declined on the device",
-    "userDecisionPending": "No answer on the device"
+    "waitingForDevice": "Not confirmed by the device yet. Breeze keeps trying.",
+    "waitingForOther": "Waiting for another elevation on this device to end."
   },
   "pamRespond": {
     "withdrawnConflict": "The user withdrew this request on the device."
@@ -1252,7 +1262,9 @@
       "title": "Recent decisions",
       "empty": "No decided requests yet.",
       "newest": "{{count}} recent decisions, latest first",
-      "partFailed": "Some decisions could not be read, so newer ones can be missing here."
+      "partFailed": "Some decisions could not be read, so newer ones can be missing here.",
+      "oldSince": "{{status}}: as read {{time}}",
+      "neverRead": "{{status}}: not read"
     },
     "expires": {
       "expired": "expired"
@@ -1263,7 +1275,10 @@
     "description": "Elevation requests, approval rules, and audit history across the fleet.",
     "liveStatus": {
       "live": "Live",
-      "offline": "Offline"
+      "offline": "Offline",
+      "partial": "Partly out of date",
+      "polling": "Refreshes every {{seconds}} seconds",
+      "lastRead": "last read {{time}}"
     },
     "tabs": {
       "overview": "Overview",
@@ -1281,12 +1296,23 @@
       "status": "Status",
       "allStatuses": "All statuses",
       "flow": "Flow",
-      "allFlows": "All flows"
+      "allFlows": "All flows",
+      "search": "Search user, device or program",
+      "organization": "Organization",
+      "allOrganizations": "All organizations",
+      "orgNotApplied": "The link asks for requests of {{asked}}, but the page shows {{shown}}. The organization filter does not apply.",
+      "removeOrg": "Remove this filter",
+      "device": "Device: {{value}}",
+      "allDevices": "all",
+      "oneDevice": "one device",
+      "clearDevice": "Show all devices"
     },
     "summary": {
       "requestCount": "{{count}} requests",
       "requestCount_one": "{{count}} request",
-      "requestCount_other": "{{count}} requests"
+      "requestCount_other": "{{count}} requests",
+      "onPage": "{{shown}} of {{loaded}}",
+      "pageOnly": "Search and the organization filter only look at the requests on this page. {{total}} requests fit the other filters."
     },
     "empty": {
       "title": "No elevation requests",
@@ -1384,7 +1410,7 @@
       "revoked": "Elevation revoked"
     },
     "title": "Revoke active elevation",
-    "description": "Ends the elevation window for <target>{{target}}</target> on <device>{{device}}</device> immediately.",
+    "description": "Revokes the elevation for <target>{{target}}</target> on <device>{{device}}</device>. The access ends once the device confirms it.",
     "form": {
       "reasonRequired": "Reason (required)",
       "reasonPlaceholder": "Recorded in the audit trail"
@@ -1544,6 +1570,59 @@
       "enabled": "Enabled",
       "orgWide": "Org-wide"
     },
+    "criteria": {
+      "signer": {
+        "is": "Signed by {{value}}",
+        "not": "Signed, but not by {{value}}"
+      },
+      "thumbprint": {
+        "is": "Signing certificate is {{value}}",
+        "not": "Signing certificate is known and is not {{value}}"
+      },
+      "signerGroup": {
+        "is": "Signed by one of the group",
+        "not": "Signed, but not by any of the group"
+      },
+      "hash": {
+        "is": "File hash is {{value}}",
+        "not": "File hash is known and is not {{value}}"
+      },
+      "path": {
+        "is": "Path matches {{value}}",
+        "not": "Path is known and does not match {{value}}"
+      },
+      "parent": {
+        "is": "Started by {{value}}",
+        "not": "Started by a known program, but not by {{value}}"
+      },
+      "commandLine": {
+        "is": "Command line contains {{value}}",
+        "not": "Command line is known and does not contain {{value}}"
+      },
+      "user": {
+        "is": "User is {{value}}",
+        "not": "User is not {{value}}"
+      },
+      "adGroup": {
+        "is": "User is in the AD group {{value}}",
+        "not": "AD groups of the user are known and do not include {{value}}"
+      },
+      "tool": {
+        "is": "AI tool is {{value}}",
+        "not": "An AI tool, but not {{value}}"
+      },
+      "riskTier": {
+        "is": "Risk tier is {{value}}",
+        "not": "Risk tier is known and is not {{value}}"
+      },
+      "window": "Between {{start}} and {{end}} ({{timezone}})",
+      "windowOvernight": "Between 00:00 and {{end}}, and between {{start}} and 24:00 ({{timezone}})",
+      "windowInvalid": "Never: the time window {{start}} – {{end}} ({{timezone}}) is not valid"
+    },
+    "names": {
+      "unread": "Name could not be read",
+      "failed": "Some names of sites or signer groups could not be read."
+    },
     "deleteDialog": {
       "title": "Delete PAM rule",
       "message": "Delete rule \"{{name}}\"? Elevation requests will no longer match it.",
@@ -1581,7 +1660,14 @@
     },
     "deleteDialog": {
       "title": "Delete signer group",
-      "message": "Delete signer group \"{{name}}\"? Rules referencing it must be updated first.",
+      "question": "Delete signer group \"{{name}}\"?",
+      "checking": "Looking for rules that use it…",
+      "unused": "No rule that you can see uses it.",
+      "usedBy": "{{count}} rules use it and must be changed first:",
+      "usedBy_one": "{{count}} rule uses it and must be changed first:",
+      "usedBy_other": "{{count}} rules use it and must be changed first:",
+      "rulesFailed": "The rules that use it could not be read. A group that a rule uses will not be deleted.",
+      "openRules": "Open the rules",
       "confirm": "Delete group"
     },
     "modal": {
@@ -2022,6 +2108,11 @@
       "title": "No DNS integrations configured",
       "description": "Connect a supported provider to start ingesting DNS query logs."
     },
+    "coverage": {
+      "with": "Organizations with an active DNS integration: {{covered}} of {{total}}",
+      "sites": "An integration is set up for a whole organization. It cannot be limited to a site.",
+      "without": "Organizations without an active DNS integration: {{total}}"
+    },
     "table": {
       "name": "Name",
       "provider": "Provider",
@@ -2260,6 +2351,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "All baselines",
+      "unlisted": "Another baseline",
+      "failed": "Baselines could not be loaded"
+    },
+    "scoreFilter": {
+      "all": "All scores",
+      "low": "Below 60",
+      "medium": "60 to 79",
+      "high": "80 and above"
+    },
     "table": {
       "device": "Device",
       "baseline": "Baseline",
@@ -2289,7 +2391,9 @@
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit",
-      "triggerScan": "Trigger Scan"
+      "triggerScan": "Trigger Scan",
+      "editPartnerOnly": "Only a user who manages all organizations can edit this baseline.",
+      "scanInactive": "This baseline is inactive, so it cannot be scanned. Edit it and set it to Active first."
     },
     "messages": {
       "triggerScanFailed": "Failed to trigger scan",
@@ -2326,7 +2430,8 @@
     },
     "status": {
       "active": "Active",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "all": "All statuses"
     },
     "badges": {
       "allOrgs": "All orgs",
@@ -2353,7 +2458,13 @@
       "level": "Level",
       "benchmarkVersion": "Benchmark Version",
       "enableScheduledScans": "Enable scheduled scans",
-      "active": "Active"
+      "active": "Active",
+      "intervalHours": "Hours between scans"
+    },
+    "exclusions": {
+      "title_one": "{{count}} excluded check",
+      "title_other": "{{count}} excluded checks",
+      "hint": "Not counted in the results of this baseline. Saving keeps them."
     },
     "os": {
       "windows": "Windows",
@@ -2384,6 +2495,44 @@
       "thisOrganizationOnly": "This organization only"
     }
   },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Failed checks",
+    "results": "Show the results of this baseline",
+    "nextScan": "Next scan",
+    "loading": "Loading failed checks...",
+    "partial": "From the {{shown}} results with the lowest scores, of {{total}} results.",
+    "back": "All failed checks",
+    "devicesFailing": "Devices that fail {{checkId}}",
+    "noneFailing": "No device in these results fails this check.",
+    "request": "Request",
+    "devices_one": "{{count}} device",
+    "devices_other": "{{count}} devices",
+    "noScored": "No scored results for this baseline."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Request remediation",
+    "title": "Request remediation of {{checkId}}?",
+    "message_one": "A request to fix this check is stored for {{count}} device:",
+    "message_other": "A request to fix this check is stored for {{count}} devices:",
+    "approval": "Nothing changes on a device until another person approves the request on the Remediations tab.",
+    "devices": "Devices of the request",
+    "leftOut": "Left out of the request:",
+    "alreadyWaits": "A request for this check already waits for approval.",
+    "otherOs": "This baseline is for another operating system.",
+    "otherOwner": "This baseline does not apply to the organization of the device.",
+    "waitingUnknown": "It is not known whether a request for this check already waits for approval.",
+    "reason": "Reason (optional)",
+    "confirm": "Request remediation",
+    "requested_one": "Remediation of {{checkId}} requested for {{count}} device. It waits for approval on the Remediations tab.",
+    "requested_other": "Remediation of {{checkId}} requested for {{count}} devices. They wait for approval on the Remediations tab.",
+    "partial": "Remediation of {{checkId}} requested for {{requested}} of {{total}} devices.",
+    "failed": "Failed to request the remediation",
+    "mfaRequired": "Requesting a remediation requires a session signed in with multi-factor authentication. Sign out and sign in again with MFA.",
+    "refused": "Refused:",
+    "unsure": "No confirmation came for {{devices}}. The request may be stored: look at the Remediations tab before you ask again.",
+    "notTried_one": "{{count}} device was not tried.",
+    "notTried_other": "{{count}} devices were not tried."
+  },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediations",
     "searchPlaceholder": "Search check, device or baseline...",
@@ -2404,6 +2553,13 @@
       "pending": "Pending",
       "approved": "Approved",
       "rejected": "Rejected"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "The device moved to another organization before the change was sent."
+    },
+    "returned": {
+      "approval_expired": "The approval ran out before the change was sent. Approve it again.",
+      "approver_lacks_execute": "The person who approved it may no longer do so. Approve it again."
     },
     "actions": {
       "apply": "apply",
@@ -2440,6 +2596,7 @@
     },
     "detail": {
       "toggle": "Toggle details",
+      "reason": "Reason for the request",
       "approvedBy": "Approved by",
       "approvedAt": "Approved at",
       "note": "Approval note",
@@ -2543,8 +2700,7 @@
       "os": "OS",
       "profile": "Profile",
       "active": "Active",
-      "updated": "Updated",
-      "actions": "Actions"
+      "updated": "Updated"
     },
     "emptyHint": "Create a baseline to check devices against it and to apply it.",
     "os": {
@@ -2731,7 +2887,6 @@
       "devices": "Devices",
       "created": "Created",
       "expires": "Expires",
-      "actions": "Actions",
       "requestedBy": "Requested by"
     },
     "approvalFilters": {
@@ -2753,6 +2908,7 @@
       "you": "You",
       "requesterLoading": "Loading the name...",
       "requesterUnnamed": "Another user (name not available)",
+      "ownRequest": "Somebody else has to approve your request.",
       "namesLoading": "Loading device names...",
       "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
       "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"
@@ -3001,6 +3157,11 @@
       "allOrgs": "All organizations",
       "organization": "Organization"
     },
+    "filters": {
+      "searchScope": "Search rule sets by name or description",
+      "notHere": "The rule sets cannot be filtered by this",
+      "ownerNotKnown": "Organization not known"
+    },
     "badges": {
       "builtin": "Built-in",
       "allOrgs": "All orgs",
@@ -3080,10 +3241,12 @@
         "import": "Import IOCs",
         "test": "Test a file"
       },
-      "rename": "Rename rule set",
+      "editDetails": "Edit name and description",
       "enabled": "Enabled",
       "autoQuarantine": "Auto-quarantine",
       "autoQuarantineHelp": "Move matching files to quarantine on every device that scans with this set.",
+      "autoQuarantineOn": "Auto-quarantine is on.",
+      "autoQuarantineOff": "Auto-quarantine is off.",
       "deleteSet": "Delete",
       "deleteSetTitle": "Delete this rule set?",
       "deleteSetMessage": "Its rules are deleted too. Policies that still list it record it as not found on their next scan.",
@@ -3104,6 +3267,9 @@
       "errorLine": "Line {{line}}:",
       "publishedVersion": "Published version {{version}}",
       "readOnlyBuiltin": "The built-in rule set is read-only. Its rules update with Breeze releases.",
+      "readOnlyPermission": "You do not have permission to change rule sets.",
+      "readOnlyPartnerWide": "This rule set is for all organizations. You do not have access to change it.",
+      "rulesNeedExecute": "Auto-quarantine is on for this rule set. Changing its rules needs the devices:execute permission.",
       "refreshFailed": "The change was sent, but the rule set could not be reloaded. What you see may be out of date."
     },
     "dialog": {

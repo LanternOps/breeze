@@ -2,15 +2,14 @@
  * `selectStaleScheduledJobIds` window semantics, against a real DB (#1733).
  *
  * The orphan-recovery sweep keys its [maxAge, minAge) window off
- * COALESCE(scheduledAt, createdAt) — the job's intended run time, NOT createdAt.
+ * the job's intended run time (PATCH_RUN_TIME_SQL), NOT createdAt.
  * That distinction is the whole safety design:
  *   - the 2-minute grace window (minAge) keeps the sweep from racing a fresh
  *     enqueue (re-enqueuing a job whose Redis job is still mid-creation), and
- *   - the 45-day bound (maxAge) keeps it from firing a long-stale window, and
+ *   - the 30-minute bound (maxAge) keeps it from firing hours after its time, and
  *   - keying on scheduledAt (not createdAt) keeps a future-scheduled POST-route
  *     job (created now, due in the future) from being treated as "stale" 2
- *     minutes after creation — which would otherwise fire it up to 45 days
- *     early.
+ *     minutes after creation — which would otherwise fire it early.
  *
  * A Drizzle mock returns whatever rows we fabricate and never runs the WHERE,
  * so this must be exercised against a real DB to actually verify the predicate.
@@ -33,7 +32,7 @@ import { selectStaleScheduledJobIds } from '../../jobs/patchJobExecutor';
 
 const NOW = new Date('2026-06-21T12:00:00.000Z');
 const MIN_AGE_MS = 2 * 60 * 1000; // RECONCILE_MIN_AGE_MS
-const MAX_AGE_MS = 45 * 24 * 60 * 60 * 1000; // RECONCILE_MAX_AGE_MS
+const MAX_AGE_MS = 30 * 60 * 1000; // PATCH_RUN_START_LIMIT_MS
 
 let jobSeq = 0;
 async function seedJob(
@@ -78,12 +77,12 @@ describe('selectStaleScheduledJobIds window (#1733)', () => {
       new Date(NOW.getTime() - 10 * 60 * 1000),
       new Date(NOW.getTime() - 10 * 60 * 1000)
     );
-    // Older than the max-age bound (run time 46 days ago) — excluded.
+    // One minute past the time in which a run may start — excluded.
     const tooOld = await seedJob(
       orgId,
       'scheduled',
-      new Date(NOW.getTime() - MAX_AGE_MS - 24 * 60 * 60 * 1000),
-      new Date(NOW.getTime() - MAX_AGE_MS - 24 * 60 * 60 * 1000)
+      new Date(NOW.getTime() - MAX_AGE_MS - 60 * 1000),
+      new Date(NOW.getTime() - MAX_AGE_MS - 60 * 1000)
     );
     // Stale run time but NOT scheduled status — excluded.
     const running = await seedJob(

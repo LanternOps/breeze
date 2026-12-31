@@ -132,6 +132,7 @@
     "error": "Errore",
     "exec": "Exec: {{duration}}ms",
     "noTier3ToolExecutionsFound": "Nessuna azione che richiede approvazione in questo periodo, tra le chiamate agli strumenti e le richieste che puoi vedere.",
+    "linkedMissing": "La voce aperta non è in questo elenco. Potrebbe essere precedente a quelle mostrate o appartenere a un’altra organizzazione.",
     "pending": "In sospeso",
     "rejected": "Negato",
     "status": {
@@ -141,6 +142,7 @@
       "completed": "Completato",
       "failed": "Non riuscito",
       "rejected": "Negato",
+      "refused": "Interrotto",
       "expired": "Scaduta",
       "cancelled": "Annullata"
     },
@@ -182,6 +184,8 @@
     "error": "Errore",
     "failed": "Fallito",
     "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita tra le chiamate e le richieste che puoi vedere.",
+    "noMatch": "Nessuna voce corrisponde alla ricerca.",
+    "titlesIncomplete": "Non tutti i titoli delle conversazioni sono noti, quindi potrebbe mancare una voce.",
     "rejected": "Negato",
     "rejectionsAndDenials": "Negati e bloccati",
     "stopped": "Interrotto",
@@ -1169,8 +1173,14 @@
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Rifiutata: registro della decisione del dispositivo non disponibile",
+    "endedWithAnother": "Terminata in anticipo: un’altra elevazione su questo dispositivo doveva terminare.",
+    "notConfirmed": "Non confermato dal dispositivo.",
+    "notConfirmedYet": "Non ancora confermato dal dispositivo.",
+    "notDispatchedInTime": "Non inviata in tempo. Non verrà avviata.",
+    "userDecisionPending": "Nessuna risposta sul dispositivo",
     "userDeclined": "Rifiutata sul dispositivo",
-    "userDecisionPending": "Nessuna risposta sul dispositivo"
+    "waitingForDevice": "Non ancora confermato dal dispositivo. Breeze continua a riprovare.",
+    "waitingForOther": "In attesa della fine di un’altra elevazione su questo dispositivo."
   },
   "pamRespond": {
     "withdrawnConflict": "L'utente ha ritirato questa richiesta sul dispositivo."
@@ -1252,7 +1262,9 @@
       "title": "Decisioni recenti",
       "empty": "Nessuna richiesta decisa ancora.",
       "newest": "{{count}} decisioni recenti, prima l’ultima",
-      "partFailed": "Non è stato possibile leggere alcune decisioni, quindi qui possono mancarne di più recenti."
+      "partFailed": "Non è stato possibile leggere alcune decisioni, quindi qui possono mancarne di più recenti.",
+      "oldSince": "{{status}}: letto {{time}}",
+      "neverRead": "{{status}}: non letto"
     },
     "expires": {
       "expired": "scaduta"
@@ -1263,7 +1275,10 @@
     "description": "Richieste di elevazione, regole di approvazione e cronologia audit nella flotta.",
     "liveStatus": {
       "live": "Live",
-      "offline": "Offline"
+      "offline": "Offline",
+      "partial": "In parte non aggiornato",
+      "polling": "Si aggiorna ogni {{seconds}} secondi",
+      "lastRead": "ultima lettura: {{time}}"
     },
     "tabs": {
       "overview": "Panoramica",
@@ -1281,12 +1296,23 @@
       "status": "Stato",
       "allStatuses": "Tutti gli stati",
       "flow": "Flusso",
-      "allFlows": "Tutti i flussi"
+      "allFlows": "Tutti i flussi",
+      "search": "Cerca utente, dispositivo o programma",
+      "organization": "Organizzazione",
+      "allOrganizations": "Tutte le organizzazioni",
+      "orgNotApplied": "Il link chiede le richieste di {{asked}}, ma la pagina mostra {{shown}}. Il filtro per organizzazione non si applica.",
+      "removeOrg": "Rimuovi questo filtro",
+      "device": "Dispositivo: {{value}}",
+      "allDevices": "tutti",
+      "oneDevice": "un dispositivo",
+      "clearDevice": "Mostra tutti i dispositivi"
     },
     "summary": {
       "requestCount": "{{count}} richieste",
       "requestCount_one": "{{count}} richiesta",
-      "requestCount_other": "{{count}} richieste"
+      "requestCount_other": "{{count}} richieste",
+      "onPage": "{{shown}} di {{loaded}}",
+      "pageOnly": "La ricerca e il filtro per organizzazione guardano solo le richieste di questa pagina. {{total}} richieste corrispondono agli altri filtri."
     },
     "empty": {
       "title": "Nessuna richiesta di elevazione",
@@ -1384,7 +1410,7 @@
       "revoked": "Elevazione revocata"
     },
     "title": "Revoca elevazione attiva",
-    "description": "Termina immediatamente la finestra di elevazione per <target>{{target}}</target> su <device>{{device}}</device>.",
+    "description": "Revoca l’elevazione per <target>{{target}}</target> su <device>{{device}}</device>. L’accesso termina quando il dispositivo lo conferma.",
     "form": {
       "reasonRequired": "Motivo (obbligatorio)",
       "reasonPlaceholder": "Registrato nel registro di controllo"
@@ -1544,6 +1570,59 @@
       "enabled": "Abilitata",
       "orgWide": "A livello di organizzazione"
     },
+    "criteria": {
+      "signer": {
+        "is": "Firmato da {{value}}",
+        "not": "Firmato, ma non da {{value}}"
+      },
+      "thumbprint": {
+        "is": "Il certificato di firma è {{value}}",
+        "not": "Il certificato di firma è noto e non è {{value}}"
+      },
+      "signerGroup": {
+        "is": "Firmato da un membro del gruppo",
+        "not": "Firmato, ma da nessun membro del gruppo"
+      },
+      "hash": {
+        "is": "L’hash del file è {{value}}",
+        "not": "L’hash del file è noto e non è {{value}}"
+      },
+      "path": {
+        "is": "Il percorso corrisponde a {{value}}",
+        "not": "Il percorso è noto e non corrisponde a {{value}}"
+      },
+      "parent": {
+        "is": "Avviato da {{value}}",
+        "not": "Avviato da un programma noto, ma non da {{value}}"
+      },
+      "commandLine": {
+        "is": "La riga di comando contiene {{value}}",
+        "not": "La riga di comando è nota e non contiene {{value}}"
+      },
+      "user": {
+        "is": "L’utente è {{value}}",
+        "not": "L’utente non è {{value}}"
+      },
+      "adGroup": {
+        "is": "L’utente è nel gruppo AD {{value}}",
+        "not": "I gruppi AD dell’utente sono noti e non includono {{value}}"
+      },
+      "tool": {
+        "is": "Lo strumento IA è {{value}}",
+        "not": "Uno strumento IA, ma non {{value}}"
+      },
+      "riskTier": {
+        "is": "Il tier di rischio è {{value}}",
+        "not": "Il tier di rischio è noto e non è {{value}}"
+      },
+      "window": "Tra le {{start}} e le {{end}} ({{timezone}})",
+      "windowOvernight": "Tra le 00:00 e le {{end}}, e tra le {{start}} e le 24:00 ({{timezone}})",
+      "windowInvalid": "Mai: la finestra oraria {{start}} – {{end}} ({{timezone}}) non è valida"
+    },
+    "names": {
+      "unread": "Impossibile leggere il nome",
+      "failed": "Impossibile leggere alcuni nomi di siti o gruppi firmatari."
+    },
     "deleteDialog": {
       "title": "Elimina regola PAM",
       "message": "Eliminare la regola \"{{name}}\"? Le richieste di elevazione non corrisponderanno più a questa regola.",
@@ -1581,7 +1660,14 @@
     },
     "deleteDialog": {
       "title": "Elimina gruppo firmatari",
-      "message": "Eliminare il gruppo firmatari \"{{name}}\"? Le regole che lo referenziano devono essere aggiornate prima.",
+      "question": "Eliminare il gruppo firmatari \"{{name}}\"?",
+      "checking": "Ricerca delle regole che lo usano…",
+      "unused": "Nessuna regola visibile per te lo usa.",
+      "usedBy": "{{count}} regole lo usano e devono prima essere modificate:",
+      "usedBy_one": "{{count}} regola lo usa e deve prima essere modificata:",
+      "usedBy_other": "{{count}} regole lo usano e devono prima essere modificate:",
+      "rulesFailed": "Impossibile leggere le regole che lo usano. Un gruppo usato da una regola non verrà eliminato.",
+      "openRules": "Apri le regole",
       "confirm": "Elimina gruppo"
     },
     "modal": {
@@ -2022,6 +2108,11 @@
       "title": "Nessuna integrazione DNS configurata",
       "description": "Connetti un provider supportato per iniziare a importare i log delle query DNS."
     },
+    "coverage": {
+      "with": "Organizzazioni con un’integrazione DNS attiva: {{covered}} di {{total}}",
+      "sites": "Un’integrazione viene configurata per un’intera organizzazione. Non può essere limitata a una sede.",
+      "without": "Organizzazioni senza un’integrazione DNS attiva: {{total}}"
+    },
     "table": {
       "name": "Nome",
       "provider": "Provider",
@@ -2259,6 +2350,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Tutte le baseline",
+      "unlisted": "Un'altra baseline",
+      "failed": "Impossibile caricare le baseline"
+    },
+    "scoreFilter": {
+      "all": "Tutti i punteggi",
+      "low": "Meno di 60",
+      "medium": "Da 60 a 79",
+      "high": "80 e oltre"
+    },
     "table": {
       "device": "Dispositivo",
       "baseline": "Baseline",
@@ -2289,7 +2391,9 @@
     "actions": {
       "newBaseline": "Nuova baseline",
       "edit": "Modifica",
-      "triggerScan": "Attiva scansione"
+      "triggerScan": "Attiva scansione",
+      "editPartnerOnly": "Solo un utente che gestisce tutte le organizzazioni può modificare questa baseline.",
+      "scanInactive": "Questa baseline è inattiva, quindi non può essere scansionata. Modificala e impostala prima come attiva."
     },
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
@@ -2326,7 +2430,8 @@
     },
     "status": {
       "active": "Attiva",
-      "inactive": "Inattiva"
+      "inactive": "Inattiva",
+      "all": "Tutti gli stati"
     },
     "badges": {
       "allOrgs": "Tutte le org",
@@ -2353,7 +2458,13 @@
       "level": "Livello",
       "benchmarkVersion": "Versione benchmark",
       "enableScheduledScans": "Abilita scansioni pianificate",
-      "active": "Attiva"
+      "active": "Attiva",
+      "intervalHours": "Ore tra le scansioni"
+    },
+    "exclusions": {
+      "title_one": "{{count}} controllo escluso",
+      "title_other": "{{count}} controlli esclusi",
+      "hint": "Non contano nei risultati di questa baseline. Il salvataggio li mantiene."
     },
     "os": {
       "windows": "Windows",
@@ -2384,6 +2495,44 @@
       "thisOrganizationOnly": "Solo questa organizzazione"
     }
   },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Controlli falliti",
+    "results": "Mostra i risultati di questa baseline",
+    "nextScan": "Prossima scansione",
+    "loading": "Caricamento dei controlli falliti...",
+    "partial": "Dai {{shown}} risultati con i punteggi più bassi, su {{total}} risultati.",
+    "back": "Tutti i controlli falliti",
+    "devicesFailing": "Dispositivi che non superano {{checkId}}",
+    "noneFailing": "Nessun dispositivo in questi risultati fallisce questo controllo.",
+    "request": "Richiesta",
+    "devices_one": "{{count}} dispositivo",
+    "devices_other": "{{count}} dispositivi",
+    "noScored": "Nessun risultato con punteggio per questa baseline."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Richiedi correzione",
+    "title": "Richiedere la correzione di {{checkId}}?",
+    "message_one": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivo:",
+    "message_other": "Viene salvata una richiesta di correzione di questo controllo per {{count}} dispositivi:",
+    "approval": "Nulla cambia su un dispositivo finché un'altra persona non approva la richiesta nella scheda Remediation.",
+    "devices": "Dispositivi della richiesta",
+    "leftOut": "Esclusi dalla richiesta:",
+    "alreadyWaits": "Una richiesta per questo controllo è già in attesa di approvazione.",
+    "otherOs": "Questa baseline è per un altro sistema operativo.",
+    "otherOwner": "Questa baseline non si applica all'organizzazione del dispositivo.",
+    "waitingUnknown": "Non è noto se una richiesta per questo controllo sia già in attesa di approvazione.",
+    "reason": "Motivo (facoltativo)",
+    "confirm": "Richiedi correzione",
+    "requested_one": "Correzione di {{checkId}} richiesta per {{count}} dispositivo. È in attesa di approvazione nella scheda Remediation.",
+    "requested_other": "Correzione di {{checkId}} richiesta per {{count}} dispositivi. Le richieste sono in attesa di approvazione nella scheda Remediation.",
+    "partial": "Correzione di {{checkId}} richiesta per {{requested}} dispositivi su {{total}}.",
+    "failed": "Impossibile richiedere la correzione",
+    "mfaRequired": "Per richiedere una correzione serve una sessione avviata con l'autenticazione a più fattori. Esci e accedi di nuovo con l'MFA.",
+    "refused": "Rifiutati:",
+    "unsure": "Nessuna conferma per {{devices}}. La richiesta potrebbe essere stata salvata: controlla la scheda Remediation prima di ripeterla.",
+    "notTried_one": "{{count}} dispositivo non è stato tentato.",
+    "notTried_other": "{{count}} dispositivi non sono stati tentati."
+  },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",
     "searchPlaceholder": "Cerca controllo, dispositivo o baseline...",
@@ -2404,6 +2553,13 @@
       "pending": "In sospeso",
       "approved": "Approvata",
       "rejected": "Rifiutata"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "Il dispositivo è passato a un’altra organizzazione prima dell’invio della modifica."
+    },
+    "returned": {
+      "approval_expired": "L’approvazione è scaduta prima dell’invio della modifica. Approvala di nuovo.",
+      "approver_lacks_execute": "Chi l’ha approvata non può più farlo. Approvala di nuovo."
     },
     "actions": {
       "apply": "applica",
@@ -2440,6 +2596,7 @@
     },
     "detail": {
       "toggle": "Mostra/nascondi dettagli",
+      "reason": "Motivo della richiesta",
       "approvedBy": "Approvato da",
       "approvedAt": "Approvato il",
       "note": "Nota di approvazione",
@@ -2543,8 +2700,7 @@
       "os": "OS",
       "profile": "Profilo",
       "active": "Attiva",
-      "updated": "Aggiornata",
-      "actions": "Azioni"
+      "updated": "Aggiornata"
     },
     "emptyHint": "Crea una baseline per confrontarla con i dispositivi e applicarla.",
     "os": {
@@ -2731,7 +2887,6 @@
       "devices": "Dispositivi",
       "created": "Creata",
       "expires": "Scade",
-      "actions": "Azioni",
       "requestedBy": "Richiesto da"
     },
     "approvalFilters": {
@@ -2753,6 +2908,7 @@
       "you": "Tu",
       "requesterLoading": "Caricamento del nome...",
       "requesterUnnamed": "Altro utente (nome non disponibile)",
+      "ownRequest": "Un'altra persona deve approvare la tua richiesta.",
       "namesLoading": "Caricamento dei nomi dei dispositivi...",
       "unnamedDevices_one": "{{count}} altro dispositivo il cui nome non può essere mostrato",
       "unnamedDevices_other": "{{count}} altri dispositivi i cui nomi non possono essere mostrati"
@@ -3001,6 +3157,11 @@
       "allOrgs": "Tutte le organizzazioni",
       "organization": "Organizzazione"
     },
+    "filters": {
+      "searchScope": "Cerca set di regole per nome o descrizione",
+      "notHere": "I set di regole non possono essere filtrati in base a questo",
+      "ownerNotKnown": "Organizzazione sconosciuta"
+    },
     "badges": {
       "builtin": "Integrato",
       "allOrgs": "Tutte le organizzazioni",
@@ -3080,10 +3241,12 @@
         "import": "Importa IOC",
         "test": "Prova un file"
       },
-      "rename": "Rinomina set di regole",
+      "editDetails": "Modifica nome e descrizione",
       "enabled": "Attivo",
       "autoQuarantine": "Quarantena automatica",
       "autoQuarantineHelp": "Sposta in quarantena i file corrispondenti su ogni dispositivo che esegue la scansione con questo set.",
+      "autoQuarantineOn": "La quarantena automatica è attiva.",
+      "autoQuarantineOff": "La quarantena automatica non è attiva.",
       "deleteSet": "Elimina",
       "deleteSetTitle": "Eliminare questo set di regole?",
       "deleteSetMessage": "Vengono eliminate anche le sue regole. I criteri che lo includono ancora lo segnaleranno come non trovato alla prossima scansione.",
@@ -3104,6 +3267,9 @@
       "errorLine": "Riga {{line}}:",
       "publishedVersion": "Versione pubblicata {{version}}",
       "readOnlyBuiltin": "Il set di regole integrato è di sola lettura. Le sue regole si aggiornano con le versioni di Breeze.",
+      "readOnlyPermission": "Non disponi dell’autorizzazione per modificare i set di regole.",
+      "readOnlyPartnerWide": "Questo set di regole vale per tutte le organizzazioni. Non hai accesso per modificarlo.",
+      "rulesNeedExecute": "La quarantena automatica è attiva per questo set di regole. Per modificarne le regole serve l'autorizzazione devices:execute.",
       "refreshFailed": "La modifica è stata inviata, ma non è stato possibile ricaricare il set di regole. Ciò che vedi potrebbe non essere aggiornato."
     },
     "dialog": {

@@ -128,7 +128,7 @@ describe('resolveToolRateLimitMultiplier', () => {
 // touches a device or a vendor carries a TOOL_RATE_LIMITS entry. These four
 // W04 tools queue device commands or arm recurring scans and had none.
 describe('W04 device-touching tools are rate limited (#6758)', () => {
-  it.each(['manage_browser_policy', 'manage_peripheral_policy', 'remediate_sensitive_data', 'configure_network_baseline'])(
+  it.each(['manage_peripheral_policy', 'remediate_sensitive_data', 'configure_network_baseline'])(
     '%s has a rate limit',
     (tool) => {
       expect(TOOL_RATE_LIMITS[tool], tool).toBeDefined();

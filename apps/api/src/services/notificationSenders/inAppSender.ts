@@ -5,7 +5,7 @@
  * These appear in the user's notification center within the application.
  */
 
-import type { AlertOwnerKind } from '@breeze/shared';
+import { PERMISSION_GRANTS, type AlertOwnerKind } from '@breeze/shared';
 import { captureException } from '../sentry';
 import { safeErrorMessage } from '../aiModels/safeDbError';
 
@@ -13,6 +13,9 @@ import { db, withDbTransactionIfHeld } from '../../db';
 import { userNotifications, organizationUsers, users, partnerUsers, organizations } from '../../db/schema';
 import { eq, and, or, sql } from 'drizzle-orm';
 import { toSafeRelativePath } from '@breeze/shared';
+import { permissionGrantMatches } from '../permissionMatching';
+import { getRolesPermissionGrants } from '../roleInheritance';
+import { siteAccessCheck } from '../siteAllowlist';
 
 export type AlertSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -27,6 +30,13 @@ export interface InAppNotificationPayload {
   subjectName?: string;
   ownerKind?: AlertOwnerKind;
   link?: string;
+  /**
+   * The site that owns the alert (`alertOwningSiteId`). Without one, members
+   * with a site limit get no notice, as they cannot open the alert either.
+   */
+  siteId?: string | null;
+  /** The notice is not about an alert, so the site limit and the role of a member do not apply. */
+  notAboutAlert?: true;
 }
 
 export interface SendResult {
@@ -53,10 +63,41 @@ function severityToPriority(severity: AlertSeverity): 'low' | 'normal' | 'high' 
   }
 }
 
+interface OrgMembership {
+  userId: string;
+  roleId: string | null;
+  siteIds: string[] | null;
+}
+
+/**
+ * The memberships of the members for whom the alert page shows an alert of
+ * `siteId`: the role grants `alerts:read` (inherited grants included) and the
+ * site limit admits the site. A user can have more than one membership row in an
+ * organization, and a session uses one of them, so every row has to allow it.
+ *
+ * Reads the roles in the DB context of the caller. A role that is not visible
+ * there grants nothing.
+ */
+async function membersWhoCanOpenAlert(
+  memberships: OrgMembership[],
+  siteId: string | null | undefined,
+): Promise<OrgMembership[]> {
+  const { resource, action } = PERMISSION_GRANTS.ALERTS_READ;
+  const grants = await getRolesPermissionGrants(memberships.flatMap(({ roleId }) => roleId ?? []));
+  const refused = new Set(memberships.filter(({ roleId, siteIds }) => {
+    const mayRead = roleId !== null
+      && (grants.get(roleId) ?? []).some((grant) => permissionGrantMatches(grant, resource, action));
+    // `null` in the column is no limit, as in getUserPermissions.
+    return !mayRead || !siteAccessCheck(siteIds ?? undefined)(siteId);
+  }).map(({ userId }) => userId));
+  return memberships.filter(({ userId }) => !refused.has(userId));
+}
+
 /**
  * Send in-app notifications to all active users who can access this organization
  * This includes:
- * - Organization users directly assigned to this org
+ * - Organization users directly assigned to this org, when the alert page
+ *   (GET /alerts/:id) would show them the alert: see `membersWhoCanOpenAlert`
  * - Partner users with access to orgs under this partner
  */
 export async function sendInAppNotification(payload: InAppNotificationPayload): Promise<SendResult> {
@@ -72,8 +113,8 @@ export async function sendInAppNotification(payload: InAppNotificationPayload): 
         .limit(1);
 
       // Get all active users in the organization
-      const orgUserResults = await db
-        .select({ userId: organizationUsers.userId })
+      const orgMembers = await db
+        .select({ userId: organizationUsers.userId, roleId: organizationUsers.roleId, siteIds: organizationUsers.siteIds })
         .from(organizationUsers)
         .innerJoin(users, eq(organizationUsers.userId, users.id))
         .where(
@@ -82,6 +123,9 @@ export async function sendInAppNotification(payload: InAppNotificationPayload): 
             eq(users.status, 'active')
           )
         );
+
+      const orgUserResults = payload.notAboutAlert ? orgMembers
+        : await membersWhoCanOpenAlert(orgMembers, payload.siteId);
 
       // Get partner users with access to this org's partner
       let partnerUserResults: { userId: string }[] = [];

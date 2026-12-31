@@ -1068,12 +1068,10 @@ describe('patch installs for offline devices — real PostgreSQL (#5128 W3)', ()
     expect(after?.status).toBe('running');
   });
 
-  // #14042 review. A device that starts after the 35-minute completion check
-  // already failed it (more devices than the worker concurrency) is refused
-  // the offline hand-off: no pending slot is left. The install it just wrote
-  // in the same transaction must not commit live, or the device installs on
-  // reconnect for a job that no longer tracks it.
-  it('a refused offline hand-off leaves no deliverable install behind', async () => {
+  // A device that starts after the 35-minute completion check (more devices than
+  // the worker concurrency) was counted as failed there. Its install gets a row
+  // for its result to land on, and the device is counted once.
+  it('a device that starts after the completion check waits like the others, and is counted once', async () => {
     const device = await makeDevice(env.organization.id, env.site.id, 'offline');
     const patch = await makePatch(false);
     const job = await makeJob(device.id);
@@ -1085,21 +1083,44 @@ describe('patch installs for offline devices — real PostgreSQL (#5128 W3)', ()
       .set({ devicesTotal: 2, devicesPending: 0, devicesFailed: 1, devicesQueued: 1 })
       .where(eq(patchJobs.id, job.id));
 
-    const outcome = (await asSystem(() =>
-      patchExecutorTestOnly.processExecuteDevice({
-        type: 'execute-patch-job-device',
-        patchJobId: job.id,
-        deviceId: device.id,
-        orgId: env.organization.id,
-      }),
-    )) as { kind?: string; error?: string };
+    expect(await executeFor(job.id, device.id)).toMatchObject({ kind: 'queued' });
 
-    expect(outcome).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+    expect((await installsOf(device.id)).map((row) => row.status)).toEqual(['pending']);
+    expect((await resultRows(job.id)).map((row) => row.status)).toEqual(['queued']);
+    expect(await jobRow(job.id)).toMatchObject({
+      status: 'running',
+      devicesPending: 0,
+      devicesQueued: 2,
+      devicesFailed: 0,
+      devicesCompleted: 0,
+    });
+  });
 
-    const commands = await getTestDb()
-      .select()
-      .from(deviceCommands)
-      .where(and(eq(deviceCommands.deviceId, device.id), eq(deviceCommands.type, 'install_patches')));
+  // #14042 review. A job that was cancelled while the device was prepared
+  // refuses the offline hand-off. The install it just wrote in the same
+  // transaction must not commit live, or the device installs on reconnect for a
+  // job that no longer tracks it.
+  it('a refused offline hand-off leaves no deliverable install behind', async () => {
+    const device = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const patch = await makePatch(false);
+    const job = await makeJob(device.id);
+    await approveForDevice(device.id, patch.id);
+
+    // The cancel lands between the write of the install and the hand-off.
+    await getTestDb().execute(sql.raw(`
+      CREATE OR REPLACE FUNCTION test_cancel_patch_job() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $f$
+      BEGIN UPDATE patch_jobs SET status = 'cancelled' WHERE id = '${job.id}'; RETURN NEW; END $f$`));
+    await getTestDb().execute(sql.raw(`
+      CREATE TRIGGER test_cancel_patch_job AFTER INSERT ON device_commands
+      FOR EACH ROW WHEN (NEW.type = 'install_patches') EXECUTE FUNCTION test_cancel_patch_job()`));
+    try {
+      expect(await executeFor(job.id, device.id)).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+    } finally {
+      await getTestDb().execute(sql.raw('DROP TRIGGER test_cancel_patch_job ON device_commands'));
+      await getTestDb().execute(sql.raw('DROP FUNCTION test_cancel_patch_job()'));
+    }
+
+    const commands = await installsOf(device.id);
     expect(commands).toHaveLength(1);
     expect(commands[0]?.status).toBe('cancelled');
     expect(commands[0]?.completedAt).toBeInstanceOf(Date);
@@ -1108,17 +1129,17 @@ describe('patch installs for offline devices — real PostgreSQL (#5128 W3)', ()
     await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, device.id));
     const claimed = await claim(device.id);
     expect(claimed.filter((c) => c.type === 'install_patches')).toHaveLength(0);
-
-    // The device stays as the check recorded it.
     expect(await resultRows(job.id)).toHaveLength(0);
-    expect(await jobRow(job.id)).toMatchObject({
-      status: 'running',
-      devicesPending: 0,
-      devicesQueued: 1,
-      devicesFailed: 1,
-      devicesCompleted: 0,
-    });
+    expect(await jobRow(job.id)).toMatchObject({ status: 'cancelled', devicesQueued: 0 });
   });
+
+  const executeFor = (patchJobId: string, deviceId: string) => asSystem(() =>
+    patchExecutorTestOnly.processExecuteDevice({ type: 'execute-patch-job-device', patchJobId, deviceId, orgId: env.organization.id }),
+  ) as Promise<{ kind?: string; error?: string }>;
+  const installsOf = (deviceId: string) => getTestDb()
+    .select()
+    .from(deviceCommands)
+    .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'install_patches')));
 
   it("records an offline device as skipped when the policy says 'skip'", async () => {
     const device = await makeDevice(env.organization.id, env.site.id, 'offline');

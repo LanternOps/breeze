@@ -49,7 +49,8 @@ export type OrgGroupEvaluationReason =
   | 'referenced_group_changed'
   | 'pending_backstop'
   | 'fan_out_backstop'
-  | 'status_backstop';
+  | 'status_backstop'
+  | 'age_backstop';
 
 export interface OrgGroupEvaluationJobData {
   type: 'org-group-evaluation';
