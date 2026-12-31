@@ -350,7 +350,9 @@ describe('CIS hardening routes', () => {
           ]),
         }),
       } as any);
-      const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+      const set = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: ACTION_ID }]) }),
+      });
       vi.mocked(db.update).mockReturnValueOnce({ set } as any);
       vi.mocked(scheduleCisRemediationWithResult).mockResolvedValueOnce({
         queuedActionIds: [ACTION_ID],
@@ -389,7 +391,9 @@ describe('CIS hardening routes', () => {
         }),
       } as any);
       vi.mocked(db.update).mockReturnValueOnce({
-        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([id(1), id(2), id(4)].map((actionId) => ({ id: actionId }))) }),
+        }),
       } as any);
       vi.mocked(scheduleCisRemediationWithResult).mockResolvedValueOnce({
         queuedActionIds: [id(1), id(2), id(4)],
