@@ -97,9 +97,10 @@ function lower(value: unknown): string {
 /**
  * True when a stored rule is the rule for this inventory title: same name, as
  * the evaluator folds it, same vendor, case-insensitively, and literal. Two
- * names that only lower case joins (the Kelvin sign and K) are two titles. A rule whose name carries `*`
- * without `literalName` is a person's wildcard pattern, not this title's rule:
- * the write leaves it alone and keeps the title's own literal rule beside it.
+ * names that only lower case joins (the Kelvin sign and K) are two titles. A
+ * rule whose name carries `*` without `literalName` is a person's wildcard
+ * pattern, not this title's rule: the write leaves it alone and keeps the
+ * title's own literal rule beside it.
  */
 export function ruleMatchesTitle(rule: StoredRule, title: SoftwareTitleKey): boolean {
   if (typeof rule.name !== 'string') return false;
@@ -466,7 +467,8 @@ async function titlesNamedByOtherPolicies(
     ));
   const named = new Set<string>();
   for (const policy of others as Array<{ id: string; rules: unknown }>) {
-    const software = readRules(policy.rules).software.flatMap((rule) => (typeof rule.name === 'string' ? [{ name: foldRuleName(rule.name), vendor: rule.vendor }] : []));
+    const software = readRules(policy.rules).software
+      .flatMap((rule) => (typeof rule.name === 'string' ? [{ name: foldRuleName(rule.name), vendor: rule.vendor }] : []));
     for (const title of titles) {
       const identity = titleKeyIdentity(title);
       if (named.has(identity)) continue;

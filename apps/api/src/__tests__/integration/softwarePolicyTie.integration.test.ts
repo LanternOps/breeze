@@ -15,6 +15,7 @@
 import './setup';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
@@ -121,7 +122,7 @@ async function seedLinkedPolicy(opts: {
 }
 
 function writeParams(orgId: string, softwareName: string) {
-  return { auth: { scope: 'organization', orgId } as any, orgId, softwareName, actorUserId: null, audit: vi.fn() };
+  return { auth: { scope: 'organization', orgId, orgCondition: (column: PgColumn) => eq(column, orgId) } as any, orgId, softwareName, actorUserId: null, audit: vi.fn() };
 }
 
 async function defaultPolicy(f: Fixture, name: string) {

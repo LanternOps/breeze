@@ -7,11 +7,8 @@ import type { AuthContext } from '../middleware/auth';
 // partner-wide rows (org_id NULL) owned by the caller's own partner. This
 // app-layer condition keeps partner-owned templates visible to reads that
 // filter by auth.orgCondition (which would otherwise exclude org_id IS NULL
-// rows). RLS is STRICTER, not identical: breeze_has_partner_access only passes
-// for partner-scope callers, so org-scope tokens (which also carry a
-// partnerId) never see partner-wide rows regardless of the app condition —
-// proven by softwarePoliciesPartnerRls.integration.test.ts. Gate the branch on
-// partner scope so app and DB agree.
+// rows). The branch is for partner scope only: an org-scope token also carries
+// a partnerId, and opens no partner-wide row, whatever the database returns.
 export function softwarePolicyAccessCondition(auth: AuthContext): SQL | undefined {
   const orgCond = auth.orgCondition(softwarePolicies.orgId);
   // System scope: no filter on either axis.

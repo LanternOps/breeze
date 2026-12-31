@@ -20,6 +20,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -75,7 +76,7 @@ type WriteParams = Parameters<typeof approveInventorySoftware>[0];
 
 function writeParams(orgId: string, softwareName: string, vendor?: string): WriteParams {
   return {
-    auth: { scope: 'organization', orgId } as unknown as AuthContext,
+    auth: { scope: 'organization', orgId, orgCondition: (column: PgColumn) => eq(column, orgId) } as unknown as AuthContext,
     orgId,
     softwareName,
     vendor,
