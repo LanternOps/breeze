@@ -52,6 +52,17 @@ vi.mock('../services/partnerDeviceCapacity', () => ({
   })),
   PartnerDeviceCapacityError: class PartnerDeviceCapacityError extends Error {},
 }));
+// What the automatic scan knows about the device. The one statement behind it is
+// proven on real Postgres (filesystemAutomaticScan.integration.test.ts); the decision is real.
+vi.mock('../services/filesystemAutomaticScan', async (importActual) => ({
+  ...(await importActual<typeof import('../services/filesystemAutomaticScan')>()),
+  loadAutomaticScanFacts: vi.fn(async () => ({
+    lastSnapshotAt: null, scanInFlight: false, lastCommandAt: null, lastCommandEndedAt: null,
+    volumeRuns: [], volumeSnapshotAt: null, hasCheckpoint: false, lastBaselineCompletedAt: null,
+    lastAppliedCommandId: null, lastDiskUsedPercent: null, disks: [],
+  })),
+}));
+
 vi.mock('../services/filesystemAnalysis', () => ({
   claimFilesystemScanGeneration: vi.fn(async () => 'claimed'),
   setFilesystemScanGeneration: vi.fn(),
@@ -1112,24 +1123,6 @@ describe('agent routes', () => {
                 orgId: 'org-123',
                 osType: 'windows'
               }])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockReturnValue({
-                limit: lockableLimit([])
-              })
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockReturnValue({
-                limit: lockableLimit([])
-              })
             })
           })
         } as any);

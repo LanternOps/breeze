@@ -8,9 +8,6 @@ const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
-vi.mock('../../../stores/orgStore', () => ({
-  useOrgStore: () => ({ organizations: [{ id: 'o1', name: 'Northwind' }, { id: 'o2', name: 'Contoso' }] }),
-}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import FeatureDefaultsCard from './FeatureDefaultsCard';
@@ -232,30 +229,58 @@ describe('FeatureDefaultsCard', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/approvals/i) })));
   });
 
-  it('links to org overrides only when there are some', () => {
-    render(<FeatureDefaultsCard snapshot={snapWithDefaults()} onSaved={vi.fn()} />);
-    expect(screen.queryByTestId('ai-defaults-org-overrides-chat')).toBeNull();
-    expect(screen.getByTestId('ai-defaults-org-overrides-helper')).toBeTruthy();
-  });
+  describe('organizations with their own default', () => {
+    const CONTOSO = { id: 'o2', name: 'Contoso' };
+    const NORTHWIND = { id: 'o1', name: 'Northwind' };
+    const withHelper = (over: Partial<AiSurfaceDefaultsDto>, extra: AiSurfaceDefaultsDto[] = []) => {
+      const snapshot = snapWithDefaults({ extra });
+      return { ...snapshot, defaults: snapshot.defaults.map((d) => (d.surface === 'helper' && d.role === 'default' ? { ...d, ...over } : d)) };
+    };
 
-  it('opens exactly the organizations that the number counts, each linked to its AI settings', () => {
-    const inUse = [{ surface: 'helper' as const, level: 'org' as const, orgId: 'o1' }, { surface: 'chat' as const, level: 'org' as const, orgId: 'gone' }];
-    const other = [{ surface: 'helper' as const, level: 'org' as const, orgId: 'o2' }, { surface: 'helper' as const, level: 'partner' as const, orgId: null }];
-    render(<FeatureDefaultsCard snapshot={snapWithDefaults({ offerings: [off(A, { defaultFor: inUse }), off(B, { defaultFor: other })] })} onSaved={vi.fn()} />);
-    const list = screen.getByTestId('ai-defaults-org-overrides-helper');
-    expect(list).toHaveTextContent('2 organization overrides');
-    expect(within(list).getAllByRole('link', { hidden: true }).map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Contoso', '/settings/organizations/o2#ai'],
-      ['Northwind', '/settings/organizations/o1#ai'],
-    ]);
-  });
+    it('shows nothing for a surface that no organization has changed', () => {
+      render(<FeatureDefaultsCard snapshot={withHelper({ orgOverrides: [CONTOSO, NORTHWIND] })} onSaved={vi.fn()} />);
+      expect(screen.queryByTestId('ai-defaults-org-overrides-chat')).toBeNull();
+      expect(screen.getByTestId('ai-defaults-org-overrides-helper')).toBeTruthy();
+    });
 
-  it('shows the number alone when the organizations behind it are not known', () => {
-    render(<FeatureDefaultsCard snapshot={snapWithDefaults()} onSaved={vi.fn()} />);
-    const count = screen.getByTestId('ai-defaults-org-overrides-helper');
-    expect(count).toHaveTextContent('2 organization overrides');
-    expect(within(count).queryByRole('link', { hidden: true })).toBeNull();
-    expect(count.closest('a')).toBeNull();
+    it('lists the organizations the server names, in its order, each linked to its AI settings', () => {
+      render(<FeatureDefaultsCard snapshot={withHelper({ orgOverrides: [CONTOSO, NORTHWIND] })} onSaved={vi.fn()} />);
+      const list = screen.getByTestId('ai-defaults-org-overrides-helper');
+      expect(list).toHaveTextContent('2 organization overrides');
+      expect(within(list).getAllByRole('link', { hidden: true }).map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+        ['Contoso', '/settings/organizations/o2#ai'],
+        ['Northwind', '/settings/organizations/o1#ai'],
+      ]);
+      expect(list).not.toHaveTextContent('more');
+    });
+
+    it('lists them for a surface that also has defaults for roles, each row with its own', () => {
+      const snapshot = snapWithDefaults();
+      const named: AiModelsSnapshotDto = { ...snapshot, defaults: snapshot.defaults.map((d) => {
+        if (d.surface !== 'ai_agents') return d;
+        if (d.role === 'default') return { ...d, orgOverrideCount: 1, orgOverrides: [CONTOSO] };
+        return d.role === 'triage' ? { ...d, orgOverrideCount: 1, orgOverrides: [NORTHWIND] } : d;
+      }) };
+      render(<FeatureDefaultsCard snapshot={named} onSaved={vi.fn()} />);
+      const names = (id: string) => within(screen.getByTestId(`ai-defaults-org-overrides-${id}`)).getAllByRole('link', { hidden: true }).map((a) => a.textContent);
+      expect(names('ai_agents')).toEqual(['Contoso']);
+      expect(names('ai_agents-triage')).toEqual(['Northwind']);
+    });
+
+    it('says how many more there are than it can name', () => {
+      render(<FeatureDefaultsCard snapshot={withHelper({ orgOverrideCount: 5, orgOverrides: [CONTOSO, NORTHWIND] })} onSaved={vi.fn()} />);
+      const list = screen.getByTestId('ai-defaults-org-overrides-helper');
+      expect(list).toHaveTextContent('5 organization overrides');
+      expect(list).toHaveTextContent('and 3 more');
+    });
+
+    it.each([['an older server that sends no names', undefined], ['no organization that can be named', []]])('shows the number as plain text for %s', (_case, orgOverrides) => {
+      const inUse = [{ surface: 'helper' as const, level: 'org' as const, orgId: 'o1' }, { surface: 'helper' as const, level: 'org' as const, orgId: 'o2' }];
+      render(<FeatureDefaultsCard snapshot={{ ...withHelper({ orgOverrides }), offerings: [off(A, { defaultFor: inUse })] }} onSaved={vi.fn()} />);
+      const count = screen.getByTestId('ai-defaults-org-overrides-helper');
+      expect(count.tagName).toBe('SPAN');
+      expect(count.textContent).toBe('2 organization overrides');
+    });
   });
 
   describe('stored ids that are no longer available', () => {
