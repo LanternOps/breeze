@@ -61,6 +61,11 @@ var (
 // a record written before records were per user (see wallpaperRecordName).
 const wallpaperRecoveryFile = "wallpaper_state.json"
 
+// macDefaultDesktopPicture is what macOS reports as the current picture while
+// an animated wallpaper (an Apple aerial) is showing. Setting it back would
+// replace the user's wallpaper with the default one (#15936).
+const macDefaultDesktopPicture = "/System/Library/CoreServices/DefaultDesktop.heic"
+
 // maxWallpaperRecoveryAttempts bounds how many process starts retry a
 // recovery whose Restore keeps failing (for example, the original image was
 // deleted) before the record is dropped. A failure for want of an interactive
@@ -113,7 +118,8 @@ func newWallpaperManager(backend wallpaperBackend) *WallpaperManager {
 
 // Suppress suppresses the desktop wallpaper to solid black. Reference-counted:
 // the first call saves the current wallpaper and sets solid black; subsequent
-// calls only increment the counter.
+// calls only increment the counter. A wallpaper macOS does not identify is left
+// alone, because Restore could not put it back.
 func (m *WallpaperManager) Suppress() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -136,6 +142,10 @@ func (m *WallpaperManager) Suppress() error {
 		if err != nil {
 			m.refCount--
 			return err
+		}
+		if state.WallpaperPath == macDefaultDesktopPicture {
+			slog.Info("Leaving the wallpaper alone: macOS reports only its default picture, so the one showing could not be restored")
+			return nil
 		}
 	}
 	state.Suppressed = true

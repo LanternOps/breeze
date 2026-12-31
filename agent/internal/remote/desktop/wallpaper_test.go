@@ -73,6 +73,59 @@ func TestWallpaper_SuppressAndRestore(t *testing.T) {
 	}
 }
 
+// An animated macOS wallpaper is reported as the default picture, so restoring
+// it would replace the user's choice (#15936).
+func TestWallpaper_UnidentifiedMacWallpaperLeftAlone(t *testing.T) {
+	mgr, backend, _ := newTestManager(t)
+	backend.current = &WallpaperState{WallpaperPath: macDefaultDesktopPicture}
+
+	for i := 0; i < 2; i++ {
+		if err := mgr.Suppress(); err != nil {
+			t.Fatalf("Suppress %d: %v", i, err)
+		}
+	}
+	if _, err := os.Stat(mgr.recoveryPath); !os.IsNotExist(err) {
+		t.Fatalf("recovery record written for a wallpaper left alone: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := mgr.Restore(); err != nil {
+			t.Fatalf("Restore %d: %v", i, err)
+		}
+	}
+	if backend.setBlackCount != 0 || backend.restoreCount != 0 {
+		t.Fatalf("wallpaper touched: black=%d restore=%d", backend.setBlackCount, backend.restoreCount)
+	}
+
+	// The next session, with a picture macOS does identify, works as before.
+	backend.current = &WallpaperState{WallpaperPath: "/test/photo.jpg"}
+	if err := mgr.Suppress(); err != nil {
+		t.Fatalf("Suppress photo: %v", err)
+	}
+	if err := mgr.Restore(); err != nil {
+		t.Fatalf("Restore photo: %v", err)
+	}
+	if backend.setBlackCount != 1 || backend.restoreCount != 1 || backend.lastRestored.WallpaperPath != "/test/photo.jpg" {
+		t.Fatalf("photo not suppressed and restored: black=%d restore=%d last=%+v", backend.setBlackCount, backend.restoreCount, backend.lastRestored)
+	}
+}
+
+// A record from an interrupted session still wins: the desktop is black, so
+// the default picture is the best original there is.
+func TestWallpaper_DefaultPictureFromRecordStillRestored(t *testing.T) {
+	mgr, backend, _ := newTestManager(t)
+	mgr.pendingRecovery = &WallpaperState{WallpaperPath: macDefaultDesktopPicture, Suppressed: true}
+
+	if err := mgr.Suppress(); err != nil {
+		t.Fatalf("Suppress: %v", err)
+	}
+	if err := mgr.Restore(); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	if backend.restoreCount != 1 || backend.lastRestored.WallpaperPath != macDefaultDesktopPicture {
+		t.Fatalf("record not restored: count=%d last=%+v", backend.restoreCount, backend.lastRestored)
+	}
+}
+
 func TestWallpaper_RefCounting(t *testing.T) {
 	mgr, backend, _ := newTestManager(t)
 
