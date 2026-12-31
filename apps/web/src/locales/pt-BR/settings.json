@@ -8658,6 +8658,7 @@
     "unknownSite": "Local indisponível",
     "objectPlural": "contatos",
     "empty": "Nenhum contato ainda. Adicione um ou importe um CSV da sua ferramenta anterior.",
+    "searchTooMany": "{{total}} contatos são muitos para pesquisar aqui: o limite é {{max}}. Restrinja a lista por local e função.",
     "loading": "Carregando contatos…",
     "deleteTitle": "Excluir o contato?",
     "confirmDelete": "Excluir {{name}}? Isso não pode ser desfeito.",
@@ -8673,6 +8674,7 @@
       "retry": "Tentar novamente"
     },
     "filters": {
+      "search": "Pesquisar por nome, e-mail ou telefone",
       "site": "Filtrar por local",
       "role": "Filtrar por função",
       "allSites": "Todos os locais",

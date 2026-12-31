@@ -10,7 +10,6 @@ components/configurationPolicies/ConfigPolicyList.tsx
 components/contracts/ContractsList.tsx
 components/devices/DeviceIpHistoryTab.tsx
 components/devices/DeviceNetworkConnections.tsx
-components/devices/DeviceSoftwareInventory.tsx
 components/integrations/AccountingMappingWorkbench.tsx
 components/integrations/HuntressIntegration.tsx
 components/integrations/Pax8Integration.tsx

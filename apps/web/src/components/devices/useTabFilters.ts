@@ -9,6 +9,7 @@ export const TAB_FILTER_KEYS = {
   tickets: ['ticketStatus', 'ticketSearch', 'ticketRows'],
   alerts: ['alertStatus', 'alertFrom', 'alertTo', 'alertSeverity', 'alertRows'],
   performance: ['perfRange', 'storageRange'],
+  software: ['swSearch', 'swPublisher', 'swType', 'swPage'],
   vulnerabilities: ['vulnStatus', 'vulnShow'],
 } as const;
 
