@@ -33,6 +33,8 @@ const mockState = vi.hoisted(() => ({
   cacheInvalidations: [] as Array<{ fn: string; arg: string | undefined; inTx: boolean }>,
 }));
 
+const erasureHasBegunMock = vi.hoisted(() => vi.fn(async (_organizationIds: string[]) => false));
+vi.mock('./orgJobRequests', () => ({ erasureHasBegun: erasureHasBegunMock }));
 vi.mock('./agentOrgSettingsCache', () => {
   const record = (fn: string) => (arg?: string) => {
     mockState.cacheInvalidations.push({ fn, arg, inTx: mockState.txDepth > 0 });
@@ -398,6 +400,14 @@ describe('assertPairStillMergeable (in-transaction TOCTOU re-check)', () => {
     mockState.executeResponses = [[row({}), row({ id: S, status: 'active' })], []];
     await expect(assertPairStillMergeable(loser, survivor)).resolves.toBeUndefined();
     expect(mockState.executedSql.join(' ')).toMatch(/FOR NO KEY UPDATE/);
+  });
+
+  // The real race of the two is in adminErasureRecovers.integration.test.ts.
+  it('rejects when the erasure of one of them has begun', async () => {
+    mockState.executeResponses = [[row({}), row({ id: S, status: 'active' })], []];
+    erasureHasBegunMock.mockResolvedValueOnce(true);
+    await expect(assertPairStillMergeable(loser, survivor)).rejects.toThrow(/being erased/);
+    expect(erasureHasBegunMock).toHaveBeenCalledWith([L, S]);
   });
 
   it('rejects when the survivor was suspended during the drain', async () => {

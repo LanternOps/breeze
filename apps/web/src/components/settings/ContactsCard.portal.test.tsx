@@ -143,6 +143,13 @@ describe('ContactsCard portal access', () => {
     expect(screen.getByTestId('org-contacts-portal-status-c-dis')).toHaveTextContent('Disabled');
   });
 
+  it('says beside Invited when the invitation mail did not go out', async () => {
+    mockApi({ logins: [{ ...LOGINS[0], inviteMail: 'not_sent' }, LOGINS[1]] });
+    await renderCard();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-invite-mail-c-inv')).toHaveTextContent('Email not sent'));
+    expect(screen.queryByTestId('org-contacts-invite-mail-c-act')).toBeNull();
+  });
+
   it('shows Requested (and no give/resend) for a contact with a pending access request', async () => {
     mockApi({ requests: [{ id: 'r1', email: 'NORA@acme.test', status: 'pending' }] });
     await renderCard();

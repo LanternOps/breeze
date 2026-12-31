@@ -55,6 +55,7 @@ import {
 } from './classes';
 import { candidateKeysCtes, LIST_KEYS, listKeyId } from './candidates';
 import { invalidListQuery, listQueryTimeout, type DeviceListReadName } from './errors';
+import { assertFactPermissions, factNamesInQuery } from './factPermissions';
 import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
 import { listFilterFields } from './listFields';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
@@ -121,6 +122,7 @@ export function compileDeviceListQuery(
   query: DeviceListQueryInput,
   resolved?: ResolvedProjectionArgs,
 ): CompiledDeviceListQuery {
+  assertFactPermissions(factNamesInQuery(query), permissions);
   // Checked and compiled with each one-item list read as its value where one value is expected.
   if (query.filter) query = { ...query, filter: withScalarOperands(query.filter) };
   const projections = compileDeviceListProjections(query.include, resolved);

@@ -232,6 +232,7 @@
       "offline": "Offline eingereiht — läuft nach 1 Stunde ab",
       "delivered": "Zugestellt — wartet auf Ausführung",
       "noExpected": "Übersprungen — keine erwartete Zeitzone",
+      "otherOrganization": "Nicht gesendet: Das Gerät gehört nicht mehr zur Organisation dieses Berichts.",
       "outcomes": "Befehlsergebnisse",
       "checking": "Aktuell erwartete Zeitzone wird geprüft"
     },
@@ -896,6 +897,8 @@
     "refresh": "Aktualisieren",
     "howThisDeviceFaresAcrossEvery": "Wie dieses Gerät bei allen ihm zugewiesenen Konfigurationsrichtlinien-Konformitätsregeln abschneidet.",
     "check": "Überprüfen",
+    "policy": "Richtlinie",
+    "policyNotNamed": "Die Richtlinie dieser Prüfung konnte hier nicht benannt werden.",
     "status": "Status",
     "remediation": "Behebung",
     "lastChecked": "Zuletzt überprüft",
@@ -4020,6 +4023,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Eine Netzwerkprüfung kann einen Alarm auslösen, wenn das Asset nicht mehr antwortet.",
       "emptyTitle": "Keine SNMP-Schwellenwertalarme eingerichtet",
       "emptyDescription": "Abgefragte Werte dieses Assets lösen bisher keine Alarme aus."
     },

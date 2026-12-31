@@ -908,7 +908,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null; startedOver?: boolean };
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult' | 'receivedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null; startedOver?: boolean };
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);

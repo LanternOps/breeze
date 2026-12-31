@@ -1,3 +1,5 @@
+// First: a stop request is answered from here on. #15349.
+import { startupStopGuard } from './config/stopWhileStarting';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ quiet: true });
 // Canonicalize NODE_ENV before any module reads it (some routes/services gate
@@ -1679,7 +1681,7 @@ async function runStartupChecks(): Promise<void> {
  * #14262: how long SIGTERM lets a running operator drain finish before it
  * closes what is left at once. The default drain window; the multi-API
  * override's stop grace (deploy/docker-compose.multi-api.yml) covers it plus
- * the shutdown phases.
+ * every phase below at its timeout (multiApiShippedTopology.test.ts adds them up).
  */
 const SHUTDOWN_DRAIN_WAIT_MS = 300_000;
 
@@ -1884,6 +1886,9 @@ function installSignalHandlers(): void {
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));
+  // A stop that came during the start (#15349).
+  const waiting = startupStopGuard.handOver();
+  if (waiting) onSignal(waiting);
 
   // Guard against unhandled rejections from the Claude Agent SDK's
   // fire-and-forget handleControlRequest. When a session is closed while
@@ -2365,6 +2370,7 @@ async function bootstrap(): Promise<void> {
   // detached startup tasks launched below run under withoutAutoPrepareCounting.
   // A no-op when the flag is off.
   startAutoPrepareCounting();
+  startupStopGuard.finishBootBeforeStop();
   server = serve({
     fetch: app.fetch,
     port
@@ -2680,7 +2686,9 @@ async function bootstrap(): Promise<void> {
   // unconverted but never fails or delays the boot (its promise never
   // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
   // try/catch keeps a synchronous throw from ever rejecting bootstrap().
-  try {
+  // Not when a stop came during the start (#15349): installSignalHandlers() has
+  // then begun the shutdown, which found no pass to stop.
+  if (!shutdownInProgress) try {
     policyPredicatePass = startPolicyPredicatePass();
     void policyPredicatePass.done.catch(() => {});
   } catch (error) {

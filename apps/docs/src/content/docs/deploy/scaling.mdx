@@ -88,8 +88,8 @@ Some things are kept by each API container for itself:
 - **Enough memory.** Plan 2 GB for each API container. In our lab, an 8 GB host ran out of memory with three API containers at 2,000 agents.
 - **`APP_ENCRYPTION_KEY_ID` is set in `.env`.** Without it the API containers and the worker do not start. `guided-setup.sh` sets it on a new install, but `--upgrade` does not add it. If it is empty, choose a short name such as `key-1`, and do not change it later. See [Environment Variables](/deploy/environment/).
 - **The Breeze Viewer is updated and the dashboard is reloaded** on every technician's computer. An older viewer, or a dashboard page from before the upgrade, fails about half of its remote sessions here.
-- **`TRUSTED_PROXY_CIDRS` names the bundled Caddy.** The shipped `.env.example` sets it to `172.31.0.10/32`. That is right unless you changed `BREEZE_DOCKER_SUBNET` or `BREEZE_CADDY_IP`. If you did, the three must match.
-- **Caddy has a safe address**, if you will run four API containers or the monitoring stack. Set `BREEZE_CADDY_IP=172.31.0.250` and `TRUSTED_PROXY_CIDRS=172.31.0.250/32`. The reason is in [Environment Variables](/deploy/environment/#docker-deployment).
+- **`TRUSTED_PROXY_CIDRS` names the bundled Caddy.** The shipped `.env.example` sets it to the address in `BREEZE_CADDY_IP`. If you change `BREEZE_DOCKER_SUBNET`, `BREEZE_CADDY_IP` or this one, the three must match.
+- **Caddy has a safe address**, if you will run four API containers or the monitoring stack. New installs have it. If your `.env` does not set `BREEZE_CADDY_IP`, set `BREEZE_CADDY_IP=172.31.0.250` and `TRUSTED_PROXY_CIDRS=172.31.0.250/32`. The reason is in [Environment Variables](/deploy/environment/#docker-deployment).
 
 ### Turn it on
 
