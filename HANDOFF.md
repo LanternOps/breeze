@@ -1,8 +1,8 @@
 # Wave A6 (#15436): a Remediate order covers what the person saw
 
 PR: none, as the brief asks. Finished text below under "Pull request text".
-Branch: `feature/15430-software-approve-and-deny/wave-15436`, head `4d95866ffa`, from wave 15435 (`1de3f91378`).
-Compare with `1de3f91378`: 14 files changed, 1205 insertions(+), 28 deletions(-).
+Branch: `feature/15430-software-approve-and-deny/wave-15436`, head `00e9e49051` (round 2; round 1 ended at `4d95866ffa`), from wave 15435 (`1de3f91378`).
+Compare with `1de3f91378`: 14 files changed, 1323 insertions(+), 32 deletions(-). The checks below are those of round 1; round 2 is at the end.
 
 ## Contract
 
@@ -136,7 +136,7 @@ On a local stack with one device that reports two titles, for example A and B:
 - **The uninstall command is less exact than the order.** The command carries name and version. When the package manager cannot remove that version, the agent tries by name alone (`agent/internal/remote/tools/software.go`). If two versions stand side by side and only one was ordered, the other can go. Taken: not changed, because it is the agent's behaviour for every uninstall. The other choice is to leave such a title and say so.
 - **A capped preview** lists nothing. Taken because a part would read as the whole. The other choice is a page that orders in several steps.
 - **A title denied again after the order stays,** also when the person would have wanted both. Taken because the spec says that an order does not cover a later denial.
-- **A job that is delivered twice.** The second one finds the order used and runs as an automatic job, as before. On a policy without automatic uninstall it then writes "failed" on the device although the first one queued its command. Taken: not changed, the brief wants this path as it is.
+- **A job that is delivered twice.** Decided in round 2: the second one finds the order used and ends. It sends no command and leaves the result of the first one as it is.
 - One private note for the orchestrator: `apps/api/src/jobs/softwareRemediationWorker.ts`.
 
 ## Release note
@@ -157,7 +157,7 @@ Title: `feat(software): a Remediate order covers the titles that the person saw`
 - **Job.** It removes a title only if it is on the order, the policy still decides the device, and the policy still finds the title there. It judges the inventory and the rules of now, so a title that was approved a moment ago stays. A denial that is newer than the order does not count for it.
 - **A changed version** is not the title that the person saw. It stays, and the result says so.
 - **An empty list** removes nothing. An order from before the migration has no list and works as before.
-- **Result.** An order that removes nothing ends with its reason in the audit log. "Remediate now" no longer overwrites the result of a job that ended first.
+- **Result.** An order that removes nothing ends with its reason in the audit log. A job that is delivered twice finds its order used and ends, without a command and without a change of the result. "Remediate now" no longer overwrites the result of a job that ended first.
 
 `software_remediation_requests` gets a nullable column `titles`. The table is in the cascade, merge and device lists already; the column is classified in the export policy (`excludedOpen`).
 
@@ -207,6 +207,8 @@ Refs #15430
 | API typecheck | source half: no errors. The test half runs out of memory as one program. The 159 test files that name a changed module were checked as a program of their own: no errors |
 | `pnpm pre-pr` | 60 passed, 1 failed: the API typecheck, whose test half ran out of memory (line above) |
 
+After the last change (a job that is delivered twice): the unit tests of the remediation jobs (3 files, 129 passed), `softwareRemediation*` and `softwarePolicyRemediation*` with the test database (4 files, 38 passed), all contract tests (293 files, 9669 passed, 3 skipped) and the type check of the source half (no errors) ran again.
+
 The tests of new behaviour were seen red, except the one for the body limit. With the list taken out of the job, 11 of the 23 tests in the two integration suites of this wave fail; the others are guards.
 
 ### Not verified
@@ -227,3 +229,40 @@ The tests of new behaviour were seen red, except the one for the body limit. Wit
 
 https://claude.ai/code/session_01JTrnXG4GhF5vmtRZVMNHXv
 ```
+
+## Round 2
+
+New head: `00e9e49051`, one commit on `4d95866ffa`. 4 files, 120 insertions, 6 deletions; one of them is not a test (`softwareRemediationWorker.ts`). Nothing was merged. No pull request.
+
+**What changed**
+
+- `consumeManualRemediationAuthorization` returns `alreadyUsed: true` when a row with this id, policy and device exists and `consumed_at` is set. It reads that after the UPDATE found no row, in the same transaction. The field is absent for every other reason, so the result has the shape it had.
+- `processRemediateDevice` then returns at once: no command, no change of `software_compliance_status`, no audit entry, one line in the log, and the metric label `order_already_used`.
+- An id that is missing, unknown, expired, or of another policy or device goes on as `auto`. The existing tests for that are unchanged.
+- An order that is used and has expired as well counts as used.
+- The text for the pull request and the paragraph about the job that is delivered twice are corrected above.
+
+**For the waves on this branch:** `ManualAuthorizationResult` has the new optional field `alreadyUsed`. No other name or type changed.
+
+**One limit.** The checks before the order is looked at stay first. If the device left the policy's organization between the two deliveries, the second job still writes `device_org_changed`, and sends nothing.
+
+**Seen red**
+
+- Unit: "a job whose order was used already returns at once", for a policy without automatic uninstall and for an armed one.
+- On a real database, one after the other: without automatic uninstall the row went from `pending` to `failed`; armed, with the cooldown over, the second run sent a command for the title that was not on the order.
+- On a real database, at the same time: the row went to `failed` without automatic uninstall, and to `none` with a cooldown text when armed. In the armed case the first run starts the cooldown again, so the other title is reached only one after the other.
+- `consumeManualRemediationAuthorization`: two tests, on the missing `alreadyUsed`. One of them is a test of round 1, whose expected value for the second use now has the field.
+- Not red, guards: the unit test for an order that is not there, and the retry after an error. In the retry test the first attempt fails inside the job, `consumed_at` is empty again, and the second attempt removes the confirmed title.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Unit: `src/jobs/softwareRemediation*` | 3 of 3 files, 129 passed |
+| Integration: `softwareRemediation*`, `softwarePolicyRemediation*` | 4 of 4 files, 38 passed |
+| `npx vitest run contract` | 293 of 293 files, 9669 passed, 3 skipped |
+| API type check, source half | no errors |
+| The 3 changed test files, checked as a program of their own | no errors |
+| eslint on the changed files | no findings |
+
+Not run again in round 2: `pnpm pre-pr`, the other integration suites, the rest of the test half of the type check.
