@@ -155,6 +155,19 @@ describe('only the rule that made the finding removes', () => {
     expect(removed(armed, lists, pass(armed, lists, inventory))).toEqual(['Denied', 'Unnamed']);
   });
 
+  it('an unnamed title is judged by the lists of now: allowed, denied or open since then, it is not removed', () => {
+    const armed = { ...allowlist, ...whole };
+    const findings = pass(armed, { software: [{ name: 'Allowed' }] }, [row('Unnamed')]);
+    expect(removed(armed, { software: [{ name: 'Allowed' }] }, findings)).toEqual(['Unnamed']);
+    for (const now of [
+      { software: [{ name: 'Unnamed', permittedOnly: true }] },
+      { software: [{ name: 'Allowed' }], allowUnknown: true },
+      { software: [{ name: 'Allowed' }], denied: [{ name: 'Unnamed', autoRemove: true }] },
+    ]) expect(removed(armed, now, findings)).toEqual([]);
+    // Allowed for another vendor only.
+    expect(removed(armed, { software: [{ name: 'Unnamed', vendor: 'Someone Else' }] }, findings)).toEqual(['Unnamed']);
+  });
+
   it('a finding made under another mode is no order: a rule that allows never removes', () => {
     const same = { software: [{ name: 'Example Tool', autoRemove: true }] };
     const armed = { ...blocklist, ...whole };

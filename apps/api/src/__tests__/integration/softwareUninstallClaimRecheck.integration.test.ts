@@ -44,7 +44,7 @@ describe('an automatic uninstall at the claim', () => {
     return { policyId: policy!.id, configId: config!.id };
   }
   /** `rule`: the rule that made the finding, null for none. Left out, it is a command from before commands named one. */
-  async function queue(over: { name?: string; version?: string; createdBy?: string; policyId?: string; rule?: { list: 'software' | 'denied'; rule: Rule } | null; origin?: unknown } = {}) {
+  async function queue(over: { name?: string; version?: string; createdBy?: string; policyId?: string; vendor?: string | null; rule?: { list: 'software' | 'denied'; rule: Rule } | null; origin?: unknown } = {}) {
     const [compliance] = await getTestDb().insert(softwareComplianceStatus).values({
       deviceId: t.deviceId, policyId: over.policyId ?? list.policyId, status: 'violation', lastChecked: new Date(), violations: [], remediationStatus: 'pending',
     }).onConflictDoUpdate({ target: [softwareComplianceStatus.deviceId, softwareComplianceStatus.policyId], set: { remediationStatus: 'pending' } }).returning();
@@ -54,7 +54,7 @@ describe('an automatic uninstall at the claim', () => {
         name: over.name ?? TITLE, version: over.version ?? '1.0', policyId: over.policyId ?? list.policyId,
         complianceStatusId: compliance!.id, source: 'software_policy',
         ...(over.rule === undefined ? {} : {
-          vendor: 'Example', catalogId: null,
+          vendor: over.vendor === undefined ? 'Example' : over.vendor, catalogId: null,
           rule: over.rule && { list: over.rule.list, identity: softwareRuleIdentity(over.rule.rule) },
         }),
         ...('origin' in over ? { rule: over.origin } : {}),
@@ -269,5 +269,24 @@ describe('an automatic uninstall at the claim', () => {
       expect(await claim()).toEqual([]);
       expect(await stored(waiting)).toEqual(CANCELLED);
     }
+  });
+
+  runDb('one title of two vendors: the copy that was allowed stays, the other is still removed', async () => {
+    await getTestDb().insert(softwareInventory).values({ deviceId: t.deviceId, orgId: t.orgId, name: TITLE, vendor: 'Other Maker', version: '2.0', lastSeen: new Date() });
+    await save({ software: [{ name: 'Something Else' }] }, { mode: 'allowlist', remediationOptions: { autoUninstall: true } });
+    const allowed = await queue({ rule: null });
+    const unnamed = await queue({ rule: null, vendor: 'Other Maker', version: '2.0' });
+    await save({ software: [{ name: 'Something Else' }, { name: TITLE, vendor: 'Example', permittedOnly: true }] });
+    expect(await claim()).toEqual([unnamed]);
+    expect(await stored(allowed)).toEqual(CANCELLED);
+  });
+
+  runDb('one title of two vendors: a denial without a vendor does not send the command of a copy that is gone', async () => {
+    const rule = { name: TITLE, autoRemove: true };
+    await save({ software: [rule] });
+    const gone = await queue({ rule: { list: 'software', rule }, vendor: 'Other Maker' });
+    const there = await queue({ rule: { list: 'software', rule } });
+    expect(await claim()).toEqual([there]);
+    expect(await stored(gone)).toEqual(CANCELLED);
   });
 });

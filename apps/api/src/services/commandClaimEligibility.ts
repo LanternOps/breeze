@@ -420,11 +420,15 @@ export type CommandRevalidationRow = {
  * What a policy removes from a device now. `rule` is the rule that made the
  * finding behind the uninstall (list and `softwareRuleIdentity`), null when no
  * rule names the title, undefined for a command from before commands named one.
+ * `vendor` and `catalogId` say which copy the uninstall is for, and count with
+ * `rule`. All texts are trimmed and in lower case, except the rule.
  */
 export type PolicyRemovals = {
   stillRemoves: (uninstall: {
     name: string;
     version: string;
+    vendor: string;
+    catalogId: string;
     rule: { list: 'software' | 'denied'; identity: string } | null | undefined;
   }) => boolean;
 };

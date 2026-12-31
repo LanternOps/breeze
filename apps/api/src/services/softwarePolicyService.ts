@@ -321,6 +321,13 @@ export type RemovalRule = { list: DenyingList; identity: string };
 
 type FoundSoftware = { name?: string; version?: string | null; vendor?: string | null; catalogId?: string | null };
 
+const installedRow = (name: string, software: FoundSoftware | undefined): SoftwareInventoryRow => ({
+  name,
+  version: software?.version ?? null,
+  vendor: software?.vendor ?? null,
+  catalogId: software?.catalogId ?? null,
+});
+
 type UninstallViolationLike = {
   type?: string;
   software?: FoundSoftware;
@@ -360,30 +367,28 @@ export function armedRemovalCheck(
     const name = software?.name?.trim();
     if (!name || isProtectedSoftwareTitle(name) || rule.list !== armed?.list) return false;
     const live = byIdentity.get(rule.identity);
-    return live !== undefined && matchesSoftwareRule({
-      name,
-      version: software?.version ?? null,
-      vendor: software?.vendor ?? null,
-      catalogId: software?.catalogId ?? null,
-    }, live);
+    return live !== undefined && matchesSoftwareRule(installedRow(name, software), live);
   };
 }
 
 /**
  * The `unauthorized` findings an automatic uninstall may act on. One that a
  * denial made needs that very rule, live and armed (`armedRemovalCheck`). One
- * on a title that a strict allowlist does not name needs the whole policy. One
- * that does not say which rule made it is left to the next compliance pass. A
+ * on a title that a strict allowlist does not name needs the whole policy, and
+ * a list that is still strict and still does not name the title. One that does
+ * not say which rule made it is left to the next compliance pass. A
  * protected title is never returned, whatever matched it (a wildcard rule can
  * match the agent).
  */
 export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
   policy: SoftwareRuleArmingInput,
-  rules: DenialLists,
+  rules: DenialLists & Pick<SoftwarePolicyRulesDefinition, 'allowUnknown'>,
   violations: readonly V[],
 ): V[] {
   if (policy.isActive === false) return [];
-  const removesUnnamed = policy.mode === 'allowlist' && evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
+  const removesUnnamed = policy.mode === 'allowlist' && rules.allowUnknown !== true
+    && evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
+  const naming = [...(rules.software ?? []), ...(rules.denied ?? [])];
   const stillRemoves = armedRemovalCheck(policy, rules);
   return violations.filter((violation) => {
     if (violation.type !== 'unauthorized') return false;
@@ -391,7 +396,9 @@ export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
     if (!name || isProtectedSoftwareTitle(name)) return false;
     const rule = removalRuleOfFinding(violation);
     if (rule === undefined) return false;
-    return rule === null ? removesUnnamed : stillRemoves(rule, violation.software);
+    if (rule !== null) return stillRemoves(rule, violation.software);
+    const installed = installedRow(name, violation.software);
+    return removesUnnamed && !naming.some((live) => matchesSoftwareRule(installed, live));
   });
 }
 

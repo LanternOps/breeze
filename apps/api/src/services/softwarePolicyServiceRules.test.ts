@@ -279,6 +279,11 @@ describe('requiredRuleMatched', () => {
     expect(requiredRuleMatched(rules, new Set([PERMITTED]), LIMITED)).toBe(false);
     expect(requiredRuleMatched(rules, new Set([RULE]), undefined)).toBe(false);
   });
+  it('of required rules that a finding cannot tell apart, all must be matched', () => {
+    const vendor = { ...RULE, vendor: 'Example' };
+    expect(requiredRuleMatched([RULE, vendor], new Set<object>([RULE]) as never, RULE)).toBe(false);
+    expect(requiredRuleMatched([RULE, vendor], new Set<object>([RULE, vendor]) as never, RULE)).toBe(true);
+  });
 });
 
 describe('serviceNamesForOs', () => {

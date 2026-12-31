@@ -129,17 +129,20 @@ function outcomeFor(obs: EffectiveObservation, inventoryMatched: boolean, constr
 /**
  * Whether inventory matched the required rule that a finding names. Asked per
  * rule and not per name: a permitted rule of the same name, or a required one
- * with other versions, does not prove that this one is installed.
+ * with other versions, does not prove that this one is installed. A finding
+ * does not name the vendor, so of required rules that differ in it alone all
+ * must be matched.
  */
 export function requiredRuleMatched<R extends ServiceRule>(
   rules: readonly R[],
   matched: ReadonlySet<R>,
   named: Pick<ServiceRule, 'name' | 'catalogId' | 'minVersion' | 'maxVersion'> | undefined,
 ): boolean {
-  return named !== undefined && rules.some((rule) =>
-    rule.permittedOnly !== true && matched.has(rule)
+  if (!named) return false;
+  const required = rules.filter((rule) => rule.permittedOnly !== true
     && rule.name === named.name && rule.catalogId === named.catalogId
     && rule.minVersion === named.minVersion && rule.maxVersion === named.maxVersion);
+  return required.length > 0 && required.every((rule) => matched.has(rule));
 }
 
 export function applyServiceRules<R extends ServiceRule>(input: {

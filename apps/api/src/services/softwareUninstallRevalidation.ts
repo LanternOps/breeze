@@ -12,9 +12,12 @@
  * must still be in the policy, armed, and match what is installed now. Another
  * rule that covers the title makes its own finding, with its own waiting time.
  * A command for a title that a strict allowlist does not name says so, and goes
- * only while no rule names the title. A command from before commands named
- * their rule is judged on the inventory of now, by whichever armed rule covers
- * the title.
+ * only while no rule names the title. Either is judged on the copy it was made
+ * for: another vendor's copy of the same name, which the policy may still
+ * remove, does not send the uninstall of one that is allowed by now.
+ *
+ * A command from before commands named their rule is judged on the inventory of
+ * now, by whichever armed rule covers the title.
  *
  * The version counts only where a rule limits the title to some versions; an
  * app that updated itself is otherwise still to be removed. If the answer is
@@ -85,14 +88,16 @@ async function readPolicyRemovals(
     const armed = matchArmedUninstallViolations(policy, rules, found);
     const ruleRemoves = armedRemovalCheck(policy, rules);
     return {
-      stillRemoves: ({ name, version, rule }) => {
+      stillRemoves: ({ name, version, vendor, catalogId, rule }) => {
         const anyVersion = !titleHasVersionRule(rules, { name });
         const isTitle = ({ software }: (typeof found)[number]) =>
           text(software?.name) === name && (anyVersion || text(software?.version) === version);
         if (rule === undefined) return armed.some(isTitle);
-        if (rule === null) return armed.some((violation) => !violation.rule && isTitle(violation));
+        const isCopy = (violation: (typeof found)[number]) => isTitle(violation)
+          && text(violation.software?.vendor) === vendor && text(violation.software?.catalogId) === catalogId;
+        if (rule === null) return armed.some((violation) => !violation.rule && isCopy(violation));
         // Not the rule that the finding of now names: a newer one may cover the title too.
-        return found.some((violation) => isTitle(violation) && ruleRemoves(rule, violation.software));
+        return found.some((violation) => isCopy(violation) && ruleRemoves(rule, violation.software));
       },
     };
   });
@@ -125,5 +130,6 @@ export async function automaticUninstallRefusal(
   }
   const removals = await reading;
   if (!removals) return NO_LONGER_APPLIES;
-  return removals.stillRemoves({ name, version: text(payload.version), rule }) ? null : NO_LONGER_APPLIES;
+  const uninstall = { name, version: text(payload.version), vendor: text(payload.vendor), catalogId: text(payload.catalogId), rule };
+  return removals.stillRemoves(uninstall) ? null : NO_LONGER_APPLIES;
 }
