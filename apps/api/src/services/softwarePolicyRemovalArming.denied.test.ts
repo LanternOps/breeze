@@ -118,6 +118,11 @@ describe('a write that makes an allowlist with denials remove more than before',
     // Stored, but not armed.
     expect(needs(allowlist([{ name: 'Example*' }], { remediationOptions: null }), allowlist([{ name: 'Example*' }, FLAGGED], { remediationOptions: null }))).toBe(true);
   });
+  it('a denial whose name the matcher tells apart from the stored one needs both', () => {
+    // The Kelvin sign becomes a k in lower case, and matches no k.
+    expect(needs(allowlist([{ name: '\u212Aodi' }]), allowlist([{ name: 'kodi' }]))).toBe(true);
+    expect(disarmsRemoval(allowlist([{ name: '\u212Aodi' }]), allowlist([{ name: 'kodi' }]))).toBe(true);
+  });
   it('a denial on a strict list that removed the title already needs neither; one of an allowed title needs both', () => {
     const strict = { allowUnknown: false };
     expect(needs(allowlist(undefined, strict), allowlist([TOOLBAR], strict))).toBe(false);
