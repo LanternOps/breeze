@@ -92,6 +92,9 @@ describe('device group target judging', () => {
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
       // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
       'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
+      // The devices that a software policy on a group can decide, for the answer of an inventory
+      // Approve: judged as the software-policy winner judges them, with the same scan.
+      'apps/api/src/services/softwareApproveFacts.ts': ['group+scan'],
       // The number of the target picker: a filter's groups, judged as its run does, one scan for all organizations.
       'apps/api/src/services/targetCount.ts': ['group+scan'],
       // A message sent to groups: each group's execution members (#13950).
