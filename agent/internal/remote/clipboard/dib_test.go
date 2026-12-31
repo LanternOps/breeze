@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"testing"
+	"time"
 )
 
 // testDIB builds a CF_DIB block: header, then extra (masks or color table),
@@ -98,7 +99,7 @@ func TestDIBToPNG(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			content, err := contentFromDIB(tc.dib)
+			content, err := contentFromDIB(tc.dib, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,11 +139,35 @@ func TestDIBRejectsBadInput(t *testing.T) {
 	}
 	for name, dib := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := contentFromDIB(dib)
-			if !errors.Is(err, ErrFormatUnreadable) {
-				t.Fatalf("err = %v, want ErrFormatUnreadable", err)
+			_, err := contentFromDIB(dib, nil)
+			if !errors.Is(err, ErrNoSupportedFormat) || errors.Is(err, ErrFormatUnreadable) {
+				t.Fatalf("err = %v, want only ErrNoSupportedFormat", err)
+			}
+			// Nor is it copied out of the clipboard.
+			if _, ok := copyDIB(dib); ok {
+				t.Fatal("copyDIB accepted it")
 			}
 		})
+	}
+}
+
+func TestDIBKeepsAnEarlierReadFailure(t *testing.T) {
+	_, err := contentFromDIB(nil, errors.New("png: render timed out"))
+	if !errors.Is(err, ErrFormatUnreadable) {
+		t.Fatalf("err = %v, want ErrFormatUnreadable", err)
+	}
+}
+
+func TestCopyDIBLeavesTrailingBytes(t *testing.T) {
+	dib := testDIB(40, 2, 1, 32, dibRGB, nil, make([]byte, 8))
+	block := append(append([]byte(nil), dib...), make([]byte, 4096)...)
+	got, ok := copyDIB(block)
+	if !ok || !bytes.Equal(got, dib) {
+		t.Fatalf("copied %d bytes, ok=%v, want %d", len(got), ok, len(dib))
+	}
+	got[0] = 0
+	if block[0] == 0 {
+		t.Fatal("copy shares the clipboard's memory")
 	}
 }
 
@@ -160,4 +185,20 @@ func FuzzDIBToPNG(f *testing.F) {
 		}
 		_, _ = dibToPNG(dib)
 	})
+}
+
+// A bitmap that cannot be converted is a settled state: the viewer is told the
+// remote clipboard changed, and the next polls do not read it again.
+func TestWatchReadsABadBitmapOnce(t *testing.T) {
+	p := &counterProvider{content: Content{Type: ContentTypeText, Text: "baseline"}, count: 1}
+	_, sender := startCounterWatch(t, p, 2*time.Millisecond, true)
+	waitUntil(t, "baseline", 2*time.Second, func() bool { return p.polls() == 1 })
+
+	_, err := contentFromDIB(testDIB(40, 1, 1, 7, dibRGB, nil, make([]byte, 4)), nil)
+	p.copyUnreadable(err)
+	waitUntil(t, "unsupported notice", 2*time.Second, func() bool { return len(sender.ofType("unsupported")) == 1 })
+	time.Sleep(60 * time.Millisecond)
+	if n := p.polls(); n != 2 {
+		t.Fatalf("read the clipboard %d times, want 2", n)
+	}
 }

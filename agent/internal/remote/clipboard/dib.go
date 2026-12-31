@@ -20,13 +20,29 @@ const (
 	maxDIBPixels = 40_000_000
 )
 
-// contentFromDIB converts a CF_DIB block to PNG image content.
-func contentFromDIB(dib []byte) (Content, error) {
+// contentFromDIB converts a CF_DIB block to PNG image content. A bitmap that
+// cannot be converted never will be, so it is unsupported content and the
+// watcher does not read it again. earlier is a failed read of a better format:
+// when set, it stands, and the clipboard stays unknown.
+func contentFromDIB(dib []byte, earlier error) (Content, error) {
 	data, err := dibToPNG(dib)
 	if err != nil {
-		return Content{}, noContentError(err)
+		clipboardLog.Debug("bitmap not converted", "error", err.Error())
+		return Content{}, noContentError(earlier)
 	}
 	return Content{Type: ContentTypeImage, Image: data, ImageFormat: "png", fromBitmap: true}, nil
+}
+
+// copyDIB copies the bitmap out of block, the clipboard's own memory. The
+// header and size are checked first, so an oversized or broken bitmap is never
+// copied, and bytes past the pixel rows are left behind.
+func copyDIB(block []byte) ([]byte, bool) {
+	layout, err := parseDIB(block)
+	if err != nil {
+		clipboardLog.Debug("bitmap not copied", "error", err.Error())
+		return nil, false
+	}
+	return bytes.Clone(block[:layout.end]), true
 }
 
 func dibToPNG(dib []byte) ([]byte, error) {
@@ -41,9 +57,20 @@ func dibToPNG(dib []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func decodeDIB(dib []byte) (*image.NRGBA, error) {
+// dibLayout is where things are in a CF_DIB block that passed the checks.
+type dibLayout struct {
+	width, height, bpp, stride int
+	bottomUp                   bool
+	red, green, blue, alpha    uint32
+	table, pixels, end         uint64 // color table, pixel rows, past the rows
+}
+
+// parseDIB checks the header and sizes of a CF_DIB block without reading any
+// pixel or allocating.
+func parseDIB(dib []byte) (dibLayout, error) {
+	var none dibLayout
 	if len(dib) < dibInfoHeaderSize {
-		return nil, errors.New("bitmap: header truncated")
+		return none, errors.New("bitmap: header truncated")
 	}
 	le := binary.LittleEndian
 	headerSize := uint64(le.Uint32(dib))
@@ -59,15 +86,15 @@ func decodeDIB(dib []byte) (*image.NRGBA, error) {
 		height = -height
 	}
 	if headerSize < dibInfoHeaderSize || headerSize > uint64(len(dib)) {
-		return nil, fmt.Errorf("bitmap: unsupported header size %d", headerSize)
+		return none, fmt.Errorf("bitmap: unsupported header size %d", headerSize)
 	}
 	if width <= 0 || height <= 0 || width > maxDIBPixels/height {
-		return nil, fmt.Errorf("bitmap: unsupported size %dx%d", width, height)
+		return none, fmt.Errorf("bitmap: unsupported size %dx%d", width, height)
 	}
 	switch bpp {
 	case 1, 4, 8, 16, 24, 32:
 	default:
-		return nil, fmt.Errorf("bitmap: unsupported bit depth %d", bpp)
+		return none, fmt.Errorf("bitmap: unsupported bit depth %d", bpp)
 	}
 
 	offset := headerSize
@@ -82,12 +109,12 @@ func decodeDIB(dib []byte) (*image.NRGBA, error) {
 	case dibRGB:
 	case dibBitfields:
 		if bpp != 16 && bpp != 32 {
-			return nil, fmt.Errorf("bitmap: color masks with bit depth %d", bpp)
+			return none, fmt.Errorf("bitmap: color masks with bit depth %d", bpp)
 		}
 		// The masks are at byte 40: part of a longer header, or right after
 		// a 40-byte one.
 		if len(dib) < dibInfoHeaderSize+12 {
-			return nil, errors.New("bitmap: color masks truncated")
+			return none, errors.New("bitmap: color masks truncated")
 		}
 		red, green, blue = le.Uint32(dib[40:]), le.Uint32(dib[44:]), le.Uint32(dib[48:])
 		if headerSize == dibInfoHeaderSize {
@@ -97,10 +124,9 @@ func decodeDIB(dib []byte) (*image.NRGBA, error) {
 			alpha = le.Uint32(dib[52:])
 		}
 	default:
-		return nil, fmt.Errorf("bitmap: unsupported compression %d", compression)
+		return none, fmt.Errorf("bitmap: unsupported compression %d", compression)
 	}
 
-	var palette []byte
 	if bpp <= 8 {
 		if colorsUsed == 0 || colorsUsed > 1<<bpp {
 			colorsUsed = 1 << bpp
@@ -108,17 +134,34 @@ func decodeDIB(dib []byte) (*image.NRGBA, error) {
 	}
 	tableEnd := offset + colorsUsed*4
 	if tableEnd > uint64(len(dib)) {
-		return nil, errors.New("bitmap: color table truncated")
-	}
-	if bpp <= 8 {
-		palette = dib[offset:tableEnd]
+		return none, errors.New("bitmap: color table truncated")
 	}
 
 	stride := (width*bpp + 31) / 32 * 4
 	if uint64(stride)*uint64(height) > uint64(len(dib))-tableEnd {
-		return nil, errors.New("bitmap: pixel data truncated")
+		return none, errors.New("bitmap: pixel data truncated")
 	}
-	pixels := dib[tableEnd:]
+	return dibLayout{
+		width: width, height: height, bpp: bpp, stride: stride, bottomUp: bottomUp,
+		red: red, green: green, blue: blue, alpha: alpha,
+		table: offset, pixels: tableEnd, end: tableEnd + uint64(stride)*uint64(height),
+	}, nil
+}
+
+func decodeDIB(dib []byte) (*image.NRGBA, error) {
+	layout, err := parseDIB(dib)
+	if err != nil {
+		return nil, err
+	}
+	le := binary.LittleEndian
+	width, height, bpp, stride := layout.width, layout.height, layout.bpp, layout.stride
+	bottomUp := layout.bottomUp
+	red, green, blue, alpha := layout.red, layout.green, layout.blue, layout.alpha
+	var palette []byte
+	if bpp <= 8 {
+		palette = dib[layout.table:layout.pixels]
+	}
+	pixels := dib[layout.pixels:]
 
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
 	anyAlpha := false

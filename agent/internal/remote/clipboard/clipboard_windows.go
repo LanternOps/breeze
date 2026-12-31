@@ -4,6 +4,7 @@ package clipboard
 
 import (
 	"errors"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -134,32 +135,35 @@ func globalSize(handle windows.Handle) uintptr {
 }
 
 func (s *SystemClipboard) GetContent() (Content, error) {
-	content, dib, err := s.readClipboard()
+	content, dib, failure, err := s.readClipboard()
 	if dib == nil {
 		return content, err
 	}
 	// Converted after the clipboard is closed: encoding a large screenshot
 	// must not keep other programs from using it.
-	return contentFromDIB(dib)
+	return contentFromDIB(dib, failure)
 }
 
 // readClipboard returns the content, or the raw CF_DIB bytes when a plain
 // bitmap is all there is to send.
-func (s *SystemClipboard) readClipboard() (Content, []byte, error) {
+// failure is returned with the bitmap: a better format that could not be read.
+func (s *SystemClipboard) readClipboard() (content Content, dib []byte, failure, err error) {
+	// The clipboard belongs to the thread that opened it.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	formatInit.Do(initFormats)
 	if err := openClipboard(); err != nil {
-		return Content{}, nil, err
+		return Content{}, nil, nil, err
 	}
 	defer closeClipboard()
 
 	// failure is a format that was present but could not be read (e.g. an
 	// app that renders on demand is hung): the clipboard is then unknown, not
 	// empty.
-	var failure error
 	if formatPNG != 0 && isClipboardFormatAvailable(formatPNG) {
 		data, err := readClipboardBytes(formatPNG)
 		if err == nil {
-			return Content{Type: ContentTypeImage, Image: data, ImageFormat: "png"}, nil, nil
+			return Content{Type: ContentTypeImage, Image: data, ImageFormat: "png"}, nil, nil, nil
 		}
 		failure = err
 	}
@@ -167,7 +171,7 @@ func (s *SystemClipboard) readClipboard() (Content, []byte, error) {
 	if formatJPEG != 0 && isClipboardFormatAvailable(formatJPEG) {
 		data, err := readClipboardBytes(formatJPEG)
 		if err == nil {
-			return Content{Type: ContentTypeImage, Image: data, ImageFormat: "jpeg"}, nil, nil
+			return Content{Type: ContentTypeImage, Image: data, ImageFormat: "jpeg"}, nil, nil, nil
 		}
 		if failure == nil {
 			failure = err
@@ -177,7 +181,7 @@ func (s *SystemClipboard) readClipboard() (Content, []byte, error) {
 	if formatRTF != 0 && isClipboardFormatAvailable(formatRTF) {
 		data, err := readClipboardBytes(formatRTF)
 		if err == nil {
-			return Content{Type: ContentTypeRTF, RTF: data}, nil, nil
+			return Content{Type: ContentTypeRTF, RTF: data}, nil, nil, nil
 		}
 		if failure == nil {
 			failure = err
@@ -187,9 +191,9 @@ func (s *SystemClipboard) readClipboard() (Content, []byte, error) {
 	if isClipboardFormatAvailable(cfUnicodeText) {
 		text, err := readClipboardText()
 		if err != nil {
-			return Content{}, nil, err
+			return Content{}, nil, nil, err
 		}
-		return Content{Type: ContentTypeText, Text: text}, nil, nil
+		return Content{Type: ContentTypeText, Text: text}, nil, nil, nil
 	}
 
 	// Some programs offer an image only as a plain bitmap (#15142). Windows
@@ -197,9 +201,9 @@ func (s *SystemClipboard) readClipboard() (Content, []byte, error) {
 	// text because office programs also put a picture of copied cells or
 	// text there.
 	if isClipboardFormatAvailable(cfDIB) {
-		data, err := readClipboardBytes(cfDIB)
-		if err == nil {
-			return Content{}, data, nil
+		data, usable, err := readClipboardDIB()
+		if usable {
+			return Content{}, data, failure, nil
 		}
 		if failure == nil {
 			failure = err
@@ -214,11 +218,13 @@ func (s *SystemClipboard) readClipboard() (Content, []byte, error) {
 	// clipboard over the file; a genuine clear held as unsupported only costs
 	// one paste that keeps the remote's (empty) clipboard, and the next local
 	// copy wins again.
-	return Content{}, nil, noContentError(failure)
+	return Content{}, nil, nil, noContentError(failure)
 }
 
 func (s *SystemClipboard) SetContent(content Content) error {
 	formatInit.Do(initFormats)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := openClipboard(); err != nil {
 		return err
 	}
@@ -267,6 +273,28 @@ func readClipboardText() (string, error) {
 	defer globalUnlock(handle)
 
 	return windows.UTF16PtrToString((*uint16)(ptr)), nil
+}
+
+// readClipboardDIB copies the bitmap if it can be converted. An error means it
+// could not be read; unusable without one means it is not a bitmap to send.
+func readClipboardDIB() (data []byte, usable bool, err error) {
+	handle, err := getClipboardData(cfDIB)
+	if err != nil {
+		return nil, false, err
+	}
+	ptr, err := globalLock(handle)
+	if err != nil {
+		return nil, false, err
+	}
+	defer globalUnlock(handle)
+
+	size := globalSize(handle)
+	if size == 0 {
+		return nil, false, errors.New("clipboard: empty data")
+	}
+
+	data, usable = copyDIB(unsafe.Slice((*byte)(ptr), int(size)))
+	return data, usable, nil
 }
 
 func readClipboardBytes(format uint32) ([]byte, error) {
