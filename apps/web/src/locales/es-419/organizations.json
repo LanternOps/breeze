@@ -141,6 +141,10 @@
         "title": "Cuenta",
         "invoices": "Facturas pendientes",
         "invoicesFailed": "No se pudo cargar el importe"
+      },
+      "customFields": {
+        "title": "Campos personalizados",
+        "notSet": "Sin definir"
       }
     },
     "archived": {
@@ -729,7 +733,9 @@
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "search": { "label": "Buscar organizaciones, contactos y correos" },
+    "search": {
+      "label": "Buscar organizaciones, contactos y correos"
+    },
     "filters": {
       "setupIncomplete": "Configuración incompleta",
       "accountMissing": "Faltan datos de la cuenta",
@@ -739,7 +745,18 @@
       "unlinked": "Sin vincular",
       "notHere": "La lista de organizaciones no se puede filtrar por esto"
     },
-    "columns": { "setup": "Configuración", "account": "Datos de la cuenta", "tickets": "Tickets abiertos", "integrations": "Integraciones", "order": "Orden", "name": "Organización", "status": "Estado", "devices": "Dispositivos", "sites": "Sitios", "contact": "Contacto principal" },
+    "columns": {
+      "setup": "Configuración",
+      "account": "Datos de la cuenta",
+      "tickets": "Tickets abiertos",
+      "integrations": "Integraciones",
+      "order": "Orden",
+      "name": "Organización",
+      "status": "Estado",
+      "devices": "Dispositivos",
+      "sites": "Sitios",
+      "contact": "Contacto principal"
+    },
     "band": {
       "label": "Preparación de las organizaciones",
       "all": "Organizaciones",
@@ -787,8 +804,17 @@
       "backup": "Abrir el respaldo de {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
-      "state": { "linked": "Vinculado", "pending": "Pendiente", "error": "Requiere atención", "identity": "Solo identidad", "not_linked": "Sin vincular" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "Filtro DNS"
+      },
+      "state": {
+        "linked": "Vinculado",
+        "pending": "Pendiente",
+        "error": "Requiere atención",
+        "identity": "Solo identidad",
+        "not_linked": "Sin vincular"
+      },
       "reason": {
         "suggested_match": "Coincidencia sugerida, aún sin confirmar",
         "sync_error": "La última sincronización falló",
@@ -817,7 +843,11 @@
         "openSettings": "Abrir la configuración de {{system}}"
       }
     },
-    "tickets": { "open": "{{count}} abiertos", "awaiting": "{{count}} en espera del cliente", "sla": "{{count}} SLA incumplidos" },
+    "tickets": {
+      "open": "{{count}} abiertos",
+      "awaiting": "{{count}} en espera del cliente",
+      "sla": "{{count}} SLA incumplidos"
+    },
     "meta": {
       "workspace": "Espacio de trabajo",
       "devices_one": "{{count}} dispositivo",

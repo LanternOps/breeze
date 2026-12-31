@@ -141,6 +141,10 @@
         "title": "Hesap",
         "invoices": "Ödenmemiş faturalar",
         "invoicesFailed": "Tutar yüklenemedi"
+      },
+      "customFields": {
+        "title": "Özel alanlar",
+        "notSet": "Belirtilmedi"
       }
     },
     "archived": {
@@ -729,7 +733,9 @@
       "restore": "Geri yükle",
       "restoring": "Geri yükleniyor…"
     },
-    "search": { "label": "Kuruluş, kişi ve e-posta ara" },
+    "search": {
+      "label": "Kuruluş, kişi ve e-posta ara"
+    },
     "filters": {
       "setupIncomplete": "Kurulum tamamlanmadı",
       "accountMissing": "Hesap verileri eksik",
@@ -739,7 +745,18 @@
       "unlinked": "Bağlı olmayan",
       "notHere": "Kuruluşlar listesi buna göre filtrelenemez"
     },
-    "columns": { "setup": "Kurulum", "account": "Hesap verileri", "tickets": "Açık biletler", "integrations": "Entegrasyonlar", "order": "Sıra", "name": "Kuruluş", "status": "Durum", "devices": "Cihazlar", "sites": "Siteler", "contact": "Birincil kişi" },
+    "columns": {
+      "setup": "Kurulum",
+      "account": "Hesap verileri",
+      "tickets": "Açık biletler",
+      "integrations": "Entegrasyonlar",
+      "order": "Sıra",
+      "name": "Kuruluş",
+      "status": "Durum",
+      "devices": "Cihazlar",
+      "sites": "Siteler",
+      "contact": "Birincil kişi"
+    },
     "band": {
       "label": "Kuruluş hazırlığı",
       "all": "Kuruluşlar",
@@ -787,8 +804,17 @@
       "backup": "{{orgName}} yedeklemesini aç"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "DNS filtresi" },
-      "state": { "linked": "Bağlı", "pending": "Beklemede", "error": "İlgilenilmesi gerekiyor", "identity": "Yalnızca kimlik", "not_linked": "Bağlı değil" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "DNS filtresi"
+      },
+      "state": {
+        "linked": "Bağlı",
+        "pending": "Beklemede",
+        "error": "İlgilenilmesi gerekiyor",
+        "identity": "Yalnızca kimlik",
+        "not_linked": "Bağlı değil"
+      },
       "reason": {
         "suggested_match": "Önerilen eşleşme, henüz onaylanmadı",
         "sync_error": "Son eşitleme başarısız oldu",
@@ -817,7 +843,11 @@
         "openSettings": "{{system}} ayarlarını aç"
       }
     },
-    "tickets": { "open": "{{count}} açık", "awaiting": "{{count}} müşteri yanıtı bekliyor", "sla": "{{count}} SLA ihlali" },
+    "tickets": {
+      "open": "{{count}} açık",
+      "awaiting": "{{count}} müşteri yanıtı bekliyor",
+      "sla": "{{count}} SLA ihlali"
+    },
     "meta": {
       "workspace": "Çalışma alanı",
       "devices_one": "{{count}} cihaz",

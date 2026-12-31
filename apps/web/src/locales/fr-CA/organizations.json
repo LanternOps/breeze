@@ -141,6 +141,10 @@
         "title": "Compte",
         "invoices": "Factures impayées",
         "invoicesFailed": "Impossible de charger le montant"
+      },
+      "customFields": {
+        "title": "Champs personnalisés",
+        "notSet": "Non renseigné"
       }
     },
     "archived": {
@@ -729,7 +733,9 @@
       "restore": "Restaurer",
       "restoring": "Restauration…"
     },
-    "search": { "label": "Rechercher des organisations, des contacts et des courriels" },
+    "search": {
+      "label": "Rechercher des organisations, des contacts et des courriels"
+    },
     "filters": {
       "setupIncomplete": "Configuration incomplète",
       "accountMissing": "Données du compte manquantes",
@@ -739,7 +745,18 @@
       "unlinked": "Non liés",
       "notHere": "La liste des organisations ne peut pas être filtrée par ceci"
     },
-    "columns": { "setup": "Configuration", "account": "Données du compte", "tickets": "Billets ouverts", "integrations": "Intégrations", "order": "Ordre", "name": "Organisation", "status": "Statut", "devices": "Appareils", "sites": "Sites", "contact": "Contact principal" },
+    "columns": {
+      "setup": "Configuration",
+      "account": "Données du compte",
+      "tickets": "Billets ouverts",
+      "integrations": "Intégrations",
+      "order": "Ordre",
+      "name": "Organisation",
+      "status": "Statut",
+      "devices": "Appareils",
+      "sites": "Sites",
+      "contact": "Contact principal"
+    },
     "band": {
       "label": "Préparation des organisations",
       "all": "Organisations",
@@ -787,8 +804,17 @@
       "backup": "Ouvrir la sauvegarde pour {{orgName}}"
     },
     "integrations": {
-      "system": { "psa": "PSA", "dns_filter": "Filtre DNS" },
-      "state": { "linked": "Lié", "pending": "En attente", "error": "Nécessite une attention", "identity": "Identité seulement", "not_linked": "Non lié" },
+      "system": {
+        "psa": "PSA",
+        "dns_filter": "Filtre DNS"
+      },
+      "state": {
+        "linked": "Lié",
+        "pending": "En attente",
+        "error": "Nécessite une attention",
+        "identity": "Identité seulement",
+        "not_linked": "Non lié"
+      },
       "reason": {
         "suggested_match": "Correspondance suggérée, pas encore confirmée",
         "sync_error": "Échec de la dernière synchronisation",
@@ -817,7 +843,11 @@
         "openSettings": "Ouvrir les paramètres de {{system}}"
       }
     },
-    "tickets": { "open": "{{count}} ouverts", "awaiting": "{{count}} en attente du client", "sla": "{{count}} SLA dépassés" },
+    "tickets": {
+      "open": "{{count}} ouverts",
+      "awaiting": "{{count}} en attente du client",
+      "sla": "{{count}} SLA dépassés"
+    },
     "meta": {
       "workspace": "Espace de travail",
       "devices_one": "{{count}} appareil",

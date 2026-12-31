@@ -119,6 +119,7 @@ import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../services/partnerWideAccess';
 import { clearPartnerAllowlistCache, ipAllowlistMode, readPartnerAllowlist } from '../services/ipAllowlist';
+import { loadOrgCustomFields } from '../services/customFields/orgValues';
 import { commitOrgImport, previewOrgImport, MAX_IMPORT_ROWS } from '../services/orgImport';
 import { writeOrgImportAudits } from '../services/orgImport/audit';
 import { commitImportRowSchema, importRowSchema } from '../services/orgImport/schemas';
@@ -2593,11 +2594,17 @@ orgRoutes.get('/organizations/:id', requireScope('partner', 'system'), requireOr
   const partnerDefaultInvoiceTermsDays = partnerRow?.invoiceTermsDays ?? null;
   const partnerDefaultCurrencyCode = partnerRow?.currencyCode ?? null;
 
+  // #3843: the org's custom fields, read in the caller's context so RLS is the
+  // tenant boundary. Every visible org-scope definition comes back, with its
+  // stored value or null, so the detail row can render an empty editor for a
+  // field nobody has filled yet.
+  const customFields = await loadOrgCustomFields(id);
+
   if (isArchiveLifecycleRow(organization)) {
-    return c.json({ ...withMaskedSettings(organization), archived: true as const, partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays, partnerDefaultCurrencyCode });
+    return c.json({ ...withMaskedSettings(organization), archived: true as const, partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays, partnerDefaultCurrencyCode, customFields });
   }
 
-  return c.json({ ...withMaskedSettings(organization), partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays, partnerDefaultCurrencyCode });
+  return c.json({ ...withMaskedSettings(organization), partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays, partnerDefaultCurrencyCode, customFields });
 });
 
 orgRoutes.get('/organizations/:id/effective-settings',

@@ -344,7 +344,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     }
   };
 
-  const panel = (tab: OrgRecordTab, orgName: string): ReactNode => {
+  const panel = (tab: OrgRecordTab, record: OrgRecordOrg): ReactNode => {
     switch (tab) {
       case 'overview':
         return (
@@ -357,14 +357,15 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
             mode={mode}
             tabs={tabs}
             archived={archived}
+            customFields={record.customFields}
           />
         );
       case 'contacts':
         return <ContactsCard orgId={orgId} onContactsChanged={() => void refreshSummary()} />;
       case 'sites':
-        return <OrgSitesTab orgId={orgId} orgName={orgName} onSitesChanged={() => void refreshSummary()} />;
+        return <OrgSitesTab orgId={orgId} orgName={record.name} onSitesChanged={() => void refreshSummary()} />;
       case 'devices':
-        return <OrgDevicesTab orgId={orgId} orgName={orgName} />;
+        return <OrgDevicesTab orgId={orgId} orgName={record.name} />;
       case 'tickets':
         return <OrgTicketsTab orgId={orgId} orgFetch={orgFetch} />;
       case 'billing':
@@ -372,11 +373,11 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       case 'service':
         return <OrgServiceTab orgId={orgId} orgFetch={orgFetch} />;
       case 'documents':
-        return <OrgDocumentsTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} />;
+        return <OrgDocumentsTab orgId={orgId} orgName={record.name} orgFetch={orgFetch} />;
       case 'trust':
         return <TrustCenterTab orgId={orgId} orgFetch={orgFetch} />;
       case 'users':
-        return <OrgUsersTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} keepFocus={keepFocus} />;
+        return <OrgUsersTab orgId={orgId} orgName={record.name} orgFetch={orgFetch} keepFocus={keepFocus} />;
       case 'activity':
         return <OrgActivityTab orgId={orgId} />;
     }
@@ -388,7 +389,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       label: t(/* i18n-dynamic */ `orgRecord.tabs.${id}`),
       icon: TAB_ICONS[id],
       permission: TAB_PERMISSION[id],
-      render: (record) => panel(id, record.name),
+      render: (record) => panel(id, record),
     }),
   );
 
