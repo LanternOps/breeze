@@ -197,20 +197,16 @@
   "patchInstallHistory": {
     "title": "Historial de operaciones de parches",
     "empty": "No se encontraron operaciones de parche.",
-    "emptyValue": "--",
+    "object": "operaciones de parches",
+    "sortNotHere": "Las operaciones más recientes aparecen primero. Esta lista todavía no se puede ordenar de otra manera.",
+    "filterNotHere": "Esta lista acepta una operación y un estado a la vez.",
     "unknownPatch": "Parche desconocido",
-    "operationCountOne": "operación {{count}}",
-    "operationCountMany": "operaciones {{count}}",
     "errors": {
       "fetchHistory": "No se pudo recuperar el historial de parches"
     },
     "actions": {
       "refresh": "Actualizar",
       "refreshing": "Actualizando..."
-    },
-    "filters": {
-      "allTypes": "Todos los tipos",
-      "allStatus": "Todo el estado"
     },
     "operationTypes": {
       "install": "Instalar",
@@ -222,9 +218,11 @@
       "completed": "Terminado",
       "failed": "Fallido",
       "pending": "Pendiente",
+      "sent": "Enviado al dispositivo",
       "running": "En ejecución",
       "timeout": "Tiempo de espera",
       "cancelled": "Cancelada",
+      "unknownNamed": "Desconocido ({{status}})",
       "unknown": "Desconocido"
     },
     "table": {
@@ -234,22 +232,16 @@
       "duration": "Duración",
       "date": "Fecha"
     },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "pageStatus": "Página {{current}} de {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1s",
       "seconds": "{{count}}s",
       "minutesSeconds": "{{minutes}}m {{seconds}}s"
     },
-    "relative": {
-      "justNow": "En este momento",
-      "minutesAgo": "hace {{count}}m",
-      "hoursAgo": "hace {{count}}h",
-      "daysAgo": "hace {{count}}d"
-    },
     "detail": {
+      "object": "Operación",
+      "updates": "Actualizaciones ({{count}})",
+      "updatesObject": "actualizaciones",
+      "notHere": "Esta operación no está en esta página del historial. Puede estar en otra página o haber quedado fuera por el filtro.",
       "installed": "Instalado",
       "failed": "Fallido",
       "pending": "Pendiente",
@@ -259,7 +251,6 @@
       "started": "Iniciado",
       "completed": "Terminado",
       "error": "Error",
-      "patchResults": "Resultados del parche",
       "reboot": "Reiniciar",
       "empty": "No hay resultados detallados del parche disponibles.",
       "table": {

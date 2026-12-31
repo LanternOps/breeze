@@ -117,25 +117,25 @@ export function holdOncePerDevice(rows: readonly PatchJobResult[]): Array<{ row:
 }
 
 export const resultStateLabels = (t: T): Record<ResultState, string> => ({
-  failed: t('patchJobDetail.states.failed'),
-  restartHeld: t('patchJobDetail.states.restartHeld'),
-  restartNeeded: t('patchJobDetail.states.restartNeeded'),
-  other: t('patchJobDetail.states.other'),
-  running: t('patchJobDetail.states.running'),
-  queued: t('patchJobDetail.states.queued'),
-  pending: t('patchJobDetail.states.pending'),
-  skipped: t('patchJobDetail.states.skipped'),
-  completed: t('patchJobDetail.states.completed'),
+  failed: t('patches:patchJobDetail.states.failed'),
+  restartHeld: t('patches:patchJobDetail.states.restartHeld'),
+  restartNeeded: t('patches:patchJobDetail.states.restartNeeded'),
+  other: t('patches:patchJobDetail.states.other'),
+  running: t('patches:patchJobDetail.states.running'),
+  queued: t('patches:patchJobDetail.states.queued'),
+  pending: t('patches:patchJobDetail.states.pending'),
+  skipped: t('patches:patchJobDetail.states.skipped'),
+  completed: t('patches:patchJobDetail.states.completed'),
 });
 
 export function resultStateText(t: T, row: PatchJobResult): string {
   const label = resultStateLabels(t)[row.state];
-  return row.state === 'other' && row.status !== '' ? t('patchJobDetail.states.otherNamed', { status: row.status }) : label;
+  return row.state === 'other' && row.status !== '' ? t('patches:patchJobDetail.states.otherNamed', { status: row.status }) : label;
 }
 
 export function resultFilterFields(t: T): FilterFieldDefinition[] {
   return [{
-    key: 'state', label: t('patchJobDetail.columns.status'), category: 'patchJobResult', categoryLabel: t('patchJobDetail.resultsObject'),
+    key: 'state', label: t('patches:patchJobDetail.columns.status'), category: 'patchJobResult', categoryLabel: t('patches:patchJobDetail.resultsObject'),
     type: 'enum', operators: ['equals', 'in'], enumValues: [...RESULT_STATES], enumLabels: resultStateLabels(t),
   }];
 }

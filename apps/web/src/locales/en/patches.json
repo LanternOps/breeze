@@ -197,20 +197,16 @@
   "patchInstallHistory": {
     "title": "Patch Operation History",
     "empty": "No patch operations found.",
-    "emptyValue": "--",
+    "object": "patch operations",
+    "sortNotHere": "The newest operations come first. This list cannot be put in another order yet.",
+    "filterNotHere": "This list takes one operation and one status at a time.",
     "unknownPatch": "Unknown patch",
-    "operationCountOne": "{{count}} operation",
-    "operationCountMany": "{{count}} operations",
     "errors": {
       "fetchHistory": "Failed to fetch patch history"
     },
     "actions": {
       "refresh": "Refresh",
       "refreshing": "Refreshing..."
-    },
-    "filters": {
-      "allTypes": "All Types",
-      "allStatus": "All Status"
     },
     "operationTypes": {
       "install": "Install",
@@ -222,9 +218,11 @@
       "completed": "Completed",
       "failed": "Failed",
       "pending": "Pending",
+      "sent": "Sent to the device",
       "running": "Running",
       "timeout": "Timeout",
       "cancelled": "Cancelled",
+      "unknownNamed": "Unknown ({{status}})",
       "unknown": "Unknown"
     },
     "table": {
@@ -234,22 +232,16 @@
       "duration": "Duration",
       "date": "Date"
     },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "pageStatus": "Page {{current}} of {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1s",
       "seconds": "{{count}}s",
       "minutesSeconds": "{{minutes}}m {{seconds}}s"
     },
-    "relative": {
-      "justNow": "Just now",
-      "minutesAgo": "{{count}}m ago",
-      "hoursAgo": "{{count}}h ago",
-      "daysAgo": "{{count}}d ago"
-    },
     "detail": {
+      "object": "Operation",
+      "updates": "Updates ({{count}})",
+      "updatesObject": "updates",
+      "notHere": "This operation is not on this page of the history. It may be on another page or left out by the filter.",
       "installed": "Installed",
       "failed": "Failed",
       "pending": "Pending",
@@ -259,7 +251,6 @@
       "started": "Started",
       "completed": "Completed",
       "error": "Error",
-      "patchResults": "Patch Results",
       "reboot": "Reboot",
       "empty": "No detailed patch results available.",
       "table": {

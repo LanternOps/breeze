@@ -197,20 +197,16 @@
   "patchInstallHistory": {
     "title": "Verlauf der Patch-Vorgänge",
     "empty": "Keine Patch-Vorgänge gefunden.",
-    "emptyValue": "--",
+    "object": "Patch-Vorgänge",
+    "sortNotHere": "Die neuesten Vorgänge stehen zuerst. Eine andere Reihenfolge ist für diese Liste noch nicht möglich.",
+    "filterNotHere": "Diese Liste nimmt jeweils einen Vorgang und einen Status an.",
     "unknownPatch": "Unbekannter Patch",
-    "operationCountOne": "{{count}} Vorgang",
-    "operationCountMany": "{{count}} Vorgänge",
     "errors": {
       "fetchHistory": "Patch-Verlauf konnte nicht abgerufen werden"
     },
     "actions": {
       "refresh": "Aktualisieren",
       "refreshing": "Wird aktualisiert..."
-    },
-    "filters": {
-      "allTypes": "Alle Typen",
-      "allStatus": "Alle Statuswerte"
     },
     "operationTypes": {
       "install": "Installation",
@@ -222,9 +218,11 @@
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend",
+      "sent": "An das Gerät gesendet",
       "running": "Wird ausgeführt",
       "timeout": "Zeitüberschreitung",
       "cancelled": "Abgebrochen",
+      "unknownNamed": "Unbekannt ({{status}})",
       "unknown": "Unbekannt"
     },
     "table": {
@@ -234,22 +232,16 @@
       "duration": "Dauer",
       "date": "Datum"
     },
-    "pagination": {
-      "showing": "{{start}} bis {{end}} von {{total}} angezeigt",
-      "pageStatus": "Seite {{current}} von {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1s",
       "seconds": "{{count}} s",
       "minutesSeconds": "{{minutes}} Min. {{seconds}} Sek."
     },
-    "relative": {
-      "justNow": "Gerade eben",
-      "minutesAgo": "vor {{count}} Min.",
-      "hoursAgo": "vor {{count}} Std.",
-      "daysAgo": "vor {{count}} T."
-    },
     "detail": {
+      "object": "Vorgang",
+      "updates": "Updates ({{count}})",
+      "updatesObject": "Updates",
+      "notHere": "Dieser Vorgang ist nicht auf dieser Seite des Verlaufs. Er kann auf einer anderen Seite stehen oder durch den Filter ausgeblendet sein.",
       "installed": "Installiert",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend",
@@ -259,7 +251,6 @@
       "started": "Gestartet",
       "completed": "Abgeschlossen",
       "error": "Fehler",
-      "patchResults": "Patch-Ergebnisse",
       "reboot": "Neustart",
       "empty": "Keine detaillierten Patch-Ergebnisse verfügbar.",
       "table": {

@@ -197,20 +197,16 @@
   "patchInstallHistory": {
     "title": "Historique des opérations Patch",
     "empty": "Aucune opération de patch trouvée.",
-    "emptyValue": "--",
+    "object": "opérations de correctifs",
+    "sortNotHere": "Les opérations les plus récentes sont en premier. Cette liste ne peut pas encore être triée autrement.",
+    "filterNotHere": "Cette liste accepte une opération et un statut à la fois.",
     "unknownPatch": "Correctif inconnu",
-    "operationCountOne": "{{count}} opération",
-    "operationCountMany": "{{count}} opérations",
     "errors": {
       "fetchHistory": "Impossible de récupérer l’historique des correctifs"
     },
     "actions": {
       "refresh": "Actualiser",
       "refreshing": "Rafraîchissant..."
-    },
-    "filters": {
-      "allTypes": "Tous types",
-      "allStatus": "Tous les statuts"
     },
     "operationTypes": {
       "install": "Installation",
@@ -222,9 +218,11 @@
       "completed": "Terminée",
       "failed": "Échec",
       "pending": "En attente",
+      "sent": "Envoyé à l'appareil",
       "running": "En cours",
       "timeout": "Temps mort",
       "cancelled": "Annulée",
+      "unknownNamed": "Inconnu ({{status}})",
       "unknown": "Inconnu"
     },
     "table": {
@@ -234,22 +232,16 @@
       "duration": "Durée",
       "date": "Date"
     },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "pageStatus": "Page {{current}} de {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1",
       "seconds": "{{count}}s",
       "minutesSeconds": "{{minutes}}m {{seconds}}s"
     },
-    "relative": {
-      "justNow": "À l’instant",
-      "minutesAgo": "{{count}}m il y a",
-      "hoursAgo": "{{count}}h",
-      "daysAgo": "{{count}}d"
-    },
     "detail": {
+      "object": "Opération",
+      "updates": "Mises à jour ({{count}})",
+      "updatesObject": "mises à jour",
+      "notHere": "Cette opération n'est pas sur cette page de l'historique. Elle est peut-être sur une autre page ou exclue par le filtre.",
       "installed": "Installé",
       "failed": "Échec",
       "pending": "En attente",
@@ -259,7 +251,6 @@
       "started": "Démarré",
       "completed": "Terminée le",
       "error": "Erreur",
-      "patchResults": "Résultats des patchs",
       "reboot": "Redémarrage",
       "empty": "Aucun résultat détaillé des patchs n’est disponible.",
       "table": {

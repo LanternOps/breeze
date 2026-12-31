@@ -197,20 +197,16 @@
   "patchInstallHistory": {
     "title": "Yama İşlem Geçmişi",
     "empty": "Hiçbir yama işlemi bulunamadı.",
-    "emptyValue": "--",
+    "object": "yama işlemleri",
+    "sortNotHere": "En yeni işlemler önce gelir. Bu liste henüz başka bir sıraya konulamaz.",
+    "filterNotHere": "Bu liste aynı anda bir işlem ve bir durum kabul eder.",
     "unknownPatch": "Bilinmeyen yama",
-    "operationCountOne": "{{count}} işlemi",
-    "operationCountMany": "{{count}} işlemleri",
     "errors": {
       "fetchHistory": "Yama geçmişi getirilemedi"
     },
     "actions": {
       "refresh": "Yenile",
       "refreshing": "Yenileniyor..."
-    },
-    "filters": {
-      "allTypes": "Tüm Türler",
-      "allStatus": "Tüm Durumlar"
     },
     "operationTypes": {
       "install": "Yükle",
@@ -222,9 +218,11 @@
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "pending": "Beklemede",
+      "sent": "Cihaza gönderildi",
       "running": "Çalışıyor",
       "timeout": "Zaman Aşımı",
       "cancelled": "İptal edildi",
+      "unknownNamed": "Bilinmiyor ({{status}})",
       "unknown": "Bilinmiyor"
     },
     "table": {
@@ -234,22 +232,16 @@
       "duration": "Süre",
       "date": "Tarih"
     },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "pageStatus": "Sayfa {{current}} / {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1s",
       "seconds": "{{count}}s",
       "minutesSeconds": "{{minutes}}m {{seconds}}s"
     },
-    "relative": {
-      "justNow": "Az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
-    },
     "detail": {
+      "object": "İşlem",
+      "updates": "Güncellemeler ({{count}})",
+      "updatesObject": "güncellemeler",
+      "notHere": "Bu işlem geçmişin bu sayfasında değil. Başka bir sayfada olabilir veya filtre tarafından dışarıda bırakılmış olabilir.",
       "installed": "Yüklendi",
       "failed": "Başarısız",
       "pending": "Beklemede",
@@ -259,7 +251,6 @@
       "started": "Başlatıldı",
       "completed": "Tamamlandı",
       "error": "Hata",
-      "patchResults": "Yama Sonuçları",
       "reboot": "Yeniden Başlat",
       "empty": "Ayrıntılı yama sonucu mevcut değil.",
       "table": {

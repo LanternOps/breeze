@@ -64,16 +64,16 @@ const CODE = /^[a-z][a-z0-9_]*$/;
 /** The sentence for a skipped result. A code of a later version is shown, never left out. */
 export function patchSkipReasonText(t: TFunction<'patches'>, reason: string | null): string {
   const value = reason?.trim() ?? '';
-  if (value === '') return t('patchJobDetail.skipReasonNone');
-  if (PATCH_SKIP_REASONS.has(value)) return t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${value}`);
-  return CODE.test(value) ? t('patchJobDetail.skipReasonUnknown', { code: value }) : value;
+  if (value === '') return t('patches:patchJobDetail.skipReasonNone');
+  if (PATCH_SKIP_REASONS.has(value)) return t(/* i18n-dynamic */ `patches:patchJobDetail.skipReasons.${value}`);
+  return CODE.test(value) ? t('patches:patchJobDetail.skipReasonUnknown', { code: value }) : value;
 }
 
 const DISPATCH_FAILED = 'dispatch_failed:';
 
 /** Why a result failed: a code in words, anything else as the agent or the server wrote it. */
 export function patchFailureText(t: TFunction<'patches'>, message: string): string {
-  if (PATCH_SKIP_REASONS.has(message)) return t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${message}`);
-  if (message.startsWith(DISPATCH_FAILED)) return t('patchJobDetail.dispatchFailed', { message: message.slice(DISPATCH_FAILED.length).trim() });
+  if (PATCH_SKIP_REASONS.has(message)) return t(/* i18n-dynamic */ `patches:patchJobDetail.skipReasons.${message}`);
+  if (message.startsWith(DISPATCH_FAILED)) return t('patches:patchJobDetail.dispatchFailed', { message: message.slice(DISPATCH_FAILED.length).trim() });
   return message;
 }

@@ -197,20 +197,16 @@
   "patchInstallHistory": {
     "title": "Histórico de operações de patch",
     "empty": "Nenhuma operação de patch encontrada.",
-    "emptyValue": "--",
+    "object": "operações de patches",
+    "sortNotHere": "As operações mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+    "filterNotHere": "Esta lista aceita uma operação e um status de cada vez.",
     "unknownPatch": "Patch desconhecido",
-    "operationCountOne": "{{count}} operação",
-    "operationCountMany": "{{count}} operações",
     "errors": {
       "fetchHistory": "Falha ao buscar histórico de patches"
     },
     "actions": {
       "refresh": "Atualizar",
       "refreshing": "Atualizando..."
-    },
-    "filters": {
-      "allTypes": "Todos os tipos",
-      "allStatus": "Todos os status"
     },
     "operationTypes": {
       "install": "Instalar",
@@ -222,9 +218,11 @@
       "completed": "Concluído",
       "failed": "Falhou",
       "pending": "Pendente",
+      "sent": "Enviado ao dispositivo",
       "running": "Em execução",
       "timeout": "Tempo esgotado",
       "cancelled": "Cancelada",
+      "unknownNamed": "Desconhecido ({{status}})",
       "unknown": "Desconhecido"
     },
     "table": {
@@ -234,22 +232,16 @@
       "duration": "Duração",
       "date": "Data"
     },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "pageStatus": "Página {{current}} de {{total}}"
-    },
     "duration": {
       "lessThanSecond": "<1s",
       "seconds": "{{count}}s",
       "minutesSeconds": "{{minutes}}m {{seconds}}s"
     },
-    "relative": {
-      "justNow": "Agora mesmo",
-      "minutesAgo": "há {{count}} min",
-      "hoursAgo": "há {{count}} h",
-      "daysAgo": "há {{count}} d"
-    },
     "detail": {
+      "object": "Operação",
+      "updates": "Atualizações ({{count}})",
+      "updatesObject": "atualizações",
+      "notHere": "Esta operação não está nesta página do histórico. Ela pode estar em outra página ou ter sido excluída pelo filtro.",
       "installed": "Instalado",
       "failed": "Falhou",
       "pending": "Pendente",
@@ -259,7 +251,6 @@
       "started": "Iniciado",
       "completed": "Concluído",
       "error": "Erro",
-      "patchResults": "Resultados dos patches",
       "reboot": "Reinicializar",
       "empty": "Nenhum resultado detalhado de patch disponível.",
       "table": {
