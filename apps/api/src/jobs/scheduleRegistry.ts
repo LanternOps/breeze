@@ -28,8 +28,8 @@
  * ------------
  * Minutes are allocated in lanes mod 5, because the *uncontrolled* schedules —
  * the 43 sub-hourly `every:` ticks this registry deliberately does not manage
- * (5s/30s/60s/2m/5m/10m/15m/30m sweeps) plus the every-5-minute and
- * every-10-minute cron ticks —
+ * (5s/30s/60s/2m/5m/10m/15m/30m sweeps) plus the every-5-minute metric
+ * rollup cron tick —
  * all land on minutes ≡ 0 (mod 5).
  *
  *   ≡ 3 (mod 5)  daily tier — the heavy batched-DELETE retention jobs
@@ -251,6 +251,15 @@ export const JOB_SCHEDULES = {
   // #11990: every 15 minutes, off the unmanaged 0 (mod 5) ticks. Returns at once
   // while its partner list is empty.
   'ai-action-review-shadow': '9,24,39,54 * * * *',
+  // The two fleet-wide 10-minute telemetry scans. Sub-hourly, so outside the
+  // coarse collision grid, but heavy enough to need their own minutes: on the
+  // 0 (mod 5) boundary they started together with the metric rollups and every
+  // `every:` tick, and the database saturated for 10-20 seconds each time.
+  // Rollups run at 0 (mod 5) and take well under a minute; the anomaly scan
+  // follows four minutes later, and the findings scan reads its rows two
+  // minutes after that.
+  'metric-anomaly-scan': '9-59/10 * * * *',
+  'fleet-findings-scan': '1-59/10 * * * *',
   // Disk Cleanup v2 W03 (spec §5.2) — daily sweep of device_filesystem_cleanup_runs:
   // abandoned previews at 7 days, the pinned candidate blob at 90 days, and
   // file runs stuck in `running` at 24 hours. Hour 22 held only the sub-daily

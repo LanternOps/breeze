@@ -106,6 +106,7 @@ import {
   shutdownMetricAnomaliesWorker,
 } from './metricAnomalies';
 import { detectMetricAnomaliesRange } from '../services/metricAnomalies';
+import { JOB_SCHEDULES } from './scheduleRegistry';
 
 /** The `detect-org-range` enqueues, excluding the `scan-orgs` repeatable. */
 function detectAddCalls(): Array<[string, Record<string, unknown>, Record<string, unknown>]> {
@@ -411,6 +412,26 @@ describe('metric anomalies queue helpers', () => {
       expect(removeMock).toHaveBeenCalled();
       expect(detectAddCalls()).toHaveLength(1);
       expect(result).toMatchObject({ queued: 1, reused: 0 });
+    });
+
+    it('covers every bucket when consecutive scans run at the scheduled minutes', async () => {
+      await initializeMetricAnomaliesWorker();
+      const scan = addMock.mock.calls.find(([name]) => name === 'scan-orgs')!;
+      const pattern = (scan[2] as { repeat: { pattern: string } }).repeat.pattern;
+      expect(pattern).toBe(JOB_SCHEDULES['metric-anomaly-scan']);
+      const minute = Number(pattern.split('-')[0]);
+
+      const windows: Array<{ from: string; to: string }> = [];
+      for (const tens of [0, 10]) {
+        addMock.mockClear();
+        vi.setSystemTime(new Date(Date.UTC(2026, 5, 18, 12, tens + minute, 1)));
+        await workerProcessorMock({ data: scan[1] });
+        windows.push(detectAddCalls()[0]![1] as { from: string; to: string });
+      }
+      // The newest bucket ends at the rollup run before the scan (:05, :15),
+      // and the next window starts one bucket before this one ends.
+      expect(windows[0]).toMatchObject({ from: '2026-06-18T11:50:00.000Z', to: '2026-06-18T12:05:00.000Z' });
+      expect(windows[1]).toMatchObject({ from: '2026-06-18T12:00:00.000Z', to: '2026-06-18T12:15:00.000Z' });
     });
 
     it('schedules a 15-minute lookback: one cron interval plus one bucket, so ticks overlap by exactly one bucket', async () => {

@@ -8,13 +8,13 @@ import { reconcileOrgFindings, type ReconcileResult } from '../services/fleetFin
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { recoverOpenRemediationRuns } from './fleetRemediationDispatch';
+import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const FLEET_FINDINGS_QUEUE = 'fleet-findings';
 const SCAN_ORGS_JOB_ID = 'fleet-findings-scan';
-const SCAN_REPEAT_CRON = '*/10 * * * *';
 
 type ScanOrgsJobData = {
   type: 'scan-orgs';
@@ -49,8 +49,8 @@ function compactIso(value: Date | string): string {
   return new Date(value).toISOString().replace(/[^0-9A-Za-z]/g, '');
 }
 
-// Must match SCAN_REPEAT_CRON's cadence: floors `now` to the 10-minute slot
-// it falls in, so every scan cycle mints a fresh dedupe key while duplicate
+// Must match the cadence of the 'fleet-findings-scan' schedule: floors `now`
+// to the 10-minute slot it falls in, so every scan cycle mints a fresh dedupe key while duplicate
 // adds within the same cycle (e.g. a retried scan-orgs job) still collapse
 // onto the same jobId. Mirrors the bucket-floor approach of
 // jobs/metricRollups.ts's buildMetricRollupJobId — not its parameters: that
@@ -216,7 +216,7 @@ async function scheduleFleetFindingsScan(): Promise<void> {
     { type: 'scan-orgs' },
     {
       jobId: SCAN_ORGS_JOB_ID,
-      repeat: { pattern: SCAN_REPEAT_CRON },
+      repeat: { pattern: jobSchedule('fleet-findings-scan') },
       removeOnComplete: { count: 20 },
       removeOnFail: { count: 100 },
     }

@@ -110,6 +110,7 @@ import {
   scheduleFleetFindingsJobs,
   shutdownFleetFindingsJobs,
 } from './fleetFindings';
+import { JOB_SCHEDULES } from './scheduleRegistry';
 
 describe('fleet findings queue helpers', () => {
   beforeEach(async () => {
@@ -196,7 +197,7 @@ describe('fleet findings queue helpers', () => {
       expect.objectContaining({ type: 'scan-orgs' }),
       expect.objectContaining({
         jobId: 'fleet-findings-scan',
-        repeat: { pattern: '*/10 * * * *' },
+        repeat: { pattern: JOB_SCHEDULES['fleet-findings-scan'] },
       }),
     );
     expect('fleet-findings-scan').not.toContain(':');
