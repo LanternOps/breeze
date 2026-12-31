@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   denied: new Set<string>(),
   auth: { scope: 'organization', orgId: 'a0000000-0000-4000-8000-0000000000a0', accessibleOrgIds: ['a0000000-0000-4000-8000-0000000000a0'] } as Record<string, unknown>,
   preview: vi.fn(),
+  partnerGroups: vi.fn(),
 }));
 
 vi.mock('../middleware/auth', () => {
@@ -27,6 +28,9 @@ vi.mock('../middleware/auth', () => {
     withAuthDbAccessContext: (_auth: unknown, fn: () => Promise<unknown>) => fn(),
   };
 });
+vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()), findPartnerOwnedGroupIds: h.partnerGroups,
+}));
 vi.mock('../services/policyWindowPreview', () => ({ previewPolicyWindows: h.preview }));
 
 import { softwareRoutes } from './software';
@@ -46,6 +50,7 @@ beforeEach(() => {
   h.gates = [];
   h.denied.clear();
   h.auth = { scope: 'organization', orgId: ORG_ID, accessibleOrgIds: [ORG_ID] };
+  h.partnerGroups.mockReset().mockResolvedValue([]);
   h.preview.mockReset().mockResolvedValue({ status: 200, body: { asOf: 'now', organizations: [] } });
 });
 
@@ -91,6 +96,21 @@ describe('POST /software/deployments/window-preview', () => {
     expect(h.preview).not.toHaveBeenCalled();
     expect((await send({ targetType: 'all' }, `${PATH}?orgId=${OTHER_ORG}`)).status).toBe(200);
     expect(h.preview).toHaveBeenCalledWith(expect.objectContaining({ orgId: OTHER_ORG }));
+  });
+
+  it('refuses a partner-wide group before it asks for the organization, as the create does', async () => {
+    h.auth = { scope: 'partner', orgId: null, accessibleOrgIds: [ORG_ID, OTHER_ORG] };
+    h.partnerGroups.mockResolvedValue([DEVICE_ID]);
+    const target = { targetType: 'groups', targetIds: [DEVICE_ID] };
+    const res = await send(target);
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [DEVICE_ID] });
+    const created = await send({
+      ...target, name: 'x', softwareVersionId: DEVICE_ID, deploymentType: 'install', scheduleType: 'immediate',
+    }, '/software/deployments');
+    expect([created.status, await created.json()]).toEqual([400, body]);
+    expect(h.preview).not.toHaveBeenCalled();
   });
 
   it('sends a refusal of the preview with its status', async () => {

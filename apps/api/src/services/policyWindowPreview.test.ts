@@ -4,15 +4,11 @@ import type { DeviceWindow } from './deviceWindows';
 const h = vi.hoisted(() => ({
   windows: vi.fn(),
   resolve: vi.fn(),
-  partnerGroups: vi.fn(),
   saveCheck: vi.fn(),
 }));
 
 vi.mock('./deviceWindows', () => ({ readDeviceWindows: h.windows }));
 vi.mock('./softwareDeploymentOps', () => ({ resolveSoftwareTargetDeviceIds: h.resolve }));
-vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./deviceGroupOwnership')>()), findPartnerOwnedGroupIds: h.partnerGroups,
-}));
 vi.mock('./groupTargetSaveRule', () => ({ checkGroupTargetsForSave: h.saveCheck }));
 
 import { countPolicyWindows, policyWindowStateOf, previewPolicyWindows, type PreviewPolicyWindowsInput } from './policyWindowPreview';
@@ -21,6 +17,8 @@ const NOW = new Date('2027-06-10T12:00:00Z');
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const part = (fromNowMs: number) => ({ opensAt: new Date(NOW.getTime() + fromNowMs), closesAt: new Date(NOW.getTime() + fromNowMs + 2 * HOUR) });
+/** Open since an hour, for `minutes` more. */
+const closing = (minutes: number) => ({ opensAt: new Date(NOW.getTime() - HOUR), closesAt: new Date(NOW.getTime() + minutes * 60_000) });
 const window = (over: Partial<DeviceWindow> = {}): DeviceWindow => ({ open: null, next: null, timezone: 'UTC', suppressPatching: false, ...over });
 const OPEN = window({ open: part(-HOUR), next: part(23 * HOUR) });
 const countsOf = (windows: Array<DeviceWindow | null>) => {
@@ -30,7 +28,6 @@ const countsOf = (windows: Array<DeviceWindow | null>) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  h.partnerGroups.mockResolvedValue([]);
   h.saveCheck.mockResolvedValue({ ok: true, warnings: [] });
   h.resolve.mockResolvedValue({ deviceIds: ['d0'] });
   h.windows.mockResolvedValue(new Map([['d0', OPEN]]));
@@ -46,6 +43,15 @@ describe('the state of a device', () => {
     ['none', null],
   ] as const)('is %s', (state, value) => {
     expect(policyWindowStateOf(value, NOW)).toBe(state);
+  });
+
+  it('a window with less than 15 minutes left counts as over, as for the scheduler: its next opening decides', async () => {
+    expect(policyWindowStateOf(window({ open: closing(15) }), NOW)).toBe('open');
+    expect(policyWindowStateOf(window({ open: closing(14), next: part(DAY) }), NOW)).toBe('later');
+    expect(policyWindowStateOf(window({ open: closing(14) }), NOW)).toBe('too_late');
+    expect(await countsOf([window({ open: closing(5), next: part(DAY) })])).toMatchObject({
+      withWindow: 1, openNow: 0, nextOpening: { at: '2027-06-11T12:00:00.000Z', timezone: 'UTC' },
+    });
   });
 
   it('no opening in reach is too late, not none', async () => {
@@ -135,11 +141,8 @@ describe('the preview', () => {
     expect(h.windows).not.toHaveBeenCalled();
   });
 
-  it('refuses a partner-wide group and a broken group as the create does', async () => {
+  it('refuses a broken group as the create does', async () => {
     const groups = input({ targetType: 'groups', targetIds: ['g1'] });
-    h.partnerGroups.mockResolvedValueOnce(['g1']);
-    expect(await previewPolicyWindows(groups)).toMatchObject({ status: 400, body: { error: expect.stringContaining('g1') } });
-
     h.saveCheck.mockResolvedValueOnce({ ok: false, body: { error: 'broken', code: 'GROUP_TARGET_BROKEN' } });
     expect(await previewPolicyWindows(groups)).toEqual({ status: 400, body: { error: 'broken', code: 'GROUP_TARGET_BROKEN' } });
     expect(h.saveCheck).toHaveBeenLastCalledWith(['g1'], { orgId: 'org-1' }, groups.auth);

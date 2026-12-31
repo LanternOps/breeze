@@ -3775,7 +3775,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                             properties: {
                               devices: { type: 'integer' },
                               withWindow: { type: 'integer', description: 'Devices whose window opens within 35 days, the open ones included.' },
-                              openNow: { type: 'integer', description: 'A part of withWindow.' },
+                              openNow: { type: 'integer', description: 'A part of withWindow: the window is open for at least 15 more minutes.' },
                               withoutWindow: {
                                 type: 'object',
                                 required: ['none', 'opensTooLate'],

@@ -17,7 +17,7 @@ export interface PolicyWindowCounts {
   devices: number;
   /** A window opens within {@link POLICY_WINDOW_WAIT_DAYS} days, the open ones included. */
   withWindow: number;
-  /** A part of `withWindow`. */
+  /** A part of `withWindow`: open for at least the 15 minutes that a start needs. */
   openNow: number;
   withoutWindow: { none: number; opensTooLate: number };
   /** The devices of `withWindow` whose window suppresses patching. */

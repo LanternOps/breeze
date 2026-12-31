@@ -10,7 +10,6 @@
  */
 import { POLICY_WINDOW_WAIT_DAYS, type PolicyWindowCounts, type PolicyWindowOpening } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
-import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
 import { readDeviceWindows, type DeviceWindow } from './deviceWindows';
 import { checkGroupTargetsForSave } from './groupTargetSaveRule';
 import type { UserPermissions } from './permissions';
@@ -18,9 +17,11 @@ import { checkRequestTargetFilter } from './requestRule';
 import { resolveSoftwareTargetDeviceIds, type SoftwareOpResult } from './softwareDeploymentOps';
 
 const WAIT_MS = POLICY_WINDOW_WAIT_DAYS * 24 * 60 * 60 * 1000;
+/** The scheduler starts no install in a window with less left than this: such a window counts as over. */
+const MIN_OPEN_MS = 15 * 60 * 1000;
 
 /**
- * - `open`: the window is open now.
+ * - `open`: the window is open now, with time left to start an install.
  * - `later`: it opens before the wait ends.
  * - `too_late`: the device has a window that does not open before the wait
  *   ends, also when no opening is in reach at all (`open` and `next` both null).
@@ -30,7 +31,7 @@ export type PolicyWindowState = 'open' | 'later' | 'none' | 'too_late';
 
 export function policyWindowStateOf(window: DeviceWindow | null, asOf: Date): PolicyWindowState {
   if (!window) return 'none';
-  if (window.open) return 'open';
+  if (window.open && window.open.closesAt.getTime() - asOf.getTime() >= MIN_OPEN_MS) return 'open';
   return window.next && window.next.opensAt.getTime() <= asOf.getTime() + WAIT_MS ? 'later' : 'too_late';
 }
 
@@ -74,16 +75,13 @@ export interface PreviewPolicyWindowsInput {
   now: Date;
 }
 
-/** 200 with a `PolicyWindowPreview`, or the refusal that the create gives for this target. */
+/** 200 with a `PolicyWindowPreview`, or the refusal that the create gives for this target. A partner-wide group is the route's to refuse, as for a create. */
 export async function previewPolicyWindows(input: PreviewPolicyWindowsInput): Promise<SoftwareOpResult> {
   const { auth, permissions, orgId, now } = input;
   let { target } = input;
 
   if (target.targetType === 'groups') {
-    const groupIds = target.targetIds ?? [];
-    const partnerGroupIds = await findPartnerOwnedGroupIds(groupIds);
-    if (partnerGroupIds.length > 0) return { status: 400, body: { ...partnerGroupTargetRefusal(partnerGroupIds) } };
-    const groupCheck = await checkGroupTargetsForSave(groupIds, { orgId }, auth);
+    const groupCheck = await checkGroupTargetsForSave(target.targetIds ?? [], { orgId }, auth);
     if (!groupCheck.ok) return { status: 400, body: { ...groupCheck.body } };
   }
   if (target.targetType === 'filter') {

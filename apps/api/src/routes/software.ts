@@ -1255,6 +1255,11 @@ softwareRoutes.post(
   zValidator('json', windowPreviewSchema),
   async (c) => {
     const auth = c.get('auth');
+    const target = c.req.valid('json');
+    // The create's order: a partner-wide group is refused before the organization is asked for.
+    const partnerGroupIds = await findPartnerOwnedGroupIds(target.targetType === 'groups' ? target.targetIds ?? [] : []);
+    if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
+
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
 
@@ -1262,7 +1267,7 @@ softwareRoutes.post(
       auth,
       permissions: c.get('permissions') as UserPermissions | undefined,
       orgId: orgResult.orgId,
-      target: c.req.valid('json'),
+      target,
       now: new Date(),
     });
     return c.json(result.body, result.status);
