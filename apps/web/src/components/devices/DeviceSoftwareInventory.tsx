@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Package,
-  Search,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -15,9 +14,15 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { pageFromHash, pageToHash } from '../../lib/useHashParam';
 import { runAction, ActionError } from '../../lib/runAction';
 import { WINGET_PACKAGE_ID_RE } from '../../lib/packageIdValidation';
+import { usePermissions } from '../../lib/permissions';
+import { formatDate as formatUserDate } from '../../lib/dateTimeFormat';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { showToast } from '../shared/Toast';
+import { useTabFilters } from './useTabFilters';
 import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
@@ -65,6 +70,8 @@ type DeviceSoftwareInventoryProps = {
   deviceId: string;
   timezone?: string;
   osType?: string;
+  /** The device is not connected: the question about an uninstall says what that means for it. */
+  offline?: boolean;
 };
 
 type SoftwareAction = 'update' | 'uninstall';
@@ -124,28 +131,34 @@ function actionsAreSupported(
 
 function formatDate(value?: string, timezone?: string) {
   if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString([], timezone ? { timeZone: timezone } : undefined);
+  // A day without a time is that day everywhere: in a time zone west of UTC it would become the one before.
+  const zone = /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'UTC' : timezone;
+  return Number.isNaN(new Date(value).getTime()) ? value : formatUserDate(value, zone ? { timeZone: zone } : undefined);
 }
 
 type ConfirmState = {
-  action: SoftwareAction;
+  rowId: string;
   name: string;
   version: string;
 };
 
-export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: DeviceSoftwareInventoryProps) {
+export default function DeviceSoftwareInventory({ deviceId, timezone, osType, offline = false }: DeviceSoftwareInventoryProps) {
   const { t } = useTranslation('devices');
   const [software, setSoftware] = useState<SoftwareItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(timezone);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
+  // UX gate only: both routes ask for devices:execute.
+  const mayAct = usePermissions().can('devices', 'execute');
+  const [filters, setFilters] = useTabFilters('software', { swSearch: '', swPublisher: '', swType: '', swPage: '' });
+  const search = filters.swSearch.trim();
+  const publisherFilter = filters.swPublisher;
+  const isMac = osType?.toLowerCase() === 'macos' || osType?.toLowerCase() === 'darwin';
+  // Only a Mac has the choice, so an address cannot set it where it could not be taken back.
+  const typeFilter = isMac && (filters.swType === 'apple' || filters.swType === 'third-party') ? filters.swType : 'all';
+  /** Other rows: the page before them says nothing about these. */
+  const narrow = (change: Partial<Omit<typeof filters, 'swPage'>>) => setFilters({ ...change, swPage: '' });
   const [, setTotal] = useState(0);
-  const [publisherFilter, setPublisherFilter] = useState<string>('all');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'apple' | 'third-party'>('all');
   // True when a patch policy with third_party in its sources governs this
   // device — i.e. these updates can be managed/auto-approved by policy. Drives
   // the "manage these automatically" nudge banner.
@@ -154,7 +167,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
   // per-row spinner and disable other actions on that row without disabling
   // the entire grid.
   const [pendingActions, setPendingActions] = useState<Record<string, SoftwareAction | undefined>>({});
-  // null when no confirm dialog is open. Only Uninstall opens one — Update
+  // The row the open question names; null when nothing is asked. Only Uninstall opens one — Update
   // queues directly, since the worst case is a silent no-op when the package
   // is already current.
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
@@ -167,15 +180,6 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
 
   // Use provided timezone, fetched siteTimezone, or browser default
   const effectiveTimezone = timezone ?? siteTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-  // Debounce search input
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setCurrentPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
 
   const fetchSoftware = useCallback(async (silent?: boolean) => {
     if (silent !== true) setLoading(true);
@@ -392,13 +396,13 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
       if (typeFilter === 'third-party' && item.isApple) return false;
 
       // Publisher filter
-      if (publisherFilter !== 'all' && item.publisher !== publisherFilter) {
+      if (publisherFilter && item.publisher !== publisherFilter) {
         return false;
       }
 
       // Search filter
-      if (debouncedSearch) {
-        const searchLower = debouncedSearch.toLowerCase();
+      if (search) {
+        const searchLower = search.toLowerCase();
         return (
           item.name.toLowerCase().includes(searchLower) ||
           item.publisher.toLowerCase().includes(searchLower) ||
@@ -408,22 +412,18 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
 
       return true;
     });
-  }, [rows, debouncedSearch, publisherFilter, typeFilter]);
+  }, [rows, search, publisherFilter, typeFilter]);
 
   const totalPages = Math.ceil(filteredRows.length / pageSize);
+  // The address is anyone's text, and the list can have become shorter than the page it names.
+  const currentPage = Math.min(pageFromHash(filters.swPage), Math.max(1, totalPages));
+  const setCurrentPage = (page: number) => setFilters({ swPage: pageToHash(page) });
   const startIndex = (currentPage - 1) * pageSize;
   const paginatedRows = filteredRows.slice(startIndex, startIndex + pageSize);
 
-  const clearFilters = () => {
-    setSearch('');
-    setDebouncedSearch('');
-    setPublisherFilter('all');
-    setTypeFilter('all');
-    setCurrentPage(1);
-  };
+  const clearFilters = () => narrow({ swSearch: '', swPublisher: '', swType: '' });
 
-  const isMac = osType?.toLowerCase() === 'macos' || osType?.toLowerCase() === 'darwin';
-  const hasActiveFilters = search || publisherFilter !== 'all' || typeFilter !== 'all';
+  const hasActiveFilters = search !== '' || publisherFilter !== '' || typeFilter !== 'all';
   const updatesAvailableCount = useMemo(
     () => rows.filter((r) => r.updateAvailable).length,
     [rows]
@@ -480,14 +480,12 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {/* Search */}
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder={t('deviceSoftwareInventory.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+        <div className="flex min-w-[200px] flex-1 items-center rounded-md border bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-primary/20">
+          <SearchBox
+            value={filters.swSearch}
+            onChange={(next) => narrow({ swSearch: next })}
+            scope={t('deviceSoftwareInventory.searchPlaceholder')}
+            testId="software-search"
           />
         </div>
 
@@ -498,7 +496,8 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
               <button
                 key={type}
                 type="button"
-                onClick={() => { setTypeFilter(type); setCurrentPage(1); }}
+                aria-pressed={typeFilter === type}
+                onClick={() => narrow({ swType: type === 'all' ? '' : type })}
                 className={`flex items-center gap-1.5 px-3 py-2 transition-colors first:rounded-l-md last:rounded-r-md ${
                   typeFilter === type
                     ? 'bg-primary text-primary-foreground'
@@ -520,13 +519,16 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         {/* Publisher filter */}
         <select
           value={publisherFilter}
-          onChange={(e) => {
-            setPublisherFilter(e.target.value);
-            setCurrentPage(1);
-          }}
+          onChange={(e) => narrow({ swPublisher: e.target.value })}
+          aria-label={t('deviceSoftwareInventory.table.publisher')}
+          data-testid="software-publisher-filter"
           className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20 max-w-[200px]"
         >
-          <option value="all">{t('deviceSoftwareInventory.filters.allPublishers', { count: publishers.length })}</option>
+          <option value="">{t('deviceSoftwareInventory.filters.allPublishers', { count: publishers.length })}</option>
+          {/* A link can name a publisher this device no longer has: it stands here, so it can be taken off. */}
+          {publisherFilter && !publishers.includes(publisherFilter) && (
+            <option value={publisherFilter}>{publisherFilter}</option>
+          )}
           {publishers.map(pub => (
             <option key={pub} value={pub}>{pub}</option>
           ))}
@@ -578,13 +580,13 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.version')}</th>
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.publisher')}</th>
                 <th className="px-4 py-3">{t('deviceSoftwareInventory.table.installed')}</th>
-                <th className="px-4 py-3 text-right">{t('deviceSoftwareInventory.table.actions')}</th>
+                {mayAct && <th className="px-4 py-3 text-right">{t('deviceSoftwareInventory.table.actions')}</th>}
               </tr>
             </thead>
             <tbody className="divide-y">
               {paginatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  <td colSpan={mayAct ? 5 : 4} className="px-4 py-6 text-center text-sm text-muted-foreground">
                     {hasActiveFilters
                       ? t('deviceSoftwareInventory.emptyFiltered')
                       : t('deviceSoftwareInventory.empty')}
@@ -661,7 +663,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">{item.publisher}</td>
                       <td className="px-4 py-3 text-muted-foreground">{item.installDate}</td>
-                      <td className="px-4 py-3 text-right">
+                      {mayAct && <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -689,7 +691,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                             disabled={!item.capabilities.uninstall.allowed || anyPending}
                             title={item.capabilities.uninstall.reason ?? t('deviceSoftwareInventory.uninstallTitle')}
                             onClick={() =>
-                              setConfirmState({ action: 'uninstall', name: item.name, version: item.rawVersion })
+                              setConfirmState({ rowId: item.id, name: item.name, version: item.rawVersion })
                             }
                             className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                           >
@@ -701,7 +703,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                             {t('deviceSoftwareInventory.actions.uninstall')}
                           </button>
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })
@@ -732,7 +734,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
             </button>
             <button
               type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              onClick={() => setCurrentPage(currentPage - 1)}
               disabled={currentPage === 1}
               className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -743,7 +745,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
             </span>
             <button
               type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              onClick={() => setCurrentPage(currentPage + 1)}
               disabled={currentPage === totalPages}
               className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -762,59 +764,28 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
       )}
 
       {confirmState && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="software-uninstall-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmState(null);
+        <ConfirmDialog
+          open
+          onClose={() => setConfirmState(null)}
+          onConfirm={() => {
+            const { name, version } = confirmState;
+            // A new report gives the rows new ids, so the row is looked up now.
+            const rowId = rows.find((r) => r.name === name && r.rawVersion === version)?.id ?? confirmState.rowId;
+            setConfirmState(null);
+            void queueSoftwareAction(rowId, 'uninstall', name, version);
           }}
+          title={t('deviceSoftwareInventory.confirmUninstallTitle', { name: confirmState.name })}
+          message={<>
+            {t('deviceSoftwareInventory.confirmUninstallMessage', { name: confirmState.name })}
+            {offline && <> {t('recordWords.waitsWhileOffline')}</>}
+          </>}
+          confirmLabel={t('deviceSoftwareInventory.actions.uninstall')}
+          confirmTestId="confirm-uninstall"
         >
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-destructive" />
-              <div className="flex-1">
-                <h4 id="software-uninstall-title" className="text-base font-semibold">
-                  {t('deviceSoftwareInventory.confirmUninstallTitle', { name: confirmState.name })}
-                </h4>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {t('deviceSoftwareInventory.confirmUninstallMessage', { name: confirmState.name })}
-                </p>
-              </div>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmState(null)}
-                className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-uninstall"
-                onClick={() => {
-                  // Resolve the row id from current rows so the spinner key
-                  // matches the row the user is looking at. We re-derive id
-                  // by name+version because pagination/filters could have
-                  // shuffled the visible set since the user clicked.
-                  const row = rows.find(
-                    (r) => r.name === confirmState.name && r.rawVersion === confirmState.version
-                  );
-                  const rowId = row?.id ?? `${confirmState.name}-${confirmState.version}`;
-                  const name = confirmState.name;
-                  const version = confirmState.version;
-                  setConfirmState(null);
-                  void queueSoftwareAction(rowId, 'uninstall', name, version);
-                }}
-                className="rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-destructive-foreground hover:opacity-90"
-              >
-                {t('deviceSoftwareInventory.actions.uninstall')}
-              </button>
-            </div>
-          </div>
-        </div>
+          <p className="text-sm" data-testid="uninstall-version">
+            {t('deviceSoftwareInventory.table.version')}: {confirmState.version || t('common:states.unknown')}
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

@@ -132,6 +132,7 @@
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
     "noTier3ToolExecutionsFound": "No hay acciones que requieran aprobación en este período entre las llamadas a herramientas y las solicitudes que usted puede ver.",
+    "linkedMissing": "La entrada que abrió no está en esta lista. Puede ser anterior a las que se muestran o pertenecer a otra organización.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {
@@ -2563,8 +2564,7 @@
       "os": "OS",
       "profile": "Perfil",
       "active": "Activo",
-      "updated": "Actualizado",
-      "actions": "Acciones"
+      "updated": "Actualizado"
     },
     "emptyHint": "Cree una línea de base para comparar los dispositivos con ella y aplicarla.",
     "os": {
@@ -2751,7 +2751,6 @@
       "devices": "Dispositivos",
       "created": "Creado",
       "expires": "Vence",
-      "actions": "Acciones",
       "requestedBy": "Solicitado por"
     },
     "approvalFilters": {
@@ -2773,6 +2772,7 @@
       "you": "Usted",
       "requesterLoading": "Cargando el nombre...",
       "requesterUnnamed": "Otro usuario (nombre no disponible)",
+      "ownRequest": "Otra persona debe aprobar su solicitud.",
       "namesLoading": "Cargando los nombres de los dispositivos...",
       "unnamedDevices_one": "{{count}} dispositivo más cuyo nombre no se puede mostrar",
       "unnamedDevices_other": "{{count}} dispositivos más cuyos nombres no se pueden mostrar"

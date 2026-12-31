@@ -897,6 +897,8 @@
     "refresh": "Actualiser",
     "howThisDeviceFaresAcrossEvery": "Comment cet appareil se comporte à chaque règle de conformité des Politiques de Configuration qui lui est assignée.",
     "check": "Vérifié",
+    "policy": "Politique",
+    "policyNotNamed": "La politique de cette vérification n’a pas pu être indiquée ici.",
     "status": "Statut",
     "remediation": "Assainissement",
     "lastChecked": "Dernière vérification",
@@ -4024,6 +4026,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Un contrôle réseau peut déclencher une alerte lorsque l’actif ne répond plus.",
       "emptyTitle": "Aucune alerte de seuil SNMP configurée",
       "emptyDescription": "Aucune valeur relevée sur cet actif ne déclenchera d’alerte pour le moment."
     },

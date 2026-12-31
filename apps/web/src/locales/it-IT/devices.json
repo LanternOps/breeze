@@ -897,6 +897,8 @@
     "refresh": "Aggiorna",
     "howThisDeviceFaresAcrossEvery": "Stato di questo dispositivo per ogni regola di conformità Configuration Policy assegnata.",
     "check": "Controllo",
+    "policy": "Criterio",
+    "policyNotNamed": "Qui non è stato possibile indicare il criterio di questo controllo.",
     "status": "Stato",
     "remediation": "Correzione",
     "lastChecked": "Ultimo controllo",
@@ -4024,6 +4026,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Un controllo di rete può generare un avviso quando l’asset smette di rispondere.",
       "emptyTitle": "Nessun avviso di soglia SNMP configurato",
       "emptyDescription": "I valori rilevati su questo asset non genereranno ancora alcun avviso."
     },

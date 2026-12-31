@@ -583,6 +583,7 @@ export default function DeviceDetails({
     },
     {
       id: "software",
+      hashKeys: TAB_FILTER_KEYS.software,
       primary: true,
       group: groups.inventory,
       label: t("deviceDetails.software"),
@@ -908,6 +909,7 @@ export default function DeviceDetails({
       {tab === "software" && (
         <DeviceSoftwareInventory
           deviceId={device.id}
+          offline={offline}
           timezone={effectiveTimezone}
           osType={device.os}
         />
