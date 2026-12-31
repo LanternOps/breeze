@@ -8,7 +8,8 @@
 -- opening the payloads of the others; the payload of a continued scan holds a
 -- long list of folders. It is cut to 200 characters because an index entry has
 -- a maximum size and a scan path does not have to be a volume. The reader
--- compares the whole path as well.
+-- compares the whole path as well. A command without a path scanned the system
+-- volume; its key is empty.
 --
 -- Partial, so a command of any other type adds no entry. A filesystem_analysis
 -- command adds one when it is queued, claimed and finished; none of those
@@ -25,7 +26,7 @@
 -- then let autoMigrate re-run this file.
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_device_commands_filesystem_scan
-  ON public.device_commands (device_id, (left(payload ->> 'path', 200)), created_at DESC)
+  ON public.device_commands (device_id, (left(coalesce(payload ->> 'path', ''), 200)), created_at DESC)
   WHERE type = 'filesystem_analysis';
 
 DO $$

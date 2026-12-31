@@ -58,7 +58,7 @@ import {
   upsertFilesystemScanState,
 } from '../../services/filesystemAnalysis';
 import {
-  AUTOMATIC_SCAN_WORKERS, decideAutomaticScan, loadAutomaticScanFacts, lockAutomaticScan, volumeUsedPercent,
+  AUTOMATIC_SCAN_WORKERS, decideAutomaticScan, loadAutomaticScanFacts, volumeUsedPercent,
   type AutomaticScanDecision,
 } from '../../services/filesystemAutomaticScan';
 import { BoundedTtlMap } from '../../utils/boundedTtlMap';
@@ -1922,7 +1922,7 @@ function rememberNoThresholdScan(deviceId: string): { queued: false } {
 }
 
 async function decideThresholdScan(deviceId: string, osType: unknown, scanPath: string): Promise<AutomaticScanDecision> {
-  const facts = await loadAutomaticScanFacts(deviceId, scanPath);
+  const facts = await loadAutomaticScanFacts(deviceId, osType, scanPath);
   if (!facts) return { due: false };
   return decideAutomaticScan(facts, {
     osType,
@@ -2004,12 +2004,17 @@ export async function maybeQueueThresholdFilesystemAnalysis(
   };
 }
 
-/** Decides again under the device's lock, then writes the command and what goes with it. */
+/**
+ * Decides again, because a person can have started a scan while the policy and
+ * the tenant were read, then writes the command and what goes with it. Two
+ * heartbeats of a device are never in here together: each one locks the row of
+ * the device with its first statement (`selectOwnDeviceRowForUpdate`) until it
+ * commits, and the next one then sees this command.
+ */
 async function queueThresholdFilesystemScan(
   device: Pick<typeof devices.$inferSelect, 'id' | 'osType' | 'orgId'>,
   path: string,
 ): Promise<boolean> {
-  if (!(await lockAutomaticScan(device.id))) return false;
   const decision = await decideThresholdScan(device.id, device.osType, path);
   if (!decision.due) return false;
 

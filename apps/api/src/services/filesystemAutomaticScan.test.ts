@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({ db: {} }));
 
-import { decideAutomaticScan, volumeUsedPercent, type AutomaticScanFacts } from './filesystemAutomaticScan';
+import { decideAutomaticScan, scanPathSpellings, volumeUsedPercent, type AutomaticScanFacts } from './filesystemAutomaticScan';
 
 const NOW = Date.UTC(2026, 0, 15, 12);
 const MINUTE = 60 * 1000;
@@ -198,6 +198,19 @@ describe('disk moved since the last complete scan', () => {
 
   it('another volume does not count', () => {
     expect(decide(complete(3, { disks: [{ mountPoint: 'D:\\', usedPercent: 99 }] }))).toEqual(NO);
+  });
+});
+
+describe('scanPathSpellings', () => {
+  it('lists how a command can have written the volume, and nothing that is another path', () => {
+    expect(scanPathSpellings('windows', 'C:\\').sort()).toEqual(
+      ['', 'C:', 'C:/', 'C://', 'C:\\', 'C:\\\\', 'c:', 'c:/', 'c://', 'c:\\', 'c:\\\\'].sort(),
+    );
+    // Without a path it is the system volume, never another one.
+    expect(scanPathSpellings('windows', 'D:\\')).not.toContain('');
+    expect(scanPathSpellings('linux', '/').sort()).toEqual(['', '/', '//']);
+    expect(scanPathSpellings('linux', '/data').sort()).toEqual(['/data', '/data/', '/data//']);
+    expect(scanPathSpellings('windows', 'C:\\Users\\a')).toEqual(expect.arrayContaining(['C:\\Users\\a', 'c:/Users/a/']));
   });
 });
 

@@ -1011,7 +1011,7 @@ export const deviceCommands = pgTable('device_commands', {
   // (services/filesystemAutomaticScan.ts loadAutomaticScanFacts). See
   // 2027-03-03-160000 (built CONCURRENTLY).
   filesystemScanIdx: index('idx_device_commands_filesystem_scan')
-    .on(table.deviceId, sql`(left(${table.payload} ->> 'path', 200))`, sql`${table.createdAt} DESC`)
+    .on(table.deviceId, sql`(left(coalesce(${table.payload} ->> 'path', ''), 200))`, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} = 'filesystem_analysis'`),
 }));
 
