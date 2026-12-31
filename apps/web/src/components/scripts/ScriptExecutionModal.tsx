@@ -15,6 +15,7 @@ import { FilterBuilder, DEFAULT_FILTER_FIELDS } from '../filters/FilterBuilder';
 import { firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
 import { useFilteredDeviceOptions } from '../../hooks/useFilteredDeviceOptions';
 import ScriptParametersForm, { validateParameters as validateParamsHelper } from './ScriptParametersForm';
+import { useRequestOrgId } from '../../hooks/useRequestOrgId';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
@@ -143,6 +144,19 @@ export default function ScriptExecutionModal({
     onTouchedChange?.(touched);
     return () => onTouchedChange?.(false);
   }, [touched, onTouchedChange]);
+
+  // The chosen groups, what was read of them and an open question belong to one
+  // organization. It can change while the dialog is open: the header's is chosen
+  // after loading, or switched. A run that was sent keeps its form until the
+  // dialog can start one again.
+  const requestOrgId = useRequestOrgId(orgId);
+  const [formOrgId, setFormOrgId] = useState(requestOrgId);
+  if (formOrgId !== requestOrgId && executionState === 'idle') {
+    setFormOrgId(requestOrgId);
+    setSelectedGroupIds([]);
+    setGroupSummary(null);
+    setShowConfirm(false);
+  }
 
   // An unfinished condition is never sent: the dialog says so, and offers no
   // device until the filter is complete or closed.
@@ -434,17 +448,19 @@ export default function ScriptExecutionModal({
   };
 
   const selectedTargetCount = groupMode ? selectedGroupIds.length : selectedDeviceIds.size;
-  // Unique devices across the chosen groups, once their membership has loaded.
+  // Unique devices across the chosen groups, once the server has counted them.
   const groupDeviceCount = groupMode && groupSummary?.status === 'ready' ? groupSummary.uniqueDevices : null;
   // #9934 — the confirm copy must not promise an immediate start for a target
   // that is offline; those runs wait in the queue until the device checks in.
-  const groupOfflineCount = groupMode && groupSummary?.status === 'ready' ? groupSummary.offlineCompatible : 0;
+  // Null: how many are offline is not known.
+  const groupOfflineCount = groupMode ? groupSummary?.offlineCompatible ?? null : 0;
   const runAsLabel = runAs === 'system' ? t('scriptExecutionModal.runAs.system') : t('scriptExecutionModal.runAs.user');
   const selectedOfflineCount = useMemo(
     () => deviceOptions.options.filter((option) => selectedDeviceIds.has(option.id) && option.status === 'offline').length,
     [deviceOptions.options, selectedDeviceIds]
   );
-  const overGroupCap = groupDeviceCount !== null && groupDeviceCount > MAX_SCRIPT_RUN_TARGETS;
+  const overGroupCap = groupDeviceCount !== null && groupSummary?.overLimit === true;
+  const noGroupDevice = groupDeviceCount === 0;
   const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
 
@@ -469,14 +485,13 @@ export default function ScriptExecutionModal({
   };
 
   const handleExecute = async () => {
-    if (overDeviceCap) return;
+    if (overDeviceCap || overGroupCap || noGroupDevice) return;
     if (!showConfirm) {
       if (!validateParameters()) return;
       if (selectedTargetCount === 0) {
         setErrorMessage(groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice'));
         return;
       }
-      if (overGroupCap) return;
       setErrorMessage(undefined);
       setShowConfirm(true);
       return;
@@ -516,6 +531,10 @@ export default function ScriptExecutionModal({
             })
             : t('scriptExecutionModal.toasts.runsWhenOnline'),
         });
+      }
+      const unknown = result.targets.filter(target => target.delivery === 'indeterminate').length;
+      if (unknown > 0) {
+        showToast({ type: 'warning', message: t('scriptExecutionModal.toasts.deliveryUnknown', { count: unknown, formatted: formatNumber(unknown) }) });
       }
       // Keep the modal open when the server attached notes (a refused group,
       // devices dropped for site access): a fully admitted run that silently
@@ -693,6 +712,7 @@ export default function ScriptExecutionModal({
             {groupMode && (
               <>
                 <GroupTargetPicker
+                  key={formOrgId ?? ''}
                   scriptOsTypes={script.osTypes}
                   selectedIds={selectedGroupIds}
                   onSelectedIdsChange={(ids) => { setSelectedGroupIds(ids); setShowConfirm(false); }}
@@ -705,7 +725,16 @@ export default function ScriptExecutionModal({
                     data-testid="group-over-cap"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                   >
-                    {t('scriptExecutionModal.groups.overCap', { count: groupDeviceCount, max: MAX_SCRIPT_RUN_TARGETS })}
+                    {t('scriptExecutionModal.groups.overCap', { count: groupDeviceCount, max: groupSummary?.maxTargets })}
+                  </div>
+                )}
+                {noGroupDevice && (
+                  <div
+                    role="alert"
+                    data-testid="group-no-devices"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  >
+                    {t('devices:deviceGroupsPage.bulkScriptNoDevices')}
                   </div>
                 )}
               </>
@@ -958,7 +987,13 @@ export default function ScriptExecutionModal({
               </p>
               {groupMode ? (
                 <p data-testid="group-confirm-text" className="text-sm text-warning/80 mt-1">
-                  {groupOfflineCount > 0
+                  {groupOfflineCount === null
+                    ? t('scriptExecutionModal.groups.confirmDescriptionUnknown', {
+                      name: script.name,
+                      groups: selectedGroupIds.length,
+                      runAs: runAsLabel
+                    })
+                    : groupOfflineCount > 0
                     ? t('scriptExecutionModal.groups.confirmDescriptionOffline', {
                       name: script.name,
                       groups: selectedGroupIds.length,
@@ -1023,7 +1058,7 @@ export default function ScriptExecutionModal({
               disabled={
                 executionState !== 'idle'
                 || selectedTargetCount === 0
-                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
+                || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
               }
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',

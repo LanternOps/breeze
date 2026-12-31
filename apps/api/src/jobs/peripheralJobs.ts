@@ -10,7 +10,7 @@ import { publishEvent } from '../services/eventBus';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
-import { reconcilePeripheralPolicyDevice } from '../services/peripheralPolicyState';
+import { findSettledPolicyFreeDevices, reconcilePeripheralPolicyDevice } from '../services/peripheralPolicyState';
 import { resolveLinkGovernedDeviceIds } from '../services/peripheralLinkReconcileTrigger';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
@@ -506,6 +506,8 @@ export async function schedulePeripheralPolicyDevices(
 
 type ReconciliationSweepRow = {
   id: string;
+  orgId: string;
+  siteId: string;
   partnerId: string | null;
   trustState: PartnerTrustState | null;
 };
@@ -542,6 +544,8 @@ export async function processPeripheralPolicyReconciliationSweep(
   const loadPage = options.loadPage ?? ((afterId, limit) => runWithSystemDbAccess(() => db
     .select({
       id: devices.id,
+      orgId: devices.orgId,
+      siteId: devices.siteId,
       partnerId: organizations.partnerId,
       trustState: partners.trustState,
     })
@@ -570,13 +574,15 @@ export async function processPeripheralPolicyReconciliationSweep(
 
   while (true) {
     const page = await loadPage(afterId, pageSize);
-    for (const row of page) {
-      counts.scanned += 1;
-      if (!sweepTrustAllows(row)) {
-        counts.trustDenied += 1;
-        continue;
-      }
-      const outcome = await reconcile(row.id, 'periodic_drift');
+    const allowed = page.filter(sweepTrustAllows);
+    counts.scanned += page.length;
+    counts.trustDenied += page.length - allowed.length;
+    const settled = await findSettledPolicyFreeDevices(allowed).catch((error) => {
+      console.error('[PeripheralJobs] Bulk settled check failed; reconciling the whole page:', error);
+      return new Set<string>();
+    });
+    for (const row of allowed) {
+      const outcome = settled.has(row.id) ? 'coalesced' : await reconcile(row.id, 'periodic_drift');
       counts[outcome] += 1;
     }
     if (page.length < pageSize) break;

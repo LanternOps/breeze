@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   saveBrowserTimezone: vi.fn(),
   detectBrowserTimezone: vi.fn<() => string | null>(() => 'America/Denver'),
   wide: true,
+  /** Ask the window instead of `wide`: the first render of the real hook is what is tested. */
+  realWidth: false,
   organizations: [] as Array<{ id: string; name: string }>,
   modalProps: null as null | Record<string, unknown>,
   threadProps: null as null | Record<string, unknown>,
@@ -27,7 +29,10 @@ const h = vi.hoisted(() => ({
   store: { wisp: null as null | Record<string, unknown>, updateWisp: vi.fn(), exitWispMode: vi.fn() },
 }));
 vi.mock('@/hooks/useEntitlement', () => ({ useEntitlement: () => h.entitlement }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
+vi.mock('@/hooks/useMediaQuery', async (orig) => {
+  const real = await orig<typeof import('@/hooks/useMediaQuery')>();
+  return { useMediaQuery: (query: string) => (h.realWidth ? real.useMediaQuery(query) : h.wide) };
+});
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (sel: (s: unknown) => unknown) => sel({ organizations: h.organizations, currentOrgId: null }),
 }));
@@ -73,6 +78,7 @@ vi.mock('./WispHomeThread', () => ({
   },
 }));
 
+import { matchMediaAt } from '@/__tests__/hydrateFromServer';
 import WispHomeContent from './WispHomeContent';
 
 const payload = (over: Partial<WispHomePayload> = {}): WispHomePayload => ({
@@ -122,6 +128,7 @@ describe('WispHomeContent', () => {
     // clearAllMocks keeps queued *Once answers: a failed case must not leak its reads into the next.
     h.fetchWispHome.mockReset();
     h.wide = true;
+    h.realWidth = false;
     h.organizations = [];
     h.railProps = null;
     h.threadProps = null;
@@ -521,6 +528,29 @@ describe('WispHomeContent', () => {
       window.history.replaceState(null, '', '#needs-you');
       act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
       expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('wisp-rail-needs-you'), { block: 'start' });
+    });
+
+    // The section is looked up once, right after the home has loaded: a shell
+    // that showed its narrow form first would have no rail to find by then.
+    describe('with the window asked for its width', () => {
+      const originalMatchMedia = window.matchMedia;
+      afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+      it.each([[1440, true], [820, false], [390, false]])('a load of #needs-you at %i px: rail section in view %s, else the drawer', async (width, inRail) => {
+        h.realWidth = true;
+        window.matchMedia = matchMediaAt(width);
+        window.history.replaceState(null, '', '#needs-you');
+        h.fetchWispHome.mockResolvedValue({ kind: 'ready', payload: payload(), wisp });
+        render(<WispHomeContent />);
+        await screen.findByTestId('wisp-home-thread');
+        if (inRail) {
+          expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('wisp-rail-needs-you'), { block: 'start' });
+          expect(screen.queryByTestId('wisp-rail-drawer')).toBeNull();
+        } else {
+          expect(screen.queryByTestId('wisp-rail-aside')).toBeNull();
+          expect(await screen.findByTestId('wisp-rail-drawer')).toBeInTheDocument();
+        }
+      });
     });
   });
 });

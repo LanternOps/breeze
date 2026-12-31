@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { db } from '../db';
+import { db, getCurrentDbAccessContext } from '../db';
 import { partners } from '../db/schema/orgs';
+import { readInSystemContext } from './systemReadContext';
 
 /**
  * Which service-desk/billing module a partner runs (#5075 W04).
@@ -56,19 +57,28 @@ export class ServiceManagementOffError extends Error {
  * older one) all answer `native`. Failing closed would withdraw a module the
  * partner is paying for; failing open only means the UI shows a surface whose
  * routes still enforce their own permissions.
+ *
+ * "Missing" means that the row does not exist. An organization or portal
+ * context does not hold its partner's row, so when the caller's own read gives
+ * none, the row is read once more in system scope: the id comes from the
+ * caller's organization or session, and only the mode is read. A partner or
+ * system context answers from the first read and takes no second connection.
  */
 export async function getServiceManagementMode(
   partnerId: string | null | undefined,
 ): Promise<ServiceManagementMode> {
   if (!partnerId) return 'native';
 
-  const rows = await db
+  const read = async () => (await db
     .select({ serviceManagementMode: partners.serviceManagementMode })
     .from(partners)
     .where(eq(partners.id, partnerId))
-    .limit(1);
+    .limit(1))[0];
 
-  const stored = rows[0]?.serviceManagementMode;
+  let row = await read();
+  if (!row && getCurrentDbAccessContext()?.scope !== 'system') row = await readInSystemContext(read);
+
+  const stored = row?.serviceManagementMode;
   return isServiceManagementMode(stored) ? stored : 'native';
 }
 

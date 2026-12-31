@@ -33,7 +33,7 @@ const writeRouteAuditMock = vi.fn();
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'orderBy', 'limit', 'returning', 'values', 'set']) {
+  for (const method of ['from', 'where', 'orderBy', 'limit', 'returning', 'values', 'set', 'offset']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
@@ -93,6 +93,7 @@ vi.mock('../../db/schema', () => ({
     isActive: 'backup_sla_configs.is_active',
   },
   backupSlaEvents: {
+    id: 'backup_sla_events.id',
     orgId: 'backup_sla_events.org_id',
     slaConfigId: 'backup_sla_events.sla_config_id',
     deviceId: 'backup_sla_events.device_id',
@@ -455,7 +456,82 @@ describe('sla routes', () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).data).toHaveLength(2);
-    expect(selectMock).toHaveBeenCalledTimes(1);
+    // The page and the count, and no read of the sites.
+    expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('SLA event pages', () => {
+    const events = (query = '') => app.request(`/backup/sla/events${query}`, { headers: { Authorization: 'Bearer token' } });
+
+    it('returns the newest 100 without a page asked for, and says how many there are', async () => {
+      const rows = chainMock([makeSlaEvent({ deviceId: DEVICE_ID })]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 230 }]));
+
+      const res = await events();
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        data: [{ deviceId: DEVICE_ID }],
+        pagination: { limit: 100, offset: 0, count: 1, total: 230 },
+      });
+      expect(rows.limit).toHaveBeenCalledWith(100);
+      expect(rows.offset).toHaveBeenCalledWith(0);
+    });
+
+    it('reads the page asked for, in an order that is the same for every page', async () => {
+      const rows = chainMock([]);
+      selectMock.mockReturnValueOnce(rows).mockReturnValueOnce(chainMock([{ total: 230 }]));
+
+      const res = await events('?limit=25&offset=50');
+
+      expect((await res.json()).pagination).toEqual({ limit: 25, offset: 50, count: 0, total: 230 });
+      expect(rows.limit).toHaveBeenCalledWith(25);
+      expect(rows.offset).toHaveBeenCalledWith(50);
+      expect(rows.orderBy).toHaveBeenCalledWith(
+        { op: 'desc', value: 'backup_sla_events.detected_at' },
+        { op: 'desc', value: 'backup_sla_events.id' },
+      );
+    });
+
+    it('counts with the conditions of the page: filters and the sites of the reader', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      const rows = chainMock([]);
+      const counted = chainMock([{ total: 7 }]);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B }]))
+        .mockReturnValueOnce(rows)
+        .mockReturnValueOnce(counted);
+
+      const res = await events('?eventType=rpo_breach&from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z');
+
+      expect((await res.json()).pagination.total).toBe(7);
+      const where = counted.where.mock.calls[0]?.[0];
+      expect(where).toEqual(rows.where.mock.calls[0]?.[0]);
+      expect(where.conditions).toEqual([
+        { op: 'eq', column: 'backup_sla_events.org_id', value: ORG_ID },
+        {
+          op: 'or',
+          conditions: [
+            { op: 'isNull', column: 'backup_sla_events.device_id' },
+            { op: 'inArray', column: 'backup_sla_events.device_id', values: [DEVICE_ID] },
+          ],
+        },
+        { op: 'eq', column: 'backup_sla_events.event_type', value: 'rpo_breach' },
+        { op: 'gte', column: 'backup_sla_events.detected_at', value: new Date('2026-01-01T00:00:00Z') },
+        { op: 'lte', column: 'backup_sla_events.detected_at', value: new Date('2026-02-01T00:00:00Z') },
+      ]);
+    });
+
+    it.each([
+      ['?limit=500', 200],
+      ['?limit=501', 400],
+      ['?limit=0', 400],
+      ['?offset=-1', 400],
+      ['?offset=x', 400],
+    ])('answers %s with %i', async (query, status) => {
+      expect((await events(query)).status).toBe(status);
+      if (status === 400) expect(selectMock).not.toHaveBeenCalled();
+    });
   });
 
   it('names the device on each SLA event (#13447)', async () => {

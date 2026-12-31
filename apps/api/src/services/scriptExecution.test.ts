@@ -322,6 +322,23 @@ describe('executeScriptOnDevices — per-device dispatch failures (#3409 PR2 Tas
     ]);
   });
 
+  it('says of an unconfirmed send that it is unknown, not that it waits for the device (#14831)', async () => {
+    const sent = { ok: true as const, delivered: false, executedAt: new Date(), deliverBy: new Date('2026-09-13T00:00:00Z'), runAs: 'system' as const, targetSessionId: null, ignoredParameters: [] };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelectChain([baseScript({ orgId: 'org-b' })]) as any)
+      .mockReturnValueOnce(devicesSelectChain([
+        baseDevice({ id: 'device-a', orgId: 'org-b' }),
+        baseDevice({ id: 'device-b', orgId: 'org-b' }),
+      ]) as any);
+    vi.mocked(dispatchScriptToDevice)
+      .mockResolvedValueOnce({ ...sent, commandId: 'cmd-a', executionId: 'exec-a', deliveryOutcome: 'indeterminate' })
+      .mockResolvedValueOnce({ ...sent, commandId: 'cmd-b', executionId: 'exec-b', deliveryOutcome: 'send_failed' });
+
+    const result = await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['device-a', 'device-b'], auth: multiOrgAuth });
+
+    expect(result.ok && result.admission.targets.map((target) => target.delivery)).toEqual(['indeterminate', 'queued_offline']);
+  });
+
   it('refuses the run with 403 and the trust reason when the partner trust gate denies it (#13482)', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(scriptSelectChain([baseScript({ orgId: 'org-b' })]) as any)

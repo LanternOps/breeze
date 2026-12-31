@@ -71,7 +71,8 @@
     "schedule": "Agendamento",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "Um início que esta versão não reconhece"
   },
   "detail": {
     "back": "Voltar aos fluxos",
@@ -125,7 +126,7 @@
     },
     "notify": {
       "channel": "Canal: {{channel}}",
-      "openDelivery": "Abrir as configurações de entrega"
+      "chooseScope": "(escolha {{scope}} no cabeçalho para abrir)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -316,6 +317,28 @@
     "back": "Voltar às execuções",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
     "openApprovals": "Abrir aprovações",
+    "openRequest": "Abrir a solicitação",
+    "openRequestOfItem": "Abrir a solicitação de {{step}}, elemento {{index}}",
+    "cancel": {
+      "title": "Cancelar esta execução de {{flow}}?",
+      "message": "A execução de {{org}} será interrompida e não poderá ser retomada. O que as etapas fizeram não é desfeito.",
+      "done": "Já encerradas",
+      "underWay": "Em andamento",
+      "notStarted": "Ainda não iniciadas",
+      "none": "Nenhuma",
+      "mayFinish": "O que esta etapa está fazendo agora ainda pode terminar.",
+      "requestWithdrawn": "Se a solicitação de aprovação ainda estiver aberta, ela é retirada. Uma ação já aprovada ainda pode terminar.",
+      "keep": "Manter a execução",
+      "meanwhile": "Uma etapa pode começar ou terminar antes que a execução pare.",
+      "requested": "Cancelamento solicitado. A execução ainda não foi cancelada."
+    },
+    "again": {
+      "button": "Iniciar de novo",
+      "hint": "Inicia uma nova execução do fluxo como ele está agora. Esta execução fica como está.",
+      "hintInputs": "As entradas são informadas de novo.",
+      "readFailed": "Não foi possível verificar se este fluxo pode ser iniciado de novo.",
+      "orgUnavailable": "A organização da execução anterior não está disponível. Escolha a organização da nova execução."
+    },
     "error": {
       "step_failed": "Uma etapa falhou.",
       "rejected": "Um aprovador rejeitou uma etapa.",
@@ -365,11 +388,26 @@
       },
       "input": "Entrada",
       "output": "Saída",
+      "records": {
+        "script": "Script executado:",
+        "devices": {
+          "all": "Dispositivos:",
+          "sent": "Enviado para:",
+          "failed": "Não foi possível enviar para:",
+          "skipped": "Ignorados, offline:",
+          "leftOut": "Deixados de fora, janela de manutenção:",
+          "sentOrLeftOut": "Enviado para, ou deixados de fora por uma janela de manutenção:"
+        },
+        "more": "e mais {{number}}, veja os dados abaixo",
+        "none": "Nenhum"
+      },
       "truncated": "A saída foi encurtada por ser grande demais.",
       "notReached": "Não alcançada",
       "pending": "Pendente",
       "item": "Elemento {{index}}",
-      "approver": "Aprovador: {{id}}",
+      "approver": "Aprovada por {{name}}",
+      "approverSelf": "Aprovada por você",
+      "approverUnknown": "Aprovada por outro usuário (nome não disponível)",
       "attempt": "Tentativa {{n}}",
       "show": "Mostrar detalhes",
       "hide": "Ocultar detalhes",
@@ -378,6 +416,7 @@
       "pruned": "Os detalhes foram removidos pela política de retenção.",
       "redacted": "Os detalhes da etapa não estão disponíveis com o seu acesso.",
       "aiUsage": "IA: {{input}} tokens de entrada, {{output}} de saída, {{cost}}",
+      "costBelow": "menos de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Execução não encontrada.",
@@ -403,7 +442,8 @@
     "runCancelled": "Execução cancelada",
     "draftSaved": "Rascunho salvo",
     "draftDeleted": "Rascunho excluído",
-    "saved": "Fluxo salvo"
+    "saved": "Fluxo salvo",
+    "cancelRequested": "Cancelamento solicitado"
   },
   "disable": {
     "title_one": "Desativar fluxo",
