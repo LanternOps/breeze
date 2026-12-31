@@ -16,6 +16,11 @@ describe('the loaded execution list', () => {
     expect(mergeRefreshed(list(rows(5, 1), 'after-1'), list(rows(6, 2), 'after-2'), 5)).toEqual(list(rows(6, 1), 'after-1'));
   });
 
+  it('stays read to the end when new executions push the oldest out of the refresh', () => {
+    expect(mergeRefreshed(list(rows(5, 1), null), list(rows(7, 3), 'after-3'), 5)).toEqual(list(rows(7, 1), null));
+    expect(mergeRefreshed(list(rows(5, 1), null), list(rows(20, 16), 'after-16'), 5)).toEqual(list(rows(20, 16), 'after-16'));
+  });
+
   // The server words the same place differently in each answer; a page asked for from the old words still fits.
   it('keeps where to go on when the refresh ends at the same row', () => {
     const held = list(rows(5, 1), 'after-1');

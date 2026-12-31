@@ -134,6 +134,24 @@ describe('reading a running execution again', () => {
     expect(reads()).toBe(3);
   });
 
+  it('takes a read that never answers as failed, and goes on', async () => {
+    await openView();
+    run = () => new Promise<Response>(() => {});
+    await pass(5100);
+    expect(reads()).toBe(2);
+    run = () => json({ data: execution({ status: 'completed' }) });
+    await pass(36_000);
+    expect(screen.getByTestId('dr-execution-status')).toHaveTextContent('Completed');
+  });
+
+  it('says that it gave up when no read answered at all', async () => {
+    await openView();
+    run = () => new Promise<Response>(() => {});
+    await pass(110_000);
+    expect(reads()).toBe(4);
+    expect(screen.getByTestId('dr-execution-stale')).toHaveTextContent(/Automatic refresh has stopped/);
+  });
+
   it('tells the list only when the run has changed, and stops once it has ended', async () => {
     const onUpdated = vi.fn();
     await openView(onUpdated);
@@ -229,6 +247,37 @@ describe('a recovery action that got no answer', () => {
     await waitFor(() => expect(answer).toBeDefined());
     org.id = 'org-2';
     await act(async () => answer(response()));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(reads()).toBe(1);
+  });
+});
+
+describe('an abort', () => {
+  let answer!: (response: Response) => void;
+  const abort = async (onUpdated?: () => void) => {
+    await openView(onUpdated);
+    const other = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).endsWith('/abort')
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : other(input, init)));
+    fireEvent.click(screen.getByRole('button', { name: 'Abort execution' }));
+    fireEvent.click(screen.getByTestId('dr-abort-confirm'));
+  };
+
+  it('is told to the list also when the view is closed before the run was read again', async () => {
+    const onUpdated = vi.fn();
+    await abort(onUpdated);
+    let reread!: (response: Response) => void;
+    run = () => new Promise<Response>((resolve) => { reread = resolve; });
+    await act(async () => answer(json({})));
+    view.rerender(<DRExecutionView open={false} executionId={null} onClose={() => {}} onUpdated={onUpdated} />);
+    await act(async () => reread(json({ data: execution({ status: 'aborted' }) })));
+    expect(onUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing once another organization is chosen', async () => {
+    await abort();
+    org.id = 'org-2';
+    await act(async () => answer(json({})));
     expect(showToast).not.toHaveBeenCalled();
     expect(reads()).toBe(1);
   });

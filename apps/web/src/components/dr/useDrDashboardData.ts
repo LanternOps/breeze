@@ -103,6 +103,8 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     filter.planId && `&planId=${encodeURIComponent(filter.planId)}`,
     filter.status && `&status=${encodeURIComponent(filter.status)}`,
   ].join('');
+  // The rows of the former filter are not shown as those of this one, not even until they are dropped.
+  const [rowsOf, setRowsOf] = useState(query);
   // An answer to a filter that was left since says nothing about the present list.
   const wantedQuery = useRef(query);
   wantedQuery.current = query;
@@ -183,9 +185,10 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
   useEffect(() => {
     heldRows.current = [];
     setExecutions(UNREAD);
+    setRowsOf(query);
     setMore('idle');
     void fetchExecutions();
-  }, [fetchExecutions]);
+  }, [fetchExecutions, query]);
 
   const cursor = executions.data?.nextCursor ?? null;
   /** The part being read now: a second press, or a page that waits for it, does not ask again. */
@@ -211,8 +214,24 @@ export function useDrDashboardData(filter: DRExecutionFilter | null) {
     }
   }, [cursor, query]);
 
+  // An execution can name a plan that is newer than the list of plans, which is not read by itself.
+  // Each is looked for once; until then it is not known to be gone.
+  const askedPlans = useRef(new Set<string>());
+  const [soughtPlans, setSoughtPlans] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!plans.data) return;
+    const known = new Set(plans.data.map((plan) => plan.id));
+    const missing = [...(executions.data?.rows ?? []).map((row) => row.planId), filter?.planId]
+      .filter((id): id is string => !!id && !known.has(id) && !askedPlans.current.has(id));
+    if (missing.length === 0) return;
+    for (const id of missing) askedPlans.current.add(id);
+    void fetchPlans().then(() => setSoughtPlans(new Set(askedPlans.current)));
+  }, [executions.data, fetchPlans, filter?.planId, plans.data]);
+
   const hasRunningExecution = (executions.data?.rows ?? []).some((execution) => isActiveExecution(execution.status));
   const { gaveUp } = useRepeatedRead(hasRunningExecution, fetchExecutions, executions.readAt);
 
-  return { plans, planSizes, executions, more, gaveUp, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions };
+  return {
+    plans, planSizes, soughtPlans, executions: rowsOf === query ? executions : UNREAD, more, gaveUp, fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
+  };
 }

@@ -203,7 +203,11 @@ Past executions are listed on the **Executions** tab, newest first. When there a
 - Status (running, completed, failed, aborted)
 - Per-group results
 
-Filter the list by plan or by status, or choose **Show executions** in a plan's menu to open the executions of that plan. The **Plans** tab has a search by name and description, and a status filter. The tab, the filters and the open execution are part of the page address, so you can bookmark or share them.
+Filter the list by plan or by status, or choose **Show executions** in a plan's menu to open the executions of that plan. The plan named in an execution leads back to that plan. The **Plans** tab has a search by name and description, and a status filter.
+
+Both lists can be sorted by a column header, and you choose the columns under **Columns**. Breeze keeps your order, columns and page size for you. The executions can be sorted once all of them are loaded: while older ones are left, click **Load more** first. The tab, the filters, the order, the page and the open execution are part of the page address, so you can bookmark or share them.
+
+While an execution runs, the page refreshes by itself. It pauses while the browser tab is hidden. After three failed attempts it stops and says so, and it goes on once a refresh works.
 
 When an execution ends early, a group that was under way reads **Stopped** and a group that was never sent reads **Not run**. An execution of v0.134.0 or earlier that ended while a group was being sent can read **Unknown, may have started**: a device may have received the work, so check the devices. Work already sent to a device may go on after the execution has stopped.
 

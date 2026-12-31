@@ -458,8 +458,8 @@ export default function DRExecutionView({
       if (!stillShown()) return;
       showToast({ type: 'success', message: abortedMessage(run) });
       setConfirmAbort(null);
-      // The list hears of the other status with it; without it, it has to look itself.
-      if (!(await fetchExecution())) onUpdated?.();
+      // The list hears of the other status with it. When it is not shown, the list has to look itself.
+      if (!(await fetchExecution()) || wantedId.current !== run.id) onUpdated?.();
     } catch (err) {
       if ((err instanceof ActionError && err.status === 401) || !stillShown()) return;
       if (isAnswerLost(err)) await checkAborted(run);
@@ -509,13 +509,13 @@ export default function DRExecutionView({
             </div>
           ) : execution ? (
             <>
-              {readError ? (
+              {readError || gaveUp ? (
                 <ErrorState
                   testId="dr-execution-stale"
                   title={t('dRExecutionView.refreshFailed', { time: formatDrDate(readAt) })}
                   hint={gaveUp ? t('dRExecutionView.autoRefreshStopped') : undefined}
-                  message={readError.message}
-                  onRetry={readError.retryable ? retryRead : undefined}
+                  message={readError?.message}
+                  onRetry={readError?.retryable !== false ? retryRead : undefined}
                 />
               ) : null}
               <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -2,6 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 
 const INTERVAL_MS = 5000;
 const MAX_FAILURES = 3;
+/** A read without an answer for this long counts as failed: it would hold up the next one for good. */
+const READ_LIMIT_MS = 30_000;
+
+function withinLimit(read: Promise<boolean>): Promise<boolean> {
+  let timer: number | undefined;
+  const limit = new Promise<boolean>((resolve) => { timer = window.setTimeout(() => resolve(false), READ_LIMIT_MS); });
+  return Promise.race([read, limit]).finally(() => window.clearTimeout(timer));
+}
 
 /**
  * Reads something again while it is under way. One read at a time: the next is
@@ -14,7 +22,8 @@ const MAX_FAILURES = 3;
  */
 export function useRepeatedRead(active: boolean, read: () => Promise<boolean>, readAt: string | null): { gaveUp: boolean } {
   const [gaveUp, setGaveUp] = useState(false);
-  const inFlight = useRef(false);
+  /** The read that has no answer yet; one of something else does not hold this one up. */
+  const inFlight = useRef<typeof read | null>(null);
 
   useEffect(() => {
     setGaveUp(false);
@@ -28,12 +37,12 @@ export function useRepeatedRead(active: boolean, read: () => Promise<boolean>, r
     };
     const tick = async () => {
       window.clearTimeout(timer);
-      if (!inFlight.current) {
-        inFlight.current = true;
+      if (inFlight.current !== read) {
+        inFlight.current = read;
         try {
-          failures = (await read()) ? 0 : failures + 1;
+          failures = (await withinLimit(read())) ? 0 : failures + 1;
         } finally {
-          inFlight.current = false;
+          if (inFlight.current === read) inFlight.current = null;
         }
         if (!ended && failures >= MAX_FAILURES) setGaveUp(true);
       }

@@ -36,7 +36,7 @@ function DRDashboardInner() {
   const { search = '', status = '', planId = '' } = address ?? {};
   // On the plans tab the status is one of a plan; the executions stay unfiltered then.
   const {
-    plans: planRead, planSizes, executions: executionRead, more, gaveUp,
+    plans: planRead, planSizes, soughtPlans, executions: executionRead, more, gaveUp,
     fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
   } = useDrDashboardData(address && (activeTab === 'executions' ? { planId, status } : { planId: '', status: '' }));
   const plans = planRead.data;
@@ -178,7 +178,7 @@ function DRDashboardInner() {
           </StateRegion>
         ) : (
           <StateRegion label={t('dRDashboard.executionsTab')} className="space-y-6">
-            {executionRead.error && (
+            {(executionRead.error || gaveUp) && (
               <ErrorState
                 testId={executions ? 'dr-executions-stale' : 'dr-executions-load-failed'}
                 title={
@@ -187,8 +187,8 @@ function DRDashboardInner() {
                     : t('dRDashboard.executionsLoadFailed')
                 }
                 hint={gaveUp ? t('dRExecutionView.autoRefreshStopped') : undefined}
-                message={executionRead.error.message}
-                onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
+                message={executionRead.error?.message}
+                onRetry={executionRead.error?.retryable !== false ? () => void fetchExecutions() : undefined}
               />
             )}
             <DRExecutionsTable
@@ -197,6 +197,7 @@ function DRDashboardInner() {
               more={more}
               plans={plans}
               plansFailed={!!planRead.error}
+              soughtPlans={soughtPlans}
               filterKey={JSON.stringify([planId, status])}
               toolbar={(
                 <>

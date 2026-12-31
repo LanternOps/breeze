@@ -17,6 +17,8 @@ type DRExecutionsTableProps = {
   /** Null while they are read, or when they could not be (`plansFailed`). */
   plans: DRPlan[] | null;
   plansFailed: boolean;
+  /** The plans that were looked for and are not among them. */
+  soughtPlans: ReadonlySet<string>;
   /** The filters in one word: other rows are asked for when it changes. */
   filterKey: string;
   toolbar: ReactNode;
@@ -31,37 +33,47 @@ const byId = (execution: DRExecution) => execution.id;
 const NO_ROWS: DRExecution[] = [];
 type PageQuery = { from: number; size: number };
 
+type Wait = {
+  query: PageQuery;
+  /** Whether this page may still try again after a part that failed or held nothing. */
+  tries: boolean;
+  settle: (page: Page<DRExecution>) => void;
+};
+
 /**
  * The executions read so far, as a source that does not know how many there
  * are: its pages have no total. A page that begins behind the rows read so far
- * waits until those are read, or until nothing more can be.
+ * waits until those are read, or until reading on has failed or found nothing.
  */
 function usePartSource(rows: DRExecution[], hasMore: boolean, more: MoreState, onLoadMore: () => void) {
   const latest = useRef({ rows, hasMore, more, onLoadMore });
   latest.current = { rows, hasMore, more, onLoadMore };
-  const waiting = useRef<{ query: PageQuery; settle: (page: Page<DRExecution>) => void } | null>(null);
+  const waits = useRef(new Set<Wait>());
+  /** The page that was given up. Asked for again as it is, it does not repeat what failed: that is for Retry. */
+  const givenUp = useRef<string | null>(null);
 
-  const pageOf = ({ from, size }: PageQuery): Page<DRExecution> => ({ rows: latest.current.rows.slice(from, from + size), total: null });
   const advance = useCallback(() => {
-    const wait = waiting.current;
-    if (!wait) return;
-    const now = latest.current;
-    if (now.rows.length <= wait.query.from && now.hasMore) {
-      if (now.more === 'loading') return;
-      if (now.more === 'idle') {
+    for (const wait of [...waits.current]) {
+      const now = latest.current;
+      const { from, size } = wait.query;
+      const short = now.rows.length <= from && now.hasMore;
+      if (short && now.more === 'loading') continue;
+      if (short && (now.more === 'idle' || wait.tries)) {
+        wait.tries = false;
         now.onLoadMore();
-        return;
+        continue;
       }
+      givenUp.current = short ? JSON.stringify(wait.query) : null;
+      waits.current.delete(wait);
+      wait.settle({ rows: now.rows.slice(from, from + size), total: null });
     }
-    waiting.current = null;
-    wait.settle(pageOf(wait.query));
   }, []);
   useEffect(advance, [advance, rows, hasMore, more]);
 
   const load = useCallback((query: PageQuery, signal: AbortSignal) => new Promise<Page<DRExecution>>((resolve) => {
-    const wait = { query, settle: resolve };
-    waiting.current = wait;
-    signal.addEventListener('abort', () => { if (waiting.current === wait) waiting.current = null; });
+    const wait: Wait = { query, tries: givenUp.current !== JSON.stringify(query), settle: resolve };
+    waits.current.add(wait);
+    signal.addEventListener('abort', () => waits.current.delete(wait));
     advance();
   }), [advance]);
 
@@ -72,7 +84,7 @@ function usePartSource(rows: DRExecution[], hasMore: boolean, more: MoreState, o
 }
 
 export function DRExecutionsTable({
-  list, failed, more, plans, plansFailed, filterKey, toolbar, empty, onView, onLoadMore,
+  list, failed, more, plans, plansFailed, soughtPlans, filterKey, toolbar, empty, onView, onLoadMore,
 }: DRExecutionsTableProps) {
   const { t } = useTranslation('backup');
   const rows = list?.rows ?? NO_ROWS;
@@ -94,7 +106,7 @@ export function DRExecutionsTable({
       exportValue: (execution) => planOf.get(execution.planId)?.name ?? null,
       cell: (execution) => (
         <span className="text-muted-foreground">
-          <DRPlanName planId={execution.planId} plan={planOf.get(execution.planId) ?? null} unread={plans ? undefined : plansFailed ? 'failed' : 'loading'} />
+          <DRPlanName planId={execution.planId} plan={planOf.get(execution.planId) ?? null} unread={plansFailed ? 'failed' : plans && soughtPlans.has(execution.planId) ? undefined : 'loading'} />
         </span>
       ),
     },

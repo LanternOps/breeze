@@ -258,4 +258,35 @@ describe('the pages of the executions', () => {
     await act(async () => fireEvent.click(within(failed).getByRole('button', { name: 'Retry' })));
     await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-150'));
   });
+
+  it('reads on for a page asked for after an older part could not be read', async () => {
+    inParts(250, 100);
+    const works = answers['/dr/executions?limit=100&cursor=c-100']!;
+    answers['/dr/executions?limit=100&cursor=c-100'] = () => json({}, 500);
+    await open('#executions&runs.page=2');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+    await screen.findByTestId('dr-executions-more-failed');
+    answers['/dr/executions?limit=100&cursor=c-100'] = works;
+    await act(async () => fireEvent.click(screen.getByTestId('dr-executions-pager-next')));
+    await waitFor(() => expect(rowTexts('Executions')[0]).toBe('e-150'));
+    expect(screen.queryByTestId('dr-executions-more-failed')).toBeNull();
+  });
+
+  it('keeps the chosen order when a new execution comes into a list that was read completely', async () => {
+    const all = (newest: number, count: number, more: boolean) => () => json({
+      data: Array.from({ length: count }, (_, i) => execution(newest - i)), page: { hasMore: more, nextCursor: more ? 'c-x' : null },
+    });
+    inParts(130, 100);
+    await open('#executions');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+    fireEvent.click(screen.getByTestId('dr-executions-table-sort-started'));
+    expect(rowTexts('Executions')[0]).toBe('e-1');
+    answers['/dr/executions?limit=130'] = all(131, 130, true);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
+    expect(calls('/dr/executions?limit=130')).toBe(1);
+    expect(rowTexts('Executions')[0]).toBe('e-1');
+    expect(window.location.hash).toContain('runs.sort=started.asc');
+    expect(screen.getByTestId('dr-executions-pager-range')).toHaveTextContent('131');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
 });

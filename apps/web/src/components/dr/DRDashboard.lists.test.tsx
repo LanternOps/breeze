@@ -59,6 +59,10 @@ const calls = (url: string, method = 'GET') =>
   fetchMock.mock.calls.filter(([input, init]) => String(input) === url && ((init as RequestInit)?.method ?? 'GET') === method).length;
 const plansTable = () => within(screen.getByRole('table', { name: 'Plans' }));
 const executionsTable = () => within(screen.getByRole('table', { name: 'Executions' }));
+const executionsTableOnceDrawn = async (text: string) => {
+  await waitFor(() => expect(executionsTable().getByText(text)).toBeInTheDocument());
+  return executionsTable().getByText(text);
+};
 const planRow = (name: string) => within(plansTable().getByText(name).closest('tr')!);
 const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }));
 const menuOf = (name: string) => {
@@ -419,6 +423,21 @@ describe('the plan an execution names', () => {
     expect(await executionsTable().findByText('Lab (archived)')).toBeInTheDocument();
     expect(executionsTable().getByText('33333333 (no longer available)')).toBeInTheDocument();
     expect(executionsTable().queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('is looked for once more before it is called gone: the plan may be newer than the list', async () => {
+    const NEW = '44444444-4444-4444-8444-444444444444';
+    let created = false;
+    answers['/dr/plans'] = () => json({ data: created ? [plan(HQ, 'Head office'), plan(NEW, 'New site')] : [plan(HQ, 'Head office')] });
+    render(<DRDashboard />);
+    await openTab('Executions');
+    created = true;
+    answers[LIST] = list(execution('e-9', NEW));
+    // The list alone is read again, as after a start or by itself.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: '' } });
+    expect(await executionsTableOnceDrawn('New site')).toBeInTheDocument();
+    expect(calls('/dr/plans')).toBeLessThanOrEqual(3);
   });
 
   it('is not called gone when the plans could not be read', async () => {
