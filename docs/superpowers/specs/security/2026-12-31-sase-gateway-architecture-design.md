@@ -52,25 +52,25 @@ Choices inside A:
 ## 3. System overview
 
 ```
- Laptop (Breeze agent)                 Breeze API ── policy, devices, grants
-   │  WireGuard, UDP 443                   ▲   ▲
-   │  or TCP 443 fallback                  │   │ outbound only
-   ▼                                       │   │
- Customer gateway (cloud) ─────────────────┘   │
-   │        │                                  │
+ Laptop (Breeze agent)              Breeze API ── signs policy, devices, grants
+   │  WireGuard, UDP 443                ▲  ▲
+   │  or HTTPS on TCP 443               │  │ outbound only
+   ▼                                    │  │
+ Customer gateway (cloud) ──────────────┘  │
+   │        │                              │
    │        └── exit role ──► internet, from the customer's static IP
    │
-   └── WireGuard ◄── Office gateway ───────────┘
-                       └── connector role ──► file server, app server, office PC
+   └── carries, cannot read ──► Office gateway
+                                  └── connector role ──► file server, app server, office PC
 
- Fleet controller ── builds and replaces cloud gateways, moves static IPs
+ Fleet controller ── builds gateways, moves static IPs, signs which gateway serves which customer
 ```
 
 - **Gateway:** one program, packaged for Debian stable, with roles switched on per install.
 - **Fleet controller:** a separate service that alone holds cloud provider credentials.
 - **Agent tunnel:** part of the existing Breeze agent, shown through the existing tray app.
 
-Each Breeze deployment runs its own controller and its own gateways. Nothing is shared between deployments.
+The hosted deployments each run their own controller and gateways, and share nothing. Self-hosters run gateways without a controller (§5).
 
 ## 4. The gateway
 
@@ -87,10 +87,19 @@ An office gateway can be an exit using the office's own IP. It needs one reachab
 ### Rules
 - **One customer per gateway, always.** A gateway holds one customer's keys and configuration, wherever it runs.
 - **Kernel WireGuard and nftables.** Userspace WireGuard is unlikely to meet the speed goal.
-- **Outbound control only.** The gateway keeps one connection out to Breeze, receives its full desired state, applies it, and reports what it applied. It has no admin login and no inbound management port.
-- **Keys stay where they are made.** Each laptop and gateway generates its own WireGuard key pair. Only public keys are sent to Breeze.
-- **Keeps working without Breeze.** The last applied state survives a restart. See §7 for how long.
-- **Blocks by default:** traffic between two laptops, traffic to anything not listed, outgoing port 25, and access to provider metadata addresses.
+- **Outbound control only.** Each gateway keeps one connection out to Breeze, and cloud gateways keep a second one to the controller. There is no admin login and no inbound management port.
+- **Keys stay where they are made.** Each laptop and gateway generates its own WireGuard key pair. Only public keys leave it. A gateway makes a new key each time it is assigned to a customer.
+- **Blocks by default:** traffic between two laptops, traffic to anything not listed, outgoing port 25, and laptop access to provider metadata addresses.
+
+### Who may give a gateway orders
+Two signatures, with different powers. Gateways and laptops check both.
+
+| Signed by | Covers | Cannot |
+|---|---|---|
+| **Breeze** | Customer state: device keys, grants, policy, with a version and an expiry | |
+| **Fleet controller** | Assignment: this customer is served by this gateway key at this address, with a number that only goes up | Add a device, change a grant, or extend an expiry |
+
+The controller passes customer state along but cannot change it. A gateway refuses state older than the newest version it has seen.
 
 ### Installing it
 
@@ -107,65 +116,97 @@ An office gateway can be an exit using the office's own IP. It needs one reachab
 
 ## 5. The fleet controller
 
-Follows the pattern of `apps/m365-graph-actions-executor`: a small service with a narrow, authenticated interface, so the API never holds the provider credentials.
+Follows the pattern of `apps/m365-graph-actions-executor`: a small service with a narrow, authenticated interface, so the API never holds the provider credentials. It owns the record of which customer holds which IP, uses only approved images, caps how many servers it may create or delete per hour, and refuses to delete a gateway that still holds a customer's static IP.
 
-**Provider adapters** offer the same operations: create a server, delete a server, reserve an IP, move an IP, release an IP. Each also declares its limits, such as IPs per server, blocked ports and regions.
+**Provider adapters** offer the same operations: create a server, delete a server, reserve an IP, move an IP, release an IP. Each also declares its limits, such as IPs per server, blocked ports, and how far an IP can move.
 
 | Stage | Hosting | Notes |
 |---|---|---|
-| 1 | DigitalOcean | One reserved IP per server, which suits one gateway per customer |
+| 1 | DigitalOcean | One reserved IP per server, movable only within one datacenter |
 | 2 | Add Vultr | More cities, several IPs per server, own IP blocks in any location |
 | 3 | Own servers with an own IP block, one city at a time | Each customer is a small virtual machine from the same image |
-| Any | Manual | Office and self-hosted gateways. Breeze cannot replace them or move their IP |
+| Any | Manual | Office and self-hosted gateways. No controller, so no automatic replacement or IP moves |
 
-**Failover.** Each location keeps spare gateways with no customer on them. When a gateway fails checks made from outside it, the controller assigns a spare, gives it that customer's state, and moves the static IP. This must work while the Breeze API is down, so the controller keeps its own copy of the state it needs. Laptops are told the public keys of the spares in their location in advance, so they can reconnect without asking Breeze. Target: traffic flows again within 60 seconds **(call; unmeasured)**.
+**DigitalOcean specifics.** Traffic leaves from a server's own address unless routing is changed to use the reserved IP. Custom images are also wired differently from standard ones. The gateway must set this up itself, and the controller confirms the visible exit IP from outside after every build and failover.
 
-**Limits on the controller.** It caps how many servers it may create or delete per hour, and refuses to delete a gateway that still holds a customer's static IP.
+### Failover
+Spare gateways with no customer wait in each datacenter. This must work while the Breeze API is down.
+
+1. The controller sees a gateway fail checks made from outside it.
+2. It cuts the old gateway off from the static IP and stops it from serving.
+3. It picks a spare, which makes a new key. The controller sends it the newest signed customer state and signs a new assignment.
+4. It moves the IP, checks the exit from outside, then publishes the assignment.
+5. Laptops and office gateways fetch the assignment from a small public address that does not depend on the Breeze API, check it, and switch.
+
+Target: traffic flows again within 60 seconds **(call; unmeasured)**.
+
+**Creating gateways.** Turning the service on is a separate, explicit step for each customer. Assigning a policy to every customer never creates servers. Turning it on shows what will be created.
 
 ## 6. Static IPs
 
-- **One per customer, never shared or reused while in use.** An optional second IP in another location covers the loss of a whole location.
+- **One per customer, never shared.** An optional second IP in another location covers the loss of a whole location.
 - **Laptops connect to a name, never to an IP,** and remember the last address that worked.
-- **Moving to a new IP is supported.** Both IPs work for an overlap period, 30 days by default, while the customer updates anyone who trusts the old one. Moving to our own servers uses this once per customer.
+- **Moving to a new IP is supported.** Both IPs work for an overlap period, 30 days by default, while the customer updates anyone who trusts the old one. This needs two gateways for that period on providers with one IP per server. Moving to our own servers uses this once per customer.
 - **Leaving is risky, so it is explicit.** A released IP can be given to a stranger while a bank still trusts it. Breeze holds it for 30 days after the service is turned off **(call)** and tells the MSP to remove it from allowlists.
-- **Mail submission ports.** DigitalOcean blocks 465 and 587 on reserved IPs. Where a provider blocks them, those two ports skip the tunnel, and the policy page says so **(call)**.
+- **The same IP is the way in and the way out.** UDP 443 and TCP 443 on it are reserved for the tunnel, and outgoing connections never use those ports as their source.
+- **Mail submission ports.** DigitalOcean blocks 465 and 587 on reserved IPs. Where a provider blocks them, only mail programs may send on those two ports outside the tunnel. The policy page says so, and the MSP can turn it off **(call)**.
 
 ## 7. The laptop
 
-**Connects by itself.** The tunnel is on unless the laptop is on a trusted office network. A learned network (`learned_networks`) assigned to a site is only a hint, because a fake hotspot can copy a router's identity. Trust also needs a signed reply from a Breeze device on that network. Without one, the tunnel stays on.
+**Platforms (call).** Phase 1 supports Windows. macOS follows as its own step before phase 2. Linux laptops come later.
+
+**Two connections, controlled separately.** The internet exit turns off on a trusted office network. Office access stays on everywhere, so names work the same at the desk and another office stays reachable.
+
+**Trusting an office network.** A learned network (`learned_networks`) assigned to a site is only a hint, because a fake hotspot can copy a router's identity. Trust also needs fresh signed proof from a **site witness**: an office gateway, or a fixed always-on device the MSP has marked. Ordinary laptops never count, because two coworkers in one hotel could vouch for each other. The proof is checked again after sleep or any network change. With no witness, protection stays on.
 
 | Situation | What happens |
 |---|---|
-| Hotel sign-in page | Short pause limited to signing in, then on by itself |
-| UDP blocked | Falls back to TCP 443, slower |
-| Gateway lost | Reconnects to the spare; if that fails, normal internet with a clear warning. The MSP can choose to block internet instead |
+| Hotel sign-in page | Only the sign-in window and what it needs can get out, for a short time. Then protection turns on by itself |
+| UDP blocked | Falls back to HTTPS on TCP 443, slower |
+| Our edge is down | Reconnects to the spare. If that fails, normal internet with a clear warning. The MSP can choose to block internet instead |
+| The network blocks the tunnel | The user is warned and must choose to continue unprotected, if the policy allows it **(call)** |
 | Another VPN is running | Stays off and reports the conflict **(call)** |
 | User pauses | Allowed for a set time if the policy permits |
-| Device isolated (#4618) | Tunnel comes down and access is revoked. Isolation rules win |
+| Device isolated (#4618) | The tunnel is removed and normal DNS is restored before isolation is applied. It cannot reconnect until isolation is released and access is granted again |
+
+These states are enforced by the laptop's firewall, so there is no unprotected gap at startup, on wake or while reconnecting.
 
 **Traffic rules**
 - The agent's own traffic to Breeze never uses the tunnel, so a broken tunnel cannot cut off support.
 - The exit is IPv4 only at first. IPv6 is blocked while protected, so it cannot leak **(call)**.
 - DNS goes through the gateway, which uses the customer's chosen filtering service if there is one.
+- On unknown networks, other local devices are blocked. A user can mark a home network to allow printing **(call)**.
 - Windows uses WireGuard's kernel driver.
 
-**When Breeze is unreachable:** internet protection keeps working with no time limit. Office access stops after 24 hours without a renewed grant, because a revoked laptop must not keep it **(call)**.
+### How long access lasts without Breeze
+Signed state carries an absolute expiry that a restart or failover does not extend.
+
+| Access | Lasts without contact **(call)** |
+|---|---|
+| Internet exit | 72 hours |
+| Office access | 24 hours |
+
+The exit needs a limit too, because the static IP may itself be trusted by Microsoft 365. A revocation applies as soon as a gateway receives it, and ends connections already open.
 
 ## 8. Office access
 
 - **Only listed resources are reachable.** Each is a name, a target at a site, and ports. Everything else is invisible.
-- **Checked twice.** The customer gateway and the office gateway each enforce the list.
-- **Grants go to devices or device groups in phase 2.** The model also holds "and this person has signed in" from the start, so sign-in can be added per resource without a redesign.
+- **Encrypted from laptop to office.** The cloud gateway carries this traffic but cannot read it or pretend to be a laptop. This keeps each laptop's identity intact up to the office.
+- **Checked twice.** The cloud gateway checks that a laptop may reach that office at all. The office gateway checks each resource.
+- **Grants go to devices or device groups in phase 2.** Device groups can span customers, so a group grant applies only to members in the resource's own organization, using the reviewed membership in `services/executionGroupMembers.ts`. Leaving the group removes access.
+- **Sign-in can be added later.** The grant model has a place for "and this person has signed in" from the start.
 - **Health is continuous.** An isolated, removed or unhealthy laptop loses access during a session.
-- **No address clashes.** Hotels and offices often use the same private ranges. Laptops reach resources by name, and each name maps to an address from a range reserved for this.
+- **No address clashes.** Phase 1 reserves separate address ranges for laptops, resources and site routing, even though only the first is used yet. Laptops reach resources by name, and each name maps to a reserved address.
 - **"Own PC only"** is a grant type that pairs a laptop with its user's office PC.
 
 ## 9. Gates before building
 
-1. **Speed.** On short-lived servers of each candidate size, measure WireGuard in both directions with one and several connections, for at least 10 minutes. The smallest size that holds about 900 Mbps with several connections becomes the minimum size. If only larger sizes pass, revisit one gateway per customer.
-2. **Failover.** In the same test, measure how long a static IP takes to move and carry traffic again.
-3. **IP reputation.** Use real provider IPs with several banks, a Microsoft 365 location rule, and common websites. Data center IPs are sometimes distrusted.
-4. **Support.** There is enough support staff that this adds value and not worry. The owner decides.
+| Gate | Test | Pass | If it fails |
+|---|---|---|---|
+| 1. Speed | Full path through a gateway to the internet, both directions, one and several connections, at least 10 minutes, each candidate size | About 900 Mbps with several connections, on a size the owner finds affordable for a five-person customer | Revisit shared gateways, or a provider that allows them |
+| 2. Failover | A real laptop recovers over UDP and over TCP 443 with the Breeze API turned off. A recently revoked laptop does not | 60 seconds | Over 5 minutes: a standby per customer instead of shared spares |
+| 3. IP reputation | Real provider IPs against a Microsoft 365 location rule and a list of banks and common sites agreed beforehand | The Microsoft 365 rule works, and at least 9 of 10 sites work normally **(call)** | Try the next provider, then an own IP block |
+| 4. Support | The owner judges that there is enough support staff for this to add value and not worry | Owner's decision | Wait |
 
 ## 10. Tenancy, security and abuse
 
@@ -176,9 +217,10 @@ Follows the pattern of `apps/m365-graph-actions-executor`: a small service with 
 | Connection policy | Configuration policy feature, partner-wide first |
 | Resources and grants | Organization. A resource is a real thing at one customer's site |
 | Customer gateway, its static IPs, laptop public keys | Organization |
+| Connection and usage history | Organization it was recorded in. It stays there if the device moves |
 | Servers, spares, provider accounts | System only, held by the controller, never visible to tenants |
 
-Every tenant table follows `docs/agents/tenancy-rls.md`. A device that moves organization loses its key and grants.
+Every tenant table follows `docs/agents/tenancy-rls.md`. Laptop keys and grants are tied to the device's ownership epoch (`device_ownership_epochs`), so moving a device to another organization ends them. Moving, deleting or restricting also clears the copies held by the controller and gateways.
 
 **Row-level security does not reach the edge.** Automated tests must keep trying to cross from one customer to another, to reach an unlisted resource, and to use a revoked key, against real gateways.
 
@@ -186,22 +228,24 @@ Every tenant table follows `docs/agents/tenancy-rls.md`. A device that moves org
 
 | Broken into | Can | Cannot |
 |---|---|---|
-| One gateway | See that customer's traffic passing through | Reach other customers, or unlisted office resources |
-| A stolen office gateway | Use that customer's keys until cut off | Reach other customers |
-| Breeze API | Grant access within customers' networks | Use provider credentials directly |
-| Fleet controller | Disrupt or replace gateways | Read tenant data in Breeze |
+| Cloud gateway | See and alter that customer's internet traffic as it passes | Read office traffic, or reach other customers |
+| Office gateway | Reach what that machine can reach on the office network | Reach other customers |
+| Fleet controller | Disrupt service, or put a false gateway in the path of internet traffic. Read the cached customer state | Add devices or grants, or read office traffic |
+| Breeze API | Grant access inside customers' offices | Use provider credentials directly |
 
-The API row is the largest risk. Grant changes are audited, need MFA and an interactive session, and alert the MSP.
+The API row is the most serious. MFA and audit on grant changes protect against a stolen login, not a compromised API. The normal agent can already run commands as root on managed machines, so this adds no new class of risk, but it does add another way in. Office gateways run that agent too, so they carry the same risk.
 
-**Abuse.** Partners on probation or restricted cannot turn this on. Each customer has a monthly allowance and an alert on unusual use. Breeze records which laptop connected, when, and how much data it moved, but not which sites it visited. For an abuse investigation, the MSP can turn on time-limited connection logging, and that is audited **(call)**.
+An office gateway must not be isolated like an ordinary device. Linux isolation drops all forwarded traffic, which would cut off the whole office. It gets its own containment action: stop serving and revoke its keys.
+
+**Abuse.** Partners on probation or restricted cannot turn this on, and restricting a partner stops it. In hosted mode this check must be enforced for this feature, because the general partner trust gate defaults to only recording what it would have blocked. Past the monthly allowance, the MSP is told and speed is reduced. Service is never cut off or billed extra without agreement **(call)**. Breeze records which laptop connected, when, and how much data it moved, but not which sites it visited. For an abuse investigation, the MSP can turn on time-limited connection logging, and that is audited **(call)**.
 
 ## 11. Phases
 
 | Phase | Delivers |
 |---|---|
 | 0 | The gates in §9 |
-| 1. Internet protection | Cloud gateway with exit role, controller with DigitalOcean, static IP, laptop tunnel, policy, tray status |
-| 2. Office access | Office gateway with connector role, resources, grants, install images |
+| 1. Internet protection | Hosted only. Cloud gateway with exit role, controller with DigitalOcean, failover, static IP, Windows laptop tunnel, policy, tray status. Then macOS |
+| 2. Office access | Office gateway with connector and exit roles, resources, grants, install images. The one-command install also opens this to self-hosters |
 | 3. Whole office and filtering | Site router role, DNS and web filtering built on the existing DNS integrations |
 | Later | Sign-in per resource, phones, nearest exit, inspection through a partner or our own |
 
@@ -209,8 +253,8 @@ Each phase gets its own spec and plan. Hosting stages 2 and 3 in §5 move separa
 
 ## 12. Left to the builder
 
-- The TCP 443 fallback, as long as it works on networks that allow only web traffic.
-- Table, route and package names, and the wire format of the desired state.
+- How the tunnel is wrapped for TCP 443. WireGuard has no TCP mode, so this must look like ordinary HTTPS, authenticate the gateway, and work for a spare while the Breeze API is down.
+- Table, route and package names, and the wire format of signed state and assignments.
 - How the image is built, and how health checks are made.
 - How many spares each location keeps.
 - Tray and console layout, following `apps/web/DESIGN.md` and `docs/agents/ui-coherence.md`.
