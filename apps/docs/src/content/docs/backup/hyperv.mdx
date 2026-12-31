@@ -39,12 +39,13 @@ The VM list shows:
 | Column | Description |
 |--------|-------------|
 | **VM name** | The virtual machine's display name |
-| **State** | Running (green), Off (gray), Paused/Saved (yellow) |
+| **Host** | The Hyper-V host the VM is on, with a link to its device |
+| **State** | Running (green), Off (gray), Paused/Saved (yellow), or a passing state such as Starting or Stopping |
 | **CPU count** | Number of virtual processors assigned |
 | **Memory** | Allocated memory in MB |
 | **VHD count** | Number of virtual hard disks |
 
-Use the search box and state filter to find specific VMs. There's no VM pick-list for backup — a profile protects everything discovered on its assigned hosts minus whatever you exclude (see [Scheduled Backup](#scheduled-backup) below).
+Use the search box and the filter bar to find specific VMs by name, state or host. The state can also be Starting, Stopping or **Unknown**, and the filter stays in the address of the page. There's no VM pick-list for backup — a profile protects everything discovered on its assigned hosts minus whatever you exclude (see [Scheduled Backup](#scheduled-backup) below).
 
 ---
 
@@ -211,7 +212,7 @@ For on-demand use the API accepts the same choice:
 
 ## Viewing Checkpoints
 
-Expand a VM row to see its checkpoint (snapshot) tree. Each checkpoint shows its name and creation timestamp, arranged in a hierarchy that reflects the checkpoint chain.
+Click **Manage** on a VM row to open the VM with its power actions and its checkpoint (snapshot) tree. Each checkpoint shows its name and creation timestamp, arranged in a hierarchy that reflects the checkpoint chain.
 
 ---
 

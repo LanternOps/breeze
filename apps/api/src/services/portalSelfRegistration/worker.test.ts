@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Portal registration W6, plan Task 3 (worker outcomes, D7). Eligibility,
-// the token store, the email service and the audit writer are mocked at
-// their boundaries.
+// Portal registration W6, plan Task 3 (worker outcomes, D7). Eligibility, the
+// link store, the email service and the audit writer are mocked at their
+// boundaries; claims, retries and the limit of two mails are proved in
+// __tests__/integration/mailLinks.integration.test.ts.
 
 const mocks = vi.hoisted(() => ({
   resolveTarget: vi.fn(),
-  issueToken: vi.fn(),
+  attach: vi.fn(),
+  deliver: vi.fn(),
+  request: vi.fn(),
   sendLink: vi.fn(),
   sendExisting: vi.fn(),
-  emailServiceRef: { current: null as unknown },
   audit: vi.fn(),
 }));
 
@@ -17,9 +19,17 @@ vi.mock('./eligibility', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./eligibility')>()),
   resolveSelfRegistrationTarget: mocks.resolveTarget,
 }));
-vi.mock('../../routes/portal/capabilityTokens', () => ({ issuePortalSelfRegistrationToken: mocks.issueToken }));
+vi.mock('../../routes/portal/capabilityTokens', () => ({
+  portalSelfRegistrationClaims: (p: Record<string, unknown>) => ({ v: 2, purpose: 'self_register', ...p }),
+}));
 vi.mock('../../routes/portal/helpers', () => ({ buildPortalUrl: (p: string) => `https://portal.example.com/portal${p}` }));
-vi.mock('../email', () => ({ getEmailService: () => mocks.emailServiceRef.current }));
+vi.mock('../mailLinks', () => ({
+  attachToken: mocks.attach,
+  deliverMailLink: mocks.deliver,
+  requestMailLink: mocks.request,
+  isMailLinkJob: (data: { kind?: string }) => data.kind === 'mail-link',
+  describeError: (err: unknown) => (err instanceof Error ? err.name : 'unknown'),
+}));
 vi.mock('../auditEvents', () => ({
   ANONYMOUS_ACTOR_ID: '00000000-0000-0000-0000-000000000000',
   requestLikeFromSnapshot: () => ({ req: { header: () => undefined } }),
@@ -31,10 +41,12 @@ vi.mock('../sentry', () => ({ captureException: capture }));
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 vi.mock('../../db', () => ({ db: {}, withSystemDbAccessContext: (fn: () => unknown) => fn() }));
 
+import type { EmailService } from '../mailLinks/deliver';
+import type { MailClaim } from '../mailLinks/store';
 import {
   PORTAL_SELF_REGISTRATION_JOB_MAX_AGE_MS,
   buildSelfRegistrationVerifyUrl,
-  processPortalSelfRegistration,
+  portalSelfRegistrationMail,
   processPortalSelfRegistrationJob,
   sanitizedJobError,
 } from './worker';
@@ -44,34 +56,43 @@ const PARTNER = '9d0a1f7e-1111-4222-8333-444455556666';
 const ADDRESS = 'pat@contoso.example.com';
 const NAME = 'Pat <script>Doe';
 const base = { orgId: ORG, partnerId: PARTNER, orgName: 'Contoso', partnerName: 'Fabrikam IT', domain: 'contoso.example.com', mode: 'approval' as const };
-const job = (over: Record<string, unknown> = {}) => ({ email: ' Pat@Contoso.Example.com ', name: NAME, host: null, ...over });
+const request = (over: Record<string, unknown> = {}) => ({ email: ' Pat@Contoso.Example.com ', name: NAME, host: null, ...over });
+const claim = (mail = request()): MailClaim =>
+  ({ id: 'r1', claim: 'c1', purpose: 'portal_self_register', addressDigest: 'd', sends: 0, expiresAt: new Date(Date.now() + 3_600_000), payload: { claims: null, link: null, mail } });
+const email = {
+  sendPortalSelfRegistrationLink: mocks.sendLink,
+  sendPortalSelfRegistrationExistingAccount: mocks.sendExisting,
+} as unknown as EmailService;
 
-function allLogs(spies: Array<ReturnType<typeof vi.spyOn>>): string {
-  return JSON.stringify(spies.flatMap((s) => s.mock.calls));
+/** Run the handler and, when it wants a mail, send it. */
+async function run(mail = request()): Promise<string> {
+  const plan = await portalSelfRegistrationMail(claim(mail), email);
+  if (plan.kind === 'mail') {
+    await plan.send();
+    await plan.sent!();
+  }
+  return plan.kind;
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.emailServiceRef.current = { sendPortalSelfRegistrationLink: mocks.sendLink, sendPortalSelfRegistrationExistingAccount: mocks.sendExisting };
-  mocks.sendLink.mockResolvedValue(undefined);
-  mocks.sendExisting.mockResolvedValue(undefined);
-  mocks.issueToken.mockResolvedValue('raw-token+/=');
-  mocks.audit.mockResolvedValue(undefined);
+  vi.resetAllMocks();
+  mocks.attach.mockResolvedValue(true);
+  mocks.request.mockResolvedValue('row-1');
+  mocks.deliver.mockResolvedValue('sent');
 });
 
-describe('processPortalSelfRegistration (W6 D7)', () => {
-  it('eligible: issues one token and sends one verify link with the token in the fragment; audits email_sent verify_link', async () => {
+describe('portalSelfRegistrationMail (W6 D7)', () => {
+  it('eligible: stores one link and sends it in the fragment; audits email_sent verify_link', async () => {
     mocks.resolveTarget.mockResolvedValue({ kind: 'eligible', ...base, policyFingerprint: 'f'.repeat(64) });
-    expect(await processPortalSelfRegistration(job({ host: 'portal.contoso.example.com' }))).toBe('link_sent');
+    expect(await run(request({ host: 'portal.contoso.example.com' }))).toBe('mail');
 
     expect(mocks.resolveTarget).toHaveBeenCalledWith({ email: ADDRESS, host: 'portal.contoso.example.com' });
-    expect(mocks.issueToken).toHaveBeenCalledTimes(1);
-    expect(mocks.issueToken).toHaveBeenCalledWith({ orgId: ORG, email: ADDRESS, name: NAME, domain: 'contoso.example.com', policyFingerprint: 'f'.repeat(64) });
-    expect(mocks.sendLink).toHaveBeenCalledTimes(1);
+    const [, token, claims] = mocks.attach.mock.calls[0]!;
+    expect(claims).toMatchObject({ orgId: ORG, email: ADDRESS, name: NAME, domain: 'contoso.example.com', policyFingerprint: 'f'.repeat(64) });
     const sent = mocks.sendLink.mock.calls[0]![0];
     expect(sent).toEqual({
       to: ADDRESS,
-      verifyUrl: 'https://portal.example.com/portal/request-access/verify#token=raw-token%2B%2F%3D',
+      verifyUrl: `https://portal.example.com/portal/request-access/verify#token=${encodeURIComponent(token)}`,
       orgName: 'Contoso', partnerId: PARTNER, partnerName: 'Fabrikam IT',
       // #12249: an anonymous visitor caused it, so the external bucket.
       trigger: 'external',
@@ -88,23 +109,21 @@ describe('processPortalSelfRegistration (W6 D7)', () => {
   });
 
   it('the verify URL keeps the token out of the path and query', () => {
-    const url = new URL(buildSelfRegistrationVerifyUrl('abc'));
+    const url = new URL(buildSelfRegistrationVerifyUrl('abc+/='));
     expect(url.pathname).toBe('/portal/request-access/verify');
     expect(url.search).toBe('');
-    expect(url.hash).toBe('#token=abc');
+    expect(url.hash).toBe('#token=abc%2B%2F%3D');
   });
 
-  it('existing account: sends the existing-account email, issues no token', async () => {
+  it('existing account: sends the existing-account email, without any link', async () => {
     mocks.resolveTarget.mockResolvedValue({ kind: 'existing_account', ...base, mode: 'instant' });
-    expect(await processPortalSelfRegistration(job())).toBe('existing_account_sent');
-    expect(mocks.issueToken).not.toHaveBeenCalled();
+    expect(await run()).toBe('mail');
     expect(mocks.sendLink).not.toHaveBeenCalled();
     expect(mocks.sendExisting).toHaveBeenCalledWith({
       to: ADDRESS,
       loginUrl: 'https://portal.example.com/portal/login',
       forgotPasswordUrl: 'https://portal.example.com/portal/forgot-password',
       orgName: 'Contoso', partnerId: PARTNER, partnerName: 'Fabrikam IT',
-      // #12249: an anonymous visitor caused it, so the external bucket.
       trigger: 'external',
     });
     expect(mocks.audit.mock.calls[0]![1]).toMatchObject({ orgId: ORG, details: { kind: 'existing_account', domain: 'contoso.example.com', mode: 'instant' } });
@@ -115,80 +134,80 @@ describe('processPortalSelfRegistration (W6 D7)', () => {
       .map((s) => s.mockImplementation(() => {}));
     for (const reason of ['no_verified_domain', 'host_mismatch', 'org_inactive', 'mode_off'] as const) {
       mocks.resolveTarget.mockResolvedValue({ kind: 'ineligible', reason });
-      expect(await processPortalSelfRegistration(job())).toBe('ineligible');
+      expect(await run()).toBe('silent');
     }
-    expect(mocks.issueToken).not.toHaveBeenCalled();
     expect(mocks.sendLink).not.toHaveBeenCalled();
     expect(mocks.sendExisting).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
-    const logs = allLogs(spies);
+    const logs = JSON.stringify(spies.flatMap((s) => s.mock.calls));
     expect(logs).toContain('contoso.example.com');
     expect(logs.toLowerCase()).not.toContain('pat@');
     expect(logs).not.toContain('Pat <script>');
   });
 
-  it('a send failure is logged and not retried', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.resolveTarget.mockResolvedValue({ kind: 'eligible', ...base, policyFingerprint: 'f'.repeat(64) });
-    mocks.sendLink.mockRejectedValue(new Error(`transport refused ${ADDRESS}`));
-    // Resolves (never throws), so BullMQ records success and never retries.
-    expect(await processPortalSelfRegistration(job())).toBe('not_sent');
-    expect(mocks.sendLink).toHaveBeenCalledTimes(1);
-    expect(mocks.audit).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalled();
-    expect(JSON.stringify(error.mock.calls)).not.toContain(ADDRESS);
-
-    mocks.resolveTarget.mockResolvedValue({ kind: 'existing_account', ...base });
-    mocks.sendExisting.mockRejectedValue(new Error('down'));
-    expect(await processPortalSelfRegistration(job())).toBe('not_sent');
-    expect(mocks.sendExisting).toHaveBeenCalledTimes(1);
+  it('stores a link of the same form for every address, made up when nobody gets it', async () => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const form = (fields: Record<string, unknown>) => Object.entries(fields).map(([key, value]) => [key, String(value).length]);
+    const forms = [];
+    for (const target of [
+      { kind: 'eligible', ...base, policyFingerprint: 'f'.repeat(64) },
+      { kind: 'existing_account', ...base },
+      { kind: 'ineligible', reason: 'mode_off' },
+    ]) {
+      mocks.resolveTarget.mockResolvedValue(target);
+      await run();
+      const claims = mocks.attach.mock.calls.at(-1)![2] as Record<string, unknown>;
+      expect(claims.orgId === ORG).toBe(target.kind === 'eligible');
+      forms.push(Object.fromEntries(form(claims)));
+    }
+    expect(forms[1]).toEqual(forms[0]);
+    expect(forms[2]).toEqual(forms[0]);
   });
 
-  it('token store unavailable: no email, logged not_sent', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('mails nothing when another process took the request over', async () => {
     mocks.resolveTarget.mockResolvedValue({ kind: 'eligible', ...base, policyFingerprint: 'f'.repeat(64) });
-    mocks.issueToken.mockResolvedValue(null);
-    expect(await processPortalSelfRegistration(job())).toBe('not_sent');
+    mocks.attach.mockResolvedValue(false);
+    await expect(run()).rejects.toThrow('taken over');
     expect(mocks.sendLink).not.toHaveBeenCalled();
-    expect(mocks.audit).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('not issued'), { orgId: ORG, domain: 'contoso.example.com' });
-  });
-
-  it('no email service: nothing is minted or sent', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mocks.emailServiceRef.current = null;
-    mocks.resolveTarget.mockResolvedValue({ kind: 'eligible', ...base, policyFingerprint: 'f'.repeat(64) });
-    expect(await processPortalSelfRegistration(job())).toBe('not_sent');
-    expect(mocks.issueToken).not.toHaveBeenCalled();
   });
 });
 
 describe('processPortalSelfRegistrationJob', () => {
-  it('drops a job older than the link lifetime unsent and reports it', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const now = Date.now();
-    expect(await processPortalSelfRegistrationJob({ data: job(), timestamp: now - PORTAL_SELF_REGISTRATION_JOB_MAX_AGE_MS - 1 }, now)).toBe('not_sent');
-    expect(mocks.resolveTarget).not.toHaveBeenCalled();
-    expect(capture).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('stale_job') }));
+  it('delivers the stored request the job names', async () => {
+    expect(await processPortalSelfRegistrationJob({ data: { kind: 'mail-link', id: 'row-9' }, timestamp: 0 })).toBe('sent');
+    expect(mocks.deliver).toHaveBeenCalledWith('row-9', { portal_self_register: portalSelfRegistrationMail });
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it('a thrown failure reaches BullMQ sanitized', async () => {
-    mocks.resolveTarget.mockRejectedValue(new Error(`Failed query params: ${ADDRESS}`));
-    const err = await processPortalSelfRegistrationJob({ data: job(), timestamp: Date.now() }).catch((e: Error) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).not.toContain(ADDRESS);
-  });
+  describe('a job of the previous version', () => {
+    it('is stored first, then delivered', async () => {
+      const [data, timestamp] = [request(), Date.now() - 60_000];
+      await processPortalSelfRegistrationJob({ data, timestamp });
+      expect(mocks.request).toHaveBeenCalledWith({
+        purpose: 'portal_self_register', address: data.email, mail: data, requestedAt: new Date(timestamp),
+      });
+      expect(mocks.deliver).toHaveBeenCalledWith('row-1', expect.anything());
+    });
 
-  it('a send failure is reported to Sentry without the address', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.resolveTarget.mockResolvedValue({ kind: 'eligible', ...base, policyFingerprint: 'f'.repeat(64) });
-    mocks.sendLink.mockRejectedValue(Object.assign(new Error(`550 rejected ${ADDRESS}`), { code: 'EENVELOPE' }));
-    await processPortalSelfRegistration(job());
-    expect(capture).toHaveBeenCalledTimes(1);
-    const reported = capture.mock.calls[0]![0] as Error;
-    expect(reported.message).toContain('email_send_failed');
-    expect(reported.message).toContain('EENVELOPE');
-    expect(reported.message).not.toContain(ADDRESS);
+    it('older than the link lifetime is dropped unsent and reported', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const now = Date.now();
+      expect(await processPortalSelfRegistrationJob({ data: request(), timestamp: now - PORTAL_SELF_REGISTRATION_JOB_MAX_AGE_MS - 1 }, now)).toBe('dropped');
+      expect(mocks.request).not.toHaveBeenCalled();
+      expect(capture).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('stale_job') }));
+    });
+
+    it('that cannot be stored fails sanitized; once stored, a failed attempt does not fail the job', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.request.mockRejectedValueOnce(new Error(`Failed query params: ${ADDRESS}`));
+      const err = await processPortalSelfRegistrationJob({ data: request(), timestamp: Date.now() }).catch((e: Error) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).not.toContain(ADDRESS);
+
+      mocks.deliver.mockRejectedValueOnce(new Error(`550 rejected ${ADDRESS}`));
+      expect(await processPortalSelfRegistrationJob({ data: request(), timestamp: Date.now() })).toBe('deferred');
+      expect(JSON.stringify(error.mock.calls)).not.toContain(ADDRESS);
+    });
   });
 });
 
@@ -200,12 +219,5 @@ describe('sanitizedJobError', () => {
     expect(clean.message).not.toContain(ADDRESS);
     expect(clean.cause).toBeUndefined();
     expect(JSON.stringify({ m: clean.message, s: clean.stack })).not.toContain(ADDRESS);
-  });
-});
-
-describe('queue options', () => {
-  it('one attempt, removed on completion, failed jobs kept one day', async () => {
-    const { PORTAL_SELF_REGISTRATION_JOB_OPTIONS } = await import('./queue');
-    expect(PORTAL_SELF_REGISTRATION_JOB_OPTIONS).toEqual({ attempts: 1, removeOnComplete: true, removeOnFail: { age: 86_400 } });
   });
 });

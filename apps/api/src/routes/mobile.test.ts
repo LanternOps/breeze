@@ -136,6 +136,13 @@ vi.mock('../middleware/auth', () => ({
   withAuthDbAccessContext: withAuthDbAccessContextMock
 }));
 
+// Real locks and sessions: nativeLogout.integration.test.ts.
+const { holdLiveSessionMock } = vi.hoisted(() => ({ holdLiveSessionMock: vi.fn(async () => true) }));
+vi.mock('../services/mobileDeviceIdentity', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/mobileDeviceIdentity')>()),
+  holdLiveSession: holdLiveSessionMock,
+}));
+
 vi.mock('../services/eventBus', () => ({
   publishEvent: publishEventMock
 }));
@@ -456,6 +463,18 @@ describe('mobile routes', () => {
         if (appVersion === undefined) expect(fields).not.toHaveProperty('appVersion');
         else expect(fields).toHaveProperty('appVersion', appVersion);
       }
+    });
+
+    it.each([
+      ['POST', '/mobile/notifications/register', { token: 'expo-token-1', platform: 'android' }],
+      ['POST', '/mobile/devices', { deviceId: 'd', platform: 'android', fcmToken: 'fcm-1' }],
+      ['PATCH', '/mobile/devices/mobile-1/settings', { enabled: true }],
+    ])('%s %s writes nothing for a session that was signed out', async (method, path, body) => {
+      holdLiveSessionMock.mockResolvedValueOnce(false);
+      const res = await app.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      expect(res.status).toBe(401);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
     });
 
     it('should register push token through compatibility endpoint', async () => {

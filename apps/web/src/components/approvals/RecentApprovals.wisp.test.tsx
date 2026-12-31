@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
-vi.mock('@/lib/utils', () => ({ formatRelativeTime: () => '2 minutes ago' }));
+vi.mock('@/lib/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/utils')>()),
+  formatRelativeTime: () => '2 minutes ago',
+}));
 
 import RecentApprovals from './RecentApprovals';
 

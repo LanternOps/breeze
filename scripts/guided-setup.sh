@@ -3465,21 +3465,25 @@ is_bootstrap_env_key() {
   return 1
 }
 
-env_active_keys() {
-  local file="$1"
+# Prints the keys set in SOURCE whose lines differ in CANDIDATE. A key with the same
+# lines in both has the same value, so only these need reading back one by one.
+env_changed_keys() {
+  local source="$1" candidate="$2"
   awk '
-    function parse_active_key(line, normalized, parts) {
-      normalized = line
-      sub(/^[[:space:]]+/, "", normalized)
-      if (normalized !~ /^[A-Za-z_][A-Za-z0-9_]*=/) return ""
-      split(normalized, parts, "=")
-      return parts[1]
+    /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/ {
+      key = $0
+      sub(/^[[:space:]]+/, "", key)
+      split(key, parts, "=")
+      key = parts[1]
+      if (FILENAME == ARGV[1]) {
+        if (!(key in old)) order[++n] = key
+        old[key] = old[key] $0 "\n"
+      } else {
+        new[key] = new[key] $0 "\n"
+      }
     }
-    {
-      key = parse_active_key($0)
-      if (key != "" && !seen[key]++) print key
-    }
-  ' "${file}"
+    END { for (i = 1; i <= n; i++) if (old[order[i]] != new[order[i]]) print order[i] }
+  ' "${source}" "${candidate}"
 }
 
 env_file_value() {
@@ -3527,8 +3531,8 @@ validate_env_rewrite_candidate() {
     return 1
   fi
 
-  if ! keys="$(env_active_keys "${source}")"; then
-    warn "Could not read existing keys from ${source}."
+  if ! keys="$(env_changed_keys "${source}" "${candidate}")"; then
+    warn "Could not compare the keys of ${source}."
     return 1
   fi
 
@@ -3602,8 +3606,8 @@ validate_set_env_candidate() {
     return 1
   fi
 
-  if ! keys="$(env_active_keys "${source}")"; then
-    warn "Could not read existing keys from ${source}."
+  if ! keys="$(env_changed_keys "${source}" "${candidate}")"; then
+    warn "Could not compare the keys of ${source}."
     return 1
   fi
 
@@ -4877,12 +4881,13 @@ apply_reverse_proxy_env() {
     caddy)
       set_env_value "FORCE_HTTPS" "true"
       # The bundled Caddy is the API's only trusted proxy peer and is pinned at BREEZE_CADDY_IP
-      # (172.31.0.10) so the API can derive REAL client IPs from Caddy's forwarded
+      # (172.31.0.250 in .env.example) so the API can derive REAL client IPs from Caddy's forwarded
       # headers out of the box. This MUST stay true: false makes the API attribute
       # every request to Caddy's container IP, collapsing per-IP rate limiting,
       # partner/admin IP allowlists, and audit IP attribution (SR2-16; locked by
       # apps/api/src/config/proxyTrustCompose.test.ts). Leaving TRUSTED_PROXY_CIDRS
-      # empty lets compose re-default it to ${BREEZE_CADDY_IP:-172.31.0.10}/32.
+      # empty lets compose re-default it to ${BREEZE_CADDY_IP:-172.31.0.10}/32, also
+      # when an older .env has just got BREEZE_CADDY_IP from the template.
       set_env_value "TRUST_PROXY_HEADERS" "true"
       set_env_value "TRUSTED_PROXY_CIDRS" ""
       set_env_value "CADDY_TRUSTED_PROXIES" "127.0.0.1/32 ::1/128"

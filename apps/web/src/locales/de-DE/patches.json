@@ -594,11 +594,16 @@
       "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln.",
       "deferred_by_decision": "Ausgelassen: Jemand hat diesen Patch zurückgestellt; er wartet bis zu seinem Datum oder einer neuen Entscheidung.",
       "declined": "Ausgelassen: Jemand hat diesen Patch abgelehnt.",
-      "all_patches_left_out_by_decision": "Übersprungen: Alle Updates für dieses Gerät wurden abgelehnt oder zurückgestellt, daher wurde nichts installiert."
+      "all_patches_left_out_by_decision": "Übersprungen: Alle Updates für dieses Gerät wurden abgelehnt oder zurückgestellt, daher wurde nichts installiert.",
+      "run_not_started_in_time": "Nicht gesendet: Der Lauf hat nicht innerhalb von 30 Minuten nach seiner Zeit begonnen und wurde geschlossen.",
+      "run_stopped_before_device": "Nicht gesendet: Der Lauf endete oder wurde unterbrochen, bevor dieses Gerät an der Reihe war. Ein Lauf startet bis zu 6 Stunden lang oder bis zum nächsten geplanten Lauf Installationen, an jedem Standort 10 gleichzeitig.",
+      "maintenance_window": "Übersprungen: Der Lauf begann verspätet, und ein Wartungsfenster hielt Patches auf diesem Gerät zurück.",
+      "policy_no_longer_applies": "Übersprungen: Als dieses Gerät an der Reihe war, galt die Patch-Richtlinie des Laufs nicht mehr für das Gerät."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",
       "bitlocker_suspend_failed": "Neustart zurückgehalten: BitLocker konnte nicht ausgesetzt werden, daher wurde das Gerät nicht neu gestartet.",
+      "install_recorded_late": "Neustart zurückgehalten: Die Installation endete mehr als 15 Minuten, bevor ihr Ergebnis erfasst wurde, daher wurde das Gerät nicht verspätet neu gestartet. Starten Sie es neu, wenn es passt.",
       "unknown": "Neustart zurückgehalten."
     },
     "errors": {

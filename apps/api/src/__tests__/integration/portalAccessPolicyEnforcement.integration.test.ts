@@ -37,11 +37,12 @@ vi.mock('../../services/email', async (importOriginal) => ({
 import { clientAiTenantMappings, portalAccessPolicies, portalUsers } from '../../db/schema';
 import { portalRoutes } from '../../routes/portal';
 import { issuePortalCapabilityToken } from '../../routes/portal/capabilityTokens';
-import { portalInviteTokens, portalRateLimitBuckets, portalResetTokens, portalSessions } from '../../routes/portal/helpers';
+import { portalRateLimitBuckets, portalSessions } from '../../routes/portal/helpers';
 import { __testOnly } from '../../services/portalAccessPolicy';
 import { hashPassword } from '../../services/password';
 import { createOrganization, createPartner } from './db-utils';
 import { getTestDb } from './setup';
+import { runMailLinkJobs } from './mailLinkJobs';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const PASSWORD = 'PortalPolicyPass1!';
@@ -102,8 +103,6 @@ async function setup() {
 beforeEach(() => {
   __testOnly.setCapabilities({ entra: true, google: false, selfRegistration: false });
   portalSessions.clear();
-  portalResetTokens.clear();
-  portalInviteTokens.clear();
   portalRateLimitBuckets.clear();
   sentResets.length = 0;
 });
@@ -176,6 +175,7 @@ describe('portal access policy enforced at use (real DB + router)', () => {
 
     // forgot → the emailed token → reset → the new password signs in.
     expect((await post('/auth/forgot-password', { email: 'plain@acme.example', orgId })).status).toBe(200);
+    await runMailLinkJobs();
     expect(sentResets).toHaveLength(1);
     const resetToken = new URL(sentResets[0]!.resetUrl).searchParams.get('token')!;
     const reset = await post('/auth/reset-password', { token: resetToken, password: NEW_PASSWORD });
@@ -223,8 +223,8 @@ describe('portal access policy enforced at use (real DB + router)', () => {
     const forgot = await post('/auth/forgot-password', { email: 'sso@acme.example', orgId });
     expect(forgot.status).toBe(200);
     expect(await forgot.text()).toBe(await unknown.text());
+    await runMailLinkJobs();
     expect(sentResets).toHaveLength(0);
-    expect(portalResetTokens.size).toBe(1); // only the token minted before the change
 
     // Reset: the generic 400, password hash and epoch unchanged.
     const reset = await post('/auth/reset-password', { token: resetToken, password: NEW_PASSWORD });

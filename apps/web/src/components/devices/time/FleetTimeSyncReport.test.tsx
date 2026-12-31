@@ -2,19 +2,24 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FleetTimeSyncReport from './FleetTimeSyncReport';
+import { useAuthStore } from '../../../stores/auth';
 import type { FleetTimeDomainSummary, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 const m = vi.hoisted(() => ({
   fetch: vi.fn(),
   download: vi.fn(),
+  toast: vi.fn(),
   sites: vi.fn(),
   currentOrgId: null as string | null,
   can: vi.fn((_resource: string, _action: string) => true),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: m.can }) }));
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
   fetchWithAuth: m.fetch,
   registerOrgIdProvider: vi.fn(),
 }));
+vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => true }));
+vi.mock('../../shared/Toast', () => ({ showToast: m.toast }));
 vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: m.download }));
 vi.mock('../../../lib/fetchAllSites', () => ({ fetchAllSites: m.sites }));
 vi.mock('../../../stores/orgStore', () => ({
@@ -22,8 +27,10 @@ vi.mock('../../../stores/orgStore', () => ({
     selector({
       currentOrgId: m.currentOrgId,
       organizations: [
-        { id: '11111111-1111-4111-8111-111111111111', name: 'Customer' },
+        { id: '11111111-1111-4111-8111-111111111111', name: 'Customer', status: 'active' },
+        { id: '99999999-9999-4999-8999-999999999999', name: 'Other customer', status: 'active' },
       ],
+      fetchOrganizations: async () => undefined,
     }),
 }));
 const org = '11111111-1111-4111-8111-111111111111';
@@ -83,7 +90,10 @@ beforeEach(() => {
   m.can.mockReset().mockReturnValue(true);
   m.fetch.mockReset().mockResolvedValue(response(result([row('Member')])));
   m.download.mockReset();
+  m.toast.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
+  window.localStorage.clear();
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U' } } as never);
 });
 it('keeps filters and view in the hash and sends scoped transport filters', async () => {
   render(<FleetTimeSyncReport />);
@@ -117,9 +127,8 @@ it('shows no-data and stale observations explicitly', async () => {
   old.view.stale = true;
   m.fetch.mockResolvedValue(response(result([empty, old])));
   render(<FleetTimeSyncReport />);
-  await screen.findByTestId('time-row-NoData');
-  expect(screen.getByText('No time data yet')).toBeTruthy();
-  expect(screen.getByText('Stale')).toBeTruthy();
+  expect(within(await screen.findByTestId('time-row-NoData')).getByText('No time data yet')).toBeTruthy();
+  expect(within(screen.getByTestId('time-row-Old')).getByText('Stale')).toBeTruthy();
 });
 it('does not let an older response replace a new filter result', async () => {
   let finish!: (value: Response) => void;
@@ -398,7 +407,7 @@ describe('By domain', () => {
 describe('the list of devices', () => {
   const site = '33333333-3333-4333-8333-333333333333';
   const page = (data: FleetTimeRow[], over: Partial<FleetTimeResult> = {}) => response({ ...result(data), ...over });
-  const tick = (id: string) => fireEvent.click(screen.getByTestId(`time-sync-select-${id}`));
+  const tick = (id: string) => fireEvent.click(screen.getByTestId(`time-select-${id}`));
   const posts = () => m.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
 
   it('links the device, its organization and its site', async () => {
@@ -438,7 +447,7 @@ describe('the list of devices', () => {
     expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
     fireEvent.change(screen.getByTestId('time-filter-health'), { target: { value: 'critical' } });
     await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
-    expect(await screen.findByTestId('time-sync-select-Member')).not.toBeChecked();
+    expect(await screen.findByTestId('time-select-Member')).not.toBeChecked();
   });
 
   it('sends nothing to a device that a refresh took off the list, and keeps what became of the commands', async () => {
@@ -477,8 +486,8 @@ describe('the list of devices', () => {
     m.fetch.mockResolvedValue(page([silent]));
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Silent');
-    expect(screen.getByTestId('time-sync-select-Silent')).toBeDisabled();
-    expect(screen.getByTestId('time-sync-select-Silent')).toHaveAttribute('title', 'No time data yet');
+    expect(screen.getByTestId('time-select-Silent')).toBeDisabled();
+    expect(screen.getByTestId('time-select-Silent')).toHaveAttribute('title', 'No time data yet');
     for (const id of ['time-sync-resync', 'time-sync-set-timezone']) {
       expect(screen.getByTestId(id)).toBeDisabled();
       expect(screen.getByTestId(id)).toHaveAttribute('title', 'Tick devices in the list first.');
@@ -491,7 +500,453 @@ describe('the list of devices', () => {
     await screen.findByTestId('time-row-Member');
     expect(screen.queryByTestId('time-sync-resync')).toBeNull();
     expect(screen.queryByTestId('time-select-page')).toBeNull();
-    expect(screen.queryByTestId('time-sync-select-Member')).toBeNull();
+    expect(screen.queryByTestId('time-select-Member')).toBeNull();
+  });
+});
+
+describe('the menu of a device in the list', () => {
+  const read = (id: string, over: Record<string, unknown> = {}) =>
+    response({ id, hostname: id, displayName: null, osType: 'windows', status: 'online', orgId: org, siteId: null, ...over });
+  /** The list, and the device that its menu reads. */
+  const serve = (list: () => FleetTimeRow[], device: () => Response) =>
+    m.fetch.mockImplementation(async (url: string) =>
+      /^\/devices\/[^/]+$/.test(url) ? device() : url.startsWith('/time-status?') ? response(result(list())) : response({ data: [] }));
+  const openMenu = async (id: string) => fireEvent.click(await screen.findByTestId(`time-menu-${id}`));
+  const listReads = () => m.fetch.mock.calls.filter(([url]) => String(url).startsWith('/time-status?')).length;
+
+  it('offers the actions of that device, named after it', async () => {
+    serve(() => [{ ...row('pc-7'), displayName: 'Front desk' }, row('pc-8')], () => read('pc-7', { displayName: 'Front desk' }));
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-pc-7'));
+    expect(line.getByRole('button', { name: 'Actions for Front desk' })).toBeInTheDocument();
+    await openMenu('pc-7');
+    expect(await screen.findByRole('menuitem', { name: /Run script/i })).toBeInTheDocument();
+    expect(m.fetch.mock.calls.filter(([url]) => String(url).startsWith('/devices/')).map(([url]) => url)).toContain('/devices/pc-7');
+  });
+
+  it('is not there for a reader who may do nothing with a device', async () => {
+    m.can.mockImplementation((_resource, action) => action === 'read');
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(screen.queryByTestId('time-menu-Member')).toBeNull();
+  });
+
+  it('reads the list again when the device turns out to be removed, and unticks only that one', async () => {
+    let gone = false;
+    serve(
+      () => (gone ? [row('Stays')] : [row('Gone'), row('Stays')]),
+      () => { gone = true; return read('Gone', { status: 'decommissioned' }); },
+    );
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Gone');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    const before = listReads();
+    await openMenu('Gone');
+    await waitFor(() => expect(screen.queryByTestId('time-row-Gone')).toBeNull());
+    expect(listReads()).toBe(before + 1);
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it.each([
+    ['moved to another organization', { orgId: '99999999-9999-4999-8999-999999999999' }],
+    ['renamed, so that the search does not find it', { displayName: 'Something else' }],
+  ])('unticks a device that left the list because it was %s', async (_what, over) => {
+    let gone = false;
+    serve(() => (gone ? [row('Stays')] : [row('Moved'), row('Stays')]), () => { gone = true; return read('Moved', over); });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Moved');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    await openMenu('Moved');
+    await waitFor(() => expect(screen.queryByTestId('time-row-Moved')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it('shows the new site of a device that was moved', async () => {
+    const site = '33333333-3333-4333-8333-333333333333';
+    let moved = false;
+    serve(
+      () => [{ ...row('Member'), siteId: moved ? site : null, siteName: moved ? 'New office' : null }],
+      () => { moved = true; return read('Member', { siteId: site }); },
+    );
+    render(<FleetTimeSyncReport />);
+    await openMenu('Member');
+    expect(await within(await screen.findByTestId('time-row-Member')).findByRole('link', { name: 'New office' })).toBeInTheDocument();
+  });
+
+  it('keeps the rows and the ticks when the list cannot be read again, and says so', async () => {
+    let fails = false;
+    m.fetch.mockImplementation(async (url: string) => {
+      if (/^\/devices\/[^/]+$/.test(url)) { fails = true; return read('Gone', { status: 'decommissioned' }); }
+      return url.startsWith('/time-status?') ? response(result([row('Gone'), row('Stays')]), !fails) : response({ data: [] });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Gone');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    await openMenu('Gone');
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' }));
+    expect(screen.getByTestId('time-row-Stays')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-load-error')).toBeNull();
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it('goes to the last page that there is when its page has no device any more', async () => {
+    window.location.hash = 'page=2';
+    let gone = false;
+    m.fetch.mockImplementation(async (url: string) => {
+      if (/^\/devices\/[^/]+$/.test(url)) { gone = true; return read('Last', { status: 'decommissioned' }); }
+      if (!url.startsWith('/time-status?')) return response({ data: [] });
+      if (!url.includes('page=2')) return response({ ...result([row('First')]), total: 50 });
+      return response({ ...result(gone ? [] : [row('Last')]), total: gone ? 50 : 51, page: 2 });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Last');
+    const steps = window.history.length;
+    await openMenu('Last');
+    expect(await screen.findByTestId('time-row-First')).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('page')).toBe('1');
+    expect(window.history.length).toBe(steps);
+  });
+
+  it('leaves the list alone while the device is as the list says', async () => {
+    serve(() => [row('Member')], () => read('Member'));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    const before = listReads();
+    await openMenu('Member');
+    await screen.findByRole('menuitem', { name: /Run script/i });
+    expect(listReads()).toBe(before);
+  });
+});
+
+describe('a device that changes while it is ticked', () => {
+  const other = '99999999-9999-4999-8999-999999999999';
+  const newSite = '33333333-3333-4333-8333-333333333333';
+  const read = (id: string, over: Record<string, unknown> = {}) =>
+    response({ id, hostname: id, displayName: null, osType: 'windows', status: 'online', orgId: org, siteId: null, ...over });
+  type Server = {
+    /** The list; `deviceId`: the page asks about one device. */
+    list: (params: URLSearchParams) => Response;
+    device?: (id: string) => Response;
+    moved?: () => void;
+    command?: (id: string) => void;
+  };
+  const serve = ({ list, device = (id) => read(id), moved, command }: Server) =>
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/time-status?')) return list(new URLSearchParams(url.split('?')[1]));
+      const one = /^\/devices\/([^/?]+)$/.exec(url);
+      if (one && init?.method === 'PATCH') { moved?.(); return response({}); }
+      if (one) return device(one[1]!);
+      if (/\/move-org$/.test(url)) { moved?.(); return response({ data: {} }); }
+      const sent = /^\/devices\/([^/]+)\/commands$/.exec(url);
+      if (sent) { command?.(sent[1]!); return response({ command: { id: 'c', delivery: 'delivered' } }); }
+      return response({ data: [] });
+    });
+  const page = (rows: FleetTimeRow[], n = 1, total = rows.length) => response({ ...result(rows), page: n, total });
+  const commanded = () => m.fetch.mock.calls.flatMap(([url]) => /^\/devices\/([^/]+)\/commands$/.exec(String(url))?.[1] ?? []);
+  const askedAbout = () => m.fetch.mock.calls.flatMap(([url]) =>
+    String(url).startsWith('/time-status?') ? new URLSearchParams(String(url).split('?')[1]).get('deviceId') ?? [] : []);
+  const openMenu = async (id: string) => fireEvent.click(await screen.findByTestId(`time-menu-${id}`));
+  const pick = async (name: RegExp) => fireEvent.click(await screen.findByRole('menuitem', { name }));
+  const count = (n: number) => waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent(`${n} selected`));
+  const noTicks = () => waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
+  /** Moves the device with its menu to the other organization, as a person does. */
+  async function moveAway(id: string) {
+    m.sites.mockResolvedValue([{ id: newSite, name: 'New office' }]);
+    await openMenu(id);
+    await pick(/Move to organization/i);
+    fireEvent.change(await screen.findByTestId('move-org-target-org'), { target: { value: other } });
+    await screen.findByRole('option', { name: 'New office' });
+    fireEvent.change(screen.getByTestId('move-org-target-site'), { target: { value: newSite } });
+    fireEvent.click(screen.getByTestId('move-org-submit'));
+  }
+
+  it('moved from its menu, alone on page 2: no command goes to it, although the page is corrected', async () => {
+    m.currentOrgId = org;
+    window.location.hash = 'page=2';
+    let gone = false;
+    serve({
+      moved: () => { gone = true; },
+      device: (id) => read(id, gone ? { orgId: other } : {}),
+      list: (q) => q.get('page') === '2'
+        ? page(gone ? [] : [row('Mover')], 2, gone ? 50 : 51)
+        : page([row('First')], 1, gone ? 50 : 51),
+    });
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-select-Mover'));
+    await count(1);
+    await moveAway('Mover');
+    fireEvent.click(await screen.findByTestId('time-select-First'));
+    await count(1);
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-First');
+    expect(commanded()).toEqual(['First']);
+  });
+
+  it.each([['only the list', false], ['the list and the device', true]])(
+    'moved from its menu, and %s cannot be read afterwards: it is unticked and cannot be ticked again',
+    async (_what, deviceFails) => {
+      let moved = false;
+      serve({
+        moved: () => { moved = true; },
+        device: (id) => (moved && deviceFails ? response({}, false) : read(id, moved ? { orgId: other } : {})),
+        list: () => (moved ? response({}, false) : page([row('Mover'), row('Stays')])),
+      });
+      render(<FleetTimeSyncReport />);
+      await screen.findByTestId('time-row-Mover');
+      fireEvent.click(screen.getByTestId('time-select-page'));
+      await count(2);
+      await moveAway('Mover');
+      await count(1);
+      const box = screen.getByTestId('time-select-Mover');
+      await waitFor(() => expect(box).toHaveAttribute('title', 'Not sent: the device is no longer in the organization of this report.'));
+      expect(box).toBeDisabled();
+      expect(box).not.toBeChecked();
+      expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' });
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded()).toEqual(['Stays']);
+    },
+  );
+
+  it('moved from its menu, and only the device cannot be read afterwards: the list shows where it is', async () => {
+    let moved = false;
+    serve({
+      moved: () => { moved = true; },
+      device: (id) => (moved ? response({}, false) : read(id)),
+      list: () => page([moved ? { ...row('Mover'), orgId: other, orgName: 'Other customer' } : row('Mover')]),
+    });
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-select-Mover'));
+    await moveAway('Mover');
+    expect(await within(await screen.findByTestId('time-row-Mover')).findByRole('link', { name: 'Other customer' })).toBeInTheDocument();
+    await noTicks();
+  });
+
+  it('moved to another site from its menu, and the device cannot be read afterwards: the list shows the new site', async () => {
+    let moved = false;
+    m.sites.mockResolvedValue([{ id: 'old', name: 'Old office' }, { id: newSite, name: 'New office' }]);
+    serve({
+      moved: () => { moved = true; },
+      device: (id) => (moved ? response({}, false) : read(id)),
+      list: () => page([moved ? { ...row('Mover'), siteId: newSite, siteName: 'New office' } : row('Mover')]),
+    });
+    render(<FleetTimeSyncReport />);
+    fireEvent.click(await screen.findByTestId('time-select-Mover'));
+    await openMenu('Mover');
+    await pick(/Move to site/i);
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('option', { name: 'New office' });
+    fireEvent.change(dialog.getByRole('combobox'), { target: { value: newSite } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Move device' }));
+    expect(await within(await screen.findByTestId('time-row-Mover')).findByRole('link', { name: 'New office' })).toBeInTheDocument();
+    // The same customer: it stays ticked.
+    await count(1);
+  });
+
+  it('moved while the commands are being sent: the rest goes out without it, and the result says so', async () => {
+    let moved = false;
+    let answer!: () => void;
+    const first = new Promise<void>((resolve) => { answer = resolve; });
+    serve({
+      device: (id) => read(id, id === 'Second' && moved ? { orgId: other } : {}),
+      list: () => page([row('First'), moved ? { ...row('Second'), orgId: other } : row('Second'), row('Third')]),
+    });
+    const served = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/devices/First/commands') await first;
+      return served(url, init);
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await waitFor(() => expect(m.fetch.mock.calls.some(([url]) => url === '/devices/First/commands')).toBe(true));
+    moved = true;
+    await openMenu('Second');
+    await count(2);
+    await act(async () => answer());
+    expect(await screen.findByTestId('time-sync-outcome-Second')).toHaveTextContent('no longer in the organization of this report');
+    await screen.findByTestId('time-sync-outcome-Third');
+    expect(commanded()).toEqual(['First', 'Third']);
+  });
+
+  it('sends nothing more once the header names another organization than that of the devices', async () => {
+    m.currentOrgId = org;
+    let answer!: () => void;
+    const first = new Promise<void>((resolve) => { answer = resolve; });
+    serve({ list: () => page([row('First'), row('Second')]) });
+    const served = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/devices/First/commands') await first;
+      return served(url, init);
+    });
+    const { rerender } = render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await waitFor(() => expect(m.fetch.mock.calls.some(([url]) => url === '/devices/First/commands')).toBe(true));
+    m.currentOrgId = other;
+    rerender(<FleetTimeSyncReport />);
+    await act(async () => answer());
+    expect(await screen.findByTestId('time-sync-outcome-Second')).toHaveTextContent('no longer in the organization of this report');
+    expect(commanded()).toEqual(['First']);
+  });
+
+  it('keeps the tick of a device that is on another page now, and sends the command to it', async () => {
+    window.location.hash = 'sort=device.asc&health=healthy';
+    let renamed = false;
+    serve({
+      device: (id) => read(id, renamed ? { displayName: 'Zulu' } : {}),
+      list: (q) => q.get('deviceId')
+        ? page([{ ...row(q.get('deviceId')!), displayName: 'Zulu' }])
+        : q.get('page') === '2'
+          ? page([renamed ? { ...row('Alpha'), displayName: 'Zulu' } : row('Tail')], 2, 51)
+          : page(renamed ? [row('Bravo'), row('Tail')] : [row('Alpha'), row('Bravo')], 1, 51),
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Alpha');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    await count(2);
+    renamed = true;
+    await openMenu('Alpha');
+    await waitFor(() => expect(screen.queryByTestId('time-row-Alpha')).toBeNull());
+    await waitFor(() => expect(askedAbout()).toEqual(['Alpha']));
+    const asked = m.fetch.mock.calls.map(([url]) => String(url)).find((url) => url.includes('deviceId='))!;
+    expect(asked).toContain('health=healthy');
+    expect(asked).not.toContain('page=2');
+    await count(2);
+    fireEvent.click(screen.getByTestId('time-next'));
+    expect(await screen.findByTestId('time-select-Alpha')).toBeChecked();
+    await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('time-sync-resync'));
+    await screen.findByTestId('time-sync-outcome-Bravo');
+    expect(commanded()).toEqual(['Alpha', 'Bravo']);
+  });
+
+  it('unticks a device that left the page when nobody can say whether it is still in the list, and says so', async () => {
+    let renamed = false;
+    serve({
+      device: (id) => read(id, renamed ? { displayName: 'Zulu' } : {}),
+      list: (q) => q.get('deviceId') ? response({}, false) : page(renamed ? [row('Bravo')] : [row('Alpha'), row('Bravo')]),
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Alpha');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    renamed = true;
+    await openMenu('Alpha');
+    await count(1);
+    expect(screen.getByTestId('time-select-Bravo')).toBeChecked();
+    expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' });
+  });
+
+  it('takes the tick from a device that the next answer of the list shows in another organization', async () => {
+    let moved = false;
+    serve({ list: () => page([moved ? { ...row('Mover'), orgId: other } : row('Mover'), row('Stays')]) });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Mover');
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    moved = true;
+    fireEvent.click(screen.getByTestId('time-sort-device'));
+    await count(1);
+    expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+  });
+
+  it('shows at once that it is offline when its menu says so', async () => {
+    serve({ list: () => page([row('Member')]), device: (id) => read(id, { status: 'offline' }) });
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-Member'));
+    expect(line.getByText('Online')).toBeInTheDocument();
+    await openMenu('Member');
+    expect(await line.findByText('Offline')).toBeInTheDocument();
+    expect(line.queryByText('Online')).toBeNull();
+  });
+});
+
+describe('the columns of the list', () => {
+  const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
+  const all = ['Device', 'Organization', 'Site', 'Health', 'Findings', 'Role', 'Source', 'Last received', 'Row actions'];
+  const box = (name: string) => within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: new RegExp(name) });
+
+  it('can be chosen; the choice is saved with the account and is there after a reload', async () => {
+    const { unmount } = render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers()).toEqual(all);
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    expect(box('Device')).toBeDisabled();
+    fireEvent.click(box('Role'));
+    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+    await waitFor(() => expect(m.fetch.mock.calls.some(([url, init]) =>
+      url === '/users/me/preferences/lists/devices.time-sync' && init?.method === 'PATCH')).toBe(true), { timeout: 3_000 });
+    unmount();
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+  });
+
+  it('are not offered beside the domains', async () => {
+    window.location.hash = 'view=domain';
+    m.fetch.mockResolvedValue(response({ data: [], total: 0, page: 1, limit: 50 }));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-count');
+    expect(screen.queryByTestId('time-columns-trigger')).toBeNull();
+  });
+});
+
+describe('on a phone', () => {
+  it('each device is a card with its values, its tick box and its menu, and the order can be chosen', async () => {
+    const old = row('Old');
+    old.view.health = 'critical';
+    m.fetch.mockResolvedValue(response(result([old])));
+    render(<FleetTimeSyncReport />);
+    const card = within(await screen.findByTestId('time-cards-card-Old'));
+    expect(card.getByRole('link', { name: 'Old' })).toHaveAttribute('href', '/devices/Old');
+    expect(card.getByText('Critical')).toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Actions for Old' })).toBeInTheDocument();
+    fireEvent.click(card.getByRole('checkbox', { name: /Old/ }));
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected');
+    fireEvent.change(screen.getByTestId('time-cards-sort'), { target: { value: 'health:desc' } });
+    await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).toContain('sort=health&sortDir=desc'));
+  });
+});
+
+describe('the order and the page above the cards', () => {
+  it('ticks every device of the page with one box, and unticks them', async () => {
+    m.fetch.mockResolvedValue(response(result([row('One'), row('Two')])));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-cards-card-One');
+    const box = screen.getByTestId('time-cards-select-page') as HTMLInputElement;
+    expect(box).toHaveAccessibleName('Select all on this page');
+    fireEvent.click(screen.getByTestId('time-cards-card-select-One'));
+    expect(box.indeterminate).toBe(true);
+    fireEvent.click(box);
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(screen.queryByTestId('time-selected-count')).toBeNull();
+  });
+
+  it('has no such box for a reader who may not run commands', async () => {
+    m.can.mockImplementation((_resource, action) => action === 'read');
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-cards-card-Member');
+    expect(screen.queryByTestId('time-cards-select-page')).toBeNull();
+  });
+
+  it('names the order also when its column is hidden, and offers every order', async () => {
+    window.location.hash = 'sort=role.desc';
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-cards-card-Member');
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    fireEvent.click(within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: /Role/ }));
+    await waitFor(() => expect(screen.queryByRole('columnheader', { name: /Role/ })).toBeNull());
+    const order = screen.getByTestId('time-cards-sort') as HTMLSelectElement;
+    expect(order.value).toBe('role:desc');
+    expect(order.selectedOptions[0]).toHaveTextContent('Role');
   });
 });
 
@@ -570,7 +1025,7 @@ describe('names, removed devices, search and order', () => {
     expect(gone.getByTestId('time-removed-Gone')).toHaveTextContent('Removed');
     expect(gone.getByRole('checkbox')).toBeDisabled();
     expect(gone.getByRole('checkbox')).toHaveAttribute('title', 'A removed device takes no commands.');
-    expect(screen.getByTestId('time-sync-select-Member')).toBeEnabled();
+    expect(screen.getByTestId('time-select-Member')).toBeEnabled();
     expect(screen.queryByTestId('time-removed-Member')).toBeNull();
 
     m.fetch.mockResolvedValue(response({ data: [], total: 0, page: 1, limit: 50 }));
@@ -613,8 +1068,9 @@ describe('names, removed devices, search and order', () => {
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device' }));
     expect(screen.getByTestId('time-sort-device')).toHaveFocus();
     expect(screen.getByTestId('time-results')).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByTestId('time-sync-select-Member')).toBeDisabled();
-    expect(screen.getByTestId('time-select-page')).toBeDisabled();
+    expect(screen.getByTestId('time-select-Member')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('time-select-page'));
+    expect(screen.queryByTestId('time-selected-count')).toBeNull();
     await act(async () => answer(response(result([row('Newer')]))));
     expect(await screen.findByTestId('time-row-Newer')).toBeInTheDocument();
     expect(screen.queryByTestId('time-row-Member')).toBeNull();
@@ -723,13 +1179,13 @@ describe('names, removed devices, search and order', () => {
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
     expect(lastRequest()).not.toHaveProperty('sort');
-    fireEvent.click(screen.getByTestId('time-sync-select-Member'));
+    fireEvent.click(screen.getByTestId('time-select-Member'));
     fireEvent.click(screen.getByTestId('time-sort-device'));
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device', sortDir: 'asc', page: '1' }));
     await screen.findByTestId('time-row-Member');
     expect(column('Device')).toHaveAttribute('aria-sort', 'ascending');
     expect(column('Health')).toHaveAttribute('aria-sort', 'none');
-    expect(screen.getByTestId('time-sync-select-Member')).toBeChecked();
+    expect(screen.getByTestId('time-select-Member')).toBeChecked();
     fireEvent.click(screen.getByTestId('time-sort-device'));
     await waitFor(() => expect(lastRequest()).toMatchObject({ sort: 'device', sortDir: 'desc' }));
     expect(hash().get('sort')).toBe('device.desc');

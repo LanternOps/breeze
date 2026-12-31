@@ -8,11 +8,11 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   actionIntents, cisBaselineResults, cisBaselines, cisRemediationActions, deviceCommands,
 } from '../../db/schema';
-import { __testOnly, getCisQueue } from '../../jobs/cisJobs';
+import * as cisJobs from '../../jobs/cisJobs';
 import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
 import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
 import { approvalRoutes } from '../../routes/approvals';
@@ -21,6 +21,10 @@ import { createActionIntent } from '../../services/actionIntents/intentService';
 import { CIS_ROLLBACK_NOT_AVAILABLE_CODE, CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE } from '../../services/cisRollback';
 import { createDevice, createUser, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
+
+// An ES module namespace cannot be spied on; a copy can.
+vi.mock('../../jobs/cisJobs', async (importActual) => ({ ...await importActual<typeof import('../../jobs/cisJobs')>() }));
+const { __testOnly, getCisQueue } = cisJobs;
 
 const app = new Hono().route('/cis', cisHardeningRoutes).route('/approvals', approvalRoutes);
 const CHECK = '1.1.1';
@@ -98,6 +102,36 @@ describe('CIS rollback is refused (real Postgres)', () => {
     const next = await insertAction('apply', 'pending');
     expect((await post('/cis/remediate/approve', { actionIds: [next.id], approved: true })).body.queued).toBe(1);
     expect(await getCisQueue().getJob(`cis-remediation-${next.id}`)).toBeTruthy();
+  });
+
+  it('POST /cis/remediate/approve: of two decisions at the same moment one counts, and an earlier return leaves no reason behind', async () => {
+    const apply = await insertAction('apply', 'pending');
+    await getTestDb().update(cisRemediationActions)
+      .set({ details: { source: 'api', returnedForReapprovalReason: 'approval_expired', returnedForReapprovalAt: new Date().toISOString() } })
+      .where(eq(cisRemediationActions.id, apply.id));
+    const decide = (approved: boolean) => post('/cis/remediate/approve', { actionIds: [apply.id], approved });
+    const answers = await Promise.all([decide(true), decide(false)]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 400]);
+    const [row] = await actions();
+    expect([row!.status, row!.approvalStatus]).toEqual(answers[0]!.status === 200 ? ['queued', 'approved'] : ['cancelled', 'rejected']);
+
+    const back = await insertAction('apply', 'pending');
+    await getTestDb().update(cisRemediationActions)
+      .set({ details: { source: 'api', returnedForReapprovalReason: 'approval_expired' } }).where(eq(cisRemediationActions.id, back.id));
+    await post('/cis/remediate/approve', { actionIds: [back.id], approved: true });
+    expect((await actions()).find((a) => a.id === back.id)!.details).toEqual({ source: 'api' });
+  });
+
+  it.each(['one action', 'the whole request'])('POST /cis/remediate/approve: when the queue fails for %s, the reason of the earlier return is there again', async (what) => {
+    const back = await insertAction('apply', 'pending');
+    const details = { source: 'api', returnedForReapprovalReason: 'approval_expired', returnedForReapprovalAt: '2026-12-27T10:00:00.000Z' };
+    await getTestDb().update(cisRemediationActions).set({ details }).where(eq(cisRemediationActions.id, back.id));
+    const spy = what === 'one action'
+      ? vi.spyOn(getCisQueue(), 'getJob').mockRejectedValueOnce(new Error('Redis was away'))
+      : vi.spyOn(cisJobs, 'scheduleCisRemediationWithResult').mockRejectedValueOnce(new Error('Redis was away'));
+    await post('/cis/remediate/approve', { actionIds: [back.id], approved: true });
+    spy.mockRestore();
+    expect((await actions()).find((a) => a.id === back.id)).toMatchObject({ status: 'pending_approval', approvalStatus: 'pending', approvedBy: null, details });
   });
 
   it('the dispatch job closes a queued rollback as failed and queues no command; an apply still goes out', async () => {
