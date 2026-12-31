@@ -377,8 +377,10 @@ describe('reapStaleDeviceCommands — two clocks (#5128)', () => {
     await reapStaleDeviceCommands();
 
     const { sql: sqlText, params } = compile(update.where.mock.calls[0]![0]);
-    expect(params).toEqual(['device_commands.id', 'c1', 'device_commands.status', 'pending']);
+    // `result` as it was read (here null): a note written since then is left for the next run.
+    expect(params).toEqual(['device_commands.id', 'c1', 'device_commands.status', 'pending', 'device_commands.result', null]);
     expect(sqlText).toContain('and');
+    expect(sqlText).toMatch(/is not distinct from \$\d+::jsonb/i);
     // The old guard. If this ever comes back, a row claimed between the SELECT
     // and the UPDATE gets failed the instant it was delivered.
     expect(sqlText).not.toMatch(/ in \(/i);

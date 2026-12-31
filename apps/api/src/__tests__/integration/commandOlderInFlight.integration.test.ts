@@ -105,6 +105,23 @@ describe.each(['off', 'on'])('how long a command waits, switch %s', (stage) => {
   });
 });
 
+describe('the deadline of an older one that waits, by the clock of the database', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    ['ahead', 'still has time', 2, 1, true],
+    ['behind', 'is past its deadline', -2, -1, false],
+  ] as const)('a server whose clock is %s: an older one that %s', async (_clock, _what, hoursOff, hoursLeft, waits) => {
+    const older = await insert('set_log_level', 'older', { deliverBy: new Date(Date.now() + hoursLeft * 3_600_000) });
+    const newer = await insert('set_log_level', 'newer');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + hoursOff * 3_600_000 });
+    expect(await mustWaitBehindOlder({ id: newer, type: 'set_log_level', agentId })).toBe(waits);
+    expect(await push(newer)).toMatchObject({ status: waits ? 'held' : 'claimed' });
+    vi.useRealTimers();
+    expect((await rowOf(older)).status).toBe('pending');
+  });
+});
+
 describe('what never holds a command back', () => {
   it.each([
     ['a waiting one past its deadline', { deliverBy: ago(1_000) }],

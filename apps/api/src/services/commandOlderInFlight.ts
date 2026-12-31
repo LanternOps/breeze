@@ -109,7 +109,8 @@ export async function commandsBehindOlder(
       or(
         and(
           eq(deviceCommands.status, 'pending'),
-          or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, now)),
+          // The clock that the claim of the older one asks (`withinDeliveryDeadline`).
+          or(isNull(deviceCommands.deliverBy), sql`${deviceCommands.deliverBy} > clock_timestamp()`),
         ),
         and(
           eq(deviceCommands.status, 'sent'),

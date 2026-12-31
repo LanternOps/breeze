@@ -741,6 +741,8 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
       executedAt: deviceCommands.executedAt,
       deliverBy: deviceCommands.deliverBy,
       result: deviceCommands.result,
+      // As text, for the guard below: what JavaScript makes of a jsonb is not always equal to it.
+      pendingResultText: sql<string | null>`CASE WHEN ${deviceCommands.status} = 'pending' THEN ${deviceCommands.result}::text END`,
     })
     .from(deviceCommands)
     .where(and(...whereConditions))
@@ -869,7 +871,13 @@ async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> 
               ? eq(deviceCommands.executedAt, cmd.executedAt)
               : isNull(deviceCommands.executedAt),
           )
-        : and(eq(deviceCommands.id, cmd.id), eq(deviceCommands.status, 'pending'));
+        : and(
+            eq(deviceCommands.id, cmd.id),
+            eq(deviceCommands.status, 'pending'),
+            // Claimed and given back since the read, it is pending again, but with a
+            // note that says why. The next run reads the note.
+            sql`${deviceCommands.result} IS NOT DISTINCT FROM ${cmd.pendingResultText ?? null}::jsonb`,
+          );
 
     if (which === 'installs' && !(await lockInstallForReap(cmd.id, observedGuard))) continue;
 

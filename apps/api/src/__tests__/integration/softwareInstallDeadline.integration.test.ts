@@ -17,11 +17,26 @@ import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** Where a test can stop a path: after a claim has checked the commands it read, and before a device's install is built. */
+/**
+ * Where a test can stop a path: after a claim has checked the commands it read,
+ * before a device's install is built, and after the reaper has closed a command.
+ */
 const stops = vi.hoisted(() => ({
   beforeHandover: undefined as (() => Promise<void>) | undefined,
   beforeDevice: undefined as (() => void) | undefined,
+  afterClosed: undefined as ((commandId: string) => Promise<void>) | undefined,
 }));
+vi.mock('../../services/automationActionResults', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/automationActionResults')>();
+  return {
+    ...actual,
+    applyAutomationActionTerminal: async (...args: Parameters<typeof actual.applyAutomationActionTerminal>) => {
+      const answer = await actual.applyAutomationActionTerminal(...args);
+      if (args[0].source === 'reaper') await stops.afterClosed?.(args[0].commandId!);
+      return answer;
+    },
+  };
+});
 vi.mock('../../services/commandClaimEligibility', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/commandClaimEligibility')>();
   return {
@@ -46,6 +61,7 @@ vi.mock('../../services/restorePointRequest', async (importOriginal) => {
 
 import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { deploymentResults, deviceCommands, devices } from '../../db/schema';
+import { reapStaleDeviceCommands, reapStaleSoftwareInstallCommands } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
 import {
@@ -81,6 +97,7 @@ beforeEach(async () => {
 afterEach(async () => {
   stops.beforeHandover = undefined;
   stops.beforeDevice = undefined;
+  stops.afterClosed = undefined;
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -411,3 +428,94 @@ describe('a command that is given back', () => {
     }
   });
 });
+
+// ── The reaper closes only what it read ─────────────────────────────────────
+
+for (const [type, reapStale] of [
+  ['software_install', reapStaleSoftwareInstallCommands], ['refresh_inventory', reapStaleDeviceCommands],
+] as const) {
+  describe(`the reaper and a waiting ${type}`, () => {
+    const reap = () => withSystemDbAccessContext(() => reapStale());
+    const waiting = async (): Promise<string> => {
+      const { commandId } = await queued();
+      await setCommand(commandId, { type });
+      return commandId;
+    };
+
+    /**
+     * A run reads the command while its claim is not committed: pending, its
+     * deadline over, no note. Before the run comes to it, the claim commits and
+     * `giveBack` gives the command back. An older command, closed first, is where
+     * the run is stopped.
+     */
+    async function changedAfterTheRead(giveBack: (id: string, at: Date) => Promise<void>): Promise<string> {
+      const older = await waiting();
+      await setCommand(older, { createdAt: new Date(Date.now() - 60 * MINUTE), deliverBy: new Date(Date.now() - MINUTE) });
+      const id = await waiting();
+      await deadlineIn(id, 3000);
+
+      const claimMayCommit = Promise.withResolvers<void>();
+      const claimMade = Promise.withResolvers<Date>();
+      const claiming = withSystemDbAccessContext(async () => {
+        const claim = await claimPendingCommandForDelivery(id);
+        if (claim.status !== 'claimed') throw new Error(claim.status);
+        claimMade.resolve(claim.executedAt);
+        await claimMayCommit.promise;
+      });
+      claiming.catch(claimMade.reject);
+      const at = await claimMade.promise;
+      await deadlinePasses(id);
+
+      const closed: string[] = [];
+      const read = Promise.withResolvers<void>();
+      const runMayGoOn = Promise.withResolvers<void>();
+      stops.afterClosed = async (commandId) => {
+        closed.push(commandId);
+        if (commandId !== older) return;
+        read.resolve();
+        await runMayGoOn.promise;
+      };
+      const run = reap();
+      run.catch(read.reject);
+      try {
+        await read.promise;
+        claimMayCommit.resolve();
+        await claiming;
+        await giveBack(id, at);
+      } finally {
+        claimMayCommit.resolve();
+        runMayGoOn.resolve();
+      }
+      await run;
+      expect(closed).toEqual([older]);
+      return id;
+    }
+
+    runDb('a refusal after the read is left for the next run, which reports it', async () => {
+      const id = await changedAfterTheRead((commandId, at) => expireRefusedClaimedCommandDelivery(commandId, at, 'later', 'no'));
+      expect(await command(id)).toMatchObject({ status: 'pending', result: { deliveryRefusal: 'no' } });
+      expect(await reap()).toBe(1);
+      expect(await command(id)).toMatchObject({
+        status: 'failed', result: { reason: 'delivery_refused', error: 'Command was not delivered: no' },
+      });
+    });
+
+    runDb('a deferral after the read is left for the next run, which reports it', async () => {
+      const id = await changedAfterTheRead((commandId, at) => releaseClaimedCommandDelivery(commandId, at, 'later', 'not yet'));
+      expect(await reap()).toBe(1);
+      expect(await command(id)).toMatchObject({ status: 'failed', result: { reason: 'delivery_deferred' } });
+    });
+
+    // What is stored must equal itself, also where reading it into JavaScript loses something.
+    for (const stored of [
+      null, '{"sentOnce": true, "deliveryDeferred": "not yet"}', 'null', '"text"', '{"n": 12345678901234567890.10}',
+    ]) {
+      runDb(`one that nobody changed is closed at once (${stored})`, async () => {
+        const id = await waiting();
+        await setCommand(id, { deliverBy: new Date(Date.now() - MINUTE), result: sql`${stored}::text::jsonb` as never });
+        expect(await reap()).toBe(1);
+        expect((await command(id)).status).toBe('failed');
+      });
+    }
+  });
+}
