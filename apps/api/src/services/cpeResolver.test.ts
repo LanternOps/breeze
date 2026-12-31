@@ -413,7 +413,7 @@ describe('resolve - Layer B (token) + guardrails', () => {
 
     expect(resolve('Chrome Toolbox', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
     expect(resolve('Google Chrome', vendor, buildCatalogIndex(CATALOG), curated)).toMatchObject({ productId: null, confidence: 'none' });
-    expect(resolve('Super Toolbox', vendor, own, curated)).toMatchObject({ productId: 'p-own', confidence: 'fuzzy' });
+    expect(resolve('Toolbox Beta', vendor, own, curated)).toMatchObject({ productId: 'p-own', confidence: 'fuzzy' });
   });
 
   it('GUARDRAIL: tied token winners withhold', () => {
