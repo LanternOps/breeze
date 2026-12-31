@@ -1,3 +1,5 @@
+// First: a stop request is answered from here on. #15349.
+import { startupStopGuard } from './config/stopWhileStarting';
 import { config as loadDotenv } from 'dotenv';
 loadDotenv({ quiet: true });
 // Canonicalize NODE_ENV before any module reads it (some routes/services gate
@@ -266,7 +268,6 @@ import { unifiRoutes } from './routes/unifi';
 import { accountingRoutes } from './routes/accounting';
 import { sensitiveDataRoutes } from './routes/sensitiveData';
 import { peripheralControlRoutes } from './routes/peripheralControl';
-import { browserSecurityRoutes } from './routes/browserSecurity';
 import { c2cRoutes, m365CallbackRoute } from './routes/c2c';
 import { googleRoutes } from './routes/google';
 import { m365ActionsConsentCallbackRoutes, m365ConsentCallbackRoutes } from './routes/m365ConsentCallback';
@@ -801,6 +802,19 @@ const FALLBACK_AUDIT_EXCLUDE_PATHS: RegExp[] = [
   // summary on every load, the removal dialog the preview on every open (#14796).
   /^\/api\/v1\/software-inventory\/removals\/summary$/,
   /^\/api\/v1\/software-inventory\/remove\/preview$/,
+  // Read-only, sent as POST for their body: the device list's page, its counts, and
+  // the rows a bulk action would take. `/devices/query/export` is audited: it takes
+  // data out.
+  /^\/api\/v1\/devices\/query$/,
+  /^\/api\/v1\/devices\/query\/counts$/,
+  /^\/api\/v1\/devices\/query\/targets$/,
+  // Read-only previews and dry runs of an action whose own route is audited.
+  /^\/api\/v1\/patches\/install\/preview$/,
+  /^\/api\/v1\/ticket-routing-rules\/test$/,
+  /^\/api\/v1\/security\/sweeps\/preview$/,
+  /^\/api\/v1\/reports\/series\/recipients\/preview$/,
+  /^\/api\/v1\/devices\/custom-fields\/import\/preview$/,
+  /^\/api\/v1\/custom-fields\/import\/preview$/,
   // Agent telemetry endpoints are high-volume and many already emit explicit audit events.
   /^\/api\/v1\/agents\/[^/]+\/heartbeat$/,
   /^\/api\/v1\/agents\/[^/]+\/security\/status$/,
@@ -1357,7 +1371,6 @@ api.route('/software-inventory', softwareInventoryRemovalRoutes);
 api.route('/software-inventory', softwareInventoryRoutes);
 api.route('/sensitive-data', sensitiveDataRoutes);
 api.route('/peripherals', peripheralControlRoutes);
-api.route('/browser-security', browserSecurityRoutes);
 api.route('/', m365CallbackRoute); // Public callback (no auth) — must precede c2c group
 api.route('/c2c', c2cRoutes);
 api.route('/google', googleRoutes);
@@ -1668,7 +1681,7 @@ async function runStartupChecks(): Promise<void> {
  * #14262: how long SIGTERM lets a running operator drain finish before it
  * closes what is left at once. The default drain window; the multi-API
  * override's stop grace (deploy/docker-compose.multi-api.yml) covers it plus
- * the shutdown phases.
+ * every phase below at its timeout (multiApiShippedTopology.test.ts adds them up).
  */
 const SHUTDOWN_DRAIN_WAIT_MS = 300_000;
 
@@ -1873,6 +1886,9 @@ function installSignalHandlers(): void {
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));
+  // A stop that came during the start (#15349).
+  const waiting = startupStopGuard.handOver();
+  if (waiting) onSignal(waiting);
 
   // Guard against unhandled rejections from the Claude Agent SDK's
   // fire-and-forget handleControlRequest. When a session is closed while
@@ -2354,6 +2370,7 @@ async function bootstrap(): Promise<void> {
   // detached startup tasks launched below run under withoutAutoPrepareCounting.
   // A no-op when the flag is off.
   startAutoPrepareCounting();
+  startupStopGuard.finishBootBeforeStop();
   server = serve({
     fetch: app.fetch,
     port
@@ -2669,7 +2686,9 @@ async function bootstrap(): Promise<void> {
   // unconverted but never fails or delays the boot (its promise never
   // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
   // try/catch keeps a synchronous throw from ever rejecting bootstrap().
-  try {
+  // Not when a stop came during the start (#15349): installSignalHandlers() has
+  // then begun the shutdown, which found no pass to stop.
+  if (!shutdownInProgress) try {
     policyPredicatePass = startPolicyPredicatePass();
     void policyPredicatePass.done.catch(() => {});
   } catch (error) {

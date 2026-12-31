@@ -51,7 +51,7 @@ const bearerWebhook = () => webhook({
 function serve(rows: Record<string, unknown>[]) {
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH' || init?.method === 'POST') return json(rows[0] ?? webhook(), init.method === 'POST' ? 201 : 200);
-    if (url.includes('/deliveries')) return json({ data: [] });
+    if (url.includes('/deliveries')) return json({ data: [], pagination: { total: 0 } });
     if (url.startsWith('/webhooks')) return json({ data: rows });
     return json({}, 404);
   });

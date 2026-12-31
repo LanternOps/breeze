@@ -118,6 +118,31 @@
     "enableReadsConfirmMessage": "{{count}} araç, onay gerekmeden Breeze AI tarafından çağrılabilir hale gelecek:",
     "enableReadsConfirmEmpty": "Uygun araç yok — kalanlar zaten etkin, katman 1 değil veya hâlâ inceleme bekliyor.",
     "enableReadsConfirmSkipped": "{{count}} ek araç hâlâ inceleme bekliyor ve etkinleştirilmeyecek.",
+    "enableSelected": "Seçilenleri etkinleştir",
+    "enableSelectedTitle_one": "{{count}} araç etkinleştirilsin mi?",
+    "enableSelectedTitle_other": "{{count}} araç etkinleştirilsin mi?",
+    "enableSelectedMessage": "Breeze AI burada etkinleştirdiklerinizi çağırabilecek.",
+    "enableSelectedActs_one": "{{count}} tanesi bağlı sistemde bir şeyi değiştirebilir:",
+    "enableSelectedActs_other": "{{count}} tanesi bağlı sistemde bir şeyi değiştirebilir:",
+    "enableSelectedReads_one": "{{count}} tanesi Breeze'de salt okunur olarak ayarlı ve onay gerekmeden çağrılır:",
+    "enableSelectedReads_other": "{{count}} tanesi Breeze'de salt okunur olarak ayarlı ve onay gerekmeden çağrılır:",
+    "enableSelectedUnchecked": "Bu, Breeze'de ayarlanan risk seviyesidir. Breeze, bir çağrının sağlayıcıda ne yaptığını denetlemez.",
+    "enableSelectedChanged": "Hiçbir şey etkinleştirilmedi. Bu araçlar size sorulduktan sonra değişti, listeyi yeniden kontrol edin:",
+    "enableSelectedChange": {
+      "gone": "artık kullanılamıyor",
+      "definition": "tanımı değişti",
+      "review": "inceleme gerekiyor"
+    },
+    "enableSelectedNoneLeft": "Seçilen araçların hiçbiri şu anda etkinleştirilemez.",
+    "enableSelectedUnread": "Araçlar yeniden okunamadı, bu yüzden hiçbir şey etkinleştirilmedi. Tekrar deneyin.",
+    "enableSelectedUnsent": {
+      "left": "sayfadan ayrılındı",
+      "signedOut": "oturumunuz sona erdi"
+    },
+    "notSelectable": {
+      "enabled": "Zaten etkin",
+      "review": "Önce risk seviyesini belirleyin: tanımının incelenmesi gerekiyor"
+    },
     "disableAll": "Tümünü devre dışı bırak",
     "test": "Test et",
     "tier1": "Seviye 1 — Okuma",

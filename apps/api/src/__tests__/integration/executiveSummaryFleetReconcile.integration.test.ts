@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { alerts, devices, sites } from '../../db/schema';
-import { generateExecutiveSummaryReport } from '../../services/reportGenerationService';
+import { generateAlertSummaryReport, generateExecutiveSummaryReport } from '../../services/reportGenerationService';
 import { siteScopeFingerprint, type OrgReportExecutionAuthority } from '../../services/siteScope';
 import type { ExecutiveSummary } from '@breeze/shared';
 import { createIntegrationTestClient, createOrganization, createSite } from './db-utils';
@@ -166,6 +166,17 @@ describe('executive summary fleet figures reconcile (#12045)', () => {
     expect(r.notableAlerts?.some((a) => a.title.includes('other-org-host'))).toBe(false);
     // A device at an allowed site is still named in the restricted report.
     expect(deviceOf(r, 'critical older')).toBe('maint-1');
+
+    // The Alert Summary names devices by the same rule.
+    const hostOf = async (authority: OrgReportExecutionAuthority, title: string) => {
+      const { rows } = await withSystemDbAccessContext(() => generateAlertSummaryReport(f.org.id, {}, authority));
+      return (rows as Array<{ title: string; deviceHostname: string | null }>).find((row) => row.title === title)?.deviceHostname;
+    };
+    expect(await hostOf(f.authority, 'origin now in another org')).toBeNull();
+    expect(await hostOf(f.authority, 'origin now at another site')).toBe('other-site-origin');
+    expect(await hostOf(restricted, 'origin now in another org')).toBeNull();
+    expect(await hostOf(restricted, 'origin now at another site')).toBeNull();
+    expect(await hostOf(restricted, 'critical older')).toBe('maint-1');
   });
 
   it('fills device tokens left in stored alert titles', async () => {

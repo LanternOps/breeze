@@ -22,10 +22,10 @@
  * Redis decides ties: a claim is written by compare-and-set on the value that
  * was read, and a loser reads again. The run id is derived from the occurrence
  * (`configPolicyRunIdFor`), so a replayed trigger meets its own claim. A
- * device whose run an execute job is still running stays covered by it after
- * the period, and so from a next slot that comes while it runs (read from the
- * run rows, `runningItemRunsHolding`, which hold every device of a run until
- * the run ends; a run row nobody executes covers nothing). With Redis
+ * device this call newly claimed is then looked up in the run rows
+ * (`itemRunsHolding`): one whose run an execute job is still running stays
+ * covered by it after the period, and one a run of the period has stays
+ * covered although its key is gone. With Redis
  * unavailable, or a key that never stands still, a claim throws and nothing
  * runs on a guess.
  *
@@ -50,8 +50,9 @@
  */
 import { createHash } from 'node:crypto';
 import { configPolicyOccurrenceSlotInstant } from '../jobs/configPolicyAutomationJobShapes';
+import { AUTOMATION_LATEST_START_MINUTES } from './automationRunExecutionClaim';
 import { getRedis } from './redis';
-import { runningItemRunsHolding } from './configPolicyAutomationTriggerReads';
+import { itemRunsHolding } from './configPolicyAutomationTriggerReads';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -63,11 +64,11 @@ const COUNTER_TTL_SECONDS = 8 * 24 * 60 * 60;
 export const TRIGGER_COUNTER_DAYS = 7;
 
 /**
- * How long after its time a slot may still be processed: the worker's
- * SCHEDULE_SLOT_MAX_AGE_MS (jobs/automationWorker.ts). A claim is of use until
+ * How long after its time a slot may still be processed
+ * (jobs/automationWorker.ts). A claim is of use until
  * no slot it could cover is accepted any more.
  */
-const LATE_SLOT_MS = 6 * 60 * MINUTE_MS;
+const LATE_SLOT_MS = AUTOMATION_LATEST_START_MINUTES * MINUTE_MS;
 /** The most claims kept per device, newest first. Only a period under about 11 minutes reaches it. */
 const MAX_CLAIMS = 32;
 /**
@@ -97,6 +98,23 @@ if not found then return 0 end
 if #kept == 0 then return redis.call('DEL', KEYS[1]) end
 local ttl = redis.call('PTTL', KEYS[1])
 if ttl > 0 then
+  redis.call('SET', KEYS[1], table.concat(kept, ','), 'PX', ttl)
+else
+  redis.call('DEL', KEYS[1])
+end
+return 1`;
+
+/** Takes every claim of one run out of the key. */
+const RELEASE_RUN = `
+local value = redis.call('GET', KEYS[1])
+if not value then return 0 end
+local kept, found = {}, false
+for entry in string.gmatch(value, '[^,]+') do
+  if entry == ARGV[1] or string.sub(entry, -(#ARGV[1] + 1)) == '|' .. ARGV[1] then found = true else kept[#kept + 1] = entry end
+end
+if not found then return 0 end
+local ttl = redis.call('PTTL', KEYS[1])
+if #kept > 0 and ttl > 0 then
   redis.call('SET', KEYS[1], table.concat(kept, ','), 'PX', ttl)
 else
   redis.call('DEL', KEYS[1])
@@ -198,6 +216,20 @@ export interface AutomationDeviceClaim {
   release: () => Promise<void>;
 }
 
+/** Gives back the devices of a run that was closed before it started. Never throws. */
+export async function releaseAutomationRunDevices(i: {
+  configPolicyId: string; itemKey: string; runId: string; deviceIds: readonly string[];
+}): Promise<void> {
+  try {
+    const pipeline = redisOrThrow().pipeline();
+    for (const id of new Set(i.deviceIds)) pipeline.eval(RELEASE_RUN, 1, quietKey(i.configPolicyId, i.itemKey, id), i.runId);
+    okResults(await pipeline.exec());
+  } catch (err) {
+    // The devices then stay covered for the rest of their period.
+    console.error(`[AutomationQuietPeriod] could not give back the devices of run ${i.runId}`, err);
+  }
+}
+
 export async function claimAutomationDevices(i: ClaimAutomationDevicesInput): Promise<AutomationDeviceClaim> {
   const deviceIds = [...new Set(i.deviceIds)];
   if (i.quietPeriodMinutes <= 0 || deviceIds.length === 0) {
@@ -295,15 +327,19 @@ export async function claimAutomationDevices(i: ClaimAutomationDevicesInput): Pr
       throw new Error(`automation quiet period: the claims of ${pending.length} device(s) kept changing (policy=${i.configPolicyId}, item=${i.itemKey})`);
     }
 
-    // A device newly claimed here whose run of this item an execute job is
-    // still running (its period ended before the run did) stays covered by it.
+    // A device newly claimed here stays covered by a run of this item that is
+    // still running (its period ended before the run did), and by one of the
+    // period whose key is gone.
     if (claimed.length > 0) {
-      const running = await runningItemRunsHolding({
+      const running = await itemRunsHolding({
         configPolicyId: i.configPolicyId,
         itemKey: i.itemKey,
         excludeRunId: i.runId,
         excludeOccurrenceKey: i.occurrenceKey,
         deviceIds: [...claimed],
+        at: new Date(at),
+        quietMs,
+        lateMs: LATE_SLOT_MS,
       });
       if (running.size > 0) {
         const giveBack = claimed.filter((id) => running.has(id));

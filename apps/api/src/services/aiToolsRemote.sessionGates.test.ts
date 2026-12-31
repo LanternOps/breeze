@@ -62,7 +62,7 @@ function auth(scope: AuthContext['scope'] = 'organization'): AuthContext {
   return {
     principal: { kind: 'user_session' },
     user: { id: 'u1', email: 'a@b.c', name: 'A', isPlatformAdmin: false },
-    token: {} as any,
+    token: { aep: 4, mep: 2 } as any,
     partnerId: null,
     orgId: 'org-1',
     scope,
@@ -103,6 +103,13 @@ describe('create_remote_session applies the POST /remote/sessions gates (W04-D11
 
     expect((await call()).code).toBe('DEVICE_PENDING_ASSIGNMENT');
     expect(mocks.createRemoteSession).not.toHaveBeenCalled();
+  });
+
+  it('records the sign-in the chat acts under', async () => {
+    await call();
+    expect(mocks.createRemoteSession).toHaveBeenCalledWith('remote', expect.objectContaining({
+      type: 'terminal', authEpochSnapshot: 4, mfaEpochSnapshot: 2,
+    }));
   });
 
   it('refuses at the org concurrent-session cap', async () => {

@@ -121,6 +121,12 @@ export async function enqueueAgentRunJob(runId: string): Promise<{ enqueued: boo
   }
 }
 
+/** Whether a job for this run is still waiting, delayed or running. */
+export async function isAgentRunJobLive(runId: string): Promise<boolean> {
+  const job = await getAiAgentQueue().getJob(getAiAgentRunJobId(runId));
+  return job ? isReusableState(await job.getState()) : false;
+}
+
 /**
  * Closes the producer-side queue handle. Called from
  * `aiAgentRunner.shutdownAiAgentRunner` so the consumer's shutdown path still
