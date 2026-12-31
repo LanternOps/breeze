@@ -213,7 +213,7 @@ describe('applyServiceRules — modes, constraints, freshness', () => {
       mode: 'allowlist',
       violations: [missing(), missingB],
       rules: [RULE, ruleB],
-      inventoryMatchedRules: new Set<TestRule>(),
+      inventoryMatchedRules: new Set<typeof RULE>(),
       serviceNamesByCatalogId: new Map([[CATALOG, ['ctrld']]]),
       observations: new Map([[serviceObservationKey('ctrld'), obs('running')]]),
       now: NOW,
