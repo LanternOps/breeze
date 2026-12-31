@@ -2,6 +2,7 @@ import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { getBullMQConnection } from './redis';
 import { createInstrumentedQueue } from './bullmqQueue';
+import { enqueueOrReplaceStale } from './bullmqUtils';
 import { syncWarrantyForDevice, syncWarrantyBatch, getDevicesNeedingWarrantySync } from './warrantySync';
 import { jobSchedule } from '../jobs/scheduleRegistry';
 import { attachWorkerObservability } from '../jobs/workerObservability';
@@ -112,18 +113,17 @@ export async function queueWarrantySyncForDevice(
 ): Promise<void> {
   const queue = getWarrantyQueue();
   const force = options.force === true;
-  await queue.add(
+  await enqueueOrReplaceStale(
+    queue,
     'sync-single',
+    // Forced refreshes get their OWN jobId. The id is stable so duplicate
+    // enqueues collapse, but a forced job must not collapse into a pending
+    // background one: BullMQ would drop the newer job and the user's refresh
+    // would silently never run with `force`.
+    force ? `warranty-single-${deviceId}-force` : `warranty-single-${deviceId}`,
     { type: 'sync-single', deviceId, ...(force ? { force: true } : {}) },
-    {
-      // Forced refreshes get their OWN jobId. The id is stable so duplicate
-      // enqueues collapse, but a forced job must not collapse into a pending
-      // background one: BullMQ would drop the newer job and the user's refresh
-      // would silently never run with `force`.
-      jobId: force ? `warranty-single-${deviceId}-force` : `warranty-single-${deviceId}`,
-      removeOnComplete: true,
-      removeOnFail: { count: 20 },
-    }
+    { removeOnComplete: true, removeOnFail: { count: 20 } },
+    '[WarrantyWorker]',
   );
 }
 

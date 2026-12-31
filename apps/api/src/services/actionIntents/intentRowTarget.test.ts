@@ -113,7 +113,6 @@ const CONVERTED: ReadonlyArray<[string, Record<string, unknown>, keyof typeof sc
   ['manage_manual_assets', { action: 'delete', assetId: ID }, 'manualAssets'],
   ['manage_topology_templates', { action: 'publish_version', templateId: ID, versionId: ID }, 'topologyConfigTemplates'],
   ['manage_topology_templates', { action: 'revoke_template', templateId: ID }, 'topologyConfigTemplates'],
-  ['manage_automations', { action: 'run', automationId: ID }, 'automations'],
   ['test_webhook', { webhookId: ID }, 'webhooks'],
   ['manage_monitor_definitions', { action: 'update', monitorId: ID }, 'monitorDefinitions'],
   ['manage_monitor_definitions', { action: 'enable', monitorId: ID }, 'monitorDefinitions'],

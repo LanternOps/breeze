@@ -6,6 +6,7 @@ import sentry from '@sentry/astro';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
+import { browserModuleLimit } from '../../packages/shared/browserModuleLimit.mjs';
 import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
 import { englishTexts } from './src/lib/i18n/englishTexts.mjs';
 
@@ -122,7 +123,7 @@ export default defineConfig({
     allowedHosts: ['2breeze.app']
   },
   vite: {
-    plugins: [tailwindcss(), englishTexts()],
+    plugins: [tailwindcss(), englishTexts(), browserModuleLimit()],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [

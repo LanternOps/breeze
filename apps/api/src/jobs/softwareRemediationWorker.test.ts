@@ -63,6 +63,7 @@ const { resolveTargetMock, hasUnfinishedMock, createPolicyDeploymentMock } = vi.
 vi.mock('../services/softwarePolicyInstallRemediation', () => ({
   resolvePolicyInstallTarget: resolveTargetMock,
   hasUnfinishedPolicyOwnedInstall: hasUnfinishedMock,
+  hasPolicyOwnedInstallSince: vi.fn(async () => false),
   createPolicyOwnedInstallDeployment: createPolicyDeploymentMock,
 }));
 
@@ -811,6 +812,7 @@ describe('scheduleSoftwareInstallRemediation (feature #5505 W02)', () => {
         { deviceId: 'device-2', catalogIds: ['catalog-abc', 'catalog-def'], attempt: 2 },
       ],
       7,
+      new Date('2026-01-01T00:00:00.000Z'),
     );
 
     expect(enqueued).toEqual(['device-1', 'device-2']);
@@ -823,6 +825,7 @@ describe('scheduleSoftwareInstallRemediation (feature #5505 W02)', () => {
       catalogIds: ['catalog-abc', 'catalog-def'],
       generation: 7,
       attempt: 2,
+      checkedAt: '2026-01-01T00:00:00.000Z',
     });
   });
 
@@ -836,6 +839,7 @@ describe('scheduleSoftwareInstallRemediation (feature #5505 W02)', () => {
       'policy-1',
       [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
       1,
+      new Date('2026-01-01T00:00:00.000Z'),
     );
 
     const installJobId = (addMock.mock.calls[0]![2] as { jobId: string }).jobId;
@@ -851,6 +855,7 @@ describe('scheduleSoftwareInstallRemediation (feature #5505 W02)', () => {
       'policy-1',
       [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
       1,
+      new Date('2026-01-01T00:00:00.000Z'),
     );
 
     expect(enqueued).toEqual([]);
@@ -866,6 +871,7 @@ describe('scheduleSoftwareInstallRemediation (feature #5505 W02)', () => {
         { deviceId: '', catalogIds: ['catalog-abc'], attempt: 1 },
       ],
       1,
+      new Date('2026-01-01T00:00:00.000Z'),
     );
 
     expect(enqueued).toEqual([]);
@@ -880,6 +886,7 @@ describe('scheduleSoftwareInstallRemediation (feature #5505 W02)', () => {
         { deviceId: 'device-1', catalogIds: ['catalog-def'], attempt: 1 },
       ],
       1,
+      new Date('2026-01-01T00:00:00.000Z'),
     );
 
     expect(enqueued).toEqual(['device-1']);
@@ -919,6 +926,7 @@ describe('processRemediateDeviceInstall — #5505 W03', () => {
     lastInstallRemediationAttempt: null,
     violations: [{ type: 'missing', rule: { name: 'Chrome', catalogId: 'cat-1' }, severity: 'high' }],
     installRemediationStatus: 'pending',
+    lastChecked: new Date('2026-01-01T00:00:00.000Z'),
   };
 
   function installJob(overrides: Record<string, unknown> = {}) {

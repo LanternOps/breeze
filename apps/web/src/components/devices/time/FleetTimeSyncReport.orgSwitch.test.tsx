@@ -4,7 +4,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const m = vi.hoisted(() => ({ fetch: vi.fn(), download: vi.fn() }));
 vi.mock('../../../lib/downloadBlob', () => ({ downloadBlob: m.download }));
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetch, registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: m.fetch,
+  registerOrgIdProvider: vi.fn(),
+}));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../../lib/fetchAllSites', () => ({ fetchAllSites: vi.fn(async () => []) }));
 
