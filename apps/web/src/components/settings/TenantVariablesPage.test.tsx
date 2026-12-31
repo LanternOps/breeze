@@ -64,6 +64,8 @@ const SECRET_VAR = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The chosen scope is kept in the address.
+  window.history.replaceState(null, '', '/');
   useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } } as never);
   scopeState.isPartnerScope = true;
   scopeState.orgId = 'org-a';

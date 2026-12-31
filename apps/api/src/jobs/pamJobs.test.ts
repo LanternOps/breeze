@@ -37,7 +37,10 @@ vi.mock('../services/auditEvents', () => ({
   writeAuditEvent: mocks.writeAuditEvent,
 }));
 
-import { enforceElevationExpiry, expireStaleRequests } from './pamJobs';
+const sweepMocks = vi.hoisted(() => ({ sweepOpenPamActuations: vi.fn() }));
+vi.mock('./pamActuationSweep', () => sweepMocks);
+
+import { enforceElevationExpiry, expireStaleRequests, runElevationEndTick } from './pamJobs';
 import { PamActuationNotFoundError } from '../services/pamActuationLifecycle';
 
 const expiredRow = {
@@ -142,6 +145,39 @@ describe('enforceElevationExpiry', () => {
     expect(mocks.requestPamCleanup).not.toHaveBeenCalled();
     expect(mocks.txValues).not.toHaveBeenCalled();
     expect(mocks.publishEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('runElevationEndTick', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    const tx: Record<string, unknown> = { execute: mocks.txExecute, insert: mocks.txInsert };
+    mocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx));
+    mocks.txExecute.mockResolvedValue({ rows: [] });
+    mocks.execute.mockResolvedValue({ rows: [] });
+    sweepMocks.sweepOpenPamActuations.mockResolvedValue({ queued: 2, closed: 1 });
+  });
+
+  it('keeps the open cleanups going when the expiry pass fails, and still reports the failure', async () => {
+    mocks.transaction.mockRejectedValue(new Error('database away'));
+    await expect(runElevationEndTick()).rejects.toThrow('database away');
+    expect(sweepMocks.sweepOpenPamActuations).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failed sweep after the expiry pass ran', async () => {
+    sweepMocks.sweepOpenPamActuations.mockRejectedValue(new Error('redis away'));
+    await expect(runElevationEndTick()).rejects.toThrow('redis away');
+    expect(mocks.transaction).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the open cleanups going when the look for blocking elevations fails', async () => {
+    mocks.execute.mockRejectedValue(new Error('read failed'));
+    await expect(runElevationEndTick()).rejects.toThrow('read failed');
+    expect(sweepMocks.sweepOpenPamActuations).toHaveBeenCalledOnce();
+  });
+
+  it('returns what both halves did', async () => {
+    await expect(runElevationEndTick()).resolves.toEqual({ expired: 0, queued: 2, closed: 1 });
   });
 });
 

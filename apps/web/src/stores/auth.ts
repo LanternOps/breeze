@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { signupIntentSchema, type SignupIntent } from '@breeze/shared';
+import { signupIntentSchema, type SignOutTrigger, type SignupIntent } from '@breeze/shared';
 import { persist } from 'zustand/middleware';
 import {
   startAuthentication,
@@ -2366,7 +2366,15 @@ export function validateCfTerminalNavigationUrl(raw: unknown): string | null {
   }
 }
 
-export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOutcome> {
+/**
+ * Sign out on the server and in this browser. `trigger` says who asked: a
+ * sign-out the person pressed also ends their direct remote desktops, one for
+ * inactivity does not, because they may be working in one.
+ */
+export async function apiLogout(
+  trigger: SignOutTrigger,
+  retainedAccessToken?: string,
+): Promise<LogoutOutcome> {
   runSignOutPressedHooks();
   const { tokens } = useAuthStore.getState();
   const accessToken = retainedAccessToken ?? tokens?.accessToken;
@@ -2383,6 +2391,7 @@ export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOut
         method: 'POST',
         headers: terminalLogoutHeaders(accessToken),
         credentials: 'include',
+        body: JSON.stringify({ trigger }),
         signal: controller.signal
       });
       if (response.ok) {
@@ -2412,6 +2421,7 @@ export async function apiLogout(retainedAccessToken?: string): Promise<LogoutOut
 }
 
 export async function apiPrepareCfTerminalLogout(
+  trigger: SignOutTrigger,
   retainedAccessToken?: string,
 ): Promise<CfTerminalLogoutPreparationOutcome> {
   runSignOutPressedHooks();
@@ -2429,6 +2439,7 @@ export async function apiPrepareCfTerminalLogout(
         method: 'POST',
         headers: terminalLogoutHeaders(accessToken),
         credentials: 'include',
+        body: JSON.stringify({ trigger }),
         signal: controller.signal,
       });
       if (response.ok) {

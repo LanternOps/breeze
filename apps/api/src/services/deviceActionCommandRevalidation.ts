@@ -16,8 +16,9 @@
  * with no requester (the maintenance reboot sweep, a policy-owned or
  * configuration-policy automation install) is left alone, except an automatic
  * software policy uninstall: its authority is the policy, which is asked again
- * (softwareUninstallRevalidation.ts). A CIS fix also runs on its approval, so
- * its approver is checked after its requester.
+ * (softwareUninstallRevalidation.ts). An install is also asked whether its
+ * deployment was cancelled (softwareInstallRevalidation.ts). A CIS fix also
+ * runs on its approval, so its approver is checked after its requester.
  */
 import { and, eq } from 'drizzle-orm';
 import { cisRemediationActions } from '../db/schema';
@@ -33,6 +34,7 @@ import {
 } from './commandClaimEligibility';
 import { PERMISSIONS } from './permissions';
 import { revalidateRequesterPermission } from './scriptCommandRevalidation';
+import { cancelledDeploymentRefusal } from './softwareInstallRevalidation';
 
 export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
   'reboot',
@@ -81,6 +83,14 @@ export async function revalidateSoftwareUninstall(
   return automaticUninstallRefusal(reader, row);
 }
 
+/** Cancelled first: it is why nothing is sent, whoever asked for the install. */
+export async function revalidateSoftwareInstall(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<CommandRevalidationResult> {
+  return await cancelledDeploymentRefusal(reader, row) ?? await revalidateDeviceActionAuthority(reader, row);
+}
+
 /**
  * A CIS fix: the requester as above, then the same check for the approver of
  * the action the command belongs to. An action that is not on this command, or
@@ -123,6 +133,7 @@ export async function revalidateCisRemediation(
 
 /** Types whose authority is more than their requester's. */
 const OWN_REVALIDATION: Readonly<Record<string, typeof revalidateSoftwareUninstall>> = {
+  software_install: revalidateSoftwareInstall,
   software_uninstall: revalidateSoftwareUninstall,
   apply_cis_remediation: revalidateCisRemediation,
 };

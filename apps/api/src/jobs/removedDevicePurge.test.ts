@@ -93,7 +93,8 @@ vi.mock('../services/deviceLifecycle', async (orig) => {
 });
 
 vi.mock('../services/auditService', () => ({
-  createAuditLog: (...args: unknown[]) => createAuditLogMock(...(args as [])),
+  // The row goes in the purge's own transaction; the tests look at what it says.
+  insertAuditLogInTransaction: (_tx: unknown, entry: unknown) => createAuditLogMock(entry),
 }));
 
 vi.mock('../services/agentOrgRateLimit', () => ({
@@ -667,16 +668,16 @@ describe('runRemovedDevicePurgeOnce', () => {
     expect(invalidateOrgDeviceCountMock).toHaveBeenCalledWith(expect.anything(), ORG_A);
   });
 
-  it('does not let a failed audit write turn a completed deletion into a failed run', async () => {
-    rigQueries([ORG_A], [[device('dev-1')]]);
+  it('fails the purge of a device whose record cannot be written, and goes on with the next', async () => {
+    rigQueries([ORG_A], [[device('dev-1'), device('dev-2')]]);
     getOrgPurgeRemovedAfterDaysMock.mockResolvedValue(30);
     createAuditLogMock.mockRejectedValueOnce(new Error('audit insert failed'));
 
     const result = await runRemovedDevicePurgeOnce();
 
-    // The delete already committed; nothing after it may throw the run away.
+    // Thrown inside the transaction of dev-1, so its deletion rolls back (purgeAuditRecord.integration.test.ts).
+    expect(result.failed).toBe(1);
     expect(result.purged).toBe(1);
-    expect(result.failed).toBe(0);
   });
 
   it('purges each device in its OWN transaction so one failure cannot roll back the others', async () => {
@@ -690,6 +691,8 @@ describe('runRemovedDevicePurgeOnce', () => {
 });
 
 describe('purgeOneRemovedDevice', () => {
+  const RECORDED = { hostname: 'host-1', purgeRemovedAfterDays: 30 };
+
   it('is exported so a caller can prove the re-check independently of a whole sweep', () => {
     expect(purgeOneRemovedDevice).toBeTypeOf('function');
   });
@@ -712,6 +715,7 @@ describe('purgeOneRemovedDevice', () => {
       deviceId: 'dev-1',
       orgId: ORG_A,
       cutoff: new Date('2026-06-01T00:00:00.000Z'),
+      ...RECORDED,
     });
 
     expect(outcome).toEqual({ skip: null, uninstallState: 'completed' });
@@ -729,8 +733,8 @@ describe('purgeOneRemovedDevice', () => {
     purgeRemovedDeviceMock.mockRejectedValueOnce(new DeviceLifecycleError('UNINSTALL_PENDING', 'queued'));
     const cutoff = new Date('2026-06-01T00:00:00.000Z');
 
-    expect(await purgeOneRemovedDevice({ deviceId: 'dev-1', orgId: ORG_A, cutoff })).toEqual({ skip: 'ORG_CHANGED' });
-    expect(await purgeOneRemovedDevice({ deviceId: 'dev-2', orgId: ORG_A, cutoff })).toEqual({ skip: 'UNINSTALL_PENDING' });
+    expect(await purgeOneRemovedDevice({ deviceId: 'dev-1', orgId: ORG_A, cutoff, ...RECORDED })).toEqual({ skip: 'ORG_CHANGED' });
+    expect(await purgeOneRemovedDevice({ deviceId: 'dev-2', orgId: ORG_A, cutoff, ...RECORDED })).toEqual({ skip: 'UNINSTALL_PENDING' });
     expect(screenshotMocks.removeScreenshotFiles).not.toHaveBeenCalled();
   });
 
@@ -742,6 +746,7 @@ describe('purgeOneRemovedDevice', () => {
       deviceId: 'dev-1',
       orgId: ORG_A,
       cutoff: new Date('2026-06-01T00:00:00.000Z'),
+      ...RECORDED,
     });
 
     expect(outcome).toEqual({ skip: 'ORG_CHANGED' });
@@ -759,6 +764,7 @@ describe('purgeOneRemovedDevice', () => {
       deviceId: 'dev-1',
       orgId: ORG_A,
       cutoff: new Date('2026-06-01T00:00:00.000Z'),
+      ...RECORDED,
     });
 
     expect(outcome).toEqual({ skip: 'NO_LONGER_ELIGIBLE' });
@@ -773,6 +779,7 @@ describe('purgeOneRemovedDevice', () => {
       deviceId: 'dev-1',
       orgId: ORG_A,
       cutoff: new Date('2026-06-01T00:00:00.000Z'),
+      ...RECORDED,
     });
 
     expect(outcome).toEqual({ skip: null, uninstallState: 'completed' });

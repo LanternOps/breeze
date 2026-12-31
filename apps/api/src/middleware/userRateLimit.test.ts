@@ -31,6 +31,19 @@ describe('userRateLimit', () => {
     expect(mockRateLimiter).toHaveBeenCalledWith(expect.anything(), 'rl:enroll-write:user-1', 10, 60);
   });
 
+  it('counts per resource when a key is given', async () => {
+    mockRateLimiter.mockResolvedValue({ allowed: true, remaining: 9, resetAt: new Date() });
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('auth', { user: { id: 'user-1' }, scope: 'organization' } as AuthContext);
+      await next();
+    });
+    app.post('/things/:id', userRateLimit('things', 5, 60, (c) => c.req.path.split('/')[2]!), (c) => c.json({ ok: true }));
+    await app.request('/things/a', { method: 'POST' });
+    await app.request('/things/b', { method: 'POST' });
+    expect(mockRateLimiter.mock.calls.map((call) => call[1])).toEqual(['rl:things:user-1:a', 'rl:things:user-1:b']);
+  });
+
   it('returns 429 when rate-limit exceeded', async () => {
     mockRateLimiter.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
     const res = await makeApp().request('/write', { method: 'POST' });

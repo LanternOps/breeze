@@ -69,7 +69,7 @@ describe('config-policy automation quiet-period claims (#13824)', () => {
       const { claim, slot, key, runId } = item(60);
       const devices = Array.from({ length: 20 }, () => randomUUID());
       const slots = [TEN, TEN + HOUR, TEN + 2 * HOUR];
-      const claims = await Promise.all(slots.map((at) => claim(slot(at), TEN + 2 * HOUR, devices)));
+      const claims = await Promise.all(slots.map((at) => claim(slot(at), TEN + 2 * HOUR - MINUTE, devices)));
       for (const c of claims) expect(c.allowed).toEqual(devices);
       const expected = slots.map((at) => `${at}|${runId(slot(at))}`).join(',');
       for (const deviceId of devices) expect(await getTestRedis().get(key(deviceId))).toBe(expected);
@@ -89,8 +89,8 @@ describe('config-policy automation quiet-period claims (#13824)', () => {
     const deviceId = randomUUID();
     await claim(slot(TEN), TEN + 7 * MINUTE, [deviceId]);
     const ttl = await getTestRedis().pttl(key(deviceId));
-    expect(ttl).toBeGreaterThan(7 * HOUR - MINUTE);
-    expect(ttl).toBeLessThanOrEqual(7 * HOUR);
+    expect(ttl).toBeGreaterThan(2 * HOUR - MINUTE);
+    expect(ttl).toBeLessThanOrEqual(2 * HOUR);
   });
 
   it('release takes only its own claim out and keeps the key\'s expiry; the last one deletes the key', async () => {

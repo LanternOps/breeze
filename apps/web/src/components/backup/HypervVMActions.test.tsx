@@ -26,7 +26,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 /** The panel with the page's own way to send an action. */
 function Panel(props: Pick<ComponentProps<typeof HypervVMActions>, 'vmName' | 'vmId' | 'deviceId' | 'currentState' | 'checkpoints'>) {
   const { sendAction, pending, unknown } = useHypervHosts('org-1');
-  return <HypervVMActions {...props} pendingAction={pending[props.vmId] ?? null} unknownActions={unknown} onAction={sendAction} />;
+  return <HypervVMActions {...props} hostName="hv-1" pendingAction={pending[props.vmId] ?? null} unknownActions={unknown} onAction={sendAction} />;
 }
 
 describe('HypervVMActions', () => {

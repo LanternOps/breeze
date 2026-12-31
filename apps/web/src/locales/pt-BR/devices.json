@@ -232,6 +232,7 @@
       "offline": "Na fila sem conexão — expira após 1 hora",
       "delivered": "Entregue — aguardando execução",
       "noExpected": "Ignorado — nenhum fuso horário esperado",
+      "otherOrganization": "Não enviado: o dispositivo não está mais na organização deste relatório.",
       "outcomes": "Resultados dos comandos",
       "checking": "Verificando o fuso horário esperado atual"
     },
@@ -896,6 +897,8 @@
     "refresh": "Atualizar",
     "howThisDeviceFaresAcrossEvery": "Como este dispositivo se sai em cada regra de conformidade de Política de Configuração atribuída a ele.",
     "check": "Verificação",
+    "policy": "Política",
+    "policyNotNamed": "Não foi possível indicar aqui a política desta verificação.",
     "status": "Status",
     "remediation": "Correção",
     "lastChecked": "Última verificação",
@@ -4019,6 +4022,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Uma verificação de rede pode gerar um alerta quando o ativo para de responder.",
       "emptyTitle": "Nenhum alerta de limite SNMP configurado",
       "emptyDescription": "Os valores consultados neste ativo ainda não gerarão nenhum alerta."
     },
