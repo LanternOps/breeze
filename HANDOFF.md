@@ -1,15 +1,42 @@
-# Handoff: organization users get the service desk mode of their partner
+# Handoff: organization users get the service desk mode of their partner (round 2)
 
 **Branch:** `fix/organization-users-module-mode` (merged with `origin/main`, pushed). **No pull request was opened, no comment was posted**, as the brief asked. The text is under "Pull request text".
 
-## What the brief asked for, and where it stands
+## Round 2: what was asked for, and where it stands
 
-1. **API** — done. `GET /users/me` answers `serviceManagementMode`, from `getServiceManagementMode`. The partner id is the session's own, which for an organization session is the partner that owns the organization. An organization user's database context does not see the partner row (checked with the unprivileged role), so the value is read in the system-context block that this route already has for the partner's default language. No second context is opened. Partner users get the field too.
-2. **Web** — done, with one deviation (below). The store takes the mode from this answer for organization users. Partner users keep `GET /orgs/partners/me`. A missing or unknown value counts as `native`.
-3. **No flash, and nothing taken over** — done, see "First load".
-4. **Readers of the mode** — listed below. All are right for organization users; none needed a fix.
-5. **No checks on other routes** — none added.
-6. **Docs** — one sentence added. No contract test asked for a new docs index, so it was not rebuilt.
+- **A. The switch counts for tickets on the server** — done, inside `getServiceManagementMode`: read as before, and only when that gives no row, once more with `readInSystemContext`. A partner or system context gets no second read and no second connection. A row that does not exist stays `native`. `/users/me` still opens one system context, in which the first read finds the row. The callers are listed below.
+- **B. A mode never outlives its partner** — done. The partner id is persisted next to the mode; claims that name another partner reset it to `native`; a state without a partner id counts for the present partner; a `/users/me` answer is dropped when the token belongs to another user by then.
+- **C. A partner user whom `partners/me` refuses with 403** — done. The value of `/users/me` counts then and only then. Users who can read `partners/me` get no additional request.
+- **D. No needless change of `user`** — done, with a test on the object's identity. The banner is untouched.
+- **Docs sentence "on every path"** — stays, and refusal on every path is now true. Two of the paths it names have no 409 of their own, by their design: the vulnerability route answers 200 with `success: false` and names the reason, and inbound email has nobody to answer, so the message ends as a failed one. The assistant's tool returns the same code as a tool result.
+
+Round 1 (the `/users/me` field, the web store, no flash, the readers, the docs sentence) stands as accepted.
+
+## Callers of `getServiceManagementMode` and `createTicket`
+
+"Changes" means: the answer for some caller differs with this fix. "Own context" is the database context of the request.
+
+| Caller | Context | Changes | How the refusal reaches the person |
+|---|---|---|---|
+| `POST /tickets` | own context | yes, organization users | 409, message and code |
+| Alert → ticket (`routes/alerts/alerts.ts`) | own context | yes, organization users | 409, message; **code added** |
+| Portal `POST /tickets` | organization context | yes, all portal users | 409, message; **code added** |
+| Assistant chat → ticket (`routes/ai.ts`) | own context | yes, organization users | 409, message; **code added** |
+| AI tool `manage_tickets` (create, from alert) | own context | yes, organization users | tool result with message and code |
+| Vulnerability tickets | own context, savepoint per organization | yes, organization users | 200 `success: false`; **the message now names the reason** instead of "failed to create ticket" |
+| Assist start, `routes/devices/assistStart.ts` (recipients and start) | own context | yes, organization users | `requests_off`: "not available" on the read, 409 on the start; both the first check and the gate are handled |
+| Office add-in | partner | no | 409, message; **code added** |
+| Partner API | partner | no | 409, message and code |
+| Convert a held email (`routes/ticketConfig.ts`, AI tool `manage_ticket_inbox`) | partner or system | no | **fixed:** 409 with code instead of a 500. The claim, the ticket and the link now share one savepoint, so a refused conversion leaves the email in the review queue, also when the AI tool answers the refusal |
+| Ticket import | partner | no | the item is listed as failed with the code |
+| Assist request from a device: create, reply | system | no | 409 with code |
+| Helper sign-in (`middleware/helperAuth.ts`) | system | no | the mode only decides whether requests are offered |
+| `/users/me` | system | no | a value, no refusal |
+| Account readiness | partner or system | no | a value, no refusal; its comment is still right |
+| Planned work: deliverables, key dates | system, background | no | recorded without a ticket, one warning in the log |
+| Trust page access request | system, background | no | the request goes on without a ticket, one warning in the log |
+| Inbound email | system, background | no | no person; the message ends as failed |
+| AI Operator task ticket (`aiOperator/humanWorkService.ts`) | system, background | no | no person; the job fails, see decision 1 |
 
 ## First load
 
@@ -18,13 +45,16 @@
 - **Every later load:** the last mode kept in the browser, then the fresh answer.
 - **A failed read:** the last known mode stays.
 - **Sign-out:** the mode in memory and in the browser goes back to `native`. Sign-out does not reload the page, and `clearOrgContext` in `orgStore.ts` is not called by a sign-out, so a logout hook now does this.
-- **Expired session, then another person:** an organization user or a system session starts from its own value or `native`.
+- **Expired session, another tab, another person:** the mode carries the partner it was learned for. As soon as the token names another partner, the menu starts at `native` again. A colleague of the same partner keeps the value.
+- **A state kept by an earlier version** has no partner: it counts for the present partner, so nobody sees a flash after the upgrade.
 
 ## Deviations
 
-1. **The shell does not read `/users/me` on every load.** The brief says to use the read that the shell already makes at load. That read happens at sign-in, and on a load only when the stored user has no permissions. With it alone, a person with an open session would learn a changed mode only at the next sign-in, in both directions. So the shell component that owns that read (`AuthOverlay`, kept across page changes) now also makes it for organization users: at most one per document and session, none when a sign-in on this document already asked, no retry after a failure. No page got a request. It is a new request on a full page load for these users.
-2. `openapi.ts` describes the new field.
-3. The stale comment about the source of the mode in `OrganizationRecordPage.tsx` is corrected.
+1. The refusal's `code` was missing on four routes and is added there; without it "409 with the code" would not hold on every route.
+2. `convertEmailInbound` got a savepoint. Answering 409 without it would have kept the claim on an email that has no ticket.
+3. The token payload is decoded in a small new file, `apps/web/src/lib/accessToken.ts`, so that the auth store can read the token's user without an import cycle. `lib/authScope.ts` uses it too.
+4. A partner read that is still open at a sign-out is no longer shared with the next sign-in (`lib/api/partnersMe.ts`, a logout hook); the same when a refresh changes the partner. Otherwise the late answer would be stored for the wrong partner.
+5. From round 1, accepted: the shell reads `/users/me` once per document and session for organization users.
 
 ## Readers of `serviceManagementMode` in `apps/web/src`
 
@@ -48,38 +78,36 @@ The table comes from reading the code. The Sidebar row is also covered by the ne
 
 ## Review
 
-Review run: in-session reviewer subagent. No blocking defect in the diff.
+Review run: in-session reviewer subagent. No high or medium finding.
 
-- Fixed: a system session could keep the mode an expired session left behind; the stale comment; two test gaps (the single read, and that `/users/me` never decides for partner users).
-- Not changed: see decision 2.
+- Fixed, each with a test seen red: after a 403 an older profile value could replace the kept mode when `/users/me` failed or was still under way; the shared partner read across a sign-out (deviation 4); the vulnerability message hid the reason when another finding was skipped for its own reason.
+- Not changed: the AI Operator, decision 1.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| API `routes/users.test.ts`, `services/serviceManagement.test.ts` | 224 passed, 2 files |
-| Integration, as the unprivileged role: `usersMe*`, `partnersServiceManagementMode` | 13 passed, 4 files |
-| API contract tests (`vitest run contract`) | 9651 passed, 3 skipped, 292 files |
-| Web `stores/`, `components/auth/` | 1436 passed, 88 files |
-| Web `components/layout/` | 643 passed, 61 files |
-| Web readers: alerts, organizations, monitor editor, dashboard, partner settings, navigation, palette and settings libs, `lib/__tests__` | 3769 passed, 1 todo, 244 files |
-| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck, stopped for lack of memory. Web and docs typechecks pass |
-| API typecheck, in parts | source project passes; the two changed test files pass; **the whole test project did not finish and is left to CI** |
+| API unit: every suite that names the ticket service, the mode or the inbound queue, with `routes/users.test.ts` | 4494 passed, 100 files; `routes/vulnerabilities.test.ts` again after its last change: 68 passed |
+| Integration, as the unprivileged role: the new `serviceManagementTicketGate`, `usersMe*`, `partnersServiceManagementMode`, email intake, conversion and row security, Assist requests, helper tokens, `ticketCreate*`, portal tickets | 197 passed, 13 files |
+| API contract tests (`vitest run contract`, two shards) | 9651 passed, 3 skipped, 292 files |
+| Web: `stores/`, `components/auth/`, `layout/`, `alerts/`, `organizations/`, `dashboard/`, monitor editor, `lib/__tests__/`, `lib/api/`, and the settings, PSA, ticket and `lib` suites that use the mode, the partner read or the token claims | 7897 passed, 1 todo, 486 files |
+| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck. It named one type error in `routes/vulnerabilities.ts`, which is fixed. Web and docs typechecks pass |
+| API typecheck, in parts | source project passes; the ten changed or closely related test files pass; **the whole test project was stopped for lack of memory and is left to CI** |
 
-The integration and contract suites, and `pre-pr`, ran on the branch with an earlier `main` merged in. After the last merge of `main` (backup, monitoring and compose files) these ran again and pass: the two API unit files (224), the Sidebar, auth store, org store and AuthOverlay suites (523, 32 files), the API source typecheck and the check of the two changed test files. The web reader suites ran before the first merge and before the last small web change; the suites that cover that change ran again after it.
+These ran before two last steps: a small type fix in `routes/vulnerabilities.ts` and a merge of `main` that touches none of the changed files. On the final tree these ran again and pass: 3 integration suites (the new one, `/users/me`, email intake; 65 tests), 6 API unit suites of the changed code (578) and the Sidebar, auth store, org store and AuthOverlay suites (548, 33 files).
 
-## Seen red first
+## Seen red first (round 2)
 
-- Route tests: 7 of 8 failed because the field was missing. The eighth (no field for a session without a partner) is a guard.
-- Integration test: failed because the field was missing.
-- Web tests: 8 of the first 11 failed because the mode stayed `native` or an old `off` stayed. The other 3 are guards: the open session that never learned the mode, the kept mode on later loads, the partner user's own read.
-- Tests added after the implementation were checked by breaking the code: without the logout hook, without the system case, with `/users/me` applied to partner users, and without the once-per-session guard, one test fails each time.
+- API unit: 7 tests: `native` instead of `off` for a context without the row, the missing codes, a 500 on the conversion, the unnamed reason. One more later for the mixed vulnerability message.
+- Integration: 3 of 3: 201 instead of 409 for the organization user and for the portal user; the refused conversion left the email claimed. The first green run also needed a PSA connection in the fixture, because `external` cannot be stored without one.
+- Web: 16 tests: the old `off` stayed for another partner, no partner id was kept, a 403 left the mode unknown, an answer for another user was taken, the `user` object was replaced. Three more after the review.
+- Guards that were green from the start: no second read for partner and system contexts, a NULL value, a later token of the same partner.
 
 ## Not verified
 
-- No browser run with a real organization user.
-- That the menu never *paints* the pages at sign-in is tested in jsdom, which cannot tell a layout effect from a normal one.
-- The whole API and web unit suites and the full integration suite were left to CI.
+- No browser run and no run on a full stack with a real organization or portal user; the server part is tested through the real routes, sign-in and row security.
+- That the menu never *paints* the pages at sign-in is tested in jsdom, not in a real browser.
+- The whole API and web unit suites and the full integration suite are left to CI.
 
 ## Refused calls
 
@@ -87,29 +115,35 @@ None.
 
 ## Decisions for the owner
 
-1. **The extra `/users/me` read** on a full page load for organization users (deviation 1). Recommended: keep it. Without it a changed mode waits for the next sign-in.
-2. **Expired session, then a partner user of another partner in the same browser:** the old mode is used until that user's own `/orgs/partners/me` answers, as today. Left alone, because the brief keeps the partner path as it is.
-3. **Places that offer tickets without reading the mode, for every kind of user:** the keyboard shortcuts in `lib/keyboard/goToShortcuts.ts`, the Tickets tab of a device, "Create ticket" in the vulnerability drawers and in the workspace chat. Not part of this brief. Recommended: one follow-up for all of them.
-
-One private note for the orchestrator: file to look at `apps/api/src/services/serviceManagement.ts`.
+1. **AI Operator with the service desk off:** a task that needs a person's work opens a ticket for it. With the switch off that is refused, and the job fails. This is not changed by this branch. It needs a decision on how such a task should end (recommended: hand it off with a clear summary), so I left it for a follow-up.
+2. **After another tab signed in as an organization user of another partner,** this tab shows `native` until its next full load, because the stored user is still the earlier person. Recommended: leave it. The server refuses new tickets in any case.
 
 ## Release note
 
-Organization users now see the service desk mode of their MSP: when the service desk is off, Tickets, Service & Billing and "Create ticket" on alerts are gone for them too.
+When an MSP turns the service desk off, this now counts for its customers as well: Tickets, Service & Billing and "Create ticket" on alerts are gone for organization users, and the server refuses new tickets from organization and portal users with `409 service_management_off`. Existing tickets stay readable.
 
 ## Pull request text
 
-**Title:** `fix: organization users get the service desk mode of their partner`
+**Title:** `fix: the service desk mode of a partner counts for organization and portal users`
 
 ````markdown
 ## Summary
 
-- `GET /users/me` answers `serviceManagementMode`, the mode of the caller's partner. For an organization user that is the partner that owns the organization. The partner comes from the session, and nothing else of it is answered.
-- The web takes the mode from this answer for organization users, so the menu, the command palette, the organization record and the ticket actions on alerts follow the partner's choice. Partner users keep `GET /orgs/partners/me`.
-- A missing or unknown value counts as `native`, so an older server changes nothing.
-- The shell reads `/users/me` for organization users at most once per document and session; no page makes a request of its own. On a first sign-in the mode is applied together with the permissions, so the pages do not flash. A sign-out resets the mode.
+**API**
 
-This is a product switch, not a permission: no route gets a new check.
+- `GET /users/me` answers `serviceManagementMode`, the mode of the caller's partner. For an organization user that is the partner that owns the organization. The partner comes from the session, and nothing else of it is answered.
+- When the service desk is off, creating a ticket answers `409 service_management_off` for organization and portal users as well as for partner users, and writes neither a ticket nor a ticket number. The mode is read in the caller's own context; only when that holds no partner row is it read once more in system scope.
+- The refusal carries its code on the portal, alert, assistant and Office add-in routes. Converting a held email answers 409 and leaves the email in the review queue. The vulnerability ticket answer names the reason.
+
+**Web**
+
+- Organization users take the mode from `/users/me`, so the menu, the command palette, the organization record and the ticket actions on alerts follow the partner's choice. Partner users keep `GET /orgs/partners/me`; when that is refused with 403, and only then, the value of `/users/me` counts.
+- The browser keeps the partner a mode was learned for next to the mode. A session of another partner starts at `native`. A value kept by an earlier version counts for the present partner.
+- An answer of `/users/me` reaches the store only while the token belongs to the same user.
+- A missing or unknown value counts as `native`, so an older server changes nothing.
+- The shell reads `/users/me` for the mode at most once per document and session; no page makes a request of its own. On a first sign-in the mode is applied together with the permissions, so the pages do not flash.
+
+This is a product switch, not a permission: `assertTicketCreationAllowed` stays the only gate, and no route gets a new check.
 
 ## Linked Issues
 
@@ -119,7 +153,7 @@ Closes #16049
 
 **Door:** two-way (revert the PR; no migration)
 
-**Blast radius:** the menu and the ticket actions of organization users
+**Blast radius:** ticket creation for customers of partners that turned the service desk off; the menu and the ticket actions of organization users
 
 ## Type of Change
 
@@ -131,18 +165,16 @@ Closes #16049
 
 | Check | Result |
 |---|---|
-| API `routes/users.test.ts`, `services/serviceManagement.test.ts` | 224 passed, 2 files |
-| Integration, as the unprivileged role: `usersMe*`, `partnersServiceManagementMode` | 13 passed, 4 files |
-| API contract tests (`vitest run contract`) | 9651 passed, 3 skipped, 292 files |
-| Web `stores/`, `components/auth/` | 1436 passed, 88 files |
-| Web `components/layout/` | 643 passed, 61 files |
-| Web readers: alerts, organizations, monitor editor, dashboard, partner settings, navigation, palette and settings libs, `lib/__tests__` | 3769 passed, 1 todo, 244 files |
-| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck, stopped for lack of memory. Web and docs typechecks pass |
-| API typecheck, in parts | source project passes; the two changed test files pass; **the whole test project did not finish and is left to CI** |
+| API unit: every suite that names the ticket service, the mode or the inbound queue, with `routes/users.test.ts` | 4494 passed, 100 files; `routes/vulnerabilities.test.ts` again after its last change: 68 passed |
+| Integration, as the unprivileged role: the new `serviceManagementTicketGate`, `usersMe*`, `partnersServiceManagementMode`, email intake, conversion and row security, Assist requests, helper tokens, `ticketCreate*`, portal tickets | 197 passed, 13 files |
+| API contract tests (`vitest run contract`, two shards) | 9651 passed, 3 skipped, 292 files |
+| Web: `stores/`, `components/auth/`, `layout/`, `alerts/`, `organizations/`, `dashboard/`, monitor editor, `lib/__tests__/`, `lib/api/`, and the settings, PSA, ticket and `lib` suites that use the mode, the partner read or the token claims | 7897 passed, 1 todo, 486 files |
+| `pnpm pre-pr` | 63 passed, 1 failed: the API typecheck. It named one type error in `routes/vulnerabilities.ts`, which is fixed. Web and docs typechecks pass |
+| API typecheck, in parts | source project passes; the ten changed or closely related test files pass; **the whole test project was stopped for lack of memory and is left to CI** |
 
 **Not verified**
 
-- No browser run with a real organization user.
+- No browser run with a real organization or portal user.
 - That the pages are never painted at sign-in is tested in jsdom, not in a real browser.
 - The whole API and web unit suites and the full integration suite are left to CI.
 
