@@ -216,6 +216,7 @@ REPORTS.push(
       realTimeProtection: true, threatCount: 0, firewallEnabled: true, encryptionStatus: 'encrypted',
       encryptionDetails: { source: 'LSBLK', volumes: [{ protected: true }, { protected: true, method: '  ' }, { protected: true, method: 7 }] },
       passwordPolicySummary: { checks: [{ key: 8.25, rule: false, pass: 'maybe', required: 3 }, null, { key: 'b' }] },
+      localAdminSummary: { adminCount: 0 },
     },
   },
   {
@@ -364,12 +365,16 @@ const notReported = (recoveryKeyEscrowed: boolean): Value => ({
 /** Ids of the devices that never sent a report. */
 let unreportedIds = new Set<string>();
 /**
- * Ids of the devices whose report carries no local-administrator summary (not
- * a JSON object): the endpoint reads 0 accounts, the list no count (#14388).
+ * Ids of the devices whose report says nothing of its accounts: no summary (or
+ * no JSON object), or one with neither a list nor a count of them. The endpoint
+ * reads 0 accounts, the list no count (#14388).
  */
 let noAccountSummaryIds = new Set<string>();
-const hasAccountSummary = (r: Report | undefined) =>
-  !!r && !!r.localAdminSummary && typeof r.localAdminSummary === 'object' && !Array.isArray(r.localAdminSummary);
+const ACCOUNT_KEYS = ['accounts', 'adminAccounts', 'members', 'users', 'adminCount', 'totalAdmins', 'count', 'localAccountCount', 'localAccounts', 'accountCount'];
+const hasAccountSummary = (r: Report | undefined) => {
+  const summary = r?.localAdminSummary;
+  return !!summary && typeof summary === 'object' && !Array.isArray(summary) && ACCOUNT_KEYS.some((key) => (summary as Record<string, unknown>)[key] != null);
+};
 
 /**
  * The list's rows equal the endpoints' rows for the same devices that have a

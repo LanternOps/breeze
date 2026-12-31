@@ -272,6 +272,52 @@ describe('sorting class all by a security field', () => {
       expect(new Set(byDir[0]).size, key).toBeGreaterThan(1);
     }
   }, 60_000);
+
+  runDb('by recovery key, a device without a report stands with those that have its answer, not last', async () => {
+    const f = await seedTwoPartners();
+    await seedReports(f.p1.orgA, f.p1.siteA1);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'a-network' }]);
+    const actor = await partnerActor(f.p1.id);
+    const sorted = async (key: string, dir: string) =>
+      (await rows(actor, { class: 'all', include: PROJECTION, sort: { key, dir } })).map((row) => row.hostname);
+    const withKey = ['healthy', 'silent-with-key'];
+    const withoutKey = ['infected', 'silent', 'without-values', 'zero'];
+
+    const desc = await sorted('securityStatus.recoveryKeyEscrowed', 'desc');
+    expect([desc.slice(0, 2).sort(), desc.slice(2, 6).sort(), desc.slice(6)]).toEqual([withKey, withoutKey, ['a-network']]);
+    const asc = await sorted('securityStatus.recoveryKeyEscrowed', 'asc');
+    expect([asc.slice(0, 4).sort(), asc.slice(4, 6).sort(), asc.slice(6)]).toEqual([withoutKey, withKey, ['a-network']]);
+    // By a value of the report, both devices without one stand after every report, key or not.
+    for (const dir of ['asc', 'desc']) {
+      expect((await sorted('securityStatus.threatsDetected', dir)).slice(4).sort(), dir).toEqual(['a-network', 'silent', 'silent-with-key']);
+    }
+  });
+
+  runDb('class all pages through each sort key both ways: no device twice, none missing', async () => {
+    const f = await seedTwoPartners();
+    // Every value several times, so pages end between devices that tie; and ends between the classes.
+    const groups = 3;
+    for (let i = 0; i < groups; i += 1) await seedReports(f.p1.orgA, f.p1.siteA1, Object.keys(REPORTS), `g${i}-`);
+    await insertNetworkAssets(['n1', 'n2', 'n3'].map((hostname) => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname })));
+    await insertManualAssets(['m1', 'm2'].map((name) => ({ orgId: f.p1.orgB, siteId: f.p1.siteB1, name })));
+    const actor = await partnerActor(f.p1.id);
+    const total = Object.keys(REPORTS).length * groups + 5;
+    // The smallest page the list takes.
+    const pageSize = 10;
+    const idOf = (row: Row) => `${row.class}:${row.id}`;
+
+    for (const key of DEVICE_LIST_SECURITY_STATUS_SORT_KEYS) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const query = { class: 'all', include: PROJECTION, sort: { key, dir } };
+        const pages: string[][] = [];
+        for (let page = 1; page <= Math.ceil(total / pageSize) + 1; page += 1) pages.push((await rows(actor, { ...query, page, pageSize })).map(idOf));
+        const label = `${key} ${dir}`;
+        expect(pages.map((page) => page.length), label).toEqual([10, 10, 3, 0]);
+        expect(new Set(pages.flat()).size, label).toBe(total);
+        expect(pages.flat(), label).toEqual((await rows(actor, query)).map(idOf));
+      }
+    }
+  }, 120_000);
 });
 
 describe('who sees which devices by a security fact', () => {
