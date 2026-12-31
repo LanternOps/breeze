@@ -11,8 +11,9 @@
  * device. `devicePolicySetBatch.integration.test.ts` compares the two reads.
  *
  * Only for features whose settings are the link itself or are read elsewhere
- * (`monitors`: the attachments; `pam`, `security`: the inline settings): no settings
- * table is joined here, so a feature that needs one is not in the type.
+ * (`monitors`: the attachments; `pam`, `security`, `system_protection`: the
+ * inline settings): no settings table is joined here, so a feature that needs
+ * one is not in the type.
  *
  * Runs in the caller's context (RLS applies). For ONE tick: nothing here is
  * kept, so a policy or membership change is seen by the next tick.
@@ -29,7 +30,7 @@ import {
   type PolicySetRow,
 } from './devicePolicySet';
 
-export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'pam' | 'security'>;
+export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'pam' | 'security' | 'system_protection'>;
 
 export const POLICY_SET_BATCH_SIZE = 500;
 
@@ -122,6 +123,8 @@ async function candidateRows(
       featureType: link.featureType,
       featurePolicyId: link.featurePolicyId,
       inlineSettings: link.inlineSettings,
+      sourcePolicyId: link.sourcePolicyId,
+      linkUpdatedAt: link.updatedAt,
     })
     .from(configPolicyAssignments)
     .innerJoin(configurationPolicies, and(
