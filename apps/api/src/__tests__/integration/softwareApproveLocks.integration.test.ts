@@ -191,7 +191,7 @@ describe('what the reach costs', () => {
 
   it('is read before the first row of the write is locked', async () => {
     await oneGroup(10);
-    const locked = h.statements.findIndex((query) => /for update/i.test(query) && query.includes('software_policies'));
+    const locked = h.statements.findIndex((query) => /for (no key )?update/i.test(query) && query.includes('software_policies'));
     const lastAsked = h.statements.map((query) => query.includes('config_policy_assignments')).lastIndexOf(true);
     expect(locked).toBeGreaterThan(0);
     expect(lastAsked).toBeGreaterThan(0);
