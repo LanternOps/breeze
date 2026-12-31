@@ -184,6 +184,7 @@ func lockSeedFile(root *os.Root, name string) (func(), error) {
 
 var seedParentFreeSpace extsort.FreeSpace
 var checkSeedSpace = seedinventory.CheckStateSpace
+var syncSeedFile = (*os.File).Sync
 
 var errDamagedRecord = errors.New("damaged seed state record")
 
@@ -228,7 +229,7 @@ func writeSeedBytes(dir *os.Root, tmp, name string, data []byte, syncFile bool) 
 	}
 	_, err = f.Write(data)
 	if err == nil && syncFile {
-		err = f.Sync()
+		err = syncSeedFile(f)
 	}
 	err = errors.Join(err, f.Close())
 	if err == nil {

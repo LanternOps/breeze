@@ -6,8 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What a power cut leaves of a file that was not flushed: NTFS restores the
@@ -17,6 +20,8 @@ var powerCuts = map[string]func([]byte) []byte{
 	"empty":  func([]byte) []byte { return nil },
 	"cut":    func(b []byte) []byte { return b[:len(b)/2] },
 }
+
+const damagedLine = `"msg":"a saved backup state file is damaged, continuing without it"`
 
 func damageFile(t *testing.T, name, how string) {
 	t.Helper()
@@ -66,11 +71,56 @@ func TestSeedPowerCutOwner(t *testing.T) {
 			s.cutPower(t, 4)
 			marker := filepath.Join(seedStateDir(s.stage, "cfg"), "active.json")
 			damageFile(t, marker, how)
+			logs := captureBackupLog(t)
 			s.holdsAll(t, s.slice(t, 20, "takeover", "inventory_exhausted"))
+			if n := strings.Count(logs.String(), damagedLine); n != 1 || !strings.Contains(logs.String(), "active.json") {
+				t.Fatalf("%d warnings: %s", n, logs)
+			}
 			if data, err := os.ReadFile(marker); err != nil || !strings.Contains(string(data), `"Layout":"layout"`) {
 				t.Fatalf("owner not written again: %q %v", data, err)
 			}
 		})
+	}
+}
+
+// Every record that the next run depends on is on disk before it gets its name.
+func TestSeedRecordsFlushed(t *testing.T) {
+	flushed := map[string]bool{}
+	old := syncSeedFile
+	t.Cleanup(func() { syncSeedFile = old })
+	syncSeedFile = func(f *os.File) error {
+		data, err := os.ReadFile(f.Name())
+		if err != nil {
+			return err
+		}
+		flushed[string(data)] = true
+		return f.Sync()
+	}
+	s := newSeriesServer(t, 3)
+	s.slice(t, 1, "", "")
+	dir := seedStateDir(s.stage, "cfg")
+	for _, name := range []string{"active.json", "publish-time.json", filepath.Join(inventoryDir("", s.next.LayoutFingerprint), "rate")} {
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !flushed[string(data)] {
+			t.Errorf("%s was not flushed: %v", name, err)
+		}
+	}
+}
+
+// The counts of a stored part are gone with its record. That ends the job that
+// waits for them, and the next job makes the part again.
+func TestSeedPowerCutStoredPart(t *testing.T) {
+	for how := range powerCuts {
+		s := newSeriesServer(t, 3)
+		if _, err := s.run(t, 20, "manifest"); err == nil {
+			t.Fatal("result was not lost")
+		}
+		s.restart()
+		s.restart = nil
+		damageFile(t, filepath.Join(seedStateDir(s.stage, "cfg"), "publish-time.json"), how)
+		if _, err := s.run(t, 20, "adopt"); err == nil || err.Error() != "missing seed checkpoint counts" {
+			t.Fatal(err)
+		}
+		s.holdsAll(t, s.slice(t, 20, "takeover", "inventory_exhausted"))
 	}
 }
 
@@ -107,27 +157,167 @@ func TestSeedPowerCutOtherLayout(t *testing.T) {
 	}
 }
 
+// A list that cannot be removed now must not stop the backup, and must not be
+// forgotten either.
+func TestSeedPowerCutBusyLayout(t *testing.T) {
+	s := newSeriesServer(t, 3)
+	s.slice(t, 1, "", "")
+	dir := seedStateDir(s.stage, "cfg")
+	old := inventoryDir(dir, s.next.LayoutFingerprint)
+	damageFile(t, filepath.Join(dir, "active.json"), "zeroed")
+	s.next.LayoutFingerprint = "changed"
+	release, err := AcquireFileLock(filepath.Join(old, "inventory.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.slice(t, 1, "", "")
+	release()
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal("removed a list in use", err)
+	}
+	s.holdsAll(t, s.slice(t, 20, "", "inventory_exhausted"))
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the list of the previous layout stays forever", err)
+	}
+}
+
+// Ordinary backups remove the state of a series that nobody continues.
+func TestSeedPowerCutRetention(t *testing.T) {
+	for days, retire := range map[int]bool{29: false, 31: true} {
+		s := newSeriesServer(t, 3)
+		s.slice(t, 1, "", "")
+		dir := seedStateDir(s.stage, "cfg")
+		marker, list := filepath.Join(dir, "active.json"), inventoryDir(dir, s.next.LayoutFingerprint)
+		damageFile(t, marker, "zeroed")
+		s.seedNow = func() time.Time { return time.Now().Add(time.Duration(days) * 24 * time.Hour) }
+		if _, err := s.run(t, 20, "ordinary"); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{marker, list} {
+			if _, err := os.Stat(name); errors.Is(err, os.ErrNotExist) != retire {
+				t.Errorf("after %d days: %s: %v", days, name, err)
+			}
+		}
+	}
+}
+
+// Only the content decides. A file that cannot be read still ends the run.
+func TestSeedStateReadError(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("cannot take the read permission away")
+	}
+	s := newSeriesServer(t, 3)
+	s.slice(t, 1, "", "")
+	marker := filepath.Join(seedStateDir(s.stage, "cfg"), "active.json")
+	if err := os.Chmod(marker, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.run(t, 20, ""); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected a read error, got %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without the recorded volumes, a folder that was emptied can be a volume that
+// is not mounted. Its files must stay in the backup.
+func TestSeedPowerCutVolumes(t *testing.T) {
+	for how := range powerCuts {
+		t.Run(how, func(t *testing.T) {
+			s := newSeriesServer(t, 3)
+			child := createTempFileIn(t, filepath.Join(s.root, "volume"), "data", "keep")
+			s.slice(t, 20, "", "inventory_exhausted")
+			s.next.SliceKind = "reconcile"
+			damageFile(t, filepath.Join(inventoryDir(seedStateDir(s.stage, "cfg"), s.next.LayoutFingerprint), "directories"), how)
+			if err := os.Remove(child); err != nil {
+				t.Fatal(err)
+			}
+			last := s.slice(t, 20, "", "inventory_exhausted")
+			if !slices.ContainsFunc(last.Files, func(f SnapshotFile) bool { return f.SourcePath == child }) || len(last.Coverage.UnknownSubtrees) != 1 {
+				t.Fatalf("dropped without a word: %+v", last.Coverage)
+			}
+		})
+	}
+}
+
+// Files that were set aside are not forgotten with their list. They are tried
+// again.
+func TestSeedPowerCutOutstanding(t *testing.T) {
+	for _, file := range []string{"active.json", "outstanding"} {
+		for how := range powerCuts {
+			t.Run(file+"/"+how, func(t *testing.T) {
+				s := newSeriesServer(t, 3)
+				s.slice(t, 1, "", "")
+				dir := seedStateDir(s.stage, "cfg")
+				state, err := openSeedState(dir, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				root, release, err := lockInventoryLayout(state.config, s.next.LayoutFingerprint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, err := openSeedCrashes(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = errors.Join(c.record(filepath.Join(s.root, "f001"), "set_aside_after_crashes"), c.close(), root.Close())
+				release()
+				state.close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if file == "outstanding" {
+					dir = inventoryDir(dir, s.next.LayoutFingerprint)
+				}
+				damageFile(t, filepath.Join(dir, file), how)
+				last := s.slice(t, 20, "", "inventory_exhausted")
+				s.holdsAll(t, last)
+				if len(last.Coverage.Outstanding) != 0 {
+					t.Fatal(last.Coverage.Outstanding)
+				}
+			})
+		}
+	}
+}
+
 // Whatever file a power cut damages, the second next run at the latest ends
 // with a restore point that holds every source file.
 func TestSeedPowerCutAnyFile(t *testing.T) {
-	phases := map[string]func(*testing.T, *seriesServer){
-		"first part": func(t *testing.T, s *seriesServer) { s.cutPower(t, 6) },
-		"later part": func(t *testing.T, s *seriesServer) {
+	type phase struct {
+		make func(*testing.T, *seriesServer)
+		next string // how the server gives the first job after the restart
+	}
+	phases := map[string]phase{
+		"first part": {func(t *testing.T, s *seriesServer) { s.cutPower(t, 6) }, "takeover"},
+		"later part of the same job": {func(t *testing.T, s *seriesServer) {
 			s.slice(t, 2, "", "")
 			s.cutPower(t, 6)
-		},
-		"between parts": func(t *testing.T, s *seriesServer) { s.slice(t, 2, "", "") },
-		"last part": func(t *testing.T, s *seriesServer) {
+		}, "resume"},
+		"stored but not reported": {func(t *testing.T, s *seriesServer) {
 			s.slice(t, 2, "", "")
+			if _, err := s.run(t, 20, "manifest"); err == nil {
+				t.Fatal("result was not lost")
+			}
+			s.restart()
+			s.restart = nil
+		}, "adopt"},
+		"last part": {func(t *testing.T, s *seriesServer) {
 			s.slice(t, 20, "", "inventory_exhausted")
 			s.next.SliceKind = "reconcile"
 			settledFile(t, s.root, "added", "later")
-		},
-		"cut in the last part": func(t *testing.T, s *seriesServer) {
-			s.slice(t, 2, "", "")
-			s.next.SliceKind = "reconcile"
+			settledFile(t, s.root, "added too", "later")
 			s.cutPower(t, 20)
-		},
+		}, "takeover"},
+		"after an automatic part": {func(t *testing.T, s *seriesServer) {
+			series := s.next.SeriesID
+			autoTrial(t, s)
+			settledFile(t, s.root, "added", "later")
+			settledFile(t, s.root, "added too", "later")
+			s.slice(t, 1, "", "")
+			s.next.AutoSlice, s.next.SeriesID = false, series
+		}, "takeover"},
 	}
 	// Scratch files have random names, so damage them together.
 	const scratch = ".breeze-file-spool"
@@ -139,13 +329,13 @@ func TestSeedPowerCutAnyFile(t *testing.T) {
 			}
 			settledFile(t, filepath.Join(s.root, sub), "file", sub)
 		}
-		phases[phase](t, s)
+		phases[phase].make(t, s)
 		files := map[string][]string{}
 		if err := filepath.WalkDir(s.stage, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() || strings.HasSuffix(p, ".lock") {
 				return err
 			}
-			name := d.Name()
+			name, _, _ := strings.Cut(d.Name(), "-") // a hash can follow
 			if rel, err := filepath.Rel(s.stage, p); err != nil {
 				return err
 			} else if strings.HasPrefix(rel, scratch) {
@@ -165,12 +355,15 @@ func TestSeedPowerCutAnyFile(t *testing.T) {
 			for how := range powerCuts {
 				t.Run(phase+"/"+file+"/"+how, func(t *testing.T) {
 					s, files := start(t, phase)
+					if len(files[file]) == 0 {
+						t.Fatal("nothing to damage")
+					}
 					for _, name := range files[file] {
 						damageFile(t, name, how)
 					}
 					var errs []error
-					for range 2 {
-						job, err := s.run(t, 50, "takeover")
+					for _, mode := range []string{phases[phase].next, "takeover"} {
+						job, err := s.run(t, 50, mode)
 						if err == nil {
 							if wire := s.promote(t, job); wire != nil {
 								s.holdsAll(t, wire)
