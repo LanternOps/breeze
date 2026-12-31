@@ -28,6 +28,8 @@ export interface ListData<Row, Q> {
   current: boolean;
   /** Every row a static source has for this state, over all pages; null for a server source. */
   matching: Row[] | null;
+  /** `matching` in the order shown; null for a server source. */
+  sorted: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
   retry(): void;
@@ -230,25 +232,25 @@ export function useListData<Row, Q>({
     // `staticKey` is the part of `state` a row is matched on.
     [allRows, matches, staticKey],
   );
+  const whole = source.kind === 'static' && source.whole === true;
   const warned = useRef(false);
   useEffect(() => {
-    if (!staticRows || warned.current || staticRows.length <= state.pageSize) return;
+    if (!staticRows || whole || warned.current || staticRows.length <= state.pageSize) return;
     warned.current = true;
     if (import.meta.env.DEV) {
       console.warn(
         `[list] a static source holds ${staticRows.length} rows, more than one page (${state.pageSize}); give the list a server source so it sorts and pages on the server.`,
       );
     }
-  }, [staticRows, state.pageSize]);
+  }, [staticRows, whole, state.pageSize]);
 
-  const staticPage = useMemo(() => {
+  const sortedRows = useMemo(() => {
     if (!staticRows) return null;
-    let rows = staticRows;
     const sortColumn = state.sort ? columns.find((c) => c.sortKey === state.sort?.key && c.exportValue) : undefined;
     if (state.sort && sortColumn?.exportValue) {
       const value = sortColumn.exportValue;
       const sign = state.sort.dir === 'asc' ? 1 : -1;
-      rows = [...rows].sort((a, b) => {
+      return [...staticRows].sort((a, b) => {
         const va = value(a);
         const vb = value(b);
         // Blanks stay last in both directions.
@@ -256,9 +258,13 @@ export function useListData<Row, Q>({
         return sign * compareValues(va, vb);
       });
     }
+    return staticRows;
+  }, [columns, staticRows, state.sort?.key, state.sort?.dir]);
+  const staticPage = useMemo(() => {
+    if (!sortedRows) return null;
     const start = (state.page - 1) * state.pageSize;
-    return { rows: rows.slice(start, start + state.pageSize), total: staticRows.length };
-  }, [columns, staticRows, state.page, state.pageSize, state.sort]);
+    return { rows: sortedRows.slice(start, start + state.pageSize), total: sortedRows.length };
+  }, [sortedRows, state.page, state.pageSize]);
 
   const retry = () => {
     // A static source is loaded by its page, so the page retries.
@@ -285,6 +291,7 @@ export function useListData<Row, Q>({
       shownState: state,
       current: true,
       matching: staticRows,
+      sorted: sortedRows,
       errorState: staticError ? state : null,
       retry,
     };
@@ -301,6 +308,7 @@ export function useListData<Row, Q>({
     shownState: current?.state ?? null,
     current: current !== null && current.setKey === askedKey,
     matching: null,
+    sorted: null,
     errorState: failure?.state ?? null,
     retry,
   };
