@@ -17,24 +17,21 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
 const page = { nextCursor: null, returned: 2, total: 2, hasMore: false, observedAt: '' };
 const dev = (id: string, hostname: string) => ({ id, hostname, displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null });
 
-describe('VaultConfigDialog device options', () => {
-  beforeEach(() => {
+const noOutcome = vi.fn();
+const optionReads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/devices/options'));
+
+describe('VaultConfigDialog of a saved vault', () => {
+  it('names its device from the list and saves for a person who may not read devices', async () => {
     vi.clearAllMocks();
-    fetchMock.mockResolvedValue(json({ data: [dev('d-99', 'zzz-vault-device')], page: { ...page, returned: 1, total: 1 } }));
-  });
-
-  it('hydrates an edit selection without a general device list', async () => {
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-99', vaultPath: '/vault', type: 'local' }} onClose={vi.fn()} />);
-    expect(await screen.findByText('zzz-vault-device')).toBeInTheDocument();
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/devices/options?');
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('includeIds=d-99');
-  });
-
-  it('lets a person read the device of a saved vault again when that failed', async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: 'down' }, false, 500));
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-99', vaultPath: '/vault', type: 'local' }} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('zzz-vault-device')).toBeInTheDocument();
+    fetchMock.mockImplementation(async (input: string) => (String(input).includes('/devices/options')
+      ? json({ error: 'Permission denied' }, false, 403)
+      : json({ id: 'v-1', deviceConfig: { status: 'queued' } })));
+    const onClose = vi.fn();
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-99', deviceLabel: 'zzz-vault-device', vaultPath: '/vault', type: 'local' }} onClose={onClose} onOutcomeUnknown={noOutcome} />);
+    expect(screen.getByRole('dialog')).toHaveTextContent('zzz-vault-device');
+    fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+    expect(optionReads()).toEqual([]);
   });
 });
 
@@ -54,14 +51,14 @@ describe('VaultConfigDialog (#8385)', () => {
   });
 
   it('edit mode shows the vault device, not the first option', async () => {
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', vaultPath: '/vault', type: 'local' }} onClose={vi.fn()} />);
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', deviceLabel: 'bbb-vault-device', vaultPath: '/vault', type: 'local' }} onClose={vi.fn()} onOutcomeUnknown={noOutcome} />);
     expect(await screen.findByText('bbb-vault-device')).toBeInTheDocument();
     expect(screen.queryByText('aaa-first-device')).toBeNull();
   });
 
   it('edit PATCH sends vaultType (not type) and no deviceId', async () => {
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', vaultPath: '/vault', type: 'local' }} onClose={onClose} />);
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', deviceLabel: 'bbb-vault-device', vaultPath: '/vault', type: 'local' }} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     fireEvent.click(screen.getByLabelText(/^USB/));
     fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
@@ -77,7 +74,7 @@ describe('VaultConfigDialog (#8385)', () => {
 
   it('create POST sends vaultType (not type) with the chosen device', async () => {
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={null} onClose={onClose} />);
+    render(<VaultConfigDialog vault={null} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     fireEvent.click(await screen.findByText('bbb-vault-device'));
     fireEvent.change(document.getElementById('vault-path') as HTMLInputElement, { target: { value: 'E:\\Vault' } });
     fireEvent.click(screen.getByLabelText(/^USB/));
@@ -97,7 +94,7 @@ describe('VaultConfigDialog (#8385)', () => {
       return json({ id: 'v-1', deviceConfig: { status: 'failed', error: 'device offline' } });
     });
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', vaultPath: '/vault', type: 'local' }} onClose={onClose} />);
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', deviceLabel: 'bbb-vault-device', vaultPath: '/vault', type: 'local' }} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
@@ -112,7 +109,7 @@ describe('VaultConfigDialog (#8385)', () => {
       return json({ error: 'nope' }, false, 400);
     });
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', vaultPath: '/vault', type: 'local' }} onClose={onClose} />);
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', deviceLabel: 'bbb-vault-device', vaultPath: '/vault', type: 'local' }} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'nope' })));
@@ -133,7 +130,7 @@ describe('VaultConfigDialog without SMB share vaults', () => {
   });
 
   it('offers local disk and USB only, with no share path hint', async () => {
-    render(<VaultConfigDialog vault={null} onClose={vi.fn()} />);
+    render(<VaultConfigDialog vault={null} onClose={vi.fn()} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     expect(screen.queryByLabelText(/SMB/)).toBeNull();
     expect(screen.getByLabelText(/^Local/)).toBeInTheDocument();
@@ -146,7 +143,7 @@ describe('VaultConfigDialog without SMB share vaults', () => {
 
   it('explains a saved SMB share vault and saves it only as a supported type', async () => {
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', vaultPath: '\\\\nas\\v', type: 'smb' }} onClose={onClose} />);
+    render(<VaultConfigDialog vault={{ id: 'v-1', deviceId: 'd-2', deviceLabel: 'bbb-vault-device', vaultPath: '\\\\nas\\v', type: 'smb' }} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     expect(screen.getByText(/SMB share vaults are not supported/i)).toBeInTheDocument();
 
@@ -159,7 +156,7 @@ describe('VaultConfigDialog without SMB share vaults', () => {
 });
 
 describe('VaultConfigDialog as a shared window', () => {
-  const saved = { id: 'v-1', deviceId: 'd-2', vaultPath: '/vault', type: 'local' as const, retentionCount: 5 };
+  const saved = { id: 'v-1', deviceId: 'd-2', deviceLabel: 'bbb-vault-device', vaultPath: '/vault', type: 'local' as const, retentionCount: 5 };
   const path = () => document.getElementById('vault-path') as HTMLInputElement;
   const mutations = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/backup/vault'));
   let answer: () => Promise<Response>;
@@ -174,7 +171,7 @@ describe('VaultConfigDialog as a shared window', () => {
 
   it('is a named dialog that Escape closes while nothing was changed', async () => {
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={saved} onClose={onClose} />);
+    render(<VaultConfigDialog vault={saved} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     const dialog = await screen.findByRole('dialog', { name: 'Edit Vault' });
     await screen.findByText('bbb-vault-device');
     fireEvent.keyDown(dialog, { key: 'Escape' });
@@ -184,7 +181,7 @@ describe('VaultConfigDialog as a shared window', () => {
 
   it.each(['Cancel', 'Close'])('asks before %s throws away what was typed', async (button) => {
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={saved} onClose={onClose} />);
+    render(<VaultConfigDialog vault={saved} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     fireEvent.change(path(), { target: { value: '/other' } });
     fireEvent.click(screen.getByRole('button', { name: button }));
@@ -198,7 +195,7 @@ describe('VaultConfigDialog as a shared window', () => {
   it('says in the window why a save failed and keeps what was typed', async () => {
     answer = async () => json({ error: 'The path must be absolute' }, false, 400);
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={saved} onClose={onClose} />);
+    render(<VaultConfigDialog vault={saved} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     fireEvent.change(path(), { target: { value: 'relative' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
@@ -207,11 +204,44 @@ describe('VaultConfigDialog as a shared window', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  describe('when no answer says whether the vault was saved', () => {
+    const cases: [string, () => Promise<Response>][] = [
+      ['a page of a gateway with status 200', async () => json(null)],
+      ['an answer without the vault', async () => json({ ok: true })],
+      ['a lost connection', async () => { throw new TypeError('Failed to fetch'); }],
+    ];
+
+    it.each(cases)('keeps an edited vault open with its text after %s, and has the list read again', async (_name, given) => {
+      answer = given;
+      const onClose = vi.fn();
+      render(<VaultConfigDialog vault={saved} onClose={onClose} onOutcomeUnknown={noOutcome} />);
+      fireEvent.change(path(), { target: { value: '/other' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('whether the vault was saved is not known');
+      expect(path().value).toBe('/other');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(noOutcome).toHaveBeenCalledTimes(1);
+      expect(showToastMock).not.toHaveBeenCalled();
+    });
+
+    it('says of a new vault to look in the list before saving again', async () => {
+      answer = async () => json(null, true, 201);
+      const onClose = vi.fn();
+      render(<VaultConfigDialog vault={null} onClose={onClose} onOutcomeUnknown={noOutcome} />);
+      fireEvent.click(await screen.findByText('bbb-vault-device'));
+      fireEvent.change(path(), { target: { value: 'E:\\Vault' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create Vault' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Look for it in the vault list, which is read again, before you save a second time.');
+      expect(path().value).toBe('E:\\Vault');
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
   it('stays, and takes no input, while the vault is saved', async () => {
     let done!: (r: Response) => void;
     answer = () => new Promise((resolve) => { done = resolve; });
     const onClose = vi.fn();
-    render(<VaultConfigDialog vault={saved} onClose={onClose} />);
+    render(<VaultConfigDialog vault={saved} onClose={onClose} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     fireEvent.click(screen.getByRole('button', { name: 'Update Vault' }));
     await waitFor(() => expect(path()).toBeDisabled());
@@ -223,7 +253,7 @@ describe('VaultConfigDialog as a shared window', () => {
   });
 
   it('leaves an emptied number empty and asks for one from 1 to 100', async () => {
-    render(<VaultConfigDialog vault={saved} onClose={vi.fn()} />);
+    render(<VaultConfigDialog vault={saved} onClose={vi.fn()} onOutcomeUnknown={noOutcome} />);
     await screen.findByText('bbb-vault-device');
     const count = document.getElementById('vault-retention') as HTMLInputElement;
     fireEvent.change(count, { target: { value: '' } });
@@ -237,7 +267,7 @@ describe('VaultConfigDialog as a shared window', () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');
     try {
-      render(<VaultConfigDialog vault={{ ...saved, type: 'smb' }} onClose={vi.fn()} />);
+      render(<VaultConfigDialog vault={{ ...saved, type: 'smb' }} onClose={vi.fn()} onOutcomeUnknown={noOutcome} />);
       await screen.findByText('bbb-vault-device');
       const dialog = screen.getByRole('dialog', { name: 'Tresor bearbeiten' });
       expect(dialog).not.toHaveTextContent(/Vault|Local|attached|supported|snapshots to keep/);

@@ -7,11 +7,12 @@ import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import VaultConfigDialog from './VaultConfigDialog';
+import { saidOnlyWhile, startedInOrg } from './orgOfAction';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { formatNumber } from '@/lib/i18n/format';
-import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
@@ -90,17 +91,18 @@ export default function VaultDashboard() {
   }, [fetchVaults]);
 
   const handleSync = useCallback(async (vaultId: string) => {
+    const stays = startedInOrg();
     try {
       setSyncingIds((ids) => [...ids, vaultId]);
-      await runAction({
+      await runAction(saidOnlyWhile(stays, {
         request: () => fetchWithAuth(`/backup/vault/${vaultId}/sync`, { method: 'POST' }),
         errorFallback: t('vaultDashboard.failedToSync'),
         successMessage: t('vaultDashboard.syncStarted'),
-      });
+      }));
+      if (!stays()) return;
       await fetchVaults();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('vaultDashboard.failedToSync') });
+      if (stays()) handleActionError(err, t('vaultDashboard.failedToSync'));
     } finally {
       setSyncingIds((ids) => ids.filter((id) => id !== vaultId));
     }
@@ -108,9 +110,10 @@ export default function VaultDashboard() {
 
   const setVaultActive = useCallback(async (vaultId: string, isActive: boolean) => {
     const failed = isActive ? t('vaultDashboard.failedToActivate') : t('vaultDashboard.failedToDeactivate');
+    const stays = startedInOrg();
     try {
       setSwitchingId(vaultId);
-      const result = await runAction<{ deviceConfig?: { status?: string; error?: string } } | null>({
+      const result = await runAction<{ deviceConfig?: { status?: string; error?: string } } | null>(saidOnlyWhile(stays, {
         request: () => fetchWithAuth(`/backup/vault/${vaultId}`, {
           method: 'PATCH',
           body: JSON.stringify({ isActive }),
@@ -120,7 +123,8 @@ export default function VaultDashboard() {
         successMessage: (body) => (body?.deviceConfig?.status === 'failed'
           ? ''
           : isActive ? t('vaultDashboard.activated') : t('vaultDashboard.deactivated')),
-      });
+      }));
+      if (!stays()) return;
       if (result?.deviceConfig?.status === 'failed') {
         showToast({
           type: 'warning',
@@ -129,7 +133,7 @@ export default function VaultDashboard() {
       }
       await fetchVaults();
     } catch (err) {
-      handleActionError(err, failed);
+      if (stays()) handleActionError(err, failed);
     } finally {
       setSwitchingId(null);
     }
@@ -197,105 +201,116 @@ export default function VaultDashboard() {
     : knownSizes.reduce((sum, size) => sum + size, 0);
   const vaultsWithErrors = vaults.filter((v) => v.state === 'failed').length;
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('vaultDashboard.loadingVaults')}</p>
+  /** What stands behind the vault form. */
+  const page = () => {
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center py-16">
+          <div className="text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <p className="mt-4 text-sm text-muted-foreground">{t('vaultDashboard.loadingVaults')}</p>
+          </div>
         </div>
+      );
+    }
+
+    if (denied) return <AccessDenied testId="vault-access-denied" />;
+
+    const loadError = loadFailed && (
+      <ErrorState title={t('vaultDashboard.failedToLoad')} onRetry={() => void fetchVaults()} testId="vaults-load-error" />
+    );
+    // Nothing is known of the vaults, so nothing is counted.
+    if (loadError && vaults.length === 0) return loadError;
+
+    return (
+      <div className="space-y-6">
+        <MaturityBadge feature="backup_local_vault" variant="banner" disclaimer={t('vaultDashboard.earlyAccess')} />
+        {loadError}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <CountTile label={t('vaultDashboard.totalVaults')} count={vaults.length} hash={vaultListHash()} />
+          <div className="rounded-lg border bg-card p-4 shadow-xs">
+            <p className="text-xs font-medium text-muted-foreground">{t('vaultDashboard.totalSyncedSize')}</p>
+            <p data-testid="vault-total-size" className="mt-1 text-2xl font-bold tabular-nums text-foreground">
+              {totalSyncedSize === null ? <MissingValue reason="notReported" /> : formatBytes(totalSyncedSize)}
+            </p>
+          </div>
+          <CountTile label={t('vaultDashboard.vaultsWithErrors')} count={vaultsWithErrors} hash={vaultListHash('failed')} alarming />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-foreground">{t('vaultDashboard.localVaults')}</h3>
+          {canChange && (
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('vaultDashboard.addVault')}
+            </button>
+          )}
+        </div>
+
+        {vaults.length === 0 ? (
+          <EmptyState
+            icon={<HardDrive className="h-7 w-7" />}
+            title={t('vaultDashboard.noVaultsConfigured')}
+            description={t('vaultDashboard.addALocalVaultToEnableOnSite')}
+          />
+        ) : (
+          <ObjectList<Vault, unknown>
+            listId="backup-vaults"
+            label={t('vaultDashboard.localVaults')}
+            object={t('vaultDashboard.object')}
+            columns={columns}
+            defaultColumns={COLUMN_IDS}
+            source={{ kind: 'static', rows: vaults, matches: matchesVault, supports }}
+            getRowId={(vault) => vault.id}
+            getRowLabel={(vault) => vault.deviceLabel}
+            rowSelection={false}
+            actions={actions}
+            toolbar={(api) => (
+              <FilterBar
+                state={api}
+                fields={filterFields}
+                quickFilters={quickFilters}
+                supports={supports}
+                search={{ scope: t('vaultDashboard.searchByDeviceOrPath'), wait: false }}
+                testId="vault-filter"
+              />
+            )}
+            testId="vaults"
+          />
+        )}
+
+        <ConfirmDialog
+          open={deactivating !== null}
+          onClose={() => setDeactivating(null)}
+          onConfirm={() => {
+            const vault = deactivating;
+            setDeactivating(null);
+            if (vault) void setVaultActive(vault.id, false);
+          }}
+          variant="warning"
+          title={t('vaultDashboard.deactivateTitle', { device: deactivating?.deviceLabel ?? '' })}
+          message={t('vaultDashboard.deactivateMessage', { path: deactivating?.vaultPath ?? '' })}
+          confirmLabel={t('vaultDashboard.deactivateConfirm')}
+          confirmTestId="vault-deactivate-confirm"
+          dialogTestId="vault-deactivate-dialog"
+        />
       </div>
     );
-  }
-
-  if (denied) return <AccessDenied testId="vault-access-denied" />;
-
-  const loadError = loadFailed && (
-    <ErrorState title={t('vaultDashboard.failedToLoad')} onRetry={() => void fetchVaults()} testId="vaults-load-error" />
-  );
-  // Nothing is known of the vaults, so nothing is counted.
-  if (loadError && vaults.length === 0) return loadError;
+  };
 
   return (
-    <div className="space-y-6">
-      <MaturityBadge feature="backup_local_vault" variant="banner" disclaimer={t('vaultDashboard.earlyAccess')} />
-      {loadError}
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <CountTile label={t('vaultDashboard.totalVaults')} count={vaults.length} hash={vaultListHash()} />
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <p className="text-xs font-medium text-muted-foreground">{t('vaultDashboard.totalSyncedSize')}</p>
-          <p data-testid="vault-total-size" className="mt-1 text-2xl font-bold tabular-nums text-foreground">
-            {totalSyncedSize === null ? <MissingValue reason="notReported" /> : formatBytes(totalSyncedSize)}
-          </p>
-        </div>
-        <CountTile label={t('vaultDashboard.vaultsWithErrors')} count={vaultsWithErrors} hash={vaultListHash('failed')} alarming />
-      </div>
-
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground">{t('vaultDashboard.localVaults')}</h3>
-        {canChange && (
-          <button
-            type="button"
-            onClick={handleAdd}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('vaultDashboard.addVault')}
-          </button>
-        )}
-      </div>
-
-      {vaults.length === 0 ? (
-        <EmptyState
-          icon={<HardDrive className="h-7 w-7" />}
-          title={t('vaultDashboard.noVaultsConfigured')}
-          description={t('vaultDashboard.addALocalVaultToEnableOnSite')}
-        />
-      ) : (
-        <ObjectList<Vault, unknown>
-          listId="backup-vaults"
-          label={t('vaultDashboard.localVaults')}
-          object={t('vaultDashboard.object')}
-          columns={columns}
-          defaultColumns={COLUMN_IDS}
-          source={{ kind: 'static', rows: vaults, matches: matchesVault, supports }}
-          getRowId={(vault) => vault.id}
-          getRowLabel={(vault) => vault.deviceLabel}
-          rowSelection={false}
-          actions={actions}
-          toolbar={(api) => (
-            <FilterBar
-              state={api}
-              fields={filterFields}
-              quickFilters={quickFilters}
-              supports={supports}
-              search={{ scope: t('vaultDashboard.searchByDeviceOrPath'), wait: false }}
-              testId="vault-filter"
-            />
-          )}
-          testId="vaults"
-        />
+    <>
+      {page()}
+      {/* Beside the page: whatever a read of the list ends with, the form keeps what was typed. */}
+      {dialogOpen && (
+        <VaultConfigDialog vault={editingVault} onClose={handleDialogClose} onOutcomeUnknown={() => void fetchVaults()} />
       )}
-
-      <ConfirmDialog
-        open={deactivating !== null}
-        onClose={() => setDeactivating(null)}
-        onConfirm={() => {
-          const vault = deactivating;
-          setDeactivating(null);
-          if (vault) void setVaultActive(vault.id, false);
-        }}
-        variant="warning"
-        title={t('vaultDashboard.deactivateTitle', { device: deactivating?.deviceLabel ?? '' })}
-        message={t('vaultDashboard.deactivateMessage', { path: deactivating?.vaultPath ?? '' })}
-        confirmLabel={t('vaultDashboard.deactivateConfirm')}
-        confirmTestId="vault-deactivate-confirm"
-        dialogTestId="vault-deactivate-dialog"
-      />
-
-      {dialogOpen && <VaultConfigDialog vault={editingVault} onClose={handleDialogClose} />}
-    </div>
+    </>
   );
 }
 

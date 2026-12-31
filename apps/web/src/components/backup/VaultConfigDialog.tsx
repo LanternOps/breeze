@@ -4,10 +4,14 @@ import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
+import { MissingValue } from '../shared/states/MissingValue';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { isUnknownOutcome } from '@/lib/unknownOutcome';
+import { saidOnlyWhile, startedInOrg } from './orgOfAction';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import '../../lib/i18n';
 
@@ -21,6 +25,8 @@ type SupportedVaultType = Exclude<VaultType, 'smb'>;
 type Vault = {
   id: string;
   deviceId: string;
+  /** The device as the vault list names it. */
+  deviceLabel?: string;
   vaultPath: string;
   type: VaultType;
   retentionCount?: number | null;
@@ -30,7 +36,23 @@ type Vault = {
 type VaultConfigDialogProps = {
   vault: Vault | null;
   onClose: (saved?: boolean) => void;
+  /** No answer said whether the vault was saved: the list can tell. The window stays open. */
+  onOutcomeUnknown: () => void;
 };
+
+type SavedVault = { id: string; deviceConfig?: { status?: string; error?: string } };
+
+/** An answer without the vault is not one of the API, so it does not say that the vault was saved. */
+function requireVault(body: unknown): SavedVault {
+  const id = (body as { id?: unknown } | null)?.id;
+  if (typeof id !== 'string' || id === '') throw new Error('the answer names no vault');
+  return body as SavedVault;
+}
+
+/** Not known whether it was saved. An answer that names its own failure is known, whatever its status. */
+const isSaveUnknown = (status: number, code: string | undefined, body: unknown): boolean =>
+  isUnknownOutcome(status, code, body)
+  || (status >= 200 && status < 300 && (body as { success?: unknown } | null | undefined)?.success !== false);
 
 const PLACEHOLDER: Record<SupportedVaultType, string> = {
   local: 'D:\\Backups\\Vault  /var/backups/breeze-vault',
@@ -39,7 +61,7 @@ const PLACEHOLDER: Record<SupportedVaultType, string> = {
 
 // ── Component ─────────────────────────────────────────────────────
 
-export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogProps) {
+export default function VaultConfigDialog({ vault, onClose, onOutcomeUnknown }: VaultConfigDialogProps) {
   const { t } = useTranslation(['backup', 'common']);
   const isEdit = !!vault;
 
@@ -59,24 +81,24 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
     || vaultPath !== (vault?.vaultPath ?? '')
     || vaultType !== (vault?.type === 'usb' ? 'usb' : 'local')
     || retention !== String(vault?.retentionCount ?? 3);
+  // For the ways out that do not go through the window: Back, a link, another tab, a reload.
+  useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose: () => onClose() });
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
     includeIds: deviceId ? [deviceId] : [],
+    // A saved vault stays on its device, which the list has named already.
+    enabled: !isEdit,
   });
-
-  // Edit mode shows the vault's own device; options[] is just the org's device
-  // page (alphabetical), so index 0 is not it.
-  const selectedDevice = deviceOptions.options.find((o) => o.id === deviceId);
 
   const handleSave = useCallback(async () => {
     setError(undefined);
 
-    if (!deviceId.trim()) {
+    if (!isEdit && !deviceId.trim()) {
       setError(t('vaultConfigDialog.chooseDevice'));
       return;
     }
-    if (!deviceOptions.canSubmit) {
+    if (!isEdit && !deviceOptions.canSubmit) {
       setError(t('vaultConfigDialog.deviceNotReady'));
       return;
     }
@@ -91,6 +113,7 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
     }
 
     setSaving(true);
+    const stays = startedInOrg();
     try {
       // The API schema keys are `vaultType` / `vaultPath` / `retentionCount`
       // (unknown keys are silently stripped, which is how `type` was ignored).
@@ -105,18 +128,21 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
       const url = isEdit ? `/backup/vault/${vault.id}` : '/backup/vault';
       const method = isEdit ? 'PATCH' : 'POST';
 
-      const result = await runAction<{ deviceConfig?: { status?: string; error?: string } } | null>({
+      const result = await runAction<SavedVault>(saidOnlyWhile(stays, {
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(body) }),
         errorFallback: t('vaultConfigDialog.failedToSave'),
         // Not a plain success when the device did not get it: the warning below says so.
-        successMessage: (answer) => (answer?.deviceConfig?.status === 'failed'
+        parseSuccess: requireVault,
+        suppressErrorToast: isSaveUnknown,
+        successMessage: (answer) => (answer.deviceConfig?.status === 'failed'
           ? ''
           : isEdit ? t('vaultConfigDialog.saved') : t('vaultConfigDialog.added')),
-      });
+      }));
+      if (!stays()) return;
 
       // The row is saved either way; tell the operator when the device did not
       // receive the configuration.
-      if (result?.deviceConfig?.status === 'failed') {
+      if (result.deviceConfig?.status === 'failed') {
         showToast({
           type: 'warning',
           message: t('vaultConfigDialog.deviceConfigNotSent', { error: result.deviceConfig.error ?? '' }),
@@ -125,14 +151,20 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
 
       onClose(true);
     } catch (err) {
+      if (!stays()) return;
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      if (err instanceof ActionError && isSaveUnknown(err.status, err.code, err.body)) {
+        setError(isEdit ? t('vaultConfigDialog.saveUnknown') : t('vaultConfigDialog.addUnknown'));
+        onOutcomeUnknown();
+        return;
+      }
       // Also in the window: the toast goes, and what was typed is still to be corrected.
       setError(err instanceof ActionError ? err.message : t('vaultConfigDialog.failedToSave'));
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('vaultConfigDialog.failedToSave') });
     } finally {
       setSaving(false);
     }
-  }, [deviceId, deviceOptions.canSubmit, isEdit, onClose, retention, t, vault?.id, vaultPath, vaultType]);
+  }, [deviceId, deviceOptions.canSubmit, isEdit, onClose, onOutcomeUnknown, retention, t, vault?.id, vaultPath, vaultType]);
 
   const typeOptions = [
     { value: 'local' as const, icon: HardDrive, label: t('deviceVaultStatus.types.local'), description: t('vaultConfigDialog.localDescription') },
@@ -177,16 +209,7 @@ export default function VaultConfigDialog({ vault, onClose }: VaultConfigDialogP
               {t('vaultConfigDialog.device')} </label>
             {isEdit ? (
               <div className="mt-1 rounded-md border bg-muted/20 px-3 py-2 text-sm">
-                {deviceOptions.state === 'loading'
-                  ? t('vaultConfigDialog.loadingDevices')
-                  : deviceOptions.state === 'error' || !deviceOptions.canSubmit
-                    ? (deviceOptions.error?.message ?? t('vaultConfigDialog.deviceNotFound'))
-                    : (selectedDevice?.displayName?.trim() || selectedDevice?.hostname || deviceId)}
-                {deviceOptions.state === 'error' && (
-                  <button type="button" onClick={deviceOptions.retry} className="ml-2 font-medium text-primary-ink underline underline-offset-4">
-                    {t('common:actions.retry')}
-                  </button>
-                )}
+                {vault.deviceLabel || vault.deviceId || <MissingValue reason="notReported" />}
               </div>
             ) : (
               <DeviceOptionPicker
