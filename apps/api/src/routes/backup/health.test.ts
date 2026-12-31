@@ -8,10 +8,12 @@ const SITE_A = '11111111-1111-4111-8111-111111111111';
 
 const listMock = vi.fn();
 const summarizeMock = vi.fn();
+const orderedMock = vi.fn();
 const selectMock = vi.fn();
 
 vi.mock('../../services/backupHealthReadModel', () => ({
   listBackupHealthRows: (...a: unknown[]) => listMock(...(a as [])),
+  listOrderedBackupHealth: (...a: unknown[]) => orderedMock(...(a as [])),
   summarizeBackupHealth: (...a: unknown[]) => summarizeMock(...(a as [])),
 }));
 vi.mock('../../middleware/auth', () => ({ requirePermission: vi.fn(() => (c: any, next: any) => next()) }));
@@ -26,6 +28,8 @@ vi.mock('drizzle-orm', () => ({
 }));
 
 import { backupHealthRoutes } from './health';
+import { encodeOrderedCursor } from '../../services/backupHealthOrder';
+import { encodeBackupHealthCursor } from '../../services/backupHealthCursor';
 
 const emptySummary = {
   endpoints: { total: 0, covered: 0, uncovered: 0 },
@@ -50,6 +54,7 @@ describe('GET /backup/health/devices', () => {
     vi.clearAllMocks();
     listMock.mockResolvedValue({ rows: [], nextCursor: null });
     summarizeMock.mockResolvedValue(emptySummary);
+    orderedMock.mockResolvedValue({ rows: [], nextCursor: null, summary: emptySummary });
     selectMock.mockImplementation(() => chain([]));
     authState = {
       scope: 'partner', orgId: null, partnerId: 'p1',
@@ -175,5 +180,87 @@ describe('GET /backup/health/devices', () => {
     const body = await (await app.request('/backup/health/devices')).json();
     expect(body.data.rows).toEqual([]);
     expect(listMock).not.toHaveBeenCalled();
+  });
+
+  describe('with a sort', () => {
+    const KEY = 'breeze:cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const cursor = (o: Record<string, unknown> = {}) =>
+      encodeOrderedCursor({ v: 2, s: 'errors', o: 'asc', x: 1, n: 'SRV01', k: KEY, ...o } as never);
+
+    it('answers as before without one: the same fields, the same read, no order named', async () => {
+      const plain = encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY });
+      listMock.mockResolvedValue({ rows: [{ key: KEY, stale: false }], nextCursor: plain });
+      const res = await app.request(`/backup/health/devices?cursor=${plain}`);
+      expect(await res.text()).toBe(JSON.stringify({
+        data: { rows: [{ key: KEY, stale: false }], summary: emptySummary, nextCursor: plain, stale: false, unmappedDevices: 0 },
+      }));
+      expect(listMock.mock.calls[0]![1].page).toEqual({ limit: 50, cursor: plain });
+      expect(orderedMock).not.toHaveBeenCalled();
+    });
+
+    it('reads the rows once, in the order asked for, and names that order', async () => {
+      orderedMock.mockResolvedValue({ rows: [{ key: KEY, stale: true }], nextCursor: 'next', summary: emptySummary });
+      const res = await app.request('/backup/health/devices?sort=status&order=desc&health=critical&limit=25');
+      expect(await res.json()).toEqual({
+        data: {
+          rows: [{ key: KEY, stale: true }], summary: emptySummary, nextCursor: 'next', stale: true, unmappedDevices: 0,
+          orderedBy: { sort: 'status', order: 'desc' },
+        },
+      });
+      expect(orderedMock).toHaveBeenCalledWith(
+        { orgIds: [ORG_A, ORG_B], siteIds: undefined },
+        expect.objectContaining({ onlyWithBackup: true, filter: expect.objectContaining({ health: ['critical'] }) }),
+        { by: { sort: 'status', order: 'desc' }, after: null, limit: 25 },
+      );
+      expect(listMock).not.toHaveBeenCalled();
+      expect(summarizeMock).not.toHaveBeenCalled();
+    });
+
+    it('sorts upwards when no direction is named', async () => {
+      const body = await (await app.request('/backup/health/devices?sort=device')).json();
+      expect(body.data.orderedBy).toEqual({ sort: 'device', order: 'asc' });
+    });
+
+    it.each([['sort=colour', 'sort'], ['sort=status&order=up', 'order'], ['order=up', 'order']])(
+      'names the parameter it does not know: %s', async (query, field) => {
+        const res = await app.request(`/backup/health/devices?${query}`);
+        expect(res.status).toBe(400);
+        expect(Object.keys((await res.json()).details.fieldErrors)).toEqual([field]);
+        expect(orderedMock).not.toHaveBeenCalled();
+      });
+
+    it('goes on after the cursor of the same order', async () => {
+      await app.request(`/backup/health/devices?sort=errors&cursor=${cursor()}`);
+      expect(orderedMock.mock.calls[0]![2]).toMatchObject({ after: { x: 1, n: 'SRV01', k: KEY } });
+    });
+
+    it.each([
+      ['another sort', `sort=used&cursor=${cursor()}`],
+      ['the other direction', `sort=errors&order=desc&cursor=${cursor()}`],
+      ['the list without a sort', `sort=device&cursor=${encodeBackupHealthCursor({ v: 1, n: 'srv01', k: KEY })}`],
+      ['a sort, asked for without one', `cursor=${cursor()}`],
+      ['nothing', 'sort=errors&cursor=garbage'],
+    ])('refuses the cursor of %s with a code', async (_of, query) => {
+      const res = await app.request(`/backup/health/devices?${query}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'cursor_order_mismatch' });
+      expect(orderedMock).not.toHaveBeenCalled();
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it('checks the organization before the cursor, and keeps the site limit', async () => {
+      const denied = await app.request('/backup/health/devices?orgId=99999999-9999-4999-8999-999999999999&sort=errors&cursor=garbage');
+      expect(denied.status).toBe(403);
+      authState.allowedSiteIds = [SITE_A];
+      await app.request('/backup/health/devices?sort=errors');
+      expect(orderedMock.mock.calls[0]![0]).toEqual({ orgIds: [ORG_A, ORG_B], siteIds: [SITE_A] });
+    });
+
+    it('reads nothing for a caller without a site, and still names the order', async () => {
+      authState.allowedSiteIds = [];
+      const body = await (await app.request('/backup/health/devices?sort=errors')).json();
+      expect(body.data).toMatchObject({ rows: [], orderedBy: { sort: 'errors', order: 'asc' } });
+      expect(orderedMock).not.toHaveBeenCalled();
+    });
   });
 });

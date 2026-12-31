@@ -13,7 +13,13 @@
  */
 import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import type { BackupHealth, ExternalBackupStatus } from '@breeze/shared';
+import {
+  BACKUP_HEALTH_CURSOR_MISMATCH,
+  type BackupHealth,
+  type BackupHealthDevicesPage,
+  type BackupHealthOrder,
+  type ExternalBackupStatus,
+} from '@breeze/shared';
 
 import { zValidator } from '../../lib/validation';
 import { db } from '../../db';
@@ -22,10 +28,12 @@ import { requirePermission } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   listBackupHealthRows,
+  listOrderedBackupHealth,
   summarizeBackupHealth,
   type BackupHealthListOptions,
 } from '../../services/backupHealthReadModel';
 import { BACKUP_HEALTH_DEFAULT_LIMIT } from '../../services/backupHealthCursor';
+import { decodeOrderedCursor, isOrderedCursor } from '../../services/backupHealthOrder';
 import { getBackupProvider, isBackupProviderKey } from '../../services/backupProviders/registry';
 import { emptyBackupHealthSummary } from '../../services/backupHealthRows';
 import { backupHealthDevicesQuerySchema } from './schemas';
@@ -75,14 +83,27 @@ backupHealthRoutes.get(
 
     const siteIds = callerAllowedSiteIds(auth, c);
     const summary = emptyBackupHealthSummary();
+    const orderedBy: BackupHealthOrder | undefined = query.sort && { sort: query.sort, order: query.order ?? 'asc' };
+
+    // A cursor is a place in one order. In another one it would skip rows.
+    const after = orderedBy && query.cursor ? decodeOrderedCursor(query.cursor, orderedBy) : null;
+    if (query.cursor && (orderedBy ? !after : isOrderedCursor(query.cursor))) {
+      return c.json({
+        code: BACKUP_HEALTH_CURSOR_MISMATCH,
+        error: 'The cursor does not belong to this order of the list. Start again at the first page.',
+      }, 400);
+    }
 
     if (orgIds.length === 0 || siteIds?.length === 0) {
       // A caller who can see nothing has not observed a healthy fleet; the
       // all-zero summary says exactly that.
-      return c.json({ data: { rows: [], summary, nextCursor: null, stale: false, unmappedDevices: 0 } });
+      const nothing: BackupHealthDevicesPage = {
+        rows: [], summary, nextCursor: null, stale: false, unmappedDevices: 0, ...(orderedBy && { orderedBy }),
+      };
+      return c.json({ data: nothing });
     }
 
-    const opts: BackupHealthListOptions = {
+    const opts: Omit<BackupHealthListOptions, 'page' | 'labels'> = {
       sources: query.source as Array<'breeze' | 'provider'> | undefined,
       // The Cove-email default: rows with backup evidence. The overview's
       // "Include devices without any backup" toggle sends withBackup=false.
@@ -92,27 +113,32 @@ backupHealthRoutes.get(
         status: query.status as ExternalBackupStatus[] | undefined,
         search: query.search,
       },
-      page: { limit: query.limit ?? BACKUP_HEALTH_DEFAULT_LIMIT, cursor: query.cursor ?? null },
     };
     const scope = { orgIds, siteIds };
+    const limit = query.limit ?? BACKUP_HEALTH_DEFAULT_LIMIT;
 
-    const [page, totals, unmappedDevices] = await Promise.all([
-      listBackupHealthRows(scope, opts),
-      summarizeBackupHealth(scope, { sources: opts.sources, onlyWithBackup: opts.onlyWithBackup, filter: opts.filter }),
+    const [page, unmappedDevices] = await Promise.all([
+      orderedBy
+        ? listOrderedBackupHealth(scope, opts, { by: orderedBy, after, limit })
+        : Promise.all([
+            listBackupHealthRows(scope, { ...opts, page: { limit, cursor: query.cursor ?? null } }),
+            summarizeBackupHealth(scope, opts),
+          ]).then(([list, totals]) => ({ ...list, summary: totals })),
       resolveUnmappedDevices(auth),
     ]);
 
-    return c.json({
-      data: {
-        rows: page.rows,
-        summary: totals,
-        nextCursor: page.nextCursor,
-        // Drives the overview's "data as of" banner. True when ANY row on this
-        // page is backed by evidence we no longer trust.
-        stale: page.rows.some((row: { stale: boolean }) => row.stale),
-        unmappedDevices,
-      },
-    });
+    const data: BackupHealthDevicesPage = {
+      rows: page.rows,
+      summary: page.summary,
+      nextCursor: page.nextCursor,
+      // Drives the overview's "data as of" banner. True when ANY row on this
+      // page is backed by evidence we no longer trust.
+      stale: page.rows.some((row) => row.stale),
+      unmappedDevices,
+      // The sign for the page that this server sorts.
+      ...(orderedBy && { orderedBy }),
+    };
+    return c.json({ data });
   },
 );
 
