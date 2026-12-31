@@ -1009,7 +1009,7 @@ export const deviceCommands = pgTable('device_commands', {
     .where(sql`${table.type} IN ('set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2')`),
   // #15467: the disk scans of a device, by scanned volume
   // (services/filesystemAutomaticScan.ts loadAutomaticScanFacts). See
-  // 2027-03-03-160000 (built CONCURRENTLY).
+  // 2027-03-05-110000 (built CONCURRENTLY).
   filesystemScanIdx: index('idx_device_commands_filesystem_scan')
     .on(table.deviceId, sql`(left(coalesce(${table.payload} ->> 'path', ''), 200))`, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} = 'filesystem_analysis'`),
