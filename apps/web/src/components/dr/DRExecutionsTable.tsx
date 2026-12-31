@@ -105,7 +105,7 @@ export function DRExecutionsTable({
       id: 'plan', ...sortBy('plan'), label: t('dRExecutionView.plan'),
       exportValue: (execution) => planOf.get(execution.planId)?.name ?? null,
       cell: (execution) => (
-        <span className="text-muted-foreground">
+        <span className="text-muted-foreground md:inline-block md:min-w-40">
           <DRPlanName planId={execution.planId} plan={planOf.get(execution.planId) ?? null} unread={plansFailed ? 'failed' : plans && soughtPlans.has(execution.planId) ? undefined : 'loading'} />
         </span>
       ),
