@@ -1,9 +1,11 @@
--- The start-up policy pass also converts seven device detail tables, so their
--- tenant policies evaluate the caller's tenant context once per statement:
+-- The start-up policy pass also converts seven device detail tables and the
+-- notification table, so their tenant policies evaluate the caller's tenant
+-- context once per statement:
 -- public.device_hardware, public.device_network,
 -- public.device_group_memberships, public.remote_sessions,
--- public.security_status, public.script_executions and
--- public.device_reliability.
+-- public.security_status, public.script_executions,
+-- public.device_reliability and public.user_notifications (the organization
+-- part of its policy).
 --
 -- public.breeze_policy_predicate_canary_tables() is redefined with those
 -- tables added to the eighteen that 2027-03-05-110000 lists and the
@@ -57,7 +59,8 @@ AS $$
         'public.remote_sessions',
         'public.security_status',
         'public.script_executions',
-        'public.device_reliability'
+        'public.device_reliability',
+        'public.user_notifications'
       ]) AS root
     UNION ALL
     SELECT tree.rel FROM tree

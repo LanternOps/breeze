@@ -89,11 +89,12 @@ describe('policy predicate checks over the real catalog', () => {
         'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets', 'public.device_vulnerabilities',
         'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
         'public.security_status', 'public.script_executions', 'public.device_reliability',
+        'public.user_notifications',
       ],
     });
-    expect(report.tables).toBe(20);
-    // Four policies on each table call the helper, on network_monitors one.
-    expect(report.policies).toBe(19 * 4 + 1);
+    expect(report.tables).toBe(21);
+    // Four policies on each table call the helper, on network_monitors and user_notifications one.
+    expect(report.policies).toBe(19 * 4 + 2);
     expect(report.failures).toEqual([]);
     expect(report.converted).toBe(report.policies);
   });
@@ -113,6 +114,7 @@ describe('policy predicate checks over the real catalog', () => {
       'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets', 'public.device_vulnerabilities',
       'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
       'public.security_status', 'public.script_executions', 'public.device_reliability',
+      'public.user_notifications',
     ]));
     const report = await roundTripEveryPolicy(owner, { tables: listed });
     expect(report.tables).toBe(listed.length);
