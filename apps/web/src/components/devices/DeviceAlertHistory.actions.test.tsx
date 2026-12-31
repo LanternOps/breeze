@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
 import DeviceAlertHistory from './DeviceAlertHistory';
+import { useOrgStore } from '../../stores/orgStore';
 
 const h = vi.hoisted(() => ({
   granted: new Set<string>(),
@@ -343,5 +344,83 @@ describe('DeviceAlertHistory — suppressed until, and Dismiss', () => {
     expect(h.fetch).not.toHaveBeenCalledWith('/alerts/a3/dismiss', expect.anything());
     fireEvent.click(screen.getByTestId('alert-dismiss-confirm'));
     await waitFor(() => expect(h.fetch).toHaveBeenCalledWith('/alerts/a3/dismiss', expect.objectContaining({ method: 'POST' })));
+  });
+});
+
+describe('DeviceAlertHistory — what the Alerts list shows of an alert too', () => {
+  it('colours the status as the Alerts list does', async () => {
+    await renderIt();
+    expect(screen.getByTestId('device-alert-status-a1')).toHaveClass('text-destructive');
+    expect(screen.getByTestId('device-alert-status-a2')).toHaveClass('text-warning');
+    expect(screen.getByTestId('device-alert-status-a3')).toHaveClass('text-success');
+  });
+
+  it('shows the message under the title, but not when it only repeats the title', async () => {
+    rows = [{ ...row('a1', 'active'), message: 'Volume C: has 6.8 GB free' }, { ...row('a2', 'active'), message: 'Alert a2' }];
+    await renderIt();
+    expect(within(screen.getByTestId('device-alert-row-a1')).getByText('Volume C: has 6.8 GB free')).toBeInTheDocument();
+    expect(within(screen.getByTestId('device-alert-row-a2')).getAllByText('Alert a2')).toHaveLength(1);
+  });
+
+  it('shows the AI verdict and that the device is offline when the answer carries them', async () => {
+    rows = [{
+      ...row('a1', 'active'), stale: true, deviceOfflineSince: '2026-02-09T08:00:00.000Z',
+      aiVerdict: { id: 'v1', classification: 'noise', confidence: 0.9, rationale: 'Repeats each night', feedback: null },
+    } as never, row('a2', 'active')];
+    await renderIt();
+    const first = within(screen.getByTestId('device-alert-row-a1'));
+    expect(first.getByTestId('alert-verdict-badge')).toHaveTextContent('90%');
+    expect(first.getByTestId('alert-stale')).toHaveTextContent('Device offline');
+    const second = within(screen.getByTestId('device-alert-row-a2'));
+    expect(second.queryByTestId('alert-verdict-badge')).toBeNull();
+    expect(second.queryByTestId('alert-stale')).toBeNull();
+  });
+});
+
+describe('DeviceAlertHistory — a ticket from an alert', () => {
+  const linked = (tickets: unknown[] | 'fails') => {
+    const list = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (/^\/alerts\/[^/]+\/tickets$/.test(url)) return Promise.resolve(tickets === 'fails' ? json({}, false, 500) : json({ data: tickets }));
+      if (url === '/ticket-categories') return Promise.resolve(json({ data: [] }));
+      return list(url, init);
+    });
+  };
+  beforeEach(() => useOrgStore.setState({ serviceManagementMode: 'native' }));
+
+  it('is offered with the permission to write tickets, and only while Breeze keeps the tickets', async () => {
+    h.granted.add('tickets:write');
+    await renderIt();
+    expect(btn('create-ticket', 'a1')).not.toBeNull();
+    act(() => useOrgStore.setState({ serviceManagementMode: 'external' }));
+    expect(btn('create-ticket', 'a1')).toBeNull();
+  });
+
+  it('is not offered without that permission', async () => {
+    h.granted.add('alerts:write');
+    await renderIt();
+    expect(btn('create-ticket', 'a1')).toBeNull();
+  });
+
+  it('opens the dialog of the Alerts list for this alert, warns of an open ticket, and creates one', async () => {
+    h.granted.add('tickets:write');
+    linked([{ id: 't0', internalNumber: 'T-8', subject: 'Old', status: 'closed' }, { id: 't1', internalNumber: 'T-9', subject: 'Same', status: 'open' }]);
+    const onChanged = vi.fn();
+    render(<DeviceAlertHistory deviceId="dev-1" timezone="UTC" onChanged={onChanged} />);
+    fireEvent.click(await screen.findByTestId('device-alert-create-ticket-a2'));
+    expect(await screen.findByTestId('alert-ticket-duplicate-warning')).toHaveTextContent('T-9');
+    expect(screen.getByTestId('alert-ticket-subject')).toHaveValue('Alert a2');
+    fireEvent.click(screen.getByTestId('alert-ticket-submit'));
+    await waitFor(() => expect(screen.queryByTestId('alert-ticket-dialog')).toBeNull());
+    expect(h.fetch.mock.calls.some(([url, init]) => url === '/alerts/a2/create-ticket' && init?.method === 'POST')).toBe(true);
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('says when it could not be checked whether a ticket is open', async () => {
+    h.granted.add('tickets:write');
+    linked('fails');
+    await renderIt();
+    fireEvent.click(btn('create-ticket', 'a1')!);
+    expect(await screen.findByTestId('alert-ticket-duplicate-check-failed')).toBeInTheDocument();
   });
 });

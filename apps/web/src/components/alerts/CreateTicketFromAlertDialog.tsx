@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { AlertTriangle, X } from 'lucide-react';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
@@ -67,6 +67,8 @@ export default function CreateTicketFromAlertDialog({
   hasOpenTicket = Boolean(openTicketNumber), duplicateCheckFailed = false, onClose, onCreated
 }: CreateTicketFromAlertDialogProps) {
   const { t } = useTranslation('alerts');
+  // On a device's record the header may stand on another organization.
+  const fetchWithAuth = useRecordFetch();
   const [subject, setSubject] = useState(alertTitle);
   const [description, setDescription] = useState(initialDescription);
   const [priority, setPriority] = useState<Priority>(SEVERITY_TO_PRIORITY[alertSeverity] ?? 'normal');
