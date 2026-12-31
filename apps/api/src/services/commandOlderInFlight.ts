@@ -43,7 +43,7 @@
  *   (`releaseStrandedPatchRestart`). Was that one lost too, neither arrives.
  */
 import { and, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { RECONCILE_LIMITS } from '@breeze/shared';
 import type { db } from '../db';
 import { neverAutoPrepare } from '../db/autoPrepare';
@@ -61,7 +61,8 @@ export const RESTART_HOLDS_FROM_MINUTES = 10;
 const restartIsNotNear = (): SQL => sql`CASE WHEN jsonb_typeof(${deviceCommands.payload}->'delayMinutes') = 'number'
   THEN (${deviceCommands.payload}->'delayMinutes')::numeric >= ${RESTART_HOLDS_FROM_MINUTES} ELSE false END`;
 
-type OrderColumns = Pick<typeof deviceCommands, 'createdAt' | 'queueSeq' | 'id'>;
+/** Of the table or of an alias of it. */
+type OrderColumns = Readonly<Record<'createdAt' | 'queueSeq' | 'id', AnyPgColumn>>;
 
 /**
  * Which of two commands was queued first: by age, then, as commands queued in one

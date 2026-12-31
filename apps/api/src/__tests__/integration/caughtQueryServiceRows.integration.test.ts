@@ -416,7 +416,7 @@ describe('sentinelOne actions: a failed s1_actions insert after dispatch answers
     await failWritesOn('s1_actions');
     const logged = errorLog();
     s1Provider.refuses = true;
-    const out = await inHeldContext(t, () => (kind === 'isolation'
+    const out = await inHeldContext(t, async (): Promise<unknown> => (kind === 'isolation'
       ? executeS1IsolationForOrg({ orgId: t.orgId, ...f, deviceIds: [t.deviceId.toUpperCase()], isolate: true })
       : executeS1ThreatActionForOrg({ orgId: t.orgId, ...f, action: 'quarantine', threatIds: ['threat-1'] })));
     expectLogged(logged, 'Failed to persist action records');
