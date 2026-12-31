@@ -415,7 +415,8 @@ registerTool({
       // Locked for the rest of the tool call: the PAM check below and the
       // executable[] carried into the write both judge this exact row, so a
       // concurrent executable-rule change waits instead of being overwritten.
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+      // As the REST PATCH locks it.
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Partner-wide templates are administrable only with the partner-wide

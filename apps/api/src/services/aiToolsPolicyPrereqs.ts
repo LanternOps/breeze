@@ -681,7 +681,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // and the executable[] carried into the write all judge this exact
         // row, so a concurrent executable-rule change waits instead of being
         // overwritten.
-        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+        // As the REST PATCH locks it.
+        const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
         if (!existing) return JSON.stringify({ error: 'Software policy not found or access denied' });
 
         // Partner-wide templates are readable partner-wide but administrable

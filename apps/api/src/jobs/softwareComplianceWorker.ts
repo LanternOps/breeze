@@ -64,9 +64,9 @@ import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { detectionRulesSchema } from '@breeze/shared';
-import { findLostUninstalls, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
+import { findLostUninstalls, LOST_UNINSTALL_MAX_AGE_HOURS, LOST_UNINSTALL_MESSAGE, lostUninstallIsRecent } from '../services/softwareUninstallRecovery';
 import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
-import { dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
+import { cameDueSince, dueForRemoval, earliestWaitStart, forceAfterPass } from '../services/softwareRemovalWait';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
   applyServiceRules,
@@ -570,7 +570,13 @@ export async function processScanPolicies(): Promise<{ queued: number }> {
 
   // #15435: a policy that is off is in force nowhere. The saves mark that
   // themselves; this covers the repair above and any other writer.
-  await markInactivePoliciesOutOfForce();
+  // Best effort as well: the next scan marks what this one could not.
+  try {
+    await dbModule.withDbTransactionIfHeld(() => markInactivePoliciesOutOfForce());
+  } catch (error) {
+    console.error('[SoftwareComplianceWorker] Marking the software policies that are off failed', error);
+    captureException(error);
+  }
 
   const activePolicies = await db
     .select({ id: softwarePolicies.id, approvalGeneration: softwarePolicies.approvalGeneration })
@@ -1260,9 +1266,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // #15435: each title waits for itself, and nothing is removed for a policy
       // that went out of force on the device while this pass ran.
       const force = forceAfterPass(existing, decidedAt);
-      const due = force.inForce
-        ? dueForRemoval(armedUnauthorized, { gracePeriodHours: remediationOptions.gracePeriodHours, inForceSince: force.since }, now)
-        : [];
+      const wait = { gracePeriodHours: remediationOptions.gracePeriodHours, inForceSince: force.since };
+      const due = force.inForce ? dueForRemoval(armedUnauthorized, wait, now) : [];
       let uninstallRemediationAttempts: number | undefined;
       if (!uninstallAxisArmed) {
         // Nothing armed to remove any more (removed, or the policy disarmed):
@@ -1298,11 +1303,20 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
           uninstallRemediationAttempts = uninstallMaxAttempts;
           reportedLostUninstalls.push(deviceId);
         }
-        const attempts = lostTooLongAgo ? uninstallMaxAttempts : existing?.uninstallRemediationAttempts ?? 0;
+        let attempts = lostTooLongAgo ? uninstallMaxAttempts : existing?.uninstallRemediationAttempts ?? 0;
         const previous = lost ? 'none' : existing?.remediationStatus ?? null;
         // An attempt still in flight is waited for first, so the give-up
         // carries the last attempt's result and a late result cannot undo it.
         const inFlight = isUninstallWaiting(previous);
+        // #15435: the counter is one for the device, and its titles come due one
+        // after another. One that came due after the last attempt starts it
+        // again, or it would never be tried once another title used the budget.
+        if (attempts > 0 && !inFlight && !lostTooLongAgo
+          && cameDueSince(due, wait, existing?.lastRemediationAttempt ?? null, LOST_UNINSTALL_MAX_AGE_HOURS, now)) {
+          attempts = 0;
+          uninstallRemediationAttempts = 0;
+          if (previous === 'gave_up') remediationStatus = 'none';
+        }
         if (!inFlight && attempts >= uninstallMaxAttempts) {
           remediationStatus = 'gave_up';
           recordSoftwareRemediationDecision('attempts_exhausted');
@@ -1323,11 +1337,6 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
             });
           }
         } else {
-          // The limit counts attempts in a row at titles that stay. Where only
-          // titles that still wait are left, those it counted are gone: without
-          // this, a device whose titles come due one after another would be
-          // given up although each uninstall worked.
-          if (due.length === 0 && !inFlight && attempts > 0) uninstallRemediationAttempts = 0;
           const remediationDecision = shouldQueueAutoRemediation({
             violations: armedUnauthorized,
             violationType: 'unauthorized',

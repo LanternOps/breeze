@@ -54,6 +54,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
@@ -341,6 +342,12 @@ describe('processScanPolicies — generated-policy repair sweep', () => {
 
   it('a failing sweep never blocks the compliance scan', async () => {
     repairMock.mockRejectedValueOnce(new Error('sweep down'));
+    dbSelectMock.mockImplementationOnce(() => ({ from: () => ({ where: async () => [] }) }));
+    await expect(processScanPolicies()).resolves.toEqual({ queued: 0 });
+  });
+
+  it('nor does a failing mark of the policies that are off', async () => {
+    markInactiveMock.mockRejectedValueOnce(new Error('mark down'));
     dbSelectMock.mockImplementationOnce(() => ({ from: () => ({ where: async () => [] }) }));
     await expect(processScanPolicies()).resolves.toEqual({ queued: 0 });
   });

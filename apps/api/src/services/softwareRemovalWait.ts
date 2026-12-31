@@ -43,6 +43,17 @@ export function earliestWaitStart(violations: readonly SoftwarePolicyViolation[]
 }
 
 /**
+ * Whether the wait of one of these due titles ended after the last attempt on
+ * the device, and no longer ago than `withinHours`. No attempt was made at such
+ * a title yet. Without a waiting time no title comes due after another.
+ */
+export function cameDueSince(due: readonly SoftwarePolicyViolation[], wait: RemovalWait, lastAttemptAt: Date | null, withinHours: number, now: Date): boolean {
+  if (wait.gracePeriodHours === 0 || !lastAttemptAt) return false;
+  const after = Math.max(lastAttemptAt.getTime(), now.getTime() - withinHours * HOUR_MS);
+  return due.some((violation) => removalDueAt(violation, wait, now).getTime() > after);
+}
+
+/**
  * The force of a policy on a device as a compliance pass leaves it, from the
  * stored row (undefined: none yet) and the moment the pass read its devices.
  * `upsertSoftwareComplianceStatuses` writes the same in SQL. A row that was

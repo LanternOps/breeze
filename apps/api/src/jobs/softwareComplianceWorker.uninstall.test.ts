@@ -439,17 +439,31 @@ describe('processCheckPolicy: each title waits for itself (#15435)', () => {
     expect((await runPass()).remediationQueued).toBe(0);
   });
 
-  it('titles that only wait do not keep the attempts of one that is gone', async () => {
-    primePass({ policy: policy(ago(1)), inventory: [GAME], existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus: 'completed', uninstallRemediationAttempts: 4 } });
-    await runPass();
+  it.each([['failed', 4], ['completed', 4], ['gave_up', 5]])('a title that came due after the last attempt has all its attempts, on a device that is %s', async (remediationStatus, attempts) => {
+    // The other title was tried 10 hours ago; this one came due an hour ago.
+    primePass({
+      policy: policy(ago(25)), inventory: [GAME, UNWANTED],
+      existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus, uninstallRemediationAttempts: attempts, lastRemediationAttempt: new Date(ago(10)) },
+    });
+    expect((await runPass()).remediationQueued).toBe(1);
     expect(upserted().uninstallRemediationAttempts).toBe(0);
+    expect(upserted().remediationStatus).not.toBe('gave_up');
+  });
+
+  it('a title that was due at the last attempt has no new ones', async () => {
+    primePass({
+      policy: policy(ago(40)), inventory: [GAME],
+      existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus: 'failed', uninstallRemediationAttempts: 5, lastRemediationAttempt: new Date(ago(10)) },
+    });
+    expect((await runPass()).remediationQueued).toBe(0);
+    expect(upserted().remediationStatus).toBe('gave_up');
   });
 
   it.each([
     ['a due one is left', [GAME, UNWANTED], 'failed', 4],
     ['the last uninstall is on its way', [GAME], 'pending', 4],
     ['the device was given up', [GAME], 'gave_up', 5],
-  ])('they do keep them while %s', async (_what, inventory, remediationStatus, attempts) => {
+  ])('a title that still waits leaves the counter alone while %s', async (_what, inventory, remediationStatus, attempts) => {
     primePass({ policy: policy(ago(1)), inventory, existing: { violations: BOTH_FOUND_LONG_AGO, remediationStatus, uninstallRemediationAttempts: attempts } });
     await runPass();
     expect(upserted().uninstallRemediationAttempts).toBeUndefined();

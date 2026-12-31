@@ -279,7 +279,9 @@ async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?
     .from(softwarePolicies)
     .where(and(...conditions))
     .limit(1);
-  const [policy] = options?.forUpdate ? await query.for('update') : await query;
+  // Saves wait for each other. A worker's audit, which refers to the policy, does
+  // not wait for them: it may hold the status row that the save needs next (#15435).
+  const [policy] = options?.forUpdate ? await query.for('no key update') : await query;
 
   return policy ?? null;
 }

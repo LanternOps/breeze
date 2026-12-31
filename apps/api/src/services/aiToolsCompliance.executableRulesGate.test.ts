@@ -355,6 +355,6 @@ describe('manage_software_policy update — the gate and the write judge one loc
     }, makeAuth()));
 
     expect(result.success).toBe(true);
-    expect(locks).toEqual(['update']);
+    expect(locks).toEqual(['no key update']);
   });
 });

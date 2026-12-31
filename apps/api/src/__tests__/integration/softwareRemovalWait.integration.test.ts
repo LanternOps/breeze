@@ -13,7 +13,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
@@ -23,6 +23,7 @@ import {
   softwareComplianceStatus,
   softwareInventory,
   softwarePolicies,
+  softwarePolicyAudit,
   type SoftwarePolicyRulesDefinition,
   type SoftwarePolicyViolation,
 } from '../../db/schema';
@@ -343,6 +344,20 @@ describe('passes at the same time', () => {
     expect(rows).toHaveLength(13);
     expect(rows.every((row) => row.out !== null)).toBe(true);
   });
+
+  it('a switch-off waits for a job that holds a status row, and the job writes its audit meanwhile', async () => {
+    const policyId = await dueTitle();
+    let saved: Promise<void> | undefined;
+    await asSystem(async () => {
+      await db.update(softwareComplianceStatus).set({ remediationStatus: 'in_progress' }).where(eq(softwareComplianceStatus.policyId, policyId));
+      saved = runOutsideDbContext(() => save(policyId, { isActive: false }));
+      // Long enough for the save to hold the policy and wait for the row.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await db.insert(softwarePolicyAudit).values({ orgId, policyId, deviceId, action: 'test', actor: 'system' });
+    });
+    await saved;
+    expect((await rowOf(policyId))!.outOfForceAt).toEqual(expect.any(Date));
+  });
 });
 
 describe('only the titles whose wait is over are removed', () => {
@@ -359,15 +374,16 @@ describe('only the titles whose wait is over are removed', () => {
     expect(await removed()).toEqual(['Toolbar']);
     expect((await rowOf(policyId))!.uninstallRemediationAttempts).toBe(1);
 
-    // The device reports: Toolbar is gone. Nothing is due, and the attempts of Toolbar are over.
+    // The device reports: Toolbar is gone, and it took attempts. Nothing is due yet.
     await getTestDb().delete(softwareInventory).where(eq(softwareInventory.name, 'Toolbar'));
     await getTestDb().update(deviceCommands).set({ status: 'completed' });
-    await getTestDb().update(softwareComplianceStatus).set({ remediationStatus: 'completed', lastRemediationAttempt: hoursAgo(1) });
+    await getTestDb().update(softwareComplianceStatus).set({ remediationStatus: 'completed', lastRemediationAttempt: hoursAgo(5), uninstallRemediationAttempts: 5 });
     expect((await pass(policyId)).remediationQueued).toBe(0);
-    expect((await rowOf(policyId))!.uninstallRemediationAttempts).toBe(0);
+    expect((await rowOf(policyId))!.remediationStatus, 'its attempts are used up').toBe('gave_up');
     await age(policyId, GRACE + 1);
-    expect((await pass(policyId)).remediationQueued).toBe(1);
+    expect((await pass(policyId)).remediationQueued, 'Game came due after them').toBe(1);
     await job(policyId);
+    expect((await rowOf(policyId))!.uninstallRemediationAttempts).toBe(1);
     expect(await removed()).toEqual(['Game', 'Toolbar']);
   });
 

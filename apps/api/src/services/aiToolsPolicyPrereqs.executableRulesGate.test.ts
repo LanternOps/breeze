@@ -164,7 +164,7 @@ describe('manage_software_policies update — executable-rules check', () => {
     mockUpdate();
     const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, isActive: true }, makeOrgAuth()));
     expect(out.error).toBe(EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE);
-    expect(lockSpy).toHaveBeenCalledWith('update');
+    expect(lockSpy).toHaveBeenCalledWith('no key update');
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -208,7 +208,7 @@ describe('manage_software_policies update — the gate and the write judge one l
       action: 'update', policyId: POLICY_ID, rules: { software: [{ name: '7-Zip' }] },
     }, makeOrgAuth()));
     expect(out.error).toBeUndefined();
-    expect(locks).toEqual(['update']);
+    expect(locks).toEqual(['no key update']);
   });
 });
 

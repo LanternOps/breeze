@@ -323,7 +323,7 @@ describe('software policy executable[] rules require pam.manage_policy', () => {
     });
 
     expect(res.status).toBe(403);
-    expect(lockSpy).toHaveBeenCalledWith('update');
+    expect(lockSpy).toHaveBeenCalledWith('no key update');
     expect(db.transaction).not.toHaveBeenCalled();
   });
 

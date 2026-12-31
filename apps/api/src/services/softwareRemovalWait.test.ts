@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SoftwarePolicyViolation } from '../db/schema';
-import { dueForRemoval, earliestWaitStart, forceAfterPass, removalDueAt } from './softwareRemovalWait';
+import { cameDueSince, dueForRemoval, earliestWaitStart, forceAfterPass, removalDueAt } from './softwareRemovalWait';
 
 const NOW = new Date('2027-03-10T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -136,5 +136,20 @@ describe('forceAfterPass', () => {
     for (const outOfForceAt of [decidedAt, NOW]) {
       expect(forceAfterPass({ inForceSince: hoursAgo(9), outOfForceAt }, decidedAt).inForce).toBe(false);
     }
+  });
+});
+
+describe('cameDueSince', () => {
+  const app = finding('App', { since: hoursAgo(30).toISOString() }); // due 6 hours ago
+  it('is true for a title that came due after the last attempt', () => {
+    expect(cameDueSince([app], wait(), hoursAgo(7), 100, NOW)).toBe(true);
+    expect(cameDueSince([finding('Old'), app], wait(), hoursAgo(7), 100, NOW)).toBe(true);
+  });
+  it('is false for one that was due then, that came due too long ago, or without an attempt or a waiting time', () => {
+    expect(cameDueSince([app], wait(), hoursAgo(6), 100, NOW)).toBe(false);
+    expect(cameDueSince([app], wait(), hoursAgo(7), 5, NOW)).toBe(false);
+    expect(cameDueSince([app], wait(), null, 100, NOW)).toBe(false);
+    expect(cameDueSince([app], wait(null, 0), hoursAgo(31), 100, NOW)).toBe(false);
+    expect(cameDueSince([], wait(), hoursAgo(7), 100, NOW)).toBe(false);
   });
 });

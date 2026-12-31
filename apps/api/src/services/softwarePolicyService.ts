@@ -1000,7 +1000,9 @@ export async function upsertSoftwareComplianceStatuses(
  *
  * Every path that locks many rows of a policy takes them in id order in one
  * statement (services/softwareComplianceRowLock.ts), so a pass, a scan and a
- * save that switches the policy off wait for each other and never deadlock.
+ * save that switches the policy off wait for each other. A job or a pass that
+ * holds rows still writes audits and rows that refer to the policy: the saves
+ * lock the policy FOR NO KEY UPDATE, which lets those through.
  */
 export async function settlePolicyForce(input: {
   policyId: string;
@@ -1050,7 +1052,8 @@ async function markOutOfForce(executor: Pick<SoftwarePolicyTx, 'select' | 'updat
 
 /**
  * A save switched the policy off: it is out of force on every device. Call it
- * in the save's transaction, after the uninstalls are cancelled.
+ * in the save's transaction, after the uninstalls are cancelled. It waits for
+ * rows, so the save must not hold the policy FOR UPDATE (settlePolicyForce).
  */
 export async function markPolicyOutOfForce(tx: Pick<SoftwarePolicyTx, 'select' | 'update'>, policyId: string): Promise<void> {
   await markOutOfForce(tx, eq(softwareComplianceStatus.policyId, policyId));
