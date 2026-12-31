@@ -123,11 +123,11 @@ export const resolveAlertRules: CustomMergeExecutor = async (loser, survivor) =>
   // A flow's published version cannot be changed, so the operator has to; the
   // draft and the version that runs may each name the rule.
   const flows = (await dbModule.db.execute(sql`
-    SELECT DISTINCT f.name, m.kept FROM flows f
+    SELECT DISTINCT f.name, m.kept, f.archived_at IS NOT NULL AS archived FROM flows f
       LEFT JOIN flow_versions v ON v.flow_id = f.id AND v.publication_seq = f.enabled_publication_seq
       JOIN ${map} ON f.definition::text LIKE '%' || m.folded::text || '%' OR v.definition::text LIKE '%' || m.folded::text || '%'
      WHERE f.org_id IN (${uuid(loser)}, ${uuid(survivor)}) OR f.partner_id = ${partnerWide} ORDER BY f.name`,
-  )) as unknown as Array<{ name: string; kept: string }>;
+  )) as unknown as Array<{ name: string; kept: string; archived: boolean }>;
   const ruleName = new Map(pairs.map((p) => [p.kept, p.name]));
   return {
     moved: 0,
@@ -139,7 +139,7 @@ export const resolveAlertRules: CustomMergeExecutor = async (loser, survivor) =>
         ? [`alert_rules: one organization had these built-in alert rules on and the other off; they are now switched off in the surviving organization: ${off.join(', ')} — switch them on again if you want these alerts`]
         : []),
       ...(flows.length > 0
-        ? [`flows: these filter on an alert rule that was combined and no longer match it: ${flows.map((f) => `${f.name} (set the alert rule to ${ruleName.get(f.kept)}, ${f.kept})`).join('; ')} — change them and publish again`]
+        ? [`flows: these filter on an alert rule that was combined and no longer match it: ${flows.map((f) => `${f.name} (${f.archived ? 'archived, unarchive it first; ' : ''}set the alert rule to ${ruleName.get(f.kept)}, ${f.kept})`).join('; ')} — change them and publish again`]
         : []),
     ],
   };

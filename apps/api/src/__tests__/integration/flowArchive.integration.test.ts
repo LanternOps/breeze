@@ -144,11 +144,13 @@ describe('archive and unarchive', () => {
     expect(await rowOf(id)).toEqual(before);
     expect(await call(e.token, 'POST', `/${id}/unarchive`)).toEqual({ status: 200, body: { ok: true, changed: false, archivedAt: null } });
 
+    expect((await call(e.token, 'POST', `/${id}/enable`, { expectedVersion: 1, preApprovedStepIds: [] })).status).toBe(200);
+    // The later enable's audit row is there, so one from a repeat would be too.
+    await audits(id, 'flow.enable', 2);
+
     // One audit row for each change, none for the repeats.
     expect(await audits(id, 'flow.archive', 1)).toMatchObject([{ orgId: e.organization.id, actorId: e.user.id, resourceType: 'flow', details: { previousStatus: 'disabled' } }]);
     expect(await audits(id, 'flow.unarchive', 1)).toHaveLength(1);
-
-    expect((await call(e.token, 'POST', `/${id}/enable`, { expectedVersion: 1, preApprovedStepIds: [] })).status).toBe(200);
   });
 
   it('a paused flow is flow_not_disabled', async () => {

@@ -326,6 +326,17 @@ describe('merging organizations with built-in alert rules', () => {
       .toEqual(where === 'earlier' ? [] : [expect.stringContaining(`F (set the alert rule to ${PATCH}, ${kept})`)]);
   }, 60_000);
 
+  it('an archived flow that names the rule is marked: it cannot be changed before it is unarchived (#14905)', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    await getTestDb().execute(sql`
+      INSERT INTO flows (org_id, slug, name, definition, effective_tier, status, archived_at)
+      VALUES (${t.loser}, 'old_flow', 'Old', ${JSON.stringify({ triggers: [{ kind: 'event', filter: { ruleId: gone } }] })}::jsonb, 1, 'disabled', now())`);
+    const { warnings } = await t.merge();
+    expect(warnings.filter((w) => w.startsWith('flows: ')))
+      .toEqual([expect.stringContaining(`Old (archived, unarchive it first; set the alert rule to ${PATCH}, ${kept})`)]);
+  }, 60_000);
+
   it('the preview does not count a rule that is off already', async () => {
     const t = await seedPair();
     for (const id of await both(t, ensurePatchJobFailureRule)) await setRule(id, { isActive: false });
