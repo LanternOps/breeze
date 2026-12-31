@@ -154,3 +154,56 @@ Refs #14968, #14905
 
 https://claude.ai/code/session_01PmtbuujdbFrAVemMdWDnk9
 ```
+
+## Round 2
+
+All four points are done, in two commits on `fix/patch-jobs-from-the-server` (tip `9c5aa9c7`). None turned out to be wrong in the code. No pull request.
+
+| point | what changed | which test shows it |
+|---|---|---|
+| 1. A restart soon after the update | The comparison moved into one function, `restartAfter` in the new `services/patchJobRestart.ts`. By the heartbeat a start counts from one minute after the result (`UPTIME_LAG_MS`, now exported from `bootReading.ts`). Only a reported start without such a heartbeat keeps the five minutes. With both, the heartbeat decides; the reported time of the same start is shown. | `patchJobReads.integration.test.ts`: "two minutes after it counts by the heartbeat, with and without a reported start, and 30 seconds after does not", and "two minutes after it does not count by a reported start alone, and six minutes after does". The same rules in `patchJobRestart.test.ts`. |
+| 2. An uptime without its time | It says nothing now: `restartedAt` is `null` and the row waits. An uptime from before a reconnect is still read at its heartbeat. | Same files: "is not known from an uptime without the time of its heartbeat", "is not claimed by an uptime from before the device came back", and "is never made by a later contact without an uptime". |
+| 3. A page asked for before the job was read again | The load itself reads that page once more, at once, for each new read of the job. The older counts are not handed on. If the second read fails, the rows of the first stay under the notice, and the next poll tries again. `onBehind` is gone. | `PatchJobDetail.test.tsx`: "a page that comes after the job ended but was asked for before is read again at once, and only once" (replaces the test that accepted the wait), and "when that second read fails, the rows of the first stay under a notice, without their older counts". |
+| 4. Search with `%`, `_` and a backslash | Tests only; the search was right already. | `patchJobReads.integration.test.ts`: "finds only the names that contain …", three cases. |
+
+**Three details**
+- When the clock of the device is behind, its reported time can lie before the result although the heartbeat shows a restart after it. Then the time of the heartbeat is shown.
+- The restart rule has its own file because the route schemas read constants from `patchJobResultRows.ts`, and would otherwise load the database schema with them.
+- The sentence on the 5 minutes in `patch-management.mdx` was corrected, with its entry in `docsIndex.json`.
+
+**Seen red**
+- Points 1 and 2: the two new route tests failed on the old code, one because the restart after two minutes was not told, one because a restart was told without the time of a heartbeat. The unit tests were written for the new function and did not run against the old one.
+- "Two minutes does not count by a reported start alone, six does" and the reconnect tests passed on the old code too: they guard what was to stay.
+- Point 3: both tests failed on the old code, one with the old rows still there, one without the notice.
+- Point 4: the tests passed at once. With the escaping taken out for a moment, all three failed.
+
+**What ran**
+
+| check | result |
+|---|---|
+| Integration tests named `patchJob…` and `siteRestrictedPatchJobs…` | 81 passed, 7 files (35 of them in `patchJobReads`) |
+| `src/routes/patches/`, `src/services/patchJob*`, `src/services/oemUpdates`, docs route, `parkedFanout.contract` | 1,325 passed, 40 files |
+| Web: `components/patches`, `paletteEntries` and the other palette tests, `pageFilterFieldLabels`, and every web test that reads files from disk (193 of 193 files) | 5,477 passed, 1 todo, 256 files |
+| ESLint: all of the web source, and the changed API files | passed |
+| Web type check (`astro check`) | 0 errors |
+| API source type check | passed |
+| Type check of the three API test files changed in this round | passed |
+
+**What did not run in this round**
+- The type check of all API tests (it does not fit in the memory here), `pnpm pre-pr` as a whole, and the full set of API contract tests. The counts for those above are from round 1.
+- No second review and no new look in a browser.
+
+**Sentences that are different now**
+
+"Pull request text":
+- Instead of "`restartedAt` is worked out while reading, from the uptime of the last heartbeat or the start that the device reported. A start within 5 minutes of the result is not counted. Nothing new is stored.": "`restartedAt` is worked out while reading. The uptime of the last heartbeat decides, from one minute after the result. Without the time of a heartbeat the start that the device reported counts, from 5 minutes after the result, because the clock of the device can differ. Nothing new is stored."
+- Instead of "New route tests on a real database: 30 passed.": "New route tests on a real database: 35 passed."
+- Instead of "Of the API tests only the four files changed here were typechecked.": "Of the API tests only the five files changed here were typechecked."
+- Instead of "The new tests were seen to fail on the code before the change.": "The tests of new behaviour were seen to fail on the code before the change."
+
+"Release note": no change.
+
+"Decisions for the owner":
+- 1 is settled: the heartbeat decides where its time is known, then the reported start. An uptime without its time is not used any more, so a contact alone never claims a restart. A device that sends neither waits.
+- 2 is settled: the five minutes stay only for a reported start that nothing else confirms.
+- 3 to 8: no change.
