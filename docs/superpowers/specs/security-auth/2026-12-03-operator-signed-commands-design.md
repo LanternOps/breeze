@@ -137,16 +137,24 @@ records that primitive next to each type, and a type whose handler changes gets 
     sync after a backup starts on the device (`autoSyncToVault`), inside an approved `backup_run` and
     with the vault path and retention count set by `vault_configure` (also Tier A), so scheduled
     backups need no extra approval.
+  - Service start: `start_service` and `restart_service`. Starting a stopped service can open remote
+    access (`sshd`, for example), and a restart also starts a service that was stopped.
+  - Web requests that can change something: `network_http_check` and `network_http_check_guarded`
+    with any method except `GET` and `HEAD`. The agent sends the method that the payload names
+    (`agent/internal/heartbeat/handlers_monitor.go`), so a `POST` or `PUT` could change another
+    device on the customer's network. The tier table reads the payload's method for these two types:
+    no method means `GET`, and any value that is not exactly `GET` or `HEAD` is Tier A.
   - Time: `time_apply_policy`, `time_set_timezone`, `time_resync` (the clock protects expiry, §3).
 - **Tier B, unsigned in v1 (availability only):** reboot/shutdown/lock family (including
-  `reboot_safe_mode`), start/stop/restart service, kill process, `support_end`,
-  cancel commands. Availability here means the device or a service stops, restarts or
-  runs without something; a Tier B handler never alters, moves, destroys or sends data. Stated
-  limit: stopping a service, killing a process or booting to safe mode can switch off security tools
-  for a while; it cannot run code or install anything in their place. None of these stores a lasting
-  setting: the agent clears the safe-mode boot flag when it starts in safe mode.
-- **Tier C, unsigned:** reads and telemetry. Reads of secrets (for example
-  `encryption_collect_keys`) stay Tier C in v1, with the other confidentiality reads (Non-goals).
+  `reboot_safe_mode`), `stop_service`, kill process, `support_end`, cancel commands. Availability
+  here means the device restarts, or a service or process stops; a Tier B handler never alters,
+  moves, destroys or sends data. Stated limit: stopping a service, killing a process or booting to
+  safe mode can switch off security tools for a while; it cannot run code or install anything in
+  their place. None of these stores a lasting setting: the agent clears the safe-mode boot flag when
+  it starts in safe mode.
+- **Tier C, unsigned:** reads and telemetry, including the two HTTP checks with `GET` or `HEAD`.
+  Reads of secrets (for example `encryption_collect_keys`) stay Tier C in v1, with the other
+  confidentiality reads (Non-goals).
 
 The plan finalizes the list by walking the registry; when unsure, Tier A.
 
@@ -164,7 +172,7 @@ field without a row, and an unknown key is Tier A. Placement by the same rule as
 | `backup_server_url` | Tier A: a destination the server chooses |
 | `uacInterceptionEnabled`, `manageRemoteManagement`, `helperEnabled`, `helperSettings` | Tier A until the plan has reviewed each applier |
 | `rebind`, `containment`, `upgradeTo`, `helperUpgradeTo`, `watchdogUpgradeTo` | Tier A: identity, containment (§6) and binaries (§4) |
-| `monitoring_settings` | Tier B: its strongest action is the restart of a stopped service |
+| `monitoring_settings` | Tier A when any watch has `auto_restart` on, because the server chooses the name of the service that is started. Without it, none: chooses what the agent watches |
 | `hardware_monitoring_settings`, `event_log_settings`, `warranty_settings`, `workload_inventory_settings`, `policy_registry_state_probes`, `policy_config_state_probes` | None: choose what the agent collects |
 
 The plan places the remaining keys and fields the same way; until a row exists, the test fails.
@@ -526,6 +534,11 @@ field (§1), before they change anything. Steps:
    payload, the bound values the type has (§3, binding table), expiry against the high-water time
    and the local clock, and expiry not too far ahead (§3). A bound value that is known only during
    the work (an object URL, a manifest) is checked there, before its bytes are used.
+   For a rule, also check the signed `scope`, because the server chooses which rule it attaches:
+   `org:<id>` must equal the device's own `orgId`, and `devices:` must list the device's own
+   `deviceId` with its hostname. The IDs come from the device pin (§2), which the server cannot
+   change without an approval, and the hostname from the device itself. A rule whose scope does not
+   cover the device is refused. This applies to rules for heartbeat settings too.
 5. Action: record `approvalId`; refuse reuse. Rule: refuse older `ruleEpoch`; honor `once`.
 6. `audit`: log + report, allow. `enforce`: refuse with `E_OPSIGN_*`.
 
@@ -549,7 +562,9 @@ open session; phase 2 adds an end-to-end session key bound in the envelope.
 - **No-human producers** in v1 that get rules: automations/scheduled scripts, patch scheduler,
   software deployment, backup scheduler, remediation scripts. Everything else (DR, offboarding, containment, fleet
   findings, AI/Wisp) creates a pending action approval for a human. AI/Wisp never holds a key.
-  A changed Tier A settings block (§1) creates a pending rule for an operator to sign.
+  A changed Tier A settings block (§1) creates a pending rule for an operator to sign. A network
+  monitor whose HTTP method is not `GET` or `HEAD` has no rule type in v1, so its checks are refused
+  under `enforce`; the monitor page says so.
 - **Web UI** (management only, no signing): bundle page (keys, roles, threshold, mode, fingerprint),
   pending approvals (approve on phone), rules with "stopped matching" status, refusals from audit.
 
@@ -611,9 +626,14 @@ keeps running (Goals 3 and 4).
      The camelCase spelling of the same block gives the same result.
    - Each row of the binding table has a case where the delivered value differs from the approved one:
      a backup payload without `storageIdentity`, a backup session for another bucket, a session with
-     the right identity whose object URL is on another bucket, a restore whose manifest has another digest, a Homebrew name with a tap, and a
-     short Homebrew name that resolves to a third-party tap.
-5. Standing rules + the five producers and the Tier A heartbeat settings.
+     the right identity whose object URL is on another bucket, a restore whose manifest has another
+     digest, a Homebrew name with a tap, and a short Homebrew name that resolves to a third-party tap.
+   - Both HTTP checks need no approval with `GET`, `HEAD` or no method; `POST` and `PUT` do.
+   - `monitoring_settings` needs a rule only when a watch has `auto_restart` on.
+5. Standing rules + the five producers and the Tier A heartbeat settings. Tests include a valid rule
+   signed for another organization, for another device ID, and for this device ID with another
+   hostname: each is reported (refused from wave 8), for a command and for a settings block. A rule
+   for the device's own organization, or for its own ID and hostname, passes.
 6. Web management UI, including audit reports and the block on `enforce` with fewer than two admin
    keys.
 7. Session starts.
