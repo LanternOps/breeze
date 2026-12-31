@@ -53,6 +53,7 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
 vi.mock('./softwareRemediationWorker', () => ({
+  isSoftwareRemediationQueued: vi.fn(async () => true),
   scheduleSoftwareRemediation: scheduleUninstallMock,
   scheduleSoftwareInstallRemediation: scheduleInstallMock,
 }));

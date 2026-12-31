@@ -8344,6 +8344,12 @@
       "removeOrg": "Remover {{name}}"
     }
   },
+  "inviteMail": {
+    "notSent": "E-mail não enviado",
+    "notSentHint": "O e-mail de convite não foi enviado. Reenvie o convite.",
+    "pending": "Enviando e-mail",
+    "pendingHint": "O e-mail de convite está a caminho ou será tentado novamente em breve."
+  },
   "userList": {
     "title": "Usuários",
     "description": "Gerencie acessos e funções.",

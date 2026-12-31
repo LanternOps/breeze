@@ -2639,6 +2639,7 @@
           "decommissioned": "Device is removed",
           "timeout": "Timed out after 30 minutes",
           "dispatchEnqueueFailed": "Never dispatched — queueing failed",
+          "notSentInTime": "Not sent in time — start it again if it is still needed",
           "maintenanceWindow": "Device is in a maintenance window"
         },
         "viewProgress": "View progress",
@@ -2718,6 +2719,16 @@
         "backToIncidents": "Back to incidents",
         "severity": "Severity",
         "assignedTo": "Assigned to",
+        "sourceFinding": {
+          "heading": "Started by",
+          "s1_threat": "SentinelOne threat",
+          "huntress_incident": "Huntress incident",
+          "edr_detection": "EDR detection",
+          "elsewhere": "It belongs to another organization than the one chosen. Choose that organization at the top of the page to open it.",
+          "unsure": "It is not certain which finding this is: none, or more than one, fits what the incident recorded.",
+          "showList": "Show the findings with this name",
+          "failed": "The finding could not be looked up"
+        },
         "dates": {
           "detected": "Detected",
           "contained": "Contained",
@@ -3640,7 +3651,8 @@
       "fixes": "fixes",
       "applications": "applications",
       "alerts": "alerts",
-      "deviceGroups": "device groups"
+      "deviceGroups": "device groups",
+      "virtualMachines": "virtual machines"
     }
   },
   "filterBar": {

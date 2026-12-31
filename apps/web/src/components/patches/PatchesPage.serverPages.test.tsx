@@ -344,8 +344,9 @@ describe('ticks over several pages', () => {
     if (confirm) fireEvent.click(confirm);
     await waitFor(() => expect(within(table()!).getByTestId('patch-row-0002-approval')).toHaveTextContent('Declined'));
     await release();
+    // Enabled again only when the answer has been worked in, however slow the machine is.
+    await waitFor(() => expect(screen.getByTestId('patch-select-all-matching')).toBeEnabled());
     expect(screen.getByText('1 selected')).toBeInTheDocument();
-    expect(screen.getByTestId('patch-select-all-matching')).toBeEnabled();
   });
 
   it('"all matching" of a list that was left ticks nothing in the next one', async () => {
