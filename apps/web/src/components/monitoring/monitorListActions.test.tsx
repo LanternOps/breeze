@@ -12,7 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const rows: MonitorRow[] = [
-  { id: 'm-1', name: 'Disk usage', kind: 'disk', severity: 'high', enabled: true, orgId: 'org-1', partnerId: null },
+  { id: 'm-1', name: 'Disk usage', kind: 'disk', severity: 'high', enabled: true, orgId: 'org-1', partnerId: null, attachmentCount: 1 },
 ];
 
 function setup() {

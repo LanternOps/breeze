@@ -14,6 +14,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { EmptyState } from '../shared/EmptyState';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
@@ -29,7 +30,8 @@ import { TabIntro } from '../shared/TabIntro';
 import RecommendedMonitors from './RecommendedMonitors';
 import MonitorFilterBar from './MonitorFilterBar';
 import MonitorPoliciesDialog from './MonitorPoliciesDialog';
-import { useMonitorListActions, type MonitorRow } from './monitorListActions';
+import { asksBeforeDisable, useMonitorListActions, type MonitorRow } from './monitorListActions';
+import { MONITORS_LIST, rememberMonitorsList } from './monitorsListAddress';
 import { hashAcrossOrgSwitch, hashForView, matchesMonitor, monitorFilterSupports, viewFromHash, type MonitorsView } from './monitorFilterQuery';
 import { useMonitorQuery } from './useMonitorQuery';
 import { useRowWrites } from './useRowWrites';
@@ -66,9 +68,24 @@ export default function MonitorsListPage() {
   const namesFailed = useOrgStore((s) => s.organizationsFailure) !== null;
   const canWrite = can('alerts', 'write');
   // A monitor for all organizations takes partner-wide access on top.
+  const userId = useAuthStore((s) => s.user?.id);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const showView = (next: MonitorsView) => { window.location.hash = hashForView(window.location.hash, next); };
   useEffect(() => keepHashAcrossOrgSwitch(() => hashAcrossOrgSwitch(window.location.hash)), []);
+  // The way back from a monitor opens this list as it was last shown.
+  useEffect(() => {
+    const remember = () => {
+      // The address of the page that follows is not the list's.
+      if (window.location.pathname.replace(/\/$/, '') === MONITORS_LIST) rememberMonitorsList(userId, currentOrgId, window.location.hash);
+    };
+    remember();
+    window.addEventListener('hashchange', remember);
+    window.addEventListener(URL_CHANGE_EVENT, remember);
+    return () => {
+      window.removeEventListener('hashchange', remember);
+      window.removeEventListener(URL_CHANGE_EVENT, remember);
+    };
+  }, [userId, currentOrgId]);
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -179,7 +196,6 @@ export default function MonitorsListPage() {
   const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', [rows, error, busy], FOCUS_FALLBACKS);
   const handleToggleEnabled = async (row: MonitorRow) => {
     if (!begin(row.id)) return;
-    holdSwitchFocus(row.id);
     try {
       await runAction({
         request: () =>
@@ -208,6 +224,13 @@ export default function MonitorsListPage() {
     }
   };
 
+  const pressSwitch = (row: MonitorRow) => {
+    // Before the question: then the focus is in its dialog.
+    holdSwitchFocus(row.id);
+    if (row.enabled && asksBeforeDisable(row)) askDisable(row, () => void handleToggleEnabled(row));
+    else void handleToggleEnabled(row);
+  };
+
   const renderName = (row: MonitorRow) => (
     <a href={`/alerts/monitors/${encodeURIComponent(row.id)}`} className={ENTITY_LINK_CLASS}>{row.name}</a>
   );
@@ -229,7 +252,7 @@ export default function MonitorsListPage() {
   const renderEnabledToggle = (row: MonitorRow) => (
     <Switch
       checked={row.enabled}
-      onToggle={() => void handleToggleEnabled(row)}
+      onToggle={() => pressSwitch(row)}
       testId={`monitors-list-enabled-${row.id}`}
       ariaLabel={t('monitoring:list.toggleEnabled', { name: row.name })}
       disabled={busy.has(row.id) || !canWrite || (row.partnerId !== null && !canManagePartnerWide)}
@@ -240,7 +263,7 @@ export default function MonitorsListPage() {
   );
 
   const refresh = useCallback(() => void fetchMonitors(), [fetchMonitors]);
-  const { actions, element } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
+  const { actions, element, askDisable } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
 
   const columns = useMemo<ListColumn<MonitorRow>[]>(
     () => [

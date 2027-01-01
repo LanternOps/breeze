@@ -72,6 +72,9 @@ import { formatNumber } from '../../lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
+import { Switch } from '../shared/Switch';
+import { asksBeforeDisable, DisableMonitorsQuestion, type AskedMonitor } from './monitorListActions';
+import { MONITORS_LIST, monitorsListAddress } from './monitorsListAddress';
 import { usePageItemName } from '../layout/usePageItemName';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -410,6 +413,16 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const { can } = usePermissions();
   const canWrite = can('alerts', 'write');
 
+  // The list the person came from, with its view, filter and page.
+  const userId = useAuthStore((s) => s.user?.id);
+  const [listAddress, setListAddress] = useState(MONITORS_LIST);
+  useEffect(() => setListAddress(monitorsListAddress(userId, currentOrgId)), [userId, currentOrgId]);
+
+  // On or off is not a field of the form: the switch writes it at once, and Save leaves it alone.
+  const [enabled, setEnabled] = useState(true);
+  const [switching, setSwitching] = useState(false);
+  const [askedOff, setAskedOff] = useState<AskedMonitor | null>(null);
+
   const watchKind = watch('kind');
   const watchSeverity = watch('severity');
   const watchAiAgentId = watch('aiAgentId');
@@ -534,9 +547,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     }
   }, []);
 
-  // `keepEdits` leaves the form fields alone: Retry after a failed reload must
-  // not replace what was typed since.
-  const fetchMonitor = useCallback(async ({ keepEdits = false }: { keepEdits?: boolean } = {}) => {
+  const fetchMonitor = useCallback(async () => {
     if (isNew || !monitorId) return;
     try {
       setLoading(true);
@@ -558,8 +569,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       setMonitorPartnerId(typeof monitor.partnerId === 'string' ? monitor.partnerId : null);
       setLoadedName(typeof monitor.name === 'string' ? monitor.name : undefined);
       setLoadedPsaBoardId(typeof monitor.psaBoardId === 'number' ? monitor.psaBoardId : null);
+      setEnabled(monitor.enabled ?? true);
       setHasRead(true);
-      if (keepEdits) return;
       const storedRecovery = monitor.autoResolveConditions ?? null;
       const recoveryIsKindShaped = isKindShapedRecoveryCondition(monitor.kind, storedRecovery);
       reset({
@@ -740,7 +751,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         name: values.name,
         description: values.description || undefined,
         kind: values.kind,
-        enabled: values.enabled,
+        ...(isNew ? { enabled: values.enabled } : {}),
         condition: values.condition,
         severity: values.severity,
         cooldownMinutes: values.cooldownMinutes,
@@ -803,7 +814,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       } else {
         // What was submitted is stored now, so "unsaved" means edits after this.
         reset(values);
-        void fetchMonitor();
+        setLeaveTo(listAddress);
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -824,7 +835,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         successMessage: t('monitoring:editor.deleted'),
         onUnauthorized: UNAUTHORIZED,
       });
-      setLeaveTo('/alerts/monitors');
+      setLeaveTo(listAddress);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('monitoring:editor.errors.delete'));
@@ -833,6 +844,30 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       setDeleting(false);
       setConfirmingDelete(false);
     }
+  };
+
+  const handleSwitch = async (next: boolean) => {
+    const name = loadedName ?? '';
+    setSwitching(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/monitor-definitions/${monitorId}`, { method: 'PATCH', body: JSON.stringify({ enabled: next }) }),
+        errorFallback: t('monitoring:list.errors.toggle'),
+        successMessage: next ? t('monitoring:list.switchedOn', { name }) : t('monitoring:list.switchedOff', { name }),
+        onUnauthorized: UNAUTHORIZED,
+      });
+      setEnabled(next);
+    } catch (err) {
+      handleActionError(err, t('monitoring:list.errors.toggle'));
+    } finally {
+      setSwitching(false);
+      setAskedOff(null);
+    }
+  };
+  const pressSwitch = () => {
+    const monitor = { name: loadedName ?? '', attachmentCount: attachmentsFailed ? null : attachments.length };
+    if (enabled && asksBeforeDisable(monitor)) setAskedOff(monitor);
+    else void handleSwitch(!enabled);
   };
 
   const handleDetach = async (attachmentId: string) => {
@@ -933,7 +968,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       <div className="space-y-6">
         <Breadcrumbs
           items={[
-            { label: t('monitoring:editor.breadcrumb.monitors'), href: '/alerts/monitors' },
+            { label: t('monitoring:editor.breadcrumb.monitors'), href: listAddress },
             { label: t('monitoring:editor.titleEdit') },
           ]}
         />
@@ -967,7 +1002,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       <div className="space-y-6" data-testid="monitor-editor">
         <Breadcrumbs
           items={[
-            { label: t('monitoring:editor.breadcrumb.monitors'), href: '/alerts/monitors' },
+            { label: t('monitoring:editor.breadcrumb.monitors'), href: listAddress },
             { label: isNew ? t('monitoring:editor.breadcrumb.new') : watch('name') || t('monitoring:editor.titleEdit') },
           ]}
         />
@@ -978,14 +1013,31 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             {builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
           </>}
           actions={!isNew && (
-            <button
-              type="button"
-              data-testid="monitor-editor-test-open"
-              onClick={handleOpenTest}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-            >
-              {t('monitoring:editor.actions.test')}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <span data-testid="monitor-editor-enabled-state" className="text-sm font-medium">
+                  {enabled ? t('common:states.enabled') : t('common:states.disabled')}
+                </span>
+                <Switch
+                  checked={enabled}
+                  onToggle={pressSwitch}
+                  testId="monitor-editor-enabled"
+                  ariaLabel={t('monitoring:list.toggleEnabled', { name: loadedName ?? '' })}
+                  disabled={switching || saving || !canWrite || (monitorPartnerId !== null && !canManagePartnerWide)}
+                  title={!canWrite
+                    ? t('monitoring:list.readOnly')
+                    : monitorPartnerId !== null && !canManagePartnerWide ? t('monitoring:lifecycleDefaults.readOnly') : undefined}
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="monitor-editor-test-open"
+                onClick={handleOpenTest}
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {t('monitoring:editor.actions.test')}
+              </button>
+            </div>
           )}
         />
 
@@ -1073,28 +1125,6 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           </div>
         )}
 
-        {loadFailure && (
-          <div
-            role="alert"
-            data-testid="monitor-editor-reload-failed"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          >
-            <span>
-              {loadFailure === 'notFound' && `${t('monitoring:editor.load.notFound')} `}
-              {loadFailure === 'noAccess' && `${t('monitoring:editor.load.noAccess')} `}
-              {t('monitoring:editor.load.reloadFailed')}
-            </span>
-            <button
-              type="button"
-              data-testid="monitor-editor-reload-retry"
-              onClick={() => void fetchMonitor({ keepEdits: isDirty })}
-              className="font-medium underline"
-            >
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
-
         {error && (
           <div data-testid="monitor-editor-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
@@ -1103,7 +1133,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
         <form onSubmit={handleSubmit(onSubmit)} className="rounded-lg border bg-card p-6 shadow-xs">
           {/* No input while a save runs: the reload that follows would overwrite it. */}
-          <fieldset disabled={saving} className="min-w-0 space-y-6">
+          {/* Saved, and on the way to the list: what was typed now would be lost. */}
+          <fieldset disabled={saving || (!isNew && leaveTo !== null)} className="min-w-0 space-y-6">
           {isNew && hydrated && isPartnerScope && (
             <fieldset className="space-y-2 rounded-md border p-4" data-testid="monitor-editor-owner-scope">
               <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
@@ -1561,6 +1592,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             ) : (
               <span />
             )}
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+            <a
+              href={listAddress}
+              data-testid="monitor-editor-cancel"
+              className="flex h-11 items-center justify-center rounded-md border px-6 text-sm font-medium hover:bg-muted"
+            >
+              {t('common:actions.cancel')}
+            </a>
             <button
               type="submit"
               data-testid="monitor-editor-save"
@@ -1570,6 +1609,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             >
               {isLoading ? t('monitoring:editor.actions.saving') : t('monitoring:editor.actions.save')}
             </button>
+            </div>
           </div>
           </fieldset>
         </form>
@@ -1600,6 +1640,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           isLoading={detachRunning}
           dialogTestId="monitor-editor-detach-dialog"
           confirmTestId="monitor-editor-detach-confirm"
+        />
+
+        <DisableMonitorsQuestion
+          monitors={askedOff && [askedOff]}
+          onClose={() => setAskedOff(null)}
+          onConfirm={() => void handleSwitch(false)}
+          isLoading={switching}
+          testId="monitor-editor"
         />
 
         <ConfirmDialog
