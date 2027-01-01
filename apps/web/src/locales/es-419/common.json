@@ -3348,6 +3348,38 @@
     "cta": "Exigir MFA",
     "dismiss": "Descartar el recordatorio de la política de MFA por hoy"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verificación pendiente",
+      "restricted": "Cuenta restringida"
+    },
+    "unavailable": {
+      "remote_control": "El control remoto no está disponible temporalmente.",
+      "device_execute": "La ejecución de scripts no está disponible temporalmente.",
+      "installer_distribute": "La distribución de instaladores no está disponible temporalmente.",
+      "agent_enroll": "La inscripción de agentes no está disponible temporalmente.",
+      "custom_sending_domain": "El dominio de envío personalizado no está disponible temporalmente.",
+      "trust_page_publish": "La publicación del Centro de confianza no está disponible temporalmente."
+    },
+    "body": {
+      "pending": "El control remoto y la ejecución de scripts se habilitan cuando se liquide su primer pago con tarjeta (unas 24 horas) o cuando hayamos revisado su cuenta.",
+      "restricted": "Su cuenta está en revisión. Algunas funciones no están disponibles hasta que termine la revisión. Solicite una revisión o reserve una llamada y nos pondremos en contacto con usted."
+    },
+    "checklist": {
+      "label": "Lista de verificación",
+      "ageOk": "24 horas desde el registro",
+      "emailVerified": "Correo electrónico verificado",
+      "cardSettled": "Pago con tarjeta liquidado",
+      "complete": "completado",
+      "pending": "pendiente"
+    },
+    "requestReview": "Solicitar revisión",
+    "requestingReview": "Solicitando…",
+    "reviewRequested": "Revisión solicitada",
+    "requestFailed": "No se pudo solicitar la revisión",
+    "bookCall": "Reservar una llamada",
+    "dismiss": "Descartar el aviso de verificación"
+  },
   "inheritedField": {
     "inheritsFrom": "Hereda de {{source}}",
     "noneConfigured": "No hay {{source}} configurado",
@@ -3440,6 +3472,12 @@
     "title": "Esta sección falló",
     "description": "Un error de renderizado impidió mostrar esta página. Inténtalo de nuevo y, si sigue ocurriendo, incluye el mensaje de abajo al reportarlo.",
     "retry": "Intentar de nuevo"
+  },
+  "extensionHost": {
+    "unavailable": "Esta extensión no está disponible en este momento.",
+    "pageNotFound": "Página no encontrada",
+    "pageNotFoundHint": "Esta página de la extensión no existe o la extensión no está habilitada.",
+    "chooseOrganization": "Esta página de la extensión corresponde a una sola organización."
   },
   "featureLock": {
     "lockedLabel": "Bloqueado",

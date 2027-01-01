@@ -3348,6 +3348,38 @@
     "cta": "Require MFA",
     "dismiss": "Dismiss the MFA policy reminder for today"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verification pending",
+      "restricted": "Account restricted"
+    },
+    "unavailable": {
+      "remote_control": "Remote control is temporarily unavailable.",
+      "device_execute": "Script execution is temporarily unavailable.",
+      "installer_distribute": "Installer distribution is temporarily unavailable.",
+      "agent_enroll": "Agent enrollment is temporarily unavailable.",
+      "custom_sending_domain": "Custom sending domain is temporarily unavailable.",
+      "trust_page_publish": "Trust Center publishing is temporarily unavailable."
+    },
+    "body": {
+      "pending": "Remote control and script execution unlock after your first card payment settles (about 24 hours) or once we've reviewed your account.",
+      "restricted": "Your account is under review. Some features are unavailable until the review is complete. Request a review or book a call and we will follow up."
+    },
+    "checklist": {
+      "label": "Verification checklist",
+      "ageOk": "24 hours since signup",
+      "emailVerified": "Email verified",
+      "cardSettled": "Card payment settled",
+      "complete": "complete",
+      "pending": "pending"
+    },
+    "requestReview": "Request review",
+    "requestingReview": "Requesting…",
+    "reviewRequested": "Review requested",
+    "requestFailed": "Unable to request a review",
+    "bookCall": "Book a call",
+    "dismiss": "Dismiss verification notice"
+  },
   "inheritedField": {
     "inheritsFrom": "Inherits from {{source}}",
     "noneConfigured": "No {{source}} configured",
@@ -3443,6 +3475,12 @@
     "title": "This section crashed",
     "description": "A rendering error stopped this page from displaying. Try again, and if it keeps happening, include the message below when you report it.",
     "retry": "Try again"
+  },
+  "extensionHost": {
+    "unavailable": "This extension is unavailable right now.",
+    "pageNotFound": "Page not found",
+    "pageNotFoundHint": "This extension page doesn’t exist, or the extension isn’t enabled.",
+    "chooseOrganization": "This extension page is scoped to one organization."
   },
   "featureLock": {
     "lockedLabel": "Locked",

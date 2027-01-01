@@ -3348,6 +3348,38 @@
     "cta": "Richiedi MFA",
     "dismiss": "Ignora per oggi il promemoria sui criteri MFA"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verifica in sospeso",
+      "restricted": "Account limitato"
+    },
+    "unavailable": {
+      "remote_control": "Il controllo remoto è temporaneamente non disponibile.",
+      "device_execute": "L’esecuzione degli script è temporaneamente non disponibile.",
+      "installer_distribute": "La distribuzione dei programmi di installazione è temporaneamente non disponibile.",
+      "agent_enroll": "La registrazione degli agenti è temporaneamente non disponibile.",
+      "custom_sending_domain": "Il dominio di invio personalizzato è temporaneamente non disponibile.",
+      "trust_page_publish": "La pubblicazione del Centro di fiducia è temporaneamente non disponibile."
+    },
+    "body": {
+      "pending": "Il controllo remoto e l’esecuzione degli script si sbloccano quando il primo pagamento con carta è stato regolato (circa 24 ore) o dopo la verifica del tuo account.",
+      "restricted": "Il tuo account è in fase di verifica. Alcune funzionalità non sono disponibili fino al termine della verifica. Richiedi una verifica o prenota una chiamata e ti ricontatteremo."
+    },
+    "checklist": {
+      "label": "Elenco dei controlli di verifica",
+      "ageOk": "24 ore dalla registrazione",
+      "emailVerified": "E-mail verificata",
+      "cardSettled": "Pagamento con carta regolato",
+      "complete": "completato",
+      "pending": "in sospeso"
+    },
+    "requestReview": "Richiedi verifica",
+    "requestingReview": "Richiesta in corso…",
+    "reviewRequested": "Verifica richiesta",
+    "requestFailed": "Impossibile richiedere la verifica",
+    "bookCall": "Prenota una chiamata",
+    "dismiss": "Chiudi l’avviso di verifica"
+  },
   "inheritedField": {
     "inheritsFrom": "Eredita da {{source}}",
     "noneConfigured": "Nessun {{source}} configurato",
@@ -3440,6 +3472,12 @@
     "title": "Questa sezione si è bloccata",
     "description": "Un errore di rendering ha impedito la visualizzazione di questa pagina. Riprova e, se il problema persiste, includi il messaggio qui sotto nella segnalazione.",
     "retry": "Riprova"
+  },
+  "extensionHost": {
+    "unavailable": "Questa estensione non è disponibile al momento.",
+    "pageNotFound": "Pagina non trovata",
+    "pageNotFoundHint": "Questa pagina dell’estensione non esiste o l’estensione non è abilitata.",
+    "chooseOrganization": "Questa pagina dell’estensione riguarda una sola organizzazione."
   },
   "featureLock": {
     "lockedLabel": "Bloccato",

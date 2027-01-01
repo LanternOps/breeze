@@ -239,3 +239,20 @@ describe('description vocabulary helpers', () => {
     expect(strictScriptPatternExplanation('not a pattern')).toBeUndefined();
   });
 });
+
+describe('pattern ids', () => {
+  const ids = [...BASIC_SCRIPT_PATTERNS, ...STRICT_SCRIPT_PATTERNS].map((pattern) => pattern.id);
+
+  it('every pattern has an id that no other pattern has', () => {
+    expect(ids.filter((id) => !/^[a-z]+(?:_[a-z]+)*$/.test(id ?? ''))).toEqual([]);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+
+  it('an id never spells out the obfuscated tool names', () => {
+    const toolNames = STRICT_SCRIPT_PATTERNS
+      .filter((pattern) => ['credential dumping tool', 'credential extraction', 'LSA dump'].includes(pattern.description))
+      .map((pattern) => pattern.source);
+    expect(toolNames).toHaveLength(3);
+    expect(ids.filter((id) => toolNames.some((name) => id.replaceAll('_', '').includes(name)))).toEqual([]);
+  });
+});

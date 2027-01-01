@@ -3,7 +3,9 @@
 // per-extension page file. Resolves the page descriptor from the registry
 // client (registry.ts) and hands the extension's declared element the
 // `ExtensionPageContextV1` contract (`@breeze/extension-web-sdk`).
+import '@/lib/i18n';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ExtensionPageContextV1 } from '@breeze/extension-web-sdk';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredGate } from '@/components/shared/OrgRequiredGate';
@@ -33,14 +35,15 @@ function ExtensionPageSkeleton() {
  *  design — same as the API's asset route, which 404s both rather than
  *  giving a probing client an oracle. */
 function ExtensionPageNotFound() {
+  const { t } = useTranslation('common');
   return (
     <div
       data-testid="extension-page-not-found"
       className="flex flex-col items-center rounded-lg border border-dashed px-6 py-12 text-center"
     >
-      <h1 className="text-base font-semibold">Page not found</h1>
+      <h1 className="text-base font-semibold">{t('extensionHost.pageNotFound')}</h1>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        This extension page doesn&rsquo;t exist, or the extension isn&rsquo;t enabled.
+        {t('extensionHost.pageNotFoundHint')}
       </p>
     </div>
   );
@@ -139,8 +142,9 @@ function ExtensionPageHostOrgBridge({ extensionName, path }: ExtensionPageHostPr
 }
 
 export default function ExtensionPageHost({ extensionName, path }: ExtensionPageHostProps) {
+  const { t } = useTranslation('common');
   return (
-    <OrgRequiredGate description="This extension page is scoped to one organization.">
+    <OrgRequiredGate description={t('extensionHost.chooseOrganization')}>
       <ExtensionPageHostOrgBridge extensionName={extensionName} path={path} />
     </OrgRequiredGate>
   );

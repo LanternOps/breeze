@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { showToast } from '@/components/shared/Toast';
 import { fetchWithAuth } from '@/stores/auth';
 import { TRUST_DENIED_EVENT, type TrustDenial } from '@/lib/trustProbation';
 import TrustProbationBanner from './TrustProbationBanner';
@@ -162,5 +164,49 @@ describe('TrustProbationBanner', () => {
 
     await screen.findByTestId('trust-probation-banner');
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+describe('TrustProbationBanner in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says everything in that language, also what only a screen reader reads', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(response(status));
+    render(<TrustProbationBanner />);
+    dispatch(deny({ capability: 'device_execute' }));
+
+    expect(await screen.findByText('Überprüfung ausstehend')).toBeInTheDocument();
+    expect(screen.getByText('Die Ausführung von Skripten ist vorübergehend nicht verfügbar.')).toBeInTheDocument();
+    const checklist = await screen.findByRole('list', { name: 'Checkliste für die Überprüfung' });
+    expect(within(checklist).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '24 Stunden seit der Registrierungerledigt', 'E-Mail-Adresse bestätigterledigt', 'Kartenzahlung abgeschlossenausstehend',
+    ]);
+    expect(screen.getByRole('link', { name: 'Gespräch buchen' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hinweis zur Überprüfung schließen' })).toBeInTheDocument();
+    expect(screen.getByTestId('trust-probation-banner').textContent).not.toMatch(/temporarily|account|review|Verif/i);
+  });
+
+  it('says in that language that the review was requested', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(response(status)).mockResolvedValueOnce(response({ requested: true }));
+    render(<TrustProbationBanner />);
+    dispatch(deny());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Überprüfung anfordern' }));
+    expect(await screen.findByRole('button', { name: 'Überprüfung angefordert' })).toBeDisabled();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Überprüfung angefordert' }));
+  });
+
+  it('names a restricted account in that language without saying why', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(response({ ...status, trustState: 'restricted' }));
+    render(<TrustProbationBanner />);
+    dispatch(deny({ error: 'TRUST_RESTRICTED', capability: 'trust_page_publish' }));
+
+    expect(await screen.findByText('Konto eingeschränkt')).toBeInTheDocument();
+    expect(screen.getByText('Die Veröffentlichung im Vertrauenszentrum ist vorübergehend nicht verfügbar.')).toBeInTheDocument();
+    expect(screen.getByText(/^Ihr Konto wird überprüft\./)).toBeInTheDocument();
   });
 });

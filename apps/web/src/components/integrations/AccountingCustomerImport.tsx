@@ -140,12 +140,12 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
         onUnauthorized,
       });
       const s = res.data;
-      const parts = [`${s.imported.length} imported`];
-      if (s.skipped.length) parts.push(`${s.skipped.length} skipped`);
-      if (s.errors.length) parts.push(`${s.errors.length} failed`);
+      const parts = [t("accountingCustomerImport.importResultImported", { count: s.imported.length })];
+      if (s.skipped.length) parts.push(t("accountingCustomerImport.importResultSkipped", { count: s.skipped.length }));
+      if (s.errors.length) parts.push(t("accountingCustomerImport.importResultFailed", { count: s.errors.length }));
       const message = parts.join(", ");
       if (s.imported.length === 0 && s.errors.length > 0) {
-        showToast({ type: "error", message: `Import failed — ${message}.` });
+        showToast({ type: "error", message: t("accountingCustomerImport.importFailedResult", { result: message }) });
       } else if (s.errors.length > 0) {
         showToast({ type: "warning", message: `${message}.` });
       } else {

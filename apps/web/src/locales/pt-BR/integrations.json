@@ -1520,6 +1520,13 @@
   "accountingCustomerImport": {
     "failedToLoadProviderCustomers": "Falha ao carregar clientes do {{provider}}.",
     "failedToImportCustomers": "Falha ao importar clientes.",
+    "importResultImported_one": "{{count}} importado",
+    "importResultImported_other": "{{count}} importados",
+    "importResultSkipped_one": "{{count}} ignorado",
+    "importResultSkipped_other": "{{count}} ignorados",
+    "importResultFailed_one": "{{count}} com falha",
+    "importResultFailed_other": "{{count}} com falha",
+    "importFailedResult": "Falha na importação: {{result}}.",
     "importCustomers": "Importar clientes",
     "noCustomersFoundInProvider": "Nenhum cliente encontrado em {{provider}}.",
     "selectAll": "Selecionar tudo",

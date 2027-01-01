@@ -1520,6 +1520,13 @@
   "accountingCustomerImport": {
     "failedToLoadProviderCustomers": "{{provider}} müşterileri yüklenemedi.",
     "failedToImportCustomers": "Müşteriler içe aktarılamadı.",
+    "importResultImported_one": "{{count}} içe aktarıldı",
+    "importResultImported_other": "{{count}} içe aktarıldı",
+    "importResultSkipped_one": "{{count}} atlandı",
+    "importResultSkipped_other": "{{count}} atlandı",
+    "importResultFailed_one": "{{count}} başarısız",
+    "importResultFailed_other": "{{count}} başarısız",
+    "importFailedResult": "İçe aktarma başarısız: {{result}}.",
     "importCustomers": "Müşterileri içe aktar",
     "noCustomersFoundInProvider": "{{provider}} tarafında müşteri bulunamadı.",
     "selectAll": "Tümünü seç",

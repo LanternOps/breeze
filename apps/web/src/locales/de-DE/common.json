@@ -3348,6 +3348,38 @@
     "cta": "MFA erzwingen",
     "dismiss": "Erinnerung an die MFA-Richtlinie für heute schließen"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Überprüfung ausstehend",
+      "restricted": "Konto eingeschränkt"
+    },
+    "unavailable": {
+      "remote_control": "Die Fernsteuerung ist vorübergehend nicht verfügbar.",
+      "device_execute": "Die Ausführung von Skripten ist vorübergehend nicht verfügbar.",
+      "installer_distribute": "Die Verteilung von Installationsprogrammen ist vorübergehend nicht verfügbar.",
+      "agent_enroll": "Die Registrierung von Agenten ist vorübergehend nicht verfügbar.",
+      "custom_sending_domain": "Die eigene Absenderdomain ist vorübergehend nicht verfügbar.",
+      "trust_page_publish": "Die Veröffentlichung im Vertrauenszentrum ist vorübergehend nicht verfügbar."
+    },
+    "body": {
+      "pending": "Fernsteuerung und Skriptausführung werden freigeschaltet, sobald Ihre erste Kartenzahlung abgeschlossen ist (etwa 24 Stunden) oder wir Ihr Konto überprüft haben.",
+      "restricted": "Ihr Konto wird überprüft. Einige Funktionen sind nicht verfügbar, bis die Überprüfung abgeschlossen ist. Fordern Sie eine Überprüfung an oder buchen Sie ein Gespräch, und wir melden uns bei Ihnen."
+    },
+    "checklist": {
+      "label": "Checkliste für die Überprüfung",
+      "ageOk": "24 Stunden seit der Registrierung",
+      "emailVerified": "E-Mail-Adresse bestätigt",
+      "cardSettled": "Kartenzahlung abgeschlossen",
+      "complete": "erledigt",
+      "pending": "ausstehend"
+    },
+    "requestReview": "Überprüfung anfordern",
+    "requestingReview": "Wird angefordert…",
+    "reviewRequested": "Überprüfung angefordert",
+    "requestFailed": "Die Überprüfung konnte nicht angefordert werden",
+    "bookCall": "Gespräch buchen",
+    "dismiss": "Hinweis zur Überprüfung schließen"
+  },
   "inheritedField": {
     "inheritsFrom": "Erbt von {{source}}",
     "noneConfigured": "Kein {{source}} konfiguriert",
@@ -3440,6 +3472,12 @@
     "title": "Dieser Bereich ist abgestürzt",
     "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuche es erneut und gib bei wiederholtem Auftreten die folgende Meldung in deiner Fehlermeldung an.",
     "retry": "Erneut versuchen"
+  },
+  "extensionHost": {
+    "unavailable": "Diese Erweiterung ist derzeit nicht verfügbar.",
+    "pageNotFound": "Seite nicht gefunden",
+    "pageNotFoundHint": "Diese Seite der Erweiterung gibt es nicht, oder die Erweiterung ist nicht aktiviert.",
+    "chooseOrganization": "Diese Seite der Erweiterung bezieht sich auf eine einzelne Organisation."
   },
   "featureLock": {
     "lockedLabel": "Gesperrt",

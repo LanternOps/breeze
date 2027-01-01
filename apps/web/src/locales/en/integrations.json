@@ -1499,6 +1499,13 @@
   "accountingCustomerImport": {
     "failedToLoadProviderCustomers": "Failed to load {{provider}} customers.",
     "failedToImportCustomers": "Failed to import customers.",
+    "importResultImported_one": "{{count}} imported",
+    "importResultImported_other": "{{count}} imported",
+    "importResultSkipped_one": "{{count}} skipped",
+    "importResultSkipped_other": "{{count}} skipped",
+    "importResultFailed_one": "{{count}} failed",
+    "importResultFailed_other": "{{count}} failed",
+    "importFailedResult": "Import failed — {{result}}.",
     "importCustomers": "Import customers",
     "noCustomersFoundInProvider": "No customers found in {{provider}}.",
     "selectAll": "Select all",
