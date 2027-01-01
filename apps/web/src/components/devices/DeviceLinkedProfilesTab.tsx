@@ -11,9 +11,7 @@ import {
 } from "./linkGroupSelection";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
-import { useDeviceListPreview } from "./list/useDeviceListPreview";
 import { LinkedProfilesList } from "./LinkedProfilesList";
-import DeviceLinkedProfilesTable from "./DeviceLinkedProfilesTable";
 import {
   linkedProfileRow,
   orderedMembers,
@@ -35,7 +33,6 @@ export default function DeviceLinkedProfilesTab({
 }) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
-  const preview = useDeviceListPreview();
   const [data, setData] = useState<LinkGroupResponse | null>(null);
   const [loading, setLoading] = useState(true);
   // 'none' = ok, 'denied' = 403 (a Retry can never succeed), 'other' = a
@@ -87,7 +84,7 @@ export default function DeviceLinkedProfilesTab({
   const isHost = isVmHost && data?.members.find((m) => m.deviceId === deviceId)?.role === 'host';
   // vm_host (#2308): host first, then guests, preserving API order within each.
   const members = useMemo(() => orderedMembers(data?.members ?? [], group?.kind), [data, group?.kind]);
-  // The shared list's rows: the same members, in the same order.
+  // The same members as list rows, in the same order.
   const rows = useMemo(() => (group ? members.map((m) => linkedProfileRow(m, group)) : []), [members, group]);
   // Room left under the API's group-size ceiling, and never more than one
   // PATCH accepts.
@@ -173,7 +170,7 @@ export default function DeviceLinkedProfilesTab({
     }
   };
 
-  if (loading || !preview.settled) {
+  if (loading) {
     return (
       <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
         {t("deviceLinkedProfilesTab.loadingLinkedProfiles")}
@@ -349,11 +346,7 @@ export default function DeviceLinkedProfilesTab({
         />
       )}
 
-      {preview.available ? (
-        <LinkedProfilesList rows={rows} deviceId={deviceId} isVmHost={isVmHost} />
-      ) : (
-        <DeviceLinkedProfilesTable members={members} deviceId={deviceId} isVmHost={isVmHost} />
-      )}
+      <LinkedProfilesList rows={rows} deviceId={deviceId} isVmHost={isVmHost} />
     </div>
   );
 }
