@@ -37,7 +37,7 @@
     "errors": {
       "agentUpgradeRequired": "A área de trabalho remota precisa de uma atualização do agente neste dispositivo (suporte à concessão de revogação de sessão e à barreira de início). O agente se atualiza automaticamente — normalmente isso se resolve em menos de um minuto. Terminal e transferência de arquivos não são afetados.",
       "deviceNotFoundOrAccessDenied": "Dispositivo não encontrado ou acesso negado",
-      "siteAccessDenied": "Acesso negado a este site",
+      "siteAccessDenied": "Acesso negado a este local",
       "connectionFailed": "Falha na conexão",
       "createDesktopCode": "Não foi possível criar o código de conexão da área de trabalho",
       "createDesktopSession": "Falha ao criar a sessão da área de trabalho",
@@ -89,7 +89,7 @@
         "epoch_baseline_missing": "Não foi possível verificar suas permissões. Tente se conectar novamente.",
         "permissions_changed": "Suas permissões mudaram depois que esta sessão começou. Reconecte-se para continuar com seu acesso atual.",
         "membership_removed": "Você não tem mais acesso a esta organização ou dispositivo.",
-        "site_scope_lost": "Este dispositivo está fora do escopo de site atribuído a você.",
+        "site_scope_lost": "Este dispositivo está fora do escopo de local atribuído a você.",
         "mfa_required": "A autenticação multifator agora é obrigatória para o acesso à área de trabalho remota.",
         "hard_deadline": "Esta sessão atingiu a duração máxima permitida.",
         "default": "A sessão foi encerrada por uma política de segurança. Tente se reconectar."
@@ -381,7 +381,7 @@
     "listedOf": "{{listed}} de {{total}}",
     "listedCpu": "CPU dos listados",
     "listedMemory": "Memória dos listados",
-    "listCut": "Mostrando {{shown}}. O dispositivo listou {{listed}} de {{total}} processos; a busca, a ordem e as somas abrangem apenas esses."
+    "listCut": "Mostrando {{shown}}. O dispositivo listou {{listed}} de {{total}} processos; a pesquisa, a ordem e as somas abrangem apenas esses."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -389,7 +389,7 @@
       "closeFailed": "Não foi possível fechar o túnel",
       "invalidProxyUrl": "O servidor retornou um endereço de proxy inválido.",
       "invalidTicket": "Este link é inválido ou expirou.",
-      "obtainTicket": "Falha ao obter o tíquete do túnel",
+      "obtainTicket": "Falha ao obter o chamado do túnel",
       "popupBlocked": "Seu navegador bloqueou a nova aba. Permita pop-ups para este site e tente novamente.",
       "prepareConnection": "Falha ao preparar a conexão do proxy",
       "tlsUntrusted": "Este dispositivo apresentou um certificado não confiável ou autoassinado.",
@@ -398,7 +398,7 @@
     "cookieBlocked": {
       "title": "Este navegador bloqueou a sessão de proxy incorporada.",
       "body": "Abra o dispositivo em uma nova aba para continuar.",
-      "storageBody": "Ele bloqueia o armazenamento do site em páginas incorporadas, de que a página do dispositivo precisa. Uma nova aba funciona."
+      "storageBody": "Ele bloqueia o armazenamento do local em páginas incorporadas, de que a página do dispositivo precisa. Uma nova aba funciona."
     },
     "openInNewTab": "Abrir em nova aba",
     "preparingConnection": "Preparando conexão...",
@@ -586,11 +586,11 @@
       "closedUnexpectedly": "A conexão foi encerrada inesperadamente",
       "connection": "Erro de conexão",
       "createSession": "Falha ao criar a sessão",
-      "createTicket": "Falha ao criar o tíquete de conexão",
+      "createTicket": "Falha ao criar o chamado de conexão",
       "endSession": "Falha ao encerrar a sessão",
       "failed": "Falha na conexão",
       "initialize": "Falha ao inicializar o terminal",
-      "invalidTicket": "Resposta de tíquete de conexão inválida",
+      "invalidTicket": "Resposta de chamado de conexão inválida",
       "webSocket": "Erro de conexão WebSocket"
     },
     "exitFullscreen": "Sair da tela cheia",
@@ -727,7 +727,7 @@
       "success": "Êxito",
       "incorrectFunction": "Função incorreta (0x1)",
       "running": "Em execução",
-      "disabled": "Tarefa desabilitada",
+      "disabled": "Tarefa desativada",
       "notRunYet": "Ainda não foi executada",
       "neverRun": "Nunca executada",
       "endedByUser": "Encerrada por um usuário",
@@ -736,7 +736,7 @@
     "notScheduled": "Não agendada",
     "detailsFailed": "Não foi possível ler esta tarefa",
     "historyFailed": "Não foi possível ler o histórico",
-    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a busca abrangem somente as {{count}} listadas.",
+    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a pesquisa abrangem somente as {{count}} listadas.",
     "rootFolder": "Biblioteca do Agendador de Tarefas",
     "triggerFrom": "{{trigger}}, a partir de {{when}}",
     "trigger": {
@@ -802,13 +802,13 @@
     "startupTypes": {
       "automatic": "Automático",
       "automaticDelayed": "Automático (atrasado)",
-      "disabled": "Desabilitado",
+      "disabled": "Desativado",
       "manual": "Manual",
       "masked": "Mascarado",
       "unknown": "Desconhecido"
     },
     "summaryCut": "Mostrando {{shown}} em {{device}}",
-    "listCut": "O dispositivo tem mais serviços do que os {{listed}} listados aqui. A busca e o filtro abrangem apenas esses."
+    "listCut": "O dispositivo tem mais serviços do que os {{listed}} listados aqui. A pesquisa e o filtro abrangem apenas esses."
   },
   "sessionHistory": {
     "columns": {
@@ -885,7 +885,7 @@
   "connectDevice": {
     "title": "Conectar",
     "chooseTitle": "Conectar com…",
-    "tabHint": "A ferramenta abre em uma nova guia. Se nenhuma abriu, o navegador a bloqueou: pressione novamente o botão de conexão."
+    "tabHint": "A ferramenta abre em uma nova aba. Se nenhuma abriu, o navegador a bloqueou: pressione novamente o botão de conexão."
   },
   "sessionHistoryPage": {
     "unknownUser": "Usuário desconhecido",
@@ -1004,7 +1004,7 @@
     "disconnect": "Desconectar",
     "errors": {
       "connect": "Falha ao conectar",
-      "invalidTicket": "Resposta de tíquete de túnel inválida",
+      "invalidTicket": "Resposta de chamado de túnel inválida",
       "obtainTicket": "Falha ao obter o tíquete do túnel VNC"
     },
     "sessionTitle": "Sessão VNC",

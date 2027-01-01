@@ -79,7 +79,7 @@
         "inviteChanged": "Esta conta mudou enquanto o convite era processado. Tente novamente.",
         "roleUnavailable": "Esta função não pode ser usada nesta organização. Escolha outra.",
         "roleAboveYours": "Esta função tem permissões que a sua não tem, por isso você não pode atribuí-la nem gerenciar quem a possui.",
-        "siteUnavailable": "Um dos sites escolhidos não faz mais parte desta organização. Escolha os sites novamente.",
+        "siteUnavailable": "Um dos locais escolhidos não faz mais parte desta organização. Escolha os locais novamente.",
         "permissionDenied": "Sua função não permite esta ação. Fale com um administrador da sua equipe.",
         "memberGone": "Este usuário não é mais membro desta organização.",
         "orgUnavailable": "Esta organização não pode ser gerenciada no momento. Ela pode ter sido suspensa ou arquivada.",
@@ -126,7 +126,7 @@
       "noSummary": "Os totais de resumo não estão disponíveis no momento.",
       "archivedNotice": "Os dados de visão geral não são exibidos para organizações arquivadas.",
       "fleet": {
-        "title": "Saúde da frota",
+        "title": "Integridade da frota",
         "total": "No total",
         "allOnline": "Todos online",
         "noDevices": "Nenhum dispositivo",
@@ -320,7 +320,7 @@
         "saveFailed": "Não foi possível salvar as configurações de acesso.",
         "requestsHeading": "Solicitações",
         "object": "solicitações de acesso",
-        "search": "Buscar por nome, e-mail, empresa ou finalidade",
+        "search": "Pesquisar por nome, e-mail, empresa ou finalidade",
         "oneStatus": "Esta lista aceita um status por vez.",
         "purposeMore": "Mostrar tudo",
         "purposeLess": "Mostrar menos",
@@ -441,7 +441,7 @@
         "republish": "Publicar atualização",
         "title": "Publicar página da Central de Confiança",
         "intro": "Isso torna a página visível para qualquer pessoa com o link{{indexable}}. Os controles são avaliados novamente ao publicar.",
-        "indexableSuffix": " e os mecanismos de busca podem indexá-la",
+        "indexableSuffix": " e os mecanismos de pesquisa podem indexá-la",
         "attestationCheckbox": "O cliente autorizou a publicação desta página",
         "authorizedBy": "Autorizado por (nome, cargo)",
         "authorizedByPlaceholder": "Maria Silva, diretora de operações",
@@ -467,8 +467,8 @@
       },
       "preview": {
         "button": "Pré-visualizar",
-        "failed": "Não foi possível abrir a pré-visualização.",
-        "popupBlocked": "Seu navegador bloqueou a janela de pré-visualização. Permita pop-ups neste site e tente novamente."
+        "failed": "Não foi possível abrir a prévia.",
+        "popupBlocked": "Seu navegador bloqueou a janela de prévia. Permita pop-ups neste site e tente novamente."
       },
       "partnerHome": {
         "label": "Usar como a página própria da Central de Confiança do parceiro",
@@ -521,8 +521,8 @@
             "description": "Indica sua empresa como o provedor responsável pela gestão."
           },
           "searchIndexable": {
-            "label": "Permitir mecanismos de busca",
-            "description": "Permite que os mecanismos de busca indexem a página pública."
+            "label": "Permitir mecanismos de pesquisa",
+            "description": "Permite que os mecanismos de pesquisa indexem a página pública."
           }
         }
       },
@@ -727,7 +727,7 @@
       "restore": "Restaurar",
       "restoring": "Restaurando…"
     },
-    "search": { "label": "Buscar organizações, contatos e e-mails" },
+    "search": { "label": "Pesquisar organizações, contatos e e-mails" },
     "filters": {
       "setupIncomplete": "Configuração incompleta",
       "accountMissing": "Dados da conta ausentes",

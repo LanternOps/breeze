@@ -176,13 +176,13 @@
       "skippedNoApproved": "{{count}} ignorados: nenhum patch aprovado para instalar",
       "skippedUnavailable": "{{count}} ignorados: não encontrados ou sem acesso",
       "skippedRemoved": "{{count}} ignorados: removidos do Breeze",
-      "ringNote": "Cada dispositivo instala o que o seu anel de atualização permite, então o trabalho ainda pode ignorar alguns. Abra os resultados para ver cada dispositivo.",
+      "ringNote": "Cada dispositivo instala o que o seu anel de atualização permite, então o job ainda pode ignorar alguns. Abra os resultados para ver cada dispositivo.",
       "viewResults": "Ver resultados",
       "viewResultsFor": "Ver resultados de {{org}}",
       "dismiss": "Dispensar",
       "failed": "Falha ao enfileirar a instalação de patches",
       "noneQueued": "Nada foi enfileirado: nenhum patch aprovado para instalar nos dispositivos selecionados",
-      "notStarted": "{{count}} de {{total}} trabalhos de patches foram criados, mas ainda não iniciados. O Breeze tenta de novo automaticamente.",
+      "notStarted": "{{count}} de {{total}} jobs de patches foram criados, mas ainda não iniciados. O Breeze tenta de novo automaticamente.",
       "nothingApproved": "Nenhum patch aprovado para instalar",
       "busy": "Uma verificação ou instalação de patches ainda está sendo enviada. Aguarde a conclusão."
     },
@@ -194,8 +194,8 @@
       "more_one": "e mais {{count}}",
       "more_other": "e mais {{count}}",
       "checking": "Verificando versões retidas e patches adiados...",
-      "failed": "Não foi possível verificar as versões retidas e os patches adiados. O trabalho os deixa de fora e informa quais são.",
-      "matching": "Versões retidas e patches adiados não são instalados. O trabalho informa cada um que deixa de fora."
+      "failed": "Não foi possível verificar as versões retidas e os patches adiados. O job os deixa de fora e informa quais são.",
+      "matching": "Versões retidas e patches adiados não são instalados. O job informa cada um que deixa de fora."
     }
   },
   "patchInstallHistory": {
@@ -353,7 +353,7 @@
     },
     "table": {
       "patch": "Patch",
-      "severity": "Severidade",
+      "severity": "Gravidade",
       "source": "Fonte",
       "os": "SO",
       "release": "Lançamento",
@@ -455,7 +455,7 @@
       "compliance": "Conformidade",
       "patches": "Patches",
       "vendorUpdates": "Atualizações do fabricante",
-      "jobs": "Trabalhos",
+      "jobs": "Jobs",
       "updateRings": "Anéis de atualização",
       "missingApps": "Apps ausentes",
       "heldVersions": "Versões retidas"
@@ -472,7 +472,7 @@
     },
     "errors": {
       "fetchRingsSentence": "Não foi possível carregar os anéis de atualização.",
-      "fetchJobs": "Falha ao buscar trabalhos de patch",
+      "fetchJobs": "Falha ao buscar jobs de patch",
       "partnerLevel": "As aprovações de patches são gerenciadas no nível do parceiro",
       "approvePatches": "Falha ao aprovar patches",
       "approveCountOne": "Falha ao aprovar {{count}} patch",
@@ -520,7 +520,7 @@
       "editTitle": "Editar anel de atualização",
       "createTitle": "Criar anel de atualização"
     },
-    "emptyRingSeverityNotice": "Ainda não há dispositivos neste anel. A severidade informada pelos dispositivos aparece quando dispositivos são atribuídos, então até lá a maioria dos patches fica como Sem classificação.",
+    "emptyRingSeverityNotice": "Ainda não há dispositivos neste anel. A gravidade informada pelos dispositivos aparece quando dispositivos são atribuídos, então até lá a maioria dos patches fica como Sem classificação.",
     "ringDelete": {
       "messageNone": "Nenhuma política usa este anel. Suas regras de aprovação e configurações de agendamento serão excluídas e não poderão ser restauradas.",
       "title": "Excluir {{name}}?",
@@ -542,12 +542,12 @@
     }
   },
   "patchJobsList": {
-    "empty": "Ainda não há trabalhos de patch. Trabalhos criados por políticas, anéis de atualização ou pelo Breeze AI aparecerão aqui.",
-    "object": "trabalhos de patches",
-    "sortNotHere": "Os trabalhos mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+    "empty": "Ainda não há jobs de patch. Jobs criados por políticas, anéis de atualização ou pelo Breeze AI aparecerão aqui.",
+    "object": "jobs de patches",
+    "sortNotHere": "Os jobs mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
     "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
     "columns": {
-      "name": "Trabalho",
+      "name": "Job",
       "organization": "Organização",
       "status": "Status",
       "devices": "Dispositivos",
@@ -569,9 +569,9 @@
     "unknownOrganization": "Organização desconhecida"
   },
   "patchJobDetail": {
-    "title": "Trabalho de patch",
-    "loading": "Carregando detalhes do trabalho...",
-    "notFound": "Este trabalho de patch não foi encontrado.",
+    "title": "Job de patch",
+    "loading": "Carregando detalhes do job...",
+    "notFound": "Este job de patch não foi encontrado.",
     "summary": {
       "status": "Status",
       "scheduled": "Agendado",
@@ -580,9 +580,9 @@
       "createdBy": "Criado por"
     },
     "resultsTitle": "Resultados ({{count}})",
-    "resultsLabel": "Resultados do trabalho de patches",
+    "resultsLabel": "Resultados do job de patches",
     "resultsObject": "resultados",
-    "searchScope": "Buscar resultados por dispositivo ou patch",
+    "searchScope": "Pesquisar resultados por dispositivo ou patch",
     "filterNotHere": "Esta lista não pode ser filtrada por isto.",
     "restartNote": "O Breeze não registra aqui quando um dispositivo é reiniciado, então um que precisava reiniciar pode já ter reiniciado.",
     "resultsEmpty": "Ainda não há resultados por dispositivo.",
@@ -617,12 +617,12 @@
       "ring_disabled": "Não enviado ao dispositivo: o anel de atualização foi desativado. Reativar o anel não traz esta instalação de volta; execute-a novamente.",
       "ring_unavailable": "Não enviado ao dispositivo: o anel de atualização havia sido excluído ou desativado.",
       "all_managed_by_vendor_updates": "Nada para instalar: todas as atualizações pendentes neste dispositivo são gerenciadas pelas atualizações do fabricante, então nenhuma aprovação é necessária.",
-      "requested_patches_not_eligible": "Nenhuma das atualizações selecionadas para este trabalho pôde ser instalada: já estavam instaladas, foram substituídas por outras mais novas ou não são permitidas pelas aprovações e regras atuais.",
-      "invalid_patch_ids": "Não foi possível ler a lista de atualizações salva com este trabalho, então nada foi instalado. Crie um novo trabalho.",
+      "requested_patches_not_eligible": "Nenhuma das atualizações selecionadas para este job pôde ser instalada: já estavam instaladas, foram substituídas por outras mais novas ou não são permitidas pelas aprovações e regras atuais.",
+      "invalid_patch_ids": "Não foi possível ler a lista de atualizações salva com este job, então nada foi instalado. Crie um novo job.",
       "requested_patches_no_longer_eligible": "Não enviado ao dispositivo: pelo menos uma atualização desta instalação já estava instalada, foi substituída ou não era mais permitida. Execute a instalação novamente para as que ainda são necessárias.",
       "held_version": "A versão oferecida a este dispositivo está retida, então não foi instalada. Uma execução posterior pode instalar a atualização quando a retenção terminar ou uma versão mais nova for oferecida.",
       "agent_too_old_for_held_package": "Este pacote tem uma versão retida, e o agente do dispositivo não consegue verificar qual versão instalaria: ele é antigo demais ou sua versão não é conhecida. Atualize o agente ou encerre a retenção.",
-      "all_patches_held": "Todas as atualizações que este trabalho instalaria neste dispositivo estão retidas ou precisam de um agente mais novo para verificar versões retidas. Encerre a retenção ou atualize o agente.",
+      "all_patches_held": "Todas as atualizações que este job instalaria neste dispositivo estão retidas ou precisam de um agente mais novo para verificar versões retidas. Encerre a retenção ou atualize o agente.",
       "held_versions_changed": "Não enviado ao dispositivo: esta instalação não correspondia às versões retidas agora. Verifique as versões retidas e execute a instalação novamente.",
       "deferred_by_decision": "Esta atualização foi adiada. Ela aguarda o fim do adiamento ou uma nova decisão.",
       "declined": "Esta atualização foi recusada. Ela só será instalada se alguém a aprovar.",
@@ -631,17 +631,17 @@
       "run_stopped_before_device": "Não enviado: a execução terminou ou foi interrompida antes da vez deste dispositivo. Uma execução inicia instalações por até 6 horas, ou até a próxima execução agendada, 10 por vez em cada local.",
       "maintenance_window": "A execução começou atrasada, e uma janela de manutenção estava retendo patches neste dispositivo.",
       "policy_no_longer_applies": "Quando chegou a vez deste dispositivo, a política de patches da execução não se aplicava mais a ele.",
-      "invalid_patch_sources": "Não foi possível ler as fontes de atualização salvas com este trabalho, então nada foi instalado. Verifique as fontes na política de patches e execute o trabalho novamente.",
-      "invalid_patch_app_rules": "Não foi possível ler as regras de aplicativos salvas com este trabalho, então nada foi instalado. Verifique as regras de aplicativos do anel de atualização e da política de patches e execute o trabalho novamente.",
-      "invalid_patch_categories": "Não foi possível ler as categorias de atualização salvas com este trabalho, então nada foi instalado. Verifique as categorias do anel de atualização e execute o trabalho novamente.",
+      "invalid_patch_sources": "Não foi possível ler as fontes de atualização salvas com este job, então nada foi instalado. Verifique as fontes na política de patches e execute o job novamente.",
+      "invalid_patch_app_rules": "Não foi possível ler as regras de aplicativos salvas com este job, então nada foi instalado. Verifique as regras de aplicativos do anel de atualização e da política de patches e execute o job novamente.",
+      "invalid_patch_categories": "Não foi possível ler as categorias de atualização salvas com este job, então nada foi instalado. Verifique as categorias do anel de atualização e execute o job novamente.",
       "superseded_by_next_occurrence": "Não enviado ao dispositivo: a próxima execução agendada assumiu antes que o dispositivo buscasse esta instalação. Não há nada a fazer.",
       "job_timed_out_device": "Não enviado ao dispositivo: esta execução foi encerrada antes.",
       "error_resolving_patches": "O Breeze não conseguiu determinar quais atualizações instalar neste dispositivo. Execute o trabalho novamente.",
-      "error_resolving_restore_point": "O Breeze não conseguiu verificar se um ponto de restauração é necessário antes, então nada foi instalado. Execute o trabalho novamente.",
-      "command_creation_failed": "Não enviado: o Breeze não conseguiu criar a instalação para este dispositivo. Execute o trabalho novamente.",
-      "device_offline": "O dispositivo não estava online, e este trabalho não espera por ele. Execute o trabalho novamente quando o dispositivo estiver online.",
+      "error_resolving_restore_point": "O Breeze não conseguiu verificar se um ponto de restauração é necessário antes, então nada foi instalado. Execute o job novamente.",
+      "command_creation_failed": "Não enviado: o Breeze não conseguiu criar a instalação para este dispositivo. Execute o job novamente.",
+      "device_offline": "O dispositivo não estava online, e este job não espera por ele. Execute o job novamente quando o dispositivo estiver online.",
       "device_offline_deadline_stale": "O dispositivo não estava online, e a próxima execução agendada já estava prevista, então esta não esperou por ele.",
-      "device_not_found": "O dispositivo não estava mais na organização deste trabalho. Instale as atualizações dele pela organização em que ele está agora.",
+      "device_not_found": "O dispositivo não estava mais na organização deste job. Instale as atualizações dele pela organização em que ele está agora.",
       "device_decommissioned": "Não enviado: o dispositivo estava desativado.",
       "device_pending_assignment": "Não enviado: o dispositivo não estava atribuído a uma organização. Atribua-o e execute isto novamente.",
       "tenant_inactive": "Não enviado: a organização do dispositivo ou sua conta de parceiro não estava ativa.",
@@ -666,9 +666,9 @@
       "unknown": "Reinicialização retida."
     },
     "errors": {
-      "load": "Falha ao carregar o trabalho de patch"
+      "load": "Falha ao carregar o job de patch"
     },
-    "object": "trabalho de patch"
+    "object": "job de patch"
   },
   "ringSelector": {
     "label": "Anel de atualização:",
@@ -688,8 +688,8 @@
     },
     "validation": {
       "selectCategory": "Selecione uma categoria",
-      "selectSeverity": "Selecione pelo menos uma severidade para aprovação automática.",
-      "selectSeverityOrThirdParty": "Selecione pelo menos uma severidade ou habilite a aprovação automática de apps de terceiros.",
+      "selectSeverity": "Selecione pelo menos uma gravidade para aprovação automática.",
+      "selectSeverityOrThirdParty": "Selecione pelo menos uma gravidade ou ative a aprovação automática de apps de terceiros.",
       "nameRequired": "O nome do anel é obrigatório"
     },
     "categories": {
@@ -718,7 +718,7 @@
       "description": "Descrição",
       "deadlineDays": "Prazo (dias)",
       "rebootGraceHours": "Carência de reinicialização (horas)",
-      "autoApproveSeverities": "Severidades com aprovação automática",
+      "autoApproveSeverities": "Gravidades com aprovação automática",
       "category": "Categoria"
     },
     "placeholders": {
@@ -755,8 +755,8 @@
       "description": "O que é aprovado automaticamente neste anel e por quanto tempo reter um patch após o lançamento pelo fornecedor. O padrão se aplica a todas as categorias; adicione uma substituição para tratar uma delas de forma diferente.",
       "allCategories": "Todas as categorias",
       "default": "Padrão",
-      "severityNote": "As severidades se aplicam apenas às atualizações do sistema operacional. Atualizações de apps de terceiros são controladas pelo botão abaixo — não são controladas por severidade.",
-      "unratedSeverityNote": "Patches sem classificação (sem severidade atribuída) são excluídos desta seleção de severidade e não serão aprovados automaticamente, mesmo com todas as severidades marcadas, a menos que você ative o botão abaixo.",
+      "severityNote": "As gravidades se aplicam apenas às atualizações do sistema operacional. Atualizações de apps de terceiros são controladas pelo botão abaixo — não são controladas por gravidade.",
+      "unratedSeverityNote": "Patches sem classificação (sem gravidade atribuída) são excluídos desta seleção de gravidade e não serão aprovados automaticamente, mesmo com todas as gravidades marcadas, a menos que você ative o botão abaixo.",
       "autoApproveUnratedLabel": "Também aprovar automaticamente patches sem classificação",
       "manualDefault": "Todos os patches neste anel precisam de aprovação manual.",
       "manualCategory": "Patches nesta categoria precisam de aprovação manual.",
@@ -853,7 +853,7 @@
     "object": "patch",
     "loadFailed": "Não foi possível carregar o patch.",
     "notInCatalog": "Este patch não está no seu catálogo: nenhum dispositivo que você possa ver o informou, ou o link está desatualizado.",
-    "backToJob": "Voltar ao trabalho de patches",
+    "backToJob": "Voltar ao job de patches",
     "source": "Origem",
     "packageId": "KB / ID do pacote",
     "severity": "Gravidade",

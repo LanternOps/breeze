@@ -23,7 +23,7 @@
       "kind": "Tipo",
       "severity": "Gravidade",
       "deployedTo": "Implantado em",
-      "enabled": "Habilitado",
+      "enabled": "Ativado",
       "owner": "Responsável"
     },
     "allOrgs": "Todas as orgs",
@@ -71,11 +71,11 @@
   },
   "monitorFilters": {
     "searchScope": "Pesquisar monitores por nome, tipo, gravidade, implantação ou responsável",
-    "disabled": "Desabilitado",
+    "disabled": "Desativado",
     "notHere": "A lista de monitores não pode ser filtrada por isto",
     "ownerNotKnown": "Organização desconhecida",
-    "leftEnabled": "{{name}} agora está habilitado e não corresponde mais ao filtro",
-    "leftDisabled": "{{name}} agora está desabilitado e não corresponde mais ao filtro",
+    "leftEnabled": "{{name}} agora está ativado e não corresponde mais ao filtro",
+    "leftDisabled": "{{name}} agora está desativado e não corresponde mais ao filtro",
     "noOrgNames": "Os nomes das organizações não estão disponíveis, por isso a pesquisa não encontra um monitor pela organização dele.",
     "attachesHidden_one": "Anexa {{formatted}} monitor, oculto pelo filtro.",
     "attachesHidden_other": "Anexa {{formatted}} monitores, todos ocultos pelo filtro.",
@@ -168,7 +168,7 @@
       "recurrenceThreshold": "Escalonar após",
       "recurrenceWindowDays": "episódios em (dias)",
       "pauseResponses": "Pausar as respostas automáticas até que uma pessoa as redefina",
-      "aiAgent": "Agente de IA (habilita respostas de triagem por IA)",
+      "aiAgent": "Agente de IA (ativa respostas de triagem por IA)",
       "psaBoard": "Quadro do PSA para chamados de alertas"
     },
     "deliveryModes": {
@@ -458,7 +458,7 @@
     "newPolicy": "Criar uma política de configuração para",
     "levels": {
       "organization": "esta organização",
-      "site": "um site",
+      "site": "um local",
       "device_group": "um grupo de dispositivos"
     },
     "selectPolicy": "Política de configuração",
@@ -507,14 +507,14 @@
   },
   "policyTab": {
     "title": "Monitores",
-    "description": "Monitores anexados a esta política. Linhas desabilitadas desligam um monitor para o escopo desta política; substituições alteram os limites dele.",
+    "description": "Monitores anexados a esta política. Linhas desativadas desligam um monitor para o escopo desta política; substituições alteram os limites dele.",
     "attachExisting": "Anexar existente",
     "createNew": "Criar monitor",
     "empty": "Nenhum monitor anexado.",
     "columns": {
       "monitor": "Monitor",
       "kind": "Tipo",
-      "enabled": "Habilitado",
+      "enabled": "Ativado",
       "overrides": "Substituições",
       "source": "Origem"
     },
@@ -597,7 +597,7 @@
     "unavailableHint": "O monitor ainda tem um estado para estes dispositivos. Nenhuma ação pode ser executada neles.",
     "orgUnknown": "organização desconhecida",
     "columns": {
-      "enabled": "Habilitado",
+      "enabled": "Ativado",
       "overrides": "Substituições",
       "source": "Política de origem"
     },
@@ -633,12 +633,12 @@
       "error": "Falha ao redefinir o escalonamento"
     },
     "filters": {
-      "search": "Pesquisar dispositivos por nome ou site",
+      "search": "Pesquisar dispositivos por nome ou local",
       "responsesPaused": "Respostas pausadas",
       "notHere": "Os dispositivos de um monitor não podem ser filtrados por isto"
     },
     "loadFailed": "Não foi possível carregar a atividade deste monitor.",
-    "factsFailed": "Não foi possível carregar o status, o sistema operacional e o site dos dispositivos. Até lá, nenhuma ação pode ser executada neles.",
+    "factsFailed": "Não foi possível carregar o status, o sistema operacional e o local dos dispositivos. Até lá, nenhuma ação pode ser executada neles.",
     "orgsFailed": "Não foi possível carregar as organizações dos dispositivos.",
     "episodes": {
       "title": "Episódios",
@@ -691,7 +691,7 @@
     "devicesChecked_other": "{{count}} dispositivos verificados para comportamento idêntico.",
     "blocked": {
       "parent_unconverted": "Converta primeiro a política superior — as regras embutidas dela decidem o que esta política herda.",
-      "prerequisite_missing": "Uma correção pré-requisito ainda não foi implantada neste servidor. A conversão fica desabilitada até lá."
+      "prerequisite_missing": "Uma correção pré-requisito ainda não foi implantada neste servidor. A conversão fica desativada até lá."
     },
     "refusedTitle_one": "Conversão recusada: {{count}} dispositivo mudaria de comportamento.",
     "refusedTitle_other": "Conversão recusada: {{count}} dispositivos mudariam de comportamento.",
@@ -749,10 +749,10 @@
       "deadline": "Desfazer fica indisponível após a aposentadoria de alertas legados remover o avaliador de origem."
     },
     "errorCodes": {
-      "preview_stale": "A política mudou desde esta pré-visualização. Gere uma nova pré-visualização antes de converter.",
+      "preview_stale": "A política mudou desde esta prévia. Gere uma nova prévia antes de converter.",
       "conversion_contended": "Alterações simultâneas interromperam a conversão. Nada foi modificado. Tente novamente.",
-      "preview_failed": "Não foi possível gerar a pré-visualização. Tente novamente mais tarde.",
-      "equivalence_delta": "Os monitores convertidos não se comportariam como as regras legadas em todos os dispositivos. Revise a pré-visualização antes de converter.",
+      "preview_failed": "Não foi possível gerar a prévia. Tente novamente mais tarde.",
+      "equivalence_delta": "Os monitores convertidos não se comportariam como as regras legadas em todos os dispositivos. Revise a prévia antes de converter.",
       "CONVERSION_PREREQUISITE_MISSING": "Uma atualização necessária da plataforma ainda não foi implantada, então a conversão não é possível.",
       "blocked": "Esta conversão está bloqueada. Converta primeiro a política principal e tente novamente.",
       "already_converted": "Estas regras já foram convertidas. Atualize para ver o estado atual.",
@@ -793,7 +793,7 @@
         "multiple_network_rules": "a verificação tem mais de uma regra de alerta ativa",
         "network_predicate_unsupported": "a condição de alerta não tem equivalente nos monitores",
         "network_threshold_out_of_range": "o limite de falhas está fora do intervalo (no máximo 100 falhas consecutivas)",
-        "site_binding_unrepresentable": "a verificação vinculada a um site não está associada a nenhum ativo descoberto",
+        "site_binding_unrepresentable": "a verificação vinculada a um local não está associada a nenhum ativo descoberto",
         "config_override_unrepresentable": "o destino ou o tempo limite personalizado não pode ser preservado",
         "built_in": "regra de sistema integrada; continua alertando por conta própria",
         "no_rules": "o modelo não tem regras para converter",
@@ -823,7 +823,7 @@
         "componentTypes": "Componentes",
         "minHealth": "Integridade mínima",
         "includePredictiveFailure": "Incluir falhas previstas",
-        "consecutiveSnapshots": "Instantâneos consecutivos",
+        "consecutiveSnapshots": "Snapshots consecutivos",
         "componentTypeOptions": {
           "controller": "Controladoras",
           "virtual_disk": "Discos virtuais",
@@ -839,7 +839,7 @@
       },
       "time_sync": {
         "findings": "Problemas",
-        "consecutiveSnapshots": "Instantâneos consecutivos",
+        "consecutiveSnapshots": "Snapshots consecutivos",
         "findingOptions": {
           "pdc_no_external_source": "O PDC raiz da floresta não tem fonte externa",
           "source_local_clock": "Usando o relógio local",
@@ -848,7 +848,7 @@
           "ntp_peer_unreachable": "O par NTP está inacessível",
           "domain_source_unavailable": "Fonte de hora do domínio indisponível",
           "member_not_on_hierarchy": "Não está usando a hierarquia do domínio",
-          "sync_disabled": "A sincronização de hora está desabilitada",
+          "sync_disabled": "A sincronização de hora está desativada",
           "sync_stale": "Nenhuma sincronização bem-sucedida recente",
           "correction_refused": "A correção de hora foi recusada",
           "clock_offset": "O relógio do dispositivo está errado",

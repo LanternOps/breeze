@@ -43,7 +43,7 @@
       "tilesAsOfNow": "Somente as sessões remotas seguem o período. Os outros números mostram a situação atual.",
       "title": "Análises",
       "trend": {
-        "operationalHealth": "Saúde operacional",
+        "operationalHealth": "Integridade operacional",
         "weekOf": "Semana de {{date}}",
         "weeklyEnrollments": "Dispositivos registrados por semana"
       },
@@ -51,7 +51,7 @@
         "alertTable": {
           "asOfNow": "Alertas abertos agora. O período não altera estes números.",
           "count": "Contagem",
-          "severity": "Severidade",
+          "severity": "Gravidade",
           "title": "Estatísticas de alertas"
         },
         "complianceGauge": {
@@ -101,7 +101,7 @@
       "last12Weeks": "Últimas 12 semanas",
       "offline": "Offline",
       "online": "Online",
-      "operationalHealth": "Saúde operacional",
+      "operationalHealth": "Integridade operacional",
       "totalDevices": "Total de dispositivos",
       "uptime": "Disponibilidade",
       "weeklyTrend": "Tendência semanal"
@@ -317,8 +317,8 @@
         "low": "Baixa",
         "medium": "Média"
       },
-      "severityFloor": "Severidade mínima na lista",
-      "severityFloorHelp": "Achados abaixo desta severidade ficam fora das tabelas. Isso nunca oculta um achado explorado ativamente (KEV) nem de EPSS alto: esses são sempre contados e listados.",
+      "severityFloor": "Gravidade mínima na lista",
+      "severityFloorHelp": "Achados abaixo desta gravidade ficam fora das tabelas. Isso nunca oculta um achado explorado ativamente (KEV) nem de EPSS alto: esses são sempre contados e listados.",
       "topN": "Tamanho da lista de correção",
       "topNHelp": "Quantos achados com correção disponível a tabela de prioridade contém. O relatório informa quantos ficaram de fora em vez de truncar silenciosamente."
     },
@@ -327,24 +327,24 @@
       "description": "Gere um relatório unico sem salva-lo.",
       "errors": {
         "exportFailed": "Falha na exportacao. Tente novamente.",
-        "generatePreview": "Falha ao gerar pre-visualização",
-        "generateReportPreview": "Falha ao gerar pre-visualização do relatório"
+        "generatePreview": "Falha ao gerar prévia",
+        "generateReportPreview": "Falha ao gerar prévia do relatório"
       },
       "title": "Construtor de Relatório Avulso"
     },
     "reportEditPage": {
       "backToReports": "Voltar para Relatórios",
       "backupPreview": {
-        "description": "Gera o instantâneo de backup atual com as opções acima. Só é executado quando você solicitar.",
-        "error": "Não foi possível gerar a pré-visualização.",
-        "run": "Gerar pré-visualização",
-        "title": "Pré-visualização"
+        "description": "Gera o snapshot de backup atual com as opções acima. Só é executado quando você solicitar.",
+        "error": "Não foi possível gerar a prévia.",
+        "run": "Gerar prévia",
+        "title": "Prévia"
       },
       "lifecyclePreview": {
-        "title": "Pré-visualização",
+        "title": "Prévia",
         "description": "Gera o relatório de ciclo de vida atual, com a seção de armazenamento, usando as opções acima. Só é executado quando você pede.",
-        "run": "Gerar pré-visualização",
-        "error": "Não foi possível gerar a pré-visualização.",
+        "run": "Gerar prévia",
+        "error": "Não foi possível gerar a prévia.",
         "empty": "Nenhum computador ou outro equipamento corresponde a este relatório."
       },
       "description": "Atualize a configuração de \"{{name}}\".",
@@ -377,12 +377,12 @@
     },
     "createLost": {
       "message": "A conexão caiu antes de o servidor responder. O relatório pode ter sido criado. Verifique a lista antes de criá-lo novamente.",
-      "openList": "Abrir a lista de relatórios em uma nova guia",
+      "openList": "Abrir a lista de relatórios em uma nova aba",
       "continue": "Não está lá, continuar"
     },
     "reportPreview": {
       "charts": {
-        "alertsBySeverity": "Alertas por Severidade",
+        "alertsBySeverity": "Alertas por Gravidade",
         "avgCpu": "Media de CPU",
         "avgDisk": "Media de Disco",
         "avgMemory": "Media de Memoria",
@@ -394,8 +394,8 @@
         "topCpuConsumers": "Maiores Consumidores de CPU",
         "totalDevices": "Total de Dispositivos"
       },
-      "emptyDescription": "Configure as opcoes do relatório e clique em Pre-visualizar para ver os dados.",
-      "emptyTitle": "Nenhuma pre-visualização disponivel",
+      "emptyDescription": "Configure as opcoes do relatório e clique em Pré-visualizar para ver os dados.",
+      "emptyTitle": "Nenhuma prévia disponivel",
       "formats": {
         "csv": "CSV",
         "excel": "Excel",
@@ -403,7 +403,7 @@
       },
       "generated": "Gerado em {{date}}",
       "generatedWithRecords": "Gerado em {{date}} - {{count}} registros",
-      "generating": "Gerando pre-visualização do relatório...",
+      "generating": "Gerando prévia do relatório...",
       "noDataMatches": "Nenhum dado corresponde aos filtros atuais.",
       "pagination": {
         "page": "Página {{current}} de {{total}}",
@@ -505,7 +505,7 @@
       },
       "slaPerformance": {
         "priority": "Prioridade",
-        "ticketsOpened": "Tickets abertos",
+        "ticketsOpened": "Chamados abertos",
         "firstResponse": "Primeira resposta",
         "resolution": "Resolução",
         "target": "Meta",
@@ -685,7 +685,7 @@
       "actions": {
         "cancel": "Cancelar",
         "generateReport": "Gerar relatório",
-        "preview": "Pre-visualizar",
+        "preview": "Pré-visualizar",
         "saveReport": "Salvar relatório",
         "updateReport": "Atualizar relatório"
       },
@@ -699,10 +699,10 @@
       "dayOfWeek": "Dia da semana",
       "emailDistributionList": "Lista de distribuicao de e-mail",
       "errors": {
-        "generatePreview": "Falha ao gerar pre-visualização",
+        "generatePreview": "Falha ao gerar prévia",
         "generateReport": "Não foi possível gerar o relatório",
         "generic": "Ocorreu um erro",
-        "loadLivePreview": "Falha ao carregar pre-visualização ao vivo",
+        "loadLivePreview": "Falha ao carregar prévia ao vivo",
         "reportNameRequired": "O nome do relatório e obrigatorio.",
         "saveReport": "Falha ao salvar relatório",
         "validEmail": "Insira um endereço de e-mail válido."
@@ -741,7 +741,7 @@
           "duration_minutes": "Duracao (min)",
           "resolved_at": "Resolvido em",
           "rule": "Regra",
-          "severity": "Severidade",
+          "severity": "Gravidade",
           "source": "Fonte",
           "status": "Status",
           "triggered_at": "Acionado em"
@@ -775,7 +775,7 @@
           "missing_count": "Ausentes",
           "patch_id": "ID do Patch",
           "release_date": "Data de lancamento",
-          "severity": "Severidade",
+          "severity": "Gravidade",
           "status": "Status",
           "title": "Título",
           "vendor": "Fornecedor"
@@ -786,8 +786,8 @@
       },
       "livePreview": {
         "description": "As primeiras linhas do relatório, como ele será salvo.",
-        "loading": "Carregando pre-visualização ao vivo...",
-        "title": "Pre-visualização ao vivo",
+        "loading": "Carregando prévia ao vivo...",
+        "title": "Prévia ao vivo",
         "untitledReport": "Relatório sem título",
         "firstRows": "Primeiras {{shown}} de {{total}} linhas.",
         "allRows_one": "O relatório tem {{count}} linha.",
@@ -963,8 +963,8 @@
     "reportTemplates": {
       "blankConfigurationDescription": "Configure um relatório do zero ou comece com uma configuração em branco.",
       "newReport": "Novo relatório",
-      "copyLimited_one": "Esta cópia abrange apenas o {{count}} site abrangido pelo relatório salvo.",
-      "copyLimited_other": "Esta cópia abrange apenas os {{count}} sites abrangidos pelo relatório salvo.",
+      "copyLimited_one": "Esta cópia abrange apenas o {{count}} local abrangido pelo relatório salvo.",
+      "copyLimited_other": "Esta cópia abrange apenas os {{count}} locais abrangidos pelo relatório salvo.",
       "custom": "Personalizado",
       "description": "Comece com modelos selecionados e ajuste os detalhes antes de publicar.",
       "errors": {
@@ -977,7 +977,7 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "previewAlt": "Pre-visualização de {{name}}",
+      "previewAlt": "Prévia de {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Projeto de Frota",
         "ai_org_narrative": "Narrativa Semanal de Operações com IA",
@@ -1023,7 +1023,7 @@
       "template": "Modelo",
       "templates": {
         "alert_summary": {
-          "description": "Uma linha por alerta crítico ou alto no período, com contagens por severidade.",
+          "description": "Uma linha por alerta crítico ou alto no período, com contagens por gravidade.",
           "name": "Relatório de Resumo de Alertas"
         },
         "device_health": {
@@ -1039,7 +1039,7 @@
           "name": "Relatório de ciclo de vida do hardware"
         },
         "vulnerability_management": {
-          "description": "Achados abertos por severidade, com os explorados ativamente (KEV) e os de EPSS alto destacados separadamente, os achados com correção disponível a tratar primeiro e as exceções de risco aceito que vencem no próximo período.",
+          "description": "Achados abertos por gravidade, com os explorados ativamente (KEV) e os de EPSS alto destacados separadamente, os achados com correção disponível a tratar primeiro e as exceções de risco aceito que vencem no próximo período.",
           "name": "Relatório de gestão de vulnerabilidades"
         },
         "identity_access_review": {
@@ -1092,7 +1092,7 @@
         },
         "backup_status": {
           "name": "Relatório de status de backup",
-          "description": "Status de backup de cada dispositivo no Breeze e nos provedores de backup conectados, em um único instantâneo: categorias de cobertura, último backup bem-sucedido e um histórico de 28 dias por dispositivo."
+          "description": "Status de backup de cada dispositivo no Breeze e nos provedores de backup conectados, em um único snapshot: categorias de cobertura, último backup bem-sucedido e um histórico de 28 dias por dispositivo."
         }
       },
       "title": "Modelos de Relatório",
@@ -1137,9 +1137,9 @@
     "identityAccessOptions": {
       "cancel": "Cancelar",
       "createReport": "Criar relatório",
-      "orgWideNote": "Este relatório abrange toda a organização. Os dados de identidade do Microsoft 365 não têm dimensão de site, portanto não podem ser restringidos a sites específicos, e uma conta limitada a certos sites não consegue gerá-lo.",
+      "orgWideNote": "Este relatório abrange toda a organização. Os dados de identidade do Microsoft 365 não têm dimensão de local, portanto não podem ser restringidos a locais específicos, e uma conta limitada a certos locais não consegue gerá-lo.",
       "dormantDays": "Considerar uma conta ociosa após (dias)",
-      "dormantDaysHelp": "São listadas as contas habilitadas sem nenhum login bem-sucedido registrado nesse número de dias. Uma conta nunca vista fazendo login aparece como “nunca observada”, o que não é o mesmo que um intervalo longo.",
+      "dormantDaysHelp": "São listadas as contas ativadas sem nenhum login bem-sucedido registrado nesse número de dias. Uma conta nunca vista fazendo login aparece como “nunca observada”, o que não é o mesmo que um intervalo longo.",
       "homeCountries": "Países de login esperados (códigos ISO)",
       "homeCountriesHelp": "Códigos de país de duas letras separados por vírgulas, por exemplo US, CA. Logins fora da lista são contados. Se o campo ficar vazio, a seção diz “não configurado”, nunca “nenhum login do exterior”.",
       "adminDetail": "Incluir o detalhamento de logins de administradores",
@@ -1164,7 +1164,7 @@
       }
     },
     "ticketSlaOptions": {
-      "approximationNote": "O cumprimento é recalculado a partir dos registros de data e hora do ticket, e não lido das marcações de violação, então um ticket respondido com atraso continua contando como falha. O tempo em pausa é armazenado como um total acumulado, então pausas após a primeira resposta melhoram levemente o cumprimento de resposta.",
+      "approximationNote": "O cumprimento é recalculado a partir dos registros de data e hora do chamado, e não lido das marcações de violação, então um chamado respondido com atraso continua contando como falha. O tempo em pausa é armazenado como um total acumulado, então pausas após a primeira resposta melhoram levemente o cumprimento de resposta.",
       "groupBy": "Agrupar por",
       "groupByAutomatic": "Automático: por organização para todas as organizações, por prioridade para uma única organização",
       "groupByValues": {
@@ -1173,9 +1173,9 @@
         "technician": "Técnico (responsável atual)",
         "category": "Categoria"
       },
-      "technicianNote": "Os tickets são agrupados pelo responsável atual. O histórico de reatribuições não é registrado, então não é necessariamente o técnico que respondeu.",
-      "includeNoSla": "Listar tickets sem meta de SLA",
-      "includeNoSlaHelp": "Tickets sem meta de SLA são sempre contados à parte e nunca afetam o cumprimento. Esta opção só controla se eles aparecem nas linhas de detalhe.",
+      "technicianNote": "Os chamados são agrupados pelo responsável atual. O histórico de reatribuições não é registrado, então não é necessariamente o técnico que respondeu.",
+      "includeNoSla": "Listar chamados sem meta de SLA",
+      "includeNoSlaHelp": "Chamados sem meta de SLA são sempre contados à parte e nunca afetam o cumprimento. Esta opção só controla se eles aparecem nas linhas de detalhe.",
       "cancel": "Cancelar",
       "createReport": "Criar relatório"
     },
@@ -1186,7 +1186,7 @@
         "organization": "Organização",
         "work_type": "Tipo de trabalho"
       },
-      "orgAxisNote": "Lançamentos de horas sem organização aparecem em uma linha própria \"Sem organização\". Um relatório de uma única organização só vê as horas lançadas nos tickets dela.",
+      "orgAxisNote": "Apontamentos de horas sem organização aparecem em uma linha própria \"Sem organização\". Um relatório de uma única organização só vê as horas lançadas nos chamados dela.",
       "capacityHours": "Capacidade semanal por técnico (horas)",
       "capacityHoursHelp": "A utilização considera a mesma capacidade para todos os técnicos, proporcional aos dias úteis. Férias e meio período não são considerados.",
       "cancel": "Cancelar",
@@ -1245,8 +1245,8 @@
       "createReport": "Criar relatório"
     },
     "ticketSlaPerformanceOptions": {
-      "includeSubjects": "Incluir assuntos dos tickets",
-      "includeSubjectsHelp": "Os relatórios entregues ficam visíveis para todos os usuários do portal desta organização. Deixe desativado, a menos que todos os usuários possam ver o assunto de cada ticket.",
+      "includeSubjects": "Incluir assuntos dos chamados",
+      "includeSubjectsHelp": "Os relatórios entregues ficam visíveis para todos os usuários do portal desta organização. Deixe desativado, a menos que todos os usuários possam ver o assunto de cada chamado.",
       "cancel": "Cancelar",
       "createReport": "Criar relatório"
     },
@@ -1474,7 +1474,7 @@
       },
       "errors": {
         "seriesTypeUnsupported": "Este tipo de relatório não pode ser enviado como um relatório por organização.",
-        "seriesConfigOrgSpecific": "Remova os filtros de site, dispositivo e grupo: um relatório multiorganização abrange organizações inteiras.",
+        "seriesConfigOrgSpecific": "Remova os filtros de local, dispositivo e grupo: um relatório multiorganização abrange organizações inteiras.",
         "seriesManaged": "Este relatório pertence a um relatório multiorganização. Edite o relatório multiorganização ou desvincule esta cópia primeiro.",
         "seriesOwnerIneligible": "Esse usuário não pode ser proprietário de um relatório multiorganização.",
         "seriesOwnerIneligiblePermission": "Esse usuário não pode ser proprietário de um relatório multiorganização: a função dele não concede a permissão de exportação de relatórios (reports:export).",

@@ -4,8 +4,8 @@
     "description": "Um design criado por IA para a frota desta organização: para que serve cada dispositivo, o que monitorar e o que mudou.",
     "orgLabel": "Organização",
     "selectOrgPlaceholder": "Nenhuma organização disponível",
-    "siteLabel": "Site (opcional)",
-    "allSites": "Todos os sites",
+    "siteLabel": "Local (opcional)",
+    "allSites": "Todos os locais",
     "startButton": "Iniciar um design de frota",
     "startError": "Não foi possível iniciar a execução do design de frota.",
     "startSuccess": "Execução do design de frota iniciada.",
@@ -28,7 +28,7 @@
     "startSkipped": {
       "modeOff": "O agente projetista está desativado para esta organização.",
       "killSwitchOff": "Os agentes de IA estão desativados para toda a plataforma no momento.",
-      "agentDisabled": "O agente projetista está desabilitado para esta organização.",
+      "agentDisabled": "O agente projetista está desativado para esta organização.",
       "noEffectiveAgent": "Nenhum agente projetista está configurado para esta organização.",
       "orgBudgetExceeded": "O orçamento de IA desta organização foi esgotado neste período.",
       "agentDailyBudgetExceeded": "O orçamento diário do agente projetista foi esgotado.",
@@ -45,7 +45,7 @@
       "status": {
         "missing": "Ainda não existe um agente Fleet Designer.",
         "off": "O agente Fleet Designer está desligado.",
-        "disabled": "O agente Fleet Designer está desabilitado.",
+        "disabled": "O agente Fleet Designer está desativado.",
         "killSwitchOff": "Os agentes de IA estão desligados em toda a plataforma no momento."
       },
       "enableHint": "Ative-o aqui. O designer apenas lê sua frota e escreve um design; ele nunca altera um dispositivo.",
@@ -64,7 +64,7 @@
       }
     },
     "evidenceTruncated": "As evidências foram cortadas — este projeto não viu a frota inteira.",
-    "sitesLoadError": "Não foi possível carregar os sites.",
+    "sitesLoadError": "Não foi possível carregar os locais.",
     "runFailed": "A execução terminou sem um design de frota.",
     "openRun": "Abrir a execução",
     "openDesign": "Abrir este design",
@@ -158,7 +158,7 @@
     "genericApply": "Falha ao aplicar este design de frota.",
     "genericRollback": "Falha ao reverter este design de frota.",
     "blocked": "Este design ainda não pode ser aplicado — resolva os bloqueios e tente novamente.",
-    "site_restricted": "Contas restritas a um site não podem aplicar nem reverter um design de frota.",
+    "site_restricted": "Contas restritas a um local não podem aplicar nem reverter um design de frota.",
     "no_designer_agent": "Nenhum agente projetista está configurado para esta organização.",
     "not_found": "Este design de frota não foi encontrado.",
     "scripts_write_required": "Criar scripts requer a permissão de escrita em Scripts. Remova a seleção dos scripts propostos ou peça a um administrador."
@@ -204,7 +204,7 @@
       "group_member": "Membro do grupo"
     },
     "fields": {
-      "enabled": "Habilitado",
+      "enabled": "Ativado",
       "severity": "Gravidade",
       "cooldownMinutes": "Intervalo de espera (minutos)"
     },

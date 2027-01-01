@@ -153,7 +153,7 @@
     "settingsPartnerServicePrincipals": "Entidades de serviço",
     "settingsProfile": "Configurações de perfil",
     "settingsRoles": "Funções",
-    "settingsSitesDetail": "Configurações do site",
+    "settingsSitesDetail": "Configurações do local",
     "settingsSites": "Sites",
     "settingsSso": "Login único (SSO)",
     "settingsUsers": "Usuários",
@@ -174,7 +174,7 @@
     "agreementTemplateNew": "Novo modelo de acordo",
     "signedAgreements": "Acordos assinados",
     "settingsTicketing": "Configurações de tickets",
-    "securityScans": "Varreduras de IOC",
+    "securityScans": "Verificações de IOC",
     "devicesTime": "Sincronização de horário",
     "adminAiModels": "Modelos de IA",
     "adminWisp": "Wisp",
@@ -289,14 +289,14 @@
       },
       "sites": {
         "title": "Sites",
-        "description": "Configure locais, fusos horários e configurações específicas de cada site."
+        "description": "Configure locais, fusos horários e configurações específicas de cada local."
       },
       "deliverableTemplates": {
         "title": "Modelos de entregáveis",
         "description": "Defina um nível de serviço uma vez e aplique seus entregáveis a qualquer cliente."
       },
       "enrollmentKeys": {
-        "description": "Chaves que adicionam novos dispositivos a um site quando o agente é instalado."
+        "description": "Chaves que adicionam novos dispositivos a um local quando o agente é instalado."
       },
       "customFields": {
         "description": "Campos extras para os dispositivos, como etiqueta de patrimônio ou data de compra."

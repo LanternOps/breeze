@@ -66,7 +66,7 @@
     },
     "accountDeletionRequestsList": {
       "title": "Solicitações de exclusão de conta",
-      "description": "Usuários no seu tenant que pediram para excluir a conta Breeze. Aprove para colocá-los na fila de processamento ou rejeite com uma observação explicando o motivo.",
+      "description": "Usuários no seu locatário que pediram para excluir a conta Breeze. Aprove para colocá-los na fila de processamento ou rejeite com uma observação explicando o motivo.",
       "object": "solicitações de exclusão de conta",
       "filterLabel": "Filtrar por status",
       "refresh": "Atualizar",
@@ -204,7 +204,7 @@
     "thirdPartyCatalog": {
       "title": "Catálogo de pacotes de terceiros",
       "description": "Metadados curados pela Breeze para softwares de terceiros detectados pelo winget nos agentes.",
-      "scopeNote": "Este catálogo fornece apenas um nome amigável, o fornecedor, a categoria e a severidade padrão de um patch de terceiros informado por um dispositivo. Ele não decide quais aplicativos são atualizados, e aplicativos que não estão listados aqui ainda aparecem em Patches. As atualizações vêm das fontes de patches de uma política de configuração, de um anel de atualização e do que winget, Chocolatey ou Homebrew informam no dispositivo. Instalações winget por usuário são detectadas, mas nunca atualizadas.",
+      "scopeNote": "Este catálogo fornece apenas um nome amigável, o fornecedor, a categoria e a gravidade padrão de um patch de terceiros informado por um dispositivo. Ele não decide quais aplicativos são atualizados, e aplicativos que não estão listados aqui ainda aparecem em Patches. As atualizações vêm das fontes de patches de uma política de configuração, de um anel de atualização e do que winget, Chocolatey ou Homebrew informam no dispositivo. Instalações winget por usuário são detectadas, mas nunca atualizadas.",
       "totalEntries": "Total de entradas:",
       "refresh": "Atualizar",
       "addPackage": "Adicionar pacote",
@@ -245,7 +245,7 @@
         "vendor": "Fornecedor",
         "package": "Pacote",
         "wingetId": "ID do Winget",
-        "severity": "Severidade",
+        "severity": "Gravidade",
         "status": "Status",
         "lastTest": "Último teste"
       },
@@ -285,7 +285,7 @@
         "packageId": "ID do pacote Winget",
         "vendor": "Fornecedor",
         "friendlyName": "Nome amigável",
-        "defaultSeverity": "Severidade padrão",
+        "defaultSeverity": "Gravidade padrão",
         "breezeTested": "Testado pela Breeze",
         "homepageUrl": "URL da página inicial",
         "notes": "Observações"
@@ -329,7 +329,7 @@
       },
       "unauthorized": {
         "title": "Não permitido",
-        "description": "Você não tem permissão para gerenciar este usuário. Confirme que entrou como administrador de organização ou parceiro e que este usuário está no seu tenant."
+        "description": "Você não tem permissão para gerenciar este usuário. Confirme que entrou como administrador de organização ou parceiro e que este usuário está no seu locatário."
       },
       "description": {
         "prefix": "Dispositivos móveis pareados por",
@@ -493,7 +493,7 @@
     },
     "aiKillSwitch": {
       "title": "Interruptor de emergência de IA",
-      "description": "Parada de emergência em toda a plataforma para atividade não supervisionada de agentes de IA. Ativá-lo afeta todos os parceiros ao mesmo tempo — esta é uma operação de plataforma, não uma configuração por tenant.",
+      "description": "Parada de emergência em toda a plataforma para atividade não supervisionada de agentes de IA. Ativá-lo afeta todos os parceiros ao mesmo tempo — esta é uma operação de plataforma, não uma configuração por locatário.",
       "refresh": "Atualizar",
       "loading": "Carregando o estado do interruptor de emergência…",
       "impactNote": "Ativar o interruptor interrompe as ações de IA não supervisionadas para todos os parceiros em cerca de 5 segundos. Ações já em andamento não são interrompidas.",
@@ -545,7 +545,7 @@
       "object": "parceiros",
       "search": "Pesquisar por parceiro",
       "empty": "Nenhum parceiro tem concessões do Wisp ainda",
-      "disabled": "O Wisp não está habilitado nesta implantação (BREEZE_WISP_ENABLED).",
+      "disabled": "O Wisp não está ativado nesta implantação (BREEZE_WISP_ENABLED).",
       "errors": {
         "load": "Falha ao carregar a visão geral do Wisp"
       },
@@ -591,7 +591,7 @@
         "factor_expired": "Fator expirado",
         "entitlement_lost": "Direito perdido",
         "user_paused": "Pausada pelo usuário",
-        "partner_disabled": "Parceiro desabilitado"
+        "partner_disabled": "Parceiro desativado"
       }
     },
     "systemPage": {
@@ -601,7 +601,7 @@
         "label": "Seções do sistema",
         "connections": "Conexões",
         "deprecations": "Descontinuações",
-        "health": "Saúde"
+        "health": "Integridade"
       },
       "connections": {
         "enabledMeaning": "Ativado significa configurado. O Breeze não contata o serviço para verificar se ele responde.",
@@ -701,7 +701,7 @@
         "retry": "Tentar novamente"
       },
       "health": {
-        "coverage": "Somente trabalho em segundo plano compartilhado: contagens de filas e heartbeats de jobs agendados, lidos do Redis. Esta aba não mostra veredito geral. A saúde por processo e por host fica em /health/ready e no overlay de monitoramento.",
+        "coverage": "Somente trabalho em segundo plano compartilhado: contagens de filas e heartbeats de jobs agendados, lidos do Redis. Esta aba não mostra veredito geral. A integridade por processo e por host fica em /health/ready e no overlay de monitoramento.",
         "loading": "Carregando status do trabalho em segundo plano…",
         "refresh": "Atualizar",
         "never": "nunca",
@@ -721,14 +721,14 @@
           "timeout": "A leitura excedeu o tempo limite.",
           "stale": "O último heartbeat é mais antigo do que o esperado.",
           "missing": "Nenhum heartbeat foi registrado.",
-          "no_threshold": "Somente contagens. Ainda não há limite de saúde definido para esta fila."
+          "no_threshold": "Somente contagens. Ainda não há limite de integridade definido para esta fila."
         },
         "queues": {
           "title": "Filas",
-          "description": "Trabalho pendente em cada fila compartilhada. As contagens não são um veredito de saúde.",
+          "description": "Trabalho pendente em cada fila compartilhada. As contagens não são um veredito de integridade.",
           "items": {
-            "connection-health-reconcile": "Reconciliador de saúde de conexões",
-            "connection-health-digest": "Resumo de saúde de conexões",
+            "connection-health-reconcile": "Reconciliador de integridade de conexões",
+            "connection-health-digest": "Resumo de integridade de conexões",
             "alerts": "Alertas",
             "event-dispatch": "Despacho de eventos"
           },
@@ -741,10 +741,10 @@
         },
         "jobs": {
           "title": "Jobs agendados",
-          "description": "Última execução registrada de cada job de saúde de conexões.",
+          "description": "Última execução registrada de cada job de integridade de conexões.",
           "items": {
-            "reconcile": "Reconciliador de saúde de conexões",
-            "digest": "Resumo de saúde de conexões"
+            "reconcile": "Reconciliador de integridade de conexões",
+            "digest": "Resumo de integridade de conexões"
           },
           "kind": "Verificação de conexão: {{kind}}",
           "lastRun": "Última execução: {{when}}",
@@ -1090,13 +1090,13 @@
       "device.reinstall.expired": "Solicitação de revinculação expirada",
       "device.reinstall.reattached": "Máquina reinstalada revinculada",
       "device.tpm_baseline.mismatch_accepted": "Nova chave TPM aceita como referência",
-      "device.tpm_baseline.mismatch_dismissed": "Alteração de chave TPM retida descartada",
+      "device.tpm_baseline.mismatch_dismissed": "Alteração de chave TPM retida dispensada",
       "device.patch.install.queue": "Instalação de patches na fila",
       "device.patch.rollback.queue": "Reversão de patches na fila",
       "device.software.uninstall.queue": "Desinstalação de software na fila",
       "device.software.update.queue": "Atualização de software na fila",
       "device.filesystem.scan": "Verificação do sistema de arquivos iniciada",
-      "device.filesystem.cleanup.preview": "Pré-visualização da limpeza de disco",
+      "device.filesystem.cleanup.preview": "Prévia da limpeza de disco",
       "device.filesystem.cleanup.execute": "Limpeza de disco executada",
       "device.maintenance.enable": "Modo de manutenção ativado",
       "device.maintenance.extend": "Modo de manutenção estendido",
@@ -1160,9 +1160,9 @@
       "organization.create": "Organização criada",
       "organization.update": "Organização atualizada",
       "organization.delete": "Organização excluída",
-      "site.create": "Site criado",
-      "site.update": "Site atualizado",
-      "site.delete": "Site excluído",
+      "site.create": "Local criado",
+      "site.update": "Local atualizado",
+      "site.delete": "Local excluído",
       "alert.create": "Alerta gerado",
       "alert.resolve": "Alerta resolvido",
       "alert.acknowledge": "Alerta reconhecido",
@@ -1205,8 +1205,8 @@
       "ticket.assist_conversation.view": "Abriu a conversa com o assistente",
       "unifi.controller.register": "Controlador UniFi registrado",
       "unifi.controller.remove": "Controlador UniFi removido",
-      "unifi.site.map": "Site UniFi mapeado",
-      "unifi.site.unmap": "Mapeamento de site UniFi removido",
+      "unifi.site.map": "Local UniFi mapeado",
+      "unifi.site.unmap": "Mapeamento de local UniFi removido",
       "unifi.key.add": "Chave de API do UniFi adicionada",
       "unifi.key.update": "Chave de API do UniFi atualizada",
       "unifi.key.remove": "Chave de API do UniFi removida"
@@ -1221,25 +1221,25 @@
       "action_intent": "Intenção de ação",
       "agent_version": "Versão do agente",
       "agreement_request": "Solicitação de acordo",
-      "ai_action_plan": "Plano de ação de AI",
-      "ai_agent": "Agente de AI",
-      "ai_agent_impact": "Impacto do agente de AI",
-      "ai_agent_impact_weights": "Pesos de impacto do agente de AI",
-      "ai_agent_run": "Execução de agente de AI",
-      "ai_agent_schedule": "Agendamento do agente de AI",
-      "ai_alert_verdict": "Veredito de alerta de AI",
-      "ai_budget": "Orçamento de AI",
-      "ai_credit_debit": "Cobrança de créditos de AI",
-      "ai_data_policies": "Políticas de dados de AI",
-      "ai_execution": "Execução de AI",
-      "ai_kill_state": "Chave de emergência de AI",
-      "ai_memory_blocks": "Memória de AI",
+      "ai_action_plan": "Plano de ação de IA",
+      "ai_agent": "Agente de IA",
+      "ai_agent_impact": "Impacto do agente de IA",
+      "ai_agent_impact_weights": "Pesos de impacto do agente de IA",
+      "ai_agent_run": "Execução de agente de IA",
+      "ai_agent_schedule": "Agendamento do agente de IA",
+      "ai_alert_verdict": "Veredito de alerta de IA",
+      "ai_budget": "Orçamento de IA",
+      "ai_credit_debit": "Cobrança de créditos de IA",
+      "ai_data_policies": "Políticas de dados de IA",
+      "ai_execution": "Execução de IA",
+      "ai_kill_state": "Chave de emergência de IA",
+      "ai_memory_blocks": "Memória de IA",
       "ai_operator_task": "Tarefa do operador de IA",
-      "ai_platform_model": "Modelo de plataforma de AI",
-      "ai_script_lane_state": "Faixa de scripts de AI",
-      "ai_script_policies": "Políticas de scripts de AI",
-      "ai_session": "Conversa de AI",
-      "ai_tool_execution": "Execução de ferramenta de AI",
+      "ai_platform_model": "Modelo de plataforma de IA",
+      "ai_script_lane_state": "Faixa de scripts de IA",
+      "ai_script_policies": "Políticas de scripts de IA",
+      "ai_session": "Conversa de IA",
+      "ai_tool_execution": "Execução de ferramenta de IA",
       "alert": "Alerta",
       "alert_correlation": "Correlação de alertas",
       "alert_notification": "Notificação de alerta",
@@ -1284,11 +1284,11 @@
       "circuit": "Circuito",
       "cis_baseline": "Linha de base CIS",
       "cis_remediation_action": "Correção CIS",
-      "client_ai_org_policy": "Política de AI do cliente da organização",
-      "client_ai_prompt_template": "Modelo de prompt de AI do cliente",
-      "client_ai_session": "Conversa de AI do cliente",
-      "client_ai_tenant_mapping": "Mapeamento de tenant de AI do cliente",
-      "client_ai_usage": "Uso de AI do cliente",
+      "client_ai_org_policy": "Política de IA do cliente da organização",
+      "client_ai_prompt_template": "Modelo de prompt de IA do cliente",
+      "client_ai_session": "Conversa de IA do cliente",
+      "client_ai_tenant_mapping": "Mapeamento de locatário de IA do cliente",
+      "client_ai_usage": "Uso de IA do cliente",
       "config_policy_alert_rules": "Regra de alerta da política",
       "config_policy_automations": "Automação da política",
       "config_policy_feature_link": "Vínculo de recurso da política",
@@ -1321,7 +1321,7 @@
       "edr_action": "Ação de EDR",
       "edr_connection": "Conexão de EDR",
       "edr_endpoint": "Endpoint de EDR",
-      "edr_tenant": "Tenant de EDR",
+      "edr_tenant": "Locatário de EDR",
       "elevation_audit": "Auditoria de elevação",
       "elevation_request": "Solicitação de elevação",
       "encryption_key": "Chave de criptografia",
@@ -1388,7 +1388,7 @@
       "partner_service_principal": "Entidade de serviço do parceiro",
       "partner_service_principal_key": "Segredo da entidade de serviço do parceiro",
       "patch": "Patch",
-      "patch_job": "Trabalho de patch",
+      "patch_job": "Job de patch",
       "patch_compliance_report": "Relatório de conformidade de patches",
       "patch_version_hold": "Versão de patch retida",
       "patch_advisory": "Aviso de patch",
@@ -1406,7 +1406,7 @@
       "portal_scim_token": "Token de provisionamento do portal",
       "portal_user": "Usuário do portal",
       "psa_connection": "Conexão de PSA",
-      "psa_ticket_mapping": "Mapeamento de tickets PSA",
+      "psa_ticket_mapping": "Mapeamento de chamados PSA",
       "quote": "Cotação",
       "recovery_media_artifact": "Mídia de recuperação",
       "recovery_token": "Token de recuperação",
@@ -1454,7 +1454,7 @@
       "sso_verified_domain": "Domínio verificado de SSO",
       "system": "Sistema",
       "td_synnex_sftp_integration": "Integração SFTP com TD SYNNEX",
-      "tenant_variable": "Variável de tenant",
+      "tenant_variable": "Variável de locatário",
       "ticket": "Chamado",
       "ticket_approval_request": "Solicitação de aprovação de chamado",
       "ticket_category": "Categoria de chamado",
@@ -1469,7 +1469,7 @@
       "ticket_response_template": "Modelo de resposta de chamado",
       "ticket_routing_rule": "Regra de roteamento de chamados",
       "ticket_status": "Status do chamado",
-      "time_entry": "Lançamento de tempo",
+      "time_entry": "Apontamento de horas",
       "time_suggestion": "Sugestão de tempo",
       "tool_source": "Origem de ferramentas",
       "tool_source_tool": "Ferramenta da origem de ferramentas",
@@ -1481,7 +1481,7 @@
       "topology_monitoring_policy": "Política de monitoramento de topologia",
       "topology_node": "Nó de topologia",
       "topology_relationship": "Relacionamento de topologia",
-      "topology_site": "Site de topologia",
+      "topology_site": "Local de topologia",
       "topology_telemetry_arm": "Telemetria de topologia",
       "topology_template": "Modelo de topologia",
       "topology_template_application": "Aplicação de modelo de topologia",
@@ -1493,7 +1493,7 @@
       "tunnel_session": "Sessão de túnel",
       "unifi_collector": "Controlador UniFi",
       "unifi_integration_key": "Chave de API do UniFi",
-      "unifi_site_mapping": "Mapeamento de site do UniFi",
+      "unifi_site_mapping": "Mapeamento de local do UniFi",
       "update_ring": "Anel de atualização",
       "user": "Usuário",
       "user_risk_policy": "Política de risco de usuário",
@@ -1509,7 +1509,7 @@
       "workspace_file": "Arquivo do workspace",
       "workspace_org_settings": "Configurações de organização do workspace",
       "workspace_source": "Origem do workspace",
-      "ws_ticket": "Ticket de conexão ao vivo",
+      "ws_ticket": "Chamado de conexão ao vivo",
       "yara_rule": "Regra YARA",
       "yara_rule_set": "Conjunto de regras YARA"
     },
@@ -1658,9 +1658,9 @@
       "exportCut": "{{total}} linhas correspondem. A exportação grava apenas as {{limit}} mais recentes e informa isso no arquivo. Filtre por um período menor para obter o restante.",
       "exportLimit": "Uma exportação grava no máximo as {{limit}} linhas mais recentes. Se houver mais, o arquivo informa isso.",
       "timeout": {
-        "addDates": "Com um intervalo de datas, a busca é mais rápida.",
+        "addDates": "Com um intervalo de datas, a pesquisa é mais rápida.",
         "lastSevenDays": "Mostrar os últimos 7 dias",
-        "shortenDates": "Escolha um intervalo de datas menor para que a busca seja mais rápida."
+        "shortenDates": "Escolha um intervalo de datas menor para que a pesquisa seja mais rápida."
       }
     }
   },
@@ -1742,11 +1742,11 @@
       },
       "asset_circuits": {
         "name": "Circuitos de ativos",
-        "description": "Circuitos WAN em dispositivos e ativos de rede, com provedor e sites atendidos."
+        "description": "Circuitos WAN em dispositivos e ativos de rede, com provedor e locais atendidos."
       },
       "backup_client_encryption": {
         "name": "Criptografia de backup",
-        "description": "A guia Criptografia da página de backup."
+        "description": "A aba Criptografia da página de backup."
       },
       "backup_vm_restore_new": {
         "name": "Restauração de VM",
@@ -1766,7 +1766,7 @@
     "title": "Conversão de alertas legados",
     "description": "Veja a prévia de cada parceiro e registre os resultados na lista de verificação da versão.",
     "object": "parceiros",
-    "search": "Buscar parceiros por nome",
+    "search": "Pesquisar parceiros por nome",
     "preview": "Prévia",
     "previewRow": "Prévia de {{name}}",
     "busy": "Aguarde o término da solicitação em andamento.",
@@ -1796,7 +1796,7 @@
     "description": "Versões que falham em dispositivos de vários parceiros. Os candidatos aparecem aqui para revisão.",
     "note": "Os candidatos são calculados para revisão e não são aplicados até serem ativados. Um aviso ativo aparece para todo parceiro que tem o pacote na sua frota até expirar ou ser retirado.",
     "object": "avisos",
-    "search": "Buscar avisos por pacote ou versão",
+    "search": "Pesquisar avisos por pacote ou versão",
     "loadFailed": "Não foi possível carregar os avisos de patches.",
     "sortNotHere": "As contagens são calculadas para as linhas desta página, por isso a lista não pode ser ordenada por elas.",
     "filterNotHere": "Esta lista só pode ser limitada a um estado por vez.",

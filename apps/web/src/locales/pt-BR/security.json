@@ -94,32 +94,32 @@
   },
   "aiRiskToolDiscovery": {
     "title": "Descoberta de ferramentas",
-    "description": "Como o Breeze AI encontra ferramentas por meio da busca de ferramentas e como suas chamadas terminam.",
+    "description": "Como o Breeze AI encontra ferramentas por meio da pesquisa de ferramentas e como suas chamadas terminam.",
     "turns": "Turnos",
-    "searches": "Buscas de ferramentas",
-    "searchesPerTurn": "Buscas por turno",
+    "searches": "Pesquisas de ferramentas",
+    "searchesPerTurn": "Pesquisas por turno",
     "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
-    "emptySearchRate": "Buscas sem correspondência",
+    "emptySearchRate": "Pesquisas sem correspondência",
     "perTool": "Chamadas por ferramenta",
     "colTool": "Ferramenta",
     "colCalls": "Chamadas",
     "colSchemaInvalid": "Entrada inválida",
-    "colSearched": "Encontrada por busca",
+    "colSearched": "Encontrada por pesquisa",
     "colAlwaysLoaded": "Sempre carregada",
     "colLoadedEarlier": "Carregada antes",
     "colUnattributed": "Sem atribuição",
     "schemaInvalidValue": "{{invalid}} ({{rate}})",
     "discoveredNotCalled": "Encontradas, mas nunca chamadas",
-    "discoveredNotCalledHint": "Ferramentas que a busca retornou, mas que o Breeze AI nunca chamou. A descrição pode prometer algo que a ferramenta não faz.",
+    "discoveredNotCalledHint": "Ferramentas que a pesquisa retornou, mas que o Breeze AI nunca chamou. A descrição pode prometer algo que a ferramenta não faz.",
     "colTimesFound": "Vezes encontrada",
-    "topEmptyQueries": "Principais buscas sem correspondência",
-    "colQuery": "Consulta de busca",
+    "topEmptyQueries": "Principais pesquisas sem correspondência",
+    "colQuery": "Consulta de pesquisa",
     "colCount": "Contagem",
-    "hintCandidates": "Candidatas a dicas de busca",
-    "hintCandidatesHint": "Palavras de buscas sem correspondência que não aparecem na dica de busca de nenhuma ferramenta.",
+    "hintCandidates": "Candidatas a dicas de pesquisa",
+    "hintCandidatesHint": "Palavras de pesquisas sem correspondência que não aparecem na dica de pesquisa de nenhuma ferramenta.",
     "colWord": "Palavra",
-    "neverDiscovered": "Nunca encontradas por busca ({{total}})",
-    "empty": "Não há buscas nem chamadas de ferramentas neste período.",
+    "neverDiscovered": "Nunca encontradas por pesquisa ({{total}})",
+    "empty": "Não há pesquisas nem chamadas de ferramentas neste período.",
     "chooseOrg": "Escolha uma organização para ver o relatório de descoberta de ferramentas dela.",
     "error": "Não foi possível carregar os dados de descoberta de ferramentas.",
     "timeout": "O relatório de descoberta de ferramentas demorou demais para ser gerado. Tente novamente ou escolha um período mais curto.",
@@ -233,7 +233,7 @@
     "default": "Padrão",
     "defaultAccts": "Contas padrão",
     "device": "Dispositivo",
-    "enabled": "Habilitado",
+    "enabled": "Ativado",
     "issues": "Problemas",
     "lastLogin": "Último login",
     "linux": "Linux",
@@ -295,17 +295,17 @@
     "definitionsUpdated": "Definições atualizadas {{time}}",
     "detectedAV": "AV detectado",
     "deviceSecurityStatus": "Status de segurança do dispositivo",
-    "disabled": "Desabilitado",
+    "disabled": "Desativado",
     "diskEncryption": "Criptografia de disco",
-    "enabled": "Habilitado",
+    "enabled": "Ativado",
     "firewall": "Firewall",
     "guardianGatekeeper": "Guardian (Gatekeeper)",
-    "lastScan": "Última varredura",
+    "lastScan": "Última verificação",
     "loadingSecurityStatus": "Carregando status de segurança...",
     "loadFailed": "Não foi possível carregar o status de segurança deste dispositivo",
     "noDeviceSecurityDataAvailable": "Nenhum dado de segurança do dispositivo disponível.",
     "policyEnforced": "Política aplicada",
-    "quickScan": "Varredura rápida",
+    "quickScan": "Verificação rápida",
     "realTimeProtection": "Proteção em tempo real",
     "reviewThreats": "Revisar ameaças",
     "running": "Em execução",
@@ -328,7 +328,7 @@
     "huntressIncidents": "Incidentes do Huntress",
     "sentineloneThreats": "Ameaças do SentinelOne",
     "description": "Ameaças e incidentes que os provedores de EDR conectados encontraram nos seus dispositivos.",
-    "iocScansLink": "Procurando as varreduras de IOC do Breeze? →"
+    "iocScansLink": "Procurando as verificações de IOC do Breeze? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Outro EDR",
@@ -354,7 +354,7 @@
       "mitigated": "Mitigada",
       "resolved": "Resolvida",
       "false_positive": "Falso positivo",
-      "dismissed": "Descartada",
+      "dismissed": "Dispensada",
       "unknown": "Desconhecido"
     },
     "connectionStatuses": {
@@ -444,8 +444,8 @@
     "highOrCriticalCount_other": "{{count}} altas/críticas",
     "infectedCount_one": "{{count}} infectado",
     "infectedCount_other": "{{count}} infectados",
-    "offlineCount_one": "{{count}} off-line",
-    "offlineCount_other": "{{count}} off-line",
+    "offlineCount_one": "{{count}} offline",
+    "offlineCount_other": "{{count}} offline",
     "unmappedCount_one": "{{count}} não mapeado",
     "unmappedCount_other": "{{count}} não mapeados"
   },
@@ -563,9 +563,9 @@
     "completeDone": "\"{{title}}\" marcada como concluída para {{org}}. Ela reabre se uma leitura posterior ainda mostrar o problema.",
     "criticalHigh": "Críticas + altas abertas",
     "devices": "Dispositivos: {{value}}",
-    "dismiss": "Descartar",
+    "dismiss": "Dispensar",
     "dismissDone": "\"{{title}}\" dispensada para {{org}}.",
-    "dismissed": "Descartado",
+    "dismissed": "Dispensado",
     "effort": "Esforço: {{value}}",
     "encryption": "Criptografia",
     "firewall": "Firewall",
@@ -633,7 +633,7 @@
     "filevaultUsername": "Nome de usuário do FileVault",
     "keyCollectionQueued": "Coleta de chave enfileirada",
     "keyRotationQueuedTheNewKeyWill": "Rotação de chave enfileirada — a nova chave será colocada em custódia quando o agente concluir a operação",
-    "macosOnlyRevealsTheFileVaultPersonalRecovery": "O macOS só revela a chave de recuperação pessoal do FileVault quando ela é girada, e a rotação deve ser autorizada por um usuário com FileVault habilitado (ou pela chave de recuperação atual). As credenciais são usadas uma vez e não são armazenadas.",
+    "macosOnlyRevealsTheFileVaultPersonalRecovery": "O macOS só revela a chave de recuperação pessoal do FileVault quando ela é girada, e a rotação deve ser autorizada por um usuário com FileVault ativado (ou pela chave de recuperação atual). As credenciais são usadas uma vez e não são armazenadas.",
     "noRecoveryKeysEscrowed": "Nenhuma chave de recuperação em custódia.",
     "loadFailed": "Não foi possível carregar as chaves de recuperação",
     "refreshFailed": "Não foi possível ler as chaves de recuperação novamente. A lista e os acessos recentes abaixo podem estar desatualizados.",
@@ -707,10 +707,10 @@
     "devicesReviewed_one": "{{countLabel}} dispositivo revisado",
     "devicesReviewed_other": "{{countLabel}} dispositivos revisados",
     "devicesTracked": "{{count}} dispositivos monitorados",
-    "disabled": "Desabilitado",
+    "disabled": "Desativado",
     "diskProtection": "Proteção de disco",
     "elevated": "Elevado",
-    "enabled": "Habilitado",
+    "enabled": "Ativado",
     "encryptionStatus": "Status da criptografia",
     "encryptedShare": "{{percent}}% criptografados",
     "firewallStatus": "Status do firewall",
@@ -755,7 +755,7 @@
     "vulnerabilities": "Vulnerabilidades",
     "weakAdmins": "Senhas com mais de 180 dias",
     "unknown": "Desconhecido",
-    "refreshTooltip": "Recarrega o último instantâneo de segurança. As pontuações são recalculadas em intervalos agendados, não ao clicar.",
+    "refreshTooltip": "Recarrega o último snapshot de segurança. As pontuações são recalculadas em intervalos agendados, não ao clicar.",
     "devicesFlagged_one": "{{countLabel}} dispositivo sinalizado",
     "devicesFlagged_other": "{{countLabel}} dispositivos sinalizados",
     "devicesFlaggedAtLeast_one": "Pelo menos {{countLabel}} dispositivo sinalizado",
@@ -791,8 +791,8 @@
     "dayOfWeek": "Dia da semana",
     "description": "Descrição",
     "detectSuspiciousProcessBehaviorAndScripts": "Detectar comportamento suspeito de processos e scripts.",
-    "disabled": "Desabilitado",
-    "enabled": "Habilitado",
+    "disabled": "Desativado",
+    "enabled": "Ativado",
     "exclusions": "Exclusões",
     "failedToLoadPolicy": "Falha ao carregar política",
     "failedToSavePolicy": "Falha ao salvar política",
@@ -811,11 +811,11 @@
     "savePolicy": "Salvar política",
     "saving": "Salvando...",
     "scanNewAndModifiedFilesContinuously": "Verificar arquivos novos e modificados continuamente.",
-    "scheduledScans": "Varreduras agendadas",
+    "scheduledScans": "Verificações agendadas",
     "scope": "Escopo",
     "securityPolicyEditor": "Editor de políticas de segurança",
     "sendDeviceNotificationsWhenThreatsAreFound": "Enviar notificações ao dispositivo quando ameaças forem encontradas.",
-    "skipTrustedLocationsDuringScans": "Ignorar locais confiáveis durante as varreduras.",
+    "skipTrustedLocationsDuringScans": "Ignorar locais confiáveis durante as verificações.",
     "sun": "Dom",
     "thisOrganizationOnly": "Somente esta organização",
     "thu": "Qui",
@@ -829,8 +829,8 @@
       "cancelled": "Cancelada",
       "expired": "Expirada"
     },
-    "activeScans": "Varreduras ativas",
-    "allScanRequestsFailed": "Todas as {{count}} solicitações de varredura falharam",
+    "activeScans": "Verificações ativas",
+    "allScanRequestsFailed": "Todas as {{count}} solicitações de verificação falharam",
     "cData": "C:\\\\Dados\\\\",
     "cancelTitle": "Cancelar a verificação em {{device}}?",
     "cancelMessage": "1 dispositivo: a verificação ainda não começou e não será executada. Se o dispositivo a iniciar antes, ele a conclui, e o Breeze avisa você.",
@@ -839,7 +839,7 @@
     "scanOfSweep": "Esta verificação faz parte de uma varredura. Cancele a varredura.",
     "partOfSweep": "Parte de uma varredura",
     "customPath": "Caminho personalizado",
-    "customScan": "Varredura personalizada",
+    "customScan": "Verificação personalizada",
     "device": "Dispositivo",
     "devices": "Dispositivos",
     "devicesSelected": "{{count}} dispositivos selecionados",
@@ -848,49 +848,49 @@
     "devicesShown": "Mostrando {{shown}} de {{total}} dispositivos. Pesquise para encontrar os demais.",
     "duration": "Duração",
     "failed": "Falhou",
-    "fullScan": "Varredura completa",
+    "fullScan": "Verificação completa",
     "multiSelect": "Seleção múltipla",
-    "noActiveScans": "Nenhuma varredura ativa.",
-    "noScanHistoryYet": "Ainda não ha histórico de varreduras.",
-    "quickScan": "Varredura rápida",
+    "noActiveScans": "Nenhuma verificação ativa.",
+    "noScanHistoryYet": "Ainda não ha histórico de verificações.",
+    "quickScan": "Verificação rápida",
     "scanClean": "Limpo",
-    "scanHistory": "Histórico de varreduras",
-    "scanHistoryUnavailable": "Não foi possível carregar o histórico de varreduras.",
-    "scanRequestFailed": "Falha na solicitação de varredura",
+    "scanHistory": "Histórico de verificações",
+    "scanHistoryUnavailable": "Não foi possível carregar o histórico de verificações.",
+    "scanRequestFailed": "Falha na solicitação de verificação",
     "scanThreatsFound_one": "{{count}} ameaça encontrada",
     "scanThreatsFound_other": "{{count}} ameaças encontradas",
     "scanTimedOut": "Tempo esgotado",
     "scanTimedOutWithCount": "Tempo esgotado ({{count}} encontradas)",
-    "scanType": "Tipo de varredura",
+    "scanType": "Tipo de verificação",
     "scanTypeLabel": "verificação {{type}}",
-    "scansAreQueuedImmediatelyOnSelectedDevices": "As varreduras são enfileiradas imediatamente nos dispositivos selecionados.",
-    "scansQueuedCount": "{{count}} varredura enfileirada",
-    "scansQueuedCount_one": "{{count}} varredura enfileirada",
-    "scansQueuedCount_other": "{{count}} varreduras enfileiradas",
-    "securityScanManager": "Gerenciador de varreduras de segurança",
+    "scansAreQueuedImmediatelyOnSelectedDevices": "As verificações são enfileiradas imediatamente nos dispositivos selecionados.",
+    "scansQueuedCount": "{{count}} verificação enfileirada",
+    "scansQueuedCount_one": "{{count}} verificação enfileirada",
+    "scansQueuedCount_other": "{{count}} verificações enfileiradas",
+    "securityScanManager": "Gerenciador de verificações de segurança",
     "singleSelect": "Seleção única",
-    "someScanRequestsFailed": "{{failed}} de {{total}} solicitações de varredura falharam",
-    "startAScan": "Iniciar uma varredura",
-    "startScan": "Iniciar varredura",
-    "startScansWatchProgressAndReviewScan": "Inicie varreduras, acompanhe o progresso e revise o histórico de varreduras nos dispositivos.",
+    "someScanRequestsFailed": "{{failed}} de {{total}} solicitações de verificação falharam",
+    "startAScan": "Iniciar uma verificação",
+    "startScan": "Iniciar verificação",
+    "startScansWatchProgressAndReviewScan": "Inicie verificações, acompanhe o progresso e revise o histórico de verificações nos dispositivos.",
     "started": "Iniciado {{time}}",
     "startedColumn": "Iniciado",
     "status": "Status: {{status}}",
     "status2": "Status",
     "type": "Tipo",
-    "submittingScans_one": "Enviando a varredura para {{count}} dispositivo...",
-    "submittingScans_other": "Enviando varreduras para {{count}} dispositivos...",
-    "activeScansUnavailable": "Não foi possível carregar as varreduras ativas.",
+    "submittingScans_one": "Enviando a verificação para {{count}} dispositivo...",
+    "submittingScans_other": "Enviando verificações para {{count}} dispositivos...",
+    "activeScansUnavailable": "Não foi possível carregar as verificações ativas.",
     "allDevices": "Todos os dispositivos",
-    "clearDevice": "Mostrar as varreduras de todos os dispositivos",
+    "clearDevice": "Mostrar as verificações de todos os dispositivos",
     "filterDevice": "Filtrar por dispositivo: {{device}}",
     "filterState": "Filtrar por estado",
-    "historyAsOf": "Varreduras até {{time}}. As mais recentes estão na primeira página.",
-    "noActiveScansOnDevice": "Nenhuma varredura ativa neste dispositivo.",
-    "noScanHistoryOnDevice": "Nenhuma varredura encerrada neste dispositivo.",
+    "historyAsOf": "Verificações até {{time}}. As mais recentes estão na primeira página.",
+    "noActiveScansOnDevice": "Nenhuma verificação ativa neste dispositivo.",
+    "noScanHistoryOnDevice": "Nenhuma verificação encerrada neste dispositivo.",
     "oneDevice": "Um dispositivo",
     "stateActive": "Na fila ou em execução",
-    "stateAll": "Todas as varreduras",
+    "stateAll": "Todas as verificações",
     "stateEnded": "Encerradas"
   },
   "threatFilters": {
@@ -980,7 +980,7 @@
     "removeFailed": "O dispositivo não conseguiu remover este arquivo.",
     "restoreFailed": "O dispositivo não conseguiu restaurar este arquivo.",
     "failedWithoutReason": "O dispositivo não informou o motivo.",
-    "severity": "Severidade",
+    "severity": "Gravidade",
     "status": "Status",
     "threatDetail": "Detalhes da ameaça",
     "threatDetected": "Ameaça detectada",
@@ -1001,7 +1001,7 @@
     "rule": {
       "version": "Versão {{version}}",
       "title": "Regra de detecção",
-      "legacy": "Assinatura integrada (varredura legada)",
+      "legacy": "Assinatura integrada (verificação legada)",
       "ruleName": "Regra",
       "ruleSet": "Conjunto de regras",
       "ruleSetMissing": "Conjunto de regras não está mais disponível",
@@ -1010,7 +1010,7 @@
       "noMatchedStrings": "Nenhuma cadeia correspondente foi informada.",
       "sha256": "SHA-256 do arquivo",
       "copy": "Copiar SHA-256",
-      "quarantinedTo": "Em quarentena em (no momento da varredura)",
+      "quarantinedTo": "Em quarentena em (no momento da verificação)",
       "quarantineFailed": "A quarentena automática falhou"
     },
     "noneAmongThreatsRead": "Nenhuma outra ameaça foi encontrada entre as ameaças deste dispositivo que foram verificadas. Pode haver mais.",
@@ -1033,7 +1033,7 @@
     "removeSelected": "Remover selecionados",
     "removed": "Removido",
     "selectedCount": "{{count}} selecionado(s)",
-    "severity": "Severidade",
+    "severity": "Gravidade",
     "status": "Status",
     "threat": "Ameaça",
     "threats": "Ameaças",
@@ -1115,7 +1115,7 @@
     "searchUsers": "Pesquisar usuários",
     "scoringQuality_one": "Qualidade da pontuação, último {{count}} dia",
     "scoringQuality_other": "Qualidade da pontuação, últimos {{count}} dias",
-    "scoresEvidenceAndLabelsWillAppearHere": "Pontuações, evidências e rótulos aparecerão aqui quando o produtor user-risk v0 estiver habilitado.",
+    "scoresEvidenceAndLabelsWillAppearHere": "Pontuações, evidências e rótulos aparecerão aqui quando o produtor user-risk v0 estiver ativado.",
     "selectAUserToInspectRiskEvidence": "Selecione um usuário para inspecionar evidências de risco.",
     "topDrivers": "Principais fatores",
     "trainingCompletion": "Conclusão do treinamento",
@@ -1132,7 +1132,7 @@
     },
     "otherOrganization": "Esta pessoa pertence a {{organization}}, e não a {{chosen}}, a organização escolhida no cabeçalho.",
     "userRisk": "Risco do usuário",
-    "userRiskScoringIsDisabledForThis": "A pontuação de risco do usuário está desabilitada para esta organização.",
+    "userRiskScoringIsDisabledForThis": "A pontuação de risco do usuário está desativada para esta organização.",
     "factors": {
       "mfaRisk": {
         "label": "Lacunas de autenticação multifator",
@@ -1156,7 +1156,7 @@
       },
       "deviceSecurityRisk": {
         "label": "Postura de segurança dos dispositivos",
-        "description": "Saúde de segurança fraca nos dispositivos do usuário, como proteções ou patches ausentes."
+        "description": "Integridade de segurança fraca nos dispositivos do usuário, como proteções ou patches ausentes."
       },
       "staleAccessRisk": {
         "label": "Acesso obsoleto",
@@ -1192,7 +1192,7 @@
     "selectAllThreats": "Selecionar todas as ameaças",
     "selectThreat": "Selecionar ameaça {{name}}",
     "selectedCount": "{{count}} selecionado(s)",
-    "severity": "Severidade",
+    "severity": "Gravidade",
     "spyware": "Spyware",
     "status": "Status",
     "threat": "Ameaça",
@@ -1337,7 +1337,7 @@
       "allStatuses": "Todos os status",
       "flow": "Fluxo",
       "allFlows": "Todos os fluxos",
-      "search": "Buscar usuário, dispositivo ou programa",
+      "search": "Pesquisar usuário, dispositivo ou programa",
       "organization": "Organização",
       "allOrganizations": "Todas as organizações",
       "orgNotApplied": "O link pede as solicitações de {{asked}}, mas a página mostra {{shown}}. O filtro de organização não se aplica.",
@@ -1471,7 +1471,7 @@
       "sat": "Sáb"
     },
     "notices": {
-      "siteScopeReset": "O site da solicitação original não está disponível na organização selecionada — o escopo foi redefinido para toda a organização."
+      "siteScopeReset": "O local da solicitação original não está disponível na organização selecionada — o escopo foi redefinido para toda a organização."
     },
     "errors": {
       "matchCriterionRequired": "Pelo menos um critério de correspondência é obrigatório.",
@@ -1483,8 +1483,8 @@
       "createRule": "Falha ao criar a regra",
       "organizationsFailed": "Não foi possível carregar as organizações.",
       "organizationsDenied": "Você não tem acesso à lista de organizações.",
-      "sitesFailed": "Não foi possível carregar os sites.",
-      "sitesDenied": "Você não tem acesso aos sites desta organização.",
+      "sitesFailed": "Não foi possível carregar os locais.",
+      "sitesDenied": "Você não tem acesso aos locais desta organização.",
       "sitesDeniedWaits": "Sem eles, uma nova regra abrangeria toda a organização, por isso não pode ser criada aqui.",
       "signerGroupsFailed": "Não foi possível carregar os grupos de signatários.",
       "signerGroupsDenied": "Você não tem acesso aos grupos de signatários.",
@@ -1510,7 +1510,7 @@
       "descriptionOptional": "Descrição (opcional)",
       "organization": "Organização",
       "scope": "Escopo",
-      "orgWideAllSites": "Toda a organização (todos os sites)",
+      "orgWideAllSites": "Toda a organização (todos os locais)",
       "verdict": "Veredito",
       "ruleShape": "Formato da regra",
       "executable": "Executável",
@@ -1661,7 +1661,7 @@
     },
     "names": {
       "unread": "Não foi possível ler o nome",
-      "failed": "Não foi possível ler alguns nomes de sites ou grupos de signatários."
+      "failed": "Não foi possível ler alguns nomes de locais ou grupos de signatários."
     },
     "deleteDialog": {
       "title": "Excluir regra PAM",
@@ -1742,18 +1742,18 @@
   },
   "sensitiveDataCreateScanModal": {
     "errors": {
-      "createScan": "Falha ao criar varredura",
+      "createScan": "Falha ao criar verificação",
       "policiesLoadFailed": "Não foi possível carregar as políticas.",
-      "policiesDenied": "Você não tem acesso às políticas de varredura.",
+      "policiesDenied": "Você não tem acesso às políticas de verificação.",
       "devicesRequired": "Selecione pelo menos um dispositivo",
       "devicesNotReady": "A lista de dispositivos ainda está carregando ou está incompleta. Aguarde a conclusão e tente novamente.",
       "devicesLoadFailed": "Não foi possível carregar a lista de dispositivos. Use Tentar novamente na lista de dispositivos e tente de novo."
     },
     "started": {
-      "scans": "Varreduras iniciadas: {{scans}}",
-      "skipped": "Varreduras iniciadas: {{scans}}. Dispositivos ignorados: {{skipped}}"
+      "scans": "Verificações iniciadas: {{scans}}",
+      "skipped": "Verificações iniciadas: {{scans}}. Dispositivos ignorados: {{skipped}}"
     },
-    "title": "Criar varredura",
+    "title": "Criar verificação",
     "form": {
       "policyOptional": "Política (opcional)",
       "noPolicy": "Sem política (configuração manual)",
@@ -1763,7 +1763,7 @@
     },
     "actions": {
       "creating": "Criando...",
-      "createScan": "Criar varredura"
+      "createScan": "Criar verificação"
     }
   },
   "sensitiveDataDashboardTab": {
@@ -1794,15 +1794,15 @@
       "allRisks": "Todos os riscos",
       "allStatuses": "Todos os status",
       "searchAll": "Pesquisar nos caminhos e dispositivos de todos os achados",
-      "ofScan": "Somente os achados que a varredura {{scan}} encontrou primeiro",
-      "allScans": "Mostrar os achados de todas as varreduras"
+      "ofScan": "Somente os achados que a verificação {{scan}} encontrou primeiro",
+      "allScans": "Mostrar os achados de todas as verificações"
     },
     "actions": {
       "remediate": "Remediar",
       "acceptRiskTitle": "Aceitar risco",
       "markFalsePositiveTitle": "Marcar falso positivo"
     },
-    "mayNotRun": "Você não tem permissão para executar ações em dispositivos, portanto não pode iniciar varreduras nem alterar achados.",
+    "mayNotRun": "Você não tem permissão para executar ações em dispositivos, portanto não pode iniciar verificações nem alterar achados.",
     "table": {
       "filePath": "Caminho do arquivo",
       "type": "Tipo",
@@ -1831,15 +1831,15 @@
     },
     "empty": {
       "neverScannedTitle": "Nada foi varrido ainda",
-      "neverScannedDescription": "Inicie uma varredura para procurar dados sensíveis nos seus dispositivos.",
-      "unfinishedTitle": "Nenhuma varredura foi concluída ainda",
-      "unfinishedDescription": "Os achados aparecem quando uma varredura termina. A guia de varreduras mostra o que está em andamento e o que falhou.",
+      "neverScannedDescription": "Inicie uma verificação para procurar dados sensíveis nos seus dispositivos.",
+      "unfinishedTitle": "Nenhuma verificação foi concluída ainda",
+      "unfinishedDescription": "Os achados aparecem quando uma verificação termina. A aba de verificações mostra o que está em andamento e o que falhou.",
       "partlyTitle": "Nada encontrado nos arquivos lidos",
-      "partlyDescription": "Pelo menos uma varredura concluída não leu arquivos, ignorou alguns, parou antes do fim ou não informou quanto leu. Abra uma varredura para ver seus números.",
+      "partlyDescription": "Pelo menos uma verificação concluída não leu arquivos, ignorou alguns, parou antes do fim ou não informou quanto leu. Abra uma verificação para ver seus números.",
       "cleanTitle": "Nenhum dado sensível encontrado",
-      "cleanDescription": "As varreduras concluídas não encontraram nada que corresponda às suas classes de detecção.",
-      "scansUnknown": "Não há achados, e o Breeze não conseguiu verificar se uma varredura foi executada",
-      "goToScans": "Ir para as varreduras",
+      "cleanDescription": "As verificações concluídas não encontraram nada que corresponda às suas classes de detecção.",
+      "scansUnknown": "Não há achados, e o Breeze não conseguiu verificar se uma verificação foi executada",
+      "goToScans": "Ir para as verificações",
       "searched": "Nenhum achado contém “{{search}}” no caminho do arquivo nem no nome do dispositivo. Os filtros ativos também se aplicam.",
       "clearSearch": "Limpar pesquisa e filtros"
     },
@@ -1862,17 +1862,17 @@
       "policyCreated": "Política criada",
       "policyDeleted": "Política \"{{name}}\" excluída"
     },
-    "heading": "Políticas de varredura",
-    "description": "As varreduras agendadas são executadas somente pelas políticas desta página. As configurações de dados sensíveis de uma política de configuração não iniciam nenhuma varredura.",
+    "heading": "Políticas de verificação",
+    "description": "As verificações agendadas são executadas somente pelas políticas desta página. As configurações de dados sensíveis de uma política de configuração não iniciam nenhuma verificação.",
     "actions": {
       "newPolicy": "Nova política",
       "saving": "Salvando...",
       "update": "Atualizar"
     },
     "access": {
-      "noPermission": "Você não tem permissão para alterar dispositivos, por isso não pode criar, alterar nem excluir políticas de varredura.",
+      "noPermission": "Você não tem permissão para alterar dispositivos, por isso não pode criar, alterar nem excluir políticas de verificação.",
       "partnerWide": "Esta política vale para todas as organizações. Somente alguém com acesso total de parceiro pode alterá-la.",
-      "schedule": "Uma política com agendamento inicia varreduras. Para ativá-la, ou alterá-la enquanto está ativa, é necessária a permissão para executar ações em dispositivos."
+      "schedule": "Uma política com agendamento inicia verificações. Para ativá-la, ou alterá-la enquanto está ativa, é necessária a permissão para executar ações em dispositivos."
     },
     "form": {
       "editPolicy": "Editar política",
@@ -1913,8 +1913,8 @@
       "allOrgs": "Todo o parceiro"
     },
     "deleteDialog": {
-      "title": "Excluir política de varredura",
-      "message": "Tem certeza de que deseja excluir \"{{name}}\"? Esta ação não pode ser desfeita e todas as varreduras agendadas sob esta política serão interrompidas.",
+      "title": "Excluir política de verificação",
+      "message": "Tem certeza de que deseja excluir \"{{name}}\"? Esta ação não pode ser desfeita e todas as verificações agendadas sob esta política serão interrompidas.",
       "confirm": "Excluir política"
     }
   },
@@ -1966,17 +1966,17 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Falha ao buscar varreduras"
+      "fetchScans": "Falha ao buscar verificações"
     },
     "duration": {
       "running": "Em execução..."
     },
-    "heading": "Varreduras",
+    "heading": "Verificações",
     "actions": {
-      "newScan": "Nova varredura"
+      "newScan": "Nova verificação"
     },
     "table": {
-      "scanId": "ID da varredura",
+      "scanId": "ID da verificação",
       "device": "Dispositivo",
       "status": "Status",
       "findings": "Achados",
@@ -1984,47 +1984,47 @@
       "duration": "Duração"
     },
     "detail": {
-      "title": "Varredura {{scan}}",
-      "open": "Abrir a varredura {{scan}}",
-      "loadFailed": "Não foi possível abrir a varredura",
+      "title": "Verificação {{scan}}",
+      "open": "Abrir a verificação {{scan}}",
+      "loadFailed": "Não foi possível abrir a verificação",
       "finished": "Concluída",
       "filesRead": "Arquivos lidos",
       "filesSkipped": "Arquivos ignorados",
-      "otherOrganization": "Esta varredura pertence a {{organization}}. Escolha essa organização para vê-la.",
-      "otherOrganizationUnnamed": "Esta varredura pertence a outra organização. Escolha essa organização para vê-la.",
-      "unfinished": "A varredura não terminou. Atualize para ver os achados quando ela terminar.",
-      "incomplete": "Esta varredura não examinou tudo o que foi pedido no dispositivo.",
+      "otherOrganization": "Esta verificação pertence a {{organization}}. Escolha essa organização para vê-la.",
+      "otherOrganizationUnnamed": "Esta verificação pertence a outra organização. Escolha essa organização para vê-la.",
+      "unfinished": "A verificação não terminou. Atualize para ver os achados quando ela terminar.",
+      "incomplete": "Esta verificação não examinou tudo o que foi pedido no dispositivo.",
       "unread": "O dispositivo não conseguiu ler:",
       "moreUnread": "Os primeiros {{shown}} de {{total}} locais estão listados.",
       "failedTitle": "Por que falhou",
       "reasons": {
-        "authorization_invalid": "A varredura não estava mais autorizada quando deveria começar.",
-        "device_org_changed": "O dispositivo foi movido para outra organização antes do início da varredura.",
-        "requester_authority_revoked": "A pessoa responsável por esta varredura não tem mais permissão para executá-la.",
-        "requester_out_of_scope": "A pessoa responsável por esta varredura não tem mais acesso a este dispositivo.",
-        "queue_expired": "A varredura esperou demais para começar e foi abandonada. Inicie uma nova varredura.",
-        "device": "O dispositivo informou que a varredura falhou. Nenhum motivo foi registrado.",
+        "authorization_invalid": "A verificação não estava mais autorizada quando deveria começar.",
+        "device_org_changed": "O dispositivo foi movido para outra organização antes do início da verificação.",
+        "requester_authority_revoked": "A pessoa responsável por esta verificação não tem mais permissão para executá-la.",
+        "requester_out_of_scope": "A pessoa responsável por esta verificação não tem mais acesso a este dispositivo.",
+        "queue_expired": "A verificação esperou demais para começar e foi abandonada. Inicie uma nova verificação.",
+        "device": "O dispositivo informou que a verificação falhou. Nenhum motivo foi registrado.",
         "places": "O dispositivo não conseguiu varrer os locais da política ou da solicitação.",
         "none": "Nenhum motivo foi registrado."
       },
-      "foundTitle": "Encontrados primeiro por esta varredura",
-      "nothing": "Esta varredura não encontrou dados sensíveis.",
-      "nothingSoFar": "A varredura não encontrou nada no que examinou.",
-      "readNothing": "Esta varredura não leu nenhum arquivo, portanto não diz nada sobre os dados do dispositivo.",
-      "nothingNew": "Esta varredura não encontrou nada novo.",
-      "alreadyKnown": "Achados detectados pela varredura: {{matched}}; novos: {{listed}}. Os demais pertencem à varredura anterior que os encontrou primeiro.",
+      "foundTitle": "Encontrados primeiro por esta verificação",
+      "nothing": "Esta verificação não encontrou dados sensíveis.",
+      "nothingSoFar": "A verificação não encontrou nada no que examinou.",
+      "readNothing": "Esta verificação não leu nenhum arquivo, portanto não diz nada sobre os dados do dispositivo.",
+      "nothingNew": "Esta verificação não encontrou nada novo.",
+      "alreadyKnown": "Achados detectados pela verificação: {{matched}}; novos: {{listed}}. Os demais pertencem à verificação anterior que os encontrou primeiro.",
       "showAll_one": "Mostrar o achado",
       "showAll_other": "Mostrar todos os {{count}} achados"
     },
-    "newest": "Mostrando as {{shown}} varreduras mais recentes. As mais antigas não aparecem na lista.",
-    "emptyNone": "Ainda não há varreduras.",
-    "empty": "Ainda não há varreduras. Crie uma nova varredura para começar."
+    "newest": "Mostrando as {{shown}} verificações mais recentes. As mais antigas não aparecem na lista.",
+    "emptyNone": "Ainda não há verificações.",
+    "empty": "Ainda não há verificações. Crie uma nova verificação para começar."
   },
   "sensitiveDataSensitiveDataPage": {
     "tabs": {
       "dashboard": "Painel",
       "findings": "Achados",
-      "scans": "Varreduras",
+      "scans": "Verificações",
       "policies": "Políticas"
     },
     "heading": "Dados sensíveis"
@@ -2213,7 +2213,7 @@
     },
     "coverage": {
       "with": "Organizações com uma integração DNS ativa: {{covered}} de {{total}}",
-      "sites": "Uma integração é configurada para uma organização inteira. Ela não pode ser limitada a um site.",
+      "sites": "Uma integração é configurada para uma organização inteira. Ela não pode ser limitada a um local.",
       "without": "Organizações sem uma integração DNS ativa: {{total}}"
     },
     "table": {
@@ -2619,7 +2619,7 @@
     "title": "Solicitar a correção de {{checkId}}?",
     "message_one": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivo:",
     "message_other": "Uma solicitação para corrigir esta verificação é salva para {{count}} dispositivos:",
-    "approval": "Nada muda em um dispositivo até que a solicitação seja aprovada na guia Remediações.",
+    "approval": "Nada muda em um dispositivo até que a solicitação seja aprovada na aba Remediações.",
     "devices": "Dispositivos da solicitação",
     "leftOut": "Excluídos da solicitação:",
     "alreadyWaits": "Uma solicitação para esta verificação já aguarda aprovação.",
@@ -2628,13 +2628,13 @@
     "waitingUnknown": "Não se sabe se uma solicitação para esta verificação já aguarda aprovação.",
     "reason": "Motivo (opcional)",
     "confirm": "Solicitar correção",
-    "requested_one": "Correção de {{checkId}} solicitada para {{count}} dispositivo. Ela aguarda aprovação na guia Remediações.",
-    "requested_other": "Correção de {{checkId}} solicitada para {{count}} dispositivos. As solicitações aguardam aprovação na guia Remediações.",
+    "requested_one": "Correção de {{checkId}} solicitada para {{count}} dispositivo. Ela aguarda aprovação na aba Remediações.",
+    "requested_other": "Correção de {{checkId}} solicitada para {{count}} dispositivos. As solicitações aguardam aprovação na aba Remediações.",
     "partial": "Correção de {{checkId}} solicitada para {{requested}} de {{total}} dispositivos.",
     "failed": "Falha ao solicitar a correção",
     "mfaRequired": "Solicitar uma correção exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com MFA.",
     "refused": "Recusados:",
-    "unsure": "Não houve confirmação para {{devices}}. A solicitação pode ter sido salva: consulte a guia Remediações antes de solicitar novamente.",
+    "unsure": "Não houve confirmação para {{devices}}. A solicitação pode ter sido salva: consulte a aba Remediações antes de solicitar novamente.",
     "notTried_one": "{{count}} dispositivo não foi tentado.",
     "notTried_other": "{{count}} dispositivos não foram tentados."
   },
@@ -2723,7 +2723,7 @@
         "notQueued": "Não foi possível colocar na fila. Ela voltou a aguardar aprovação; tente novamente.",
         "decided": "Ela não aguarda mais aprovação. Outra pessoa pode já ter decidido.",
         "missing": "A solicitação não foi encontrada ou você não pode mais vê-la.",
-        "denied": "O dispositivo está fora dos seus sites.",
+        "denied": "O dispositivo está fora dos seus locais.",
         "unknown": "O servidor não informou o que aconteceu com ela."
       }
     },
@@ -2807,8 +2807,8 @@
     },
     "loading": "Carregando linhas de base...",
     "filters": {
-      "search": "Buscar nome ou organização",
-      "searchName": "Buscar nome",
+      "search": "Pesquisar nome ou organização",
+      "searchName": "Pesquisar nome",
       "os": "Sistema operacional",
       "allOs": "Todos os sistemas operacionais",
       "state": "Estado",
@@ -2825,7 +2825,7 @@
     },
     "baselineCount": "{{count}} linhas de base",
     "shownOfTotal": "{{shown}} de {{total}} linhas de base",
-    "hiddenByFilter": "“{{name}}” não está na lista: a busca ou um filtro o deixa de fora.",
+    "hiddenByFilter": "“{{name}}” não está na lista: a pesquisa ou um filtro o deixa de fora.",
     "baselineCount_one": "{{count}} linha de base",
     "baselineCount_other": "{{count}} linhas de base",
     "table": {
@@ -2988,7 +2988,7 @@
       "os": "SO",
       "status": "Status"
     },
-    "windowsOnlyNotice": "A aplicação está disponível apenas para baselines do Windows, por isso a pré-visualização das alterações está desativada para esta baseline.",
+    "windowsOnlyNotice": "A aplicação está disponível apenas para baselines do Windows, por isso a prévia das alterações está desativada para esta baseline.",
     "noPermission": "Você não tem permissão para aplicar uma linha de base a dispositivos.",
     "selectedDevices": "{{selected}} de {{total}} dispositivos selecionados",
     "actions": {
@@ -3023,8 +3023,8 @@
       "requestedBy": "Solicitado por"
     },
     "approvalFilters": {
-      "search": "Buscar linha de base, organização ou pessoa",
-      "searchOneOrg": "Buscar linha de base ou pessoa",
+      "search": "Pesquisar linha de base, organização ou pessoa",
+      "searchOneOrg": "Pesquisar linha de base ou pessoa",
       "allStatuses": "Todos os status",
       "object": "solicitações de aprovação"
     },
@@ -3053,9 +3053,9 @@
   },
   "securityScansPage": {
     "sweepsTab": "Varreduras",
-    "iocScans": "Varreduras de IOC",
+    "iocScans": "Verificações de IOC",
     "subtitle": "Varreduras de malware e IOC baseadas em assinatura em toda a sua frota. Não substitui a proteção completa de endpoints.",
-    "scansTab": "Varreduras",
+    "scansTab": "Verificações",
     "threatsTab": "Ameaças",
     "backToThreats": "Voltar para ameaças"
   },
@@ -3129,7 +3129,7 @@
       "ruleSetNotPublished": "Um conjunto de regras selecionado está desativado ou nunca foi publicado.",
       "sweepTooLarge": "Esta varredura verificaria {{targeted}} dispositivos; o limite de uma varredura é {{max}}. Restrinja o escopo.",
       "noEligibleDevices": "Nenhum dispositivo deste escopo pode executar a varredura agora. Verifique as versões do agente e o escopo.",
-      "scopeChanged": "Os dispositivos ou conjuntos de regras mudaram desde a pré-visualização. Confira os novos números.",
+      "scopeChanged": "Os dispositivos ou conjuntos de regras mudaram desde a prévia. Confira os novos números.",
       "alreadyRunning": "Esta varredura já está em execução nestes dispositivos.",
       "tooManyActive": "Esta organização já tem {{max}} varreduras ativas. Aguarde uma terminar ou cancele uma.",
       "mfaRequired": "Esta varredura envolve {{targeted}} dispositivos, mais de {{threshold}}. Entre com autenticação multifator ou restrinja o escopo.",
@@ -3169,8 +3169,8 @@
       "confirm_one": "Varrer {{count}} dispositivo",
       "confirm_other": "Varrer {{count}} dispositivos",
       "viewRunning": "Ver a varredura em andamento",
-      "confirmSummary_one": "{{devices}} em {{orgs}} será verificado com as versões dos conjuntos de regras exibidas na pré-visualização. As correspondências são relatadas como ameaças; nada é alterado no dispositivo.",
-      "confirmSummary_other": "{{devices}} em {{orgs}} serão verificados com as versões dos conjuntos de regras exibidas na pré-visualização. As correspondências são relatadas como ameaças; nada é alterado nos dispositivos.",
+      "confirmSummary_one": "{{devices}} em {{orgs}} será verificado com as versões dos conjuntos de regras exibidas na prévia. As correspondências são relatadas como ameaças; nada é alterado no dispositivo.",
+      "confirmSummary_other": "{{devices}} em {{orgs}} serão verificados com as versões dos conjuntos de regras exibidas na prévia. As correspondências são relatadas como ameaças; nada é alterado nos dispositivos.",
       "counts": {
         "devices_one": "{{count}} dispositivo",
         "devices_other": "{{count}} dispositivos",
@@ -3181,7 +3181,7 @@
         "scope": "Escopo",
         "type": "Tipo de verificação",
         "duration": "Duração",
-        "preview": "Pré-visualização",
+        "preview": "Prévia",
         "confirm": "Confirmar"
       },
       "scope": {
@@ -3220,7 +3220,7 @@
         "org": "{{org}}: {{devices}}",
         "ruleSets": "Conjuntos de regras",
         "skipped": "Ignorados",
-        "scopeChanged": "Os dispositivos ou conjuntos de regras mudaram desde a pré-visualização. Confira os novos números e confirme novamente."
+        "scopeChanged": "Os dispositivos ou conjuntos de regras mudaram desde a prévia. Confira os novos números e confirme novamente."
       }
     },
     "panel": {
@@ -3267,8 +3267,8 @@
   },
   "detectionRules": {
     "title": "Regras de detecção",
-    "subtitle": "Conjuntos de regras para varreduras de IOC e caça a ameaças. Cada alteração é verificada no servidor antes de chegar aos dispositivos.",
-    "listHelp": "Anexe conjuntos de regras na aba Segurança de uma política de configuração para usá-los nas varreduras de IOC.",
+    "subtitle": "Conjuntos de regras para verificações de IOC e caça a ameaças. Cada alteração é verificada no servidor antes de chegar aos dispositivos.",
+    "listHelp": "Anexe conjuntos de regras na aba Segurança de uma política de configuração para usá-los nas verificações de IOC.",
     "newRuleSet": "Novo conjunto de regras",
     "ruleSet": "conjunto de regras",
     "back": "Voltar aos conjuntos de regras",
@@ -3314,7 +3314,7 @@
       "submit": "Criar conjunto de regras"
     },
     "errors": {
-      "autoQuarantineExecuteRequired": "Ativar a quarentena automática exige a permissão devices:execute, porque ela move arquivos em todo dispositivo que faz varredura com este conjunto.",
+      "autoQuarantineExecuteRequired": "Ativar a quarentena automática exige a permissão devices:execute, porque ela move arquivos em todo dispositivo que faz verificação com este conjunto.",
       "iocBatchAlreadyImported": "Esses IOCs já foram importados para este conjunto.",
       "iocRuleNameTaken": "Já existe neste conjunto uma regra com o mesmo nome gerado e conteúdo diferente. Renomeie ou exclua essa regra e importe novamente.",
       "iocTooManyRules": "Esta importação deixaria o conjunto com mais de {{max}} regras. Importe para outro conjunto.",
@@ -3324,7 +3324,7 @@
       "requestFailed": "O teste não terminou. Verifique sua conexão e tente novamente.",
       "privacy": "O arquivo é verificado no servidor do Breeze, em uma sandbox, com as regras atuais deste conjunto, incluindo alterações ainda não publicadas. O arquivo não é armazenado. Apenas o SHA-256, o tamanho e o número de correspondências ficam registrados no log de auditoria.",
       "sandboxUnavailable": "Os testes de arquivo não estão disponíveis neste servidor",
-      "sandboxUnavailableHelp": "O servidor não consegue isolar a verificação, então não processa arquivos enviados. A edição de regras, a importação de IOCs e as varreduras dos dispositivos não são afetadas.",
+      "sandboxUnavailableHelp": "O servidor não consegue isolar a verificação, então não processa arquivos enviados. A edição de regras, a importação de IOCs e as verificações dos dispositivos não são afetadas.",
       "file": "Arquivo para testar",
       "filepath": "Caminho no dispositivo (opcional)",
       "filepathHelp": "Onde o arquivo ficaria em um dispositivo. As regras que comparam o caminho o usam; por padrão, é o nome do arquivo.",
@@ -3359,7 +3359,7 @@
       "compileErrors_one": "Salvo, não publicado: {{count}} regra tem erros. {{devices}}",
       "compileErrors_other": "Salvo, não publicado: {{count}} regras têm erros. {{devices}}",
       "setErrors": "Salvo, não publicado: {{message}}. {{devices}}",
-      "noEnabledRules": "Nenhuma regra ativada: os dispositivos não fazem mais varredura com este conjunto.",
+      "noEnabledRules": "Nenhuma regra ativada: os dispositivos não fazem mais verificação com este conjunto.",
       "unknown": "Salvo, mas não foi possível ler o resultado da publicação. Recarregue o conjunto para ver qual versão os dispositivos usam.",
       "devicesKeep": "Os dispositivos mantêm a versão {{version}}.",
       "neverPublished": "Este conjunto ainda não foi publicado, então os dispositivos não o usam.",
@@ -3376,12 +3376,12 @@
       "editDetails": "Editar nome e descrição",
       "enabled": "Ativado",
       "autoQuarantine": "Quarentena automática",
-      "autoQuarantineHelp": "Mover para a quarentena os arquivos correspondentes em todo dispositivo que faz varredura com este conjunto.",
+      "autoQuarantineHelp": "Mover para a quarentena os arquivos correspondentes em todo dispositivo que faz verificação com este conjunto.",
       "autoQuarantineOn": "A quarentena automática está ativada.",
       "autoQuarantineOff": "A quarentena automática está desativada.",
       "deleteSet": "Excluir",
       "deleteSetTitle": "Excluir este conjunto de regras?",
-      "deleteSetMessage": "As regras dele também são excluídas. As políticas que ainda o listam vão registrá-lo como não encontrado na próxima varredura.",
+      "deleteSetMessage": "As regras dele também são excluídas. As políticas que ainda o listam vão registrá-lo como não encontrado na próxima verificação.",
       "deleteRuleTitle": "Excluir esta regra?",
       "deleteRuleMessage": "O conjunto é verificado e publicado novamente sem ela.",
       "addRule": "Adicionar regra",
@@ -3457,7 +3457,7 @@
         "duplicate": "Duplicata de uma linha anterior"
       },
       "overCap": "No máximo {{max}} IOCs por importação. Divida a lista em importações menores.",
-      "hashNote": "IOCs de hash fazem os dispositivos calcular o hash completo de cada arquivo verificado, então as varreduras completas demoram mais.",
+      "hashNote": "IOCs de hash fazem os dispositivos calcular o hash completo de cada arquivo verificado, então as verificações completas demoram mais.",
       "generateFailed": "Não foi possível gerar regras a partir destes IOCs.",
       "generatedTitle": "Regras que serão salvas: {{total}}",
       "import": "Importar {{total}} IOCs"

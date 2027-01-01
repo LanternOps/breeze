@@ -63,7 +63,7 @@
     "sortExpiringSoonest": "Expirando em breve",
     "sortNewest": "Mais recentes",
     "showingLoaded": "Mostrando {{shown}} de {{loaded}} carregadas",
-    "loadedOnly": "A busca considera apenas as {{loaded}} solicitações carregadas. Há outras aguardando.",
+    "loadedOnly": "A pesquisa considera apenas as {{loaded}} solicitações carregadas. Há outras aguardando.",
     "clearFilters": "Limpar filtros",
     "noMatches": {
       "title": "Nenhuma aprovação corresponde aos seus filtros",
@@ -104,8 +104,8 @@
   "errors": {
     "noApproverDevice": "Registre um dispositivo aprovador no seu perfil e tente novamente.",
     "notSoleApprover": "Outra pessoa autorizada precisa decidir esta solicitação.",
-    "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos, então outra pessoa autorizada precisa decidir esta solicitação.",
-    "siteAccessDenied": "Seu acesso não inclui o site desta solicitação, então outro aprovador precisa decidir.",
+    "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a locais específicos, então outra pessoa autorizada precisa decidir esta solicitação.",
+    "siteAccessDenied": "Seu acesso não inclui o local desta solicitação, então outro aprovador precisa decidir.",
     "selfApprovalForbidden": "Você abriu esta solicitação, então outro aprovador precisa aprová-la.",
     "mfaRequired": "Aprovar esta solicitação exige um segundo fator: uma sessão iniciada com autenticação multifator ou um código do seu app autenticador. Digite o código abaixo e aprove novamente, ou saia e entre novamente com o seu segundo fator.",
     "mfaNoAuthenticator": "Aprovar esta solicitação exige uma sessão iniciada com autenticação multifator. Saia e entre novamente com o seu segundo fator, ou configure um app autenticador no seu perfil e aprove novamente com um código dele.",

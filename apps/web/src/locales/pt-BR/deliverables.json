@@ -12,8 +12,8 @@
     "status": "Status",
     "portal": "Portal",
     "object": "entregas do serviço",
-    "search": "Buscar por nome ou descrição",
-    "searchWithContract": "Buscar por nome, descrição ou contrato",
+    "search": "Pesquisar por nome ou descrição",
+    "searchWithContract": "Pesquisar por nome, descrição ou contrato",
     "oneStatus": "Esta lista aceita um status por vez."
   },
   "cadence": {
@@ -102,7 +102,7 @@
     "evidence": "Evidências",
     "noEvidence": "Nenhuma evidência anexada",
     "late": "Atrasada",
-    "awaitingEvidenceHint": "Ticket resolvido — anexe evidência para concluir",
+    "awaitingEvidenceHint": "Chamado resolvido — anexe evidência para concluir",
     "rescheduledFrom": "Reagendada de {{date}}",
     "deliveryNote": "Observação da entrega",
     "waivedReason": "Motivo da dispensa",

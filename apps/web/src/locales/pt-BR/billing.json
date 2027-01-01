@@ -54,8 +54,8 @@
       "values": {
         "auto": "auto",
         "groupDeleted": "grupo excluído",
-        "siteDeleted": "site excluído",
-        "siteDeletedNamed": "site excluído: {{name}}",
+        "siteDeleted": "local excluído",
+        "siteDeletedNamed": "local excluído: {{name}}",
         "manualQuantityMissing": "quantidade ausente"
       },
       "lineScope": {
@@ -197,7 +197,7 @@
       },
       "errors": {
         "loadOrganizations": "Falha ao carregar organizações.",
-        "loadSites": "Falha ao carregar sites.",
+        "loadSites": "Falha ao carregar locais.",
         "createContract": "Não foi possível criar o contrato.",
         "saveContract": "Não foi possível salvar o contrato.",
         "addLine": "Não foi possível adicionar a linha.",
@@ -207,7 +207,7 @@
         "updateLine": "Não foi possível atualizar a linha.",
         "lineNotFound": "Essa linha não existe mais. Atualize o contrato.",
         "contractNotEditable": "As linhas só podem ser editadas em contratos em rascunho ou ativos.",
-        "siteNotInOrg": "Esse site pertence a outra organização.",
+        "siteNotInOrg": "Esse local pertence a outra organização.",
         "groupNotInOrg": "Esse grupo de dispositivos pertence a outra organização.",
         "invalidLinePatch": "Essas alterações não são válidas para este tipo de linha.",
         "priceNotRepresentable": "Esse preço tem casas decimais demais para {{currency}}.",
@@ -277,8 +277,8 @@
         "quantity": "Quantidade",
         "quantityInvalid": "Informe uma quantidade (até 2 casas decimais).",
         "quantityTooLarge": "A quantidade é grande demais (no máximo 10 dígitos antes da vírgula decimal).",
-        "siteOptional": "Site (opcional — limita a contagem de dispositivos)",
-        "allSites": "Todos os sites",
+        "siteOptional": "Local (opcional — limita a contagem de dispositivos)",
+        "allSites": "Todos os locais",
         "linkCatalogItemOptional": "Vincular item do catálogo (opcional)",
         "itemFallback": "Item",
         "clearCatalogLink": "Limpar vínculo do catálogo",
@@ -294,7 +294,7 @@
         "priceNotRepresentable": "O preço em {{currency}} salvo para este item não é válido em {{currency}} — corrija-o no catálogo ou remova o vínculo com o catálogo e informe uma linha manual.",
         "priceSourceOrgOverride": "Preço específico da organização {{org}}",
         "catalogUnread": "Não foi possível ler o catálogo.",
-        "sitesUnread": "Não foi possível ler os sites. Você poderá escolher quando forem lidos.",
+        "sitesUnread": "Não foi possível ler os locais. Você poderá escolher quando forem lidos.",
         "priceInvalid": "Informe um preço igual ou maior que 0, com até 2 casas decimais (por exemplo, 12.50) e no máximo 10 dígitos antes delas."
       },
       "editLine": {
@@ -605,7 +605,7 @@
         "empty": "O editor contém um texto vazio. Escreva aqui e salve para criar uma nova versão."
       },
       "previewExamples": "Os nomes, datas e valores nesta visualização são exemplos. Um orçamento preenche os próprios.",
-      "preview": "Pré-visualização",
+      "preview": "Prévia",
       "edit": "Editar",
       "saveDraft": "Salvar rascunho",
       "saving": "Salvando…",
@@ -940,15 +940,15 @@
       "createDraft": "Criar rascunho e visualizar",
       "creating": "Criando…",
       "preview": {
-        "title": "Pré-visualização",
-        "loading": "Carregando pré-visualização…",
-        "error": "Não foi possível carregar a pré-visualização.",
+        "title": "Prévia",
+        "loading": "Carregando prévia…",
+        "error": "Não foi possível carregar a prévia.",
         "uploaded": "Este modelo é um documento enviado. O cliente assina o arquivo enviado."
       },
       "unresolved": {
         "title": "Preencha os valores ausentes antes de enviar"
       },
-      "updatePreview": "Atualizar pré-visualização",
+      "updatePreview": "Atualizar prévia",
       "updating": "Atualizando…",
       "submit": "Enviar",
       "sending": "Enviando…",
@@ -999,15 +999,15 @@
         },
         "rolesLabel": "Funções de dispositivo",
         "groupLabel": "Grupo de dispositivos",
-        "siteLabel": "Site (opcional)",
-        "allSites": "Todos os sites",
+        "siteLabel": "Local (opcional)",
+        "allSites": "Todos os locais",
         "quantityAuto": "A quantidade é contada automaticamente",
         "autoSummary": "Quantidade automática · {{count}} {{set}} · estimada",
         "driftChip": "contagem alterada: {{stored}} → {{live}}",
         "refresh": "Atualizar contagens",
         "estimateError": "Não foi possível verificar a contagem atual de dispositivos.",
         "groupDeleted": "O grupo de dispositivos “{{name}}” foi excluído — escolha outro",
-        "siteDeleted": "O site “{{name}}” foi excluído — escolha outro",
+        "siteDeleted": "O local “{{name}}” foi excluído — escolha outro",
         "typeLocked": "Um conjunto de dispositivos não pode ser alterado após a criação da linha — remova a linha e adicione-a novamente.",
         "allowanceGroupLabel": "Franquia de quantidade",
         "allowanceToggle": "Incluir uma quantidade fixa e tratar os excedentes",
@@ -1017,8 +1017,8 @@
         "overageFlag": "Reportar para revisão",
         "overagePriceLabel": "Preço de excedente",
         "driftToast": "{{count}} linha(s) não correspondem mais à contagem atual de dispositivos: {{lines}}",
-        "retargetToast": "{{count}} linha(s) precisam que um grupo de dispositivos ou site seja escolhido novamente para esta organização",
-        "sitesUnread": "Não foi possível ler os sites. Você poderá escolher quando forem lidos.",
+        "retargetToast": "{{count}} linha(s) precisam que um grupo de dispositivos ou local seja escolhido novamente para esta organização",
+        "sitesUnread": "Não foi possível ler os locais. Você poderá escolher quando forem lidos.",
         "groupsUnread": "Não foi possível ler os grupos de dispositivos. Você poderá escolher quando forem lidos."
       },
       "actions": {
@@ -1149,9 +1149,9 @@
       },
       "customer": {
         "confirmLabel": "Mover orçamento",
-        "confirmMessage": "Mover este orçamento para {{name}}? Isso remove a atribuição de site e a substituição de cobrança, e aplica a alíquota de imposto da nova empresa.",
+        "confirmMessage": "Mover este orçamento para {{name}}? Isso remove a atribuição de local e a substituição de cobrança, e aplica a alíquota de imposto da nova empresa.",
         "confirmTitle": "Alterar cliente?",
-        "help": "Mover um rascunho para outra empresa remove a atribuição de site e aplica a alíquota de imposto dessa empresa.",
+        "help": "Mover um rascunho para outra empresa remove a atribuição de local e aplica a alíquota de imposto dessa empresa.",
         "label": "Cliente",
         "success": "Orçamento movido para {{name}}."
       },
@@ -1453,7 +1453,7 @@
         "confirm": "Criar cópia",
         "defaultTitle": "Cópia de {{name}}",
         "message": "Cria um novo rascunho com o mesmo conteúdo. Escolha a empresa de destino e dê um título.",
-        "retargetHint": "O novo rascunho usará os dados de faturamento e a alíquota de imposto desta empresa; a atribuição de site será removida.",
+        "retargetHint": "O novo rascunho usará os dados de faturamento e a alíquota de imposto desta empresa; a atribuição de local será removida.",
         "title": "Duplicar orçamento",
         "titleLabel": "Título"
       },
@@ -1553,7 +1553,7 @@
       "shareLinkNewLinkOriginalLive": "Um link NOVO foi copiado. Esta proposta é anterior ao rastreamento de links, então o link que o cliente já tinha não pôde ser reutilizado; ele continua funcionando junto com este.",
       "shareLinkNewLinkOriginalDead": "Um link NOVO foi copiado. O link anterior não pode mais ser aberto, então quem o tiver precisa usar este.",
       "currencyMismatch": "Este orçamento está em {{documentCurrency}}, mas sua conta Stripe liquida em {{accountCurrency}}. O Stripe apresentará {{documentCurrency}} ao cliente e converterá na liquidação — o spread cambial e qualquer taxa de conversão ficam por sua conta.",
-      "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com este orçamento em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para habilitar a verificação.",
+      "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com este orçamento em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para ativar a verificação.",
       "acceptOnBehalf": {
         "button": "Aceitar em nome do cliente",
         "savingHint": "Salvando alterações… “Aceitar em nome do cliente” será liberado quando tudo estiver salvo.",
@@ -1808,12 +1808,12 @@
       "lookupFailed": "Falha na consulta.",
       "mfgPart": "Peça do fabricante {{part}}",
       "msrp": "MSRP {{amount}}",
-      "nightlyHint": "Digite pelo menos {{count}} caracteres para buscar no catálogo noturno.",
-      "nightlyPlaceholder": "Buscar por nome, SKU, nº da peça do fabricante ou fabricante",
+      "nightlyHint": "Digite pelo menos {{count}} caracteres para pesquisar no catálogo noturno.",
+      "nightlyPlaceholder": "Pesquisar por nome, SKU, nº da peça do fabricante ou fabricante",
       "noResults": "Nenhum produto encontrado.",
       "outOfStock": "Sem estoque",
       "placeholder": "SKU da SYNNEX ou nº da peça do fabricante",
-      "searching": "Buscando…",
+      "searching": "Pesquisando…",
       "sellPrice": "Preço de venda",
       "sku": "SKU {{sku}}",
       "source": "Origem",
@@ -1826,7 +1826,7 @@
       "syncedUnknown": "horário de sincronização desconhecido",
       "toBeDiscontinued": "Será descontinuado",
       "warehouses": "Depósitos: {{list}}",
-      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a busca para encontrar outros."
+      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a pesquisa para encontrar outros."
     },
     "document": {
       "deviceSet": {
@@ -1855,7 +1855,7 @@
       "bulk": {
         "deleteDrafts": "Excluir rascunhos",
         "deletedVerb": "excluídas",
-        "failed": "Falha na operação em lote: {{verb}}. Tente novamente.",
+        "failed": "Falha na operação em massa: {{verb}}. Tente novamente.",
         "limit": "Selecione até {{limit}} por vez.",
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignoradas{{failedText}}",
         "send": "Enviar",
@@ -1880,10 +1880,10 @@
         "description": "Escolha o cliente desta proposta. Em seguida, você poderá adicionar blocos e preços.",
         "error": "Não foi possível criar uma cotação em rascunho.",
         "genericError": "Não foi possível criar a cotação.",
-        "noSpecificSite": "Nenhum site específico",
+        "noSpecificSite": "Nenhum local específico",
         "selectOrganization": "Selecione uma organização…",
-        "siteClearedOnClone": "O site é limpo ao iniciar a partir de um orçamento existente.",
-        "siteOptional": "Site (opcional)",
+        "siteClearedOnClone": "O local é limpo ao iniciar a partir de um orçamento existente.",
+        "siteOptional": "Local (opcional)",
         "startBlank": "Orçamento em branco",
         "startFrom": "Começar a partir de (opcional)",
         "submit": "Criar rascunho",
@@ -1892,10 +1892,10 @@
         "titleOptional": "Título (opcional)",
         "titlePlaceholder": "ex.: Atualização da rede do escritório",
         "working": "Processando…",
-        "sourceSearch": "Buscar número, título ou cliente…",
-        "sourceSearching": "Buscando…",
+        "sourceSearch": "Pesquisar número, título ou cliente…",
+        "sourceSearching": "Pesquisando…",
         "sourceNoMatch": "Nenhuma cotação correspondente.",
-        "sourceFailed": "Não foi possível buscar as cotações."
+        "sourceFailed": "Não foi possível pesquisar as cotações."
       },
       "deposit": {
         "deposit": "Entrada",
@@ -1911,10 +1911,10 @@
       },
       "errors": {
         "loadOrganizations": "Falha ao carregar organizações.",
-        "loadSites": "Falha ao carregar sites."
+        "loadSites": "Falha ao carregar locais."
       },
       "filters": {
-        "searchPlaceholder": "Buscar número ou organização"
+        "searchPlaceholder": "Pesquisar número ou organização"
       },
       "newQuote": "Nova cotação",
       "stats": {
@@ -1940,8 +1940,8 @@
       "importAndAdd": "Importar e adicionar",
       "option": "Opção {{number}}",
       "placeholder": "Produto, fornecedor ou SKU",
-      "searchFailed": "Falha na busca.",
-      "searching": "Buscando…",
+      "searchFailed": "Falha na pesquisa.",
+      "searching": "Pesquisando…",
       "sellPrice": "Preço de venda",
       "term": "Prazo",
       "noResults": "Nenhum produto encontrado.",
@@ -2256,7 +2256,7 @@
     "staleHint": "Em espera até que esta fatura possa ser lida novamente: ela pode já ter sido emitida ou enviada, ou pode ter mudado.",
     "sentMeanwhile": "Esta fatura foi enviada nesse meio-tempo. A mensagem foi fechada e nada foi enviado de novo.",
     "timeChanges": {
-      "title": "Há apontamentos de tempo que mudaram desde a criação deste rascunho",
+      "title": "Há apontamentos de horas que mudaram desde a criação deste rascunho",
       "intro": "Estas linhas faturam horas diferentes das que a folha de horas mostra agora. A folha de horas foi corrigida, ou a quantidade foi editada aqui. Marque as linhas que assumem as horas da folha de horas.",
       "line": "Linha",
       "onInvoice": "Na fatura",
@@ -2267,8 +2267,8 @@
       "takenOver_one": "{{count}} linha agora fatura as horas da folha de horas",
       "takenOver": "{{count}} linhas agora faturam as horas da folha de horas",
       "error": "Não foi possível assumir as horas",
-      "changedAgain": "Um apontamento de tempo mudou de novo. Estas são as horas agora.",
-      "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação deste rascunho."
+      "changedAgain": "Um apontamento de horas mudou de novo. Estas são as horas agora.",
+      "notChecked": "Não foi possível verificar se apontamentos de horas mudaram desde a criação deste rascunho."
     }
   },
   "invoiceDetail": {
@@ -2380,7 +2380,7 @@
       "stripeNudge": "Conecte o Stripe para aceitar pagamentos online com cartão.",
       "title": "Pagamentos",
       "viaStripe": "via Stripe",
-      "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com esta fatura em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para habilitar a verificação.",
+      "currencyUnknown": "A moeda de liquidação da sua conta Stripe ainda não foi armazenada em cache, então não foi possível compará-la com esta fatura em {{documentCurrency}}. Atualize os dados da conta Stripe em Configurações → Integrações para ativar a verificação.",
       "inProvider": "No {{provider}}",
       "syncingToProvider": "Sincronizando…",
       "providerSyncFailed": "Falha na sincronização com o {{provider}}",
@@ -2517,7 +2517,7 @@
     "bulk": {
       "deleteDrafts": "Excluir rascunhos",
       "deletedVerb": "excluídas",
-      "failed": "Falha na operação em lote: {{verb}}. Tente novamente.",
+      "failed": "Falha na operação em massa: {{verb}}. Tente novamente.",
       "issue": "Emitir",
       "issuedVerb": "emitidas",
       "limit": "Selecione até {{limit}} por vez.",
@@ -2555,7 +2555,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Todo o trabalho não faturado neste período está precificado em outra moeda, então nada pôde ser montado. Em vez disso, monte um rascunho nessa moeda:",
-      "allSites": "Todos os sites",
+      "allSites": "Todos os locais",
       "assemble": "Montar",
       "assembleError": "Não foi possível montar uma fatura para esse período.",
       "assembleFromWork": "Montar a partir do trabalho",
@@ -2572,13 +2572,13 @@
       "description": "Monte o trabalho não faturado em um rascunho ou inicie uma fatura em branco.",
       "from": "De",
       "selectOrganization": "Selecione uma organização…",
-      "siteOptional": "Site (opcional)",
+      "siteOptional": "Local (opcional)",
       "sourceAria": "Origem da fatura",
       "title": "Nova fatura",
       "to": "Até",
       "working": "Processando…",
-      "heldForHourBlock_one": "{{count}} lançamento de tempo ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
-      "heldForHourBlock_other": "{{count}} lançamentos de tempo ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
+      "heldForHourBlock_one": "{{count}} apontamento de horas ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
+      "heldForHourBlock_other": "{{count}} apontamentos de horas ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
     },
     "empty": {
       "description": "Monte horas e peças não faturadas em um rascunho ou inicie uma fatura em branco.",
@@ -2586,10 +2586,10 @@
     },
     "errors": {
       "loadOrganizations": "Falha ao carregar organizações.",
-      "loadSites": "Falha ao carregar sites."
+      "loadSites": "Falha ao carregar locais."
     },
     "filters": {
-      "searchPlaceholder": "Buscar número ou organização"
+      "searchPlaceholder": "Pesquisar número ou organização"
     },
     "newInvoice": "Nova fatura",
     "stats": {
@@ -2633,7 +2633,7 @@
     },
     "currency": {
       "title": "Moeda",
-      "description": "Novos orçamentos, faturas, contratos, apontamentos de tempo e peças desta organização são carimbados com esta moeda. Nada do que já existe é alterado.",
+      "description": "Novos orçamentos, faturas, contratos, apontamentos de horas e peças desta organização são carimbados com esta moeda. Nada do que já existe é alterado.",
       "label": "Moeda de faturamento",
       "partnerDefault": "Não herdada: cada organização mantém sua própria moeda de faturamento. O padrão do parceiro ({{currency}}) só se aplica às organizações criadas daqui em diante.",
       "loading": "Verificando o que uma mudança para {{currency}} afetaria…",
@@ -2649,19 +2649,19 @@
         "draftContracts": "Contratos em rascunho",
         "activeContracts": "Contratos ativos",
         "pausedContracts": "Contratos pausados",
-        "timeEntries": "Apontamentos de tempo não faturados",
+        "timeEntries": "Apontamentos de horas não faturados",
         "parts": "Peças não faturadas"
       },
       "timeDetail": "{{ready}} prontos para faturar, {{running}} em andamento, {{nonBillable}} não facturáveis, {{missingRate}} sem taxa",
       "partsDetail": "{{ready}} prontas para faturar, {{nonBillable}} não facturáveis",
       "amounts": "Mão de obra {{labor}} · Peças {{parts}}",
       "warningsTitle": "Configurações que deixarão de valer",
-      "warningRate": "A taxa horária padrão da organização está em {{currency}} e não se aplicará mais a novos apontamentos de tempo.",
+      "warningRate": "A taxa horária padrão da organização está em {{currency}} e não se aplicará mais a novos apontamentos de horas.",
       "warningCategories": "{{count}} taxas de categoria de chamados em outra moeda serão ignoradas.",
       "warningOverrides": "{{count}} substituições de preço de catálogo da organização em outra moeda serão ignoradas.",
       "recovery": "Para faturar os itens em {{currency}} acima, monte um rascunho em {{currency}}.",
-      "rateLess": "{{count}} lançamentos de tempo não faturados têm horas, mas nenhum valor por hora. Defina um valor — a mudança de moeda não os afeta.",
-      "retention": "Apenas documentos, apontamentos de tempo e peças futuros mudam. Nenhum valor é convertido, e rascunhos, contratos e itens não faturados existentes mantêm a moeda com que foram carimbados.",
+      "rateLess": "{{count}} apontamentos de horas não faturados têm horas, mas nenhum valor por hora. Defina um valor — a mudança de moeda não os afeta.",
+      "retention": "Apenas documentos, apontamentos de horas e peças futuros mudam. Nenhum valor é convertido, e rascunhos, contratos e itens não faturados existentes mantêm a moeda com que foram carimbados.",
       "advisory": "Estas contagens são uma prévia, não uma promessa — nada criado depois está incluído.",
       "stale": "A moeda de faturamento mudou para {{currency}} enquanto você revisava. Confira o resumo atualizado e confirme novamente.",
       "confirm": "Alterar moeda",

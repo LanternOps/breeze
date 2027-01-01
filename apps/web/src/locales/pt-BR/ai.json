@@ -80,7 +80,7 @@
     "contentChanged": "Os detalhes desta solicitação mudaram após a criação, portanto ela não pode mais ser aprovada.",
     "expired": "Esta solicitação expirou antes de ser decidida.",
     "notSoleApprover": "Agora é necessário outro aprovador — você não pode mais aprovar a sua própria solicitação.",
-    "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos — outro aprovador precisa decidir esta solicitação.",
+    "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a locais específicos — outro aprovador precisa decidir esta solicitação.",
     "mfaRequired": "Aprovar esta ação exige um segundo fator. Saia e entre novamente com o seu segundo fator, ou aprove na página Aprovações de ações com um código do seu app autenticador.",
     "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações de ações.",
     "openInApprovals": "Abrir em Aprovações de ações",
@@ -128,7 +128,7 @@
       },
       "criticalAlerts": {
         "label": "Mostrar alertas críticos",
-        "prompt": "Liste todos os alertas críticos e de alta severidade das últimas 24 horas com detalhes dos dispositivos"
+        "prompt": "Liste todos os alertas críticos e de alta gravidade das últimas 24 horas com detalhes dos dispositivos"
       },
       "offlineDevices": {
         "label": "Encontrar dispositivos offline",
@@ -268,25 +268,25 @@
       "removeMapping": "Falha ao remover o mapeamento do locatário",
       "saveMapping": "Falha ao salvar o mapeamento do locatário",
       "copyConsent": "Não foi possível copiar — selecione a URL manualmente",
-      "enableAi": "Falha ao habilitar a IA para Office",
+      "enableAi": "Falha ao ativar a IA para Office",
       "loadConsent": "Falha ao carregar a URL de consentimento. Feche e tente novamente."
     },
     "messages": {
       "mappingRemoved": "Mapeamento do locatário removido para {{orgName}}",
       "mappingSaved": "Mapeamento do locatário salvo",
       "consentCopied": "URL de consentimento copiada",
-      "aiEnabled": "IA para Office habilitada para {{orgName}}"
+      "aiEnabled": "IA para Office ativada para {{orgName}}"
     },
     "notEnabled": {
-      "title": "A IA para Office do Breeze não está habilitada nesta instância.",
+      "title": "A IA para Office do Breeze não está ativada nesta instância.",
       "description": "Defina <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (o registro do aplicativo de suplemento do Entra) na API e recarregue."
     },
     "title": "Organizações clientes",
-    "description": "Provisione o Breeze AI for Office por organização cliente: mapeie o locatário do Entra, conceda consentimento de administrador, habilite a política e implante o suplemento.",
+    "description": "Provisione o Breeze AI for Office por organização cliente: mapeie o locatário do Entra, conceda consentimento de administrador, ative a política e implante o suplemento.",
     "object": "organizações",
     "search": "Pesquisar por organização ou ID do locatário do Entra",
     "columns": {
-      "aiEnabled": "IA habilitada",
+      "aiEnabled": "IA ativada",
       "entraTenant": "Locatário do Entra",
       "costMtd": "Custo (mês)",
       "messagesMtd": "Mensagens (mês)"
@@ -305,7 +305,7 @@
       "steps": {
         "tenant": "Locatário",
         "consent": "Consentimento",
-        "enable": "Habilitar",
+        "enable": "Ativar",
         "deploy": "Implantar"
       },
       "title": "Configurar IA para Office — {{orgName}}",
@@ -317,13 +317,13 @@
       "consentDescription": "Um administrador do Microsoft 365 do locatário cliente deve conceder consentimento de administrador ao aplicativo Breeze IA para Office. Envie este link (ou abra-o se você tiver a função de Administrador Global no locatário cliente):",
       "loadingConsent": "Carregando URL de consentimento…",
       "copyUrl": "Copiar URL",
-      "openNewTab": "Abrir em nova guia",
+      "openNewTab": "Abrir em nova aba",
       "afterConsent": "Após a concessão, a Microsoft redireciona para uma página de confirmação do Breeze. O consentimento aparece como concedido aqui quando o primeiro usuário entra pelo Excel — não há consulta em tempo real à Microsoft (decisão 1 do Plano 4).",
       "consentGranted": "Concedi o consentimento",
-      "enableDescription": "Habilite o Breeze AI for Office para esta organização. Isso grava <code>enabled: true</code> na política da organização com padrões seguros (todos os usuários, leitura/gravação com aprovação do usuário final, redação de DLP para tipos financeiros/de credenciais). Ajuste tudo depois no editor de políticas.",
-      "enabling": "Habilitando…",
-      "alreadyEnabled": "Já habilitado — continuar",
-      "enableAi": "Habilitar IA para Office",
+      "enableDescription": "Ative o Breeze AI for Office para esta organização. Isso grava <code>enabled: true</code> na política da organização com padrões seguros (todos os usuários, leitura/gravação com aprovação do usuário final, redação de DLP para tipos financeiros/de credenciais). Ajuste tudo depois no editor de políticas.",
+      "enabling": "Ativando…",
+      "alreadyEnabled": "Já ativado — continuar",
+      "enableAi": "Ativar IA para Office",
       "deployTitle": "Implantar o suplemento do Excel pela implantação centralizada do Microsoft 365",
       "deploySteps": {
         "signIn": "Entre no <strong>centro de administração do Microsoft 365</strong> do locatário cliente → Configurações → Aplicativos integrados.",
@@ -584,7 +584,7 @@
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
-    "description": "Execute várias conversas simultaneamente. Investigue um problema de dispositivo em uma guia enquanto configura uma política em outra.",
+    "description": "Execute várias conversas simultaneamente. Investigue um problema de dispositivo em uma aba enquanto configura uma política em outra.",
     "newConversation": "Nova conversa",
     "limit": "Até 5 conversas simultâneas"
   },
@@ -594,7 +594,7 @@
     "renameHint": "Clique duas vezes para renomear"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nova guia (Cmd+Shift+N)",
+    "newTabShortcut": "Nova aba (Cmd+Shift+N)",
     "new": "Nova"
   },
   "createTicketFromChatModal": {
@@ -1031,7 +1031,7 @@
     },
     "picker": {
       "title": "Vincular um item ao Wisp",
-      "searchPlaceholder": "Buscar por nome ou número",
+      "searchPlaceholder": "Pesquisar por nome ou número",
       "kindsLabel": "Tipo de item",
       "kinds": {
         "ticket": "Chamados",
@@ -1046,7 +1046,7 @@
         "task": "Tarefas de IA",
         "user": "Usuários"
       },
-      "loading": "Buscando…",
+      "loading": "Pesquisando…",
       "empty": "Nenhum resultado.",
       "loadFailed": "Não foi possível carregar esta lista.",
       "alreadyLinked": "Já vinculado",
@@ -1388,6 +1388,6 @@
     "failed": "A resposta falhou",
     "enable": "Avisar quando uma resposta estiver pronta",
     "disable": "Desativar notificações do Breeze IA",
-    "blocked": "As notificações estão bloqueadas para este site. Permita-as nas configurações do navegador."
+    "blocked": "As notificações estão bloqueadas para este local. Permita-as nas configurações do navegador."
   }
 }

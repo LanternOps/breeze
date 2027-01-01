@@ -1,7 +1,7 @@
 {
   "title": "Ameaças",
   "description": "O que as verificações do Breeze e seus produtos de segurança encontraram, em uma única lista.",
-  "search": "Buscar ameaças por nome, arquivo ou dispositivo",
+  "search": "Pesquisar ameaças por nome, arquivo ou dispositivo",
   "columns": {
     "process": "Processo",
     "site": "Local",

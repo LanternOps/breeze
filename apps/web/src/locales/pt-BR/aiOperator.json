@@ -224,7 +224,7 @@
     },
     "start": {
       "offboard": "Desligar uma pessoa",
-      "notEnabled": "Esta receita não está habilitada nesta implantação.",
+      "notEnabled": "Esta receita não está ativada nesta implantação.",
       "fromDeviceOrAlert": "Inicie esta receita a partir de um dispositivo ou de um alerta.",
       "openDevices": "Abrir dispositivos",
       "openAlerts": "Abrir alertas",
@@ -303,7 +303,7 @@
     "devices": {
       "label": "Dispositivos a recolher ou bloquear",
       "help": "Opcional. O Breeze não age sobre dispositivos nesta receita: cada dispositivo selecionado vira um item do checklist para um técnico.",
-      "searchPlaceholder": "Buscar dispositivos por nome",
+      "searchPlaceholder": "Pesquisar dispositivos por nome",
       "selectedByYou": "Selecionados por você",
       "limit": "Você pode selecionar até {{max}} dispositivos.",
       "loading": "Carregando dispositivos...",
@@ -315,9 +315,9 @@
     "preview": {
       "button": "Pré-visualizar",
       "refresh": "Pré-visualizar novamente",
-      "stale": "O formulário mudou desde a pré-visualização. Pré-visualize novamente antes de iniciar.",
-      "failed": "Não foi possível gerar a pré-visualização.",
-      "title": "Pré-visualização",
+      "stale": "O formulário mudou desde a prévia. Pré-visualize novamente antes de iniciar.",
+      "failed": "Não foi possível gerar a prévia.",
+      "title": "Prévia",
       "personResolved": "Será desligado: {{name}}",
       "personUnresolved": "Nenhum contato único corresponde. Escolha um abaixo ou altere o nome.",
       "personNone": "Nenhum contato corresponde a este nome ou e-mail.",

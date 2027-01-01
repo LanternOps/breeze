@@ -1,7 +1,7 @@
 {
   "vulnerabilityLandingPage": {
     "title": "Vulnerabilidades",
-    "subtitle": "Exposição a CVEs da frota agrupada para triagem — corrija, aceite o risco ou crie um ticket."
+    "subtitle": "Exposição a CVEs da frota agrupada para triagem — corrija, aceite o risco ou crie um chamado."
   },
   "createVulnTicketModal": {
     "title": "Criar chamado",
@@ -96,13 +96,13 @@
     "riskAccepted": "Risco aceito",
     "markedMitigated": "Marcado como mitigado",
     "reopened": "Achado reaberto",
-    "tooManyForTicket": "Selecione no máximo {{limit}} achados por ticket ({{count}} selecionados). Um ticket é criado por organização; dividir a solicitação criaria duplicados.",
-    "ticketsCreated_one": "Ticket criado",
-    "ticketsCreated_other": "{{count}} tickets criados (um por organização)",
+    "tooManyForTicket": "Selecione no máximo {{limit}} achados por chamado ({{count}} selecionados). Um chamado é criado por organização; dividir a solicitação criaria duplicados.",
+    "ticketsCreated_one": "Chamado criado",
+    "ticketsCreated_other": "{{count}} chamados criados (um por organização)",
     "skipReasons": {
       "not_found": "achado não encontrado",
       "device_not_found": "dispositivo não encontrado",
-      "site_access_denied": "acesso ao site negado",
+      "site_access_denied": "acesso ao local negado",
       "org_access_denied": "acesso à organização negado",
       "not_open": "não é uma vulnerabilidade aberta",
       "no_available_patch": "sem patch disponível",
@@ -111,7 +111,7 @@
       "tenant_inactive": "organização ou parceiro não está ativo",
       "restore_point_policy_failed": "não foi possível determinar a política de pontos de restauração do sistema",
       "held_version": "versão retida",
-      "ticket_create_failed": "falha ao criar o ticket",
+      "ticket_create_failed": "falha ao criar o chamado",
       "unknown": "desconhecido"
     }
   },
@@ -286,14 +286,14 @@
     },
     "clean": {
       "title": "Nenhuma vulnerabilidade aberta em toda a sua frota",
-      "description": "Todos os achados detectados foram corrigidos, mitigados ou aceitos. Novos achados aparecerão aqui conforme as varreduras forem executadas.",
+      "description": "Todos os achados detectados foram corrigidos, mitigados ou aceitos. Novos achados aparecerão aqui conforme as verificações forem executadas.",
       "lastDetected": "Último achado detectado em {{date}}"
     },
     "unscanned": {
       "title": "Ainda não há achados de vulnerabilidade",
       "description": "O Breeze verifica o inventário de software e sistema operacional de cada dispositivo em relação a CVEs conhecidas e coloca aqui tudo que precisa de correção, mitigação ou aceitação de risco.",
-      "setupHint": "A varredura vem desativada por padrão — ative-a na aba Vulnerabilidade de uma política de configuração.",
-      "setupAction": "Configurar varredura de vulnerabilidades"
+      "setupHint": "A verificação vem desativada por padrão — ative-a na aba Vulnerabilidade de uma política de configuração.",
+      "setupAction": "Configurar verificação de vulnerabilidades"
     },
     "unknown": {
       "message": "Nenhuma vulnerabilidade para mostrar."

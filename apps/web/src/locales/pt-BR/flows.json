@@ -49,7 +49,7 @@
       "NOT_ENABLED": "Não ativado",
       "FLOW_HAS_HISTORY": "Foi publicado ou movido de um job",
       "VALIDATION_FAILED": "Precisa de ajustes antes de poder ser ativado",
-      "DELEGATION_SCOPE_RESTRICTED": "Seu acesso é limitado a alguns sites",
+      "DELEGATION_SCOPE_RESTRICTED": "Seu acesso é limitado a alguns locais",
       "SLUG_UNAVAILABLE": "Já existe um fluxo com este nome",
       "CONVERSION_NOT_SWITCHED": "O job de origem não foi alternado"
     }
@@ -232,7 +232,7 @@
     "alreadyEnabled": "Este fluxo já está ativado.",
     "preApprovalNotEligible": "A etapa {{stepId}} não pode ser pré-aprovada. {{reason}}",
     "foreachConcurrencyNotAvailable": "Este fluxo repete uma etapa para cada item em paralelo, o que este servidor ainda não suporta.",
-    "delegationScopeRestricted": "Seu acesso é limitado a alguns sites, então você não pode ativar um fluxo que roda em toda a organização.",
+    "delegationScopeRestricted": "Seu acesso é limitado a alguns locais, então você não pode ativar um fluxo que roda em toda a organização.",
     "partnerWideForbidden": "Você não tem permissão para ativar fluxos para todas as organizações.",
     "interactiveRequired": "Os fluxos só podem ser ativados a partir de uma sessão de navegador autenticada.",
     "slugUnavailable": "Outro fluxo neste escopo já usa este identificador.",
@@ -257,7 +257,7 @@
     "invalidUuid": "{{name}} deve ser um ID válido.",
     "inputsInvalid": "Algumas entradas não são válidas:",
     "notEnabled": "Este fluxo não está ativado, então não pode ser executado.",
-    "delegationScopeRestricted": "Seu acesso é limitado a alguns sites, então você não pode executar, interromper nem desativar um fluxo que atua em toda a organização.",
+    "delegationScopeRestricted": "Seu acesso é limitado a alguns locais, então você não pode executar, interromper nem desativar um fluxo que atua em toda a organização.",
     "interactiveUserRequired": "Apenas uma pessoa conectada pode iniciar uma execução manual. Entre no aplicativo web e tente novamente.",
     "orgForbidden": "Você não tem acesso a essa organização.",
     "notManual": "Este fluxo não é executado manualmente. Ele começa pelo seu gatilho."
@@ -717,7 +717,7 @@
       },
       "approval_not_preapprovable": {
         "title": "Aprovação em toda execução",
-        "line": "Uma etapa deste trabalho não pode ser pré-aprovada, então cada execução espera uma pessoa."
+        "line": "Uma etapa deste job não pode ser pré-aprovada, então cada execução espera uma pessoa."
       },
       "command_becomes_script": {
         "title": "O comando vira um script",
@@ -737,7 +737,7 @@
       },
       "site_ceiling_removed": {
         "title": "Escopo de dispositivos mais amplo",
-        "line": "O job era limitado aos sites do criador; o fluxo não é."
+        "line": "O job era limitado aos locais do criador; o fluxo não é."
       },
       "webhook_body_shape": {
         "title": "O corpo do webhook deve ser um objeto JSON",
@@ -837,7 +837,7 @@
       "generatedScriptsHeading": "Scripts criados na troca",
       "generatedScriptsHelp": "Cada comando vira um script da biblioteca com o mesmo dono do job.",
       "acceptScripts": "Revisei estes scripts.",
-      "acceptScopeWidening": "Aceito que o fluxo não é limitado aos sites do criador do job.",
+      "acceptScopeWidening": "Aceito que o fluxo não é limitado aos locais do criador do job.",
       "webhookChange": "Os remetentes mantêm o endereço antigo do webhook; ele encaminha para o fluxo. O fluxo aceita apenas objetos JSON, e remetentes do segredo simples devem usar X-Breeze-Webhook-Token.",
       "acceptDelegatorLifecycle": "O fluxo executa como eu. Se minha conta for desativada ou perder acesso, o fluxo pausa (o job não pausava).",
       "confirm": "Trocar",
@@ -871,7 +871,7 @@
       "partner_wide_forbidden": "Mover jobs de todas as organizações exige acesso total de parceiro.",
       "owner_forbidden": "Selecione uma organização primeiro.",
       "interactive_session_required": "Entre como pessoa para fazer isto.",
-      "delegation_scope_restricted": "Seu acesso é limitado a alguns sites, então você não pode trocar nem mover de volta.",
+      "delegation_scope_restricted": "Seu acesso é limitado a alguns locais, então você não pode trocar nem mover de volta.",
       "not_shadow": "Somente um job em sombra pode ser trocado.",
       "not_switched": "Somente um job trocado pode ser movido de volta.",
       "version_conflict": "O fluxo mudou. Recarregue e tente de novo.",

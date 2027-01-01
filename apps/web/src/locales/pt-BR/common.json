@@ -109,7 +109,7 @@
     "serviceManagement": "Gestão de serviços",
     "ticketing": "Tickets",
     "deliverableTemplates": "Modelos de entregáveis",
-    "securityScans": "Varreduras de IOC",
+    "securityScans": "Verificações de IOC",
     "system": "Sistema",
     "monitorConversion": "Conversão de monitores",
     "previewFeatures": "Recursos em prévia",
@@ -308,20 +308,20 @@
       "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
     },
     "siteLimitNotice": {
-      "peripheralPolicies": "Seu acesso é limitado a alguns sites. As políticas de periféricos valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
-      "ruleSets": "Seu acesso é limitado a alguns sites. Os conjuntos de regras valem para toda a organização, portanto você pode vê-los e testá-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
-      "dnsSecurity": "Seu acesso é limitado a alguns sites. As integrações, as políticas e as regras de domínio de DNS valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
+      "peripheralPolicies": "Seu acesso é limitado a alguns locais. As políticas de periféricos valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a locais pode alterá-las.",
+      "ruleSets": "Seu acesso é limitado a alguns locais. Os conjuntos de regras valem para toda a organização, portanto você pode vê-los e testá-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a locais pode alterá-los.",
+      "dnsSecurity": "Seu acesso é limitado a alguns locais. As integrações, as políticas e as regras de domínio de DNS valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a locais pode alterá-las.",
       "alertDelivery": "Seu acesso é limitado a alguns locais. Os canais e as políticas de escalonamento valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Você ainda pode alterar as regras de roteamento dos seus locais. Uma pessoa cujo acesso não é limitado a locais pode alterar o restante.",
-      "customFields": "Seu acesso é limitado a alguns sites. Os campos personalizados valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
-      "aiForOffice": "Seu acesso é limitado a alguns sites. As configurações do AI for Office valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
-      "promptTemplates": "Seu acesso é limitado a alguns sites. Os modelos de prompt valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
-      "aiAgents": "Seu acesso é limitado a alguns sites. Os agentes de IA valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
-      "scriptAuthoring": "Seu acesso é limitado a alguns sites. As configurações de criação de scripts valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
-      "aiDataPolicy": "Seu acesso é limitado a alguns sites. As configurações de dados e privacidade da IA valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a sites pode alterá-las.",
-      "googleWorkspace": "Seu acesso é limitado a alguns sites. A conexão com o Google Workspace vale para toda a organização, portanto você pode vê-la, mas não alterá-la. Uma pessoa cujo acesso não é limitado a sites pode alterá-la.",
-      "microsoft365": "Seu acesso é limitado a alguns sites. A conexão com o Microsoft 365 vale para toda a organização, portanto você pode vê-la, mas não alterá-la. Uma pessoa cujo acesso não é limitado a sites pode alterá-la.",
-      "signerGroups": "Seu acesso é limitado a alguns sites. Os grupos de signatários valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a sites pode alterá-los.",
-      "defaultVerdict": "Seu acesso é limitado a alguns sites. O veredito padrão vale para toda a organização, portanto você pode vê-lo, mas não alterá-lo. Uma pessoa cujo acesso não é limitado a sites pode alterá-lo."
+      "customFields": "Seu acesso é limitado a alguns locais. Os campos personalizados valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a locais pode alterá-los.",
+      "aiForOffice": "Seu acesso é limitado a alguns locais. As configurações do IA for Office valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a locais pode alterá-las.",
+      "promptTemplates": "Seu acesso é limitado a alguns locais. Os modelos de prompt valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a locais pode alterá-los.",
+      "aiAgents": "Seu acesso é limitado a alguns locais. Os agentes de IA valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a locais pode alterá-los.",
+      "scriptAuthoring": "Seu acesso é limitado a alguns locais. As configurações de criação de scripts valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a locais pode alterá-las.",
+      "aiDataPolicy": "Seu acesso é limitado a alguns locais. As configurações de dados e privacidade da IA valem para toda a organização, portanto você pode vê-las, mas não alterá-las. Uma pessoa cujo acesso não é limitado a locais pode alterá-las.",
+      "googleWorkspace": "Seu acesso é limitado a alguns locais. A conexão com o Google Workspace vale para toda a organização, portanto você pode vê-la, mas não alterá-la. Uma pessoa cujo acesso não é limitado a locais pode alterá-la.",
+      "microsoft365": "Seu acesso é limitado a alguns locais. A conexão com o Microsoft 365 vale para toda a organização, portanto você pode vê-la, mas não alterá-la. Uma pessoa cujo acesso não é limitado a locais pode alterá-la.",
+      "signerGroups": "Seu acesso é limitado a alguns locais. Os grupos de signatários valem para toda a organização, portanto você pode vê-los, mas não alterá-los. Uma pessoa cujo acesso não é limitado a locais pode alterá-los.",
+      "defaultVerdict": "Seu acesso é limitado a alguns locais. O veredito padrão vale para toda a organização, portanto você pode vê-lo, mas não alterá-lo. Uma pessoa cujo acesso não é limitado a locais pode alterá-lo."
     },
     "siteScope": {
       "label": "Local: {{name}}",
@@ -359,7 +359,7 @@
     "stats": {
       "totalDevices": "Total de dispositivos",
       "critical": "Críticos",
-      "openTickets": "Tickets abertos",
+      "openTickets": "Chamados abertos",
       "unassignedCount": "{{count}} não atribuídos",
       "unassignedCount_one": "{{count}} não atribuído",
       "unassignedCount_other": "{{count}} não atribuídos",
@@ -547,7 +547,7 @@
       "noDevicesTitle": "Nenhum dispositivo reportando ainda",
       "noDevicesHint": "Registre um dispositivo para começar a verificar vulnerabilidades.",
       "noneReported": "Nenhuma ocorrência aberta reportada",
-      "coverageUnknown": "Status dos dispositivos indisponível: não é possível confirmar a cobertura da varredura."
+      "coverageUnknown": "Status dos dispositivos indisponível: não é possível confirmar a cobertura da verificação."
     },
     "refreshFailed": "Falha ao atualizar — exibindo dados mais antigos"
   },
@@ -607,19 +607,19 @@
         "inOrganizations_one": "{{devices}} em {{count}} organização",
         "inOrganizations_other": "{{devices}} em {{count}} organizações",
         "atLeastOrganizations": "Pelo menos {{devices}}, nas organizações que você pode ver",
-        "atLeastSites": "Pelo menos {{devices}}, nos sites que você pode ver",
+        "atLeastSites": "Pelo menos {{devices}}, nos locais que você pode ver",
         "failed": "Não foi possível carregar o número de dispositivos",
         "chooseOrganization": "Escolha uma organização para ver quantos dispositivos são alcançados.",
         "refusedFields": "Este filtro não alcança nenhum dispositivo quando é executado: {{fields}} é informado pelo próprio dispositivo, por isso uma execução não o usa.",
         "refusedGroup": "Este filtro não alcança nenhum dispositivo quando é executado: ele usa um grupo de dispositivos que não pode ser o alvo de uma execução.",
         "runReaches": "Uma execução iniciada agora alcança:"
       },
-      "refusedFilter": "Este filtro não pode ser usado como destino: ele se baseia em dados que um dispositivo informa sobre si mesmo ({{fields}}), por isso um dispositivo poderia decidir sozinho se é um destino. Use outros campos, como site ou sistema operacional, ou escolha um grupo de dispositivos.",
+      "refusedFilter": "Este filtro não pode ser usado como destino: ele se baseia em dados que um dispositivo informa sobre si mesmo ({{fields}}), por isso um dispositivo poderia decidir sozinho se é um destino. Use outros campos, como local ou sistema operacional, ou escolha um grupo de dispositivos.",
       "groupsLoading": "Carregando grupos de dispositivos…",
       "groupsFailed": "Não foi possível carregar os grupos de dispositivos",
       "ownerChange": {
         "title": "Alterar a quem isto pertence?",
-        "message": "Os dispositivos, grupos de dispositivos e sites escolhidos como alvo pertencem ao proprietário atual. Eles são removidos e você os escolhe novamente.",
+        "message": "Os dispositivos, grupos de dispositivos e locais escolhidos como alvo pertencem ao proprietário atual. Eles são removidos e você os escolhe novamente.",
         "confirm": "Alterar e remover"
       }
     },
@@ -677,7 +677,7 @@
       "enterValue": "Digite um valor",
       "selectValue": "Selecione um valor",
       "unknownGroup": "Grupo desconhecido",
-      "unknownSite": "Site desconhecido",
+      "unknownSite": "Local desconhecido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
@@ -831,7 +831,7 @@
       "revokeTitle": "Revogar {{app}}?",
       "revokeDescription": "Todas as concessões e tokens de atualização deste cliente serão apagados. Os tokens param de funcionar em até 10 minutos. Será necessário autorizar novamente no próximo uso.",
       "onlyAppTitle": "Este é seu único aplicativo autorizado.",
-      "onlyAppDescription": "Após revogar, será necessário autorizar novamente antes que qualquer cliente de IA possa agir no seu tenant.",
+      "onlyAppDescription": "Após revogar, será necessário autorizar novamente antes que qualquer cliente de IA possa agir no seu locatário.",
       "reasonPlaceholder": "Não é mais necessário, atividade suspeita, …",
       "revokeAction": "Revogar acesso"
     }
@@ -865,7 +865,7 @@
       "fleetView_one": "Visão de frota · {{count}} organização",
       "fleetView_other": "Visão de frota · {{count}} organizações",
       "noSelection": "Selecionar organização",
-      "searchOrganizations": "Buscar organizações…",
+      "searchOrganizations": "Pesquisar organizações…",
       "noMatches": "Nenhuma organização corresponde",
       "legacyFilterNotice": "A filtragem por organização agora segue o seletor do cabeçalho.",
       "recent": "Recentes",
@@ -1077,7 +1077,7 @@
       "typingNote": "Atalhos de uma tecla ficam pausados enquanto você digita em um campo.",
       "create": "Criar",
       "createHint": "Pressione c, solte e depois a tecla.",
-      "paletteNumber": "Abrir um resultado da busca pelo número",
+      "paletteNumber": "Abrir um resultado da pesquisa pelo número",
       "newItems": {
         "ticket": "Novo chamado",
         "quote": "Novo orçamento",
@@ -1309,7 +1309,7 @@
           "invalidConfig": "As configurações salvas dos chamados de alertas não são válidas. Revise-as e salve novamente.",
           "unsupportedProvider": "Os chamados de alertas não estão disponíveis para este provedor de PSA.",
           "credentialsUnusable": "As credenciais desta conexão estão incompletas ou ilegíveis. Edite a conexão e insira-as novamente.",
-          "connectionPaused": "Esta conexão está pausada, portanto nenhum novo ticket de alerta é criado. Retome a conexão para voltar a criá-los."
+          "connectionPaused": "Esta conexão está pausada, portanto nenhum novo chamado de alerta é criado. Retome a conexão para voltar a criá-los."
         },
         "fields": {
           "enabled": "Ativar chamados de alertas",
@@ -1407,7 +1407,7 @@
           "username": "Usuário ou e-mail"
         },
         "help": {
-          "defaultQueue": "Opcional, apenas para sua referência. O Breeze armazena o valor, mas não o usa ao criar tickets.",
+          "defaultQueue": "Opcional, apenas para sua referência. O Breeze armazena o valor, mas não o usa ao criar chamados.",
           "providerFixed": "O provedor de uma conexão salva não pode ser alterado. Adicione uma nova conexão para outro provedor."
         },
         "keepExisting": "(deixe em branco para manter o existente)",
@@ -1482,8 +1482,8 @@
         "allOrgs": "Todas as orgs",
         "partnerWideTitle": "Conexão de nível de parceiro — compartilhada por todas as organizações",
         "partnerWideLocked": "Conexão de nível de parceiro — alterá-la requer acesso completo às organizações do parceiro",
-        "pauseHelp": "Pausar interrompe novos tickets de alerta. Os tickets já existentes continuam sendo atualizados e fechados, e o teste e a importação de empresas continuam funcionando. Ao retomar, os alertas da pausa recebem seus tickets se ainda estiverem abertos e não forem mais antigos que o período retroativo das configurações de tickets de alerta.",
-        "pauseHelpNoTickets": "Estas conexões não criam tickets de alerta, portanto pausar não interrompe nada. O teste e a importação de empresas continuam funcionando."
+        "pauseHelp": "Pausar interrompe novos chamados de alerta. Os chamados já existentes continuam sendo atualizados e fechados, e o teste e a importação de empresas continuam funcionando. Ao retomar, os alertas da pausa recebem seus chamados se ainda estiverem abertos e não forem mais antigos que o período retroativo das configurações de chamados de alerta.",
+        "pauseHelpNoTickets": "Estas conexões não criam chamados de alerta, portanto pausar não interrompe nada. O teste e a importação de empresas continuam funcionando."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1532,50 +1532,50 @@
           "successMessage": "As credenciais PSA são válidas.",
           "successTitle": "Conexão bem-sucedida",
           "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão.",
-          "ticketsNotResumed": "As credenciais funcionam, mas os tickets de alerta continuam pausados. Teste a conexão novamente para retomá-los."
+          "ticketsNotResumed": "As credenciais funcionam, mas os chamados de alerta continuam pausados. Teste a conexão novamente para retomá-los."
         },
         "title": "Integrações PSA"
       },
       "PsaTicketList": {
         "empty": {
-          "noMatchesOnPage": "Nenhum ticket desta página corresponde à sua pesquisa. Os tickets de outras páginas não são pesquisados.",
-          "noTickets": "Ainda não há tickets de alertas. Ative os tickets de alertas na conexão vinculada do ConnectWise Manage.",
-          "title": "Nenhum ticket do PSA"
+          "noMatchesOnPage": "Nenhum chamado desta página corresponde à sua pesquisa. Os chamados de outras páginas não são pesquisados.",
+          "noTickets": "Ainda não há chamados de alertas. Ative os chamados de alertas na conexão vinculada do ConnectWise Manage.",
+          "title": "Nenhum chamado do PSA"
         },
         "headers": {
           "linkedAlert": "Alerta vinculado",
           "ticket": "Chamado",
           "updated": "Atualizado"
         },
-        "sortNotHere": "Os tickets com as alterações mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
+        "sortNotHere": "Os chamados com as alterações mais recentes vêm primeiro. Esta lista ainda não pode ser ordenada de outra forma.",
         "filterNotHere": "Esta lista só pode ser filtrada por um status de cada vez.",
-        "searchPlaceholder": "Pesquisar tickets",
+        "searchPlaceholder": "Pesquisar chamados",
         "searchPagePlaceholder": "Pesquisar nesta página",
-        "ticketCount": "{{filtered}} de {{total}} tickets",
-        "ticketCountOnPage": "{{filtered}} de {{shown}} tickets nesta página",
-        "title": "Tickets de alertas",
+        "ticketCount": "{{filtered}} de {{total}} chamados",
+        "ticketCountOnPage": "{{filtered}} de {{shown}} chamados nesta página",
+        "title": "Chamados de alertas",
         "unlinked": "Não vinculado",
         "notCreated": "Não criado",
         "notCreatedYet": "Ainda não criado",
-        "noTicketNumber": "Sem número de ticket",
-        "loadFailed": "Não foi possível carregar os tickets de alerta"
+        "noTicketNumber": "Sem número de chamado",
+        "loadFailed": "Não foi possível carregar os chamados de alerta"
       },
       "PsaAlertTicketingActivity": {
-        "title": "Atividade dos tickets",
+        "title": "Atividade dos chamados",
         "refresh": "Atualizar",
         "redrive": "Reprocessar",
-        "loading": "Carregando atividade dos tickets…",
-        "loadFailed": "Não foi possível carregar a atividade dos tickets. Atualize para tentar novamente.",
-        "actionFailed": "Não foi possível atualizar a atividade dos tickets.",
-        "actionSucceeded": "Atividade dos tickets atualizada.",
-        "help": "Reprocessar tenta novamente as criações com falha e os alertas sem empresa vinculada. Marcar como tratado interrompe o processamento sem alterar o ticket do PSA.",
-        "helpListedOnly": "Os tickets rejeitados e os vínculos de empresa ambíguos são listados, mas não podem ser reprocessados nem marcados como tratados aqui.",
-        "empty": "Nenhum ticket precisa de atenção.",
+        "loading": "Carregando atividade dos chamados…",
+        "loadFailed": "Não foi possível carregar a atividade dos chamados. Atualize para tentar novamente.",
+        "actionFailed": "Não foi possível atualizar a atividade dos chamados.",
+        "actionSucceeded": "Atividade dos chamados atualizada.",
+        "help": "Reprocessar tenta novamente as criações com falha e os alertas sem empresa vinculada. Marcar como tratado interrompe o processamento sem alterar o chamado do PSA.",
+        "helpListedOnly": "Os chamados rejeitados e os vínculos de empresa ambíguos são listados, mas não podem ser reprocessados nem marcados como tratados aqui.",
+        "empty": "Nenhum chamado precisa de atenção.",
         "viewAlert": "Ver alerta",
         "createAnyway": "Criar mesmo assim",
         "markHandled": "Marcar como tratado",
-        "duplicateWarning": "Talvez já exista um ticket no PSA. Verifique primeiro: esta única nova tentativa pode criar uma duplicata.",
-        "confirmCreate": "Criar mais um ticket",
+        "duplicateWarning": "Talvez já exista um chamado no PSA. Verifique primeiro: esta única nova tentativa pode criar uma duplicata.",
+        "confirmCreate": "Criar mais um chamado",
         "cancel": "Cancelar",
         "previous": "Anterior",
         "next": "Próxima",
@@ -1675,31 +1675,31 @@
             "label": "Script concluído"
           },
           "ticketCreated": {
-            "description": "Acionado quando um ticket é criado.",
-            "label": "Ticket criado"
+            "description": "Acionado quando um chamado é criado.",
+            "label": "Chamado criado"
           },
           "ticketMerged": {
-            "description": "Acionado quando um ticket é mesclado em outro ticket.",
-            "label": "Ticket mesclado"
+            "description": "Acionado quando um chamado é mesclado em outro chamado.",
+            "label": "Chamado mesclado"
           },
           "ticketCommented": {
-            "description": "Acionado quando um comentário ou nota é adicionado a um ticket.",
-            "label": "Ticket comentado"
+            "description": "Acionado quando um comentário ou nota é adicionado a um chamado.",
+            "label": "Chamado comentado"
           },
           "ticketStatusChanged": {
-            "description": "Acionado quando um ticket muda de status.",
-            "label": "Status do ticket alterado"
+            "description": "Acionado quando um chamado muda de status.",
+            "label": "Status do chamado alterado"
           },
           "ticketUpdated": {
-            "description": "Acionado quando os campos de um ticket são editados.",
-            "label": "Ticket atualizado"
+            "description": "Acionado quando os campos de um chamado são editados.",
+            "label": "Chamado atualizado"
           },
           "ticketAssigned": {
-            "description": "Acionado quando um ticket é atribuído ou desatribuído.",
-            "label": "Ticket atribuído"
+            "description": "Acionado quando um chamado é atribuído ou desatribuído.",
+            "label": "Chamado atribuído"
           },
           "migrationWindowClosed": {
-            "description": "Acionado uma vez por organização quando uma janela de migração de tickets é encerrada, com as contagens importadas.",
+            "description": "Acionado uma vez por organização quando uma janela de migração de chamados é encerrada, com as contagens importadas.",
             "label": "Janela de migração encerrada"
           },
           "integrationHealthOpened": {
@@ -2098,7 +2098,7 @@
           "googleCloud": "Google Cloud"
         },
         "oneClickTitle": "Integração Microsoft 365 com um clique",
-        "oneClickDescription": "Sua instância do Breeze tem um aplicativo Microsoft 365 pré-configurado. Clique em \"Conceder Acesso\" para autorizar o acesso de backup ao seu tenant M365. Um Administrador Global precisa aprovar a solicitação de consentimento.",
+        "oneClickDescription": "Sua instância do Breeze tem um aplicativo Microsoft 365 pré-configurado. Clique em \"Conceder Acesso\" para autorizar o acesso de backup ao seu locatário M365. Um Administrador Global precisa aprovar a solicitação de consentimento.",
         "displayName": "Nome de Exibição",
         "displayNamePlaceholder": "Microsoft 365",
         "manualDisplayNamePlaceholder": "Minha conexão M365",
@@ -2117,7 +2117,7 @@
         "switchToGrantAccess": "Alternar para Conceder Acesso com um clique (recomendado)",
         "platformCheckFailed": "Não foi possível verificar se o acesso ao Microsoft 365 com um clique está disponível.",
         "enterCredentials": "Insira as credenciais do aplicativo {{provider}}.",
-        "tenantId": "ID do Tenant",
+        "tenantId": "ID do Locatário",
         "clientId": "ID do Cliente",
         "clientIdPlaceholder": "ID do aplicativo (cliente)",
         "clientSecret": "Segredo do Cliente",
@@ -2129,7 +2129,7 @@
           "displayName": "Nome de Exibição:",
           "scopes": "Escopos:",
           "auth": "Autenticação:",
-          "tenantId": "ID do Tenant:"
+          "tenantId": "ID do Locatário:"
         },
         "platformAppConsent": "Aplicativo da plataforma (consentimento com um clique)",
         "redirectingToMicrosoft": "Redirecionando para a Microsoft...",
@@ -2271,7 +2271,7 @@
         "billedVsWorked": "{{worked}} h trabalhadas · {{billed}} h faturadas",
         "deleteEntry": "Excluir entrada {{entry}}",
         "deleteConfirmTitle": "Excluir entrada de tempo?",
-        "deleteConfirmMessage": "Isso remove permanentemente a entrada de {{duration}} do ticket {{ticket}}. Não é possível desfazer.",
+        "deleteConfirmMessage": "Isso remove permanentemente a entrada de {{duration}} do chamado {{ticket}}. Não é possível desfazer.",
         "deleteConfirmMessageNoTicket": "Isso remove permanentemente a entrada de {{duration}}. Não é possível desfazer.",
         "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações."
       },
@@ -2332,7 +2332,7 @@
         "searchByOidOrName": "Pesquisar por OID ou nome",
         "loadingOidBrowser": "Carregando navegador de OIDs...",
         "noMatchingOids": "Nenhum OID correspondente encontrado.",
-        "oidBrowserMore": "Mostrando {{shown}} de {{count}} OIDs. Refine a busca para encontrar os outros.",
+        "oidBrowserMore": "Mostrando {{shown}} de {{count}} OIDs. Refine a pesquisa para encontrar os outros.",
         "noDescriptionProvided": "Nenhuma descrição fornecida.",
         "validatingOids": "Validando OIDs...",
         "saving": "Salvando...",
@@ -2473,11 +2473,11 @@
         "statuses": {
           "open": "Aberto",
           "acknowledged": "Reconhecido",
-          "dismissed": "Descartado",
+          "dismissed": "Dispensado",
           "resolved": "Resolvido"
         },
         "status": {
-          "dismissed": "Descartados",
+          "dismissed": "Dispensados",
           "resolved": "Resolvidos"
         },
         "deviceCount": "{{count}} dispositivos",
@@ -2508,7 +2508,7 @@
           "body": "Esta descoberta foi resolvida porque o sinal subjacente foi eliminado. Ela reaparecerá como uma nova descoberta se o padrão ocorrer novamente.",
           "reason": "Motivo da resolução: {{reason}}"
         },
-        "dismissNotesHeading": "Nota de descarte",
+        "dismissNotesHeading": "Nota de dispensa",
         "evidenceHeading": "Evidências",
         "membersHeading": "Dispositivos afetados",
         "membersEmpty": "Nenhum dispositivo registrado para esta descoberta.",
@@ -2528,9 +2528,9 @@
           "cancelled": "Cancelado"
         },
         "dismiss": {
-          "notesLabel": "Por que você está descartando isto? (obrigatório)",
+          "notesLabel": "Por que você está dispensando isto? (obrigatório)",
           "notesPlaceholder": "Falso positivo conhecido, acompanhado em outro lugar, risco aceito…",
-          "confirm": "Descartar descoberta"
+          "confirm": "Dispensar descoberta"
         },
         "actions": {
           "remediate": "Remediar em {{count}} dispositivos",
@@ -2538,7 +2538,7 @@
           "remediate_other": "Remediar em {{count}} dispositivos",
           "remediateDisabledReason": "Não há mais dispositivos nesta descoberta para remediar.",
           "acknowledge": "Reconhecer",
-          "dismiss": "Descartar",
+          "dismiss": "Dispensar",
           "reopen": "Reabrir"
         },
         "errors": {
@@ -2604,7 +2604,7 @@
         "dispatchedSummary_other": "{{count}} dispositivos foram alvo desta execução.",
         "skippedHeading": "Dispositivos ignorados",
         "skipReasons": {
-          "siteDenied": "Site não acessível para você",
+          "siteDenied": "Local não acessível para você",
           "notMember": "Não é mais afetado por esta constatação",
           "decommissioned": "O dispositivo foi removido",
           "timeout": "Expirou após 30 minutos",
@@ -2938,12 +2938,12 @@
         "signInDescription": "Você precisa entrar na sua conta Breeze antes de autorizar esta conexão.",
         "signInAction": "Entrar",
         "redirectLoopTitle": "Não conseguimos fazer seu login",
-        "redirectLoopDescription": "Seu navegador trouxe você de volta para cá sem um cookie de login. Cookies de terceiros ou armazenamento do site podem estar bloqueados. Permita cookies para este site e tente novamente, ou volte ao seu cliente MCP e comece de novo.",
+        "redirectLoopDescription": "Seu navegador trouxe você de volta para cá sem um cookie de login. Cookies de terceiros ou armazenamento do local podem estar bloqueados. Permita cookies para este local e tente novamente, ou volte ao seu cliente MCP e comece de novo.",
         "expiredTitle": "Solicitação de autorização expirada",
         "expiredDescription": "Este link de autorização não é mais válido. Volte ao seu cliente MCP e inicie a conexão novamente.",
-        "noTenantsTitle": "Nenhum tenant disponível",
-        "noTenantsDescription": "Sua conta não é membro de nenhum tenant de parceiro, então não pode autorizar uma conexão MCP. Peça a um administrador para adicionar você a um parceiro antes de continuar.",
-        "consentTitle": "{{displayName}} quer acessar seu tenant Breeze",
+        "noTenantsTitle": "Nenhum locatário disponível",
+        "noTenantsDescription": "Sua conta não é membro de nenhum locatário de parceiro, então não pode autorizar uma conexão MCP. Peça a um administrador para adicionar você a um parceiro antes de continuar.",
+        "consentTitle": "{{displayName}} quer acessar seu locatário Breeze",
         "clientId": "ID do cliente: {{clientId}}",
         "unverifiedLabel": "Integração não verificada",
         "unverifiedDescription": "O Breeze não verificou esta integração. O nome é autodeclarado e pode se passar por um aplicativo confiável. Aprove somente se você iniciou esta conexão e reconhece o destino de retorno abaixo.",
@@ -2966,7 +2966,7 @@
           "openid": "Confirme sua identidade",
           "offlineAccess": "Permaneça conectado sem entrar novamente (tokens de atualização)"
         },
-        "tenantPickerLabel": "Conectar a qual tenant?"
+        "tenantPickerLabel": "Conectar a qual locatário?"
       }
     },
     "onboarding": {
@@ -3029,7 +3029,7 @@
         "monthlyRecurringRevenue": "Receita recorrente mensal",
         "mrr": "MRR",
         "totalMrr": "MRR total",
-        "portfolioSnapshot": "Instantâneo do portfólio",
+        "portfolioSnapshot": "Snapshot do portfólio",
         "portfolioScope": "Em todas as organizações",
         "totalDevices": "Total de dispositivos",
         "openAlerts": "Alertas abertos",
@@ -3267,7 +3267,7 @@
       "sourceKey": "definida nesta chave",
       "sourceConnection": "definida nesta conexão",
       "sourceDeploymentDefault": "padrão da implantação",
-      "hint": "A lista completa exibe todas as ferramentas. A progressiva exibe um pequeno núcleo mais a busca de ferramentas, para clientes que não têm busca de ferramentas própria. Ela altera o que é listado, nunca o que é permitido.",
+      "hint": "A lista completa exibe todas as ferramentas. A progressiva exibe um pequeno núcleo mais a pesquisa de ferramentas, para clientes que não têm pesquisa de ferramentas própria. Ela altera o que é listado, nunca o que é permitido.",
       "perKey": "Definida por chave. As organizações não podem substituí-la.",
       "perConnection": "Definida por conexão. As organizações não podem substituí-la.",
       "allConnections": "Aplica-se a todas as suas conexões ativas com este aplicativo, em todos os parceiros.",
@@ -3378,7 +3378,7 @@
       "anyStatus": "Qualquer status",
       "scope": "Escopo",
       "anyScope": "Qualquer escopo",
-      "condition": "Buscar por condição"
+      "condition": "Pesquisar por condição"
     },
     "columns": {
       "fix": "Correção",
@@ -3584,7 +3584,7 @@
     },
     "noMatch": {
       "titleFor": "Nenhuma correspondência: {{object}}",
-      "description": "Tente remover um filtro ou alterar a busca.",
+      "description": "Tente remover um filtro ou alterar a pesquisa.",
       "clearFilters": "Limpar filtros"
     },
     "notFound": {
@@ -3691,18 +3691,18 @@
       "resolvedAlone": "As descobertas resolvidas só podem ser listadas sozinhas, sem outro status"
     },
     "dismiss": {
-      "action": "Descartar",
-      "title_one": "Descartar {{formatted}} descoberta?",
-      "title_other": "Descartar {{formatted}} descobertas?",
-      "message": "As descobertas descartadas saem da lista das abertas e reconhecidas. Cada uma pode ser reaberta depois.",
-      "reasonOnEach": "O motivo é salvo em cada descoberta descartada.",
+      "action": "Dispensar",
+      "title_one": "Dispensar {{formatted}} descoberta?",
+      "title_other": "Dispensar {{formatted}} descobertas?",
+      "message": "As descobertas dispensadas saem da lista das abertas e reconhecidas. Cada uma pode ser reaberta depois.",
+      "reasonOnEach": "O motivo é salvo em cada descoberta dispensada.",
       "reasonSeveralOrganizations": "As descobertas selecionadas pertencem a várias organizações, e o motivo é salvo em cada uma delas. Não cite nenhum cliente.",
-      "onlyActive": "Só é possível descartar descobertas abertas e reconhecidas",
-      "done_one": "{{formatted}} descoberta descartada",
-      "done_other": "{{formatted}} descobertas descartadas",
-      "partial": "{{dismissed}} de {{total}} descobertas descartadas",
-      "noAnswer": "não houve resposta, então não se sabe se foi descartada",
-      "failed": "não foi possível descartar"
+      "onlyActive": "Só é possível dispensar descobertas abertas e reconhecidas",
+      "done_one": "{{formatted}} descoberta dispensada",
+      "done_other": "{{formatted}} descobertas dispensadas",
+      "partial": "{{dismissed}} de {{total}} descobertas dispensadas",
+      "noAnswer": "não houve resposta, então não se sabe se foi dispensada",
+      "failed": "não foi possível dispensar"
     }
   },
   "recordPage": {

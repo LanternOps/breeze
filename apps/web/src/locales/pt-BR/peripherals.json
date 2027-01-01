@@ -131,7 +131,7 @@
     "removeTarget": "Remover {{name}}",
     "moreTargets": "Os primeiros {{shown}} de {{total}} destinos estão listados. Remova um para ver o próximo.",
     "targetMissing": "Escolha pelo menos um destino. Sem nenhum, a política não se aplica a nenhum dispositivo.",
-    "targetLinkHint": "Se uma política de configuração usa esta política, é aquela que decide quais dispositivos a recebem, não os destinos escolhidos aqui. O tipo de destino ainda decide qual política prevalece quando várias alcançam um dispositivo: dispositivos, depois grupos de dispositivos, sites e todos os dispositivos. Este formulário não consegue saber se uma política de configuração a usa.",
+    "targetLinkHint": "Se uma política de configuração usa esta política, é aquela que decide quais dispositivos a recebem, não os destinos escolhidos aqui. O tipo de destino ainda decide qual política prevalece quando várias alcançam um dispositivo: dispositivos, depois grupos de dispositivos, locais e todos os dispositivos. Este formulário não consegue saber se uma política de configuração a usa.",
     "targetReadOnlyHint": "Os destinos de uma política para todas as organizações não podem ser alterados aqui. Ao salvar, eles são mantidos.",
     "deviceClass": "Classe do dispositivo",
     "classes": {

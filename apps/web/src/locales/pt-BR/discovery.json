@@ -20,7 +20,7 @@
     "loadingDetails": "Carregando detalhes do ativo de rede…",
     "networkDetailsTitle": "Detalhes da rede",
     "noOpenPorts": "Nenhuma porta aberta detectada.",
-    "noSnmpData": "Nenhum dado SNMP foi coletado — o ativo pode não ter respondido ou o SNMP pode não ter sido verificado. Confirme se o método SNMP está habilitado e se a string de comunidade está definida no perfil de descoberta.",
+    "noSnmpData": "Nenhum dado SNMP foi coletado — o ativo pode não ter respondido ou o SNMP pode não ter sido verificado. Confirme se o método SNMP está ativado e se a string de comunidade está definida no perfil de descoberta.",
     "openPorts": "Portaas abertas",
     "proxy": {
       "manageOnDevicePage": "Gerenciar o acesso por proxy na página do ativo de rede",
@@ -61,7 +61,7 @@
   "discoveryJobList": {
     "actions": {
       "assets": "Ativos",
-      "cancelJob": "Cancelar trabalho",
+      "cancelJob": "Cancelar job",
       "cancelScanOf": "Cancelar a varredura de {{name}}",
       "viewDiscoveredAssets": "Ver ativos descobertos"
     },
@@ -82,15 +82,15 @@
       "keep": "Continuar a varredura"
     },
     "description": "Acompanhe varreduras em execução e agendadas.",
-    "object": "trabalhos de descoberta",
+    "object": "jobs de descoberta",
     "search": "Pesquisar por nome do perfil",
-    "empty": "Nenhum trabalho de descoberta ainda.",
-    "emptyForProfile": "Ainda não há trabalhos para este perfil.",
-    "subnetUnknown": "Não foi possível carregar os perfis, portanto os trabalhos desta sub-rede não são conhecidos.",
-    "filterNotHere": "Os trabalhos de descoberta não podem ser filtrados por isto",
+    "empty": "Nenhum job de descoberta ainda.",
+    "emptyForProfile": "Ainda não há jobs para este perfil.",
+    "subnetUnknown": "Não foi possível carregar os perfis, portanto os jobs desta sub-rede não são conhecidos.",
+    "filterNotHere": "Os jobs de descoberta não podem ser filtrados por isto",
     "errors": {
       "cancelNamed": "Não foi possível cancelar a varredura de \"{{name}}\"",
-      "fetch": "Falha ao buscar os trabalhos de descoberta",
+      "fetch": "Falha ao buscar os jobs de descoberta",
       "generic": "Ocorreu um erro"
     },
     "filters": {
@@ -107,7 +107,7 @@
       "cancelled": "Cancelado",
       "pending": "Pendente"
     },
-    "title": "Trabalhos de descoberta",
+    "title": "Jobs de descoberta",
     "unknownProfile": "Perfil desconhecido",
     "profileNameUnavailable": "Nome do perfil indisponível"
   },
@@ -116,9 +116,9 @@
       "newProfile": "Novo perfil"
     },
     "allOrgs": {
-      "description": "A descoberta de rede é limitada a uma única organização, local e agente. Escolha uma organização no seletor de escopo para ver os ativos descobertos, perfis, trabalhos de varredura e a topologia."
+      "description": "A descoberta de rede é limitada a uma única organização, local e agente. Escolha uma organização no seletor de escopo para ver os ativos descobertos, perfis, jobs de varredura e a topologia."
     },
-    "confirmDeleteProfile": "Excluir o perfil \"{{name}}\"? Isso também removerá todos os trabalhos de varredura associados.",
+    "confirmDeleteProfile": "Excluir o perfil \"{{name}}\"? Isso também removerá todos os jobs de varredura associados.",
     "description": "Configure perfis de descoberta, acompanhe varreduras e gerencie ativos de rede.",
     "errors": {
       "deleteProfile": "Falha ao excluir o perfil",
@@ -168,7 +168,7 @@
       "assets": "Ativos",
       "baselines": "Linhas de base",
       "changes": "Alterações de rede",
-      "jobs": "Trabalhos",
+      "jobs": "Jobs",
       "profiles": "Perfis",
       "topology": "Topologia"
     },
@@ -208,7 +208,7 @@
       "alertOnDisappeared": "Ativos desaparecidos",
       "alertOnNew": "Novos ativos",
       "description": "Alerte quando ativos novos ou alterados forem detectados nesta sub-rede.",
-      "enable": "Habilitar alertas de rede",
+      "enable": "Ativar alertas de rede",
       "title": "Alertas de rede"
     },
     "cadence": {
@@ -258,7 +258,7 @@
       "selectSite": "Selecione um local...",
       "automaticAgent": "Automático (preferir um agente nestas sub-redes)",
       "agentOffline": "{{name}} (desconectado)",
-      "pinnedAgentUnlisted": "Agente fixado (não está neste site)"
+      "pinnedAgentUnlisted": "Agente fixado (não está neste local)"
     },
     "placeholders": {
       "profileName": "Varredura da matriz",
@@ -269,7 +269,7 @@
       "title": "Detalhes do perfil"
     },
     "schedule": {
-      "description": "Defina quando os trabalhos de descoberta devem ser executados.",
+      "description": "Defina quando os jobs de descoberta devem ser executados.",
       "title": "Agendamento",
       "manualHelp": "Este perfil não tem agendamento. Ele só faz a varredura quando alguém a inicia.",
       "storedHelp": "O agendamento salvo é {{schedule}}. Este formulário não tem campos para ele. Ele permanece como está, a menos que você escolha outra frequência."
@@ -302,17 +302,17 @@
       "portScan": "Varredura de portas TCP"
     },
     "siteMove": {
-      "notice": "A partir de agora este perfil fará a varredura a partir do novo site. Os ativos de rede já descobertos permanecem no site atual, a menos que você os mova.",
-      "moveAssets_one": "Mover também o {{count}} ativo de rede descoberto por este perfil para o novo site",
-      "moveAssets_other": "Mover também os {{count}} ativos de rede descobertos por este perfil para o novo site",
-      "moveAssetsUnknown": "Mover também os ativos de rede descobertos por este perfil para o novo site"
+      "notice": "A partir de agora este perfil fará a varredura a partir do novo local. Os ativos de rede já descobertos permanecem no local atual, a menos que você os mova.",
+      "moveAssets_one": "Mover também o {{count}} ativo de rede descoberto por este perfil para o novo local",
+      "moveAssets_other": "Mover também os {{count}} ativos de rede descobertos por este perfil para o novo local",
+      "moveAssetsUnknown": "Mover também os ativos de rede descobertos por este perfil para o novo local"
     },
     "scanAgentHelp": {
-      "automatic": "É preferido um agente online deste site com um endereço em uma das sub-redes.",
+      "automatic": "É preferido um agente online deste local com um endereço em uma das sub-redes.",
       "pinned": "As varreduras são executadas somente a partir deste agente. Se ele estiver offline, a varredura falha em vez de usar outro agente.",
-      "loadError": "Não foi possível carregar os agentes deste site. A seleção automática continua disponível."
+      "loadError": "Não foi possível carregar os agentes deste local. A seleção automática continua disponível."
     },
-    "subnetTopologyNote": "As sub-redes aqui também identificam as redes deste site no mapa de topologia.",
+    "subnetTopologyNote": "As sub-redes aqui também identificam as redes deste local no mapa de topologia.",
     "secret": {
       "stored": "Salvo",
       "communitiesStored_one": "{{count}} salva",
@@ -352,7 +352,7 @@
       "runProfile": "Executar {{name}}",
       "running": "Executando...",
       "runningProfile": "Executando {{name}}",
-      "viewJobs": "Ver trabalhos"
+      "viewJobs": "Ver jobs"
     },
     "columns": {
       "methods": "Métodos",
@@ -364,13 +364,13 @@
     "configuredCount_one": "{{count}} perfil configurado",
     "configuredCount_other": "{{count}} perfis configurados",
     "empty": "Ainda não há perfis de descoberta. Crie o primeiro perfil para iniciar as varreduras.",
-    "emptySite": "Este site não tem nenhum perfil de descoberta. Remova o filtro de site para ver os perfis dos outros sites.",
+    "emptySite": "Este local não tem nenhum perfil de descoberta. Remova o filtro de local para ver os perfis dos outros locais.",
     "filterNotHere": "Os perfis de descoberta não podem ser filtrados por isto",
     "lastRun": "Última execução {{time}}",
     "nextRun": "Próxima: {{time}}",
     "notRunYet": "Ainda não executado",
     "object": "perfis de descoberta",
-    "profileNotListed": "O perfil que você abriu não está nesta lista. Ele pode ter sido excluído ou pertencer a outro site.",
+    "profileNotListed": "O perfil que você abriu não está nesta lista. Ele pode ter sido excluído ou pertencer a outro local.",
     "search": "Pesquisar por nome ou sub-rede",
     "scheduleHint": "Os agendamentos são executados automaticamente ou sob demanda",
     "status": {
@@ -414,7 +414,7 @@
       "message": "Tem certeza de que deseja excluir a linha de base {{subnet}}? Os eventos de alteração associados também serão excluídos. Esta ação não pode ser desfeita.",
       "title": "Excluir linha de base de rede"
     },
-    "empty": "Ainda não há linhas de base de rede. Crie uma para habilitar a detecção contínua de alterações.",
+    "empty": "Ainda não há linhas de base de rede. Crie uma para ativar a detecção contínua de alterações.",
     "errors": {
       "create": "Falha ao criar a linha de base",
       "delete": "Falha ao excluir a linha de base",
@@ -428,7 +428,7 @@
     "filterNotHere": "As linhas de base de rede não podem ser filtradas por isto",
     "fields": {
       "alertSettings": "Configurações de alerta",
-      "enableScheduledScans": "Habilitar varreduras agendadas",
+      "enableScheduledScans": "Ativar varreduras agendadas",
       "scanInterval": "Intervalo da varredura (horas)",
       "subnetCidr": "Sub-rede (CIDR)"
     },
@@ -459,7 +459,7 @@
     },
     "paused": "Pausado",
     "scheduleBlocked": "Verificação recorrente pausada: nova aprovação necessária",
-    "search": "Pesquisar por sub-rede ou site",
+    "search": "Pesquisar por sub-rede ou local",
     "permissionManage": "O servidor recusou a última alteração, por isso criar, editar, executar e excluir linhas de base está desativado aqui. Talvez sua função não permita alterar dispositivos.",
     "switchedOff": "Desativado: o servidor recusou a última alteração",
     "placeholders": {
@@ -474,7 +474,7 @@
     "configuredCount": "{{count}} linhas de base configuradas",
     "configuredCount_one": "{{count}} linha de base configurada",
     "configuredCount_other": "{{count}} linhas de base configuradas",
-    "subnetTopologyNote": "As sub-redes aqui também identificam as redes deste site no mapa de topologia."
+    "subnetTopologyNote": "As sub-redes aqui também identificam as redes deste local no mapa de topologia."
   },
   "networkChangeDetailModal": {
     "acknowledgeTitle": "Reconhecer evento",
@@ -560,13 +560,13 @@
     "object": "alterações de rede",
     "filterNotHere": "As alterações de rede não podem ser filtradas por isto",
     "empty": {
-      "alertingDisabled": "As varreduras de descoberta não registrarão alterações até que os alertas sejam habilitados em um perfil de descoberta.",
-      "enableAlerting": "Habilitar alertas",
+      "alertingDisabled": "As varreduras de descoberta não registrarão alterações até que os alertas sejam ativados em um perfil de descoberta.",
+      "enableAlerting": "Ativar alertas",
       "filtered": "Nenhum evento de alteração corresponde aos filtros selecionados.",
       "noEventsTitle": "Nenhum evento de alteração registrado ainda.",
-      "noProfilesDescription": "Os eventos de alteração de rede são criados por perfis de descoberta. Crie um perfil e habilite os alertas para registrar ativos novos, alterados ou desaparecidos.",
+      "noProfilesDescription": "Os eventos de alteração de rede são criados por perfis de descoberta. Crie um perfil e ative os alertas para registrar ativos novos, alterados ou desaparecidos.",
       "noProfilesTitle": "Configure um perfil de descoberta de rede para começar a acompanhar alterações.",
-      "profileAlertingDisabled": "As varreduras de descoberta em “{{profile}}” não registrarão alterações até que os alertas sejam habilitados nesse perfil.",
+      "profileAlertingDisabled": "As varreduras de descoberta em “{{profile}}” não registrarão alterações até que os alertas sejam ativados nesse perfil.",
       "enableAlertingSuffix": "nas configurações do perfil (aba Perfis) para começar a acompanhar alterações de rede.",
       "noneUnacknowledged": "Nenhum evento de alteração não reconhecido."
     },
