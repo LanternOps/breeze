@@ -16,11 +16,13 @@ const FOCUSABLE =
  *
  * Nodes inside an `inert` subtree (a collapsed nav section) are skipped too:
  * the browser refuses to focus them, so a trap that picked one as its first or
- * last stop never matched `document.activeElement` and let focus escape.
+ * last stop never matched `document.activeElement` and let focus escape. The
+ * same goes for a control of a form that a `<fieldset disabled>` locks as a
+ * whole: it has no `disabled` of its own.
  */
 export function tabbableNodes(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (node) => node.tabIndex >= 0 && !node.closest('[inert]'),
+    (node) => node.tabIndex >= 0 && !node.closest('[inert]') && !node.matches(':disabled'),
   );
 }

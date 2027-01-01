@@ -49,6 +49,8 @@ export type UnsavedWork = false | 'agent' | 'schedule';
 
 interface Props {
   agent: AiAgentDto;
+  /** To read only, for another reason than a missing permission; the page that opens the form says which. */
+  readOnly?: boolean;
   onClose: () => void;
   onSaved: () => void;
   /**
@@ -82,12 +84,14 @@ const INSTRUCTIONS_MAX = 2000;
  */
 export default function AiAgentForm({
   agent,
+  readOnly = false,
   onClose,
   onSaved,
   onDirtyChange,
 }: Props) {
   const { t } = useTranslation('settings');
-  const mayChange = useMayChange('ai_agents', 'write', { partnerWide: agent.ownerScope === 'partner' });
+  const mayWrite = useMayChange('ai_agents', 'write', { partnerWide: agent.ownerScope === 'partner' });
+  const mayChange = mayWrite && !readOnly;
   const orgScope = useOrgScope();
   // The schedules section asks whether this session may write partner-wide
   // policy at all (canManagePartnerWidePolicies' client-side counterpart) —
@@ -361,7 +365,7 @@ export default function AiAgentForm({
           </ul>
         )}
 
-        <ReadOnlyNote allowed={mayChange} className="" />
+        <ReadOnlyNote allowed={mayWrite} className="" />
         <div className={`grid gap-3 md:grid-cols-2 ${lockedFields(mayChange)}`}>
           {/* One fieldset per run of fields: the evidence and the schedules between them have rules of their own. */}
           <fieldset disabled={!mayChange} className="contents">

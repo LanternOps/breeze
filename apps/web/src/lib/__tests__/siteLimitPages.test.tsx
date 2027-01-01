@@ -719,7 +719,10 @@ describe('a person limited to some sites reads what they may not change', () => 
     fireEvent.click(await screen.findByRole('button', { name: 'View' }));
     const form = await screen.findByRole('dialog', { name: 'View agent' });
     expect(within(form).getByTestId('ai-agent-name')).toHaveValue('Night patcher');
-    fireEvent.click(within(form).getByTestId('ai-agent-editor-drawer-close'));
+    // What the server refuses is not drawn at all.
+    expect(within(form).queryByTestId('ai-agent-save')).toBeNull();
+    expect(within(form).queryByTestId('ai-agent-disable')).toBeNull();
+    fireEvent.click(within(form).getByTestId('ai-agent-cancel'));
     await waitFor(() => expect(screen.queryByTestId('ai-agent-editor')).toBeNull());
   });
 

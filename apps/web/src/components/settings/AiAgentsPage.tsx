@@ -28,7 +28,6 @@ import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
-import { GraduationPlace } from './AiAgentGraduationPanel';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { OwnerOrgName } from './OrgName';
 import { useSortedPages } from './useSortedPages';
@@ -109,7 +108,6 @@ export default function AiAgentsPage() {
    *  in place of the list, rather than the drawer. Mutually exclusive with
    *  `editing` (Edit still opens the drawer) — nothing opens both. */
   const [creating, setCreating] = useState(false);
-  const [graduationPlace, setGraduationPlace] = useState<HTMLElement | null>(null);
   useCloseWhenSiteLimited(siteLimited, creating, () => setCreating(false));
   /** The agent `AgentCreateFlow` just created, so its row can be called out
    *  once the list reloads and the flow closes — same "cleared by any
@@ -695,10 +693,8 @@ export default function AiAgentsPage() {
         }
       >
         {editing && (
-          // Locked from outside: the form knows only the missing permission.
-          <GraduationPlace.Provider value={siteLimited && mayWrite ? graduationPlace : undefined}>
+          <>
           {siteLimited && mayWrite && <div className="mb-4"><SiteLimitNotice about="aiAgents" /></div>}
-          <fieldset disabled={siteLimited && mayWrite} className="contents">
           <AiAgentForm
             // The draft lives in the form's own state, seeded once at mount. With
             // the list still on screen, switching edit targets kept the previous
@@ -707,6 +703,7 @@ export default function AiAgentsPage() {
             // So does a limit that becomes known late: what was typed can no longer be saved.
             key={`${editing.agent.id}-${siteLimited}`}
             agent={editing.agent}
+            readOnly={siteLimited}
             onClose={closeEditor}
             onDirtyChange={setEditorDirty}
             onSaved={() => {
@@ -714,9 +711,7 @@ export default function AiAgentsPage() {
               void load();
             }}
           />
-          </fieldset>
-          <div ref={setGraduationPlace} className="mt-4 empty:hidden" />
-          </GraduationPlace.Provider>
+          </>
         )}
       </Drawer>
 
