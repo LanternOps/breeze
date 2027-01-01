@@ -276,6 +276,7 @@ function isUpdateAction(action: string): boolean {
 /**
  * Whose an entry is. Without an organization it belongs to the whole partner, or
  * to the platform itself when it has no partner either; `scope` tells the two apart.
+ * An entry of a partner from before entries recorded their partner has none either.
  */
 function ownerOf({ orgId, partnerId }: DbRow['log']): { orgId: string } | { orgId: null; scope: 'partner' | 'platform' } {
   return orgId ? { orgId } : { orgId: null, scope: partnerId ? 'partner' : 'platform' };
