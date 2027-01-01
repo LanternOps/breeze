@@ -428,7 +428,7 @@ describe('judged again after the write: when it differs, nothing is stored', () 
       await tx.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.id, allow)).for('update');
       const { approvalGeneration } = await row(allow);
       job = runOutsideDbContext(() => processRemediateDeviceInstall({
-        type: 'install-remediate-device', policyId: allow, deviceId: id, catalogIds: [randomUUID()], generation: approvalGeneration,
+        type: 'install-remediate-device', policyId: allow, deviceId: id, catalogIds: [randomUUID()], attempt: 1, generation: approvalGeneration,
       }));
       expect(await Promise.race([job.then(() => 'ended'), waitForLockWaiter('the install job', stopWaiting.signal).then(() => 'waits')])).toBe('waits');
       // The run's next lock: nobody holds the device.
