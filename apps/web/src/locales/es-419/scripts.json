@@ -17,11 +17,11 @@
       "edit": "Editar trabajo"
     },
     "description": {
-      "create": "Cree un trabajo con un desencadenante, condiciones y acciones.",
+      "create": "Cree un trabajo con un desencadenador, condiciones y acciones.",
       "edit": "Cambie qué hace el trabajo y cuándo se ejecuta."
     },
     "managed": {
-      "title": "Gestionada por un agente de IA",
+      "title": "Gestionado por un agente de IA",
       "description": "Este trabajo lo mantiene su agente de IA. Configure el agente en su lugar."
     },
     "actions": {
@@ -29,7 +29,7 @@
       "saveChanges": "Guardar cambios",
       "backToAutomations": "Volver a trabajos"
     },
-    "saved": "Trabajo «{{name}}» guardado"
+    "saved": "Trabajo “{{name}}” guardado"
   },
   "automationForm": {
     "cron": {
@@ -42,8 +42,8 @@
       "everyDayAtNine": "Todos los días a las 9:00 AM",
       "weekdaysAtNine": "Entre semana a las 9:00 AM",
       "everySundayAtMidnight": "Todos los domingos a medianoche",
-      "firstDayEveryMonth": "Primer día de cada mes a medianoche.",
-      "everyMinute": "cada minuto",
+      "firstDayEveryMonth": "Primer día de cada mes a medianoche",
+      "everyMinute": "Cada minuto",
       "everyNMinutes": "Cada {{count}} minutos",
       "everyHourAtMinute": "Cada hora al minuto {{minute}}",
       "everyDayAt": "Todos los días a las {{times}}",
@@ -57,26 +57,26 @@
       "presets": {
         "everyFifteenMin": "Cada 15 minutos",
         "everyHour": "Cada hora",
-        "dailyNine": "Diariamente 9 AM",
+        "dailyNine": "Todos los días, 9 AM",
         "weekdaysNine": "Días laborables 9 AM",
-        "weeklySunday": "Domingo semanal"
+        "weeklySunday": "Semanal, domingo"
       }
     },
     "alertWorkflow": {
-      "severity": "Severidades",
+      "severity": "Gravedades",
       "kind": "Tipos de monitor",
       "hint": "Deje un grupo vacío para aceptar cualquier valor. Se conservan los filtros avanzados existentes."
     },
     "validation": {
-      "valueRequired": "Se requiere valor",
+      "valueRequired": "Se requiere un valor",
       "nameRequired": "El nombre del trabajo es obligatorio",
       "actionRequired": "Se requiere al menos una acción",
-      "failureChannelRequired": "«Detener y notificar» necesita un canal. Elige uno o selecciona otra opción arriba."
+      "failureChannelRequired": "“Detener y notificar” necesita un canal. Elija uno o seleccione otra opción arriba."
     },
     "triggerTypes": {
       "schedule": {
-        "label": "Cronograma",
-        "description": "Ejecutar en un horario cron"
+        "label": "Programación",
+        "description": "Ejecutar según una programación cron"
       },
       "event": {
         "label": "Evento",
@@ -84,7 +84,7 @@
       },
       "webhook": {
         "label": "Webhook",
-        "description": "Ejecutar a través del webhook HTTP"
+        "description": "Ejecutar mediante un webhook HTTP"
       },
       "manual": {
         "label": "Manual",
@@ -100,12 +100,12 @@
       "scriptCompleted": "Script completado",
       "scriptFailed": "Script fallido",
       "policyViolation": "Violación de política",
-      "huntressIncidentCreated": "Huntress Incidente creado",
-      "huntressIncidentUpdated": "Incidente Huntress actualizado",
-      "huntressAgentOffline": "Agente Huntress sin conexión",
-      "sentinelOneThreatDetected": "SentinelOne Amenaza detectada",
-      "sentinelOneDeviceIsolated": "Dispositivo SentinelOne aislado",
-      "sentinelOneThreatActionCompleted": "Acción contra amenazas SentinelOne completada"
+      "huntressIncidentCreated": "Incidente de Huntress creado",
+      "huntressIncidentUpdated": "Incidente de Huntress actualizado",
+      "huntressAgentOffline": "Agente de Huntress sin conexión",
+      "sentinelOneThreatDetected": "Amenaza de SentinelOne detectada",
+      "sentinelOneDeviceIsolated": "Dispositivo aislado por SentinelOne",
+      "sentinelOneThreatActionCompleted": "Acción contra amenazas de SentinelOne completada"
     },
     "conditionTypes": {
       "group": "Grupo",
@@ -114,12 +114,12 @@
     },
     "operators": {
       "is": "Es",
-      "isNot": "no es",
+      "isNot": "No es",
       "contains": "Contiene",
-      "doesNotContain": "no contiene"
+      "doesNotContain": "No contiene"
     },
     "actionTypes": {
-      "runScript": "Ejecutar secuencia de comandos",
+      "runScript": "Ejecutar script",
       "sendNotification": "Enviar notificación",
       "createAlert": "Crear alerta",
       "executeCommand": "Ejecutar comando",
@@ -127,11 +127,11 @@
       "aiTriage": "Triaje con IA"
     },
     "severity": {
-      "critical": "Crítico",
-      "high": "Alto",
-      "medium": "Medio",
-      "low": "Bajo",
-      "info": "Información"
+      "critical": "Crítica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Baja",
+      "info": "Informativa"
     },
     "failure": {
       "stop": {
@@ -161,8 +161,8 @@
       "title": "Alcance",
       "allOrganizations": "Todas las organizaciones",
       "partnerWide": "(trabajo de todo el socio)",
-      "organizationOnly": "Esta organización sólo",
-      "orgUnset": "Antes de guardar, elige la organización a la que pertenece este trabajo."
+      "organizationOnly": "Solo esta organización",
+      "orgUnset": "Antes de guardar, elija la organización a la que pertenece este trabajo."
     },
     "fields": {
       "name": "Nombre del trabajo",
@@ -199,23 +199,23 @@
       "value": "Valor",
       "selectScript": "Seleccione un script...",
       "selectChannel": "Seleccione un canal...",
-      "alertMessage": "Mensaje de alerta",
+      "alertMessage": "Mensaje de alerta...",
       "selectSoftware": "Seleccionar software..."
     },
     "sections": {
       "trigger": "Desencadenador",
-      "deviceTargeting": "Orientación por dispositivo (opcional)",
-      "deviceTargetingDescription": "Filtrar a qué dispositivos se aplica esta automatización",
+      "deviceTargeting": "Dispositivos de destino (opcional)",
+      "deviceTargetingDescription": "Filtre a qué dispositivos se aplica esta automatización",
       "actions": "Acciones",
-      "actionsDescription": "Definir qué sucede cuando se ejecuta esta automatización.",
+      "actionsDescription": "Defina qué sucede cuando se ejecuta esta automatización",
       "onFailure": "En caso de error"
     },
     "webhook": {
-      "generatedAfterSaving": "Se generará un webhook URL después de guardar.",
-      "postHint": "Envíe una solicitud POST a este URL para activar la automatización"
+      "generatedAfterSaving": "Se generará una URL de webhook después de guardar.",
+      "postHint": "Envíe una solicitud POST a esta URL para activar la automatización"
     },
     "manual": {
-      "hint": "Esta automatización solo se ejecutará cuando se active manualmente desde UI o API."
+      "hint": "Esta automatización solo se ejecutará cuando se active manualmente desde la interfaz o la API."
     },
     "modes": {
       "simple": "Simple",
@@ -245,7 +245,7 @@
   "automationList": {
     "elevated": "Privilegios elevados",
     "relativeTime": {
-      "justNow": "En este momento",
+      "justNow": "Hace un momento",
       "minutesAgo": "hace {{count}}m",
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
@@ -256,13 +256,13 @@
     "sortCut": "Solo se leyó una parte de los trabajos, por lo que no se pueden ordenar.",
     "searchPlaceholder": "Buscar trabajos...",
     "filters": {
-      "allTriggers": "Todos los desencadenantes",
-      "triggerLabel": "Disparador",
+      "allTriggers": "Todos los desencadenadores",
+      "triggerLabel": "Desencadenador",
       "statusLabel": "Estado",
       "notHere": "Esta lista solo se puede filtrar por un estado a la vez."
     },
     "trigger": {
-      "schedule": "Cronograma",
+      "schedule": "Programación",
       "event": "Evento",
       "webhook": "Webhook",
       "manual": "Manual"
@@ -286,14 +286,14 @@
     "partnerWideTitle": "Trabajo de todo el socio: se aplica a todas las organizaciones",
     "partnerWideLocked": "Este trabajo se aplica a todas las organizaciones. Solo una persona con acceso a todas puede cambiarlo o ejecutarlo.",
     "allOrgs": "En todo el socio",
-    "managedByAgent": "Gestionada por un agente de IA",
+    "managedByAgent": "Gestionado por un agente de IA",
     "managedByAgentHint": "Este trabajo lo mantiene su agente de IA. Configure el agente en su lugar.",
     "runDisabled": "Este trabajo está deshabilitado. Habilítelo para ejecutarlo.",
     "never": "Nunca",
     "actions": {
-      "runHistory": "Historial de ejecución",
-      "runNowNamed": "Ejecutar «{{name}}» ahora",
-      "enabledNamed": "«{{name}}» está habilitado"
+      "runHistory": "Historial de ejecuciones",
+      "runNowNamed": "Ejecutar “{{name}}” ahora",
+      "enabledNamed": "“{{name}}” está habilitado"
     },
     "movedToFlows": "{{formatted}} más movidos a Flujos",
     "movedToFlows_one": "{{formatted}} más movido a Flujos",
@@ -304,69 +304,69 @@
   },
   "automationRunHistory": {
     "relativeTime": {
-      "justNow": "En este momento",
+      "justNow": "Hace un momento",
       "minutesAgo": "hace {{count}}m",
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
     },
-    "deviceCount": "dispositivos {{count}}",
+    "deviceCount": "{{count}} dispositivos",
     "resultCount": {
-      "passed": "{{count}} pasó",
-      "failed": "{{count}} falló",
-      "skipped": "{{count}} omitido",
-      "cancelled": "{{count}} cancelado"
+      "passed": "Correctos: {{count}}",
+      "failed": "Fallidos: {{count}}",
+      "skipped": "Omitidos: {{count}}",
+      "cancelled": "Cancelados: {{count}}"
     },
     "duration": "Duración: {{duration}}",
     "progress": {
-      "finished": "{{finished}} de dispositivos {{total}} terminados"
+      "finished": "{{finished}} de {{total}} dispositivos completados"
     },
     "deviceResults": {
-      "title": "Resultados del dispositivo",
-      "loading": "Cargando resultados del dispositivo...",
-      "error": "No se pudieron cargar los resultados del dispositivo. Intente reabrir la ejecución.",
+      "title": "Resultados de los dispositivos",
+      "loading": "Cargando resultados de los dispositivos…",
+      "error": "No se pudieron cargar los resultados de los dispositivos. Intente abrir de nuevo la ejecución.",
       "empty": "No se registraron resultados por dispositivo para esta ejecución."
     },
     "actions": {
       "hideLogs": "Ocultar registros",
       "viewLogs": "Ver registros",
       "cancelRun": "Cancelar ejecución",
-      "partnerScopeTooltip": "Esta ejecución se aplica a todas las organizaciones de su cuenta de socio. Pídale a un administrador de socio completo que la cancele, o detenga ejecuciones individuales en sus propios dispositivos.",
+      "partnerScopeTooltip": "Esta ejecución se aplica a todas las organizaciones de su cuenta de socio. Pida a un administrador con acceso completo al socio que la cancele, o detenga ejecuciones individuales en sus propios dispositivos.",
       "confirmCancelRunTitle": "¿Cancelar esta ejecución?",
       "confirmCancelRunMessage": "Breeze detendrá cada ejecución de script que esta ejecución aún esté esperando. Las acciones ya en curso pueden finalizar antes de poder detenerse.",
       "uncancellableActions_one": "{{count}} acción no se pudo detener y puede seguir ejecutándose por su cuenta.",
       "uncancellableActions_other": "{{count}} acciones no se pudieron detener y pueden seguir ejecutándose por su cuenta.",
-      "cancelRunSuccess_one": "Cancelado: {{count}} ejecución detenida.",
-      "cancelRunSuccess_other": "Cancelado: {{count}} ejecuciones detenidas.",
+      "cancelRunSuccess_one": "Cancelada: {{count}} ejecución detenida.",
+      "cancelRunSuccess_other": "Cancelada: {{count}} ejecuciones detenidas.",
       "loadMore": "Cargar más"
     },
     "timestamps": {
       "started": "Iniciado: {{date}}",
       "completed": "Completado: {{date}}"
     },
-    "title": "Historial de ejecución",
-    "summary": "{{shown}} de {{total}} se ejecuta",
+    "title": "Historial de ejecuciones",
+    "summary": "{{shown}} de {{total}} ejecuciones",
     "filters": {
-      "allStatus": "Todo el estado",
-      "allTriggers": "Todos los disparadores",
-      "trigger": "Disparador",
-      "triggerLoadedOnly": "El filtro de disparador abarca las ejecuciones cargadas hasta ahora. Carga más para buscar ejecuciones anteriores."
+      "allStatus": "Todos los estados",
+      "allTriggers": "Todos los desencadenadores",
+      "trigger": "Desencadenador",
+      "triggerLoadedOnly": "El filtro de desencadenador abarca las ejecuciones cargadas hasta ahora. Cargue más para buscar ejecuciones anteriores."
     },
     "status": {
-      "success": "Éxito",
-      "failed": "Fallido",
+      "success": "Correcta",
+      "failed": "Fallida",
       "partial": "Parcial",
       "running": "En ejecución",
       "pending": "Pendiente",
-      "skipped": "Saltado",
-      "cancelled": "Cancelado"
+      "skipped": "Omitida",
+      "cancelled": "Cancelada"
     },
-    "empty": "No hay historial de ejecución disponible.",
+    "empty": "No hay historial de ejecuciones disponible.",
     "triggeredBy": {
-      "scheduled": "Programado",
-      "event": "Evento activado",
+      "scheduled": "Programada",
+      "event": "Activada por evento",
       "webhook": "Webhook",
       "manual": "Manual",
-      "api": "API Llamar"
+      "api": "Llamada a la API"
     },
     "scriptOutput": {
       "show_one": "Mostrar salida del script",
@@ -378,20 +378,20 @@
       "stderr": "stderr",
       "untitled": "Script",
       "awaiting": "Esperando la respuesta del agente…",
-      "truncated": "Salida truncada: consulta el historial de scripts del dispositivo para ver el texto completo."
+      "truncated": "Salida truncada: consulte el historial de scripts del dispositivo para ver el texto completo."
     },
     "commandOutput": {
       "show_one": "Mostrar salida del comando",
-      "show_other": "Mostrar salida del comando ({{count}})",
+      "show_other": "Mostrar salida de los comandos ({{count}})",
       "hide_one": "Ocultar salida del comando",
-      "hide_other": "Ocultar salida del comando ({{count}})",
+      "hide_other": "Ocultar salida de los comandos ({{count}})",
       "label": "Comando (acción {{index}})",
-      "truncated": "Salida truncada: el texto completo no se muestra en esta vista."
+      "truncated": "Salida truncada: el texto completo no se conserva en esta vista."
     },
     "errors": {
       "cancelRun": "No se pudo cancelar la ejecución.",
       "load": "No se pudo cargar el historial de ejecuciones.",
-      "forbidden": "No tienes permiso para ver el historial de ejecuciones."
+      "forbidden": "No tiene permiso para ver el historial de ejecuciones."
     },
     "skipReason": {
       "no_target_devices": "No había dispositivos de destino.",
@@ -406,14 +406,14 @@
     "loading": "Cargando…",
     "noMatch": "Ninguna ejecución cargada tiene este estado.",
     "trigger": {
-      "label": "Disparador",
+      "label": "Desencadenador",
       "daily": "todos los días a las {{time}}",
       "schedule": "Programación, {{when}}",
       "scheduleBare": "Programación",
       "event": "Evento",
       "webhook": "Webhook",
       "manual": "Manual",
-      "unknown": "Disparador desconocido",
+      "unknown": "Desencadenador desconocido",
       "eventType": {
         "cameOnline": "Se conectó",
         "wentOffline": "Se desconectó",
@@ -425,7 +425,7 @@
     "counters": "{{covered}} eventos cubiertos, {{dropped}} descartados en los últimos 7 días",
     "countersUnavailable": "Los conteos de eventos descartados no están disponibles por ahora.",
     "rateLimitWarning": "El límite de frecuencia descartó eventos en el último día",
-    "rateLimitNote": "Los disparadores de eventos tienen un límite de frecuencia. Los eventos que lo superan se descartan y se cuentan en el historial de ejecuciones."
+    "rateLimitNote": "Los desencadenadores de eventos tienen un límite de frecuencia. Los eventos que lo superan se descartan y se cuentan en el historial de ejecuciones."
   },
   "automationsPage": {
     "fallback": {
@@ -452,7 +452,7 @@
     },
     "deleteDialog": {
       "title": "Eliminar trabajo",
-      "message": "¿Eliminar «{{name}}»? Esta acción no se puede deshacer."
+      "message": "¿Eliminar “{{name}}”? Esta acción no se puede deshacer."
     },
     "tabs": {
       "ariaLabel": "Tipos de trabajo",
@@ -467,15 +467,15 @@
       "noDevices": "“{{name}}” no se ejecutó en ningún dispositivo: su destino no tiene ninguno en este momento.",
       "starting": "Iniciando…",
       "view": "Ver ejecución",
-      "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",
+      "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revise su historial de ejecuciones antes de volver a ejecutarla.",
       "viewHistory": "Ver historial de ejecuciones"
     },
     "toast": {
-      "enabled": "«{{name}}» habilitado",
-      "disabled": "«{{name}}» deshabilitado",
-      "deleted": "«{{name}}» eliminado",
-      "deletedWithFlow_one": "«{{name}}» eliminado. El flujo desde el que se devolvió el trabajo queda deshabilitado.",
-      "deletedWithFlow_other": "«{{name}}» eliminado. Los {{count}} flujos desde los que se devolvió el trabajo quedan deshabilitados."
+      "enabled": "“{{name}}” habilitado",
+      "disabled": "“{{name}}” deshabilitado",
+      "deleted": "“{{name}}” eliminado",
+      "deletedWithFlow_one": "“{{name}}” eliminado. El flujo desde el que se devolvió el trabajo queda deshabilitado.",
+      "deletedWithFlow_other": "“{{name}}” eliminado. Los {{count}} flujos desde los que se devolvió el trabajo quedan deshabilitados."
     }
   },
   "executionDetails": {
@@ -487,7 +487,7 @@
       "waiting": "Esta ejecución no ha terminado. La salida aparecerá aquí cuando termine.",
       "purged": "Salida eliminada tras el período de retención ({{date}})",
       "title": "Salida",
-      "stdout": "Salida estándar (salida estándar)",
+      "stdout": "Salida estándar (stdout)",
       "stderr": "Error estándar (stderr)"
     },
     "customFields": {
@@ -496,8 +496,8 @@
       "rejected": "Rechazados",
       "none": "Ninguno",
       "reasons": {
-        "unknown_field": "No hay una definición de campo coincidente",
-        "not_script_writable": "El campo no admite escritura por script",
+        "unknown_field": "No hay ningún campo personalizado con esta clave: compruebe que coincida con la clave del campo en Configuración → Campos personalizados",
+        "not_script_writable": "El campo no admite escritura por script: active “Permitir que los scripts escriban en este campo” en Configuración → Campos personalizados",
         "not_applicable_to_device": "El campo no aplica a este tipo de dispositivo",
         "device_not_found": "Dispositivo no encontrado",
         "invalid_type": "El valor tiene el tipo incorrecto",
@@ -528,37 +528,37 @@
       "completed": "Script completado con éxito",
       "failed": "La ejecución del script falló",
       "timeout": "Se agotó el tiempo de ejecución del script",
-      "pending": "El script está esperando ser ejecutado.",
+      "pending": "El script está esperando ser ejecutado",
       "queued": "El script está en cola para enviarse al dispositivo",
       "queuedAwaitingPickup": "Ninguna sesión activa del agente lo ha recogido todavía. El script se entregará cuando el agente del dispositivo se reporte de nuevo.",
       "deviceOffline": "El dispositivo está sin conexión. El script se entregará cuando se vuelva a conectar.",
       "notPickedUp": "El dispositivo no recogió esta ejecución a tiempo.",
       "cancelling": "Detención solicitada; esperando confirmación del dispositivo.",
       "cancelled": "El script se detuvo en el dispositivo",
-      "cancelledBeforeDelivery": "Cancelado antes de llegar al dispositivo: no se ejecutó nada"
+      "cancelledBeforeDelivery": "Cancelada antes de llegar al dispositivo: no se ejecutó nada"
     },
     "fields": {
-      "startedAt": "Comenzó en",
-      "requestedAt": "Solicitado el",
+      "startedAt": "Iniciada el",
+      "requestedAt": "Solicitada el",
       "duration": "Duración",
       "durationNotRun": "No se ejecutó",
       "exitCode": "Código de salida",
-      "completedAt": "Completado en",
+      "completedAt": "Completada el",
       "runAs": "Contexto de ejecución",
       "parameters": "Parámetros"
     },
     "status": {
       "running": "En ejecución...",
       "pending": "Pendiente",
-      "completed": "Terminado",
-      "failed": "Fallido",
-      "timeout": "Tiempo de espera",
+      "completed": "Completada",
+      "failed": "Fallida",
+      "timeout": "Tiempo de espera agotado",
       "queued": "En cola",
       "cancelling": "Deteniendo…",
-      "cancelled": "Cancelado",
-      "completedCancelTooLate": "Completado: tu solicitud de detención llegó demasiado tarde",
-      "failedCancelTooLate": "Fallido: tu solicitud de detención llegó demasiado tarde",
-      "timeoutCancelTooLate": "Tiempo de espera agotado: tu solicitud de detención llegó demasiado tarde",
+      "cancelled": "Cancelada",
+      "completedCancelTooLate": "Completada: su solicitud de detención llegó demasiado tarde",
+      "failedCancelTooLate": "Fallida: su solicitud de detención llegó demasiado tarde",
+      "timeoutCancelTooLate": "Tiempo de espera agotado: su solicitud de detención llegó demasiado tarde",
       "cancelFailed": "Error al detener: el dispositivo no pudo detener el proceso",
       "queuedOffline": "En cola — dispositivo sin conexión",
       "queuedAwaitingPickup": "En cola — esperando que el dispositivo lo recoja"
@@ -570,8 +570,8 @@
     },
     "searchPlaceholder": "Buscar en esta página…",
     "filters": {
-      "allStatus": "Todo el estado",
-      "allTime": "Todo el tiempo",
+      "allStatus": "Todos los estados",
+      "allTime": "Cualquier fecha",
       "lastHour": "Última hora",
       "lastDay": "Últimas 24 horas",
       "lastWeek": "Últimos 7 días",
@@ -582,23 +582,23 @@
     "status": {
       "pending": "Pendiente",
       "running": "En ejecución...",
-      "completed": "Terminado",
-      "failed": "Fallido",
-      "timeout": "Tiempo de espera",
+      "completed": "Completada",
+      "failed": "Fallida",
+      "timeout": "Tiempo de espera agotado",
       "queued": "En cola",
       "cancelling": "Deteniendo…",
-      "cancelled": "Cancelado",
-      "completedCancelTooLate": "Completado: tu solicitud de detención llegó demasiado tarde",
-      "failedCancelTooLate": "Fallido: tu solicitud de detención llegó demasiado tarde",
-      "timeoutCancelTooLate": "Tiempo de espera agotado: tu solicitud de detención llegó demasiado tarde",
+      "cancelled": "Cancelada",
+      "completedCancelTooLate": "Completada: su solicitud de detención llegó demasiado tarde",
+      "failedCancelTooLate": "Fallida: su solicitud de detención llegó demasiado tarde",
+      "timeoutCancelTooLate": "Tiempo de espera agotado: su solicitud de detención llegó demasiado tarde",
       "cancelFailed": "Error al detener: el dispositivo no pudo detener el proceso",
       "queuedOffline": "En cola — dispositivo sin conexión",
       "queuedAwaitingPickup": "En cola — esperando recogida"
     },
     "headers": {
       "script": "Script",
-      "started": "Iniciado",
-      "completed": "Terminado",
+      "started": "Iniciada",
+      "completed": "Completada",
       "duration": "Duración",
       "exitCode": "Código de salida",
       "lastOutput": "Última salida"
@@ -609,7 +609,7 @@
     "requested": "Solicitada {{time}}",
     "expires": "Vence {{when}}",
     "pageOnly": {
-      "note": "La búsqueda, el período, el orden y «Deteniendo» solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
+      "note": "La búsqueda, el período, el orden y “Deteniendo” solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
       "empty": "Ninguna ejecución de esta página coincide. Puede haber alguna en las otras páginas."
     },
     "actions": {
@@ -656,34 +656,34 @@
       "opening": "Abriendo Breeze AI..."
     },
     "actions": {
-      "stopGenerating": "dejar de generar",
-      "sendMessage": "enviar mensaje"
+      "stopGenerating": "Dejar de generar",
+      "sendMessage": "Enviar mensaje"
     }
   },
   "scriptAiMessages": {
     "tool": {
       "applyFailed": "No se pudo aplicar al editor",
       "applied": "Aplicado al editor",
-      "call": "llamada de herramienta"
+      "call": "Llamada de herramienta"
     },
     "approval": {
       "title": "Aprobación requerida",
       "approve": "Aprobar",
-      "reject": "Denegar",
-      "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones de acciones.",
+      "reject": "Rechazar",
+      "policyRefused": "La política de aprobación de su organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébela en la página Aprobaciones de acciones.",
       "openInApprovals": "Abrir en Aprobaciones de acciones"
     },
     "empty": {
       "title": "Breeze AI",
-      "description": "Pide a Breeze AI que escriba o revise este script."
+      "description": "Pida a Breeze AI que escriba o revise este script."
     }
   },
   "scriptAiPanel": {
     "title": "Breeze AI",
     "actions": {
-      "redoTitle": "Vuelva a aplicar el cambio AI",
+      "redoTitle": "Volver a aplicar el cambio de la IA",
       "redo": "Rehacer",
-      "revertTitle": "Revertir el último cambio AI",
+      "revertTitle": "Revertir el último cambio de la IA",
       "revert": "Revertir",
       "dismiss": "Descartar"
     }
@@ -705,7 +705,7 @@
       "addSubcategory": "Agregar subcategoría"
     },
     "empty": {
-      "categories": "No se encontraron categorías. Cree uno para comenzar.",
+      "categories": "No se encontraron categorías. Cree una para comenzar.",
       "scripts": "No se encontraron scripts."
     },
     "highlightDescription": "Scripts etiquetados en {{category}} y sus subcategorías",
@@ -723,7 +723,7 @@
     },
     "deleteDialog": {
       "title": "Eliminar categoría",
-      "message": "¿Eliminar «{{name}}» y sus subcategorías? Los scripts se conservan, pero quedan sin categoría."
+      "message": "¿Eliminar “{{name}}” y sus subcategorías? Los scripts se conservan, pero quedan sin categoría."
     },
     "status": {
       "active": "Activo",
@@ -746,7 +746,7 @@
     "object": "script",
     "actions": {
       "backToScripts": "Volver a scripts",
-      "executionHistory": "Historial de ejecución",
+      "executionHistory": "Historial de ejecuciones",
       "duplicate": "Duplicar",
       "run": "Ejecutar en dispositivos",
       "create": "Crear script",
@@ -777,56 +777,56 @@
     },
     "title": "Ejecutar script",
     "fields": {
-      "language": "Idioma",
+      "language": "Lenguaje",
       "category": "Categoría",
-      "targetOs": "Objetivo OS",
+      "targetOs": "SO de destino",
       "runAs": "Ejecutar como"
     },
     "runAs": {
       "system": "Sistema",
-      "user": "Usuario registrado",
+      "user": "Usuario con sesión iniciada",
       "systemDescription": "Se ejecuta en el contexto del servicio del agente.",
-      "userDescription": "Se ejecuta en el contexto del usuario actualmente conectado cuando se conecta un ayudante de usuario."
+      "userDescription": "Se ejecuta en el contexto del usuario con sesión iniciada cuando hay un asistente de usuario conectado."
     },
     "sections": {
       "selectDevices": "Seleccionar dispositivos"
     },
     "actions": {
-      "selectAllOnline": "Seleccionar todo en línea",
-      "clear": "Borrar ({{count}})",
+      "selectAllOnline": "Seleccionar todos en línea",
+      "clear": "Limpiar ({{count}})",
       "advancedFilters": "Filtros avanzados",
       "executing": "Ejecutando...",
       "started": "¡Iniciado!",
       "queued": "En cola",
       "reviewResult": "Revisar resultado",
-      "confirmExecute": "Confirmar Ejecutar",
+      "confirmExecute": "Confirmar ejecución",
       "execute": "Ejecutar"
     },
     "searchPlaceholder": "Buscar por nombre de host...",
     "filters": {
       "allSites": "Todos los sitios",
-      "allStatus": "Todo el estado"
+      "allStatus": "Todos los estados"
     },
     "status": {
       "maintenance": "Mantenimiento"
     },
     "advancedFilter": {
-      "incomplete": "Completa todas las condiciones para aplicar el filtro, o cierra Filtros avanzados para elegir sin él. Hasta entonces, no se puede elegir ningún dispositivo ni ejecutar el script.",
+      "incomplete": "Complete todas las condiciones para aplicar el filtro, o cierre Filtros avanzados para elegir sin él. Hasta entonces, no se puede elegir ningún dispositivo ni ejecutar el script.",
       "outside": "Fuera de los filtros",
       "notLoaded": "No está entre los dispositivos cargados hasta ahora",
       "selectedOutside_one": "{{count}} dispositivo seleccionado está fuera de los filtros. Sigue seleccionado y el script se ejecutará en él.",
       "selectedOutside_other": "{{count}} dispositivos seleccionados están fuera de los filtros. Siguen seleccionados y el script se ejecutará en ellos.",
-      "listChanged": "Los dispositivos que coinciden cambiaron mientras se cargaban. Inténtalo de nuevo.",
-      "tooLarge": "Este filtro tiene demasiadas condiciones o grupos anidados para aplicarse aquí. Quita algunos.",
+      "listChanged": "Los dispositivos que coinciden cambiaron mientras se cargaban. Inténtelo de nuevo.",
+      "tooLarge": "Este filtro tiene demasiadas condiciones o grupos anidados para aplicarse aquí. Quite algunos.",
       "removedOutside_one": "Se quitó de la selección {{count}} dispositivo que estaba fuera de los filtros.",
       "removedOutside_other": "Se quitaron de la selección {{count}} dispositivos que estaban fuera de los filtros.",
-      "tooManyConditions": "Filtros avanzados admite aquí un máximo de {{left}} condiciones. Un filtro tiene como máximo {{max}}, y la búsqueda, el estado y el sistema operativo usan las demás. Quita algunas condiciones."
+      "tooManyConditions": "Filtros avanzados admite aquí un máximo de {{left}} condiciones. Un filtro tiene como máximo {{max}}, y la búsqueda, el estado y el sistema operativo usan las demás. Quite algunas condiciones."
     },
-    "matchCount": "coincidencia {{count}}",
+    "matchCount": "Coincidencias: {{count}}",
     "empty": {
       "noCompatibleDevices": "No se encontraron dispositivos compatibles. Este script requiere {{os}}.",
-      "offlineFiltered_one": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivo compatible está oculto por el filtro de estado — mostrar todos los dispositivos para incluirlo.",
-      "offlineFiltered_other": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivos compatibles están ocultos por el filtro de estado — mostrar todos los dispositivos para incluirlos.",
+      "offlineFiltered_one": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivo compatible está oculto por el filtro de estado: muestre todos los dispositivos para incluirlo.",
+      "offlineFiltered_other": "No hay dispositivos {{status}} que coincidan. {{count}} dispositivos compatibles están ocultos por el filtro de estado: muestre todos los dispositivos para incluirlos.",
       "showAllDevices": "Mostrar todos los dispositivos"
     },
     "leftOut": {
@@ -834,16 +834,16 @@
       "counted_one": "Solo se muestran los dispositivos con el estado “{{status}}”. {{formatted}} dispositivo más puede ejecutar este script.",
       "counted_other": "Solo se muestran los dispositivos con el estado “{{status}}”. {{formatted}} dispositivos más pueden ejecutar este script."
     },
-    "orSeparator": "o",
+    "orSeparator": " o ",
     "progress": {
-      "submitting": "Enviando a dispositivos {{count}}...",
-      "submitted": "Enviado a dispositivos {{count}}",
+      "submitting": "Enviando a {{count}} dispositivos...",
+      "submitted": "Enviado a {{count}} dispositivos",
       "admitted": "{{admitted}} de {{count}} dispositivos admitidos en la cola",
       "submittingTarget": "Enviando"
     },
     "admission": {
       "allAdmitted": "Todos los dispositivos seleccionados fueron admitidos y puestos en cola.",
-      "partiallyAdmitted": "Algunos dispositivos fueron admitidos y puestos en cola. Revise los objetivos restantes.",
+      "partiallyAdmitted": "Algunos dispositivos fueron admitidos y puestos en cola. Revise los destinos restantes.",
       "rejected": "No se admitió ningún dispositivo. Revise los motivos a continuación.",
       "queued": "En cola",
       "notQueued": {
@@ -857,7 +857,7 @@
       },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo no encontrado o inaccesible",
-        "site_access_denied": "No tienes acceso al sitio de este dispositivo",
+        "site_access_denied": "No tiene acceso al sitio de este dispositivo",
         "script_org_mismatch": "El script pertenece a una organización distinta a la del dispositivo",
         "os_incompatible": "El script no es compatible con el sistema operativo de este dispositivo",
         "device_decommissioned": "El dispositivo fue dado de baja",
@@ -875,15 +875,15 @@
         "maintenance_check_failed": "El servidor no pudo comprobar las ventanas de mantenimiento de este dispositivo; el script no se puso en cola",
         "insert_failed": "El servidor no pudo registrar esta ejecución del script; el script no se puso en cola",
         "delivery_cancelled_recorded": "El dispositivo ya no es apto para recibir este script; ejecución cancelada",
-        "requester_no_authority": "Tu cuenta no tiene ninguna membresía de socio u organización que le permita ejecutar scripts en este dispositivo"
+        "requester_no_authority": "Su cuenta no tiene ninguna membresía de socio u organización que le permita ejecutar scripts en este dispositivo"
       }
     },
     "confirm": {
       "title": "Confirmar ejecución",
-      "description": "Ejecute “{{name}}” en los dispositivos {{count}} como {{runAs}}. Los scripts se ponen en cola y comienzan a ejecutarse inmediatamente.",
-      "descriptionOffline": "Ejecutar “{{name}}” en {{count}} dispositivo(s) como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión se ejecutan cuando vuelvan a estar en línea."
+      "description": "Ejecutar “{{name}}” en {{count}} dispositivo(s) como {{runAs}}. Los scripts se ponen en cola y comienzan a ejecutarse de inmediato.",
+      "descriptionOffline": "Ejecutar “{{name}}” en {{count}} dispositivo(s) como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión los ejecutarán cuando vuelvan a estar en línea."
     },
-    "selectedCount": "Dispositivo(s) {{count}} seleccionados",
+    "selectedCount": "{{count}} dispositivo(s) seleccionado(s)",
     "executeBlocked": "Ejecutar no está disponible: un dispositivo seleccionado no puede ejecutar este script aquí (puede pertenecer a una organización distinta de la que se muestra, o ya no es accesible).",
     "languages": {
       "powershell": "PowerShell",
@@ -925,14 +925,14 @@
       "detailsFailed": "No se pudo leer cuáles de estos dispositivos coinciden con el sistema operativo del script y cuáles están sin conexión.",
       "summaryUnique": "{{count}} dispositivo(s) único(s) en los grupos seleccionados",
       "summaryCompatible": "{{count}} pueden ejecutar este script (sistema operativo compatible)",
-      "summaryOffline": "{{count}} de ellos están sin conexión y se ejecutarán cuando el dispositivo esté en línea",
+      "summaryOffline": "{{count}} de ellos están sin conexión y lo ejecutarán cuando estén en línea",
       "membershipNote": "La pertenencia a grupos dinámicos corresponde a la última evaluación y se vuelve a leer cuando inicia la ejecución.",
       "overCap": "Estos grupos contienen {{count}} dispositivos únicos, por encima del límite de {{max}} por ejecución. Quite un grupo o divida la ejecución.",
       "submitting": "Enviando a {{count}} grupo(s)...",
       "warningsTitle": "Notas del servidor",
       "confirmDescription": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola y comienzan a ejecutarse de inmediato.",
-      "confirmDescriptionOffline": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión se ejecutan cuando vuelvan a estar en línea.",
-      "confirmDescriptionUnknown": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y los dispositivos sin conexión se ejecutan cuando vuelvan a estar en línea.",
+      "confirmDescriptionOffline": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y {{offline}} dispositivo(s) sin conexión los ejecutarán cuando vuelvan a estar en línea.",
+      "confirmDescriptionUnknown": "Ejecutar “{{name}}” en {{groups}} grupo(s) de dispositivos como {{runAs}}. Los scripts se ponen en cola ahora: los dispositivos en línea comienzan de inmediato y los dispositivos sin conexión los ejecutarán cuando vuelvan a estar en línea.",
       "confirmMembers": "Ahora mismo hay {{count}} dispositivo(s) único(s) en estos grupos; la pertenencia se vuelve a leer al confirmar.",
       "confirmMembersUnknown": "Aún no se conoce la cantidad de dispositivos; la pertenencia se lee al confirmar.",
       "errors": {
@@ -945,10 +945,10 @@
         "partnerGroupNotForThisRun": "Los grupos de dispositivos de todo el socio no se pueden usar en esta ejecución."
       }
     },
-    "overDeviceCap": "Hay {{count}} dispositivos seleccionados, por encima del límite de {{max}} por ejecución. Quita algunos dispositivos o divide la ejecución."
+    "overDeviceCap": "Hay {{count}} dispositivos seleccionados, por encima del límite de {{max}} por ejecución. Quite algunos dispositivos o divida la ejecución."
   },
   "secretParameters": {
-    "requiresSystemContext": "Este script usa variables secretas, que solo se entregan en ejecuciones con contexto de sistema y sin sesión de destino. Con \"Usuario registrado\", o al elegir una sesión específica, los dispositivos fallarán con \"no ejecutado\"."
+    "requiresSystemContext": "Este script usa variables secretas, que solo se entregan en ejecuciones con contexto de sistema y sin sesión de destino. Con \"Usuario con sesión iniciada\", o al elegir una sesión específica, los dispositivos fallarán con \"no ejecutado\"."
   },
   "scriptExecutionsPage": {
     "errors": {
@@ -958,18 +958,18 @@
     },
     "actions": {
       "backToScripts": "Volver a scripts",
-      "runScript": "Ejecutar secuencia de comandos"
+      "runScript": "Ejecutar script"
     },
     "breadcrumb": {
       "scripts": "Scripts",
       "script": "Script",
       "executions": "Ejecuciones"
     },
-    "title": "Historial de ejecución",
+    "title": "Historial de ejecuciones",
     "fields": {
-      "language": "Idioma",
+      "language": "Lenguaje",
       "category": "Categoría",
-      "targetOs": "Objetivo OS"
+      "targetOs": "SO de destino"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -994,17 +994,17 @@
       "refreshPage": "Actualizar página",
       "loading": "Cargando editor..."
     },
-    "unsavedConfirm": "Tiene cambios sin guardar. ¿Dejar esta página?",
+    "unsavedConfirm": "Tiene cambios sin guardar. ¿Salir de esta página?",
     "actions": {
       "saveScript": "Guardar script",
-      "removeParameter": "Eliminar parámetro",
+      "removeParameter": "Quitar parámetro",
       "addParameter": "Agregar parámetro",
-      "removeMapping": "Eliminar mapeo",
+      "removeMapping": "Quitar asignación",
       "addExitCode": "Agregar código de salida"
     },
     "availability": {
       "title": "Disponible para",
-      "description": "Cambie qué organizaciones pueden ver y ejecutar este script. \"Todas mis organizaciones\" significa que abarca a todos los socios.",
+      "description": "Cambie qué organizaciones pueden ver y ejecutar este script. “Todas mis organizaciones” hace que se aplique en todo el socio.",
       "partner": "Todas mis organizaciones",
       "organization": "Una organización específica",
       "selectOrganization": "Seleccione una organización",
@@ -1014,13 +1014,13 @@
     "fields": {
       "name": "Nombre del script",
       "category": "Categoría",
-      "language": "Idioma",
-      "targetOs": "Objetivo OS",
+      "language": "Lenguaje",
+      "targetOs": "SO de destino",
       "defaultValue": "Valor predeterminado",
       "options": "Opciones",
       "timeoutSeconds": "Tiempo de espera (segundos)",
       "runAs": "Ejecutar como",
-      "exitCode": "código de salida",
+      "exitCode": "Código de salida",
       "severity": "Gravedad",
       "source": "Origen",
       "fallbackValue": "Valor de reserva"
@@ -1030,10 +1030,10 @@
       "categoryRequired": "La categoría es obligatoria",
       "osRequired": "Seleccione al menos un sistema operativo",
       "contentRequired": "El contenido del script es obligatorio",
-      "timeoutRequired": "Introduzca un tiempo límite",
-      "timeoutWhole": "El tiempo límite debe ser un número entero",
-      "timeoutMin": "El tiempo límite debe ser de al menos 1 segundo",
-      "timeoutMax": "El tiempo límite no puede superar 1 hora (3600 segundos)",
+      "timeoutRequired": "Ingrese un tiempo de espera",
+      "timeoutWhole": "El tiempo de espera debe ser un número entero",
+      "timeoutMin": "El tiempo de espera debe ser de al menos 1 segundo",
+      "timeoutMax": "El tiempo de espera no puede superar 1 hora (3600 segundos)",
       "exitCodeWhole": "El código de salida debe ser un entero no negativo",
       "exitCodeDuplicate": "Código de salida {{code}} duplicado"
     },
@@ -1042,9 +1042,9 @@
       "name": "Borrar archivos temporales",
       "description": "Describa lo que hace este script...",
       "parameterName": "paramName",
-      "defaultValue": "Por defecto",
+      "defaultValue": "Predeterminado",
       "options": "opción1, opción2, opción3",
-      "exitCode": "p.ej. 1"
+      "exitCode": "p. ej., 1"
     },
     "sections": {
       "content": "Contenido del script",
@@ -1057,13 +1057,13 @@
       "button": "Breeze AI"
     },
     "parameters": {
-      "emptyPrefix": "Aún no hay parámetros. Los parámetros permiten a los usuarios proporcionar valores en tiempo de ejecución; haga referencia a ellos en su secuencia de comandos como",
+      "emptyPrefix": "Aún no hay parámetros. Los parámetros permiten a los usuarios proporcionar valores en tiempo de ejecución; haga referencia a ellos en su script como",
       "emptyMiddle": "(PowerShell/Bash) o",
       "emptySuffix": "(Python).",
       "sourceAriaLabel": "Origen del parámetro {{index}}"
     },
     "execution": {
-      "timeoutHint": "El script se elimina después de esta duración. Los 300 segundos (5 min) predeterminados son adecuados para la mayoría de las tareas. Máximo 3600s (1 hora).",
+      "timeoutHint": "El script se detiene de forma forzada después de esta duración. El valor predeterminado de 300 s (5 min) es adecuado para la mayoría de las tareas. Máximo: 3600 s (1 hora).",
       "elevatedHint": "Utiliza sudo en macOS/Linux, runas en Windows."
     },
     "exitCodeSeverity": {
@@ -1083,11 +1083,11 @@
     "runAs": {
       "system": {
         "label": "Sistema",
-        "description": "Ejecutar como sistema/cuenta raíz"
+        "description": "Ejecutar con la cuenta del sistema o root"
       },
       "user": {
         "label": "Usuario actual",
-        "description": "Ejecutar como el usuario que inició sesión"
+        "description": "Ejecutar como el usuario con sesión iniciada"
       },
       "elevated": {
         "label": "Elevado",
@@ -1098,14 +1098,14 @@
       "string": "Texto",
       "number": "Número",
       "boolean": "Booleano",
-      "select": "Seleccionar"
+      "select": "Selección"
     },
     "severity": {
-      "critical": "Crítico",
-      "high": "Alto",
-      "medium": "Medio",
-      "low": "Bajo",
-      "info": "Información",
+      "critical": "Crítica",
+      "high": "Alta",
+      "medium": "Media",
+      "low": "Baja",
+      "info": "Informativa",
       "__suppress__": "Suprimir alerta"
     },
     "os": {
@@ -1117,8 +1117,8 @@
       "button": "Variables",
       "insertTitle": "Insertar una variable",
       "empty": "Aún no hay variables.",
-      "secretUnavailable": "Secreto: vincúlalo con un parámetro cuyo origen sea \"Desde una variable secreta\".",
-      "unknown": "No existe ninguna variable para {{keys}}: los dispositivos seleccionados fallarán hasta que la crees.",
+      "secretUnavailable": "Secreto: vincúlelo con un parámetro cuyo origen sea \"Desde una variable secreta\".",
+      "unknown": "No existe ninguna variable para {{keys}}: los dispositivos de destino fallarán hasta que la cree.",
       "unread": "No se pudieron cargar las variables, por lo que no se señalan las desconocidas en el script.",
       "forbidden": "No tiene acceso a las variables, por lo que no se señalan las desconocidas en el script."
     },
@@ -1131,16 +1131,16 @@
     },
     "parameterBinding": {
       "variableLabel": "Clave de la variable",
-      "variablePlaceholder": "p.ej. vendor_token",
+      "variablePlaceholder": "p. ej., vendor_token",
       "fieldLabel": "Clave del campo personalizado",
-      "fieldPlaceholder": "p.ej. asset_tag",
-      "fieldHelp": "Ingresa la Clave del campo que se muestra en Configuración → Campos personalizados (distingue mayúsculas y minúsculas). Lectura: el valor resuelto se entrega al script como la variable de entorno BREEZE_PARAM_<KEY> (el nombre del parámetro en mayúsculas con guiones bajos) y como el marcador {{paramName}} — no se muestra ningún aviso. Escritura: imprime ::breeze:custom-fields:: {\"key\": \"value\"} en stdout para un campo con «Permitir que los scripts escriban este campo» habilitado. Consulta «Leer y escribir campos personalizados» debajo del editor para ver un ejemplo.",
+      "fieldPlaceholder": "p. ej., asset_tag",
+      "fieldHelp": "Ingrese la Clave del campo que se muestra en Configuración → Campos personalizados (distingue mayúsculas y minúsculas). Lectura: el valor resuelto se entrega al script como la variable de entorno BREEZE_PARAM_<KEY> (el nombre del parámetro en mayúsculas con guiones bajos) y como el marcador {{paramName}} — no se muestra ningún aviso. Escritura: imprima ::breeze:custom-fields:: {\"key\": \"value\"} en stdout para un campo con “Permitir que los scripts escriban este campo” habilitado. Consulte “Leer y escribir campos personalizados” debajo del editor para ver un ejemplo.",
       "fieldHelpAriaLabel": "Acerca de la vinculación de campo personalizado del dispositivo",
       "builtinLabel": "Propiedad",
       "chooseTitle": "Elegir una variable",
-      "secretRejected": "\"{{key}}\" es secreta: se rechazará el guardado. Elige una variable que no sea secreta.",
-      "notSecret": "\"{{key}}\" no es secreta. Elige una variable secreta o cambia el origen a \"Desde una variable\".",
-      "notSecretRow": "No es secreta: usa \"Desde una variable\"",
+      "secretRejected": "\"{{key}}\" es secreta: se rechazará el guardado. Elija una variable que no sea secreta.",
+      "notSecret": "\"{{key}}\" no es secreta. Elija una variable secreta o cambie el origen a \"Desde una variable\".",
+      "notSecretRow": "No es secreta: use \"Desde una variable\"",
       "secretHint": "Se entrega únicamente como la variable de entorno {{env}}: nunca se escribe en el script. Requiere ejecución en contexto de sistema y un agente compatible con la entrega segura de secretos.",
       "secretRequiredHelp": "Sin marcar: si esta variable secreta no está definida para la organización del dispositivo, el script se ejecuta de todos modos y {{env}} no se establece. Una variable secreta que existe pero no se puede leer sigue haciendo fallar la ejecución.",
       "hint": "Se resuelve para cada dispositivo de destino al ejecutar el script: nadie tiene que indicarlo."
@@ -1148,20 +1148,20 @@
     "securityReview": {
       "title": "Revisión de seguridad",
       "blockedHint_one": "Este script coincide con 1 patrón que el agente se niega a ejecutar sin un reconocimiento.",
-      "blockedHint_other": "Este script coincide con {{count}} patrones que el agente se niega a ejecutar sin un reconocimiento. Reconoce cada uno que quieras permitir.",
+      "blockedHint_other": "Este script coincide con {{count}} patrones que el agente se niega a ejecutar sin un reconocimiento. Reconozca cada uno que quiera permitir.",
       "clearedHint": "Todos los patrones detectados han sido reconocidos.",
       "willBlock": "No reconocido: el agente se negará a ejecutar este script.",
-      "footnote": "Un reconocimiento se aplica solo a este script y cubre únicamente los patrones indicados aquí. Si más adelante agregas una operación riesgosa distinta, se bloqueará hasta que también la reconozcas."
+      "footnote": "Un reconocimiento se aplica solo a este script y cubre únicamente los patrones indicados aquí. Si más adelante agrega una operación riesgosa distinta, se bloqueará hasta que también la reconozca."
     },
     "customFieldHelp": {
       "title": "Leer y escribir campos personalizados",
       "readLabel": "Lectura:",
-      "read": "vincula un parámetro a un campo personalizado (origen «Desde un campo personalizado del dispositivo»). El valor llega como la variable de entorno",
+      "read": "vincule un parámetro a un campo personalizado (origen “Desde un campo personalizado del dispositivo”). El valor llega como la variable de entorno",
       "readPlaceholders": "y como el marcador",
       "writeLabel": "Escritura:",
-      "write": "imprime una línea en stdout con la forma",
-      "writeGate": "El campo debe tener «Permitir que los scripts escriban este campo» habilitado en Configuración → Campos personalizados. Los valores se validan contra el tipo del campo; las claves rechazadas se listan en los detalles de la ejecución.",
-      "secretCaveat": "El valor escrito también aparece en la salida guardada del script — nunca escribas un secreto de esta forma. Usa una variable secreta en su lugar.",
+      "write": "imprima una línea en stdout con la forma",
+      "writeGate": "El campo debe tener “Permitir que los scripts escriban este campo” habilitado en Configuración → Campos personalizados. Los valores se validan contra el tipo del campo; las claves rechazadas se listan en los detalles de la ejecución.",
+      "secretCaveat": "El valor escrito también aparece en la salida guardada del script — nunca escriba un secreto de esta forma. Use una variable secreta en su lugar.",
       "insertExample": "Insertar ejemplo",
       "docsLink": "Documentación de campos personalizados"
     }
@@ -1179,14 +1179,14 @@
   "scriptList": {
     "never": "Nunca",
     "relativeTime": {
-      "justNow": "En este momento",
+      "justNow": "Hace un momento",
       "minutesAgo": "hace {{count}}m",
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
     },
     "filters": {
       "allCategories": "Todas las categorías",
-      "allLanguages": "Todos los idiomas"
+      "allLanguages": "Todos los lenguajes"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1200,9 +1200,9 @@
       "linux": "Linux"
     },
     "headers": {
-      "language": "Idioma",
+      "language": "Lenguaje",
       "category": "Categoría",
-      "os": "OS",
+      "os": "SO",
       "lastRun": "Última ejecución"
     },
     "actions": {
@@ -1213,13 +1213,13 @@
       "deleteTitle": "Eliminar scripts",
       "deleteMessage": "¿Eliminar los scripts seleccionados ({{formatted}})? Los scripts que no se pueden eliminar se omiten y se nombran después.",
       "categoryTitle": "Cambiar categoría",
-      "categoryMessage": "Establece la categoría de los scripts seleccionados ({{formatted}}).",
-      "categoryPlaceholder": "Elige o escribe una categoría",
+      "categoryMessage": "Establezca la categoría de los scripts seleccionados ({{formatted}}).",
+      "categoryPlaceholder": "Elija o escriba una categoría",
       "failed": "No se pudieron cambiar los scripts",
       "codes": {
         "NOT_FOUND": "No encontrado",
         "SYSTEM_SCRIPT_READ_ONLY": "Los scripts del sistema son de solo lectura",
-        "PARTNER_WIDE_FORBIDDEN": "Requiere permiso para scripts de todo el partner",
+        "PARTNER_WIDE_FORBIDDEN": "Requiere permiso para scripts de todo el socio",
         "ACTIVE_EXECUTIONS": "Tiene ejecuciones activas"
       }
     },
@@ -1235,7 +1235,7 @@
       "number": "El parámetro \"{{name}}\" debe ser un número válido"
     },
     "title": "Parámetros",
-    "selectPlaceholder": "Seleccionar...",
+    "selectPlaceholder": "Seleccione...",
     "allSupplied": "Todos los parámetros se proporcionan automáticamente: no hay nada que completar.",
     "suppliedBy": {
       "tenantVariable": "Se completa automáticamente desde la variable {{key}}",
@@ -1254,18 +1254,18 @@
     },
     "loading": "Cargando etiquetas...",
     "title": "Etiquetas de script",
-    "summary": "Etiquetas {{tagCount}} en scripts {{scriptCount}}",
-    "description": "Gestionar etiquetas reutilizables",
+    "summary": "{{tagCount}} etiquetas en {{scriptCount}} scripts",
+    "description": "Administre etiquetas reutilizables",
     "sections": {
       "allTags": "Todas las etiquetas",
       "addNew": "Agregar nueva etiqueta",
       "bulkAssign": "Asignación masiva de etiquetas"
     },
     "empty": {
-      "tags": "No se encontraron etiquetas. Cree uno a continuación.",
+      "tags": "No se encontraron etiquetas. Cree una a continuación.",
       "scripts": "No se encontraron scripts."
     },
-    "usedOn": "Utilizado en scripts {{count}}",
+    "usedOn": "Utilizada en {{count}} scripts",
     "actions": {
       "deleteTag": "Eliminar etiqueta",
       "applyTags": "Aplicar etiquetas a scripts seleccionados"
@@ -1276,7 +1276,7 @@
     "bulkDescription": "Seleccione los scripts y luego elija las etiquetas que desea aplicar.",
     "deleteDialog": {
       "title": "Eliminar etiqueta",
-      "message": "¿Eliminar la etiqueta «{{name}}»? Se quitará de todos los scripts."
+      "message": "¿Eliminar la etiqueta “{{name}}”? Se quitará de todos los scripts."
     }
   },
   "scriptTemplateGallery": {
@@ -1294,7 +1294,7 @@
       "cmd": "CMD"
     },
     "empty": "No se encontraron plantillas que coincidan con sus criterios.",
-    "downloadCount": "descargas {{count}}",
+    "downloadCount": "{{count}} descargas",
     "actions": {
       "useTemplate": "Usar plantilla"
     }
@@ -1354,39 +1354,39 @@
     },
     "deleteDialog": {
       "title": "Eliminar script",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
+      "confirmPrefix": "¿Está seguro de que desea eliminar",
       "confirmSuffix": "Esta acción no se puede deshacer."
     },
     "library": {
       "target": "Importar en",
       "allOrgs": "Todas las organizaciones del socio",
-      "chooseOrg": "Elige una organización",
-      "partnerPermission": "No puedes importar scripts para todas las organizaciones. Elige una organización.",
-      "importSuccess": "Se importó «{{name}}»",
-      "title": "Biblioteca de secuencias de comandos del sistema",
+      "chooseOrg": "Elija una organización",
+      "partnerPermission": "No puede importar scripts para todas las organizaciones. Elija una organización.",
+      "importSuccess": "Se importó “{{name}}”",
+      "title": "Biblioteca de scripts del sistema",
       "description": "Importe scripts a su organización",
       "searchPlaceholder": "Buscar scripts del sistema...",
       "empty": "No hay scripts del sistema disponibles",
-      "loadFailed": "No se pudo cargar la biblioteca de secuencias de comandos",
+      "loadFailed": "No se pudo cargar la biblioteca de scripts",
       "noMatches": "Ningún script coincide con su búsqueda",
       "imported": "Importado",
       "import": "Importar",
-      "availableCount": "Scripts {{count}} disponibles"
+      "availableCount": "{{count}} scripts disponibles"
     }
   },
   "bundle": {
     "exportButton": "Exportar",
     "importButton": "Importar paquete",
     "exportTitle": "Exportar paquete de scripts",
-    "exportDescription": "Selecciona scripts para descargarlos como un paquete JSON portátil.",
+    "exportDescription": "Seleccione scripts para descargarlos como un paquete JSON portátil.",
     "exportSelected": "Exportar {{count}} seleccionados",
     "exportEmpty": "No hay scripts disponibles para exportar.",
     "incomplete": "Esta lista no está completa: muestra {{shown}} scripts y hay más. “Seleccionar todo” toma solo los scripts que se muestran.",
     "loadFailed": "No se pudieron cargar los scripts",
     "exportFailed": "No se pudieron exportar los scripts",
     "importTitle": "Importar paquete de scripts",
-    "importDescription": "Sube un paquete (.json) o archivos de script sueltos (.ps1, .sh, .py, .bat).",
-    "systemWarning": "Los scripts importados pueden ejecutarse como SYSTEM en los dispositivos administrados. Importa paquetes solo de fuentes de confianza.",
+    "importDescription": "Suba un paquete (.json) o archivos de script sueltos (.ps1, .sh, .py, .bat).",
+    "systemWarning": "Los scripts importados pueden ejecutarse como SYSTEM en los dispositivos administrados. Importe paquetes solo de fuentes de confianza.",
     "chooseFiles": "Elegir archivos",
     "chooseFolder": "Elegir carpeta",
     "parseErrors": "Algunos archivos no se pudieron leer",
@@ -1396,21 +1396,21 @@
     "previewTitle": "Estado",
     "statusNew": "Nuevo",
     "statusConflict": "Conflicto de nombre",
-    "statusConflictPartnerWide": "Existe a nivel de partner",
-    "partnerWideConflictHint": "Un script compartido a nivel de partner ya usa este nombre. Aquí es de solo lectura: omítelo o renómbralo.",
+    "statusConflictPartnerWide": "Existe en todo el socio",
+    "partnerWideConflictHint": "Un script compartido en todo el socio ya usa este nombre. Aquí es de solo lectura: omítalo o cámbiele el nombre.",
     "modeLabel": "Cuando ya existe un script con el mismo nombre",
     "modeSkip": "Omitirlo",
     "modeRename": "Importar con un nombre nuevo",
     "modeNewVersion": "Agregar como nueva versión del script existente",
     "tagLegacy": "Etiquetar como importación heredada",
     "tagLegacyHint": "Agrega la etiqueta legacy-import para que un Fleet Design pueda inventariar para qué eran estos scripts.",
-    "partnerWide": "Hacer disponible para todas las organizaciones (a nivel de partner)",
+    "partnerWide": "Hacer disponible para todas las organizaciones (en todo el socio)",
     "importCommit_one": "Importar {{count}} script",
     "importCommit_other": "Importar {{count}} scripts",
     "resultSummary": "{{imported}} importados, {{renamed}} renombrados, {{versioned}} versionados, {{skipped}} omitidos, {{failed}} fallidos",
     "scriptCount": "{{count}} scripts en el paquete",
     "statusInvalid": "Inválido",
-    "exportLimit": "Puedes exportar hasta {{max}} scripts por paquete.",
+    "exportLimit": "Puede exportar hasta {{max}} scripts por paquete.",
     "importDoneTitle": "Importación completada",
     "importDoneNothing": "No se importó nada",
     "importDonePartly": "Solo se importó una parte de los scripts. Los motivos están abajo.",
@@ -1424,18 +1424,18 @@
   },
   "testRunner": {
     "title": "Ejecución de prueba",
-    "devicePlaceholder": "Seleccionar dispositivo de prueba…",
+    "devicePlaceholder": "Seleccione un dispositivo de prueba…",
     "noDevices": "No hay dispositivos compatibles",
     "devicesLoadFailed": "No se pudieron cargar los dispositivos",
     "deviceStatus": {
-      "offline": "desconectado",
+      "offline": "sin conexión",
       "maintenance": "mantenimiento"
     },
     "run": "Ejecutar prueba",
     "saveAndRun": "Guardar y probar",
-    "saveFirst": "Guarda el script una vez para habilitar las ejecuciones de prueba.",
-    "requiredParams": "Parámetros obligatorios sin valores predeterminados ({{params}}) — usa el diálogo Ejecutar script.",
-    "offlineWarning": "El dispositivo seleccionado está desconectado — la ejecución esperará hasta que se reconecte.",
+    "saveFirst": "Guarde el script una vez para habilitar las ejecuciones de prueba.",
+    "requiredParams": "Parámetros obligatorios sin valores predeterminados ({{params}}) — use el diálogo Ejecutar script.",
+    "offlineWarning": "El dispositivo seleccionado está sin conexión — la ejecución esperará hasta que se reconecte.",
     "sessionsUnread": "No se pudieron cargar las sesiones de este dispositivo, por lo que no se puede elegir ninguna.",
     "exitCode": "salida {{code}}",
     "viewHistory": "Ver historial",
@@ -1446,7 +1446,7 @@
       "running": "En ejecución",
       "completed": "Completada",
       "failed": "Fallida",
-      "timeout": "Tiempo agotado",
+      "timeout": "Tiempo de espera agotado",
       "queued": "En cola",
       "cancelled": "Cancelada",
       "cancelling": "Deteniendo…"
@@ -1455,8 +1455,8 @@
       "execute": "No se pudo iniciar la ejecución de prueba",
       "save": "No se pudo guardar: corrija lo que indica el formulario e inténtelo de nuevo.",
       "notStarted": "La ejecución no se inició (el dispositivo puede estar en mantenimiento).",
-      "pollDeadline": "Aún sin resultado — revisa el historial de ejecuciones.",
-      "pollFailed": "No se pudo leer el resultado — la ejecución pudo haber sido eliminada o tu acceso cambió."
+      "pollDeadline": "Aún sin resultado — revise el historial de ejecuciones.",
+      "pollFailed": "No se pudo leer el resultado — la ejecución pudo haber sido eliminada o su acceso cambió."
     },
     "deviceSelectLabel": "Dispositivo de prueba"
   },
@@ -1486,7 +1486,7 @@
     "openSavedScript": "Abrir el script",
     "noReview": "No hay ninguna revisión de IA registrada para este script.",
     "dangerousPatterns": "Patrones peligrosos encontrados en el script",
-    "scanHits": "Por qué el análisis de seguridad rechazó el script",
+    "scanHits": "Por qué el escaneo de seguridad rechazó el script",
     "findingLine": "(línea {{line}})",
     "claim": {
       "exitCode": "El script termina con el código de salida {{code}}",
@@ -1496,14 +1496,14 @@
       "outputMatches": "La salida coincide con “{{pattern}}”"
     },
     "runs": "Ejecuciones",
-    "noRuns": "Este script no se ha ejecutado en ningún dispositivo que puedas ver.",
-    "noDevices": "Ningún dispositivo objetivo que puedas ver.",
-    "visibleDevicesOnly": "Aquí y en Ejecuciones solo aparecen los dispositivos objetivo que puedes ver. Puede haber otros.",
+    "noRuns": "Este script no se ha ejecutado en ningún dispositivo que usted pueda ver.",
+    "noDevices": "Ningún dispositivo de destino que usted pueda ver.",
+    "visibleDevicesOnly": "Aquí y en Ejecuciones solo aparecen los dispositivos de destino que puede ver. Puede haber otros.",
     "deviceUnnamed": "Dispositivo sin nombre",
     "reviewInApprovals": "Revisar en Aprobaciones de acciones",
     "status": {
       "proposed": "Pendiente de revisión",
-      "scan_rejected": "Rechazado por el análisis de seguridad",
+      "scan_rejected": "Rechazado por el escaneo de seguridad",
       "review_failed": "Falló la revisión de IA",
       "reviewed": "Revisado",
       "approved": "Aprobado",

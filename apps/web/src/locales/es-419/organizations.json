@@ -29,7 +29,7 @@
       "archive": "Archivar",
       "merge": "Fusionar",
       "restore": "Restaurar",
-      "retry": "Intentar de nuevo",
+      "retry": "Intentar otra vez",
       "sendMessage": "Enviar mensaje"
     },
     "tabs": {
@@ -73,10 +73,10 @@
         "alreadyMember": "Esta persona ya es miembro de esta organización.",
         "outsideAccess": "Esta persona también tiene acceso fuera de esta organización, por ejemplo en su equipo o en otra organización. El cambio afecta a toda la cuenta, por lo que no se puede hacer aquí. Comuníquese con soporte.",
         "mfaRequired": "Esta acción requiere autenticación multifactor. Vuelva a iniciar sesión.",
-        "fullAccessRequired": "Solo los miembros del partner con acceso a todas las organizaciones pueden administrar estos usuarios. Es posible que su acceso haya cambiado.",
-        "accessChanged": "Su propio acceso cambió durante la operación, por lo que no se guardó nada. Intente de nuevo.",
-        "memberChanged": "Este usuario cambió durante la operación, por lo que no se guardó nada. Revise la lista e intente de nuevo.",
-        "inviteChanged": "Esta cuenta cambió mientras se procesaba la invitación. Intente de nuevo.",
+        "fullAccessRequired": "Solo los miembros del socio con acceso a todas las organizaciones pueden administrar estos usuarios. Es posible que su acceso haya cambiado.",
+        "accessChanged": "Su propio acceso cambió durante la operación, por lo que no se guardó nada. Inténtelo de nuevo.",
+        "memberChanged": "Este usuario cambió durante la operación, por lo que no se guardó nada. Revise la lista e inténtelo de nuevo.",
+        "inviteChanged": "Esta cuenta cambió mientras se procesaba la invitación. Inténtelo de nuevo.",
         "roleUnavailable": "Este rol no se puede usar en esta organización. Elija otro.",
         "roleAboveYours": "Este rol tiene permisos que el suyo no tiene, por lo que no puede asignarlo ni administrar a quien lo tenga.",
         "siteUnavailable": "Uno de los sitios elegidos ya no pertenece a esta organización. Elija los sitios de nuevo.",
@@ -175,7 +175,7 @@
     },
     "unavailable": {
       "title": "No disponible en este espacio de trabajo",
-      "description": "Los registros de organización son una vista a nivel de partner. Su inicio de sesión está limitado a una sola organización, por lo que no hay nada para cambiar aquí.",
+      "description": "Los registros de organización son una vista a nivel de socio. Su inicio de sesión está limitado a una sola organización, por lo que no hay nada para cambiar aquí.",
       "action": "Ir al panel"
     },
     "error": {
@@ -185,7 +185,7 @@
       "tabs": {
         "open": "Abiertos",
         "all": "Todos",
-        "closed": "Cerrado"
+        "closed": "Cerrados"
       },
       "newTicket": "Nuevo ticket",
       "loadFailed": "Los tickets no se pudieron cargar.",
@@ -201,11 +201,11 @@
     },
     "trust": {
       "declarations": {
-        "description": "Prácticas que Breeze no puede medir, declaradas por tu equipo. Cada declaración dura 365 días y aparece en la página pública como declarada, nunca como verificada.",
+        "description": "Prácticas que Breeze no puede medir, declaradas por su equipo. Cada declaración dura 365 días y aparece en la página pública como declarada, nunca como verificada.",
         "loadFailed": "No se pudieron cargar los controles declarados.",
         "notDeclared": "Sin declarar",
         "current": "Vigente",
-        "expired": "Vencido",
+        "expired": "Vencida",
         "declaredBy": "Declarado por {{partner}} el {{date}} · vence el {{expires}}",
         "expiredOn": "La declaración venció el {{date}}",
         "expiresIn_one": "Vence en {{count}} día",
@@ -217,41 +217,41 @@
         "withdraw": "Retirar",
         "dialogTitle": "Declarar: {{control}}",
         "statementLabel": "Declaración",
-        "statementHelp": "Lo que hace tu equipo, en palabras sencillas (de 10 a 1000 caracteres). Aparece en la página pública tal como está escrito.",
+        "statementHelp": "Lo que hace su equipo, en palabras sencillas (de 10 a 1000 caracteres). Aparece en la página pública tal como está escrito.",
         "evidenceLabel": "Documento de evidencia (opcional)",
         "evidenceNone": "Sin documento de evidencia",
         "evidenceHelp": "Se muestra en la página pública solo si este documento también está vinculado a la página de confianza.",
         "confirm": "Confirmo que esta declaración es exacta y que estoy autorizado para hacerla en nombre de {{partner}}.",
         "submit": "Guardar declaración",
         "cancel": "Cancelar",
-        "saved": "Declaración guardada. Vuelve a publicar para mostrarla en la página pública.",
+        "saved": "Declaración guardada. Vuelva a publicar para mostrarla en la página pública.",
         "saveFailed": "No se pudo guardar la declaración.",
         "withdrawTitle": "¿Retirar esta declaración?",
         "withdrawMessage": "{{control}} se quitará de la página pública en su próxima actualización.",
         "withdrawConfirm": "Retirar",
         "withdrawn": "Declaración retirada.",
         "withdrawFailed": "No se pudo retirar la declaración.",
-        "evidenceUnavailable": "Ese documento de evidencia ya no está disponible. Elige un documento vigente.",
-        "mfaRequired": "Declarar controles requiere autenticación multifactor. Activa la MFA en la configuración de seguridad de tu perfil y vuelve a intentarlo.",
+        "evidenceUnavailable": "Ese documento de evidencia ya no está disponible. Elija un documento vigente.",
+        "mfaRequired": "Declarar controles requiere autenticación multifactor. Habilite la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",
         "historyTitle": "Declaraciones anteriores",
         "historySuperseded": "Reemplazada el {{date}}",
         "historyWithdrawn": "Retirada el {{date}}",
         "title": "Controles declarados"
       },
       "frameworks": {
-        "description": "Elige a qué marcos de seguridad asocia la página pública sus controles. Las correspondencias son indicativas y no una declaración de cumplimiento.",
+        "description": "Elija a qué marcos de seguridad asocia la página pública sus controles. Las correspondencias son indicativas y no una declaración de cumplimiento.",
         "source": {
           "page": "Definido en esta página.",
           "template": "Heredado de la plantilla del socio.",
           "default": "Usando el valor predeterminado integrado."
         },
-        "suggested": "Sugerido para tu región",
+        "suggested": "Sugerido para su región",
         "cisLocked": "Disponible cuando se confirme la licencia de CIS",
         "useDefault": "Usar valor predeterminado",
         "save": "Guardar",
         "saved": "Vista por marco guardada.",
         "saveFailed": "No se pudo guardar la vista por marco.",
-        "revisionChanged": "La página cambió desde que la abriste. Vuelve a cargar e inténtalo de nuevo.",
+        "revisionChanged": "La página cambió desde que la abrió. Vuelva a cargarla e inténtelo de nuevo.",
         "title": "Vista por marco"
       },
       "subprocessors": {
@@ -275,7 +275,7 @@
         "suggestionsFailed": "No se pudieron cargar las herramientas detectadas. Cierre y vuelva a abrir para reintentar.",
         "duplicate": "La misma herramienta detectada aparece más de una vez.",
         "limit": "Se alcanzó el máximo de {{max}} subencargados.",
-        "title": "Subprocesadores"
+        "title": "Subencargados"
       },
       "faq": {
         "description": "Respuestas a las preguntas que más hacen compradores y auditores. Se publican con la página.",
@@ -309,7 +309,7 @@
       },
       "access": {
         "description": "Los visitantes de la página pública pueden solicitar los documentos marcados como \"Disponible bajo solicitud\". Primero confirman su correo electrónico; luego usted aprueba o rechaza cada solicitud. Quien sea aprobado recibe un enlace de descarga válido por 7 días.",
-        "unpublishedBanner": "Las solicitudes se abren cuando se publique la página.",
+        "unpublishedBanner": "Las solicitudes se habilitan cuando se publica la página.",
         "noGatedHint": "Aún no hay documentos disponibles bajo solicitud. Marque un documento vinculado como \"Disponible bajo solicitud\" para aceptar solicitudes.",
         "ndaLabel": "Términos de confidencialidad (opcional)",
         "ndaHelp": "Los solicitantes deben aceptar estos términos antes de enviar una solicitud. Se muestran como texto sin formato y se registran con cada solicitud. Los cambios llegan a la página pública cuando usted publica.",
@@ -365,7 +365,7 @@
         "resentNoEmail": "Nuevo enlace de descarga creado. No hay un servicio de correo configurado, por lo que no se envió por correo. El enlace anterior ya no funciona.",
         "resendFailed": "No se pudo reenviar el enlace.",
         "errors": {
-          "mfaRequired": "Aprobar o reenviar requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil e inténtelo de nuevo.",
+          "mfaRequired": "Aprobar o reenviar requiere autenticación multifactor. Habilite la MFA en la configuración de seguridad de su perfil e inténtelo de nuevo.",
           "invalidState": "Esta solicitud cambió desde que la cargó. Vuelva a cargar la lista.",
           "noGatedDocuments": "La página publicada no ofrece ningún documento bajo solicitud. Marque uno como \"Disponible bajo solicitud\" y publique.",
           "pageNotPublished": "Publique la página del Centro de confianza antes de aprobar solicitudes.",
@@ -377,7 +377,7 @@
         "sources": {
           "page": "Definido para esta organización",
           "template": "Plantilla del socio",
-          "default": "Predeterminado de Breeze"
+          "default": "Valor predeterminado de Breeze"
         },
         "reset": "Restablecer valor heredado",
         "intro": {
@@ -404,12 +404,12 @@
           "frameworksCustom": "Mostrar los marcos que elija",
           "showHistoryLabel": "Mostrar el historial de 90 días",
           "showHistoryDescription": "Un gráfico de cuántos controles se cumplieron en los últimos 90 días.",
-          "save": "Guardar valores",
+          "save": "Guardar valores predeterminados",
           "saved": "Valores del Centro de confianza guardados",
           "saveFailed": "No se pudieron guardar los valores del Centro de confianza",
-          "mfaRequired": "Cambiar estos valores requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil e inténtelo de nuevo.",
+          "mfaRequired": "Cambiar estos valores requiere autenticación multifactor. Habilite la MFA en la configuración de seguridad de su perfil e inténtelo de nuevo.",
           "revisionMismatch": "Otra persona cambió estos valores. Recargue para ver sus cambios.",
-          "conflictNotice": "Otra persona guardó estos valores predeterminados mientras editabas. Vuelve a cargar su versión para partir de ella, o sigue editando: volver a guardar seguirá fallando hasta que recargues.",
+          "conflictNotice": "Otra persona guardó estos valores predeterminados mientras usted editaba. Cargue su versión para partir de ella, o siga editando: volver a guardar seguirá fallando hasta que recargue la página.",
           "reloadTheirs": "Cargar su versión",
           "keepEditing": "Seguir editando"
         },
@@ -419,7 +419,7 @@
       "subtitle": "Una página pública con la postura de seguridad de esta organización, generada a partir de la telemetría en vivo de Breeze.",
       "loading": "Cargando el Centro de confianza…",
       "loadFailed": "No se pudo cargar la página del Centro de confianza.",
-      "retry": "Intentar de nuevo",
+      "retry": "Intentar otra vez",
       "status": {
         "unpublished": "Sin publicar",
         "published": "Publicada el {{date}}",
@@ -489,19 +489,19 @@
       },
       "errors": {
         "revisionMismatch": "Esta página cambió desde que la cargó. Vuelva a cargarla e inténtelo de nuevo.",
-        "templateChanged": "La plantilla del Centro de confianza de su partner cambió desde que cargó esta página. Vuelva a cargarla y publique de nuevo.",
+        "templateChanged": "La plantilla del Centro de confianza de su socio cambió desde que cargó esta página. Vuelva a cargarla y publique de nuevo.",
         "authorizationRequired": "Registre quién autorizó la publicación.",
-        "mfaRequired": "Publicar requiere autenticación multifactor. Active MFA en la configuración de seguridad de su perfil e inténtelo de nuevo.",
+        "mfaRequired": "Publicar requiere autenticación multifactor. Habilite MFA en la configuración de seguridad de su perfil e inténtelo de nuevo.",
         "trustProbation": "La publicación se habilita cuando su cuenta pasa a ser de confianza.",
         "trustRestricted": "La publicación se habilita cuando su cuenta pasa a ser de confianza.",
         "slugInvalid": "La dirección de la página no es válida. Corrija el slug en la configuración de la organización.",
         "introTooLong": "La introducción es demasiado larga.",
         "partnerWideRequired": "Solo los administradores de todo el socio pueden cambiar la página del socio.",
-        "partnerHomeInternalOnly": "Solo tu propia organización (interna) puede ser la página del socio.",
-        "partnerHomeUnpublishFirst": "Esta página está publicada sin una autorización del cliente registrada. Anula la publicación antes de desactivar la página del socio."
+        "partnerHomeInternalOnly": "Solo su propia organización (interna) puede ser la página del socio.",
+        "partnerHomeUnpublishFirst": "Esta página está publicada sin una autorización del cliente registrada. Anule la publicación antes de desactivar la configuración de página del socio."
       },
       "controls": {
-        "republishBanner": "Los cambios se aplican a la página pública cuando vuelva a publicar.",
+        "republishBanner": "Los cambios se aplicarán a la página pública cuando vuelva a publicar.",
         "saveFailed": "No se pudo guardar el cambio.",
         "unavailable": "Los resultados de los controles no están disponibles por ahora.",
         "assessedCount": "{{assessed}} de {{eligible}} evaluados",
@@ -518,7 +518,7 @@
           },
           "showManagedBy": {
             "label": "Mostrar “Administrado por”",
-            "description": "Nombra a su empresa como el proveedor que administra."
+            "description": "Muestra a su empresa como el proveedor que administra."
           },
           "searchIndexable": {
             "label": "Permitir motores de búsqueda",
@@ -529,9 +529,9 @@
       "content": {
         "introLabel": "Introducción",
         "contactLabel": "Correo electrónico de contacto de seguridad",
-        "contactInvalid": "Introduzca una dirección de correo electrónico válida.",
+        "contactInvalid": "Ingrese una dirección de correo electrónico válida.",
         "websiteLabel": "Sitio web",
-        "websiteInvalid": "Introduzca una dirección completa con https://.",
+        "websiteInvalid": "Ingrese una dirección completa con https://.",
         "save": "Guardar contenido",
         "saved": "Contenido guardado.",
         "saveFailed": "No se pudo guardar el contenido."
@@ -551,7 +551,7 @@
         "library": "Biblioteca de documentos",
         "libraryEmpty": "No hay más documentos disponibles.",
         "libraryFailed": "No se pudo cargar la biblioteca de documentos.",
-        "add": "Añadir",
+        "add": "Agregar",
         "linked": "En la página pública ({{count}} de {{max}})",
         "linkedEmpty": "Ningún documento seleccionado.",
         "remove": "Quitar",
@@ -565,7 +565,7 @@
         "disclosureTitle": "¿Publicar este documento?",
         "disclosureMessage": "“{{title}}” será visible para cualquier persona con el enlace de la página pública.",
         "disclosureCheckbox": "Confirmo que este documento está aprobado para su divulgación pública",
-        "disclosureConfirm": "Añadir documento"
+        "disclosureConfirm": "Agregar documento"
       },
       "sections": {
         "controlsHeading": "Controles de seguridad",
@@ -583,8 +583,8 @@
         "copyFailed": "No se pudo copiar el fragmento."
       },
       "embed": {
-        "title": "Insertar en tu sitio web",
-        "description": "Muestra una tarjeta compacta y actualizada de la postura de seguridad en tu propio sitio web, dentro de un iframe. Solo los sitios indicados aquí pueden mostrarla; la página de confianza completa nunca se puede insertar.",
+        "title": "Insertar en su sitio web",
+        "description": "Muestre una tarjeta compacta y actualizada de la postura de seguridad en su propio sitio web, dentro de un iframe. Solo los sitios indicados aquí pueden mostrarla; la página de confianza completa nunca se puede insertar.",
         "liveNote": "Los cambios se aplican la próxima vez que se cargue la tarjeta insertada; no hace falta volver a publicar.",
         "unpublishedNote": "La tarjeta insertada aparece cuando la página está publicada.",
         "originLabel": "Dirección del sitio (solo https, sin ruta)",
@@ -593,17 +593,17 @@
         "save": "Guardar sitios",
         "saved": "Sitios de inserción guardados",
         "saveFailed": "No se pudieron guardar los sitios de inserción.",
-        "invalidOrigin": "Ingresa una dirección https exacta, sin ruta, comodín ni dirección IP, por ejemplo https://www.example.com",
+        "invalidOrigin": "Ingrese una dirección https exacta, sin ruta, comodín ni dirección IP, por ejemplo https://www.example.com",
         "duplicateOrigin": "Ese sitio ya está en la lista.",
-        "maxReached": "Puedes permitir como máximo {{max}} sitios.",
+        "maxReached": "Puede permitir como máximo {{max}} sitios.",
         "preview": "Se guardará como",
         "snippetLabel": "HTML de inserción",
         "frameTitle": "Tarjeta de postura de seguridad",
         "copy": "Copiar fragmento",
         "copied": "Fragmento copiado",
         "copyFailed": "No se pudo copiar el fragmento.",
-        "emptyNote": "Agrega al menos un sitio para habilitar la inserción.",
-        "mfaRequired": "Cambiar los sitios de inserción requiere autenticación multifactor. Activa la MFA en la configuración de seguridad de tu perfil y vuelve a intentarlo."
+        "emptyNote": "Agregue al menos un sitio para habilitar la inserción.",
+        "mfaRequired": "Cambiar los sitios de inserción requiere autenticación multifactor. Habilite la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo."
       }
     },
     "documents": {
@@ -667,7 +667,7 @@
       },
       "category": {
         "baseline": "Línea base",
-        "runbook": "Guía operativa",
+        "runbook": "Runbook",
         "policy": "Política",
         "evidence": "Evidencia",
         "report": "Informe",
@@ -746,11 +746,11 @@
       "accountMissing": "Faltan datos de la cuenta",
       "openTickets": "Con tickets abiertos",
       "openTicketsSub": "Tickets: {{open}} abiertos, {{breached}} SLA incumplidos",
-      "denied": "No tienes acceso al estado de preparación de estas organizaciones.",
+      "denied": "No tiene acceso al estado de preparación de estas organizaciones.",
       "pending": "Verificando organizaciones…",
       "partial": "No se pudieron verificar algunas organizaciones.",
       "unlinked": "Sin vincular",
-      "partialMark": "Los números con + no los incluyen."
+      "partialMark": "Los números con + no las incluyen."
     },
     "chips": {
       "noSite": "Sin sitio",
@@ -773,7 +773,7 @@
       "unavailable": "No disponible",
       "link": "{{chip}} de {{orgName}}",
       "noActiveContract": "Sin contrato activo",
-      "noBackup": "Sin respaldo configurado"
+      "noBackup": "Sin copia de seguridad configurada"
     },
     "repair": {
       "sites": "Abrir la pestaña Sitios de {{orgName}}",
@@ -783,7 +783,7 @@
       "overdueInvoices": "Abrir las facturas vencidas de {{orgName}}",
       "billingSettings": "Abrir la configuración de facturación de {{orgName}}",
       "billing": "Abrir la pestaña Facturación de {{orgName}}",
-      "backup": "Abrir el respaldo de {{orgName}}"
+      "backup": "Abrir las copias de seguridad de {{orgName}}"
     },
     "integrations": {
       "system": { "psa": "PSA", "dns_filter": "Filtro DNS" },
@@ -832,7 +832,7 @@
     },
     "reorder": {
       "handle": "Reordenar {{name}}",
-      "hint": "Usa las flechas arriba y abajo para mover esta organización, también a la página siguiente o anterior.",
+      "hint": "Use las flechas arriba y abajo para mover esta organización, también a la página siguiente o anterior.",
       "dragToReorder": "Arrastre para reordenar",
       "moved": "{{name}} se movió a la posición {{position}} de {{total}}",
       "notSaved": "{{name}} no se movió: el nuevo orden no se guardó."
@@ -858,7 +858,7 @@
       "notKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{name}}. Se está leyendo su estado actual.",
       "errors": {
         "restore": "No se pudo restaurar la organización",
-        "mfaRequired": "Restaurar organizaciones requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",
+        "mfaRequired": "Restaurar organizaciones requiere autenticación multifactor. Habilite la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",
         "purging": "Esta organización ya se está eliminando permanentemente y no se puede restaurar.",
         "erasureBegun": "{{name}} no se puede restaurar: su eliminación permanente ya comenzó y es posible que parte de sus datos ya se haya eliminado.",
         "partlyErased": "{{name}} no se puede restaurar: su eliminación permanente se interrumpió y es posible que parte de sus datos ya se haya eliminado."
@@ -873,7 +873,7 @@
     "errors": {
       "fetchOrganizations": "No se han podido recuperar las organizaciones",
       "generic": "Se produjo un error",
-      "saveOrder": "No se pudo guardar el orden de la organización",
+      "saveOrder": "No se pudo guardar el orden de las organizaciones",
       "saveOrganization": "No se pudo guardar la organización"
     },
     "unchecked": {
