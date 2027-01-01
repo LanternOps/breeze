@@ -178,6 +178,13 @@ export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId,
   }, [t, stateOf, onShowEpisodes, onReset]);
 
   const context = useMemo<DeviceListContext>(() => (orgId ? { scope: 'org', orgId } : { scope: 'all' }), [orgId]);
+  // Software is deployed in the organization of the header. Under another one the list counts
+  // as one of every organization, which offers no deployment; its rows are fixed, so nothing else changes.
+  const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  const hostContext = useMemo<DeviceListContext>(
+    () => (headerOrgId !== null && headerOrgId !== orgId ? { scope: 'all' } : context),
+    [headerOrgId, orgId, context],
+  );
   const { handlers, dialogs } = useListDeviceActions({ context, scopeKey: monitorId });
   // Every action of the Devices list needs the device's state and whose it is. Over all
   // devices, not those that match: a filter must not change what a row offers.
@@ -203,7 +210,7 @@ export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId,
       {facts.failed && (
         <ReadFailed
           variant="warning"
-          message={t('monitoring:activity.factsFailed')}
+          message={factsSettled ? t('common:stateParts.error.refreshFailed') : t('monitoring:activity.factsFailed')}
           onRetry={facts.retry}
           testId="monitor-devices-facts-failed"
           retryTestId="monitor-devices-facts-retry"
@@ -235,7 +242,7 @@ export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId,
       />
       {filter.held && <UnreadableFilterState onClear={filter.clearFilters} testId="monitor-devices-held" />}
       {!filter.held && (shown.length > 0 || unavailable.length === 0) && (everyAction ? (
-        <FixedRowsDeviceList context={context} rows={shown} list={list} onDevicesChanged={facts.retry} />
+        <FixedRowsDeviceList context={hostContext} rows={shown} list={list} onDevicesChanged={facts.retry} />
       ) : (
         <DeviceListView
           {...list}

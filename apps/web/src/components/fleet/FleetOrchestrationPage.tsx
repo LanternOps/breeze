@@ -199,7 +199,7 @@ export default function FleetOrchestrationPage() {
     policies: t('longTail.fleet.FleetOrchestrationPage.cards.policies'),
     activePolicies: t('longTail.fleet.FleetOrchestrationPage.cards.policies'),
     policyCompliance: t('longTail.fleet.FleetOrchestrationPage.policyCompliance'),
-    deployments: t('longTail.fleet.FleetOrchestrationPage.cards.deployments'),
+    deployments: t('longTail.fleet.FleetOrchestrationPage.cards.activeDeployments'),
     patchCompliance: t('longTail.fleet.FleetOrchestrationPage.patchPosture'),
     alerts: t('longTail.fleet.FleetOrchestrationPage.cards.alerts'),
     automations: t('longTail.fleet.FleetOrchestrationPage.cards.automations'),

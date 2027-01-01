@@ -230,3 +230,36 @@ describe('when the state of the devices cannot be read', () => {
     expect(screen.queryByTestId('cis-check-devices-facts-failed')).toBeNull();
   });
 });
+
+describe.each(LISTS.filter(({ list }) => list === 'cis-check-devices' || list === 'monitor-devices-list'))(
+  'when the devices of $name cannot be read again after an action',
+  ({ list, element }) => {
+    it('says so and keeps the list with every action', async () => {
+      device = { ...device, status: 'maintenance', maintenanceUntil: '2099-01-01T00:00:00.000Z' };
+      let failing = false;
+      vi.mocked(exitMaintenanceMode).mockImplementation(async () => { failing = true; return {} as never; });
+      serve();
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => (failing && String(url).startsWith('/devices/options') ? json({}, 500) : answer(url, init)));
+      render(element());
+      await waitFor(async () => expect(await rowActions(list)).toContain('maintenance-off'));
+      fireEvent.click(screen.getByTestId(`${list}-action-maintenance-off-${row}`));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      expect(await screen.findByText(/This could not be refreshed/)).toBeInTheDocument();
+      expect(await rowActions(list)).toContain('reboot');
+    });
+  },
+);
+
+describe('the devices of a monitor of one organization', () => {
+  it.each([
+    ['its own', ORG, true],
+    ['another', 'bbbbbbbb-0000-4000-8000-000000000001', false],
+  ])('with %s organization in the header: a deployment, which runs there, is offered only for its own', async (_name, currentOrgId, offered) => {
+    useOrgStore.setState({ currentOrgId, allOrgs: false } as never);
+    serve();
+    render(<MonitorActivityTab monitorId="m1" orgId={ORG} />);
+    await waitFor(async () => expect(await rowActions('monitor-devices-list')).toContain('reboot'));
+    expect((await rowActions('monitor-devices-list')).includes('deploy-software')).toBe(offered);
+  });
+});

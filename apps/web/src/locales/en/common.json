@@ -2408,7 +2408,6 @@
         "partialWarning": "Some data may be incomplete. Failed to load: {{endpoints}}",
         "cards": {
           "policies": "Policies",
-          "deployments": "Deployments",
           "activeDeployments": "Active deployments",
           "failedCount": "{{count}} failed",
           "patches": "Patches",

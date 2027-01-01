@@ -2408,7 +2408,6 @@
         "partialWarning": "Alguns dados podem estar incompletos. Falha ao carregar: {{endpoints}}",
         "cards": {
           "policies": "Políticas",
-          "deployments": "Implantações",
           "activeDeployments": "Implantações ativas",
           "failedCount": "{{count}} com falha",
           "patches": "Correções",
