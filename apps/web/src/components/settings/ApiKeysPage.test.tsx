@@ -301,6 +301,42 @@ describe('ApiKeysPage — MCP tool list mode (#12429)', () => {
     expect(select().value).toBe('progressive');
   });
 
+  it('a list that was asked for before the save does not bring the old mode back', async () => {
+    const other = { ...AI_KEY, id: 'key-2', name: 'Second key' };
+    let late!: (r: Response) => void;
+    let reads = 0;
+    const list = () => jsonResponse({ data: [AI_KEY, other], pagination: { page: 1, limit: 25, total: 2 }, mcpToolListDefault: 'full' });
+    fetchMock.mockImplementation(async (_input: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (method === 'PATCH') return jsonResponse({ ...AI_KEY, mcpToolListMode: 'progressive', mcpToolListModeEffective: { mode: 'progressive', source: 'credential' } });
+      if (method !== 'GET') return jsonResponse({});
+      reads += 1;
+      return reads === 1 ? list() : new Promise<Response>((resolve) => { late = resolve; });
+    });
+    await renderPage();
+    await pressAction('Revoke', 'key-2');
+    fireEvent.click(screen.getByRole('button', { name: /^Revoke key$/i }));
+    await waitFor(() => expect(reads).toBe(2));
+    await pressAction('View');
+    fireEvent.change(select(), { target: { value: 'progressive' } });
+    fireEvent.click(screen.getByTestId('api-key-tool-list-save'));
+    await waitFor(() => expect(effectiveLine()).toContain('Progressive — set on this key'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await act(async () => late(list()));
+    await pressAction('View');
+    expect(select().value).toBe('progressive');
+  });
+
+  it('a link with an order the server does not know opens the list in its usual order', async () => {
+    window.history.replaceState(null, '', '/settings/api-keys#sort=scopes.asc');
+    route(AI_KEY);
+    await renderPage();
+    const asked = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api-keys?'));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter((url) => url.includes('sort='))).toEqual([]);
+    window.history.replaceState(null, '', '/');
+  });
+
   it('inherit is sent as null; a failure toasts and keeps the choice', async () => {
     route(AI_KEY, { patch: { status: 403, payload: { error: 'MFA required' } } });
     await openView();

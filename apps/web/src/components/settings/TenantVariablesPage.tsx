@@ -713,7 +713,7 @@ export default function TenantVariablesPage() {
         onConfirm={() => void remove()}
         title={t('tenantVariablesPage.delete.title', { name: deleting?.key ?? '' })}
         message={t('tenantVariablesPage.delete.message')}
-        confirmLabel={t('tenantVariablesPage.actions.delete')}
+        confirmLabel={t('common:actions.delete')}
         isLoading={removing}
         confirmDisabled={usage === 'loading'}
         confirmTestId="tenant-variable-delete-confirm"

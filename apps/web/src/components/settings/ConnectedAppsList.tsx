@@ -310,7 +310,7 @@ export default function ConnectedAppsList() {
     <>
     {status.error && <div className="mb-4">{failure(status.error)}</div>}
     <ObjectList<ConnectedApp, never>
-      listId="settings.connectedApps"
+      listId="settings.connected-apps"
       label={t('connectedAppsList.listLabel')}
       object={t('connectedAppsList.object')}
       columns={columns}

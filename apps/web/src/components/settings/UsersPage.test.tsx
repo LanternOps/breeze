@@ -491,6 +491,22 @@ describe('UsersPage — #<userId> hash selects the linked user (#10111)', () => 
     await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
+  it('following the link to the same user again shows that user again, also on the second page', async () => {
+    const crowd = Array.from({ length: 60 }, (_, i) => ({ ...TREVOR, id: `aa-${i}`, name: `Aaron ${i}`, email: `a${i}@example.com` }));
+    fetchMock.mockImplementation(async (url) => jsonResponse({ data: String(url).startsWith('/users') && !String(url).includes('roles') ? [...crowd, DANA] : [] }));
+    window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
+    render(<UsersPage />);
+    await waitFor(() => expect(linked(DANA.id)).toBe(true));
+    expect(window.location.hash).toContain('users.page=2');
+    const scrolled = scrollWithinNearest.mock.calls.length;
+
+    window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(scrollWithinNearest.mock.calls.length).toBe(scrolled + 1));
+    expect(linked(DANA.id)).toBe(true);
+    expect(window.location.hash).toContain('users.page=2');
+  });
+
   it('leaves the search usable after landing on a linked user', async () => {
     window.history.replaceState(null, '', `/settings/users#${DANA.id}`);
     render(<UsersPage />);

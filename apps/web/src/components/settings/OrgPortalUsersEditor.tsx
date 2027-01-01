@@ -483,7 +483,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       )}
 
       <ObjectList<PortalUser, never>
-        listId="organization.portalUsers"
+        listId="organization.portal-users"
         hashPrefix="portal-users"
         label={t('orgPortalUsersEditor.title')}
         object={t('orgPortalUsersEditor.object')}

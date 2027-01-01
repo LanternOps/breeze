@@ -57,7 +57,8 @@ type ApiKeyListProps = {
   refreshToken?: number;
   /** What the page knows newer than the last answer, by key id. */
   changes?: Readonly<Record<string, Partial<ApiKey>>>;
-  onAnswer?: (answer: ApiKeyListAnswer) => void;
+  /** `before`: the changes that were known when this answer was asked for. */
+  onAnswer?: (answer: ApiKeyListAnswer, before: Readonly<Record<string, Partial<ApiKey>>>) => void;
   onView: (apiKey: ApiKey) => void;
   /** Absent for a person who may not change a key. */
   onRotate?: (apiKey: ApiKey) => void;
@@ -96,6 +97,10 @@ const NO_CHANGES: Readonly<Record<string, Partial<ApiKey>>> = {};
 const apiKeyId = (apiKey: ApiKey) => apiKey.id;
 const apiKeyName = (apiKey: ApiKey) => apiKey.name;
 const isActive = (apiKey: ApiKey) => apiKey.status === 'active';
+
+/** The orders the server knows; it refuses a list asked for in another one. */
+const SERVER_SORTS = ['name', 'organization', 'keyPrefix', 'createdAt', 'lastUsedAt', 'expiresAt', 'status'];
+const serverSorts = (key: string) => SERVER_SORTS.includes(key);
 
 /** The query of `GET /api-keys`. */
 function toServerQuery({ filter, search, sort, page, pageSize }: ListQueryState): string {
@@ -153,7 +158,10 @@ export default function ApiKeyList({
   const rowsRef = useRef<ReadonlyMap<string, ApiKey>>(new Map());
   // The rows on screen answer a search or a status: none of them does not mean that there is no key.
   const [narrowed, setNarrowed] = useState(false);
+  const changesRef = useRef(changes);
+  changesRef.current = changes;
   const load = useCallback(async (query: string, signal: AbortSignal) => {
+    const before = changesRef.current;
     const response = await fetchWithAuth(`/api-keys?${query}`, { signal });
     if (response.status === 401) {
       void navigateTo('/login', { replace: true });
@@ -164,7 +172,7 @@ export default function ApiKeyList({
       throw loadErrorFromStatus(response.ok ? 500 : response.status, body ?? { error: t('apiKeysPage.failedToFetchAPIKeys') });
     }
     // A page for an earlier question says nothing about this one.
-    if (!signal.aborted) onAnswer?.({ isAdmin: body.isAdmin ?? false, mcpToolListDefault: body.mcpToolListDefault ?? 'full' });
+    if (!signal.aborted) onAnswer?.({ isAdmin: body.isAdmin ?? false, mcpToolListDefault: body.mcpToolListDefault ?? 'full' }, before);
     const rows: ApiKey[] = body.data ?? body.apiKeys ?? [];
     if (!signal.aborted) {
       rowsRef.current = new Map(rows.map((row) => [row.id, row]));
@@ -290,13 +298,14 @@ export default function ApiKeyList({
     <div className="rounded-lg border bg-card p-4 shadow-xs sm:p-6">
       <h2 className="mb-4 text-lg font-semibold">{t('apiKeyList.aPIKeys')}</h2>
       <ObjectList<ApiKey, string>
-        listId="settings.apiKeys"
+        listId="settings.api-keys"
         label={t('apiKeyList.aPIKeys')}
         object={t('apiKeyList.object')}
         columns={columns}
         defaultColumns={COLUMNS}
         source={source}
         filterState={filterState}
+        sortAllowed={serverSorts}
         refreshToken={refreshToken}
         pageSizes={PAGE_SIZES}
         getRowId={apiKeyId}

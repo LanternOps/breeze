@@ -61,6 +61,7 @@ describe('variables: the shared list', () => {
     await pressVariable('delete', 'key_05');
     await waitFor(() => expect(screen.getByTestId('tenant-variable-delete-confirm')).toHaveAttribute('aria-disabled', 'false'));
     expect(screen.getByTestId('tenant-variable-delete-dialog')).toHaveTextContent('key_05');
+    expect(screen.getByTestId('tenant-variable-delete-confirm')).toHaveTextContent(/^Delete$/);
     fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
     await waitFor(() => expect(shownIds('tenant-variables')).toEqual(['v-10', 'v-9', 'v-8', 'v-7', 'v-6', 'v-4', 'v-3', 'v-2', 'v-1']));
     expect(screen.getByTestId('tenant-variables-filter-search')).toHaveValue('key_');

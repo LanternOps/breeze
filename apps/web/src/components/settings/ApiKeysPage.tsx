@@ -47,10 +47,11 @@ export default function ApiKeysPage() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
 
-  const handleAnswer = useCallback((answer: ApiKeyListAnswer) => {
+  const handleAnswer = useCallback((answer: ApiKeyListAnswer, before: Readonly<Record<string, Partial<ApiKey>>>) => {
     setIsAdmin(answer.isAdmin);
     setMcpToolListDefault(answer.mcpToolListDefault);
-    setChanges({});
+    // A change made while the list was on its way is newer than what the list says.
+    setChanges((known) => Object.fromEntries(Object.entries(known).filter(([id, change]) => change !== before[id])));
   }, []);
 
   const handleCreate = () => {

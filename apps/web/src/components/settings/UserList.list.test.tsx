@@ -90,6 +90,19 @@ describe('a link to one user', () => {
     expect(window.location.hash).toContain('users.page=2');
   });
 
+  it('a link that is followed later keeps the page size the person chose', async () => {
+    const page = (linked: string | null) => <UserList users={many(120)} highlightedUserId={linked} />;
+    const view = render(page(null));
+    fireEvent.change(screen.getByTestId('users-pager-size'), { target: { value: '25' } });
+    expect(shownIds('users')).toHaveLength(25);
+    window.history.replaceState(null, '', '/settings/users#u30');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    view.rerender(page('u30'));
+    await waitFor(() => expect(shownIds('users')).toContain('u30'));
+    expect(shownIds('users')).toHaveLength(25);
+    expect(window.location.hash).toContain('users.size=25');
+  });
+
   it('finds the page in the order the person chose', async () => {
     window.history.replaceState(null, '', '/settings/users#u5&users.sort=name.desc');
     render(<UserList users={many(120)} highlightedUserId="u5" />);

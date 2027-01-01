@@ -102,6 +102,8 @@ type UserListProps = {
    * sets it back when a link is followed again.
    */
   scrolledToUserIdRef?: MutableRefObject<string | null>;
+  /** Counts the links that were followed, so that the same one followed again shows its user again. */
+  linkCount?: number;
   /** Where the person's columns and order are kept: one place for each page with this list. */
   listId?: string;
 };
@@ -172,6 +174,7 @@ export default function UserList({
   linkDevices = true,
   highlightedUserId,
   scrolledToUserIdRef,
+  linkCount = 0,
   listId = 'settings.users',
 }: UserListProps) {
   const { t } = useTranslation('settings');
@@ -211,7 +214,7 @@ export default function UserList({
       [],
     );
     if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
-  }, [highlightedUserId, inOrder, scrolledRef]);
+  }, [highlightedUserId, linkCount, inOrder, scrolledRef]);
 
   const showSiteAccess = users.some(user => user.siteIds !== undefined);
   const showOrgAccess = users.some(user => user.orgAccess !== undefined);
@@ -227,7 +230,7 @@ export default function UserList({
         exportValue: (user) => user.name,
         cell: (user) => (
           <span className="font-medium">
-            {user.id === highlightedUserId ? <LinkedName key={user.id} name={user.name} onShown={showLinkedRow} /> : user.name}
+            {user.id === highlightedUserId ? <LinkedName key={`${user.id} ${linkCount}`} name={user.name} onShown={showLinkedRow} /> : user.name}
           </span>
         ),
       },
@@ -299,7 +302,7 @@ export default function UserList({
       },
     ];
     return all.filter((column) => column !== false);
-  }, [t, showSiteAccess, showOrgAccess, organizations, highlightedUserId, showLinkedRow]);
+  }, [t, showSiteAccess, showOrgAccess, organizations, highlightedUserId, linkCount, showLinkedRow]);
 
   // Drawn here and not from the list's `actions`, which has no links: the mobile devices of a user are a page.
   const renderRowActions = (user: User): ReactNode => {
