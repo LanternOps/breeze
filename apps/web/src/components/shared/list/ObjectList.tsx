@@ -700,7 +700,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   };
 
   const roving = useRovingRows({ rowKeys: drawnRows.map(getRowId), openOnEnter: openRowOnEnter });
-  const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
+  // While another page is read the rows drawn are those before it: "this page" would name the wrong ones.
+  const pageOnItsWay = data.loaded && data.loading;
+  const dimmed = useDelayedFlag(pageOnItsWay, 300);
 
   // A chosen sort is saved to the preferences only once a page has loaded with
   // it, so a sort the server refuses never becomes this user's default.
@@ -822,8 +824,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     reportedForbidden.current = forbidden;
     onForbiddenChangeRef.current?.(forbidden);
   }, [forbidden]);
-  // Ticks do not outlive the access to their rows, also when the rows come back.
-  const ticksRefused = forbidden && selection.selectedCount > 0;
+  // Ticks do not outlive a refusal of their rows, also when the rows come back: no access, or a read that left no rows.
+  const ticksRefused = (forbidden || (data.error?.kind === 'invalid' && !data.loaded)) && selection.selectedCount > 0;
   const { clear: clearTicks } = selection;
   useEffect(() => {
     if (ticksRefused) clearTicks();
@@ -988,7 +990,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           )
         ) : renderBody ? (
           <div className="space-y-3">
-            {drawnSelection && <SelectPageBox selection={drawnSelection} testId={`${testId}-body-select-page`} />}
+            {drawnSelection && <SelectPageBox selection={drawnSelection} disabled={pageOnItsWay} testId={`${testId}-body-select-page`} />}
             {renderBody(
               drawnRows,
               drawnSelection && {
@@ -1013,6 +1015,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             selection={drawnSelection}
             renderRowActions={renderRowActions}
             busy={dimmed}
+            selectPageDisabled={pageOnItsWay}
             rowLayout={rowLayout}
             tbodyRef={roving.tbodyRef}
             onBodyKeyDown={roving.onBodyKeyDown}
@@ -1027,6 +1030,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
                 selection={drawnSelection}
                 renderRowActions={renderRowActions}
                 rowLayout={rowLayout}
+                busy={pageOnItsWay}
                 testId={`${testId}-cards`}
               />
             }

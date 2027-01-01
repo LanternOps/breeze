@@ -402,4 +402,51 @@ describe('a re-read that the server refuses', () => {
     expect(onForbiddenChange.mock.calls).toEqual([[true], [false]]);
     expect(calls).toHaveLength(3);
   });
+
+  it('an answer that no second try can change, as for a site that is gone, does the same', async () => {
+    const { calls, change } = await start();
+    change({ refreshToken: 1 });
+    await fail(calls[1]!, { kind: 'invalid', message: 'This site is not there' } satisfies ListLoadError);
+    expect(screen.getByTestId('pears-state-error')).toHaveTextContent('This site is not there');
+    expect(screen.queryAllByText(/^Pear \d/)).toHaveLength(0);
+    expect(screen.queryByTestId('pears-bulk')).toBeNull();
+    expect(screen.queryByTestId('pears-pager-range')).toBeNull();
+    expect(stale()).toBeNull();
+
+    change({ refreshToken: 2 });
+    expect(calls).toHaveLength(3);
+    await answer(calls[2]!, { rows: pears(3), total: 120 });
+    expect(screen.getByTestId('pears-table-select-p0')).not.toBeChecked();
+    expect(screen.queryByTestId('pears-bulk')).toBeNull();
+  });
+
+  it('the total of the filter before is not taken for the one that was refused first', async () => {
+    const { source, calls } = serverSource();
+    const { change } = renderList({ source, refreshToken: 0 });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    change({ narrowKey: 'ripe', source: { ...source, toServerQuery: (s: ListQueryState) => ({ ...s, search: 'ripe' }) } });
+    await fail(calls[1]!, REFUSAL);
+    change({ refreshToken: 1, narrowKey: 'ripe', source: { ...source, toServerQuery: (s: ListQueryState) => ({ ...s, search: 'ripe' }) } });
+    await answer(calls[2]!, { rows: pears(3), total: null });
+    expect(within(table()).getAllByText(/^Pear \d/)).toHaveLength(3);
+    expect(screen.getByTestId('pears-pager-range')).not.toHaveTextContent('120');
+  });
+});
+
+describe('the box that ticks a whole page', () => {
+  it.each(['pears-table-select-page', 'pears-cards-select-page'])('%s waits while the next page is read: the rows are still those before', async (box) => {
+    const { source, calls } = serverSource();
+    const peel = { id: 'peel', label: 'Peel', surfaces: ['bulk' as const], appliesTo: () => true as const, run: async () => {} };
+    renderList({ source, actions: [peel] });
+    await answer(calls[0]!, { rows: pears(50), total: 120 });
+    expect(screen.getByTestId(box)).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId('pears-pager-next'));
+    expect(calls).toHaveLength(2);
+    expect(screen.getByTestId(box)).toBeDisabled();
+
+    await answer(calls[1]!, { rows: pears(50, 50), total: 120 });
+    fireEvent.click(screen.getByTestId(box));
+    expect(screen.getByTestId('pears-table-select-p50')).toBeChecked();
+  });
 });
