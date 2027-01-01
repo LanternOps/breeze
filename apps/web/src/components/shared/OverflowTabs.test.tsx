@@ -392,6 +392,20 @@ describe('OverflowTabs', () => {
       expect(document.activeElement).toBe(more);
     });
 
+    it('Escape in the open menu does not reach what is around the strip; with the menu closed it does', () => {
+      const onKeyDown = vi.fn();
+      render(<div onKeyDown={onKeyDown}><OverflowTabs tabs={tabs} activeTab="a" onTabChange={() => {}} /></div>);
+      const more = screen.getByRole('button', { name: /more/i });
+      fireEvent.click(more);
+      fireEvent.keyDown(screen.getAllByRole('menuitem')[0], { key: 'Escape' });
+      fireEvent.click(more);
+      fireEvent.keyDown(more, { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(onKeyDown).not.toHaveBeenCalled();
+      fireEvent.keyDown(more, { key: 'Escape' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+    });
+
     it('constrains the menu height to the space below the trigger, not the viewport', () => {
       render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={() => {}} />);
       fireEvent.click(screen.getByRole('button', { name: /more/i }));
