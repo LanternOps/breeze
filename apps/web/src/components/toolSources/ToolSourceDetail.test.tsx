@@ -525,3 +525,117 @@ describe('ToolSourceDetail — a discovery that takes its time', () => {
     expect(screen.getByTestId('tool-source-last-error')).toHaveTextContent('refused');
   });
 });
+
+describe('ToolSourceDetail — after a refusal', () => {
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const TOOL = {
+    id: 't-1', sourceId: 's-1', name: 'get', qualifiedName: 'hudu__get', description: '', annotations: {}, proposedTier: 1, tier: 1,
+    revision: 'r', enabled: true, reviewNeeded: false, removedAt: null, lastError: null, inputSchema: {},
+  };
+  /** The source is on screen, and a discovery reads it every three seconds. */
+  async function discovering() {
+    api.listSourceTools.mockResolvedValue([TOOL]);
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-row-t-1');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await pass(0);
+  }
+  const openEdit = () => {
+    fireEvent.click(screen.getByTestId('tool-source-more'));
+    fireEvent.click(screen.getByTestId('tool-source-edit'));
+  };
+  const refuse = (status: number) => api.getToolSource.mockRejectedValue(new ActionError('no', status));
+
+  it.each([404, 403])('an answer of %i closes the edit form, and a save that comes back late changes nothing', async (status) => {
+    await discovering();
+    openEdit();
+    let saved: (value: unknown) => void = () => {};
+    api.updateToolSource.mockImplementation(() => new Promise((resolve) => { saved = resolve; }));
+    fireEvent.submit(screen.getByLabelText('Display name').closest('form')!);
+    await pass(0);
+    expect(api.updateToolSource).toHaveBeenCalledTimes(1);
+    refuse(status);
+    await pass(3_100);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => saved(source({ name: 'Renamed' })));
+    expect(screen.queryByTestId('tool-source-detail')).toBeNull();
+    expect(screen.getByTestId(status === 404 ? 'tool-source-not-found' : 'tool-source-forbidden')).toBeTruthy();
+  });
+
+  it('closes the test drawer', async () => {
+    await discovering();
+    fireEvent.click(screen.getByTestId('tool-row-t-1-test'));
+    expect(screen.getByTestId('tool-test-drawer')).toBeTruthy();
+    refuse(404);
+    await pass(3_100);
+    expect(screen.queryByTestId('tool-test-drawer')).toBeNull();
+  });
+
+  it('a switch of a tool that is answered late reads nothing again', async () => {
+    await discovering();
+    let saved: (value: unknown) => void = () => {};
+    api.patchSourceTool.mockImplementation(() => new Promise((resolve) => { saved = resolve; }));
+    fireEvent.click(screen.getByTestId('tool-row-t-1-enabled'));
+    await pass(0);
+    expect(api.patchSourceTool).toHaveBeenCalledTimes(1);
+    refuse(403);
+    await pass(3_100);
+    api.getToolSource.mockResolvedValue(source());
+    const reads = api.getToolSource.mock.calls.length;
+    await act(async () => saved({ ...TOOL, enabled: false }));
+    await pass(0);
+    expect(api.getToolSource.mock.calls.length).toBe(reads);
+    expect(screen.getByTestId('tool-source-forbidden')).toBeTruthy();
+  });
+
+  it('ends the wait for a discovery, also when another read was refused and Retry brought the source back', async () => {
+    await discovering();
+    api.patchSourceTool.mockResolvedValue({ ...TOOL, enabled: false });
+    refuse(403);
+    fireEvent.click(screen.getByTestId('tool-row-t-1-enabled'));
+    await pass(0);
+    expect(screen.getByTestId('tool-source-forbidden')).toBeTruthy();
+    api.getToolSource.mockResolvedValue(source());
+    fireEvent.click(screen.getByTestId('tool-source-forbidden-retry'));
+    await pass(0);
+    expect(screen.getByTestId('tool-source-rediscover')).not.toHaveAttribute('aria-busy');
+    const reads = api.getToolSource.mock.calls.length;
+    await pass(61_000);
+    expect(api.getToolSource.mock.calls.length).toBe(reads);
+    expect(screen.queryByTestId('tool-source-still-discovering')).toBeNull();
+  });
+
+  it('a discovery that is queued after the refusal is not waited for', async () => {
+    api.listSourceTools.mockResolvedValue([TOOL]);
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-row-t-1');
+    vi.useFakeTimers();
+    let queued: (value: unknown) => void = () => {};
+    api.discoverToolSource.mockImplementation(() => new Promise((resolve) => { queued = resolve; }));
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    api.patchSourceTool.mockResolvedValue({ ...TOOL, enabled: false });
+    refuse(404);
+    fireEvent.click(screen.getByTestId('tool-row-t-1-enabled'));
+    await pass(0);
+    expect(screen.getByTestId('tool-source-not-found')).toBeTruthy();
+    const reads = api.getToolSource.mock.calls.length;
+    await act(async () => queued(undefined));
+    await pass(61_000);
+    expect(api.getToolSource.mock.calls.length).toBe(reads);
+  });
+});
+
+it('reads out that a source went into error, and says nothing when it is first shown', async () => {
+  render(<ToolSourceDetail sourceId="s-1" />);
+  await screen.findByTestId('tool-source-detail');
+  expect(document.querySelector('[data-status-change]')).toBeEmptyDOMElement();
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  api.getToolSource.mockResolvedValue(source({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T02:00:00.000Z' }));
+  await act(() => vi.advanceTimersByTimeAsync(3_100));
+  expect(document.querySelector('[data-status-change]')!.textContent).toBe(
+    screen.getByTestId('tool-source-status-error').lastChild!.textContent,
+  );
+});

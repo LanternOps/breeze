@@ -59,7 +59,12 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
   const reads = useRef(0);
   const sourceFrom = useRef(0);
   const toolsFrom = useRef(0);
+  // The server refused the source: only Retry reads it again, and a late answer of a save changes nothing.
+  const refused = useRef(false);
+  // The discovery that is waited for; a refusal ends the wait.
+  const wait = useRef(0);
   const updateTools = useCallback((change: (tools: ToolSourceToolDto[]) => ToolSourceToolDto[]) => {
+    if (refused.current) return;
     toolsFrom.current = reads.current;
     setTools(change);
   }, []);
@@ -72,8 +77,8 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
     return () => { mounted.current = false; };
   }, []);
 
-  /** The source as the server has it now; `refused` when it answered that it is gone or not for this person; null without an answer. */
-  const load = useCallback(async (): Promise<ToolSourceDto | 'refused' | null> => {
+  /** The source as the server has it now; null when it was refused or there was no answer. */
+  const load = useCallback(async (): Promise<ToolSourceDto | null> => {
     const read = ++reads.current;
     try {
       const [loadedSource, loadedTools] = await Promise.all([
@@ -83,6 +88,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       if (!mounted.current) return loadedSource;
       if (read > sourceFrom.current) {
         sourceFrom.current = read;
+        refused.current = false;
         setSource(loadedSource);
         setStatus('ready');
         setRefreshFailed(false);
@@ -96,15 +102,21 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       const failure = loadErrorFromThrown(err);
       // Nothing to say of an ended session (the auth redirect is on its way), nor of a read that a newer one overtook.
       if (!failure || !mounted.current || read < sourceFrom.current) return null;
-      const refused = failure.kind === 'notFound' || failure.kind === 'forbidden';
-      if (refused) {
+      const isRefusal = failure.kind === 'notFound' || failure.kind === 'forbidden';
+      if (isRefusal) {
         sourceFrom.current = read;
+        refused.current = true;
+        wait.current += 1;
         setSource(null);
+        setEditing(null);
+        setTesting(null);
+        setDiscovering(false);
+        setPendingSince(null);
       }
       // One failed read must not take away a page that is already there.
-      setStatus((now) => (now === 'ready' && !refused ? now : failure));
-      setRefreshFailed(!refused);
-      return refused ? 'refused' : null;
+      setStatus((now) => (now === 'ready' && !isRefusal ? now : failure));
+      setRefreshFailed(!isRefusal);
+      return null;
     }
   }, [sourceId]);
 
@@ -120,6 +132,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
   const rediscover = async () => {
     if (!source) return;
     const before = source;
+    const mine = ++wait.current;
     setPendingSince(null);
     try {
       const result = await runClientAction(() => discoverToolSource(fetchWithAuth, sourceId), {
@@ -134,18 +147,16 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
       handleActionError(err, t('toasts.discoveryFailed'));
       return;
     }
+    if (mine !== wait.current) return;
     // Poll for up to ~60s. Bounded on purpose: a job that never ends would
     // otherwise keep the poll going for the life of the tab.
     setDiscovering(true);
     let ended = false;
     for (let attempt = 0; attempt < 20; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 3000));
-      if (!mounted.current) return;
+      if (!mounted.current || mine !== wait.current) return;
       const refreshed = await load();
-      if (refreshed === 'refused') {
-        setDiscovering(false);
-        return;
-      }
+      if (mine !== wait.current) return;
       ended = refreshed !== null && discoveryEnded(before, refreshed);
       if (ended) break;
     }
@@ -258,7 +269,9 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
                 tools={tools}
                 canChange={mayChange(record)}
                 updateTools={updateTools}
-                onChanged={() => void load()}
+                onChanged={() => {
+                  if (!refused.current) void load();
+                }}
                 onTest={(tool) => setTesting(tool)}
               />
             </section>
@@ -274,6 +287,7 @@ function ToolSourceRecord({ sourceId }: { sourceId: string }) {
             source={editing}
             onCancel={() => setEditing(null)}
             onSaved={(saved) => {
+              if (refused.current) return;
               sourceFrom.current = reads.current;
               setSource(saved);
               setStatus('ready');
