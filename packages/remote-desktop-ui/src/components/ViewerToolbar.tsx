@@ -1060,11 +1060,11 @@ export default function ViewerToolbar({
         )}
 
         {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
-            there, so that a screen reader hears of the text. */}
+            there and never `hidden`, so that a screen reader hears of the text. */}
         <span
           role="status"
           data-testid="input-notice"
-          className={`${notice} text-red-300 empty:hidden`}
+          className={`${notice} text-red-300 empty:sr-only`}
         >
           {pasteNotice}
         </span>
