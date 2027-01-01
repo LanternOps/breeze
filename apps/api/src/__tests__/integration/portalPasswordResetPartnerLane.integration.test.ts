@@ -112,11 +112,16 @@ describe.runIf(!!process.env.DATABASE_URL_APP)('portal password reset resolves t
     await runMailLinkJobs();
     expect(resendSendMock).toHaveBeenCalledTimes(1);
 
-    const sent = resendSendMock.mock.calls[0]![0] as { from: string; headers?: Record<string, string> };
+    const sent = resendSendMock.mock.calls[0]![0] as { from: string; subject: string; html: string; headers?: Record<string, string> };
     // If the organizations read ever escapes its system context, RLS returns
     // zero rows, partnerId becomes null and this is PLATFORM_FROM instead.
     expect(sent.from).toBe(`"Acme Support" <support@${DOMAIN}>`);
     expect(sent.from).not.toBe(PLATFORM_FROM);
     expect(sent.headers?.['X-Breeze-Outbound']).toBe('1');
+    // The names come from the same read: the customer's portal, never Breeze.
+    expect(sent.subject).toBe(`Reset your password for ${org.name}'s portal`);
+    expect(sent.html).toContain(`provided by ${partner.name}`);
+    expect(sent.html).toContain('within 1 hour');
+    expect(sent.html).not.toMatch(/breeze (rmm|account|password)/i);
   });
 });
