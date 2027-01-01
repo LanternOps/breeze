@@ -2026,6 +2026,16 @@
       "noResults": "Eşleşen kuruluş yok.",
       "capNote": "İlk {{count}} eşleşmeleri gösteriliyor — daraltmak için yazmaya devam edin."
     },
+    "listFilter": {
+      "statusAndDates": "Bu liste bir durum ile bir ilk ve bir son düzenleme tarihi alır.",
+      "oneStatus": "Bu liste aynı anda yalnızca tek bir duruma göre filtrelenebilir."
+    },
+    "listObject": {
+      "invoices": "faturalar",
+      "quotes": "teklifler",
+      "contracts": "sözleşmeler"
+    },
+    "askedRecords": "Seçilen kayıtlar",
     "listFooter": {
       "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
       "shownOnly": "{{shown}} kayıt gösteriliyor",
@@ -2588,21 +2598,14 @@
     },
     "empty": {
       "description": "Faturalandırılmamış zamanları ve parçaları bir taslakta birleştirin veya boş bir fatura başlatın.",
-      "filtered": "Bu filtrelerle eşleşen fatura yok.",
       "title": "Henüz fatura yok"
     },
     "errors": {
-      "loadInvoices": "Faturalar yüklenemedi",
       "loadOrganizations": "Kuruluşlar yüklenemedi.",
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "allStatuses": "Tüm durumlar",
-      "issuedFrom": "Gönderen:",
-      "issuedTo": "Verildi",
-      "searchAria": "Faturaları arayın",
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-      "statusAria": "Duruma göre filtrele"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2620,12 +2623,9 @@
       "due": "Vadesi geldi",
       "issued": "Verildi",
       "number": "Numara",
-      "selectAll": "Tüm faturaları seç",
-      "selectInvoice": "Faturayı seçin {{invoice}}",
       "total": "Toplam"
     },
     "title": "Faturalar",
-    "tryAgain": "Tekrar deneyin",
     "exportBillables": "Faturalandırılabilirleri dışa aktar",
     "exportBillablesDialogTitle": "Faturalandırılabilirleri dışa aktar"
   },

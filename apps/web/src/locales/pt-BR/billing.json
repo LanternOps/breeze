@@ -2026,6 +2026,16 @@
       "noResults": "Nenhuma organização correspondente.",
       "capNote": "Mostrando as primeiras {{count}} correspondências — continue digitando para refinar."
     },
+    "listFilter": {
+      "statusAndDates": "Esta lista aceita um status e uma primeira e uma última data de emissão.",
+      "oneStatus": "Esta lista só pode ser filtrada por um status de cada vez."
+    },
+    "listObject": {
+      "invoices": "faturas",
+      "quotes": "cotações",
+      "contracts": "contratos"
+    },
+    "askedRecords": "Registros selecionados",
     "listFooter": {
       "shown": "Mostrando {{shown}} de {{total}}",
       "shownOnly": "Mostrando {{shown}}",
@@ -2588,21 +2598,14 @@
     },
     "empty": {
       "description": "Monte horas e peças não faturadas em um rascunho ou inicie uma fatura em branco.",
-      "filtered": "Nenhuma fatura corresponde a estes filtros.",
       "title": "Nenhuma fatura ainda"
     },
     "errors": {
-      "loadInvoices": "Falha ao carregar faturas",
       "loadOrganizations": "Falha ao carregar organizações.",
       "loadSites": "Falha ao carregar sites."
     },
     "filters": {
-      "allStatuses": "Todos os status",
-      "issuedFrom": "Emitida a partir de",
-      "issuedTo": "Emitida até",
-      "searchAria": "Buscar faturas",
-      "searchPlaceholder": "Buscar número ou organização",
-      "statusAria": "Filtrar por status"
+      "searchPlaceholder": "Buscar número ou organização"
     },
     "newInvoice": "Nova fatura",
     "stats": {
@@ -2620,12 +2623,9 @@
       "due": "Vencimento",
       "issued": "Emitida",
       "number": "Número",
-      "selectAll": "Selecionar todas as faturas",
-      "selectInvoice": "Selecionar fatura {{invoice}}",
       "total": "Total"
     },
     "title": "Faturas",
-    "tryAgain": "Tentar novamente",
     "exportBillables": "Exportar itens faturáveis",
     "exportBillablesDialogTitle": "Exportar itens faturáveis"
   },

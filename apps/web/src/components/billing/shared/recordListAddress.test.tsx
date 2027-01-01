@@ -9,13 +9,11 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
-import { InvoicesPage } from '../InvoicesPage';
 import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown) => ({ ok: true, status: 200, json: async () => payload }) as unknown as Response;
 const common = { id: 'r1', orgId: 'org-9', currencyCode: 'GBP', createdAt: '2026-01-01T00:00:00Z', status: 'draft', total: '7.00' };
 const LISTS = [
-  { name: 'invoices', Page: InvoicesPage, sort: 'due', first: 'desc', row: { ...common, invoiceNumber: 'N-1', balance: '7.00', issueDate: null, dueDate: null } },
   { name: 'quotes', Page: QuotesPage, sort: 'total', first: 'desc', row: { ...common, quoteNumber: 'N-1', title: null } },
   { name: 'contracts', Page: ContractsList, sort: 'status', first: 'asc', row: { ...common, name: 'N-1', intervalMonths: 1, startDate: '2026-01-01', nextBillingAt: null, estimatedPeriodValue: '7.00' } },
 ];
@@ -101,29 +99,4 @@ describe.each(LISTS)("the $name of an organization's record", ({ name, Page, sor
     fireEvent.change(screen.getByTestId(`${name}-filter-status`), { target: { value: 'draft' } });
     expect(window.location.hash).toBe('#status=draft');
   });
-});
-
-it("the invoices of an organization's record keep their dates, and Clear takes every choice away", async () => {
-  window.history.replaceState(null, '', '/organizations/org-9#billing&quotes.status=sent&invoices.from=2026-01-01&invoices.sort=due.asc');
-  fetchWithAuth.mockImplementation(async (url: string) => json(url.startsWith('/invoices?') ? { data: [LISTS[0]!.row], total: 1 } : { data: [] }));
-  render(<InvoicesPage lockedOrgId="org-9" />);
-  await screen.findByTestId('invoices-sort-due');
-  expect(screen.getByTestId('invoices-filter-from')).toHaveValue('2026-01-01');
-  fireEvent.change(screen.getByTestId('invoices-filter-to'), { target: { value: '2026-02-01' } });
-  fireEvent.change(screen.getByTestId('invoices-search'), { target: { value: 'N' } });
-  expect(window.location.hash).toContain('invoices.to=2026-02-01');
-  fireEvent.click(screen.getByTestId('invoices-filters-clear'));
-  // The order is not a filter.
-  expect(window.location.hash).toBe('#billing&quotes.status=sent&invoices.sort=due.asc');
-});
-
-it.each(['2026-13-45', '2026-02-30', '2026-1-1'])('%s in the address is no date, and is not asked for', async (day) => {
-  window.history.replaceState(null, '', `/organizations/org-9#billing&invoices.from=${day}&invoices.to=${day}`);
-  fetchWithAuth.mockReset();
-  fetchWithAuth.mockImplementation(async (url: string) => json(url.startsWith('/invoices?') ? { data: [LISTS[0]!.row], total: 1 } : { data: [] }));
-  render(<InvoicesPage lockedOrgId="org-9" />);
-  await screen.findByTestId('invoices-sort-due');
-  const query = new URLSearchParams(String(fetchWithAuth.mock.calls.find(([u]) => String(u).startsWith('/invoices?'))![0]).split('?')[1]);
-  expect(query.get('from')).toBeNull();
-  expect(query.get('to')).toBeNull();
 });

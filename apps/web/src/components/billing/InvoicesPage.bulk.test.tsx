@@ -122,9 +122,9 @@ describe('InvoicesPage bulk actions', () => {
     });
     const ask = async () => {
       render(<InvoicesPage />);
-      await screen.findByTestId(`invoices-row-${I1}`);
-      fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
-      fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+      await screen.findByTestId(`invoices-table-row-${I1}`);
+      fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
+      fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
       fireEvent.click(screen.getByTestId('invoices-bulk-action-issue'));
       return screen.findByTestId('invoices-bulk-issue-question');
     };
@@ -153,8 +153,8 @@ describe('InvoicesPage bulk actions', () => {
     it('sends the invoices that the question named, also when the selection changed behind it', async () => {
       await ask();
       answer(async () => json({ data: { total: 2, succeeded: 2, skipped: 0, failed: 0, skippedReasons: {} } }));
-      fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
-      expect(screen.getByTestId(`invoices-select-${I2}`)).not.toBeChecked();
+      fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
+      expect(screen.getByTestId(`invoices-table-select-${I2}`)).not.toBeChecked();
       fireEvent.click(screen.getByTestId('invoices-bulk-issue-confirm'));
       await waitFor(() => expect(posts()).toHaveLength(1));
       expect(JSON.parse(posts()[0]![1].body).ids.sort()).toEqual([I1, I2].sort());
@@ -174,10 +174,10 @@ describe('InvoicesPage bulk actions', () => {
 
   it('selects rows and posts ids to /invoices/bulk-delete', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
-    fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
 
     // Wire bulk-delete response and subsequent refetch.
     fetchWithAuth.mockImplementation((url: string) => {
@@ -204,9 +204,9 @@ describe('InvoicesPage bulk actions', () => {
 
   it('opens void dialog, fills reason, and posts to /invoices/bulk-void', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     fireEvent.click(screen.getByTestId('invoices-bulk-action-void'));
 
@@ -247,9 +247,9 @@ describe('InvoicesPage bulk actions', () => {
 
   it('keeps void dialog open and preserves reason when bulk-void fails', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
     fireEvent.click(screen.getByTestId('invoices-bulk-action-void'));
 
     await screen.findByTestId('invoices-bulk-void-dialog');
@@ -283,13 +283,13 @@ describe('InvoicesPage bulk actions', () => {
 
   it('bulk "Push to QuickBooks" posts the selected ids and reports enqueued/skipped', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
     // Hidden until something is selected (BulkActionBar only renders with a count).
     expect(screen.queryByTestId('invoices-bulk-action-quickbooks')).toBeNull();
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
-    fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
 
     fetchWithAuth.mockImplementation((url: string) => {
       if (String(url).includes('/accounting/quickbooks/invoices/push-bulk'))
@@ -323,9 +323,9 @@ describe('InvoicesPage bulk actions', () => {
   it('hides the QuickBooks bulk push without invoices:write', async () => {
     canFn = (resource, action) => !(resource === 'invoices' && action === 'write');
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     expect(screen.queryByTestId('invoices-bulk-action-quickbooks')).toBeNull();
     // Control: a non-write action is still offered, so the assertion above is
@@ -335,10 +335,10 @@ describe('InvoicesPage bulk actions', () => {
 
   it('surfaces enqueued, skipped AND failed when some enqueues fail', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
-    fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
 
     // `failed` counts invoices whose enqueue threw (Redis outage). Reporting
     // them as queued would promise a push that will never happen.
@@ -361,10 +361,10 @@ describe('InvoicesPage bulk actions', () => {
 
   it('keeps the skipped-only warning when nothing failed to queue', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
-    fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I2}`));
 
     wirePushBulk({ enqueued: 1, skipped: 2, failed: 0 });
 
@@ -379,9 +379,9 @@ describe('InvoicesPage bulk actions', () => {
 
   it('treats an absent failed count as zero rather than rendering undefined', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     // Older/unexpected body shape: no `failed` key at all.
     wirePushBulk({ enqueued: 1, skipped: 0 });
@@ -396,9 +396,9 @@ describe('InvoicesPage bulk actions', () => {
     // The API gates push-bulk on partner scope, so an org token can only 403.
     authTokens = { accessToken: tokenForScope('organization') };
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     expect(screen.queryByTestId('invoices-bulk-action-quickbooks')).toBeNull();
     // Control: the other `invoices:write` action is still offered, so this is
@@ -409,9 +409,9 @@ describe('InvoicesPage bulk actions', () => {
   it('offers the QuickBooks bulk push for a partner-scoped session', async () => {
     authTokens = { accessToken: tokenForScope('partner') };
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     expect(await screen.findByTestId('invoices-bulk-action-quickbooks')).toBeInTheDocument();
   });
@@ -421,9 +421,9 @@ describe('InvoicesPage bulk actions', () => {
     // denied — fall through to the server rather than hiding the action.
     authTokens = null;
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     expect(await screen.findByTestId('invoices-bulk-action-quickbooks')).toBeInTheDocument();
   });
@@ -439,10 +439,10 @@ describe('InvoicesPage bulk actions', () => {
   ])('hides the bulk push with %s', async (_label, body) => {
     providersBody = body;
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
     await settleProvidersResponse();
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     expect(screen.queryByTestId('invoices-bulk-action-quickbooks')).toBeNull();
     expect(screen.queryByTestId('invoices-bulk-action-xero')).toBeNull();
@@ -455,10 +455,10 @@ describe('InvoicesPage bulk actions', () => {
   // absence after that settle is the provider answer, not a race.
   it('offers the bulk push after the same settle when a push-capable connection exists', async () => {
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
+    await screen.findByTestId(`invoices-table-row-${I1}`);
     await settleProvidersResponse();
 
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     expect(screen.getByTestId('invoices-bulk-action-quickbooks')).toBeInTheDocument();
   });
@@ -476,8 +476,8 @@ describe('InvoicesPage bulk actions', () => {
       return Promise.resolve(json({}, 404));
     });
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    await screen.findByTestId(`invoices-table-row-${I1}`);
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     fireEvent.click(await screen.findByTestId('invoices-bulk-action-xero'));
 
@@ -492,8 +492,8 @@ describe('InvoicesPage bulk actions', () => {
   it('surfaces a 429 rate_limited bulk push with the server text, not the generic fallback', async () => {
     const serverText = 'QuickBooks is rate limiting requests. Try again in a minute.';
     render(<InvoicesPage />);
-    await screen.findByTestId(`invoices-row-${I1}`);
-    fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+    await screen.findByTestId(`invoices-table-row-${I1}`);
+    fireEvent.click(screen.getByTestId(`invoices-table-select-${I1}`));
 
     fetchWithAuth.mockImplementation((url: string) => {
       if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));

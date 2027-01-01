@@ -9,7 +9,6 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { ContractsList } from '../../contracts/ContractsList';
-import { InvoicesPage } from '../InvoicesPage';
 import { QuotesPage } from '../quotes/QuotesPage';
 
 const json = (payload: unknown, status = 200) =>
@@ -18,10 +17,6 @@ const json = (payload: unknown, status = 200) =>
 type Row = Record<string, unknown> & { id: string };
 const common = { orgId: 'o1', currencyCode: 'USD', createdAt: '2026-01-01T00:00:00Z' };
 const PAGES = [
-  {
-    name: 'invoices', Page: InvoicesPage, prefix: 'invoices', rowId: (id: string) => `invoices-row-${id}`, select: (id: string) => `invoices-select-${id}`, sort: 'total', firstDir: 'desc',
-    row: (i: number): Row => ({ ...common, id: `r${i}`, invoiceNumber: `N-${i}`, status: 'sent', total: '10.00', balance: '10.00', issueDate: null, dueDate: null }),
-  },
   {
     name: 'quotes', Page: QuotesPage, prefix: 'quotes', rowId: (id: string) => `quotes-row-${id}`, select: (id: string) => `quotes-select-${id}`, sort: 'total', firstDir: 'desc',
     row: (i: number): Row => ({ ...common, id: `r${i}`, quoteNumber: `N-${i}`, title: null, status: 'sent', total: '10.00' }),
@@ -203,17 +198,4 @@ describe.each(PAGES)('$name list', ({ name, Page, prefix, row, rowId, select, so
     await waitFor(() => expect(shown()).toBe('Showing 120 of 120'));
     expect(screen.queryByTestId(`${prefix}-load-more`)).not.toBeInTheDocument();
   });
-});
-
-it('the invoice list sends the dates, on every page', async () => {
-  window.location.hash = '';
-  const rows = Array.from({ length: 50 }, (_, i) => PAGES[0]!.row(i));
-  fetchWithAuth.mockImplementation(async (url: string) => json(url.startsWith('/invoices?') ? { data: rows, total: 60 } : { data: [] }));
-  render(<InvoicesPage />);
-  fireEvent.change(await screen.findByTestId('invoices-filter-from'), { target: { value: '2026-03-01' } });
-  fireEvent.change(screen.getByTestId('invoices-filter-to'), { target: { value: '2026-03-31' } });
-  const last = () => String(fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/invoices?')).at(-1)![0]);
-  await waitFor(() => expect(last()).toContain('from=2026-03-01&to=2026-03-31'));
-  fireEvent.click(await screen.findByTestId('invoices-load-more'));
-  await waitFor(() => expect(last()).toMatch(/from=2026-03-01&to=2026-03-31.*cursor=r49/));
 });

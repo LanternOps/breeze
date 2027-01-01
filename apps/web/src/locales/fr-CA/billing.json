@@ -2026,6 +2026,16 @@
       "noResults": "Aucune organisation correspondante.",
       "capNote": "Affichage des {{count}} premières correspondances — continuez à taper pour affiner."
     },
+    "listFilter": {
+      "statusAndDates": "Cette liste accepte un seul statut, ainsi qu'une première et une dernière date d'émission.",
+      "oneStatus": "Cette liste ne peut être filtrée que par un statut à la fois."
+    },
+    "listObject": {
+      "invoices": "factures",
+      "quotes": "devis",
+      "contracts": "contrats"
+    },
+    "askedRecords": "Éléments sélectionnés",
     "listFooter": {
       "shown": "{{shown}} sur {{total}} affichés",
       "shownOnly": "{{shown}} affichés",
@@ -2588,21 +2598,14 @@
     },
     "empty": {
       "description": "Assemblez le temps et les pièces non facturés dans un brouillon ou démarrez une facture vierge.",
-      "filtered": "Aucune facture ne correspond à ces filtres.",
       "title": "Aucune facture pour le moment"
     },
     "errors": {
-      "loadInvoices": "Impossible de charger les factures",
       "loadOrganizations": "Impossible de charger les organisations.",
       "loadSites": "Impossible de charger les sites."
     },
     "filters": {
-      "allStatuses": "Tous les statuts",
-      "issuedFrom": "Émise depuis le",
-      "issuedTo": "Émise jusqu’au",
-      "searchAria": "Rechercher des factures",
-      "searchPlaceholder": "Rechercher par numéro ou org.",
-      "statusAria": "Filtrer par statut"
+      "searchPlaceholder": "Rechercher par numéro ou org."
     },
     "newInvoice": "Nouvelle facture",
     "stats": {
@@ -2620,12 +2623,9 @@
       "due": "Échéance",
       "issued": "Émise",
       "number": "Numéro",
-      "selectAll": "Sélectionner toutes les factures",
-      "selectInvoice": "Sélectionner la facture {{invoice}}",
       "total": "Total"
     },
     "title": "Factures",
-    "tryAgain": "Réessayer",
     "exportBillables": "Exporter les éléments facturables",
     "exportBillablesDialogTitle": "Exporter les éléments facturables"
   },

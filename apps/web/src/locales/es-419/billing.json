@@ -2026,6 +2026,16 @@
       "noResults": "No hay organizaciones que coincidan.",
       "capNote": "Se muestran las primeras {{count}} coincidencias: sigue escribiendo para acotar."
     },
+    "listFilter": {
+      "statusAndDates": "Esta lista admite un estado, y una primera y una última fecha de emisión.",
+      "oneStatus": "Esta lista solo se puede filtrar por un estado a la vez."
+    },
+    "listObject": {
+      "invoices": "facturas",
+      "quotes": "cotizaciones",
+      "contracts": "contratos"
+    },
+    "askedRecords": "Registros seleccionados",
     "listFooter": {
       "shown": "Se muestran {{shown}} de {{total}}",
       "shownOnly": "Se muestran {{shown}}",
@@ -2588,21 +2598,14 @@
     },
     "empty": {
       "description": "Reúna el tiempo y las piezas no facturados en un borrador o inicie una factura en blanco.",
-      "filtered": "Ninguna factura coincide con estos filtros.",
       "title": "Aún no hay facturas"
     },
     "errors": {
-      "loadInvoices": "No se pudieron cargar las facturas",
       "loadOrganizations": "No se pudieron cargar las organizaciones.",
       "loadSites": "No se pudieron cargar los sitios."
     },
     "filters": {
-      "allStatuses": "Todos los estados",
-      "issuedFrom": "Emitido desde",
-      "issuedTo": "Emitido a",
-      "searchAria": "Buscar facturas",
-      "searchPlaceholder": "Buscar número u organización",
-      "statusAria": "Filtrar por estado"
+      "searchPlaceholder": "Buscar número u organización"
     },
     "newInvoice": "Nueva factura",
     "stats": {
@@ -2620,12 +2623,9 @@
       "due": "Pendiente",
       "issued": "Emitido",
       "number": "Número",
-      "selectAll": "Seleccionar todas las facturas",
-      "selectInvoice": "Seleccionar factura {{invoice}}",
       "total": "Total"
     },
     "title": "Facturas",
-    "tryAgain": "Intentar otra vez",
     "exportBillables": "Exportar facturables",
     "exportBillablesDialogTitle": "Exportar facturables"
   },

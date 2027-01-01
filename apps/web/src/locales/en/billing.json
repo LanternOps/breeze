@@ -2026,6 +2026,16 @@
       "noResults": "No matching organizations.",
       "capNote": "Showing the first {{count}} matches — keep typing to narrow."
     },
+    "listFilter": {
+      "statusAndDates": "This list takes one status, and one first and one last issue date.",
+      "oneStatus": "This list can only be filtered by one status at a time."
+    },
+    "listObject": {
+      "invoices": "invoices",
+      "quotes": "quotes",
+      "contracts": "contracts"
+    },
+    "askedRecords": "Selected records",
     "listFooter": {
       "shown": "Showing {{shown}} of {{total}}",
       "shownOnly": "Showing {{shown}}",
@@ -2588,21 +2598,14 @@
     },
     "empty": {
       "description": "Assemble unbilled time and parts into a draft, or start a blank invoice.",
-      "filtered": "No invoices match these filters.",
       "title": "No invoices yet"
     },
     "errors": {
-      "loadInvoices": "Failed to load invoices",
       "loadOrganizations": "Failed to load organizations.",
       "loadSites": "Failed to load sites."
     },
     "filters": {
-      "allStatuses": "All statuses",
-      "issuedFrom": "Issued from",
-      "issuedTo": "Issued to",
-      "searchAria": "Search invoices",
-      "searchPlaceholder": "Search number or org",
-      "statusAria": "Filter by status"
+      "searchPlaceholder": "Search number or org"
     },
     "newInvoice": "New invoice",
     "stats": {
@@ -2620,12 +2623,9 @@
       "due": "Due",
       "issued": "Issued",
       "number": "Number",
-      "selectAll": "Select all invoices",
-      "selectInvoice": "Select invoice {{invoice}}",
       "total": "Total"
     },
     "title": "Invoices",
-    "tryAgain": "Try again",
     "exportBillables": "Export billables",
     "exportBillablesDialogTitle": "Export billables"
   },

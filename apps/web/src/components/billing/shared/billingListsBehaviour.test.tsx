@@ -28,7 +28,7 @@ const contract = (id: string, over: object) => ({ ...common, id, name: `Contract
 const LISTS = [
   {
     name: 'invoices', Page: InvoicesPage,
-    table: 'invoices-table', row: (id: string) => `invoices-row-${id}`, select: (id: string) => `invoices-select-${id}`, link: (id: string) => `invoices-row-link-${id}`,
+    table: 'invoices-table', row: (id: string) => `invoices-table-row-${id}`, select: (id: string) => `invoices-table-select-${id}`, link: (id: string) => `invoices-row-link-${id}`,
     record: '/billing/invoices/',
     statuses: ['draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void', 'refunded'],
     columns: ['Number', 'Organization', 'Issued', 'Due', 'Total', 'Balance', 'Status'],
