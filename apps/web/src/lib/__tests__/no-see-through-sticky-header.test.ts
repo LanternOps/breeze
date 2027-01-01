@@ -21,10 +21,14 @@ export function seeThroughStickyHeaders(source: string): string[] {
   const src = stripComments(source);
   const found: string[] = [];
   const check = (classes: string, isHead: boolean) => {
-    const tokens = classes.split(/[\s"'`]+/).map(bare);
-    if (!tokens.includes('sticky') || !tokens.some((t) => /^-?top-/.test(t))) return;
-    if (tokens.some((t) => OPAQUE.test(t))) return;
-    if (isHead || tokens.some((t) => SEE_THROUGH.test(t))) found.push(classes);
+    const tokens = classes.split(/[\s"'`]+/);
+    const sticky = tokens.find((t) => bare(t) === 'sticky');
+    if (sticky === undefined || !tokens.some((t) => /^-?top-/.test(bare(t)))) return;
+    // An opaque colour counts always, or under the variant that makes it sticky; `hover:bg-card` does not.
+    const when = sticky.slice(0, -'sticky'.length);
+    const opaque = tokens.some((t) => OPAQUE.test(t) || (t.startsWith(when) && OPAQUE.test(t.slice(when.length))));
+    // And a see-through one counts under any variant: `bg-card dark:bg-muted/40` is see-through at night.
+    if (tokens.some((t) => SEE_THROUGH.test(bare(t))) || (isHead && !opaque)) found.push(classes);
   };
   // A head written in place, whichever way its class is spelled: no background is see-through too.
   for (const [tag] of src.matchAll(/<(?:thead|th)\b[^>]*>/g)) {
@@ -47,6 +51,9 @@ describe('no-see-through-sticky-header', () => {
     '<thead className="sticky top-0 bg-muted/[0.4]">',
     '<thead className={cn("sticky top-0", "bg-muted/30")}>',
     '<thead className="sticky top-0">',
+    '<thead className="sticky top-0 hover:bg-muted">',
+    '<thead className="sticky top-0 bg-muted/40 dark:bg-card">',
+    '<thead className="sticky top-0 bg-card dark:bg-muted/40">',
     "const HEAD = 'sticky top-0 bg-muted/40';",
     '<div className="sm:sticky sm:top-0 bg-background/95">',
   ])('refuses %s', (source) => expect(seeThroughStickyHeaders(source)).toHaveLength(1));
@@ -55,6 +62,7 @@ describe('no-see-through-sticky-header', () => {
     '<thead className="sticky top-0 bg-muted">',
     '<thead className="sticky top-0 bg-card bg-linear-to-r from-muted/40 to-muted/40">',
     '<thead className={STICKY_TABLE_HEAD}>',
+    '<thead className="sm:sticky sm:top-0 sm:bg-card">',
     '<thead className="bg-muted/40">',
     '<td className="sticky right-0 bg-card">',
     '<nav className="lg:sticky lg:top-6">',

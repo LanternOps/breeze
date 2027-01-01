@@ -1309,7 +1309,7 @@ export default function FileManager({
         >
           {/* Beside the scroll frame: inside it, the hint would scroll away with a long folder. */}
           {isDragging && canUpload && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/10 z-20">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
                 <p className="font-medium">{t('fileManager.dropFiles')}</p>

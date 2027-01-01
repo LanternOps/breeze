@@ -30,7 +30,15 @@ async function takeOver(page: ReactElement, serverClock: Date, browserClock: Dat
   const host = document.createElement('div');
   document.body.append(host);
   vi.useFakeTimers({ toFake: ['Date'], now: serverClock });
-  host.innerHTML = renderToString(page);
+  // No `window` on the server, so that a branch on it is taken the server's way.
+  const browserWindow = globalThis.window;
+  // @ts-expect-error the server has none
+  delete globalThis.window;
+  try {
+    host.innerHTML = renderToString(page);
+  } finally {
+    globalThis.window = browserWindow;
+  }
   const sent = host.textContent;
   vi.setSystemTime(browserClock);
   await act(async () => { root = hydrateRoot(host, page, { onRecoverableError: (e) => errors.push(e) }); });
@@ -54,9 +62,10 @@ it.each([
   expect(host.textContent).toBe(sent);
 });
 
-it('takes over the sign-in form without an error', async () => {
+it('takes over the sign-in island, which waits for its first check, without an error', async () => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-  const { errors } = await takeOver(<LoginPage />, NEW_YEAR, STILL_OLD_YEAR);
+  const { host, errors } = await takeOver(<LoginPage />, NEW_YEAR, STILL_OLD_YEAR);
+  expect(host.querySelector('[data-testid="login-cf-access-check"]')).not.toBeNull();
   expect(errors).toEqual([]);
 });
 
