@@ -8,7 +8,6 @@ interface PasswordStrengthProps {
 const LEVEL_COLORS = [
   'bg-muted',
   'bg-destructive',
-  'bg-warning',
   'bg-primary',
   'bg-success',
 ] as const;
@@ -17,10 +16,7 @@ function strengthScore(password: string): number {
   if (password.length === 0) return 0;
   // A password that the server refuses is never better than weak.
   if (!meetsPasswordRule(password)) return 1;
-  let score = 3;
-  if (/[^A-Za-z0-9]/.test(password)) score++;
-  if (password.length >= 12) score = Math.min(4, score + 1);
-  return Math.min(4, score);
+  return password.length >= 12 || /[^A-Za-z0-9]/.test(password) ? 3 : 2;
 }
 
 export default function PasswordStrength({ password }: PasswordStrengthProps) {
@@ -28,7 +24,6 @@ export default function PasswordStrength({ password }: PasswordStrengthProps) {
   const levels = [
     t('passwordStrength.levels.tooShort', { defaultValue: 'Too short' }),
     t('passwordStrength.levels.weak', { defaultValue: 'Weak' }),
-    t('passwordStrength.levels.fair', { defaultValue: 'Fair' }),
     t('passwordStrength.levels.good', { defaultValue: 'Good' }),
     t('passwordStrength.levels.strong', { defaultValue: 'Strong' }),
   ];
@@ -40,11 +35,11 @@ export default function PasswordStrength({ password }: PasswordStrengthProps) {
         className="flex gap-1"
         role="progressbar"
         aria-valuemin={0}
-        aria-valuemax={4}
+        aria-valuemax={3}
         aria-valuenow={score}
         aria-valuetext={level}
       >
-        {[1, 2, 3, 4].map((segment) => (
+        {[1, 2, 3].map((segment) => (
           <span
             key={segment}
             className={`h-1.5 flex-1 rounded-full transition-colors ${

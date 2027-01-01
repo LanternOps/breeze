@@ -29,13 +29,20 @@ interface InvitePreview {
 }
 
 /** What is known of the invitation. `unchecked`: the server did not say, so the form stays. */
-type InviteState = 'checking' | 'open' | 'unchecked' | 'invalid' | 'accepted';
+type InviteState = 'checking' | 'open' | 'unchecked' | 'invalid' | 'unusable';
 
-/** `apiPreviewInvite` names the status of a refusal only in its text. */
+/** How long the page waits for that before it shows the form with Retry. */
+const CHECK_PATIENCE_MS = 10_000;
+
+/**
+ * `apiPreviewInvite` names the status of a refusal only in its text. 404: no
+ * such link, expired, or used. 410: the account waits for no invitation.
+ * Neither says for sure that this person set a password.
+ */
 function refusedState(error: string | undefined): InviteState {
   const status = /\((\d{3})\)$/.exec(error ?? '')?.[1];
   if (status === '404') return 'invalid';
-  return status === '410' ? 'accepted' : 'unchecked';
+  return status === '410' ? 'unusable' : 'unchecked';
 }
 
 export default function AcceptInvitePage() {
@@ -83,7 +90,10 @@ export default function AcceptInvitePage() {
   useEffect(() => {
     if (tokenState.phase !== 'present') return;
     void checkInvite(tokenState.token);
+    // A late answer still counts.
+    const patience = setTimeout(() => setInvite((known) => (known === 'checking' ? 'unchecked' : known)), CHECK_PATIENCE_MS);
     return () => {
+      clearTimeout(patience);
       checkSeq.current++;
     };
   }, [tokenState, checkInvite]);
@@ -96,6 +106,10 @@ export default function AcceptInvitePage() {
 
     setLoading(true);
     setError(undefined);
+
+    // Accepting uses the link up: a check still under way would call it invalid.
+    checkSeq.current++;
+    setRetrying(false);
 
     try {
       const result = await apiAcceptInvite(tokenState.token, values.password);
@@ -139,10 +153,7 @@ export default function AcceptInvitePage() {
           <StatusIcon variant="error" />
           <h2 className="text-lg font-semibold">{t('acceptInvite.invalid.title', { defaultValue: "This link doesn't work" })}</h2>
           <p className="text-sm text-muted-foreground">
-            {t('acceptInvite.invalid.description', {
-              defaultValue:
-                'The invite link is invalid or has expired. Ask your administrator to send a new invitation.',
-            })}
+            {t('acceptInvite.invalid.description')}
           </p>
         </div>
         <a
@@ -155,13 +166,13 @@ export default function AcceptInvitePage() {
     );
   }
 
-  if (invite === 'accepted') {
+  if (invite === 'unusable') {
     return (
       <div className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         <div className="space-y-2 text-center">
-          <StatusIcon variant="success" />
-          <h2 className="text-lg font-semibold">{t('acceptInvite.accepted.title')}</h2>
-          <p className="text-sm text-muted-foreground">{t('acceptInvite.accepted.description')}</p>
+          <StatusIcon variant="error" />
+          <h2 className="text-lg font-semibold">{t('acceptInvite.unusable.title')}</h2>
+          <p className="text-sm text-muted-foreground">{t('acceptInvite.unusable.description')}</p>
         </div>
         <a
           href="/login"

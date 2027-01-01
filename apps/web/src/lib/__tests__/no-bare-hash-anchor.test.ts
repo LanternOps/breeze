@@ -373,7 +373,6 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/settings/OrgAiBudgetSettings.tsx': 'organization settings link to partner settings',
   'components/settings/OrgRemoteAccessSettings.tsx': 'organization settings link to a site record',
   'components/settings/SettingsCatalog.tsx': 'the settings start page links to the settings pages',
-  'components/settings/UsersPage.tsx': 'the users page links to security settings',
   'components/settings/partnerSettings/InheritanceDrilldown.tsx': 'partner settings link to an organization\'s settings',
   'components/shared/ContactResponsibilitiesCard.tsx': 'a site or device links to its organization\'s record',
   'components/shared/FeatureLock.tsx': 'the plans page, no fragment',

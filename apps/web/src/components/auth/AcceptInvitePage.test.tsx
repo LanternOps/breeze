@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -73,13 +73,16 @@ describe('AcceptInvitePage', () => {
     render(<AcceptInvitePage />);
     expect(await screen.findByRole('heading', { name: "This link doesn't work" })).toBeInTheDocument();
     expect(screen.queryByLabelText('New password')).toBeNull();
+    // The server answers the same for an invitation that the person has accepted.
+    expect(screen.getByText(/was already used\. If you already set your password, sign in\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
   });
 
-  it('says that the invitation was accepted already and leads to the sign-in (410)', async () => {
+  it('says that the invitation can no longer be used and leads to the sign-in, without claiming that a password was set (410)', async () => {
     fetchMock.mockImplementation(async () => answer({ error: 'already_accepted' }, 410));
     render(<AcceptInvitePage />);
-    expect(await screen.findByRole('heading', { name: 'This invitation was already accepted' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'This invitation can no longer be used' })).toBeInTheDocument();
+    expect(screen.getByText('If you already accepted it, sign in. Otherwise, ask your administrator to send a new invitation.')).toBeInTheDocument();
     expect(screen.queryByLabelText('New password')).toBeNull();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   });
@@ -112,7 +115,7 @@ describe('AcceptInvitePage', () => {
 
   it.each([
     [404, "This link doesn't work"],
-    [410, 'This invitation was already accepted'],
+    [410, 'This invitation can no longer be used'],
   ])('looks again when accepting is refused, and replaces the form on %i', async (status, title) => {
     authMocks.apiAcceptInvite.mockResolvedValue({ success: false, error: 'Refused' });
     render(<AcceptInvitePage />);
@@ -130,6 +133,35 @@ describe('AcceptInvitePage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Please try again later.');
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText('New password')).toHaveValue('Password1');
+  });
+
+  it('shows the form with Retry when the answer about the invitation does not come', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(() => new Promise(() => {}));
+      render(<AcceptInvitePage />);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByRole('alert')).toHaveTextContent('Your invitation could not be checked');
+      expect(screen.getByLabelText('New password')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores an older answer about the invitation once the password is sent', async () => {
+    fetchMock.mockImplementationOnce(async () => answer({}, 503));
+    render(<AcceptInvitePage />);
+    await field();
+    let arrive!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    authMocks.apiAcceptInvite.mockResolvedValue({ success: true });
+    await accept();
+    await waitFor(() => expect(authMocks.apiAcceptInvite).toHaveBeenCalled());
+    await act(async () => arrive(answer({}, 404)));
+    expect(screen.queryByRole('heading', { name: "This link doesn't work" })).toBeNull();
   });
 
   it('draws the loading state on the server', () => {
