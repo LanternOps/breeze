@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MissingValue } from '../shared/states';
 import { formatDateTime } from './networkTypes';
-import { approvalStatusConfig, typeConfig, type DiscoveredAssetApprovalStatus, type DiscoveredAssetType } from './DiscoveredAssetList';
+import { approvalStatusConfig, typeConfig, type DiscoveredAssetApprovalStatus, type DiscoveredAssetType } from '../networkAssets/assetTypes';
 
 type State = Record<string, unknown> | null;
 

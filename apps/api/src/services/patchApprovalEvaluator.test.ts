@@ -39,6 +39,8 @@ import {
   THIRD_PARTY_PATCH_SOURCES,
   type ApprovalEvaluationConfig,
   type RingConfig,
+  buildCategoryRuleMap,
+  deferralDaysFor,
 } from './patchApprovalEvaluator';
 import { resolveApprovedPatchesForDevice } from './patchEligibility';
 import { canonicalAppRuleKey } from '@breeze/shared';
@@ -2788,5 +2790,37 @@ describe('decidePatchApproval — a system update with no category from its devi
       .toEqual({ denied: 'awaiting_manual_approval' });
     expect(decidePatchApproval(unrated, ring as never, new Set(), new Map(), auto({ autoApproveUnrated: true }), NOW))
       .toEqual({ approved: 'ring_auto_approve' });
+  });
+});
+
+describe('deferralDaysFor (#15191)', () => {
+  const rules = buildCategoryRuleMap([
+    { category: 'definition', autoApprove: true, deferralDaysOverride: 0 },
+    { category: 'driver', autoApprove: false, deferralDaysOverride: 9 },
+    { category: 'security', autoApprove: true },
+  ]);
+  const ringRule = (over: Record<string, unknown> = {}) => parseRingAutoApprove({
+    enabled: true, severities: ['critical'], deferralDays: 3, thirdPartyApps: true, ...over,
+  });
+  const days = (category: string | null, source = 'microsoft', auto = ringRule()) =>
+    deferralDaysFor({ category, source }, { deferralDays: 7 }, rules, auto);
+
+  it('takes the category rule first, also when it only allows manual approval', () => {
+    expect(days('definitions')).toBe(0);
+    expect(days('driver')).toBe(9);
+    // A rule without its own value takes the ring's, not the auto-approve one.
+    expect(days('security')).toBe(7);
+  });
+
+  it('then the auto-approve value, the third-party one where it is set', () => {
+    expect(days('feature')).toBe(3);
+    expect(days(null)).toBe(3);
+    expect(days('application', 'third_party')).toBe(3);
+    expect(days('application', 'third_party', ringRule({ thirdPartyDeferralDays: 0 }))).toBe(0);
+    expect(days('feature', 'microsoft', ringRule({ thirdPartyDeferralDays: 0 }))).toBe(3);
+  });
+
+  it('then the ring\'s own', () => {
+    expect(days('feature', 'microsoft', parseRingAutoApprove({}))).toBe(7);
   });
 });

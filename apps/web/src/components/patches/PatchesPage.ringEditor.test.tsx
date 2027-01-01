@@ -313,7 +313,7 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     expect(nameInput().value).toBe('Pilot');
     fireEvent.click(await screen.findByTestId('discard-ring-changes-confirm'));
     await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
-    expect(window.location.hash).toBe('#jobs');
+    expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 
   it('asks once before a link to another page, and stays', async () => {
@@ -388,7 +388,7 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     expect(await screen.findByTestId('discard-ring-changes-confirm')).toBeInTheDocument();
     await act(async () => { answer(json({ data: RING })); });
     await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
-    expect(window.location.hash).toBe('#jobs');
+    expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 
   it('is saved as soon as the server says so, also while the rings are read again', async () => {

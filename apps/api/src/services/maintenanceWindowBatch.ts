@@ -23,7 +23,8 @@ import { groupPolicySetRows, type DevicePolicySet, type PolicyAssignmentLevel, t
 import { primeExecutionGroups } from './executionGatedAssignments';
 import { maintenanceWindowStatusOf, resolveMaintenanceConfigForDevice, type MaintenanceWindowStatus } from './featureConfigResolver';
 
-const BATCH_SIZE = 500;
+/** Devices per batch. A caller that batches its own work uses the same size. */
+export const MAINTENANCE_BATCH_SIZE = 500;
 
 /** The assignments that may target the device; `applicableCandidates` applies the resolver's own rule. */
 function targetsOf(h: DeviceHierarchy): Array<[PolicyAssignmentLevel, string]> {
@@ -110,8 +111,8 @@ export async function resolveMaintenanceSettingsForDevices(deviceIds: readonly s
   const out = new Map<string, DeviceMaintenanceSettings>();
   const ids = [...new Set(deviceIds)];
   // Sequential on purpose: the statements share the caller's connection.
-  for (let i = 0; i < ids.length; i += BATCH_SIZE) {
-    const sets = await loadMaintenancePolicySets(await loadDeviceHierarchies(ids.slice(i, i + BATCH_SIZE)));
+  for (let i = 0; i < ids.length; i += MAINTENANCE_BATCH_SIZE) {
+    const sets = await loadMaintenancePolicySets(await loadDeviceHierarchies(ids.slice(i, i + MAINTENANCE_BATCH_SIZE)));
     await primeExecutionGroups(sets);
     for (const policySet of sets) {
       out.set(policySet.deviceId, await resolveMaintenanceConfigForDevice(policySet.deviceId, { hierarchy: policySet.hierarchy, policySet }));

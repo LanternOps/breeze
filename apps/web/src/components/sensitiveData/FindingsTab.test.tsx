@@ -2,9 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import FindingsTab from './FindingsTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -55,6 +56,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 
 describe('FindingsTab select-all (#809)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     vi.clearAllMocks();
     // Initial fetch returns 25 findings (5 .npm + 20 other) in one page.
     fetchMock.mockImplementation(async () =>
@@ -84,7 +86,7 @@ describe('FindingsTab select-all (#809)', () => {
       expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
     });
 
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
+    const searchInput = screen.getByPlaceholderText(/Search the file paths on this page/i);
     fireEvent.change(searchInput, { target: { value: '.npm' } });
 
     const checkboxes = screen.getAllByRole('checkbox');
@@ -103,7 +105,7 @@ describe('FindingsTab select-all (#809)', () => {
       expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
     });
 
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
+    const searchInput = screen.getByPlaceholderText(/Search the file paths on this page/i);
     fireEvent.change(searchInput, { target: { value: '.npm' } });
 
     const headerCheckbox = screen.getAllByRole('checkbox')[0];
@@ -129,7 +131,7 @@ describe('FindingsTab select-all (#809)', () => {
     expect(screen.getByText(/Remediate \(25\)/)).toBeInTheDocument();
 
     // Now type into search — selection should drop to zero.
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
+    const searchInput = screen.getByPlaceholderText(/Search the file paths on this page/i);
     fireEvent.change(searchInput, { target: { value: '.npm' } });
 
     expect(screen.queryByText(/Remediate \(/)).not.toBeInTheDocument();
@@ -145,7 +147,7 @@ describe('FindingsTab select-all (#809)', () => {
       expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
     });
 
-    const searchInput = screen.getByPlaceholderText(/Search file paths/i);
+    const searchInput = screen.getByPlaceholderText(/Search the file paths on this page/i);
     fireEvent.change(searchInput, { target: { value: 'no-such-path-anywhere' } });
 
     expect(

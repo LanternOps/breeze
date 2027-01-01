@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { MAX_DISCOVERY_SUBNET_HOSTS, findOversizedDiscoverySubnet } from '@breeze/shared';
 import TimezoneSelect from '../shared/TimezoneSelect';
+import { useDefaultTimezone } from '../../hooks/useDefaultTimezone';
 import StoredSecretField, { type StoredSecret } from './StoredSecretField';
 
 export type DiscoverySchedule = {
@@ -13,6 +14,7 @@ export type DiscoverySchedule = {
   time: string;
   dayOfWeek?: string;
   dayOfMonth?: string;
+  /** Empty until one is chosen or stored: the site's zone, then the default one, applies. */
   timezone: string;
 };
 
@@ -92,6 +94,7 @@ export type ScanAgentOption = {
 type SiteOption = {
   id: string;
   name: string;
+  timezone?: string;
 };
 
 type DiscoveryProfileFormProps = {
@@ -177,7 +180,7 @@ const defaultValues: DiscoveryProfileFormValues = {
     time: '02:00',
     dayOfWeek: 'Monday',
     dayOfMonth: '1',
-    timezone: 'UTC'
+    timezone: ''
   },
   snmp: {
     version: 'v2c',
@@ -248,6 +251,11 @@ export default function DiscoveryProfileForm({
   const [siteAgentsError, setSiteAgentsError] = useState(false);
   const isSnmpEnabled = formValues.methods.includes('snmp');
   const resolvedSubmitLabel = submitLabel ?? t('discoveryProfileForm.actions.saveProfile');
+  const defaultTimezone = useDefaultTimezone(!formValues.schedule.timezone);
+  // A site that was never given a zone is stored as 'UTC', so that one says nothing.
+  const siteTimezone = sites.find(site => site.id === formValues.siteId)?.timezone;
+  const timezone = formValues.schedule.timezone
+    || (siteTimezone && siteTimezone !== 'UTC' ? siteTimezone : defaultTimezone);
   const originalSiteId = initialValues?.siteId;
   const siteChanged = originalSiteId !== undefined
     && formValues.siteId !== ''
@@ -404,6 +412,7 @@ export default function DiscoveryProfileForm({
 
     onSubmit?.({
       ...formValues,
+      schedule: { ...formValues.schedule, timezone },
       // One that is out of sight again (SNMP switched off, another version) stays as it is stored.
       snmp: { ...snmp, ...Object.fromEntries(secretFields.filter(isBlank).map(field => [field, isOpenedEmpty(field) ? null : ''])) },
       subnets,
@@ -689,7 +698,7 @@ export default function DiscoveryProfileForm({
                     id={`${uid}-timezone`}
                     testId="discovery-profile-timezone"
                     label={t('discoveryProfileForm.fields.timezone')}
-                    value={formValues.schedule.timezone}
+                    value={timezone}
                     onChange={timezone => setFormValues(prev => ({ ...prev, schedule: { ...prev.schedule, timezone } }))}
                   />
                 </div>

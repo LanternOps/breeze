@@ -22,7 +22,7 @@ import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '
 import { assetTypeIcons } from '../discovery/assetTypeIcon';
 import { findWebPages } from '@breeze/shared';
 import { sortPorts } from '../discovery/portCatalog';
-import { typeConfig, approvalStatusConfig } from '../discovery/DiscoveredAssetList';
+import { typeConfig, approvalStatusConfig } from '../networkAssets/assetTypes';
 import type { NetworkDeviceDetailPageProps, Tab } from './networkDevice/types';
 import { latestSighting } from './networkDevice/lastSeen';
 import { useNetworkAsset } from './networkDevice/useNetworkAsset';

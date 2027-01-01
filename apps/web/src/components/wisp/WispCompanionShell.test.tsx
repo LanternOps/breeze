@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({
   pageThreadId: null as string | null,
   showHistory: false,
 }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
 vi.mock('@/stores/aiStore', () => ({
   useAiStore: (sel: (s: Record<string, unknown>) => unknown) =>
     sel({ isOpen: h.panelOpen, wisp: { threadId: 'th-1' }, wispPageThreadId: h.pageThreadId, showHistory: h.showHistory }),

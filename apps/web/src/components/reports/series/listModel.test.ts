@@ -45,7 +45,7 @@ describe('hash grammar', () => {
   });
   it('ignores hashes it does not own', () => {
     expect(parseReportsListHash('')).toBeUndefined();
-    expect(parseReportsListHash('runs')).toBeUndefined();
+    expect(parseReportsListHash('type=nonsense&sort=nonsense')).toEqual({ filter: 'all', seriesId: null });
     expect(parseReportsListHash('series/not-a-uuid')).toBeUndefined();
   });
 });

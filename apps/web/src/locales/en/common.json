@@ -709,23 +709,23 @@
     "reason": "Reason (optional)",
     "revoke": "Revoke",
     "revoked": "Revoked",
-    "revoking": "Revoking…",
+    "never": "Never",
     "errors": {
-      "network": "Network error. Please try again.",
-      "revokeNetwork": "Network error during revoke"
+      "revoke": "The access could not be revoked. Please try again."
     },
     "approval": {
       "title": "Test the approval flow",
-      "description": "Send a sandbox approval push to your own Breeze Mobile devices. Tapping the push will take over your phone with the approval screen for 60 seconds. Approving or denying does not run any real action — it's purely for testing.",
+      "description": "Send a test approval to your own Breeze Mobile phones. Tapping the notification opens the approval screen. Approving or denying does not run any real action: it's purely for testing.",
       "sendTitle": "Send a test approval to your phone",
-      "sendDescription": "We'll deliver a push within a few seconds. The approval expires automatically after 60 seconds if you don't act on it.",
+      "sendDescription": "We hand a notification to the push service. The approval expires on its own after a short time if you don't act on it.",
       "sending": "Sending…",
       "send": "Send test approval to my phone",
-      "sent": "Sent. Check your phone within a few seconds.",
-      "delivered": "Push delivered to {{sent}} of {{count}} registered devices. The approval expires in 60 seconds.",
-      "delivered_one": "Push delivered to {{sent}} of {{count}} registered device. The approval expires in 60 seconds.",
-      "delivered_other": "Push delivered to {{sent}} of {{count}} registered devices. The approval expires in 60 seconds.",
-      "noDevices": "We don't see a registered Breeze Mobile device on your account. Sign in to the app at least once, then try again.",
+      "sent": "Handed to the push service. Check your phone.",
+      "accepted": "The push service accepted {{sent}} of {{count}} notifications to your phones. The approval expires at {{time}}.",
+      "accepted_one": "The push service accepted the notification to your phone. The approval expires at {{time}}.",
+      "accepted_other": "The push service accepted {{sent}} of {{count}} notifications to your phones. The approval expires at {{time}}.",
+      "noDevices": "We found no phone that can receive notifications: no phone is signed in to Breeze Mobile, or notifications are switched off. The test approval is waiting: open the app before {{time}} to see it.",
+      "notPushed": "No push notification could be sent to your phones. Open the Breeze Mobile app before {{time}} to see the test approval.",
       "tip": "Tip: this page is safe to share with App Store reviewers. They can sign in with the provided test account, click the button, and verify the approval takeover end-to-end.",
       "errors": {
         "send": "We could not send a test approval. Please try again."
@@ -744,14 +744,17 @@
       "submitting": "Submitting…",
       "submit": "Request account deletion",
       "received": "Deletion request received",
+      "approved": "Deletion request approved",
+      "approvedDescription": "An administrator approved your request. It can no longer be cancelled, and your account is being deleted.",
       "processedByPrefix": "We've notified an administrator on your organization. Your account will be processed by",
       "reference": "Reference",
       "submitted": "Submitted",
       "processesBy": "Processes by",
       "cancelling": "Cancelling…",
       "cancelRequest": "Cancel deletion request",
+      "cancelled": "Your deletion request was cancelled.",
       "errors": {
-        "load": "Unable to load your account status. Please refresh.",
+        "load": "Unable to load your account status.",
         "submit": "We could not submit your request. Please try again.",
         "cancel": "We could not cancel your request. Please try again."
       }
@@ -761,12 +764,15 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
+      "unknownDevice": "Unknown device",
       "blocked": "Blocked",
       "platform": "Platform",
+      "appVersion": "app {{version}}",
       "lastActive": "Last active",
       "revokeElsewhere": "Revoke from another device",
-      "revokedToast": "Device revoked.",
+      "revokedToast": "{{device}} revoked.",
       "revokeTitle": "Revoke {{device}}?",
       "revokeDescription": "The device's push tokens are wiped immediately and any in-flight approvals will fail. To use the app again you'll need to re-pair from a sign-in.",
       "onlyDeviceTitle": "This is your only trusted device.",
@@ -779,6 +785,7 @@
       "description": "AI clients (Claude.ai, ChatGPT, Cursor, …) you've authorized to act on your behalf. Revoke access at any time — tokens stop working within 10 minutes.",
       "empty": "No connected apps",
       "emptyDescription": "When you authorize a Claude.ai chat, ChatGPT, Cursor, or any other MCP client, it will appear here so you can revoke it later.",
+      "loadFailed": "Your connected apps could not be loaded",
       "authorized": "Authorized",
       "lastUsed": "Last used",
       "lastDecision": "Last decision",
@@ -837,7 +844,7 @@
         "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
-        "noCritical": "none",
+        "noCritical": "no critical",
         "hint": "Click a name to switch · click a page to switch and go there"
       }
     },
@@ -894,12 +901,16 @@
       "searching": "Searching…",
       "startTyping": "Start typing to search across devices, tickets, scripts, alerts, and settings.",
       "noResults": "No results found. Try a different query.",
+      "searchingIdentifiers": "Searching serial numbers and addresses…",
+      "identifiersFailed": "Serial numbers and addresses could not be searched.",
+      "flowsFailed": "Flows could not be searched.",
       "navigationHint": "Use arrows to navigate, Enter to open",
       "closeHint": "Esc to close",
       "sections": {
         "quick-actions": "Quick actions",
         "recent": "Recent",
         "devices": "Devices",
+        "devices-by-identifier": "Devices by address or serial number",
         "scripts": "Scripts",
         "alerts": "Alerts",
         "pages": "Pages",
@@ -907,6 +918,11 @@
         "settings": "Settings",
         "recent-devices": "Recent devices",
         "recent-pages": "Recently visited"
+      },
+      "match": {
+        "serialNumber": "Serial number: {{value}}",
+        "macAddress": "MAC address: {{value}}",
+        "ipAddress": "IP address: {{value}}"
       },
       "actions": {
         "newDevice": "New device",
@@ -2138,6 +2154,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
+          "approvalCheckFailed": "The chosen entries could not be read again, so nothing was approved. Retry.",
           "saveEntryFailed": "Failed to save entry. Retry.",
           "loadTimesheetFailed": "The timesheet could not be loaded.",
           "refreshTimesheetFailed": "The timesheet could not be refreshed. The entries below may be out of date.",
@@ -2147,6 +2164,9 @@
           "bulkSkipped": "{{updated}} updated, {{skipped}} skipped ({{reasons}})",
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
+          "leftOut_one": "{{count}} entry was left out, because it was changed, approved or deleted meanwhile: {{entries}}",
+          "leftOut_other": "{{count}} entries were left out, because they were changed, approved or deleted meanwhile: {{entries}}",
+          "andMore": "{{entries}} and {{count}} more",
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
@@ -2163,6 +2183,24 @@
           "other_other": "{{count}} could not be changed"
         },
         "title": "Timesheet",
+        "views": {
+          "label": "Timesheet views",
+          "week": "Week",
+          "unapproved": "Not approved"
+        },
+        "unapproved": {
+          "intro": "Finished entries that are not approved yet, of every week.",
+          "introOwn": "The finished entries of your own that are not approved yet, of every week.",
+          "allTechnicians": "All technicians",
+          "oneTechnician": "One technician",
+          "count_one": "{{shown}} entry not approved",
+          "count_other": "{{shown}} entries not approved",
+          "selectPage": "Select all entries on this page",
+          "open": "Open in week",
+          "openEntry": "Open in week: {{entry}}",
+          "empty": "No entries wait for approval",
+          "loadFailed": "The entries could not be loaded."
+        },
         "selectTechnician": "Select technician",
         "techniciansFailed": "The technicians could not be loaded.",
         "myTimesheet": "My timesheet",
@@ -2318,126 +2356,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Online",
-          "warning": "Warning",
-          "offline": "Offline",
-          "maintenance": "Maintenance",
-          "unknown": "Unknown"
-        },
-        "errors": {
-          "fetchAssets": "Failed to fetch monitoring assets",
-          "loadDetails": "Failed to load monitoring details",
-          "update": "Failed to update",
-          "disableMonitoring": "Failed to disable monitoring",
-          "communityRequired": "Community string is required for SNMP v1/v2c",
-          "usernameRequired": "Username is required for SNMP v3",
-          "saveSettings": "Failed to save monitoring settings"
-        },
-        "configuredPaused": "Configured (Paused)",
-        "notConfigured": "Not configured",
-        "paused": "Paused",
-        "everyInterval": "every {{interval}}",
-        "lastPolled": "Last polled {{time}}",
-        "configureMonitoring": "Configure monitoring",
         "needsOrgSelection": "Network monitoring assets are scoped to a single organization.",
         "loadingAssets": "Loading monitoring assets...",
-        "showingAllDiscoveredAssets": "Showing all discovered assets",
-        "showingMonitoredAssets": "Showing monitored assets",
         "manageNetworkChecks": "Manage network checks",
-        "summary": {
-          "configured": "Configured",
-          "snmpWarnings": "SNMP Warnings",
-          "shown": "Without filters"
-        },
-        "assets": "Assets",
-        "assetsDescription": "Unified view of SNMP polling and network checks per discovered asset.",
-        "search": "Search name or IP address",
-        "allTypes": "All types",
-        "allStates": "All statuses",
-        "table": {
-          "asset": "Asset",
-          "overall": "Overall",
-          "reachability": "Reachability",
-          "collection": "Collection"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Network checks",
-        "emptyAssets": "No assets found.",
         "emptySite": {
           "allTitle": "No network assets at this site",
           "monitoredHint": "Assets found at this site but not monitored are left out. Show all discovered assets to see them.",
           "monitoredTitle": "No monitored assets at this site"
-        },
-        "lastSeen": "Last seen {{time}}",
-        "activeRatio": "{{active}}/{{total}} active",
-        "loadingDetails": "Loading monitoring details...",
-        "statusLine": "Status: {{status}}",
-        "createManageChecks": "Create and manage checks per asset.",
-        "addNetworkCheck": "Add network check",
-        "openChecks": "Open checks",
-        "snmpPolling": "SNMP Polling",
-        "snmpPollingDescription": "Configure per-asset SNMP polling. Secrets are not shown; leave blank to keep existing values.",
-        "snmpVersion": "SNMP Version",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Polling Interval (seconds)",
-        "communityString": "Community String",
-        "leaveBlankToKeepCurrent": "(leave blank to keep current)",
-        "communityPlaceholder": "public",
-        "username": "Username",
-        "authProtocol": "Auth Protocol",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Auth Password",
-        "leaveBlankToKeep": "Leave blank to keep",
-        "privacyProtocol": "Privacy Protocol",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Privacy Password",
-        "template": "Template",
-        "noTemplate": "No template",
-        "recentSnmpMetrics": "Recent SNMP Metrics",
-        "oid": "OID",
-        "value": "Value",
-        "time": "Time",
-        "disableActiveMonitoring": "Disable active monitoring",
-        "areYouSure": "Are you sure?",
-        "disabling": "Disabling...",
-        "yesDisable": "Yes, disable",
-        "monitoringNotActive": "Monitoring is not active for this asset.",
-        "saving": "Saving...",
-        "reachability": {
-          "responding": "Responding",
-          "notResponding": "Not responding",
-          "unverified": "Unverified",
-          "sources": {
-            "networkCheck": "network check",
-            "probe": "check now",
-            "scan": "scan",
-            "unifi": "UniFi",
-            "snmp": "SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Collecting",
-          "partial": "Partial",
-          "no_template": "No template",
-          "no_agent": "No agent in the site",
-          "failing": "Failing",
-          "paused": "Paused",
-          "never_polled": "Never polled",
-          "not_configured": "Not configured"
         }
       },
       "MonitoringPage": {
@@ -2586,6 +2511,7 @@
         },
         "errors": {
           "loadFailed": "Failed to load finding",
+          "runsFailed": "The latest remediation runs could not be read.",
           "lifecycleFailed": "Failed to update finding"
         },
         "resolutionReasons": {
@@ -2596,6 +2522,20 @@
           "log_correlation": "Log correlation",
           "device_reliability": "Device reliability"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Devices",
+        "metric": "Metric",
+        "pattern": "Pattern",
+        "highestScore": "Highest score",
+        "occurrences": "Occurrences",
+        "belowScore": "Listed below a score of",
+        "sampleOccurrences_one": "{{formatted}} occurrence",
+        "sampleOccurrences_other": "{{formatted}} occurrences",
+        "sampleScore": "score {{score}}",
+        "sampleObserved": "{{observed}} (usual {{usual}})",
+        "examples": "{{shown}} of {{total}} devices as examples",
+        "showRaw": "Show the raw evidence"
       },
       "FixPicker": {
         "title": "Remediate finding",
@@ -2652,6 +2592,7 @@
         "counts": "{{succeeded}} succeeded, {{failed}} failed, {{skipped}} skipped of {{targets}} targeted",
         "polling": "Refreshing while the run is active…",
         "targetsEmpty": "No devices on this run are visible to you.",
+        "wholeResult": "Show the whole result",
         "targetStatuses": {
           "pending": "Pending",
           "queued": "Queued",
@@ -2719,6 +2660,16 @@
         "backToIncidents": "Back to incidents",
         "severity": "Severity",
         "assignedTo": "Assigned to",
+        "sourceFinding": {
+          "heading": "Started by",
+          "s1_threat": "SentinelOne threat",
+          "huntress_incident": "Huntress incident",
+          "edr_detection": "EDR detection",
+          "elsewhere": "It belongs to another organization than the one chosen. Choose that organization at the top of the page to open it.",
+          "unsure": "It is not certain which finding this is: none, or more than one, fits what the incident recorded.",
+          "showList": "Show the findings with this name",
+          "failed": "The finding could not be looked up"
+        },
         "dates": {
           "detected": "Detected",
           "contained": "Contained",
@@ -2923,7 +2874,8 @@
           "timestamp": "Timestamp",
           "level": "Level",
           "category": "Category",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "Event ID"
         },
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
@@ -3538,7 +3490,8 @@
       "locked": "This filter is part of the list and cannot be removed."
     },
     "preferences": {
-      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser.",
+      "accountUnread": "Your saved list settings could not be read. This change only applies until you leave the page."
     },
     "actionFailed": "The action could not be completed.",
     "bulkResult": {
@@ -3641,7 +3594,8 @@
       "fixes": "fixes",
       "applications": "applications",
       "alerts": "alerts",
-      "deviceGroups": "device groups"
+      "deviceGroups": "device groups",
+      "virtualMachines": "virtual machines"
     }
   },
   "filterBar": {
@@ -3665,6 +3619,7 @@
     "notApplied": "{{field}}: no value yet",
     "unknownField": "Unknown field: {{field}}",
     "noValue": "This condition has no value",
+    "implied": "The list starts with this filter.",
     "refused": "Not available here:",
     "announce": {
       "added": "Filter added: {{filter}}",

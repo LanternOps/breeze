@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
 import NetworkMonitorList from './NetworkMonitorList';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-const org = vi.hoisted(() => ({ state: { currentOrgId: 'org-1' as string | null, sites: [{ id: 'site-1', name: 'HQ' }] } }));
+const org = vi.hoisted(() => ({ state: { currentOrgId: 'org-1' as string | null, allOrgs: false, error: null as string | null, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }], sites: [{ id: 'site-1', name: 'HQ' }] } }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state) }));
 const banner = vi.hoisted(() => ({ onConverted: () => {} }));
 vi.mock('./NetworkCheckConversionBanner', () => ({

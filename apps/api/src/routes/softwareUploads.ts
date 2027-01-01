@@ -90,7 +90,9 @@ import {
 } from '../services/softwareVersionShared';
 import {
   authorizeCatalogItemWrite,
+  claimVersionOrRefuse,
   defaultSilentArgsForCatalogItem,
+  duplicateVersionRefusal,
   installerChangeSiteDenial,
   integrationInstallArgsError,
 } from '../services/softwareCatalogOps';
@@ -397,6 +399,9 @@ softwareUploadRoutes.post(
       rawMetadata.silentInstallArgs || defaultSilentArgsForCatalogItem(catalogItem, fileType)?.install,
     );
     if (placeholderError) return c.json(placeholderError, 400);
+    // Said before a byte moves; /complete asks again (#13408).
+    const duplicate = await duplicateVersionRefusal(catalogId, rawMetadata.version, rawMetadata.architecture);
+    if (duplicate) return c.json(duplicate.body, duplicate.status);
     const metadata = spec.supportedOs === undefined ? rawMetadata : { ...rawMetadata, supportedOs: spec.supportedOs ?? undefined };
 
     // Session caps: each active session can pin up to 500MB of API-host temp
@@ -1111,6 +1116,9 @@ softwareUploadRoutes.post(
         if (!held) return retryLater(c, 'The upload session lock was lost; retry the request.');
       }
 
+      const duplicate = await duplicateVersionRefusal(catalogId, meta.version, meta.architecture);
+      if (duplicate) return c.json(duplicate.body, duplicate.status);
+
       const versionId = randomUUID();
       const s3Key = softwarePackageObjectKey(owner, catalogId, versionId, session.fileName);
 
@@ -1141,8 +1149,11 @@ softwareUploadRoutes.post(
       }
 
       let versionRecord: Awaited<ReturnType<typeof insertLatestSoftwareVersion>> | null = null;
+      let taken: Awaited<ReturnType<typeof claimVersionOrRefuse>> = null;
       try {
-        versionRecord = await insertLatestSoftwareVersion(catalogId, {
+        // The same version may have been added while the bytes were stored (#13408).
+        taken = await claimVersionOrRefuse(catalogId, meta.version, meta.architecture);
+        if (!taken) versionRecord = await insertLatestSoftwareVersion(catalogId, {
           id: versionId,
           version: meta.version,
           releaseDate: new Date(),
@@ -1154,7 +1165,7 @@ softwareUploadRoutes.post(
           checksum,
           fileSize: session.fileSize,
           supportedOs: spec.supportedOs ?? null,
-          architecture: meta.architecture ?? null,
+          architecture: meta.architecture?.trim() || null,
           silentInstallArgs,
           silentUninstallArgs,
           preInstallScript: meta.preInstallScript ?? null,
@@ -1176,6 +1187,7 @@ softwareUploadRoutes.post(
         // itself fails, log it but still surface the ORIGINAL failure to
         // the caller rather than letting a cleanup fault mask it.
         await deleteBinary(s3Key).catch((cleanupErr) => captureException(cleanupErr, c));
+        if (taken) return c.json(taken.body, taken.status);
         return c.json({ error: 'Failed to create uploaded software version' }, 500);
       }
 

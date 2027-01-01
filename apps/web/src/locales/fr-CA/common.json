@@ -709,23 +709,23 @@
     "reason": "Raison (optionnelle)",
     "revoke": "Révoquer",
     "revoked": "Révoqué",
-    "revoking": "Révoque...",
+    "never": "Jamais",
     "errors": {
-      "network": "Erreur réseau. Veuillez réessayer.",
-      "revokeNetwork": "Erreur réseau lors de la révocation"
+      "revoke": "L’accès n’a pas pu être révoqué. Veuillez réessayer."
     },
     "approval": {
       "title": "Tester le flux d’approbation",
-      "description": "Envoyez une notification d’approbation de test à vos propres appareils Breeze Mobile. Touchez la notification pour afficher l’écran d’approbation pendant 60 secondes. L’approbation ou le refus n’exécute aucune action réelle : cette fonction sert uniquement aux tests.",
+      "description": "Envoyez une approbation de test à vos propres téléphones équipés de Breeze Mobile. Touchez la notification pour ouvrir l’écran d’approbation. L’approbation ou le refus n’exécute aucune action réelle : cette fonction sert uniquement aux tests.",
       "sendTitle": "Envoyez une approbation de test sur votre téléphone",
-      "sendDescription": "Nous donnerons une poussée dans quelques secondes. L’approbation expire automatiquement après 60 secondes si vous n’agissez pas en conséquence.",
+      "sendDescription": "Nous transmettons une notification au service de notifications poussées. Sans réponse de votre part, l’approbation expire automatiquement après un court délai.",
       "sending": "Envoi…",
       "send": "Envoie l’approbation du test sur mon téléphone",
-      "sent": "Envoyé. Vérifiez votre téléphone en quelques secondes.",
-      "delivered": "Notification poussée transmise à {{sent}} des {{count}} appareils enregistrés. L’approbation expire dans 60 secondes.",
-      "delivered_one": "Notification poussée transmise à {{sent}} de {{count}} appareil enregistré. L’approbation expire dans 60 secondes.",
-      "delivered_other": "Notification poussée transmise à {{sent}} des {{count}} appareils enregistrés. L’approbation expire dans 60 secondes.",
-      "noDevices": "Aucun appareil Breeze Mobile enregistré n’est associé à votre compte. Connectez-vous à l’application au moins une fois, puis réessayez.",
+      "sent": "Transmis au service de notifications poussées. Consultez votre téléphone.",
+      "accepted": "Le service de notifications poussées a accepté {{sent}} notification(s) sur {{count}} vers vos téléphones. L’approbation expire à {{time}}.",
+      "accepted_one": "Le service de notifications poussées a accepté la notification vers votre téléphone. L’approbation expire à {{time}}.",
+      "accepted_other": "Le service de notifications poussées a accepté {{sent}} notification(s) sur {{count}} vers vos téléphones. L’approbation expire à {{time}}.",
+      "noDevices": "Nous n’avons trouvé aucun téléphone pouvant recevoir des notifications : aucun n’est connecté à Breeze Mobile, ou les notifications sont désactivées. L’approbation de test est en attente : ouvrez l’application avant {{time}} pour la voir.",
+      "notPushed": "Aucune notification poussée n’a pu être envoyée à vos téléphones. Ouvrez l’application Breeze Mobile avant {{time}} pour voir l’approbation de test.",
       "tip": "Conseil : cette page est sans risque à partager avec les critiques de l’App Store. Ils peuvent se connecter avec le compte de test fourni, cliquer sur le bouton et vérifier la prise de contrôle d’approbation de bout en bout.",
       "errors": {
         "send": "Nous n’avons pas pu envoyer d’approbation de test. Veuillez réessayer."
@@ -744,14 +744,17 @@
       "submitting": "Soumettre...",
       "submit": "Demander la suppression du compte",
       "received": "Demande de suppression reçue",
+      "approved": "Demande de suppression approuvée",
+      "approvedDescription": "Un administrateur a approuvé votre demande. Elle ne peut plus être annulée et votre compte est en cours de suppression.",
       "processedByPrefix": "Nous avons informé un administrateur de votre organisation. Votre compte sera traité par",
       "reference": "Référence",
       "submitted": "Soumis",
       "processesBy": "Traitement prévu avant le",
       "cancelling": "Annulation...",
       "cancelRequest": "Annuler la demande de suppression",
+      "cancelled": "Votre demande de suppression a été annulée.",
       "errors": {
-        "load": "Impossible de charger l’état de votre compte. Veuillez actualiser la page.",
+        "load": "Impossible de charger l’état de votre compte.",
         "submit": "Nous n’avons pas pu soumettre votre demande. Veuillez réessayer.",
         "cancel": "Nous ne pouvions pas annuler votre demande. Veuillez réessayer."
       }
@@ -761,13 +764,16 @@
       "description": "Téléphones et tablettes que vous avez associés à l’application mobile Breeze. Ces appareils peuvent approuver les demandes MCP à haut risque en votre nom. Révoquez tout appareil que vous n’utilisez plus.",
       "empty": "Pas d’appareils appariés",
       "emptyDescription": "Installez l’application mobile Breeze et connectez-vous pour appairer un appareil. Les approbations apparaîtront alors sur votre téléphone.",
+      "loadFailed": "Vos appareils de confiance n’ont pas pu être chargés",
       "thisDevice": "Cet appareil",
+      "unknownDevice": "Appareil inconnu",
       "blocked": "Bloqué",
       "platform": "Quai",
+      "appVersion": "version de l’application {{version}}",
       "lastActive": "Dernière activité",
       "revokeElsewhere": "Révocation depuis un autre appareil",
-      "revokedToast": "Appareil révoqué.",
-      "revokeTitle": "Annuler {{device}} ?",
+      "revokedToast": "{{device}} : accès révoqué.",
+      "revokeTitle": "Révoquer {{device}} ?",
       "revokeDescription": "Les jetons de notification poussée de l’appareil sont effacés immédiatement et toute approbation en cours échoue. Pour réutiliser l’application, vous devrez la jumeler de nouveau lors d’une connexion.",
       "onlyDeviceTitle": "C’est votre seul appareil fiable.",
       "onlyDeviceDescription": "Tant que vous ne vous réappairez pas depuis une nouvelle connexion, vous ne pourrez rien approuver depuis votre téléphone.",
@@ -779,11 +785,12 @@
       "description": "Les clients IA (Claude.ai, ChatGPT, Cursor, …) que vous avez autorisés à agir en votre nom. Révoquez l’accès à tout moment — les jetons cessent de fonctionner dans les 10 minutes.",
       "empty": "Aucune application connectée",
       "emptyDescription": "Lorsque vous autorisez un chat Claude.ai, ChatGPT, Cursor ou tout autre client MCP, il apparaîtra ici afin que vous puissiez le révoquer plus tard.",
+      "loadFailed": "Vos applications connectées n’ont pas pu être chargées",
       "authorized": "Autorisé",
       "lastUsed": "Dernière utilisation",
       "lastDecision": "Dernière décision",
       "revokedToast": "{{app}} accès révoqué. Les jetons cessent de fonctionner en moins de 10 minutes.",
-      "revokeTitle": "Annuler {{app}} ?",
+      "revokeTitle": "Révoquer {{app}} ?",
       "revokeDescription": "Toutes les autorisations et tous les jetons d’actualisation de ce client seront effacés. Les jetons cesseront de fonctionner dans les 10 minutes. Vous devrez autoriser de nouveau le client lors de sa prochaine utilisation.",
       "onlyAppTitle": "C’est votre seule application autorisée.",
       "onlyAppDescription": "Après la révocation, vous devrez réautoriser avant qu’un client IA puisse agir sur votre locataire.",
@@ -837,7 +844,7 @@
         "noneOnline": "aucun en ligne",
         "openCount": "{{count}} ouverts",
         "criticalCount": "{{count}} critiques",
-        "noCritical": "aucune",
+        "noCritical": "aucune critique",
         "hint": "Cliquez sur un nom pour changer · cliquez sur une page pour changer et y aller"
       }
     },
@@ -894,12 +901,16 @@
       "searching": "Cherche...",
       "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, billets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
+      "searchingIdentifiers": "Recherche dans les numéros de série et les adresses…",
+      "identifiersFailed": "La recherche dans les numéros de série et les adresses a échoué.",
+      "flowsFailed": "La recherche dans les flux a échoué.",
       "navigationHint": "Utilisez des flèches pour naviguer, Entrée pour ouvrir",
       "closeHint": "Esc à la fin",
       "sections": {
         "quick-actions": "Actions rapides",
         "recent": "Récent",
         "devices": "Dispositifs",
+        "devices-by-identifier": "Dispositifs par adresse ou numéro de série",
         "scripts": "Scénarios",
         "alerts": "Alertes",
         "pages": "Pages de l'application",
@@ -907,6 +918,11 @@
         "settings": "Paramètres",
         "recent-devices": "Dispositifs récents",
         "recent-pages": "Consultés récemment"
+      },
+      "match": {
+        "serialNumber": "Numéro de série : {{value}}",
+        "macAddress": "Adresse MAC : {{value}}",
+        "ipAddress": "Adresse IP : {{value}}"
       },
       "actions": {
         "newDevice": "Nouveau dispositif",
@@ -2138,6 +2154,7 @@
         },
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
+          "approvalCheckFailed": "Les entrées choisies n’ont pas pu être relues; rien n’a donc été approuvé. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
           "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
           "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
@@ -2147,6 +2164,9 @@
           "bulkSkipped": "{{updated}} mis à jour, {{skipped}} sauté ({{reasons}})",
           "bulkApproved": "{{count}} approuvé",
           "bulkUnapproved": "{{count}} non approuvé",
+          "leftOut_one": "{{count}} entrée a été laissée de côté, car elle a été modifiée, approuvée ou supprimée entre-temps : {{entries}}",
+          "leftOut_other": "{{count}} entrées ont été laissées de côté, car elles ont été modifiées, approuvées ou supprimées entre-temps : {{entries}}",
+          "andMore": "{{entries}} et {{count}} de plus",
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
           "entryMovedNotKnown": "Aucune réponse n’est arrivée; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
@@ -2163,6 +2183,24 @@
           "other_other": "{{count}} n’ont pas pu être modifiées"
         },
         "title": "Feuille de temps",
+        "views": {
+          "label": "Vues de la feuille de temps",
+          "week": "Semaine",
+          "unapproved": "Non approuvées"
+        },
+        "unapproved": {
+          "intro": "Entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "introOwn": "Vos propres entrées terminées de toutes les semaines qui ne sont pas encore approuvées.",
+          "allTechnicians": "Tous les techniciens",
+          "oneTechnician": "Un technicien",
+          "count_one": "{{shown}} entrée non approuvée",
+          "count_other": "{{shown}} entrées non approuvées",
+          "selectPage": "Sélectionner toutes les entrées de cette page",
+          "open": "Ouvrir dans la semaine",
+          "openEntry": "Ouvrir dans la semaine : {{entry}}",
+          "empty": "Aucune entrée en attente d’approbation",
+          "loadFailed": "Les entrées n’ont pas pu être chargées."
+        },
         "selectTechnician": "Technicien sélectionné",
         "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
@@ -2318,126 +2356,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "En ligne",
-          "warning": "Avertissement",
-          "offline": "Hors ligne",
-          "maintenance": "Maintenance",
-          "unknown": "Inconnu"
-        },
-        "errors": {
-          "fetchAssets": "Impossible de récupérer les ressources de surveillance",
-          "loadDetails": "Impossible de charger les détails de surveillance",
-          "update": "Impossible de mettre à jour",
-          "disableMonitoring": "Impossible de désactiver la surveillance",
-          "communityRequired": "La chaîne communautaire est requise pour SNMP v1/v2c",
-          "usernameRequired": "Le nom d’utilisateur est requis pour SNMP v3",
-          "saveSettings": "Impossible d’enregistrer les paramètres de surveillance"
-        },
-        "configuredPaused": "Configuré (Pause)",
-        "notConfigured": "Non configuré",
-        "paused": "En pause",
-        "everyInterval": "chaque {{interval}}",
-        "lastPolled": "Dernier sondage {{time}}",
-        "configureMonitoring": "Configurer la surveillance",
         "needsOrgSelection": "Les actifs de surveillance réseau sont limités à une seule organisation.",
         "loadingAssets": "Chargement des moyens de surveillance...",
-        "showingAllDiscoveredAssets": "Affichage de tous les actifs découverts",
-        "showingMonitoredAssets": "Affichage des actifs surveillés",
         "manageNetworkChecks": "Gérer les vérifications réseau",
-        "summary": {
-          "configured": "Configuré",
-          "snmpWarnings": "Avertissements SNMP",
-          "shown": "Sans filtres"
-        },
-        "assets": "Actifs",
-        "assetsDescription": "Vue unifiée des sondages et vérifications réseau de SNMP par actif découvert.",
-        "search": "Rechercher un nom ou une adresse IP",
-        "allTypes": "Tous les types",
-        "allStates": "Tous les états",
-        "table": {
-          "asset": "Actif",
-          "overall": "Globalisation",
-          "reachability": "Joignabilité",
-          "collection": "Collecte"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Contrôles réseau",
-        "emptyAssets": "Aucun actif trouvé.",
         "emptySite": {
           "allTitle": "Aucun actif réseau à cet emplacement",
           "monitoredHint": "Les actifs découverts à cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
           "monitoredTitle": "Aucun actif surveillé à cet emplacement"
-        },
-        "lastSeen": "Dernière vue {{time}}",
-        "activeRatio": "{{active}}/{{total}} actif",
-        "loadingDetails": "Chargement des détails de surveillance...",
-        "statusLine": "Statut : {{status}}",
-        "createManageChecks": "Créez et gérez les contrôles de chaque actif.",
-        "addNetworkCheck": "Vérification de réseau ajoutée",
-        "openChecks": "Contrôles ouverts",
-        "snmpPolling": "Interrogation SNMP",
-        "snmpPollingDescription": "Configurez l’interrogation SNMP par actif. Les secrets ne sont pas affichés ; laissez les champs vides pour conserver les valeurs existantes.",
-        "snmpVersion": "Version SNMP",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Intervalle de sondage (secondes)",
-        "communityString": "Chaîne communautaire",
-        "leaveBlankToKeepCurrent": "(laisser vide pour rester à jour)",
-        "communityPlaceholder": "Public",
-        "username": "Nom d’utilisateur",
-        "authProtocol": "Protocole d’Auth",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Mot de passe Auth",
-        "leaveBlankToKeep": "Laisser vide pour garder",
-        "privacyProtocol": "Protocole de confidentialité",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Mot de passe de confidentialité",
-        "template": "Modèle",
-        "noTemplate": "Pas de modèle",
-        "recentSnmpMetrics": "Métriques SNMP récentes",
-        "oid": "OID",
-        "value": "Valeur",
-        "time": "Temps",
-        "disableActiveMonitoring": "Désactiver la surveillance active",
-        "areYouSure": "Confirmez-vous ?",
-        "disabling": "Désactivant...",
-        "yesDisable": "Oui, désactiver",
-        "monitoringNotActive": "La surveillance n’est pas active pour cet actif.",
-        "saving": "Enregistrement...",
-        "reachability": {
-          "responding": "Répond",
-          "notResponding": "Ne répond pas",
-          "unverified": "Non vérifié",
-          "sources": {
-            "networkCheck": "vérification réseau",
-            "probe": "vérifier maintenant",
-            "scan": "balayage",
-            "unifi": "contrôleur UniFi",
-            "snmp": "interrogation SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Collecte en cours",
-          "partial": "Partielle",
-          "no_template": "Aucun modèle",
-          "no_agent": "Aucun agent sur l’emplacement",
-          "failing": "En échec",
-          "paused": "En pause",
-          "never_polled": "Jamais interrogé",
-          "not_configured": "Non configuré"
         }
       },
       "MonitoringPage": {
@@ -2586,6 +2511,7 @@
         },
         "errors": {
           "loadFailed": "Échec du chargement du constat",
+          "runsFailed": "Impossible de lire les plus récentes exécutions de correction.",
           "lifecycleFailed": "Échec de la mise à jour du constat"
         },
         "resolutionReasons": {
@@ -2596,6 +2522,20 @@
           "log_correlation": "Corrélation de journaux",
           "device_reliability": "Fiabilité de l'appareil"
         }
+      },
+      "FindingEvidence": {
+        "devices": "Appareils",
+        "metric": "Métrique",
+        "pattern": "Motif",
+        "highestScore": "Score le plus élevé",
+        "occurrences": "Nombre d’apparitions",
+        "belowScore": "Répertoriés sous un score de",
+        "sampleOccurrences_one": "{{formatted}} apparition",
+        "sampleOccurrences_other": "{{formatted}} apparitions",
+        "sampleScore": "score de {{score}}",
+        "sampleObserved": "{{observed}} (habituellement {{usual}})",
+        "examples": "{{shown}} appareils sur {{total}} à titre d’exemple",
+        "showRaw": "Afficher les données brutes"
       },
       "FixPicker": {
         "title": "Corriger le constat",
@@ -2652,6 +2592,7 @@
         "counts": "{{succeeded}} réussis, {{failed}} en échec, {{skipped}} ignorés sur {{targets}} visés",
         "polling": "Actualisation en cours tant que l'exécution est active…",
         "targetsEmpty": "Aucun appareil de cette exécution ne vous est visible.",
+        "wholeResult": "Afficher le résultat complet",
         "targetStatuses": {
           "pending": "En attente",
           "queued": "En file",
@@ -2719,6 +2660,16 @@
         "backToIncidents": "Retour aux incidents",
         "severity": "Gravité",
         "assignedTo": "Assigné à",
+        "sourceFinding": {
+          "heading": "Déclenché par",
+          "s1_threat": "Menace SentinelOne",
+          "huntress_incident": "Incident Huntress",
+          "edr_detection": "Détection EDR",
+          "elsewhere": "Il appartient à une autre organisation que celle choisie. Choisissez cette organisation en haut de la page pour l’ouvrir.",
+          "unsure": "La détection d’origine n’est pas certaine : aucune, ou plusieurs, correspondent à ce que l’incident a enregistré.",
+          "showList": "Afficher les détections portant ce nom",
+          "failed": "La détection n’a pas pu être recherchée"
+        },
         "dates": {
           "detected": "Détecté",
           "contained": "Contenu",
@@ -2923,7 +2874,8 @@
           "timestamp": "Horodatage",
           "level": "Niveau",
           "category": "Catégorie",
-          "message": "Message"
+          "message": "Message",
+          "eventId": "ID de l'événement"
         },
         "unknownSite": "Site inconnu",
         "empty": "Aucun journal ne correspondait aux filtres actuels.",
@@ -3538,7 +3490,8 @@
       "locked": "Ce filtre fait partie de la liste et ne peut pas être retiré."
     },
     "preferences": {
-      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
+      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur.",
+      "accountUnread": "Les paramètres enregistrés de votre liste n’ont pas pu être lus. Cette modification s’applique seulement jusqu’à ce que vous quittiez la page."
     },
     "actionFailed": "L’action n’a pas pu être effectuée.",
     "bulkResult": {
@@ -3641,7 +3594,8 @@
       "fixes": "correctifs",
       "applications": "logiciels",
       "alerts": "alertes",
-      "deviceGroups": "groupes d’appareils"
+      "deviceGroups": "groupes d’appareils",
+      "virtualMachines": "machines virtuelles"
     }
   },
   "filterBar": {
@@ -3665,6 +3619,7 @@
     "notApplied": "{{field}} : aucune valeur pour l'instant",
     "unknownField": "Champ inconnu : {{field}}",
     "noValue": "Cette condition n'a pas de valeur",
+    "implied": "La liste s’ouvre avec ce filtre.",
     "refused": "Non disponible ici :",
     "announce": {
       "added": "Filtre ajouté : {{filter}}",

@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           executionId: { type: 'string', format: 'uuid' },
           commandId: { type: 'string', format: 'uuid' },
           batchId: { type: 'string', format: 'uuid' },
-          delivery: { type: 'string', enum: ['delivered', 'queued_offline'] }
+          delivery: { type: 'string', enum: ['delivered', 'indeterminate', 'queued_offline'] }
         }
       },
       ScriptRunGroupTarget: {
@@ -2015,7 +2015,26 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'Current user profile',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/User' }
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/User' },
+                    {
+                      type: 'object',
+                      required: ['siteRestricted'],
+                      properties: {
+                        siteRestricted: {
+                          type: 'boolean',
+                          description: 'Whether this person is limited to a set of sites'
+                        },
+                        serviceManagementMode: {
+                          type: 'string',
+                          enum: ['native', 'external', 'off'],
+                          description: "The Service Management mode of this person's partner. Absent for a session without a partner"
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
@@ -2959,6 +2978,40 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '404': { description: 'Device not found' },
           '409': { description: '`DEVICE_OFFLINE` (the device is not online now; a force reboot is never queued for later), `AGENT_UPGRADE_REQUIRED` (the agent predates force_reboot; the body carries agentVersion and minAgentVersion), or the device is pending assignment' },
           '503': { description: 'Step-up binding could not be established (auth state or session id unavailable); retry' },
+        },
+      },
+    },
+    '/devices/{id}/cancel-restart': {
+      post: {
+        operationId: 'cancelDeviceRestart',
+        tags: ['Devices'],
+        summary: 'Cancel the restart booked on a device',
+        description: 'Queue a `cancel_reboot` command: the agent drops the restart it has booked, with its reminders. Requires devices:execute and an MFA-assured session. The device must be online now. With nothing booked the command completes with `cancelled: false`. `rebootScheduledAt` on the device clears with its next heartbeat. Breeze can book another restart later, for example after the next patch run.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '201': {
+            description: 'Cancel queued',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    deviceId: { type: 'string', format: 'uuid' },
+                    type: { type: 'string', enum: ['cancel_reboot'] },
+                    status: { type: 'string' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    delivery: { type: 'string' },
+                    deliverBy: { type: 'string', format: 'date-time', nullable: true },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Decommissioned device' },
+          '403': { description: '`MFA_REQUIRED` for a non-assured session, site access denied, or a partner trust denial' },
+          '404': { description: 'Device not found' },
+          '409': { description: '`DEVICE_OFFLINE`: the device is not online now; or the device is pending assignment' },
         },
       },
     },
@@ -4143,7 +4196,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { name: 'osType', in: 'query', schema: { type: 'string', enum: ['windows', 'macos', 'linux'] } },
           { name: 'language', in: 'query', schema: { type: 'string', enum: ['powershell', 'bash', 'python', 'cmd'] } },
           { name: 'search', in: 'query', schema: { type: 'string' } },
-          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } }
+          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'includeContent', in: 'query', description: 'Set to false to leave `content` out of each script.', schema: { type: 'string', enum: ['true', 'false'], default: 'true' } }
         ],
         responses: {
           '200': {

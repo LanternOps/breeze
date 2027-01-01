@@ -443,8 +443,37 @@ describe('FlowEnableDialog — a document with several triggers (#13824)', () =>
     expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
   });
 
+  it('opens for a flow with an unknown kind, does not take it for a webhook flow, and shows the refusal', async () => {
+    const user = userEvent.setup();
+    api.enableFlow.mockRejectedValueOnce(
+      new ActionError('x', 422, undefined, {
+        error: 'invalid',
+        validation: { valid: false, issues: [{ code: 'schema', severity: 'error', message: 'Invalid discriminator value', pointer: '/triggers/0/kind' }] },
+      }),
+    );
+    render(<FlowEnableDialog open flow={withTriggers('once')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('flow-enable-event-scope')).not.toBeInTheDocument();
+    expect(screen.getByTestId('flow-enable-preapprove-run_a')).toBeEnabled();
+    await user.click(screen.getByTestId('flow-enable-confirm'));
+    expect((await screen.findByTestId('flow-enable-validation')).querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('is not a webhook-only flow when an unknown kind stands beside the webhook', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook', 'once')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+  });
+
   it('offers none when the webhook is the only trigger', () => {
     render(<FlowEnableDialog open flow={withTriggers('webhook')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
     expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
+  });
+});
+
+describe('FlowEnableDialog height', () => {
+  it('scrolls inside the window, so a long step list cannot push the buttons out of reach', () => {
+    setup();
+    const panel = screen.getByRole('dialog');
+    expect(panel).toHaveClass('max-h-[calc(100vh-4rem)]', 'overflow-y-auto');
   });
 });
