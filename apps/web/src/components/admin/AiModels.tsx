@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Pencil, RefreshCw, Sparkles, Star } from 'lucide-react';
 import {
@@ -18,7 +18,9 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import PromptVariantsCard from './PromptVariantsCard';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../lib/i18n';
@@ -173,6 +175,9 @@ export default function AiModels() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmingPrices, setConfirmingPrices] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The table is taken away while it is read again after a save, and the Edit button with it.
+  const keepFocus = useFocusAfterAction(rootRef);
 
   const fetchModels = useCallback(async () => {
     setLoading(true);
@@ -207,6 +212,7 @@ export default function AiModels() {
   const largePriceChanges = editing && draft ? findLargePriceChanges(editing, draft) : [];
 
   const openEditor = (model: AdminPlatformModel) => {
+    keepFocus();
     setConfirmingPrices(false);
     setEditing(model);
     setDraft(draftFrom(model));
@@ -303,7 +309,7 @@ export default function AiModels() {
   const locked = editing?.isPlatformDefault === true;
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold">
@@ -582,34 +588,6 @@ export default function AiModels() {
               </span>
             </label>
 
-            {confirmingPrices && largePriceChanges.length > 0 && (
-              <div role="alertdialog" aria-labelledby="ai-models-price-confirm-title" data-testid="ai-models-price-confirm"
-                className="space-y-2 rounded border border-amber-400 bg-amber-50 p-3 text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-                <p id="ai-models-price-confirm-title" className="font-medium">{t('admin.aiModels.drawer.priceChangeTitle')}</p>
-                <p className="text-xs">{t('admin.aiModels.drawer.priceChangeIntro')}</p>
-                <ul className="space-y-1 text-xs">
-                  {largePriceChanges.map((change) => (
-                    <li key={`${change.group}-${change.key}`} data-testid={`ai-models-price-confirm-${change.group}-${change.key}`}>
-                      {t('admin.aiModels.drawer.priceChangeRow', {
-                        group: change.group === 'fast' ? t('admin.aiModels.drawer.priceGroupFast') : t('admin.aiModels.drawer.priceGroupStandard'),
-                        field: t(/* i18n-dynamic */ `admin.aiModels.drawer.${change.key}`),
-                        stored: dollarsPerM(change.storedCents),
-                        next: change.nextCents === null ? t('admin.aiModels.unpriced') : dollarsPerM(change.nextCents),
-                      })}
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex justify-end gap-2">
-                  <button type="button" data-testid="ai-models-price-confirm-back" onClick={() => setConfirmingPrices(false)} disabled={saving} className="rounded border px-3 py-1.5">
-                    {t('admin.aiModels.drawer.priceChangeBack')}
-                  </button>
-                  <button type="button" data-testid="ai-models-price-confirm-save" onClick={() => void handleSave(true)} disabled={saving} className="rounded bg-amber-600 px-3 py-1.5 text-white disabled:opacity-50">
-                    {t('admin.aiModels.drawer.priceChangeConfirm')}
-                  </button>
-                </div>
-              </div>
-            )}
-
             <div className="flex justify-end gap-2 border-t pt-4">
               <button type="button" data-testid="ai-models-cancel" onClick={requestClose} disabled={saving} className="rounded border px-3 py-1.5">
                 {t('admin.aiModels.drawer.cancel')}
@@ -618,8 +596,10 @@ export default function AiModels() {
                 type="button"
                 data-testid="ai-models-save"
                 onClick={() => void handleSave()}
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded bg-blue-600 px-3 py-1.5 text-white disabled:opacity-50"
+                // Not `disabled`: the price question gives the focus back to it as the save starts.
+                aria-disabled={saving}
+                aria-busy={saving}
+                className="inline-flex items-center gap-2 rounded bg-blue-600 px-3 py-1.5 text-white aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {t('admin.aiModels.drawer.save')}
@@ -628,6 +608,36 @@ export default function AiModels() {
           </div>
         )}
       </Drawer>
+      <ConfirmDialog
+        open={confirmingPrices && largePriceChanges.length > 0}
+        onClose={() => setConfirmingPrices(false)}
+        onConfirm={() => void handleSave(true)}
+        variant="warning"
+        title={t('admin.aiModels.drawer.priceChangeTitle')}
+        message={
+          <>
+            <p>{t('admin.aiModels.drawer.priceChangeIntro')}</p>
+            <ul className="mt-2 space-y-1">
+              {largePriceChanges.map((change) => (
+                <li key={`${change.group}-${change.key}`} data-testid={`ai-models-price-confirm-${change.group}-${change.key}`}>
+                  {t('admin.aiModels.drawer.priceChangeRow', {
+                    group: change.group === 'fast' ? t('admin.aiModels.drawer.priceGroupFast') : t('admin.aiModels.drawer.priceGroupStandard'),
+                    field: t(/* i18n-dynamic */ `admin.aiModels.drawer.${change.key}`),
+                    stored: dollarsPerM(change.storedCents),
+                    next: change.nextCents === null ? t('admin.aiModels.unpriced') : dollarsPerM(change.nextCents),
+                  })}
+                </li>
+              ))}
+            </ul>
+          </>
+        }
+        cancelLabel={t('admin.aiModels.drawer.priceChangeBack')}
+        confirmLabel={t('admin.aiModels.drawer.priceChangeConfirm')}
+        scrollBody
+        startOnCancel
+        dialogTestId="ai-models-price-confirm"
+        confirmTestId="ai-models-price-confirm-save"
+      />
       {discardDialog}
     </div>
   );

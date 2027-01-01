@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -177,7 +178,6 @@ describe('AiModels admin page', () => {
       type('ai-models-rate-inputCentsPerM', '0.025'); // the #7692 slip: 2.5 cents is $0.025
       fireEvent.click(screen.getByTestId('ai-models-save'));
       const confirm = await screen.findByTestId('ai-models-price-confirm');
-      expect(confirm).toHaveClass('dark:bg-amber-950', 'dark:text-amber-100');
       expect(confirm.textContent).toContain('$4.00');
       expect(confirm.textContent).toContain('$0.025');
       expect(patched()).toBe(false);
@@ -191,7 +191,7 @@ describe('AiModels admin page', () => {
       type('ai-models-rate-inputCentsPerM', '400');
       fireEvent.click(screen.getByTestId('ai-models-save'));
       await screen.findByTestId('ai-models-price-confirm');
-      fireEvent.click(screen.getByTestId('ai-models-price-confirm-back'));
+      fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
       expect(screen.queryByTestId('ai-models-price-confirm')).toBeNull();
       expect(patched()).toBe(false);
       expect((screen.getByTestId('ai-models-rate-inputCentsPerM') as HTMLInputElement).value).toBe('400');
@@ -225,6 +225,77 @@ describe('AiModels admin page', () => {
       type('ai-models-rate-inputCentsPerM', '3');
       expect(screen.queryByTestId('ai-models-price-confirm')).toBeNull();
       expect(patched()).toBe(false);
+    });
+
+    describe('with the keyboard', () => {
+      const pressSave = async () => {
+        mockApi();
+        render(<AiModels />);
+        const edit = await screen.findByTestId('ai-models-row-id-opus-edit');
+        const user = userEvent.setup();
+        act(() => edit.focus());
+        await user.keyboard('{Enter}');
+        // The drawer places the focus one frame after it opens.
+        await waitFor(() => expect(screen.getByTestId('ai-models-drawer')).toContainElement(document.activeElement as HTMLElement));
+        type('ai-models-rate-inputCentsPerM', '0.025');
+        const save = screen.getByTestId('ai-models-save');
+        act(() => save.focus());
+        await user.keyboard('{Enter}');
+        const question = await screen.findByRole('dialog', { name: 'Confirm large price change' });
+        await waitFor(() => expect(within(question).getByRole('button', { name: 'Go back' })).toHaveFocus());
+        return { user, save, question };
+      };
+
+      it('the question takes the focus, and Go back gives it to Save again', async () => {
+        const { user, save, question } = await pressSave();
+        expect(question).toHaveTextContent('$4.00');
+        await user.keyboard('{Enter}');
+        await waitFor(() => expect(save).toHaveFocus());
+        expect(question).not.toBeInTheDocument();
+        expect(screen.getByTestId('ai-models-drawer')).toBeInTheDocument();
+        expect(patched()).toBe(false);
+      });
+
+      it('Escape closes the question alone', async () => {
+        const { user, save } = await pressSave();
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(save).toHaveFocus());
+        expect(screen.getByTestId('ai-models-rate-inputCentsPerM')).toHaveValue(0.025);
+        expect(patched()).toBe(false);
+      });
+
+      it('confirmed, the focus waits on Save; a second press sends nothing, and after a refusal it is still there', async () => {
+        const { user, save } = await pressSave();
+        let answer!: (response: Response) => void;
+        mockApi({ 'PATCH /admin/ai-models/id-opus': () => new Promise<Response>((resolve) => { answer = resolve; }) as unknown as Response });
+        await user.tab();
+        expect(screen.getByTestId('ai-models-price-confirm-save')).toHaveFocus();
+        await user.keyboard('{Enter}');
+        await waitFor(() => expect(save).toHaveFocus());
+        expect(save).toHaveAttribute('aria-disabled', 'true');
+        await user.keyboard('{Enter}');
+        expect(fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toHaveLength(1);
+        await act(async () => answer(jsonRes({ error: 'Refused' }, 422)));
+        expect(save).toHaveFocus();
+        expect(save).toHaveAttribute('aria-disabled', 'false');
+      });
+
+      it('saved, the focus is on the heading while the table is read again, and not on the body', async () => {
+        const { user } = await pressSave();
+        let answer!: (response: Response) => void;
+        mockApi({
+          'PATCH /admin/ai-models/id-opus': () => jsonRes({ model: OPUS }),
+          'GET /admin/ai-models': () => new Promise<Response>((resolve) => { answer = resolve; }) as unknown as Response,
+        });
+        await user.tab();
+        await user.keyboard('{Enter}');
+        await screen.findByTestId('ai-models-loading');
+        expect(screen.queryByTestId('ai-models-drawer')).toBeNull();
+        await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+        await act(async () => answer(jsonRes(LIST)));
+        expect(screen.getByTestId('ai-models-table')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+      });
     });
 
     it('saving without touching prices round-trips the stored cents exactly (0.2 → 20)', async () => {
