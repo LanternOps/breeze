@@ -591,6 +591,12 @@ describe('per-person credential — reconnecting', () => {
     expect(state.isStreaming).toBe(false);
     expect(state.messages.map((m) => m.content)).toEqual(['my printer is offline']);
 
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { forEach: () => {} },
+      body: null,
+    })) as unknown as typeof fetch;
     helperRequestMock.mockResolvedValueOnce(ok({ id: 'sess-2' }));
     useChatStore.getState().principalChanged('ready');
     await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));

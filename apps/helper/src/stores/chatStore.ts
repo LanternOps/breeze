@@ -756,6 +756,8 @@ const worthKeeping = (c: Conversation): boolean =>
 
 const joinTexts = (...texts: (string | null)[]): string | null => texts.filter(Boolean).join('\n\n') || null;
 
+const unsentTexts = (c: Conversation): string[] => c.messages.filter((m) => m.unsent).map((m) => m.content);
+
 /** The conversation with this key, on screen or parked; undefined once New closed it. */
 function conversation(key: string): Conversation | undefined {
   const s = useChatStore.getState();
@@ -772,6 +774,18 @@ function patchConversation(key: string, fn: (c: Conversation) => Partial<Convers
 }
 
 /**
+ * A card left while it was sending has missed the answer, so it may have been
+ * filed: its text is fixed, and its nonce makes a second send the same request.
+ */
+const settledCards = (cards: Conversation['proposals']): Conversation['proposals'] =>
+  Object.fromEntries(
+    Object.entries(cards).map(([id, c]) => [
+      id,
+      c.sending ? { ...c, sending: false, locked: true, error: 'maybe_sent' as const } : c,
+    ]),
+  );
+
+/**
  * The store with `next` on screen. The conversation it replaces is parked
  * when it has something only this window knows. One that never got a session
  * is in no list, so its unsent questions come along into the box instead.
@@ -782,10 +796,11 @@ function switchTo(s: ChatState, key: string, next: Conversation): Partial<ChatSt
   if (s.sessionId || s.isStreaming) {
     if (worthKeeping(s)) parked[s.chatKey] = { ...conversationOf(s), error: null };
   } else {
-    returnedText = joinTexts(returnedText, s.returnedText, ...s.messages.map((m) => (m.unsent ? m.content : null)));
+    returnedText = joinTexts(returnedText, s.returnedText, ...unsentTexts(s));
   }
   return {
     ...next,
+    proposals: settledCards(next.proposals),
     returnedText,
     isFlagged: next.isFlagged || (next.sessionId !== null && s.flagged[next.sessionId] === true),
     chatKey: key,
@@ -827,6 +842,41 @@ let sessionsLoad = 0;
  */
 export const STREAM_SILENCE_MS = 11 * 60 * 1000;
 export const APPROVAL_SILENCE_MS = 65 * 60 * 1000;
+
+/** How long opening a conversation may take before the question counts as not sent. */
+export const CREATE_TIMEOUT_MS = 60 * 1000;
+
+/** Open a conversation. One that opens after the wait was given up is closed again. */
+async function createSession(config: AgentConfig, body: string): Promise<Awaited<ReturnType<typeof helperRequest>>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let givenUp = false;
+  const created = helperRequest(config, `${config.api_url}/api/v1/helper/chat/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+  created
+    .then((res) => {
+      const id = givenUp && res.ok ? (parseJson(res.body) as { id?: string } | null)?.id : undefined;
+      if (id) void closeSession(config, id);
+    })
+    .catch(() => {});
+  try {
+    return await Promise.race([
+      created,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          givenUp = true;
+          reject(new CreateTimeout());
+        }, CREATE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+class CreateTimeout extends Error {}
 
 const parseJson = (body: string): unknown => {
   try {
@@ -876,11 +926,12 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
   const notTaken = (error: string | null, back: boolean) => {
     const parked = useChatStore.getState().parked[key];
     if (parked && !parked.sessionId) {
-      // It never got a session, so no list leads back to it: into the box on screen.
+      // It never got a session, so no list leads back to it: all its questions go into the box on screen.
       finished = true;
       useChatStore.setState((s) => {
         const { [key]: _gone, ...rest } = s.parked;
-        return { parked: rest, returnedText: joinTexts(s.returnedText, text), error: error ?? s.error };
+        const texts = joinTexts(s.returnedText, parked.returnedText, ...unsentTexts(parked), text);
+        return { parked: rest, returnedText: texts, error: error ?? s.error };
       });
       reportChatActive();
       return;
@@ -920,14 +971,13 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
       // core builds the bridged MCP server from them and drives file-search /
       // cited-RAG through the client executors.
       const clientTools = selectWorkspaceChatTools();
-      const created = await helperRequest(agentConfig, `${agentConfig.api_url}/api/v1/helper/chat/sessions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const created = await createSession(
+        agentConfig,
+        JSON.stringify({
           ...(username ? { helperUser: username } : {}),
           ...(clientTools.length > 0 ? { clientTools } : {}),
         }),
-      });
+      );
       if (!created.ok) {
         refused(created.status, created.body);
         return;
@@ -1009,7 +1059,7 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
   } catch (err) {
     if (!isPrincipalUnavailable(err)) {
       console.error('[Helper] Failed to send message:', err);
-      notTaken(thrownErrorKind(err), false);
+      notTaken(err instanceof CreateTimeout ? 'network' : thrownErrorKind(err), false);
       return;
     }
     // Nothing reached the assistant. Keep the question and send it once the
@@ -1286,34 +1336,38 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { agentConfig, sessionId, chatKey } = get();
     if (!agentConfig || !sessionId) return;
 
-    try {
-      const res = await helperRequest(
-        agentConfig,
-        `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}/flag`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason }),
-        },
-      );
+    // Its own step: after a wait for the credential another conversation may be on screen.
+    const flag = async (): Promise<void> => {
+      try {
+        const res = await helperRequest(
+          agentConfig,
+          `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}/flag`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason }),
+          },
+        );
 
-      if (res.ok) {
-        set((s) => ({
-          flagged: { ...s.flagged, [sessionId]: true },
-          ...(s.sessionId === sessionId ? { isFlagged: true } : {}),
-        }));
-      } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
-        throw new PrincipalNeeded();
-      } else {
-        patchConversation(chatKey, () => ({ error: refusedError(parseJson(res.body)) }));
+        if (res.ok) {
+          set((s) => ({
+            flagged: { ...s.flagged, [sessionId]: true },
+            ...(s.sessionId === sessionId ? { isFlagged: true } : {}),
+          }));
+        } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
+          throw new PrincipalNeeded();
+        } else {
+          patchConversation(chatKey, () => ({ error: refusedError(parseJson(res.body)) }));
+        }
+      } catch (err) {
+        if (isPrincipalUnavailable(err)) {
+          set({ principalBlocked: true, pendingRetry: flag, error: null });
+          return;
+        }
+        console.error('[Helper] Failed to flag session:', err);
+        patchConversation(chatKey, () => ({ error: thrownErrorKind(err) }));
       }
-    } catch (err) {
-      if (isPrincipalUnavailable(err)) {
-        set({ principalBlocked: true, pendingRetry: () => get().flagSession(reason), error: null });
-        return;
-      }
-      console.error('[Helper] Failed to flag session:', err);
-      patchConversation(chatKey, () => ({ error: thrownErrorKind(err) }));
-    }
+    };
+    await flag();
   },
 }));

@@ -135,6 +135,16 @@ function AssistantChat() {
     return () => clearInterval(timer);
   }, [principalBlocked, principal.status]);
 
+  // Back from the past conversations, whose button had the focus: into the question box.
+  const chat = useRef<HTMLDivElement>(null);
+  const historyWasOpen = useRef(false);
+  useEffect(() => {
+    if (historyWasOpen.current && !showHistory) {
+      chat.current?.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
+    }
+    historyWasOpen.current = showHistory;
+  }, [showHistory]);
+
   if (principal.status === 'unavailable' || principalBlocked) {
     return (
       <div className="ws-assistant" data-testid="assistant-tab">
@@ -152,7 +162,7 @@ function AssistantChat() {
   }
 
   return (
-    <div className="ws-assistant" data-testid="assistant-tab">
+    <div ref={chat} className="ws-assistant" data-testid="assistant-tab">
       <div className="ws-assistant-bar">
         <button type="button" className="helper-btn helper-btn-sm" onClick={() => setShowHistory(true)}>
           {t('assistant.pastConversations')}
@@ -183,12 +193,9 @@ function AssistantChat() {
           <button
             type="button"
             aria-label={t('message.close')}
-            onClick={(e) => {
+            onClick={() => {
               // The button goes away: keep a keyboard user in the question box rather than on the page.
-              e.currentTarget
-                .closest('[data-testid="assistant-tab"]')
-                ?.querySelector<HTMLElement>('textarea')
-                ?.focus({ preventScroll: true });
+              chat.current?.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
               useChatStore.setState({ error: null });
             }}
             className="helper-btn-close"

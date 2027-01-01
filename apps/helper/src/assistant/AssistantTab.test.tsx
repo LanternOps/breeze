@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../components/shell/ChatView', () => ({ default: () => <div data-testid="chat-view" /> }));
+vi.mock('../components/shell/ChatView', () => ({ default: () => <div data-testid="chat-view"><textarea /></div> }));
 
 import { setUiContext } from '../i18n/uiContext';
 import { ShellIdentityContext, type ShellIdentity } from '../shell/identity';
@@ -167,5 +167,13 @@ describe('past conversations', () => {
     expect(loadSessions).toHaveBeenCalledTimes(2);
     act(() => useChatStore.setState({ sessionsLoading: false, sessionsFailed: false, sessions: [row] }));
     expect(screen.getByRole('heading', { name: 'History' })).toHaveFocus();
+  });
+
+  it.each(['Back', /Printer/])('the focus moves with the view: to the heading, and with %s to the question box', (name) => {
+    useChatStore.setState({ sessions: [row], loadSession: vi.fn(async () => {}) });
+    open();
+    expect(screen.getByRole('heading', { name: 'History' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(screen.getByRole('textbox')).toHaveFocus();
   });
 });

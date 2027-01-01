@@ -15,7 +15,7 @@ vi.mock('../lib/helperFetch', () => ({
 
 import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { useCapabilitiesStore } from '../shell/capabilitiesStore';
-import { APPROVAL_SILENCE_MS, STREAM_SILENCE_MS, useChatStore } from './chatStore';
+import { APPROVAL_SILENCE_MS, CREATE_TIMEOUT_MS, STREAM_SILENCE_MS, useChatStore } from './chatStore';
 import { useWorkspaceStore } from './workspaceStore';
 
 const request = vi.mocked(helperRequest);
@@ -458,6 +458,50 @@ describe('each part belongs to its conversation', () => {
   });
 });
 
+describe('left while something was on its way', () => {
+  it('a request card whose send was not answered yet can be sent again on return, unchanged', async () => {
+    useCapabilitiesStore.setState({ server: { assistant: 'on', requests: 'on', firstTab: 'home' } });
+    const a = openStream();
+    fetchMock.mockResolvedValue(a.response);
+    await store().sendMessage('mine');
+    await a.send(PROPOSAL);
+    const id = PROPOSAL.proposalId;
+    const nonce = store().proposals[id]!.clientNonce;
+    useChatStore.setState((s) => ({ proposals: { ...s.proposals, [id]: { ...s.proposals[id]!, sending: true } } }));
+    await store().loadSession('s2');
+    await store().loadSession('s1');
+    // It may have been filed: the text is fixed, and the nonce makes a second send the same request.
+    expect(store().proposals[id]).toMatchObject({ sending: false, locked: true, error: 'maybe_sent', clientNonce: nonce });
+  });
+
+  it('every question of a conversation that never opened comes back, not only the last', async () => {
+    useChatStore.setState({ sessionId: null });
+    request.mockRejectedValueOnce(OFFLINE);
+    await store().sendMessage('one');
+    let fail!: (e: unknown) => void;
+    request.mockReturnValueOnce(new Promise((_, r) => (fail = r)) as never);
+    const sending = store().sendMessage('two');
+    await store().loadSession('s2');
+    fail(OFFLINE);
+    await sending;
+    expect(store().returnedText).toBe('one\n\ntwo');
+  });
+
+  it('a conversation that cannot be opened for a minute is given up, and closed if it opens late', async () => {
+    vi.useFakeTimers();
+    useChatStore.setState({ sessionId: null });
+    let created!: (v: unknown) => void;
+    request.mockReturnValueOnce(new Promise((r) => (created = r)) as never);
+    const sending = store().sendMessage('q');
+    await vi.advanceTimersByTimeAsync(CREATE_TIMEOUT_MS);
+    await sending;
+    expect(store()).toMatchObject({ isStreaming: false, error: 'network', messages: [{ content: 'q', unsent: true }] });
+    created(ok({ id: 's9' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenLastCalledWith(expect.anything(), 'https://api.example.com/api/v1/helper/chat/sessions/s9', { method: 'DELETE' });
+  });
+});
+
 describe('the flag belongs to its conversation', () => {
   it('opening another conversation clears it, and going back shows it', async () => {
     await store().flagSession();
@@ -478,6 +522,17 @@ describe('the flag belongs to its conversation', () => {
     expect(store().isFlagged).toBe(false);
     await store().loadSession('s1');
     expect(store().isFlagged).toBe(true);
+  });
+
+  it('a flag that waited for the credential marks the conversation it was pressed in', async () => {
+    request.mockRejectedValueOnce('principal_unavailable');
+    await store().flagSession();
+    await store().loadSession('s2');
+    store().retryPersonal();
+    await vi.waitFor(() => expect(request.mock.calls.some(([, u]) => u.endsWith('/flag'))).toBe(true));
+    const flags = () => request.mock.calls.filter(([, u]) => u.endsWith('/flag')).map(([, u]) => u);
+    await vi.waitFor(() => expect(flags()).toHaveLength(2));
+    expect(flags().every((u) => u.endsWith('/s1/flag'))).toBe(true);
   });
 });
 

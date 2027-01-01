@@ -24,6 +24,8 @@ export function SessionHistory({
   // "Try again" goes away when it worked: the focus it had moves to the heading.
   const heading = useRef<HTMLHeadingElement>(null);
   const retried = useRef(false);
+  // The button that opened the list is gone: start at its heading.
+  useEffect(() => heading.current?.focus(), []);
   useEffect(() => {
     if (sessionsFailed || !retried.current) return;
     retried.current = false;
