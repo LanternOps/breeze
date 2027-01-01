@@ -42,7 +42,7 @@ export function runningClientSession(sessionId: string): ActiveSession | undefin
   return active?.state === 'processing' ? active : undefined;
 }
 
-/** How long a stop waits for the assistant to confirm, while the request holds a database connection. */
+/** How long a stop waits for the assistant to confirm. The request holds no database connection meanwhile. */
 const INTERRUPT_WAIT_MS = 10_000;
 
 /**

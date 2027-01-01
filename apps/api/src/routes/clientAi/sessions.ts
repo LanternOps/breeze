@@ -527,7 +527,10 @@ clientAiSessionRoutes.post('/:id/stop', async (c) => {
   const auth = c.get('clientAiAuth');
   const sessionId = c.req.param('id')!;
 
-  const session = await loadClientSession(sessionId, auth);
+  // Registered in selfManagedDbContextRoutes, as POST /:id/messages is: this
+  // read is the only database work here, in a short context of its own.
+  const session = await runOutsideDbContext(() =>
+    withDbAccessContext(clientAiDbAccessContext(auth.orgId), () => loadClientSession(sessionId, auth)));
   if (!session) return c.json({ error: 'Session not found' }, 404);
 
   const notRunning = () => c.json({ stopped: false, reason: 'not_running' });

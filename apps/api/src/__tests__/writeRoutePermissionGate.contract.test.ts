@@ -267,6 +267,7 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/client-ai/sessions/:id/close': 'portal session: clientAiAuthMiddleware portal-user session',
   'POST /api/v1/client-ai/sessions/:id/flag': 'portal session: clientAiAuthMiddleware portal-user session',
   'POST /api/v1/client-ai/sessions/:id/messages': 'portal session: clientAiAuthMiddleware portal-user session',
+  'POST /api/v1/client-ai/sessions/:id/stop': 'portal session: clientAiAuthMiddleware portal-user session',
   'POST /api/v1/client-ai/sessions/:id/tool-results': 'portal session: clientAiAuthMiddleware portal-user session',
   // routes/desktopWs.ts
   'POST /api/v1/desktop-ws/connect/exchange': 'device credential: one-time connect code exchange, live access re-authorized',

@@ -743,6 +743,28 @@ describe('#3127 chat message-send routes', () => {
   });
 });
 
+// The add-in's Stop waits (bounded) for the assistant to confirm, with no DB
+// work meanwhile, so it reads the session in a short context of its own.
+describe('AI for Office stop route', () => {
+  const SID = '11111111-1111-4111-8111-111111111111';
+  it.each([
+    ['POST', `/api/v1/client-ai/sessions/${SID}/stop`],
+    ['POST', `/api/v1/client-ai/sessions/${SID}/stop/`],
+  ])('opts out: %s %s', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method, path)).toBe(true);
+  });
+
+  it.each([
+    ['GET', `/api/v1/client-ai/sessions/${SID}/stop`, 'only POST'],
+    ['POST', `/api/v1/client-ai/sessions/${SID}/stop/extra`, 'extra segment must not match'],
+    ['POST', '/api/v1/client-ai/sessions//stop', 'empty session id must not match'],
+    ['POST', `/api/v1/client-ai/sessions/${SID}/close`, 'close keeps the ambient tx'],
+    ['POST', `/api/v1/client-ai/sessions/${SID}/tool-results`, 'tool-results keeps the ambient tx'],
+  ])('keeps ambient tx: %s %s (%s)', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method, path)).toBe(false);
+  });
+});
+
 // #9427 — the AI chat attach stream holds a request open for a whole turn.
 // It reads the owner-bound session in one short withAuthDbAccessContext and
 // does no DB work inside the stream; under the ambient request transaction it

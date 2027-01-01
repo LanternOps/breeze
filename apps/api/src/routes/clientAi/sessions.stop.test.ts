@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 
 const {
   CLIENT_USER_ID, ORG_ID, SESSION_ID,
-  policyState,
+  policyState, dbDepth,
   dbSelectMock, dbInsertMock, dbUpdateMock,
   managerMock,
   writeAuditEventMock,
@@ -21,6 +21,7 @@ const {
   ORG_ID: '0c0c0c0c-1111-4222-8333-444455556666',
   SESSION_ID: 'a1a1a1a1-1111-4222-8333-444455556666',
   policyState: { policy: {} as Record<string, unknown> },
+  dbDepth: { current: 0, contexts: [] as unknown[] },
   dbSelectMock: vi.fn(),
   dbInsertMock: vi.fn(),
   dbUpdateMock: vi.fn(),
@@ -68,7 +69,11 @@ vi.mock('../../middleware/clientAiAuth', () => ({
 vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   db: { select: dbSelectMock, insert: dbInsertMock, update: dbUpdateMock },
-  withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
+  withDbAccessContext: vi.fn(async (ctx: unknown, fn: () => unknown) => {
+    dbDepth.contexts.push(ctx);
+    dbDepth.current++;
+    try { return await fn(); } finally { dbDepth.current--; }
+  }),
 }));
 const { resolveSessionTurnMock } = vi.hoisted(() => ({ resolveSessionTurnMock: vi.fn() }));
 // W03 Task 7: office_chat turns (and the /events reattach) resolve through the registry.
@@ -190,6 +195,22 @@ describe('POST /client-ai/sessions/:id/stop', () => {
       action: 'ai.client_session.stop', resourceId: SESSION_ID, actorId: CLIENT_USER_ID, result: 'success',
       details: expect.objectContaining({ principalType: 'portal_user', closedToolRequests: 1 }),
     }));
+  });
+
+  it('reads the session in one short context of its own and does the rest outside of it', async () => {
+    const depth: Record<string, number> = {};
+    dbDepth.contexts.length = 0;
+    managerMock.get.mockReturnValue(makeLive());
+    dbSelectMock.mockImplementation(() => { depth.read = dbDepth.current; return selectChain([SESSION_ROW]); });
+    rateLimiterMock.mockImplementation(async () => {
+      depth.limit = dbDepth.current;
+      return { allowed: true, remaining: 9, resetAt: new Date() };
+    });
+    managerMock.interrupt.mockImplementation(async () => { depth.wait = dbDepth.current; return { interrupted: true }; });
+    writeAuditEventMock.mockImplementationOnce(() => { depth.audit = dbDepth.current; });
+    expect((await stop()).status).toBe(200);
+    expect(depth).toEqual({ read: 1, limit: 0, wait: 0, audit: 0 });
+    expect(dbDepth.contexts).toEqual([expect.objectContaining({ scope: 'organization', orgId: ORG_ID, accessibleOrgIds: [ORG_ID] })]);
   });
 
   it.each([
