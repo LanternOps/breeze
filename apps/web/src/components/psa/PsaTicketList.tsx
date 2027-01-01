@@ -1,10 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ComponentProps } from 'react';
+import type { TFunction } from 'i18next';
 import { ExternalLink } from 'lucide-react';
-import { providerMeta, type PsaConnection } from './PsaConnectionList';
 import { useTranslation } from 'react-i18next';
-import { FilterSelect } from '../shared/FilterSelect';
-import { LoadingState } from '../shared/states/LoadingState';
+import type { FilterFieldDefinition } from '@breeze/shared';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { secureExternalTicketUrl } from '../../lib/secureExternalTicketUrl';
+import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { CHIP_TONE } from '../shared/chipTones';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { FilterBar } from '../shared/filter';
+import { ObjectList, type ListColumn, type ListQueryState, type Page } from '../shared/list';
+import { lastPage } from '../shared/list/ListPager';
+import { parsePagedAnswer, type PagedAnswer } from '../shared/list/usePagedRead';
+import { EmptyState, MissingValue, NoMatchState, readBody } from '../shared/states';
+import { providerLabel, type PsaConnection } from './PsaConnectionList';
 
 /**
  * A row of GET /psa/tickets (mapTicketRow in apps/api/src/routes/psa.ts): the
@@ -27,34 +39,30 @@ export type PsaTicket = {
   raw?: { externalTicketId?: string | null } | null;
 };
 
-type PsaTicketListProps = {
-  tickets: PsaTicket[];
-  /** Resolves each ticket's `connectionId` to its provider. */
-  connections?: Pick<PsaConnection, 'id' | 'provider'>[];
-  timezone?: string;
-  /** No answer yet: say nothing about how many there are. */
-  loading?: boolean;
-};
+/** The states the route takes as a filter (PSA_MAPPING_CREATE_STATES); it refuses any other word. */
+const CREATE_STATES = [
+  'never_attempted', 'create_in_flight', 'created', 'create_outcome_unknown', 'rejected', 'failed', 'needs_attention',
+  'handled', 'skipped_no_company', 'skipped_ambiguous_company', 'skipped_resolved_before_create',
+] as const;
+const STATE_VALUES = { createState: CREATE_STATES };
 
-const SUCCESS_CLASS = 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-400';
-const WARNING_CLASS = 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-400';
-const ERROR_CLASS = 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-400';
-const NEUTRAL_CLASS = 'border-muted bg-muted text-muted-foreground';
-
-const createStateClass = (state: string | null | undefined): string => {
+const createStateTone = (state: string | null | undefined): string => {
   switch (state) {
     case 'created':
-      return SUCCESS_CLASS;
+      return CHIP_TONE.success;
     case 'failed':
     case 'rejected':
-      return ERROR_CLASS;
+      return CHIP_TONE.danger;
     case 'needs_attention':
     case 'create_outcome_unknown':
-      return WARNING_CLASS;
+      return CHIP_TONE.warning;
     default:
-      return NEUTRAL_CLASS;
+      return CHIP_TONE.neutral;
   }
 };
+
+const createStateLabel = (t: TFunction, state: string): string =>
+  t(/* i18n-dynamic */ `longTail.psa.PsaAlertTicketingActivity.states.${state}`, { defaultValue: state });
 
 /**
  * The words for a row with no ticket in the PSA. The API's `title` is then only
@@ -77,184 +85,232 @@ const missingTicketKey = ({ createState, createAnywayUsed }: PsaTicket): string 
   }
 };
 
-export default function PsaTicketList({ tickets, connections = [], timezone, loading = false }: PsaTicketListProps) {
-  const { t } = useTranslation('common');
-  const [query, setQuery] = useState('');
-  const [stateFilter, setStateFilter] = useState('all');
+/** The ticket's own number in the outside system, or null: then it was never made there, or nobody knows. */
+const externalNumber = (ticket: PsaTicket) => ticket.externalTicketNumber || ticket.raw?.externalTicketId || null;
 
-  const formatDate = (value: string | null | undefined) => {
-    if (!value) return t('common:states.unknown');
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString([], { timeZone: timezone });
+/** The name of a row: its number, or what is known instead of one. */
+const ticketName = (t: TFunction, ticket: PsaTicket): string =>
+  externalNumber(ticket) ?? t(/* i18n-dynamic */ `longTail.psa.PsaTicketList.${missingTicketKey(ticket)}`);
+
+/** `counts` holds every state that has tickets, whatever the status filter says. */
+type TicketsAnswer = PagedAnswer<PsaTicket> & { counts?: Record<string, number> };
+type TicketsPage = Page<PsaTicket> & { total: number; counts?: Record<string, number> };
+type TicketQuery = { page: number; pageSize: number; createState: string | null };
+
+/** GET /psa/tickets answers this many rows at most; the list also offers 200 a page. */
+const MAX_LIMIT = 100;
+
+async function readTickets({ page, pageSize, createState }: TicketQuery, signal: AbortSignal): Promise<TicketsPage> {
+  const parts = Math.ceil(pageSize / MAX_LIMIT);
+  const limit = pageSize / parts;
+  const read = async (serverPage: number) => {
+    const query = new URLSearchParams({ page: String(serverPage), limit: String(limit), includeCounts: 'true' });
+    if (createState !== null) query.set('createState', createState);
+    const answer = parsePagedAnswer<TicketsAnswer>(await readBody<unknown>(await fetchWithAuth(`/psa/tickets?${query}`, { signal })));
+    if (answer === null) throw new Error('psa tickets: the answer has no list or no total');
+    return answer;
   };
-
-  const createStateLabel = (state: string) =>
-    t(/* i18n-dynamic */ `longTail.psa.PsaAlertTicketingActivity.states.${state}`, { defaultValue: state });
-
-  const missingTicketLabel = (ticket: PsaTicket) =>
-    t(/* i18n-dynamic */ `longTail.psa.PsaTicketList.${missingTicketKey(ticket)}`);
-
-  const providerLabelByConnection = useMemo(
-    () => new Map(connections.map(connection => [connection.id, providerMeta[connection.provider]?.label ?? connection.provider])),
-    [connections]
-  );
-
-  const stateOptions = useMemo(
-    () => Array.from(new Set(tickets.flatMap(ticket => (ticket.createState ? [ticket.createState] : [])))),
-    [tickets]
-  );
-
-  const filteredTickets = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return tickets.filter(ticket => {
-      const searchable = [
-        ticket.externalTicketNumber,
-        ticket.raw?.externalTicketId,
-        ticket.externalTicketNumber || ticket.raw?.externalTicketId ? ticket.title : missingTicketLabel(ticket),
-        ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined
-      ];
-      const matchesQuery = normalizedQuery.length === 0
-        ? true
-        : searchable.some(value => value?.toLowerCase().includes(normalizedQuery));
-      const matchesState = stateFilter === 'all' ? true : ticket.createState === stateFilter;
-
-      return matchesQuery && matchesState;
-    });
-  }, [tickets, query, stateFilter, providerLabelByConnection, t]);
-
-  if (loading) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <h2 className="mb-4 text-lg font-semibold">{t('longTail.psa.PsaTicketList.title')}</h2>
-        <LoadingState layout="rows" columns={4} rows={3} testId="psa-tickets-loading" />
-      </div>
-    );
+  const first = await read((page - 1) * parts + 1);
+  const rows = new Map(first.data.map((ticket) => [ticket.id, ticket]));
+  for (let part = 2; part <= parts && first.data.length === limit; part += 1) {
+    signal.throwIfAborted();
+    // By id: a ticket that was updated between the two requests can be in both.
+    for (const ticket of (await read((page - 1) * parts + part)).data) rows.set(ticket.id, ticket);
   }
+  return { rows: [...rows.values()], total: first.pagination.total, counts: first.counts };
+}
 
-  return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">{t('longTail.psa.PsaTicketList.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('longTail.psa.PsaTicketList.ticketCount', { filtered: filteredTickets.length, total: tickets.length })}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            type="search"
-            placeholder={t('longTail.psa.PsaTicketList.searchPlaceholder')}
-            value={query}
-            onChange={event => setQuery(event.target.value)}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
-          />
-          <FilterSelect
-            label={t('longTail.psa.PsaTicketList.filters.statusFilterLabel')}
-            value={stateFilter}
-            onChange={event => setStateFilter(event.target.value)}
-            className="w-full sm:w-40"
-          >
-            <option value="all">{t('longTail.psa.PsaTicketList.filters.allStatuses')}</option>
-            {stateOptions.map(state => (
-              <option key={state} value={state}>
-                {createStateLabel(state)}
-              </option>
-            ))}
-          </FilterSelect>
-        </div>
-      </div>
+/** One page of tickets. When the list became shorter than the page asked for: its last page, which the pager moves to. */
+async function loadTickets(query: TicketQuery, signal: AbortSignal): Promise<TicketsPage> {
+  const answer = await readTickets(query, signal);
+  if (answer.rows.length > 0 || answer.total === 0 || query.page === 1) return answer;
+  signal.throwIfAborted();
+  return readTickets({ ...query, page: Math.min(query.page - 1, lastPage(answer.total, query.pageSize)) }, signal);
+}
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('longTail.psa.PsaTicketList.headers.ticket')}</th>
-              <th className="px-4 py-3">{t('longTail.psa.PsaConnectionList.headers.provider')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3">{t('longTail.psa.PsaTicketList.headers.linkedAlert')}</th>
-              <th className="px-4 py-3">{t('longTail.psa.PsaTicketList.headers.updated')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {filteredTickets.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-12 text-center">
-                  <div className="space-y-2">
-                    <div className="mx-auto h-12 w-12 rounded-full bg-muted flex items-center justify-center">
-                      <svg className="h-6 w-6 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={1.5}
-                          d="M7 8h10M7 12h4m1 8h6a2 2 0 002-2V6a2 2 0 00-2-2H8l-4 4v10a2 2 0 002 2h2"
-                        />
-                      </svg>
-                    </div>
-                    <p className="text-sm font-medium text-muted-foreground">{t('longTail.psa.PsaTicketList.empty.title')}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {tickets.length === 0
-                        ? t('longTail.psa.PsaTicketList.empty.noTickets')
-                        : t('longTail.psa.PsaTicketList.empty.noMatches')}
-                    </p>
-                  </div>
-                </td>
-              </tr>
+const toServerQuery = ({ page, pageSize, filter }: ListQueryState): TicketQuery => ({ page, pageSize, createState: valueOfField(filter, 'createState') });
+const getRowId = (ticket: PsaTicket) => ticket.id;
+const DEFAULT_COLUMNS = ['ticket', 'provider', 'status', 'alert', 'updated'];
+
+function columnsOf(t: TFunction, providerOf: (ticket: PsaTicket) => string | undefined): ListColumn<PsaTicket>[] {
+  const columns: ListColumn<PsaTicket>[] = [
+    {
+      id: 'ticket', label: t('longTail.psa.PsaTicketList.headers.ticket'), locked: true, card: 'title',
+      cell: (ticket) => {
+        const number = externalNumber(ticket);
+        const href = secureExternalTicketUrl(ticket.externalTicketUrl);
+        return (
+          <span className="flex min-w-0 flex-col font-medium">
+            {number && href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer" className={`${ENTITY_LINK_CLASS} inline-flex w-fit items-center gap-1`}>
+                <span className="break-all">{number}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </a>
             ) : (
-              filteredTickets.map(ticket => {
-                // A row whose create never reached the PSA has no external identity.
-                const ticketLabel = ticket.externalTicketNumber || ticket.raw?.externalTicketId;
-                const href = secureExternalTicketUrl(ticket.externalTicketUrl);
-                const providerLabel = ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined;
-                return (
-                  <tr key={ticket.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3 text-sm font-medium">
-                      <div className="flex flex-col">
-                        {ticketLabel && href ? (
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <span className="break-all">{ticketLabel}</span>
-                            <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          </a>
-                        ) : (
-                          <span className="break-all">{ticketLabel || missingTicketLabel(ticket)}</span>
-                        )}
-                        {ticketLabel && ticket.title && (
-                          <span className="text-xs font-normal text-muted-foreground">{ticket.title}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {providerLabel ?? t('common:states.unknown')}
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${createStateClass(ticket.createState)}`}>
-                        {ticket.createState ? createStateLabel(ticket.createState) : t('common:states.unknown')}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {ticket.alertId ? (
-                        <a href={`/alerts/${ticket.alertId}`} className="text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring">
-                          {t('longTail.psa.PsaAlertTicketingActivity.viewAlert')}
-                        </a>
-                      ) : (
-                        t('longTail.psa.PsaTicketList.unlinked')
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatDate(ticket.syncedAt)}
-                    </td>
-                  </tr>
-                );
-              })
+              <span className="break-all">{ticketName(t, ticket)}</span>
             )}
-          </tbody>
-        </table>
-      </div>
+            {/* Without a ticket in the PSA the title is only our own row id. */}
+            {number && ticket.title && <span className="break-words text-xs font-normal text-muted-foreground">{ticket.title}</span>}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'provider', label: t('longTail.psa.PsaConnectionList.headers.provider'),
+      cell: (ticket) => providerOf(ticket) ?? <MissingValue reason="unknown" />,
+    },
+    {
+      id: 'status', label: t('common:labels.status'),
+      cell: (ticket) => (
+        <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${createStateTone(ticket.createState)}`}>
+          {ticket.createState ? createStateLabel(t, ticket.createState) : t('common:states.unknown')}
+        </span>
+      ),
+    },
+    {
+      id: 'alert', label: t('longTail.psa.PsaTicketList.headers.linkedAlert'),
+      cell: (ticket) => (ticket.alertId ? (
+        <a href={`/alerts/${ticket.alertId}`} className={ENTITY_LINK_CLASS}>{t('longTail.psa.PsaAlertTicketingActivity.viewAlert')}</a>
+      ) : (
+        <span className="text-muted-foreground">{t('longTail.psa.PsaTicketList.unlinked')}</span>
+      )),
+    },
+    {
+      id: 'updated', label: t('longTail.psa.PsaTicketList.headers.updated'),
+      cell: (ticket) => (ticket.syncedAt ? formatDate(ticket.syncedAt) : <MissingValue reason="notReported" />),
+    },
+  ];
+  // The server sends one page, the newest change first, and takes no other order.
+  const sortDisabledReason = t('longTail.psa.PsaTicketList.sortNotHere');
+  return columns.map((column) => ({ ...column, sortDisabledReason }));
+}
+
+/** The status, with the given states to choose from. */
+export function psaTicketFilterFields(t: TFunction, states: readonly string[] = CREATE_STATES): FilterFieldDefinition[] {
+  return [{
+    key: 'createState', label: t('common:labels.status'), category: 'psaTicket', categoryLabel: t('longTail.psa.PsaTicketList.title'),
+    type: 'enum', operators: ['equals'],
+    enumValues: [...states], enumLabels: Object.fromEntries(states.map((state) => [state, createStateLabel(t, state)])),
+  }];
+}
+
+/** The filter bar: of the states it offers the ones that have tickets. */
+function TicketFilterBar({ counts, ...bar }: Pick<ComponentProps<typeof FilterBar>, 'state' | 'supports' | 'search' | 'testId'> & {
+  counts: TicketsPage['counts'];
+}) {
+  const { t } = useTranslation('common');
+  const chosen = valueOfField(bar.state.filter, 'createState');
+  // The chosen one stays, also when its last ticket is gone.
+  const states = useMemo(() => CREATE_STATES.filter((state) => !counts || state in counts || state === chosen), [counts, chosen]);
+  const fields = useMemo(() => psaTicketFilterFields(t, states), [t, states]);
+  return <FilterBar {...bar} fields={fields} advanced={false} />;
+}
+
+/**
+ * The alert tickets, read page by page; the status filter is the server's. The
+ * server takes no search, so the search looks at the page on screen and says so.
+ */
+export default function PsaTicketList({ connections = [], refresh = 0 }: {
+  /** Resolves each ticket's `connectionId` to its provider. */
+  connections?: Pick<PsaConnection, 'id' | 'provider'>[];
+  /** A new number reads the tickets again. */
+  refresh?: number;
+}) {
+  const { t } = useTranslation('common');
+  const scope = useOrgStore((s) => s.currentOrgId) ?? 'all';
+  // What the page on screen is part of, and the search over it. Both belong to the organization they were read in.
+  const [read, setRead] = useState<{ scope: string; page: TicketsPage } | null>(null);
+  const [typed, setTyped] = useState({ scope, text: '' });
+  const page = read?.scope === scope ? read.page : null;
+  const text = typed.scope === scope ? typed.text : '';
+  const needle = text.trim().toLowerCase();
+  const isCut = page !== null && page.total > page.rows.length;
+
+  const providerOf = useMemo(() => {
+    const labels = new Map(connections.map((connection) => [connection.id, providerLabel(connection.provider)]));
+    return (ticket: PsaTicket) => (ticket.connectionId ? labels.get(ticket.connectionId) : undefined);
+  }, [connections]);
+  const columns = useMemo(() => columnsOf(t, providerOf), [t, providerOf]);
+
+  const load = useCallback(async (query: TicketQuery, signal: AbortSignal) => {
+    const answer = await loadTickets(query, signal);
+    if (!signal.aborted) setRead({ scope, page: answer });
+    return answer;
+  }, [scope]);
+
+  const matches = useCallback((ticket: PsaTicket) => {
+    const number = externalNumber(ticket);
+    return [ticket.externalTicketNumber, ticket.raw?.externalTicketId, number ? ticket.title : ticketName(t, ticket), providerOf(ticket)]
+      .some((value) => value?.toLowerCase().includes(needle));
+  }, [needle, providerOf, t]);
+  const arrangeRows = useMemo(
+    () => (needle === '' ? undefined : (rows: PsaTicket[]) => rows.filter(matches).map((row) => ({ row }))),
+    [needle, matches],
+  );
+  const found = needle === '' || page === null ? null : page.rows.filter(matches).length;
+
+  const supports = useMemo(() => oneValuePerField(STATE_VALUES, t('longTail.psa.PsaTicketList.filterNotHere')), [t]);
+  const clearSearch = () => setTyped({ scope, text: '' });
+  return (
+    <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="psa-tickets-card">
+      <h2 className="mb-4 text-lg font-semibold">{t('longTail.psa.PsaTicketList.title')}</h2>
+      <ObjectList<PsaTicket, TicketQuery>
+        listId="psa-tickets"
+        hashPrefix="tickets"
+        label={t('longTail.psa.PsaTicketList.title')}
+        object={t('stateParts.objects.tickets')}
+        columns={columns}
+        defaultColumns={DEFAULT_COLUMNS}
+        source={{ kind: 'server', toServerQuery, load, supports }}
+        sourceKey={scope}
+        refreshToken={refresh}
+        getRowId={getRowId}
+        getRowLabel={(ticket) => ticketName(t, ticket)}
+        rowSelection={false}
+        arrangeRows={arrangeRows}
+        renderBody={found === 0 ? () => (isCut ? (
+          <EmptyState size="sm" title={t('longTail.psa.PsaTicketList.empty.noMatchesOnPage')} testId="psa-tickets-none-on-page" />
+        ) : (
+          <NoMatchState size="sm" object={t('stateParts.objects.tickets')} onClearFilters={clearSearch} testId="psa-tickets-no-match" />
+        )) : undefined}
+        toolbar={(list) => (
+          <>
+            <TicketFilterBar
+              // The search is not the list's own: the server would have to take it.
+              state={{
+                ...list,
+                search: text,
+                setSearch: (next) => setTyped({ scope, text: next }),
+                clearFilters: () => { clearSearch(); list.clearFilters(); },
+              }}
+              counts={page?.counts}
+              supports={supports}
+              search={{
+                scope: isCut ? t('longTail.psa.PsaTicketList.searchPagePlaceholder') : t('longTail.psa.PsaTicketList.searchPlaceholder'),
+                wait: false,
+              }}
+              testId="psa-tickets-filter"
+            />
+            {found !== null && page !== null && list.rowsSettled && (
+              <p className="w-full text-sm text-muted-foreground" role="status" data-testid="psa-tickets-found">
+                {isCut
+                  ? t('longTail.psa.PsaTicketList.ticketCountOnPage', { filtered: formatNumber(found), shown: formatNumber(page.rows.length) })
+                  : t('longTail.psa.PsaTicketList.ticketCount', { filtered: formatNumber(found), total: formatNumber(page.total) })}
+              </p>
+            )}
+          </>
+        )}
+        states={{
+          empty: (
+            <EmptyState
+              title={t('longTail.psa.PsaTicketList.empty.title')}
+              description={t('longTail.psa.PsaTicketList.empty.noTickets')}
+              testId="psa-tickets-empty"
+            />
+          ),
+        }}
+        testId="psa-tickets"
+      />
     </div>
   );
 }

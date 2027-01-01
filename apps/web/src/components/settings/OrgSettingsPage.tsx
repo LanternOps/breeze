@@ -53,6 +53,7 @@ import OrgRemoteAccessSettings from './OrgRemoteAccessSettings';
 import { useOrgStore } from '../../stores/orgStore';
 import { fetchWithAuth, waitForPendingRefresh } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { statusLabelKeys } from '@/lib/orgStatus';
 import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
@@ -133,7 +134,8 @@ const TAB_BY_KEY = Object.fromEntries(ALL_TABS.map(t => [t.key, t])) as Record<T
 function getTabFromHash(): TabKey | null {
   if (typeof window === 'undefined') return null;
   const hash = window.location.hash.replace('#', '');
-  const key = hash.split('/')[0] ?? '';
+  // Behind the tab stand a selection (`/<id>`) and the state of a list on it (`&<key>=…`).
+  const key = hash.split(/[/&]/)[0] ?? '';
   // 'contracts' has no nav entry (see TAB_GROUPS above) so it's absent from
   // TAB_BY_KEY, but an old `#contracts` link must still resolve to the
   // redirect effect rather than silently falling through to the default tab.
@@ -976,7 +978,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                 </div>
                 <div className="rounded-md border bg-muted/40 p-4">
                   <dt className="text-xs uppercase text-muted-foreground">{t('common:labels.status')}</dt>
-                  <dd className="mt-2 text-base font-semibold capitalize">{displayOrg.status}</dd>
+                  <dd className="mt-2 text-base font-semibold">
+                    {displayOrg.status in statusLabelKeys
+                      ? t(/* i18n-dynamic */ statusLabelKeys[displayOrg.status as keyof typeof statusLabelKeys])
+                      : displayOrg.status}
+                  </dd>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t('orgSettingsPage.overview.created', { date: formatDate(displayOrg.createdAt) })}
                   </p>

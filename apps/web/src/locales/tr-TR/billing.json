@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Sözleşme kimliği eksik",
         "notFound": "Sözleşme bulunamadı.",
-        "loadContract": "Sözleşme yüklenemedi",
-        "unavailable": "Sözleşme mevcut değil."
+        "loadContract": "Sözleşme yüklenemedi"
       },
+      "object": "sözleşme",
       "backToContracts": "← Sözleşmeler",
       "backToContractsText": "Sözleşmelere geri dön",
       "newContract": "Yeni sözleşme",
@@ -354,13 +354,10 @@
       "newContract": "Yeni sözleşme",
       "accessDenied": "Sözleşmeleri görüntüleme izniniz yok.",
       "errors": {
-        "loadOrganizations": "Kuruluşlar yüklenemedi.",
-        "loadContracts": "Sözleşmeler yüklenemedi"
+        "loadOrganizations": "Kuruluşlar yüklenemedi."
       },
       "filters": {
-        "allStatuses": "Tüm durumlar",
-        "searchPlaceholder": "Adı veya kuruluşu arayın",
-        "searchAria": "Arama sözleşmeleri"
+        "searchPlaceholder": "Adı veya kuruluşu arayın"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Tah. aylık yinelenen",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} aktif sözleşme",
         "activeContractCount_other": "{{count}} aktif sözleşmeler"
       },
-      "actions": {
-        "tryAgain": "Tekrar deneyin",
-        "clearFilters": "Filtreleri temizle"
-      },
       "empty": {
-        "noMatches": "Bu filtrelerle eşleşen sözleşme yok.",
         "title": "Henüz sözleşme yok",
         "description": "Sözleşmeler, bir kuruluşa tekrarlanan bir ritimle fatura keser ve faturaları sizin için otomatik olarak oluşturur.",
         "createFirst": "İlk sözleşmenizi oluşturun"
       },
       "table": {
-        "selectAllAria": "Tüm sözleşmeleri seçin",
         "startDate": "Başlangıç tarihi",
         "cadence": "Ritim",
         "nextBill": "Sonraki fatura",
-        "estimatedPerPeriod": "Tah. / dönem",
-        "selectContractAria": "Sözleşmeyi seçin {{name}}"
+        "estimatedPerPeriod": "Tah. / dönem"
       },
       "bulk": {
         "deleteDrafts": "Taslakları sil",
@@ -445,12 +435,15 @@
       "loading": "Yükleniyor…",
       "loadError": "Para birimi uyuşmazlığı raporu yüklenemedi.",
       "loadMore": "Daha fazla yükle",
+      "shownSoFar": "Şimdiye kadar gösterilen sözleşmeler: {{shown}}. Daha fazlası var.",
       "emptyTitle": "Para birimi uyuşmazlığı yok",
       "emptyBody": "Her sözleşme, kuruluşunun faturalama para biriminde kayıtlı.",
       "eligible": "Yeniden kaydedilmeye hazır",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} taslak fatura",
       "blockingDrafts_one": "{{count}} taslak fatura",
+      "blockingDraftsMore_one": "ve {{count}} tane daha",
+      "blockingDraftsMore_other": "ve {{count}} tane daha",
       "columns": {
         "contract": "Sözleşme",
         "organization": "Kuruluş",
@@ -506,12 +499,13 @@
       "description": "Çerçeve sözleşmeniz ve standart koşullarınız. Bir fiyat teklifine ekleyin; müşteri teklifle birlikte imzalasın. İmzalı kopya, o teklifin oluşturduğu sözleşmenin altında saklanır.",
       "newTemplate": "Yeni anlaşma şablonu",
       "includeArchived": "Arşivlenenleri göster",
+      "object": "anlaşma şablonu",
+      "search": "Şablonları ad, açıklama veya sahibe göre arayın",
       "allOrgs": "Tüm kuruluşlar",
       "ownerOrg": "Organizasyon",
       "noVersions": "Henüz sürüm yok",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arşiv",
-      "loadError": "Anlaşma şablonları yüklenemedi",
       "createError": "Şablon oluşturulamadı",
       "created": "Şablon oluşturuldu",
       "archiveError": "Şablon arşivlenemedi",
@@ -555,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "İmzalı anlaşmalar",
-      "description": "Henüz bir sözleşmeye bağlanmamış imzalı anlaşmalar. Her birini, ilgili olduğu sözleşmede görünmesi için bağlayın.",
-      "empty": {
-        "title": "Bağlanmamış imzalı anlaşma yok",
-        "description": "İmzalı anlaşmalar bir sözleşmeye bağlanana kadar burada görünür."
-      },
-      "loadError": "İmzalı anlaşmalar yüklenemedi.",
       "columns": {
         "template": "Şablon",
         "signer": "İmzalayan",
@@ -740,6 +727,8 @@
       "title": "İmzalı anlaşmalar",
       "description": "Müşterilerinizin imzaladığı tüm anlaşmalar. Bir anlaşmayı, ilgili olduğu sözleşmede görünmesi için o sözleşmeye bağlayın.",
       "unlinkedOnly": "Yalnızca bağlanmamışlar",
+      "object": "imzalı anlaşma",
+      "search": "Şablon, kuruluş, teklif veya sözleşmeye göre arayın",
       "empty": {
         "title": "Henüz imzalı anlaşma yok",
         "description": "Bir müşteri, anlaşma içeren bir fiyat teklifini kabul ettiğinde anlaşma imzalanmış olur."
@@ -863,6 +852,8 @@
         "expires": "Bitiş",
         "status": "Durum"
       },
+      "object": "anlaşma isteği",
+      "search": "İstekleri şablon, etiket veya kuruluşa göre arayın",
       "status": {
         "draft": "Taslak",
         "sent": "İmza bekliyor",
@@ -882,7 +873,6 @@
           "description": "Reddedilen, iptal edilen veya süresi dolan istekler burada görünür."
         }
       },
-      "loadError": "Anlaşma istekleri yüklenemedi.",
       "recipientsMore": "+{{count}} daha",
       "notSent": "Gönderilmedi",
       "declinedReason": "Reddedildi: {{reason}}",
@@ -1442,6 +1432,7 @@
         "title": "Atanmamış satırlar"
       },
       "unsavedField": {
+        "line": "{{line}} satırı: {{field}}",
         "lines": "Satır öğeleri"
       },
       "warnings": {
@@ -1565,6 +1556,8 @@
       "currencyUnknown": "Stripe hesabınızın ödeme para birimi henüz önbelleğe alınmadığından bu {{documentCurrency}} teklifle karşılaştırılamadı. Uyuşmazlık kontrolünü etkinleştirmek için Ayarlar → Entegrasyonlar altından Stripe hesap bilgilerinizi yenileyin.",
       "acceptOnBehalf": {
         "button": "Müşteri adına kabul et",
+        "savingHint": "Değişiklikler kaydediliyor… Her şey kaydedildiğinde “Müşteri adına kabul et” kullanılabilir olur.",
+        "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde “Müşteri adına kabul et” kullanılabilir olur.",
         "emptyDraftTitle": "Kabul etmeden önce en az bir öğe ekleyin.",
         "emptySentTitle": "Bu teklifte öğe yok. Öğeler içeren bir sürüm düzenlemek için Teklifi revize et seçeneğini kullanın.",
         "errorQuoteEmpty": "Bu teklifte öğe yok. Bu iletişim kutusunu kapatıp bir öğe ekleyin veya teklif zaten gönderildiyse Teklifi revize et seçeneğini kullanın.",
@@ -1913,21 +1906,15 @@
       "duplicateAria": "Yinelenen alıntı {{quote}}",
       "duplicateError": "Alıntı kopyalanamadı.",
       "empty": {
-        "clearFilters": "Filtreleri temizle",
         "description": "Başlıklar, zengin metin ve fiyat tablosu içeren bir teklif taslağı hazırlayın ve ardından bunu kabul için gönderin.",
-        "filtered": "Bu filtrelerle eşleşen tırnak işareti yok.",
         "title": "Henüz alıntı yok"
       },
       "errors": {
         "loadOrganizations": "Kuruluşlar yüklenemedi.",
-        "loadQuotes": "Fiyat teklifleri yüklenemedi",
         "loadSites": "Siteler yüklenemedi."
       },
       "filters": {
-        "allStatuses": "Tüm durumlar",
-        "searchAria": "Fiyat tekliflerini ara",
-        "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-        "statusAria": "Duruma göre filtrele"
+        "searchPlaceholder": "Numarayı veya kuruluşu arayın"
       },
       "newQuote": "Yeni teklif",
       "stats": {
@@ -1942,12 +1929,9 @@
         "draftQuote": "Taslak alıntı",
         "firstPeriodSuffix": "ilk dönem",
         "number": "Numara",
-        "selectAll": "Tüm alıntıları seç",
-        "selectQuote": "Teklifi seçin {{quote}}",
         "total": "Toplam"
       },
-      "title": "Alıntılar",
-      "tryAgain": "Tekrar deneyin"
+      "title": "Alıntılar"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Akış fiyatının para birimi bilinmiyor — {{currency}} cinsinden bir fiyat girin",
@@ -1983,18 +1967,17 @@
       "backLabel": "Alıntılar",
       "backToQuotes": "Alıntılara geri dön",
       "draftTitle": "Taslak alıntı",
+      "unsavedConfirm": "Bu teklifte kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "loadFailed": "Teklif yüklenemedi",
-        "missingId": "Eksik teklif kimliği",
-        "notFound": "Alıntı bulunamadı.",
-        "unavailable": "Teklif kullanılamıyor."
+        "missingId": "Eksik teklif kimliği"
       },
+      "object": "teklif",
       "tabs": {
         "editor": "Editör",
         "preview": "Önizleme",
         "detail": "Ayrıntılar"
       },
-      "loading": "Teklif yükleniyor…",
       "revisionBanner": "Bu, {{number}} teklifinin bir revizyonudur. Gönderildiğinde orijinalin yerini alır ve müşterinin mevcut bağlantısını devre dışı bırakır.",
       "stale": {
         "done": "Değişikliğiniz yapıldı, ancak bu teklif yeniden okunamadı. Burada gördükleriniz eski olabilir.",
@@ -2026,6 +2009,16 @@
       "noResults": "Eşleşen kuruluş yok.",
       "capNote": "İlk {{count}} eşleşmeleri gösteriliyor — daraltmak için yazmaya devam edin."
     },
+    "listFilter": {
+      "statusAndDates": "Bu liste bir durum ile bir ilk ve bir son düzenleme tarihi alır.",
+      "oneStatus": "Bu liste aynı anda yalnızca tek bir duruma göre filtrelenebilir."
+    },
+    "listObject": {
+      "invoices": "faturalar",
+      "quotes": "teklifler",
+      "contracts": "sözleşmeler"
+    },
+    "askedRecords": "Seçilen kayıtlar",
     "listFooter": {
       "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
       "shownOnly": "{{shown}} kayıt gösteriliyor",
@@ -2152,6 +2145,7 @@
     },
     "linesScrollAria": "Fatura satırları — daha fazla sütun için yana doğru kaydırın",
     "unsavedField": {
+      "line": "{{line}} satırı: {{field}}",
       "lines": "Satır öğeleri"
     },
     "lineDetail": {
@@ -2260,7 +2254,22 @@
     "unsavedHint": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Kaydedildiğinde sorunun kilidi açılıyor.",
     "unsavedTitle": "“{{field}}” kaydedilmemiş bir değişiklik içeriyor — Sorun kaydedildiğinde kilidi açılıyor.",
     "staleHint": "Bu fatura yeniden okunana kadar beklemede: zaten düzenlenmiş veya gönderilmiş ya da değişmiş olabilir.",
-    "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
+    "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
+    "timeChanges": {
+      "title": "Bu taslak oluşturulduktan sonra zaman kayıtları değişti",
+      "intro": "Bu satırlar, zaman çizelgesinin şimdi gösterdiğinden farklı saat faturalıyor. Zaman çizelgesi düzeltildi ya da miktar burada değiştirildi. Zaman çizelgesindeki saatleri alacak satırları işaretleyin.",
+      "line": "Satır",
+      "onInvoice": "Faturada",
+      "onTimesheet": "Zaman çizelgesinde",
+      "hours": "{{hours}} sa ({{amount}})",
+      "takeOver": "Zaman çizelgesindeki saatleri kullan",
+      "keep": "Faturadaki saatleri koru",
+      "takenOver_one": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
+      "takenOver": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
+      "error": "Saatler alınamadı",
+      "changedAgain": "Bir zaman kaydı yine değişti. Şu anki saatler bunlar.",
+      "notChecked": "Bu taslak oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi."
+    }
   },
   "invoiceDetail": {
     "currency": {
@@ -2486,12 +2495,12 @@
     "backLabel": "Faturalar",
     "backToInvoices": "Faturalara geri dön",
     "draftTitle": "Taslak fatura",
+    "unsavedConfirm": "Bu faturada kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
     "errors": {
       "loadFailed": "Fatura yüklenemedi",
-      "missingId": "Eksik fatura kimliği",
-      "notFound": "Fatura bulunamadı.",
-      "unavailable": "Fatura mevcut değil."
+      "missingId": "Eksik fatura kimliği"
     },
+    "object": "fatura",
     "tabs": {
       "editor": "Editör",
       "preview": "Önizleme",
@@ -2573,21 +2582,14 @@
     },
     "empty": {
       "description": "Faturalandırılmamış zamanları ve parçaları bir taslakta birleştirin veya boş bir fatura başlatın.",
-      "filtered": "Bu filtrelerle eşleşen fatura yok.",
       "title": "Henüz fatura yok"
     },
     "errors": {
-      "loadInvoices": "Faturalar yüklenemedi",
       "loadOrganizations": "Kuruluşlar yüklenemedi.",
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "allStatuses": "Tüm durumlar",
-      "issuedFrom": "Gönderen:",
-      "issuedTo": "Verildi",
-      "searchAria": "Faturaları arayın",
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
-      "statusAria": "Duruma göre filtrele"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2605,12 +2607,9 @@
       "due": "Vadesi geldi",
       "issued": "Verildi",
       "number": "Numara",
-      "selectAll": "Tüm faturaları seç",
-      "selectInvoice": "Faturayı seçin {{invoice}}",
       "total": "Toplam"
     },
     "title": "Faturalar",
-    "tryAgain": "Tekrar deneyin",
     "exportBillables": "Faturalandırılabilirleri dışa aktar",
     "exportBillablesDialogTitle": "Faturalandırılabilirleri dışa aktar"
   },
@@ -2782,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "Faturalandırma ayarları tüm kuruluşlar için geçerlidir; değiştirmek için iş ortağı kuruluşlarına tam erişim gerekir. Yalnızca görüntüleme erişiminiz var."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "{{label}}'e geri dön"
-    },
     "sortableTh": {
       "ascending": "Artan",
       "descending": "Azalan",

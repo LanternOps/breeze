@@ -19,6 +19,9 @@
  * `apply_script_code`: the script text becomes its length and hash, like the
  * `scriptContent` of every other script write (auditPayloadSanitizer.ts).
  *
+ * `manage_fleet_findings`: the note becomes `noteProvided`, as in the tool's own
+ * audit row.
+ *
  * Identity for every other tool. Never mutates the caller's object.
  */
 import { createHash } from 'node:crypto';
@@ -41,6 +44,7 @@ const SUMMARIZERS: Record<string, InputSummarizer> = {
   apply_script_code: (input) => (typeof input.code === 'string'
     ? { ...input, code: { length: input.code.length, sha256: createHash('sha256').update(input.code).digest('hex') } }
     : input),
+  manage_fleet_findings: ({ notes, ...input }) => ({ ...input, noteProvided: !!notes }),
   // A feature link's settings can hold command text, script parameters and
   // request headers: the same treatment as the link update audit.
   manage_policy_feature_link: (input) => ('inlineSettings' in input

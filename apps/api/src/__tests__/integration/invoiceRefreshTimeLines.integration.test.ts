@@ -26,7 +26,7 @@ vi.mock('../../jobs/invoiceWorker', () => ({ enqueueInvoicePdfRender: vi.fn().mo
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { invoiceLines, invoices, partners, timeEntries } from '../../db/schema';
 import {
-  assembleDraftFromOrg, issueInvoice, refreshDraftTimeLines, updateLine, voidInvoice,
+  assembleDraftFromOrg, getInvoiceTimeChanges, issueInvoice, refreshDraftTimeLines, takeOverTimeHours, updateLine, voidInvoice,
 } from '../../services/invoiceService';
 import { seedGateOrg, type GateOrgFixture } from './multiCurrencyWave6GateFixtures';
 import { getTestDb } from './setup';
@@ -276,5 +276,59 @@ describe.runIf(RUN)('migration 2026-12-27-070000 description_edited backfill (#8
     expect(await flag(later!.id)).toBe(false);
     expect(await flag(ids.draftTime)).toBe(true);
     expect(await flag(ids.draftManual)).toBe(false);
+  });
+});
+
+describe.runIf(RUN)('a time entry corrected after the draft was created (#15335)', () => {
+  const twoHours = { startedAt: new Date('2026-09-17T14:30:00Z'), endedAt: new Date('2026-09-17T16:30:00Z'), durationMinutes: 120, description: 'Replaced toner and drum' };
+
+  runDb('names the line with both hours, and takes the hours of the timesheet over', async () => {
+    const f = await seed();
+    const invoiceId = await assemble(f);
+    const [line] = await lineRows(invoiceId);
+    expect(await asTenant(f, () => getInvoiceTimeChanges(invoiceId, f.actor))).toEqual([]);
+
+    await editEntry(f.entryId, twoHours);
+    const changes = await asTenant(f, () => getInvoiceTimeChanges(invoiceId, f.actor));
+    expect(changes).toEqual([{
+      lineId: line!.id, timeEntryId: f.entryId, description: 'Replaced toner', workDate: '2026-09-16',
+      lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00',
+    }]);
+
+    // The hours that were shown are the hours that are written, or nothing is.
+    await expect(asTenant(f, () => takeOverTimeHours(invoiceId, [{ lineId: line!.id, entryQuantity: '1.75' }], f.actor)))
+      .rejects.toMatchObject({ code: 'TIME_ENTRY_CHANGED' });
+    expect(await lineRows(invoiceId)).toEqual([line]);
+
+    await asTenant(f, () => takeOverTimeHours(invoiceId, changes, f.actor));
+    expect((await lineRows(invoiceId))[0]).toMatchObject({
+      quantity: '2.00', unitPrice: '100.00', lineTotal: '200.00', workedMinutes: 120, workDate: '2026-09-17', description: 'Replaced toner and drum',
+    });
+    expect(await header(invoiceId)).toMatchObject({ subtotal: '200.00', total: '200.00' });
+    expect(await asTenant(f, () => getInvoiceTimeChanges(invoiceId, f.actor))).toEqual([]);
+
+    const issued = await asTenant(f, () => issueInvoice(invoiceId, f.actor));
+    expect(issued).toMatchObject({ status: 'sent', total: '200.00' });
+    expect(issued).not.toHaveProperty('timeEntryChanges');
+  });
+
+  runDb('issuing without asking keeps the hours of the invoice and names the lines in the answer', async () => {
+    const f = await seed();
+    const invoiceId = await assemble(f);
+    await editEntry(f.entryId, twoHours);
+    const issued = await asTenant(f, () => issueInvoice(invoiceId, f.actor));
+    expect(issued).toMatchObject({ status: 'sent', total: '150.00', timeEntryChanges: [{ timeEntryId: f.entryId, lineQuantity: '1.50', entryQuantity: '2.00' }] });
+    expect(await asTenant(f, () => getInvoiceTimeChanges(invoiceId, f.actor))).toEqual([]);
+    await expect(asTenant(f, () => takeOverTimeHours(invoiceId, issued.timeEntryChanges!, f.actor))).rejects.toMatchObject({ code: 'NOT_A_DRAFT' });
+  });
+
+  runDb('another tenant sees nothing and changes nothing', async () => {
+    const [f, other] = [await seed(), await seed()];
+    const invoiceId = await assemble(f);
+    await editEntry(f.entryId, twoHours);
+    const [line] = await lineRows(invoiceId);
+    await expect(asTenant(other, () => getInvoiceTimeChanges(invoiceId, other.actor))).rejects.toMatchObject({ status: 404 });
+    await expect(asTenant(other, () => takeOverTimeHours(invoiceId, [{ lineId: line!.id, entryQuantity: '2.00' }], other.actor))).rejects.toMatchObject({ status: 404 });
+    expect(await lineRows(invoiceId)).toEqual([line]);
   });
 });

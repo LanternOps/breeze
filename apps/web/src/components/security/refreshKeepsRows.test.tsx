@@ -19,7 +19,6 @@ import PeripheralPoliciesList from '../peripherals/PeripheralPoliciesList';
 import FindingsTab from '../sensitiveData/FindingsTab';
 import PoliciesTab from '../sensitiveData/PoliciesTab';
 import ScansTab from '../sensitiveData/ScansTab';
-import AdminAuditPage from './AdminAuditPage';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import RecommendationsPage from './RecommendationsPage';
 import ScoreDetailPage from './ScoreDetailPage';
@@ -30,7 +29,7 @@ import { answer, FAULTS, refuse, serve, type Handler } from './readStatesTestKit
 
 beforeEach(() => {
   cleanup();
-  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'devices', action: 'write' }, { resource: 'alerts', action: 'write' }] } } as never);
   window.history.replaceState(null, '', '/');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -60,10 +59,6 @@ const PAGES: Page[] = [
   {
     name: 'Threats of a device', el: <ThreatList />, url: '/security/threats', id: 'security-threat-list', again: refresh,
     full: paged([{ id: 't1', deviceId: 'd1', deviceName: 'WS-1', name: 'row-kept', category: 'malware', severity: 'high', status: 'active', detectedAt: at, filePath: '/a' }]),
-  },
-  {
-    name: 'Admin audit', el: <AdminAuditPage />, url: '/security/admin-audit', id: 'security-admin-audit', again: refresh,
-    full: paged([{ deviceId: 'd1', deviceName: 'row-kept', os: 'windows', totalAdmins: 0, adminAccounts: [], hasIssues: false, issueTypes: [] }]),
   },
   {
     name: 'Recommendations', el: <RecommendationsPage />, url: '/security/recommendations', id: 'recommendations', again: refresh,
@@ -107,7 +102,7 @@ const PAGES: Page[] = [
   },
   {
     name: 'Sensitive data policies', el: <PoliciesTab />, url: '/sensitive-data/policies', id: 'sensitive-policies',
-    again: () => { fireEvent.click(screen.getByText('row-kept').closest('tr')!.querySelectorAll('button')[0]!); },
+    again: () => { fireEvent.click(screen.getAllByRole('switch', { name: /row-kept/ })[0]!); },
     full: { data: [{ id: 'p1', name: 'row-kept', orgId: 'o', detectionClasses: ['pci'], isActive: true, schedule: null, scope: {} }] },
   },
   {
@@ -129,7 +124,8 @@ const PAGES: Page[] = [
   {
     name: 'Monitor activity', el: <MonitorActivityTab monitorId="m1" />, url: '/monitor-definitions/m1/devices', id: 'monitor-activity',
     again: async () => {
-      fireEvent.click(screen.getByTestId('monitor-activity-reset-d1'));
+      fireEvent.click(screen.getAllByTestId('monitor-devices-list-menu-agent:d1')[0]!);
+      fireEvent.click(screen.getByTestId('monitor-devices-list-action-monitor-reset-agent:d1'));
       fireEvent.click(await screen.findByTestId('monitor-activity-reset-confirm'));
     },
     full: { data: [{ deviceId: 'd1', deviceName: 'row-kept', lastState: 'ok', openSince: null, episodesInWindow: 0, escalatedAt: at, responsesPaused: false }] },

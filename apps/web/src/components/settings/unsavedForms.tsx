@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
+import { pushUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { claimHashChange } from '@/lib/samePageHistory';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { useDiscardGuard } from './useDiscardGuard';
@@ -72,9 +72,13 @@ export function useUnsavedForms(options: {
     if (isConfirmed || !dirty || !viewOf || viewOf(hash.replace(/^#/, '')) === view) return false;
     // A hash that was written plainly made an entry without the router's state.
     seedRouterHistoryState();
-    replaceUrl(event.oldURL);
+    // The browser stands on the entry of the new hash. The old address goes on
+    // top of it as an entry of its own: written into this one, the next Back
+    // would leave the page (#15860).
+    pushUrl(event.oldURL);
     leave(() => {
-      window.location.hash = hash;
+      confirmed.current = hash;
+      window.history.back();
     });
     return true;
   }), []);

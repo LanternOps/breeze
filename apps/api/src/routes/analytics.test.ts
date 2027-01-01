@@ -37,9 +37,9 @@ vi.mock('drizzle-orm', () => {
   };
 });
 
-const isDeviceInMaintenanceMock = vi.hoisted(() => vi.fn());
-vi.mock('../services/maintenanceService', () => ({
-  isDeviceInMaintenance: isDeviceInMaintenanceMock
+const checkWindowsMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: checkWindowsMock
 }));
 
 vi.mock('../services/auditEvents', () => ({
@@ -270,7 +270,7 @@ vi.mock('../middleware/auth', () => ({
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
-import { db } from '../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { analyticsDashboards, dashboardWidgets } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
 import { analyticsRoutes, metricColumnMap } from './analytics';
@@ -1198,8 +1198,8 @@ describe('analytics routes', () => {
         });
 
       beforeEach(() => {
-        isDeviceInMaintenanceMock.mockReset();
-        isDeviceInMaintenanceMock.mockResolvedValue({ active: false });
+        checkWindowsMock.mockReset();
+        checkWindowsMock.mockResolvedValue(new Map());
       });
       afterEach(() => {
         vi.useRealTimers();
@@ -1263,7 +1263,7 @@ describe('analytics routes', () => {
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
         }]);
         mockSelectOnce([online('d1'), offline('d2')]);
-        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => ({ active: id === 'd2', source: 'config_policy' }));
+        checkWindowsMock.mockResolvedValue(new Map([['d1', { active: false }], ['d2', { active: true }]]));
 
         const body = await (await getCompliance()).json();
         expect(body.liveUptime).toBe(100);
@@ -1271,42 +1271,34 @@ describe('analytics routes', () => {
         expect(body.exclusions.excludedDevices).toBe(1);
       });
 
-      it('does not exclude a device that is only in a standalone window (#15483)', async () => {
+      it('counts a device the policy window check does not return, as one only in a standalone window (#15483)', async () => {
         mockSelectOnce([
           { id: 'sla-1', orgId: ORG_ID, name: 'Uptime', uptimeTarget: 40, measurementWindow: 'monthly', excludeMaintenanceWindows: true }
         ]);
         mockSelectOnce([online('d1'), offline('d2'), offline('d3')]);
-        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => (
-          id === 'd1' ? { active: false, source: 'none' } : { active: true, source: id === 'd2' ? 'standalone' : 'config_policy' }
-        ));
+        checkWindowsMock.mockResolvedValue(new Map([['d1', { active: false }], ['d3', { active: true }]]));
 
         const body = await (await getCompliance()).json();
         expect(body.exclusions).toMatchObject({ maintenanceWindows: 'applied', excludedDevices: 1 });
         expect(body.liveUptime).toBe(50); // d1 online of d1 + d2
       });
 
-      it('checks every device against one group-check scan for the request, and a fresh one per request', async () => {
-        const definition = {
+      it('checks every device in one call, in system scope outside the request context', async () => {
+        mockSelectOnce([{
           id: 'sla-1', orgId: ORG_ID, name: 'M', uptimeTarget: 90,
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
-        };
-        const devices = Array.from({ length: 23 }, (_, i) => online(`d${i}`));
-        mockSelectOnce([definition]);
-        mockSelectOnce(devices);
-        await getCompliance();
-        mockSelectOnce([definition]);
-        mockSelectOnce(devices.slice(0, 2));
+        }]);
+        const targets = Array.from({ length: 23 }, (_, i) => online(`d${i}`));
+        mockSelectOnce(targets);
+        const contexts: string[] = [];
+        vi.mocked(runOutsideDbContext).mockImplementationOnce(((fn: () => unknown) => { contexts.push('outside'); return fn(); }) as never);
+        vi.mocked(withSystemDbAccessContext).mockImplementationOnce((async (fn: () => Promise<unknown>) => { contexts.push('system'); return fn(); }) as never);
+        checkWindowsMock.mockImplementation(async () => { contexts.push('check'); return new Map(); });
+
         await getCompliance();
 
-        const calls = isDeviceInMaintenanceMock.mock.calls as Array<[string, { scan?: unknown }?]>;
-        expect(calls.map(([id]) => id)).toEqual([...devices, ...devices.slice(0, 2)].map((d) => d.id));
-        const first = calls[0]![1]?.scan;
-        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
-        expect(calls.slice(0, 23).every(([, opts]) => opts?.scan === first)).toBe(true);
-        const second = calls[23]![1]?.scan;
-        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
-        expect(second).not.toBe(first);
-        expect(calls[24]![1]?.scan).toBe(second);
+        expect(checkWindowsMock.mock.calls).toEqual([[targets.map((d) => d.id), expect.any(Date)]]);
+        expect(contexts).toEqual(['outside', 'system', 'check']);
       });
 
       it('reports maintenance exclusion as unavailable when the lookup throws', async () => {
@@ -1315,7 +1307,7 @@ describe('analytics routes', () => {
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
         }]);
         mockSelectOnce([online('d1'), offline('d2')]);
-        isDeviceInMaintenanceMock.mockRejectedValue(new Error('boom'));
+        checkWindowsMock.mockRejectedValue(new Error('boom'));
 
         const res = await getCompliance();
         expect(res.status).toBe(200);

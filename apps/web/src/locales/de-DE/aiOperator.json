@@ -13,7 +13,8 @@
     "expired": "Abgelaufen"
   },
   "operatorTaskDetail": {
-    "loading": "Aufgabe wird geladen...",
+    "object": "KI-Aufgabe",
+    "back": "Zurück zu den KI-Aufgaben",
     "agent": "Bearbeitet von {{name}}",
     "requestedBy": "Angefordert von",
     "wispFor": "Wisp für {{name}}",
@@ -35,6 +36,7 @@
       "label": "Status"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Untersuchen",
       "plan": "Planen",
       "execute": "Ausführen",
@@ -107,7 +109,6 @@
       "numbered": "Lauf {{number}}"
     },
     "notFound": {
-      "title": "Aufgabe nicht gefunden",
       "description": "Diese Aufgabe existiert nicht oder Sie haben keinen Zugriff darauf."
     },
     "errors": {
@@ -173,6 +174,9 @@
     "empty": "Noch keine KI-Aufgaben.",
     "emptyHint": "Aufgaben, die Sie über die Bibliothek, ein Ticket, einen Kontakt oder eine Warnung starten, erscheinen hier.",
     "allStates": "Alle Status",
+    "waitingAny": "Wartend oder nicht",
+    "waitingPerson": "Wartet auf eine Person",
+    "search": "Aufgaben nach Auftrag oder Ziel suchen",
     "loadMore": "Mehr laden",
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
     "refreshFailed": "Die Aufgaben konnten nicht aktualisiert werden. Die Liste zeigt sie mit Stand {{time}}."
@@ -407,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "steps": "Schritte",
       "plan": "Ablaufplan",

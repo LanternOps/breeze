@@ -1448,6 +1448,12 @@
       ]
     },
     {
+      "pattern": "apps/api/src/routes/pax8Disconnect.ts",
+      "docs": [
+        "features/distributor-integrations.mdx"
+      ]
+    },
+    {
       "pattern": "apps/api/src/routes/pax8Orders.ts",
       "docs": [
         "features/distributor-integrations.mdx"
@@ -3467,18 +3473,6 @@
       "pattern": "apps/web/src/components/portal/BrandingProvider.tsx",
       "docs": [
         "features/branding.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/api/src/routes/browserSecurity.ts",
-      "docs": [
-        "features/browser-security.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/api/src/db/schema/browserSecurity.ts",
-      "docs": [
-        "features/browser-security.mdx"
       ]
     },
     {

@@ -10,7 +10,11 @@
     "nextDue": "Next due",
     "lastDelivered": "Last delivered",
     "status": "Status",
-    "portal": "Portal"
+    "portal": "Portal",
+    "object": "service deliverables",
+    "search": "Search by name or description",
+    "searchWithContract": "Search by name, description or contract",
+    "oneStatus": "This list takes one status at a time."
   },
   "cadence": {
     "monthly": "Monthly",
@@ -73,6 +77,11 @@
     "autoEvidenceNone": "None",
     "autoEvidenceHelp": "Evidence is generated on the due day and becomes visible to the customer when the occurrence is delivered.",
     "autoEvidenceEmpty": "No managed evidence report types are available yet.",
+    "autoEvidenceTypes": "Report types",
+    "autoEvidenceOwnReports": "This organization's reports",
+    "autoEvidenceTarget": "Runs “{{name}}”, which this organization already has.",
+    "autoEvidenceTargetNew": "This organization has no report of this type yet. It is created when you save.",
+    "autoEvidenceLoadFailed": "This organization's reports could not be loaded. You can still pick a report type.",
     "owner": "Owner",
     "ticketCategory": "Ticket category",
     "portalVisible": "Show in customer portal",
@@ -286,12 +295,10 @@
     "collision": "Nothing was moved. These names already exist on the target contract: {{names}}"
   },
   "bulk": {
-    "select": "Select {{name}}",
-    "selectAll": "Select all deliverables",
-    "count_one": "{{count}} selected",
-    "count_other": "{{count}} selected",
     "reschedule": "Reschedule selected",
-    "clear": "Clear",
+    "dialogTitle": "Reschedule deliverables",
+    "explain_one": "The oldest open occurrence of this deliverable gets the new due date:",
+    "explain_other": "The oldest open occurrence of each of these {{count}} deliverables gets the new due date:",
     "newDate": "New due date",
     "done_one": "{{count}} occurrence rescheduled",
     "done_other": "{{count}} occurrences rescheduled",

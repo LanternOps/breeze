@@ -424,6 +424,12 @@ describe('backup jobs routes', () => {
     expect(selectMock.mock.calls[0]![0].job).toMatchObject({laterSeries: expect.anything(), autoRefusal: expect.anything()});
   });
 
+  it.each(['0', '-1', '501', '1.5', 'abc', ''])('rejects limit=%s without reading jobs', async (limit) => {
+    const res = await app.request(`/jobs?limit=${limit}`);
+    expect(res.status).toBe(400);
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
   it('keeps unrestricted job list behavior unchanged', async () => {
     permissionsState = undefined;
     const jobsChain = makeSelectChain([

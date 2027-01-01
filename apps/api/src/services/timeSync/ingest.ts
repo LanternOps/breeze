@@ -169,6 +169,7 @@ export async function ingestTimeStatusSnapshot(
       expectedTimezone: expected,
       previousEventMarks: previous?.eventMarks ?? {},
       deviceIsVirtual: owner.isVirtual,
+      receivedAt: args.receivedAt,
       enforcementSettings: {
         enforceNtp: resolvedTimeSettings.settings.enforceNtp,
         timezoneAutoFix: resolvedTimeSettings.settings.timezone.autoFix,

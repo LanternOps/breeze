@@ -140,7 +140,7 @@ Click on any user to view their full risk profile, including:
 - The name leads to where the user is managed: the **Users** tab of the organization for partner staff with access to all organizations, the Users page for the organization's own staff
 - Organization membership details
 
-Label buttons need the `users:write` permission.
+Label buttons need the `users:write` permission. With `audit:read`, **Their actions in the audit log** opens the audit log filtered to that user.
 
 ---
 
@@ -238,7 +238,7 @@ Policy configuration is API-only today — there is no policy editor in the dash
 
 ## Security Training Assignment
 
-When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. Training can also be assigned manually, but this is API-only today — there is no **Assign Training** button in the dashboard. Send a `POST` request to the assign-training endpoint with the user, an optional module, and an optional reason; the assignment is recorded as a risk event.
+When a user's risk score exceeds the configured threshold, Breeze can automatically assign security training. To assign the default training by hand, open the user under **Security → User Risk** and select **Assign training**. The question names the user's organization. It needs the `users:write` permission, and the user's account must be active. To choose the module or give a reason, send a `POST` request to the assign-training endpoint. The assignment is recorded as a risk event. Breeze sends the user no message, so tell them yourself.
 
 ### Assignment Fields
 
@@ -279,10 +279,10 @@ Access reviews provide a structured process for periodically certifying that use
 
 <Steps>
 1. Navigate to **Settings > Access Reviews**.
-2. Click **New Access Review**.
+2. Click **New Review** at the top of the page.
 3. Provide a name, optional description, and due date.
 4. Optionally assign a reviewer (defaults to the current user).
-5. Click **Create**. Breeze automatically generates review items for every user in the current scope (partner or organization) with their current role assignments.
+5. Click **Create Review**. Breeze automatically generates review items for every user in the current scope (partner or organization) with their current role assignments.
 </Steps>
 
 <Aside>

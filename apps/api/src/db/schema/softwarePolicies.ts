@@ -35,6 +35,10 @@ export type SoftwarePolicyExecutableRule = {
 
 export type SoftwarePolicyRulesDefinition = {
   software: SoftwarePolicyRuleDefinition[];
+  /** On a blocklist: titles a person looked at and approved. */
+  approved?: SoftwarePolicyRuleDefinition[];
+  /** On an allowlist: titles that are denied, whatever else the list says. */
+  denied?: SoftwarePolicyRuleDefinition[];
   allowUnknown?: boolean;
   executable?: SoftwarePolicyExecutableRule[];
 };
@@ -51,9 +55,21 @@ export type SoftwarePolicyViolation = {
     name: string;
     version?: string | null;
     vendor?: string | null;
+    /** Null: no catalog item. Absent: stored before findings named their rule. */
+    catalogId?: string | null;
   };
+  /**
+   * The rule behind the finding. On an `unauthorized` one, the denial that made
+   * it, with everything that decides what it matches; none for a title that a
+   * strict allowlist does not name.
+   */
   rule?: {
     name: string;
+    /** The list that holds the denial. Absent on an audit finding, and on one stored before findings named their rule. */
+    list?: 'software' | 'denied';
+    vendor?: string;
+    literalName?: boolean;
+    since?: string;
     minVersion?: string;
     maxVersion?: string;
     reason?: string;
@@ -73,6 +89,12 @@ export type SoftwarePolicyViolation = {
   };
   severity: 'low' | 'medium' | 'high' | 'critical';
   detectedAt: string;
+  /**
+   * The latest start of a denial that covered this title and no longer makes
+   * its finding. Kept so that taking a newer denial away does not shorten the
+   * wait before an automatic uninstall. Absent when `rule.since` is as late.
+   */
+  waitsSince?: string;
 };
 
 export type SoftwarePolicyRemediationOptions = {
@@ -88,6 +110,13 @@ export type SoftwarePolicyRemediationOptions = {
   gracePeriod?: number; // hours; max 90 days
   cooldownMinutes?: number;
   maintenanceWindowOnly?: boolean; // not yet implemented
+};
+
+/** One title of a person's order, with the values of the finding they saw. Null: the finding has none. */
+export type SoftwareRemediationTitle = {
+  name: string;
+  vendor: string | null;
+  version: string | null;
 };
 
 export type RemediationError = {
@@ -186,6 +215,12 @@ export const softwareComplianceStatus = pgTable('software_compliance_status', {
   // authority is re-derived from the live policy row at read time and is
   // never stored here. NULL = the policy derives no names for this device.
   serviceWatches: jsonb('service_watches').$type<Array<{ name: string }>>(),
+  // #15435: when the policy last came into force on the device (NULL: since
+  // before this column, not counted), and when it went out of force (NULL: it
+  // is in force). The wait before an automatic uninstall runs from the first
+  // (services/softwareRemovalWait.ts); a row with the second removes nothing.
+  inForceSince: timestamp('in_force_since', { withTimezone: true }),
+  outOfForceAt: timestamp('out_of_force_at', { withTimezone: true }),
 }, (table) => ({
   deviceIdIdx: index('software_compliance_device_id_idx').on(table.deviceId),
   policyIdIdx: index('software_compliance_policy_id_idx').on(table.policyId),
@@ -236,6 +271,9 @@ export const softwareRemediationRequests = pgTable('software_remediation_request
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  // #15436: the only titles the order may remove. An empty list removes nothing;
+  // NULL is an order from before this column and covers every finding.
+  titles: jsonb('titles').$type<SoftwareRemediationTitle[]>(),
 }, (table) => ({
   orgIdIdx: index('software_remediation_requests_org_id_idx').on(table.orgId),
   partnerIdIdx: index('software_remediation_requests_partner_id_idx').on(table.partnerId),

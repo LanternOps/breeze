@@ -430,6 +430,8 @@
     "countsLine": "{{tickets}} ticket, {{comments}} commenti, {{attachments}} file",
     "showOrgs": "Per organizzazione",
     "hideOrgs": "Nascondi",
+    "importedTicketsOf": "Ticket importati di {{org}}",
+    "importedTicketsNote": "I link aprono tutti i ticket importati di un'organizzazione, di tutte le finestre e compresi quelli uniti. I ticket eliminati non sono elencati.",
     "org": "Organizzazione",
     "tickets": "Ticket",
     "comments": "Commenti",

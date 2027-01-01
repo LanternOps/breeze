@@ -43,6 +43,8 @@ export interface ListColumn<Row> {
    * the export says so.
    */
   exportProjection?: { projection: string; field: string };
+  /** The heading the column chooser lists this column under while it is hidden (#15690). Absent: under "Hidden". */
+  chooserGroup?: { id: string; label: string };
   testId?: string;
 }
 
@@ -124,6 +126,8 @@ export type ListSource<Row, Q> =
       kind: 'static';
       /** Every row: the list sorts and pages them in the browser. */
       rows: Row[];
+      /** The page holds every row on purpose (its read has no pages): no warning in development for a long source. */
+      whole?: true;
       /**
        * Whether a row is in the list for this state: its filter, search and
        * class. The list leaves the others out, counts and pages what is left,
@@ -165,6 +169,8 @@ export interface ObjectAction<Row, Q> {
   label: string;
   /** The name on the menu of this one row, where it differs from `label`. */
   rowLabel?: (row: Row) => string | undefined;
+  /** What a screen reader calls the inline button of this row, where the visible word alone does not say which row. Contains that word. */
+  accessibleName?: (row: Row) => string;
   permission?: string; // `resource:action`; absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
   /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */

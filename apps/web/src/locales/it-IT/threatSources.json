@@ -1,0 +1,21 @@
+{
+  "lookedAt": "Origini",
+  "breezeScans": "Scansioni di Breeze",
+  "stale": "Breeze ha letto {{source}} l’ultima volta il {{when}}. Possono mancare minacce più recenti.",
+  "neverRead": "Breeze non ha ancora letto {{source}}. Le sue minacce possono mancare.",
+  "disconnected": "{{source}} è disconnesso.",
+  "hidden_one": "{{formatted}} rilevazione meno recente non è mostrata.",
+  "hidden_other": "{{formatted}} rilevazioni meno recenti non sono mostrate.",
+  "show_one": "Mostrala.",
+  "show_other": "Mostrale.",
+  "siteLimited": "Le minacce senza dispositivo non ti vengono mostrate perché vedi solo alcuni siti.",
+  "none": "Nessuna minaccia aperta",
+  "noneShown": "Nessuna minaccia aperta da mostrare",
+  "lookedAtList": "Origini: {{sources}}.",
+  "partial": "Breeze riceve solo una parte delle minacce di {{source}}.",
+  "connectionUnknown": "Non puoi vedere se {{source}} è connesso.",
+  "syncUnknown": "Non puoi vedere se Breeze ha letto tutto da {{source}}.",
+  "notKnown": "Non si sa quali origini questo elenco abbia controllato, quindi possono mancare minacce.",
+  "onlyBreeze": "Nessun’altra origine è connessa.",
+  "openIntegrations": "Apri Integrazioni"
+}

@@ -14,6 +14,7 @@ import { db, runAfterDbContextCommit } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { PERMISSIONS } from '../../services/permissions';
 import { writeRouteAudit } from '../../services/auditEvents';
+import { schedulePatchComplianceMarks } from '../../services/patchCompliance/marks';
 import { publishVersionHoldEvent } from '../../services/patchHolds/events';
 import {
   canManagePartnerWidePolicies,
@@ -432,6 +433,7 @@ holdsRoutes.post(
       actorUserId: userId,
     };
     runAfterDbContextCommit(`patchHolds.${body.state}.publish`, () => publishVersionHoldEvent(body.state, holdEvent));
+    schedulePatchComplianceMarks({ kind: 'version-hold', partnerId, key: { provider: row.source, packageId: row.package_id } });
 
     writeRouteAudit(c, {
       orgId: null,

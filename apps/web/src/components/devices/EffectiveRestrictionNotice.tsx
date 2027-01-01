@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { ShieldMinus } from "lucide-react";
 import "../../lib/i18n";
+import { Slot } from "./effectiveConfigSources";
 import { configFeatureLabel } from "../configurationPolicies/configPolicyLabels";
 
 /** One device class of the device's peripheral rule, as the device gets it (#14069). */
@@ -40,11 +41,12 @@ const REMOTE_ACCESS_TOGGLES = [
   "autoEnableProxy",
   "clipboardHostToViewer",
   "clipboardViewerToHost",
+  "blankWallpaper",
 ] as const;
 
 const PROMPT_TOGGLES = ["notifyOnSessionEnd", "showActiveIndicator", "allowUserEndSession"] as const;
 
-type Line = { key: string; label: string; value: string; note?: string };
+type Line = { key: string; label: string; value: ReactNode; note?: string };
 
 /**
  * A remote-access or containment policy that reaches the device through a
@@ -61,10 +63,16 @@ type Line = { key: string; label: string; value: string; note?: string };
 export default function EffectiveRestrictionNotice({
   restriction,
   policy,
+  group,
+  peripheralPolicy,
 }: {
   restriction: AppliedRestriction;
   /** The restricting policy's name, linked when the viewer can open it. */
   policy: ReactNode;
+  /** The name of the group it comes through, linked when it can be opened. */
+  group: ReactNode;
+  /** A peripheral policy's name, linked when the viewer can open it. */
+  peripheralPolicy: (id: string, name: string | null) => ReactNode;
 }) {
   const { t } = useTranslation(["devices", "peripherals"]);
   const s = restriction.appliedSettings;
@@ -134,10 +142,14 @@ export default function EffectiveRestrictionNotice({
       lines.push({
         key: rule.deviceClass,
         label: t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.classes.${rule.deviceClass}`),
-        value: t("deviceEffectiveConfigTab.restriction.peripheralRule", {
-          action: t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.actions.${rule.action}`),
-          policy: rule.policyName ?? rule.policyId,
-        }),
+        value: (
+          <Trans
+            t={t}
+            i18nKey="deviceEffectiveConfigTab.restriction.peripheralRule"
+            values={{ action: t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.actions.${rule.action}`) }}
+            components={{ policy: <Slot node={peripheralPolicy(rule.policyId, rule.policyName)} /> }}
+          />
+        ),
         note: rule.fromRestriction ? t("deviceEffectiveConfigTab.restriction.peripheralFromRestriction") : undefined,
       });
     }
@@ -171,7 +183,7 @@ export default function EffectiveRestrictionNotice({
         <span>
           {t("deviceEffectiveConfigTab.restriction.restrictedBy", { feature: configFeatureLabel(restriction.featureType) })}{" "}
           {policy}{" "}
-          {t("deviceEffectiveConfigTab.restriction.throughGroup", { group: restriction.sourceTargetName ?? restriction.sourceTargetId })}
+          <Trans t={t} i18nKey="deviceEffectiveConfigTab.restriction.throughGroup" components={{ group: <Slot node={group} /> }} />
         </span>
       </p>
       <p className="mt-1 text-muted-foreground">{explain}</p>

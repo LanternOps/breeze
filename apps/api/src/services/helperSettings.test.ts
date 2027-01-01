@@ -75,7 +75,7 @@ vi.mock('./portalUrl', async (importOriginal) => {
   return { portalBase: vi.fn(() => actual.portalBase()) };
 });
 
-import { buildHelperConfigUpdate, helperSettingsFromRows, withAssistPortalDefault, type HelperSettings } from './helperSettings';
+import { buildHelperConfigUpdate, helperSettingsFromRows, stricterHelperSettings, withAssistPortalDefault, type HelperSettings } from './helperSettings';
 import { portalBase } from './portalUrl';
 
 /** Only the given URL decides portalBase(): no other candidate is set. */
@@ -302,5 +302,33 @@ describe('Assist policy fields (#13240 W02)', () => {
     }]);
     expect(resolved).toMatchObject({ assistantEnabled: true, firstTab: 'home', firstRunNotice: false });
     expect(resolved?.customLinks).toEqual(links.slice(0, 8));
+  });
+});
+
+describe('stricterHelperSettings', () => {
+  const settings = (inlineSettings: Record<string, unknown>) =>
+    helperSettingsFromRows([{ level: 'organization', assignmentPriority: 0, inlineSettings }])!;
+  const [status, chat, wiki] = ['status', 'chat', 'wiki'].map((label) => ({ label, url: `https://${label}.example.test` }));
+
+  it('gives what both give, whichever comes first, and takes the rest from the first', () => {
+    const one = settings({
+      enabled: true, showOpenPortal: false, showDeviceInfo: true, assistantEnabled: true, firstTab: 'requests', firstRunNotice: true,
+      endpointMessaging: { enabled: true, allowUserReply: false }, customLinks: [status, chat], portalUrl: 'https://one.example.test',
+    });
+    const two = settings({
+      enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: false, assistantEnabled: false,
+      endpointMessaging: { enabled: true }, customLinks: [chat, wiki], portalUrl: 'https://two.example.test',
+    });
+    const both = {
+      enabled: true, showOpenPortal: false, showDeviceInfo: true, showRequestSupport: false, assistantEnabled: false, firstRunNotice: true,
+      endpointMessaging: { enabled: true, allowUserReply: false }, customLinks: [chat],
+    };
+    expect(stricterHelperSettings(one, two)).toEqual({ ...both, firstTab: 'requests', portalUrl: 'https://one.example.test', lifecycleMode: undefined });
+    expect(stricterHelperSettings(two, one)).toMatchObject({ ...both, firstTab: 'home', portalUrl: 'https://two.example.test' });
+  });
+
+  it('is off when one of them is off', () => {
+    expect(stricterHelperSettings(settings({ enabled: true }), settings({ enabled: false })).enabled).toBe(false);
+    expect(stricterHelperSettings(settings({ enabled: false }), settings({ enabled: true })).enabled).toBe(false);
   });
 });

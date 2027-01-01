@@ -5,6 +5,17 @@ vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: v
 // #9635 placement guard: its resolver-backed reads are covered on real
 // Postgres by softwarePolicyTie.integration.test.ts.
 vi.mock('../services/softwarePolicyCoverage', () => ({ checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })) }));
+// What a Deny asks and judges, and the link it writes, run on Postgres in
+// softwareDenyUnit.integration.test.ts. Here the list is in force already.
+vi.mock('../services/softwareInventoryDenial', () => ({
+  lockJudgedConfiguration: vi.fn(async () => false),
+  judgeDenial: vi.fn(async () => ({ gainedDeviceIds: [], decidedBefore: null })),
+  assertWrittenAsJudged: vi.fn(async () => {}),
+  startWaits: vi.fn(async () => {}),
+  DenialStoppedError: class extends Error {},
+  DenialStateChangedError: class extends Error {},
+}));
+vi.mock('../services/softwareManagedTitles', () => ({ managedTitlesInOrg: vi.fn(async () => new Map()) }));
 import { Hono } from 'hono';
 import { inArray } from 'drizzle-orm';
 
@@ -35,6 +46,7 @@ vi.mock('../db/schema', () => ({
     id: 'devices.id',
     orgId: 'devices.orgId',
   },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name',
@@ -78,10 +90,10 @@ vi.mock('../db/schema', () => ({
     assignedBy: 'configPolicyAssignments.assignedBy',
   },
 }));
-vi.mock('../services/configPolicyAutomaticUninstall', () => ({
-  softwarePolicyUninstallsInForce: vi.fn(async () => false),
-  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
-  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+vi.mock('../services/configPolicyAutomaticSoftwareChange', () => ({
+  softwarePolicyChangeInForce: vi.fn(async () => null),
+  parentPolicySoftwareChange: vi.fn(async () => null),
+  defaultListLinkSoftwareChange: vi.fn(async () => null),
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -163,20 +175,6 @@ function mockSelectFromWhere(rows: any[]) {
 }
 
 /**
- * Mock helper: db.select().from().where().limit() — chained with .limit()
- * Used by: approve / deny (Default Allowlist/Blocklist lookup)
- */
-function mockSelectFromWhereLimit(rows: any[]) {
-  vi.mocked(db.select).mockReturnValueOnce({
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        limit: vi.fn().mockReturnValue(lockable(rows)),
-      }),
-    }),
-  } as any);
-}
-
-/**
  * Mock helper: db.select().from().innerJoin().where() — for joined queries
  * Used by: /:name/devices count query
  */
@@ -191,17 +189,19 @@ function mockSelectFromInnerJoinWhere(rows: any[]) {
 }
 
 /**
- * Mock helper: db.select().from().innerJoin().where().orderBy().limit().offset()
+ * Mock helper: db.select().from().innerJoin().leftJoin().where().orderBy().limit().offset()
  * Used by: /:name/devices data query
  */
 function mockSelectFromInnerJoinWhereOrderByLimitOffset(rows: any[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({
-            limit: vi.fn().mockReturnValue({
-              offset: vi.fn().mockResolvedValue(rows),
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockResolvedValue(rows),
+              }),
             }),
           }),
         }),
@@ -234,24 +234,6 @@ describe('software inventory routes', () => {
             returning: vi.fn().mockResolvedValue([{ id: POLICY_ID, name: 'Default Blocklist' }]),
           }),
         } as any);
-      // ensureDefaultConfigPolicyLink:
-      mockSelectFromWhereLimit([]);
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: 'config-1' }]),
-          }),
-        } as any)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any);
 
       const res = await app.request('/software-inventory/deny', {
         method: 'POST',
@@ -282,19 +264,6 @@ describe('software inventory routes', () => {
     it('adds to existing blocklist', async () => {
       mockLockedDefaults([{ ...BLOCK, id: POLICY_ID, rules: { software: [{ name: 'BadApp' }] } }]);
       const denySetSpy = mockUpdate();
-      // ensureDefaultConfigPolicyLink:
-      mockSelectFromWhereLimit([{ id: 'config-1' }]);
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({
-            onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
-          }),
-        } as any);
 
       const res = await app.request('/software-inventory/deny', {
         method: 'POST',
@@ -309,7 +278,7 @@ describe('software inventory routes', () => {
       // Site-ceiling gate contract §3/finding 2.
       const denySetArg = (denySetSpy.mock.calls as any[])[0][0];
       expect(denySetArg.approvalGeneration).toBeDefined();
-      expect(denySetArg.rules.software).toEqual([{ name: 'BadApp' }, { name: 'AnotherBadApp' }]);
+      expect(denySetArg.rules.software).toEqual([{ name: 'BadApp' }, { name: 'AnotherBadApp', since: expect.any(String) }]);
     });
 
     it('deny keeps its response shape and takes the title off the Default Allowlist', async () => {
@@ -320,14 +289,6 @@ describe('software inventory routes', () => {
       // Changed rows are written in lock order: allowlist, then blocklist.
       const allowSetSpy = mockUpdate();
       const blockSetSpy = mockUpdate();
-      mockSelectFromWhereLimit([{ id: 'config-1' }]);
-      vi.mocked(db.insert)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) }),
-        } as any)
-        .mockReturnValueOnce({
-          values: vi.fn().mockReturnValue({ onConflictDoNothing: vi.fn().mockResolvedValue(undefined) }),
-        } as any);
 
       const res = await app.request('/software-inventory/deny', {
         method: 'POST',
@@ -341,7 +302,7 @@ describe('software inventory routes', () => {
       const allowRules = (allowSetSpy.mock.calls as any[])[0][0].rules;
       expect(allowRules.software).toEqual([{ name: 'Firefox' }]);
       const blockRules = (blockSetSpy.mock.calls as any[])[0][0].rules;
-      expect(blockRules.software).toEqual([{ name: 'BadApp' }, { name: 'Chrome', vendor: 'Google' }]);
+      expect(blockRules.software).toEqual([{ name: 'BadApp' }, { name: 'Chrome', vendor: 'Google', since: expect.any(String) }]);
     });
 
     it('rejects missing softwareName', async () => {

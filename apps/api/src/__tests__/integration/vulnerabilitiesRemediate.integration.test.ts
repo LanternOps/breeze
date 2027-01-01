@@ -277,6 +277,68 @@ async function seedThirdPartyFinding(opts: {
 }
 
 /**
+ * One CVE on two installed products of one device, each with a pending 2.0
+ * upgrade: 2.0 is still vulnerable for alpha (fixed in 3.0) and fixed for beta
+ * (fixed in 1.5).
+ */
+async function seedOneCveOnTwoProducts() {
+  const env = await setupTestEnvironment({ scope: 'organization' });
+  const deviceId = await seedDevice(env);
+  const vulnerabilityId = await seedVuln('CVE-2025-60010');
+  const dvIds = { alpha: '', beta: '' };
+  const patchIds = { alpha: '', beta: '' };
+  for (const [key, fixedIn] of [['alpha', '3.0'], ['beta', '1.5']] as const) {
+    const name = `Acme ${key}`;
+    const [inv] = await getTestDb()
+      .insert(softwareInventory)
+      .values({ deviceId, orgId: env.organization.id, name, version: '1.0', vendor: 'Acme' })
+      .returning({ id: softwareInventory.id });
+    dvIds[key] = await seedDeviceVuln(env.organization.id, deviceId, vulnerabilityId, inv!.id);
+
+    const [patch] = await getTestDb()
+      .insert(patches)
+      .values({
+        source: 'third_party',
+        externalId: uniq(`Acme.${key}`),
+        title: name,
+        packageId: `Acme.${key}`,
+        version: '2.0',
+        severity: 'unknown',
+        releaseDate: '2026-07-01',
+      })
+      .returning({ id: patches.id });
+    patchIds[key] = patch!.id;
+    await getTestDb().insert(devicePatches)
+      .values({ deviceId, orgId: env.organization.id, patchId: patch!.id, status: 'pending' });
+    await getTestDb().insert(patchApprovals)
+      .values({ partnerId: env.partner.id, patchId: patch!.id, status: 'approved' });
+
+    const [product] = await getTestDb()
+      .insert(softwareProducts)
+      .values({
+        normalizedName: name.toLowerCase(),
+        normalizedVendor: 'acme',
+        cpe: `cpe:2.3:a:acme:${key}`,
+        cpeConfidence: 'curated',
+      })
+      .returning({ id: softwareProducts.id });
+    await getTestDb().insert(softwareProductResolutions).values({
+      lookupName: name.toLowerCase(),
+      lookupVendor: 'acme',
+      normalizedName: name.toLowerCase(),
+      softwareProductId: product!.id,
+      confidence: 'curated',
+      matchedVia: 'curated',
+      resolverVersion: 1,
+      resolvedAt: new Date('2026-07-01T00:00:00Z'),
+    });
+    await getTestDb().insert(softwareVulnerabilities)
+      .values({ productId: product!.id, vulnerabilityId, versionEndExcluding: fixedIn });
+  }
+  return { env, deviceId, dvIds, patchIds };
+}
+
+/**
  * Windows OS finding shape (#2733): the finding has NO software link (the shape
  * the fleet view groups as "Windows updates") and the device has pending
  * microsoft-source patches that do NOT advertise the CVE (the production norm —
@@ -518,6 +580,29 @@ describe('POST /api/v1/vulnerabilities/remediate', () => {
     expect(body.scheduled).toBe(0);
     expect(body.skipped[0]!.reason).toBe('no_available_patch');
   });
+
+  // Remediate keeps the request order, so running both orders makes each product
+  // the first of the range read once.
+  for (const order of [['alpha', 'beta'], ['beta', 'alpha']] as const) {
+    runDb(`applies each product's own range when one CVE is on two products (${order.join(', ')})`, async () => {
+      const { env, deviceId, dvIds, patchIds } = await seedOneCveOnTwoProducts();
+      const res = await buildApp().request('/api/v1/vulnerabilities/remediate', {
+        method: 'POST',
+        headers: await mfaHeaders(env),
+        body: JSON.stringify({ deviceVulnerabilityIds: order.map((key) => dvIds[key]) }),
+      });
+      const body = await res.json() as { scheduled: number; skipped: Array<{ id: string; reason: string }> };
+      expect(body.scheduled).toBe(1);
+      expect(body.skipped).toEqual([{ id: dvIds.alpha, reason: 'no_available_patch' }]);
+
+      const commands = await getTestDb()
+        .select({ payload: deviceCommands.payload })
+        .from(deviceCommands)
+        .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'install_patches')));
+      expect(commands).toHaveLength(1);
+      expect((commands[0]!.payload as { patchIds: string[] }).patchIds).toEqual([patchIds.beta]);
+    });
+  }
 
   runDb('schedules a third-party fallback patch whose version clears the vulnerable range', async () => {
     const { env, dvId } = await seedThirdPartyFinding({
