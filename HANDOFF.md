@@ -255,3 +255,122 @@ https://claude.ai/code/session_01JTrnXENRHqmodHDS3TroMW
 - **The clock of `now`:** a release reads it after the row lock is held, as `returnRowToWaiting` asks now. A cancelled row ends as cancelled whatever the time is.
 - **A release looks at a row that has ended:** it closes the command, with `closedAfterSending` when it was sent. The command's text then says "Cancelled after it was sent to the device once…", with the reason `attempt_ended`.
 - **The cancel of a deployment** does not go through `cancelledMessage`: a cancelled row gets no message, and a command that was sent once gets the text of `closedAfterSending`. So neither says "before the device received it" of an install that was sent.
+
+## Round 2
+
+Work branch `feature/15447-deployment-policy-windows/wave-15457`, tip `d197cfd857`. Nothing was merged in. This section replaces "Read first", 1 and the old pull request text.
+
+| Point | What changed | Seen red first |
+|---|---|---|
+| 1. A device that changes its site while the action waits | After the devices are locked, the whole scope is asked for again with a new statement. Out of reach: the same 404, and nothing is changed. The site filter in `lockDevicesOfRows`, which left devices out silently, is gone. It also holds when the device that left is one the action would not change (it has finished). The lock on a device also holds off a change of its site: `site_id` is part of a unique key | 4 tests, two for each action: 200 instead of 404 |
+| 2. A retry closes an old command that is still queued | The commands are locked after the rows, by id, and the pending ones are closed: `cancelled` with reason `attempt_ended`; sent once: as after sending, with the same reason, and a late success still completes the row. One that is with the device stays. Cancel and retry share both functions | 4 tests: the command stayed `pending`; the retry did not wait for a claim that held it; a claim handed it over after the retry |
+| 3. The organization in retry | Compared with `deployment.orgId` | 1 test, with the id in capitals: the device was left out |
+| 4. Many devices | `isOneOf(column, ids)` in `softwareInstallRowLock.ts` passes the ids as one parameter. Every statement of a `policy_window` cancel and retry uses it | 3 tests: the number of parameters grew with the devices (70 to 84 in a cancel, 12 to 40 in a retry), and a retry that names 66,001 devices failed |
+| 5. The two tests that failed now and then | `cancelDeviceCommands` locks its commands by id | See below |
+| 6. Specification | §2.8: both rows of the table and a paragraph. §2.6: the 409 | – |
+
+**Point 5, the numbers.** `softwareInstallLockOrder.integration.test.ts`, ten runs each:
+
+| | Result |
+|---|---|
+| `d9fd023ddd` alone | 10 of 10 green, 26 tests each |
+| `d9fd023ddd` alone, with the script's command stored before the install's | the same two tests fail with the same message, 3 of 3 runs (only these two tests were run) |
+| This branch, with the order by id and the changed test | 10 of 10 green, 26 tests each |
+
+So the ten plain runs did not show it, but the cause is in the base, and this wave adds nothing to it. The query had no order, so the order in which the table gives the two commands decided, and that depends on what earlier tests left behind. The test now writes the install's command last, so it fails every time without the order in the query.
+
+**For wave 2b, please read.** A queued command that was sent once has an empty `executed_at`. Before this round `earliestSafeStart` found it `pending` after a retry and waited until its deadline plus twice the timeout. Now the retry closes it, and by the plan's rule "was given back: now" the answer is "at once". In rare cases the device has that install all the same. I kept the rule, because it is the plan's and the same as after every other return. If the owner wants to wait here too, the place is `earliestSafeStart`: a server timeout without a handover time would count from the retry.
+
+**Files outside the plan's list, new in this round:** `services/softwareInstallRowLock.ts` (the helper), `services/commandCancelPropagation.ts` with the mock in its unit test `commandCancelPropagation.bulk.test.ts` (no assertion changed), `softwareInstallLockOrder.integration.test.ts` (the order in which the test writes, no assertion changed), and the specification.
+
+### Checks of round 2
+
+| Check | Result |
+|---|---|
+| `softwareDeploymentCancelRetry` (real database) | 85 passed, 1 file |
+| `softwareDeploymentSiteScope` and `softwareInstallLockOrder` | 35 passed, 2 files |
+| The other `softwareDeployment*` integration files | 378 passed, 9 files |
+| `softwareInstallLockOrderWaiting`, `softwareInstallDeadline`, `softwareInstallClaimRecheck`, and two files that use `cancelDeviceCommands` | 211 passed, 5 files |
+| The other integration files that use `cancelDeviceCommands` | 78 passed, 4 files |
+| Unit: the changed files, everything that imports them, `src/routes/software`, `aiToolsSoftware` | 3,375 passed, 102 files |
+| All API contract tests | 9,652 passed, 3 skipped, 292 files |
+| `integration-suites.test.mjs` | 26 passed |
+| API type check | The source half passes, and so do the 4 test files changed in the second round. All other test files are left to the CI |
+
+No second reviewer was used in this round. `pnpm pre-pr` was not run again: the lint of the changed files and the type checks above were run one by one.
+
+### Pull request text, round 2
+
+Title, unchanged: `feat(api): cancel and retry software deployments that use each device's own window`
+
+````markdown
+Closes #15457
+Refs #15447
+
+## What changes
+
+For deployments with the schedule `policy_window` only. No route makes one yet, so nobody sees a change with this pull request.
+
+**Cancel** decides for each device under the locks, and the answer says what happened:
+
+| The device | Becomes | Counted in |
+|---|---|---|
+| waits for its window | cancelled | `cancelledWaiting` |
+| has an install in the queue | cancelled, with its command | `cancelledQueued` |
+| has the install already | stays open and notes the request; what the device reports ends it | `alreadyHandedOver` |
+
+The numbers count the rows that this call changed. A second cancel changes nothing.
+
+**A push that fails** looks at the row again. When a person cancelled meanwhile, or the attempt is over, the command is closed and no claim finds it again. If the device had received it all the same, a late success still counts.
+
+**Retry** lets the failed devices wait for a window again, with the next attempt number and a new wait of 35 days. It queues nothing. An old command that is still queued is closed, so it cannot start while the device waits.
+
+**`earliestSafeStart`** says when the next install may start without running beside the last one. The scheduler will ask it. Where it cannot know, it waits.
+
+Cancel and retry of the other schedules run the same code as before.
+
+## Locks
+
+Order: deployment, devices, result rows by id, commands by id. Neither action waits for a device while it holds anything. The clean-up of Quick Support and a merge of organizations take devices in an order of their own, so a busy device means: give everything back, wait for that device alone, start again. After 3 seconds the answer is a 409 and nothing was changed.
+
+For a person who is limited to some sites, the sites are read once more when the devices are locked. If the deployment is out of reach by then, the answer is a 404 and nothing was changed.
+
+`cancelDeviceCommands` now locks its commands by id, the order that every other path uses. All ids of a cancel or a retry go into one parameter of their statement, so the number of devices is not bound by the limit on parameters.
+
+## Files outside the plan's list
+
+- `.github/scripts/integration-suites.txt`: one source line, because the new test runs the clean-up of Quick Support.
+- `services/softwareInstallRowLock.ts`: the helper for ids in one parameter.
+- `services/commandCancelPropagation.ts` and the mock in its unit test: the order of the locks.
+- `softwareInstallLockOrder.integration.test.ts`: two tests passed or failed by the order in which the table stored two commands. They now write them in the other order, so they fail every time without the order in the query. No assertion changed.
+- The specification, sections 2.6 and 2.8: the device lock of cancel and retry, and the 409.
+
+## Evidence
+
+| Check | Result |
+|---|---|
+| `softwareDeploymentCancelRetry` (real database) | 85 passed, 1 file |
+| `softwareDeploymentSiteScope` and `softwareInstallLockOrder` | 35 passed, 2 files |
+| The other `softwareDeployment*` integration files | 378 passed, 9 files |
+| `softwareInstallLockOrderWaiting`, `softwareInstallDeadline`, `softwareInstallClaimRecheck`, and two files that use `cancelDeviceCommands` | 211 passed, 5 files |
+| The other integration files that use `cancelDeviceCommands` | 78 passed, 4 files |
+| Unit: the changed files, everything that imports them, `src/routes/software`, `aiToolsSoftware` | 3,375 passed, 102 files |
+| All API contract tests | 9,652 passed, 3 skipped, 292 files |
+| `integration-suites.test.mjs` | 26 passed |
+| API type check | The source half passes, and so do the 4 test files changed in the second round. All other test files are left to the CI |
+
+The new tests were seen red on the old code, except for 7 added after the review. With the device lock replaced by a plain read, the tests beside the clean-up of Quick Support fail with `deadlock detected`.
+
+Review run: in-session reviewer subagent, on the first round.
+
+## Not verified
+
+- No agent and no browser was used.
+- Cancel and retry beside the scheduler's start and beside the sweep of rows: those come with their own waves.
+- Beside a merge of two organizations: reasoned through, not run.
+- The whole API unit suite and the other integration suites are left to the CI.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01JTrnXENRHqmodHDS3TroMW
+````
