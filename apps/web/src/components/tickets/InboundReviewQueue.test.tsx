@@ -126,7 +126,7 @@ describe('InboundReviewQueue', () => {
   const DO = ' Convert it to a ticket or dismiss it.';
   // What apps/api stores: services/inboundEmail/{inboundEmailService,intakeRun}.ts, ticketMailbox/normalizeGraphMessage.ts.
   it.each([
-    ['quarantined', null, 'The sender does not match a customer, a portal user or a contact of exactly one organization.'],
+    ['quarantined', null, 'No customer could be determined for this sender.'],
     ['quarantined', UNVERIFIED, NOT_VERIFIED],
     ['quarantined', `${UNVERIFIED}: no-mailgun-authserv`, NOT_VERIFIED],
     ['quarantined', `${UNVERIFIED}: trusted ARC sealer mx.example.com: no usable verdict`, NOT_VERIFIED],

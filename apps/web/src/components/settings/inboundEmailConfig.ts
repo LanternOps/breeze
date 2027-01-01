@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { TFunction } from 'i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, type RunActionOptions } from '../../lib/runAction';
 
@@ -131,6 +132,16 @@ export function buildInboundPayload(next: InboundConfig): Record<string, unknown
   };
   if (next.addressOverride) inbound.address = next.addressOverride;
   return inbound;
+}
+
+/** Why the server refused the setting, in the reader's words (`friendly` of a save), for every control that saves it. */
+export function inboundSaveRefusal(t: TFunction<'settings'>): (code: string) => string | undefined {
+  return (code) =>
+    code === 'ORG_NOT_ACCESSIBLE'
+      ? t('settings:inboundEmail.orgNotAccessible')
+      : code === 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE'
+        ? t('settings:inboundEmail.defaultAssigneeNotAssignable')
+        : undefined;
 }
 
 type SaveOptions = Pick<RunActionOptions<unknown>, 'errorFallback' | 'successMessage' | 'friendly' | 'onUnauthorized'>;

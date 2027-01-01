@@ -168,6 +168,21 @@ describe('email-to-ticket is off', () => {
     expect(screen.getByTestId('inbound-enabled-toggle')).not.toBeChecked();
   });
 
+  it.each([
+    ['DEFAULT_ASSIGNEE_NOT_ASSIGNABLE', "That user can't be the default assignee. Pick an active member of your team who has ticket access."],
+    ['ORG_NOT_ACCESSIBLE', 'That organization is not available under your partner.'],
+  ])('a save refused with %s says the same at the warning and at the switch', async (code, message) => {
+    save = async () => json({ error: 'raw text of the server', code }, 400);
+    page();
+    const button = await within(await screen.findByTestId('m365-connection')).findByRole('button', turnOn);
+    for (const control of [button, screen.getByTestId('inbound-enabled-toggle')]) {
+      showToast.mockClear();
+      fireEvent.click(control);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message })));
+      await waitFor(() => expect(screen.getByTestId('inbound-enabled-toggle')).toBeEnabled());
+    }
+  });
+
   it('the switch itself takes the warnings away and brings them back', async () => {
     page();
     await screen.findByTestId('m365-connection');
