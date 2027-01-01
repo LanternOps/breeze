@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import type { ComponentProps } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebPage } from '@breeze/shared';
 
 import { ProxyConnectPopover } from './ProxyConnectPopover';
@@ -237,4 +237,30 @@ it.each([
   expect(left).toBeGreaterThanOrEqual(0);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('the panel on a low screen', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  const on = async (innerHeight: number, top: number) => {
+    vi.stubGlobal('innerHeight', innerHeight);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 33, right: 165, top, bottom: top + 36 } as DOMRect);
+    await open({ variant: 'header', pages: [HTTPS] });
+    return screen.getByTestId('network-detail-proxy-popover');
+  };
+
+  it('is no higher than the space under the button, and its content scrolls', async () => {
+    const panel = await on(360, 120);
+    // 360 - 156 (the button's lower edge) - 4 (the gap) - 8 (the edge)
+    expect(panel).toHaveStyle({ top: '160px', maxHeight: '192px' });
+    expect(panel).toHaveClass('overflow-y-auto');
+  });
+
+  it('is no higher than the space above the button when that is the larger one', async () => {
+    // 220 - 4 - 8
+    expect(await on(360, 220)).toHaveStyle({ bottom: '144px', maxHeight: '208px' });
+  });
+
+  it('stays inside the window when its button has scrolled out of it', async () => {
+    expect(await on(360, 900)).toHaveStyle({ maxHeight: '344px' });
+  });
 });

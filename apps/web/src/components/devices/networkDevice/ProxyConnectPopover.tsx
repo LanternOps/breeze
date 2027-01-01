@@ -28,15 +28,22 @@ export const WEB_UI_PILL_CLASS =
 const PANEL_WIDTH = 288; // w-72
 const PANEL_HEIGHT = 420;
 const EDGE = 8;
+const GAP = 4;
 
-/** Where the panel of a `row` trigger goes in the viewport: below it, or above it when there is more room there. */
+/**
+ * Where the panel goes in the viewport: below its trigger, or above it when there is more room there.
+ * Never higher than that room: on a low screen its content scrolls, so that Connect stays within reach.
+ */
 function panelStyle(trigger: DOMRect, align: 'left' | 'right'): CSSProperties {
   const wanted = align === 'left' ? trigger.left : trigger.right - PANEL_WIDTH;
   const left = Math.max(EDGE, Math.min(wanted, window.innerWidth - PANEL_WIDTH - EDGE));
   const below = window.innerHeight - trigger.bottom;
-  return below < PANEL_HEIGHT && trigger.top > below
-    ? { left, bottom: window.innerHeight - trigger.top + 4 }
-    : { left, top: trigger.bottom + 4 };
+  const above = below < PANEL_HEIGHT && trigger.top > below;
+  // The whole window at most: a trigger that was scrolled out of it has more "room" than that.
+  const maxHeight = Math.min((above ? trigger.top : below) - GAP, window.innerHeight - EDGE) - EDGE;
+  return above
+    ? { left, maxHeight, bottom: window.innerHeight - trigger.top + GAP }
+    : { left, maxHeight, top: trigger.bottom + GAP };
 }
 
 /** The trigger of the `other` variant: always there on a device page, so it can take the focus of a trigger that went. */
@@ -478,7 +485,7 @@ export function ProxyConnectPopover({
           tabIndex={-1}
           style={fixedStyle}
           className={`z-30 w-72 rounded-md border bg-popover p-3 text-left shadow-lg ${
-            variant === 'pill' ? 'absolute left-0 top-full mt-1' : 'fixed'
+            variant === 'pill' ? 'absolute left-0 top-full mt-1' : 'fixed overflow-y-auto overscroll-contain'
           }`}
           role="dialog"
           aria-modal="false"
