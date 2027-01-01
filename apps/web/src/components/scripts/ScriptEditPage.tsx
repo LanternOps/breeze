@@ -206,6 +206,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         if (values.availability === 'org') {
           // Org-specific script: use the selected orgId from the form or fall back to the current org
           const orgId = values.orgId || useOrgStore.getState().currentOrgId || undefined;
+          lacksOwner = !orgId;
           payload = { ...baseValues, availability: 'org', orgId };
         } else {
           // Partner-wide (default) or single-org user: let the backend resolve
@@ -387,7 +388,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         setDeleting(false);
         // Undo stands in a message that closes with it. Who is somewhere else by now stays there.
         const at = document.activeElement;
-        if (!at || at === document.body || at.closest('[data-toast-type]')) deleteButton.current?.focus();
+        if (at?.closest('[data-toast-type]')) deleteButton.current?.focus();
+        // Nobody asked to go there, so the page does not move either.
+        else if (!at || at === document.body) deleteButton.current?.focus({ preventScroll: true });
       },
       onDeleted: () => { if (here.current) setDeleted(true); },
     });

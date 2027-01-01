@@ -111,6 +111,9 @@ describe('ScriptsPage write actions are permission-gated (#7215)', () => {
     h.known = false;
     mockScripts([]);
     render(<ScriptsPage />);
-    expect(await screen.findByTestId('scripts-empty')).not.toHaveTextContent('administrator');
+    const empty = await screen.findByTestId('scripts-empty');
+    expect(empty).toHaveTextContent(/^No scripts yet$/);
+    expect(within(empty).queryByRole('button')).toBeNull();
+    expect(within(empty).queryByRole('link')).toBeNull();
   });
 });

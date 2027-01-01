@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@/lib/i18n';
 import AutomationRunHistory, { type AutomationRun } from './AutomationRunHistory';
 import type { Permission } from '@/stores/auth';
@@ -318,6 +318,8 @@ describe('what could not be stopped', () => {
       });
     });
   });
+  const scrollIntoView = Element.prototype.scrollIntoView;
+  afterEach(() => { Element.prototype.scrollIntoView = scrollIntoView; });
   const show = async () => {
     const user = userEvent.setup();
     render(<AutomationRunHistory source={{ kind: 'automation', id: 'auto-1' }} isOpen onClose={() => {}} permissions={withAutomationsWrite} timezone="UTC" />);
@@ -334,6 +336,8 @@ describe('what could not be stopped', () => {
   };
 
   it('stays above the list, with the run it is about, when the filter takes the run away', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function scrollIntoView() { scrolled(this); };
     const { user, cancel } = await show();
     await user.selectOptions(screen.getByDisplayValue('All Status'), 'Running');
     await cancel();
@@ -341,6 +345,8 @@ describe('what could not be stopped', () => {
     const notice = screen.getByTestId('uncancellable-actions');
     expect(notice).toHaveTextContent(`Run started ${when(started.a)}: 2 actions could not be stopped and may still be running on their own.`);
     expect(notice.compareDocumentPosition(screen.getByTestId('run-status')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The run can have been far down the list.
+    expect(scrolled).toHaveBeenCalledWith(notice);
     await user.click(within(notice).getByRole('button', { name: 'Close' }));
     expect(screen.queryByTestId('uncancellable-actions')).toBeNull();
   });

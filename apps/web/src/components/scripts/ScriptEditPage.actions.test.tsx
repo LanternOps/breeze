@@ -139,6 +139,16 @@ describe('Delete on the script page', () => {
     expect(button).toHaveFocus();
   });
 
+  it('a delete that fails gives the focus back when it is nowhere', async () => {
+    answers['DELETE /scripts/s1'] = () => json({ error: 'No' }, 500);
+    await show();
+    confirm();
+    (document.activeElement as HTMLElement).blur();
+    expect(document.body).toHaveFocus();
+    await wait(5000);
+    expect(screen.getByTestId('script-page-delete')).toHaveFocus();
+  });
+
   it('a delete that is given up does not take the focus from where the person is by then', async () => {
     await show();
     await confirmByKeyboard();
@@ -556,6 +566,24 @@ describe('the owner that the picker says', () => {
     expect(sent()).toEqual({ name: 'Cleanup', availability: 'org', orgId: null });
     expect(form().saveError).toBe('The script was not saved. Choose an organization under “Available to”.');
     expect(showToastMock.mock.calls.map(([toast]) => toast.type)).toEqual(['error']);
+  });
+
+  it.each([
+    ['another organization', { availability: 'org', orgId: 'o2' }, { availability: 'org', orgId: 'o2' }],
+    ['all organizations', { availability: 'partner', orgId: 'o1' }, { availability: 'partner', orgId: null }],
+  ])('a script that is given to %s is sent with that owner', async (_name, chosen, owner) => {
+    answers['PUT /scripts/s1'] = () => json(stored);
+    await show();
+    await act(() => form().onSubmit({ name: 'Cleanup', ...chosen }));
+    expect(sent()).toEqual({ name: 'Cleanup', ...owner });
+  });
+
+  it('a new script for an organization, with none chosen here nor in the header, says what is missing', async () => {
+    answers['POST /scripts'] = () => json({ error: 'orgId is required when partner has multiple organizations' }, 400);
+    render(<ScriptEditPage />);
+    await screen.findByTestId('form');
+    await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org' })).rejects.toBeTruthy(); });
+    expect(form().saveError).toBe('The script was not saved. Choose an organization under “Available to”.');
   });
 
   it('another reason for a refusal is not taken for a missing organization', async () => {
