@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceTicketsTab from './DeviceTicketsTab';
 import { useAuthStore } from '../../stores/auth';
+import { parseQueueHash } from './ticketsPageHash';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 
 const fetchWithAuth = vi.fn();
@@ -392,12 +393,40 @@ describe('the actions of a row', () => {
     });
     render(<DeviceTicketsTab deviceId="dev-1" orgId="org-device" />);
     await openMenu('t1');
-    expect(items()).toEqual(['Open ticket', 'Assign to me']);
+    expect(items()).toEqual(['Open ticket', 'Reply', 'Assign to me', 'Resolve']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Assign to me' }));
     expect(await within(screen.getByTestId('device-ticket-row-t1')).findByText('Test Tech')).toBeInTheDocument();
     expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/t1/assign', { method: 'POST', body: JSON.stringify({ assigneeId: 'me' }), orgIdOverride: 'org-device' });
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('T-1') }));
     await openMenu('t1');
+    expect(items()).toEqual(['Open ticket', 'Reply', 'Resolve']);
+  });
+
+  it('offers what a row of the Tickets page does: Reply, Resolve and the organization, which open in place', async () => {
+    stored = [ticket(1, { orgName: 'Contoso', deviceId: 'dev-1', deviceHostname: 'WS-01' })];
+    signIn('tickets:write', 'tickets:manage', 'organizations:read', 'devices:read');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await openMenu('t1');
+    // Not the device: the person is on it.
+    expect(items()).toEqual(['Open ticket', 'Reply', 'Assign to me', 'Resolve', 'Open organization Contoso', 'Delete ticket']);
+    const href = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('href');
+    expect(href('Open ticket')).toBe('/tickets/t1');
+    expect(href('Reply')).toBe('/tickets/t1#do=reply');
+    expect(href('Resolve')).toBe('/tickets/t1#do=resolve');
+    expect(href('Open organization Contoso')).toBe('/organizations/org-device');
+    // The ticket page reads exactly these.
+    expect(parseQueueHash('do=reply').action).toBe('reply');
+    expect(parseQueueHash('do=resolve').action).toBe('resolve');
+  });
+
+  it('offers no Resolve for a closed ticket, and only to read a merged one', async () => {
+    stored = [ticket(1, { status: 'closed' }), ticket(2, { mergedIntoTicketId: 't9' })];
+    signIn('tickets:write', 'tickets:manage');
+    render(<DeviceTicketsTab deviceId="dev-1" />);
+    await openMenu('t1');
+    expect(items()).toEqual(['Open ticket', 'Reply', 'Assign to me', 'Delete ticket']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await openMenu('t2');
     expect(items()).toEqual(['Open ticket']);
   });
 

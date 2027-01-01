@@ -46,12 +46,20 @@ describe('searchNavPages: device groups answer to the retired saved-filter words
 describe('searchNavPages: views of a page that have an address of their own', () => {
   it.each([
     ['signed agreements', '/agreements/signed', 'agreements'],
+    ['awaiting signature', '/agreements/signed#status=pending', 'agreements'],
     ['currency mismatches', '/contracts#tab=currency-mismatches', 'contracts'],
   ])('finds "%s" at %s, only for who may open the page', (query, href, resource) => {
     expect(hrefs(query)).toContain(href);
     const without = [{ resource: 'devices', action: 'read' }] as unknown as NavGateContext['permissions'];
     expect(hrefs(query, ctx({ permissions: without })), resource).not.toContain(href);
     expect(hrefs(query, ctx({ serviceManagementMode: 'external' }))).not.toContain(href);
+  });
+});
+
+describe('searchNavPages: agreements', () => {
+  it('"awaiting signature" opens those that wait, not the signed ones', () => {
+    expect(hrefs('awaiting signature')).toContain('/agreements/signed#status=pending');
+    expect(hrefs('awaiting signature')).not.toContain('/agreements/signed');
   });
 });
 

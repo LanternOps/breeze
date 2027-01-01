@@ -130,6 +130,8 @@
     "checklistTitle": "Kontrol listesi: {{total}} adımın {{done}} tanesi tamamlandı",
     "merged": "Birleştirildi",
     "ageTitle": "Açılış {{created}} · Güncelleme {{updated}}",
+    "due": "Son tarih: {{date}}",
+    "noDueDate": "Son tarih yok",
     "imported": "İçe aktarıldı",
     "wantsPerson": "Bir kişiyle görüşmek istiyor"
   },
@@ -364,8 +366,6 @@
       "confirm": "E-postayı kapat",
       "notKnown": "Yanıt gelmedi, bu yüzden e-postanın kapatılıp kapatılmadığı bilinmiyor. Kuyruk yeniden yükleniyor."
     },
-    "prev": "Önceki",
-    "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "pickOrgFirst": "Önce bir kuruluş seçin.",
     "convertFailed": "bilete dönüştürme işlemi başarısız oldu. Tekrar dene.",
     "ticketCreated": "E-postadan bilet oluşturuldu",
@@ -467,7 +467,7 @@
     "createTicket": "Bilet oluştur",
     "reviewQueue": "İnceleme kuyruğu",
     "archived": "Arşivlendi",
-    "searchPlaceholder": "Bilet arayın",
+    "searchPlaceholder": "Numara veya konuya göre ara",
     "assigneeLockedTitle": "Sekme zaten atanan kişiye göre filtreliyor",
     "sortTickets": "Biletleri sırala",
     "loadFailed": "Biletler yüklenemedi.",

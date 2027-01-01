@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useHashState } from '@/lib/useHashState';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
 import { markHistoryEntry, pushUrl, replaceUrl, URL_CHANGE_EVENT } from '@/lib/replaceUrl';
-import { linkableFilter, unreadableValue } from '../shared/list/listFilterCodec';
+import { encodeListFilter, linkableFilter, unreadableValue } from '../shared/list/listFilterCodec';
 import type { FilterBarState } from '../shared/filter/types';
 import { normalizeTicketFilter } from './ticketFilterQuery';
 import {
@@ -55,10 +55,14 @@ interface Rewind {
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
 export type HashPatch = Partial<QueueHash> & { push?: boolean };
 
-type View = Pick<QueueHash, 'sort' | 'filter' | 'unreadableFilter' | 'search' | 'showMerged'>;
-const viewOf = ({ sort, filter, unreadableFilter, showMerged }: QueueHash, search: string): View => ({ sort, filter, unreadableFilter, search, showMerged });
-const namesView = ({ sort, filter, unreadableFilter, search, showMerged }: View): boolean =>
-  sort !== 'triage' || filter !== null || unreadableFilter !== undefined || search !== '' || showMerged;
+type View = Pick<QueueHash, 'sort' | 'filter' | 'unreadableFilter' | 'search' | 'showMerged' | 'page' | 'pageSize'>;
+const viewOf = ({ sort, filter, unreadableFilter, showMerged, page, pageSize }: QueueHash, search: string): View => ({ sort, filter, unreadableFilter, search, showMerged, page, pageSize });
+const namesView = ({ sort, filter, unreadableFilter, search, showMerged, page, pageSize }: View): boolean =>
+  sort !== 'triage' || filter !== null || unreadableFilter !== undefined || search !== '' || showMerged
+  || page !== DEFAULT_QUEUE_HASH.page || pageSize !== DEFAULT_QUEUE_HASH.pageSize;
+/** Which tickets, in which order: a page number belongs to one of these. */
+const listOf = ({ queue = 'open', siteId, sort, filter, unreadableFilter, search, showMerged }: QueueHash): string =>
+  JSON.stringify([queue, siteId, sort, encodeListFilter(filter), unreadableFilter, search, showMerged]);
 
 export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: string; access: TabAccess }) {
   // One hook for the whole hash so an external change lands atomically (see QueueHash).
@@ -181,9 +185,15 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     }
     const now = live.current;
     const queue = changes.queue ?? (now.tab !== 'open' || now.hash.queue ? now.tab : undefined);
-    const here: QueueHash = { ...now.hash, selection: now.focusKey, search: now.searchText, queue };
+    // The page on screen is not one of the list that the typed search is about to bring.
+    const searchWaits = now.searchText !== now.hash.search;
+    const here: QueueHash = {
+      ...now.hash, selection: now.focusKey, search: now.searchText, queue: now.tab, action: undefined, ...(searchWaits && { page: 1 }),
+    };
     const next: QueueHash = { ...here, comment: null, ...changes };
-    if (queue) next.queue = queue;
+    if (changes.page === undefined ? listOf(next) !== listOf(here) : searchWaits && changes.search === undefined) next.page = 1;
+    here.queue = queue;
+    next.queue = queue;
     // Another ticket starts at its conversation.
     const sameTicket = next.selection !== null && next.selection === now.focusKey;
     if (!sameTicket) delete next.ticketTab;
@@ -213,6 +223,15 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     };
     whenSettled(() => (push || sameTicket ? toAddress() : onFirstEntry(toAddress)));
   }, [setQueueHash, routeTicketId, whenSettled, onFirstEntry]);
+
+  /** What the link asked for was read: out of the address, so that a reload or a copied link does not ask again. */
+  const actionTaken = useCallback(() => whenSettled(() => {
+    const { action: _taken, ...next } = live.current.hash;
+    live.current = { ...live.current, hash: next };
+    written.current = next;
+    setQueueHash(next);
+    replaceUrl(window.location.pathname + window.location.search + hashFor(next));
+  }), [setQueueHash, whenSettled]);
 
   /** A tab of the open ticket. Each change is a history entry, as on every record: Back undoes it. */
   const setTicketTab = useCallback((next: TicketTab) => {
@@ -301,5 +320,5 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     () => ({ filter, setFilter, search: searchText, setSearch, clearFilters, unreadable: unreadableFilter !== undefined, unreadableFilter, listKey }),
     [filter, setFilter, searchText, setSearch, clearFilters, unreadableFilter, listKey],
   );
-  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, backToBoard, bar };
+  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, actionTaken, setTicketTab, closeTicket, backToBoard, bar };
 }

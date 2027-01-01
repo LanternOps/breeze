@@ -200,6 +200,75 @@ describe('the ticket queue has numbered pages (F1)', () => {
   });
 });
 
+describe('the page is in the address (rule 12)', () => {
+  it('a turned page and its size are in the address, and a reload shows the same tickets', async () => {
+    const first = render(<TicketsPage />);
+    await listed(1);
+    fireEvent.change(screen.getByTestId('tickets-pager-size'), { target: { value: '25' } });
+    await waitFor(() => expect(lastParams().get('limit')).toBe('25'));
+    fireEvent.click(screen.getByTestId('tickets-pager-next'));
+    await listed(26);
+    expect(window.location.hash).toBe('#page=2&size=25');
+    first.unmount();
+    render(<TicketsPage />);
+    await listed(26);
+    expect(Object.fromEntries(lastParams())).toMatchObject({ page: '2', limit: '25' });
+  });
+
+  it('another queue tab takes the page out of the address', async () => {
+    history.pushState(null, '', '/tickets#page=2');
+    render(<TicketsPage />);
+    await listed(101);
+    fireEvent.click(screen.getByTestId('tickets-tab-mine'));
+    await listed(1);
+    expect(window.location.hash).toBe('#queue=mine');
+  });
+
+  it('a search typed just before a ticket is opened does not keep the page of the list before it', async () => {
+    history.pushState(null, '', '/tickets#page=2');
+    render(<TicketsPage />);
+    await listed(101);
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'printer' } });
+    fireEvent.click(screen.getByTestId('ticket-row-tk-103'));
+    await screen.findByTestId('ticket-workbench-mock');
+    await waitFor(() => expect(lastParams().get('search')).toBe('printer'));
+    expect(lastParams().get('page')).toBe('1');
+  });
+
+  it('opening a ticket and going back keeps the page', async () => {
+    history.pushState(null, '', '/tickets#page=2');
+    render(<TicketsPage />);
+    await listed(101);
+    fireEvent.click(screen.getByTestId('ticket-row-tk-103'));
+    await screen.findByTestId('ticket-workbench-mock');
+    expect(window.location.hash).toBe('#T-103&page=2');
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull());
+    expect(window.location.hash).toBe('#page=2');
+    expect(listUrls()).toHaveLength(1);
+  });
+
+  it('a link to one ticket over page 2 gives page 2 back when it is closed', async () => {
+    history.pushState(null, '', '/tickets#page=2');
+    render(<TicketsPage />);
+    await listed(101);
+    act(() => { window.location.hash = '#T-1'; });
+    await screen.findByTestId('ticket-workbench-mock');
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull());
+    await listed(101);
+    expect(window.location.hash).toBe('#page=2');
+  });
+
+  it('a page past the end of the list becomes its last page, and the list is never called empty', async () => {
+    history.pushState(null, '', '/tickets#page=9');
+    render(<TicketsPage />);
+    await listed(201);
+    expect(window.location.hash).toBe('#page=3');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+  });
+});
+
 describe('selection over pages (F6, F12, F14)', () => {
   const selectAll = () => fireEvent.click(screen.getByTestId('tickets-select-all-header'));
 
