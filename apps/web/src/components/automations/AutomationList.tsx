@@ -4,6 +4,7 @@ import { pageFromHash, useHashParam } from '@/lib/useHashParam';
 import type { TFunction } from 'i18next';
 import { Layers, Clock, Webhook, Zap, Hand, Calendar, ArrowRightLeft, Bot } from 'lucide-react';
 import type { FilterFieldDefinition, FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { cn } from '@/lib/utils';
 import { EmptyState, ErrorState, MissingValue } from '../shared/states';
 import { formatNumber } from '@/lib/i18n/format';
@@ -226,7 +227,7 @@ export default function AutomationList({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             {editHref && lockOf(automation) === null ? (
-              <a href={editHref(automation)} className={cn(ENTITY_LINK_CLASS, 'text-sm font-medium')}>
+              <a href={editHref(automation)} onClick={(event) => claimSamePageHashClick(event)} className={cn(ENTITY_LINK_CLASS, 'text-sm font-medium')}>
                 <span className="break-words">{automation.name}</span>
               </a>
             ) : (

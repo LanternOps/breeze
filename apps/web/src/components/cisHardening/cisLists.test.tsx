@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: { user: unknown }) => unknown) => selector({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } }),

@@ -228,6 +228,15 @@ describe('RowActions: an entry that opens a page, its hint, and the row it is fo
     expect(screen.getByRole('link', { name: 'Open Fig' })).toHaveAttribute('href', '/fruits/f1#about');
   });
 
+  it('in the row, a link to another part of the page that is open moves the address, so the page hears of it', () => {
+    window.history.replaceState(null, '', '/fruits/f1');
+    renderActions([opens({ primary: true })]);
+    // `false`: the click was claimed, and the router of the page leaves it alone.
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Open' }))).toBe(false);
+    expect(window.location.hash).toBe('#about');
+    window.history.replaceState(null, '', '/');
+  });
+
   it('is no link where it does not apply, and says why', async () => {
     renderActions([opens({ appliesTo: () => ({ reason: 'Not ripe' }) }), opens({ id: 'first', primary: true, appliesTo: () => ({ reason: 'Not ripe' }) })]);
     expect(screen.getByTestId('fruit-inline-first-f1')).toHaveAttribute('aria-disabled', 'true');

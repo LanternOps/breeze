@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '../../../lib/samePageHashClick';
 import { handleActionError } from '../../../lib/runAction';
 import { ActionMenu, type ActionMenuItem } from '../ActionMenu';
 import type { ActionTargets, ObjectAction, RowFacts } from './types';
@@ -101,7 +102,7 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
         <a
           className={INLINE_BUTTON}
           href={primary.href(row)}
-          onClick={() => run(primary)}
+          onClick={(event) => { claimSamePageHashClick(event); run(primary); }}
           aria-label={primary.accessibleName?.(row)}
           data-testid={`${testId}-inline-${primary.id}-${rowId}`}
         >
