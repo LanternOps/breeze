@@ -126,7 +126,7 @@ describe('IdentityCard', () => {
     renderIdentity({}, { model: null });
     const model = screen.getByTestId('network-detail-model');
     expect(model.textContent).not.toContain('1.3.6.1');
-    expect(model.querySelector('[aria-label]')).toHaveAttribute('aria-label', 'Unknown');
+    expect(model.querySelector('dd')!.textContent).toBe('—Not reported');
   });
 
   it('keeps W04’s Edit in settings hand-off', async () => {
@@ -181,5 +181,34 @@ describe('IdentityCard — object os fingerprint (#9645)', () => {
     } finally {
       mayRead = true;
     }
+  });
+});
+
+describe('IdentityCard — a fact that is missing', () => {
+  const fact = (label: string) => screen.getByText(label).parentElement!.querySelector('dd')!.textContent;
+
+  it('says what the scan did not report', () => {
+    renderIdentity(
+      { label: '', hostname: '', ip: '—', mac: '—', manufacturer: '—', osFingerprint: '', snmpData: null },
+      { model: null, netbiosName: null, firstSeenAt: null },
+    );
+    for (const label of ['Display name', 'IP address', 'MAC address', 'Manufacturer', 'Model', 'Hostname', 'NetBIOS name', 'OS fingerprint', 'First seen', 'sysObjectID (raw)']) {
+      expect(fact(label), label).toBe('—Not reported');
+    }
+    expect(screen.queryByTestId('network-detail-copy-ip')).toBeNull();
+  });
+
+  it('says None for an asset that no scan found and no profile holds', () => {
+    renderIdentity({ discoveryMethods: [], profileId: null, profileName: null }, { siteId: null, siteName: null });
+    expect(fact('Discovery methods')).toBe('None');
+    expect(fact('Discovery profile')).toBe('None');
+    expect(fact('Site')).toBe('None');
+  });
+
+  it('says Unknown for a site or profile whose name did not come, and for a time it cannot read', () => {
+    renderIdentity({ profileId: 'p-1', profileName: null }, { siteId: 'site-1', siteName: null, firstSeenAt: 'not-a-date' });
+    expect(fact('Discovery profile')).toBe('Unknown');
+    expect(fact('Site')).toBe('Unknown');
+    expect(fact('First seen')).toBe('Unknown');
   });
 });

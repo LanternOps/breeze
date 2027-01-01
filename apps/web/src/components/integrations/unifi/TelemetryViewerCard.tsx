@@ -1,22 +1,23 @@
 // Live per-device PoE health + connected clients viewer (cloud). Split out of
 // UnifiIntegration.tsx (#2382) — verbatim move, no behavior change.
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatUptime } from "@/lib/utils";
 import { formatLastSeen } from "@/lib/formatTime";
+import { MissingValue } from "../../shared/states/MissingValue";
 import { joinRadios } from "./telemetryRadios";
 import type { SiteGroup, TelemetryClient, TelemetryDevice } from "./unifiTypes";
 
-const DASH = "—";
-// null/undefined -> dash; a measured 0 is preserved.
-const num = (v: number | null | undefined, suffix = "") =>
-  v == null ? DASH : `${formatNumber(v, { maximumFractionDigits: 2 })}${suffix}`;
-const mbps = (bps: number | null | undefined) =>
-  bps == null ? DASH : `${formatNumber(bps / 1_000_000, { maximumFractionDigits: 2 })} Mbps`;
+const NOT_REPORTED = <MissingValue reason="notReported" />;
+// null/undefined -> not reported; a measured 0 is preserved.
+const num = (v: number | null | undefined, suffix = ""): ReactNode =>
+  v == null ? NOT_REPORTED : `${formatNumber(v, { maximumFractionDigits: 2 })}${suffix}`;
+const mbps = (bps: number | null | undefined): ReactNode =>
+  bps == null ? NOT_REPORTED : `${formatNumber(bps / 1_000_000, { maximumFractionDigits: 2 })} Mbps`;
 
 interface TelemetryViewerCardProps {
   telemetrySite: string;
@@ -137,10 +138,10 @@ export default function TelemetryViewerCard({
                           {d.name ?? d.unifiDeviceId}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
-                          {d.mac ?? "—"}
+                          {d.mac ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 tabular-nums">
-                          {d.numClients ?? "—"}
+                          {d.numClients ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2" data-testid="unifi-telemetry-poe">
                           {/* Ports delivering PoE / PoE-capable ports. The controller
@@ -148,7 +149,8 @@ export default function TelemetryViewerCard({
                           {Array.isArray(d.poePorts) &&
                           d.poePorts.length > 0
                             ? `${d.poePorts.filter((p) => p.poe_state === "UP").length}/${d.poePorts.length} up`
-                            : "—"}
+                            // An empty list: the controller answered, and the device has no PoE port.
+                            : <MissingValue reason={Array.isArray(d.poePorts) ? "none" : "notReported"} />}
                           {Array.isArray(d.poePorts) && d.poePorts.length > 0 && d.poeObservedAt && (
                             <span
                               className="block text-xs text-muted-foreground"
@@ -164,19 +166,23 @@ export default function TelemetryViewerCard({
                           <div className="flex flex-wrap gap-x-4 gap-y-1">
                             <span data-testid="unifi-telemetry-online">
                               {d.online == null
-                                ? DASH
+                                ? NOT_REPORTED
                                 : d.online
                                   ? t("unifiIntegration.online")
                                   : t("unifiIntegration.offline")}
                             </span>
                             <span data-testid="unifi-telemetry-controller-state">
-                              {t("unifiIntegration.controllerState")}: {d.controllerState ?? DASH}
+                              {t("unifiIntegration.controllerState")}: {d.controllerState ?? NOT_REPORTED}
                             </span>
                             <span data-testid="unifi-telemetry-uptime">
-                              {t("unifiIntegration.uptime")}: {formatUptime(d.uptimeSeconds)}
+                              {t("unifiIntegration.uptime")}: {d.uptimeSeconds == null || d.uptimeSeconds < 0
+                                ? NOT_REPORTED
+                                : formatUptime(d.uptimeSeconds)}
                             </span>
                             <span data-testid="unifi-telemetry-wireless-clients">
-                              {t("unifiIntegration.wirelessClients")}: {num(d.wirelessClientCount)}
+                              {t("unifiIntegration.wirelessClients")}: {d.wirelessClientCount == null && d.wifiCapable === false
+                                ? <MissingValue reason="notApplicable" />
+                                : num(d.wirelessClientCount)}
                             </span>
                             <span data-testid="unifi-telemetry-cpu">
                               {t("unifiIntegration.cpu")}: {num(d.cpuPct, "%")}
@@ -205,9 +211,9 @@ export default function TelemetryViewerCard({
                               {radios.map((r, i) => (
                                 <li key={`${r.frequencyGHz}-${i}`} data-testid="unifi-telemetry-radio">
                                   {num(r.frequencyGHz, " GHz")} · {t("unifiIntegration.channel")}{" "}
-                                  {r.channel ?? DASH} · {t("unifiIntegration.width")}{" "}
+                                  {r.channel ?? NOT_REPORTED} · {t("unifiIntegration.width")}{" "}
                                   {num(r.channelWidthMHz, " MHz")} · {t("unifiIntegration.wlanStandard")}{" "}
-                                  {r.wlanStandard ?? DASH} · {t("unifiIntegration.txRetries")}{" "}
+                                  {r.wlanStandard ?? NOT_REPORTED} · {t("unifiIntegration.txRetries")}{" "}
                                   <span data-testid="unifi-telemetry-radio-retries">
                                     {num(r.txRetriesPct, "%")}
                                   </span>
@@ -268,10 +274,10 @@ export default function TelemetryViewerCard({
                         data-testid="unifi-telemetry-client-row"
                       >
                         <td className="px-3 py-2 font-medium">
-                          {cl.hostname ?? "—"}
+                          {cl.hostname ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
-                          {cl.ipAddress ?? "—"}
+                          {cl.ipAddress ?? NOT_REPORTED}
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
                           {cl.mac}
@@ -286,7 +292,7 @@ export default function TelemetryViewerCard({
                         <td className="px-3 py-2 tabular-nums">
                           {cl.signalDbm != null
                             ? `${cl.signalDbm} dBm`
-                            : "—"}
+                            : <MissingValue reason={cl.isWired ? "notApplicable" : "notReported"} />}
                         </td>
                       </tr>
                     ))}

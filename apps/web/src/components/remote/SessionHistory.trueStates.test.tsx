@@ -97,7 +97,9 @@ describe('SessionHistory in the address', () => {
     render(<SessionHistory />);
     const stats = await screen.findByTestId('session-stats');
     expect(stats).not.toHaveTextContent('<1s');
-    expect(stats).toHaveTextContent('Total Duration-');
+    expect(stats).toHaveTextContent('Total DurationNone');
+    expect(stats).toHaveTextContent('Average Duration—Not applicable');
+    expect(stats).toHaveTextContent('Data TransferredNone');
   });
 });
 
@@ -273,5 +275,40 @@ describe('SessionHistory dates are those of the viewer', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Date range' }), { target: { value: 'yesterday' } });
     await waitFor(() => expect(lastQuery().get('startDate')).toBe(before.toISOString()));
     expect(new Date(lastQuery().get('endDate')!).getTime()).toBe(midnight.getTime() - 1);
+  });
+});
+
+describe('SessionHistory says why a value is missing', () => {
+  const cells = async (over: Record<string, unknown>, stats: Record<string, unknown> = {}) => {
+    fetchMock.mockImplementation(async () => answer([row('a', { bytesTransferred: 2048, ...over })], 1, { totalBytesTransferred: 2048, ...stats }));
+    render(<SessionHistory />);
+    const line = (await screen.findByText('host-a')).closest('tr')!;
+    return [...line.querySelectorAll('td')].map((cell) => cell.textContent);
+  };
+
+  it('no duration and no bytes were reported', async () => {
+    const line = await cells({ durationSeconds: null, bytesTransferred: null }, { totalBytesTransferred: null });
+    expect(line.slice(4, 6)).toEqual(['—Not reported', '—Not reported']);
+    expect(screen.getByTestId('session-stats')).toHaveTextContent('Data Transferred—Not reported');
+  });
+
+  it('a zero is a value', async () => {
+    const line = await cells({ durationSeconds: 0, bytesTransferred: 0 }, { totalBytesTransferred: 0 });
+    expect(line.slice(4, 6)).toEqual(['<1s', '0 B']);
+    expect(screen.getByTestId('session-stats')).toHaveTextContent('Data Transferred0 B');
+  });
+
+  it('a start it cannot read is unknown', async () => {
+    expect((await cells({ startedAt: 'not-a-date' }))[3]).toBe('Unknown');
+  });
+
+  it('a user whose record did not come is unknown, in the row and in the user filter', async () => {
+    claims.scope = 'system';
+    fetchMock.mockImplementation(async () => answer([row('a', { user: { name: null, email: null } }), row('b', { userId: 'user-2' })]));
+    render(<SessionHistory />);
+    const line = (await screen.findByText('host-a')).closest('tr')!;
+    expect(line.querySelectorAll('td')[2]!.textContent).toBe('Unknown');
+    const options = [...screen.getByLabelText('User').querySelectorAll('option')].map((o) => o.textContent);
+    expect(options).toEqual(['All Users', 'Unknown user', 'Alex']);
   });
 });

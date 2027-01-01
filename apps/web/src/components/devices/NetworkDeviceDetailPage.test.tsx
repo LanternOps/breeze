@@ -2040,7 +2040,7 @@ describe('NetworkDeviceDetailPage', () => {
 
       const label = screen.getByText('OS fingerprint');
       const dd = label.parentElement?.querySelector('dd');
-      expect(dd?.textContent).toBe('—');
+      expect(dd?.textContent).toBe('—Not reported');
     });
 
     it('re-fetches the asset in place (no skeleton) after the tab is hidden 60+ seconds and becomes visible again', async () => {

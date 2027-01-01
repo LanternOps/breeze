@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import TelemetryViewerCard from "./TelemetryViewerCard";
 import { joinRadios } from "./telemetryRadios";
-import type { TelemetryDevice } from "./unifiTypes";
+import type { TelemetryClient, TelemetryDevice } from "./unifiTypes";
 
 const base: TelemetryDevice = {
   id: "d1",
@@ -93,20 +93,20 @@ describe("TelemetryViewerCard", () => {
     expect(screen.getByTestId("unifi-telemetry-poe-as-of")).toHaveTextContent(/As of .+/);
   });
 
-  it("renders — for PoE when none was observed", () => {
+  it("tells PoE ports that were not read from a device without any", () => {
     renderCard({ poePorts: null });
-    expect(screen.getByTestId("unifi-telemetry-poe")).toHaveTextContent("—");
+    expect(screen.getByTestId("unifi-telemetry-poe").textContent).toBe("—Not reported");
     renderCard({ poePorts: [] });
-    expect(screen.getAllByTestId("unifi-telemetry-poe")[1]).toHaveTextContent("—");
+    expect(screen.getAllByTestId("unifi-telemetry-poe")[1]!.textContent).toBe("None");
   });
 
-  it("renders — for absent values and never invents 0", () => {
+  it("says absent values were not reported and never invents 0", () => {
     renderCard({ uptimeSeconds: null });
-    expect(screen.getByTestId("unifi-telemetry-online")).toHaveTextContent("—");
-    expect(screen.getByTestId("unifi-telemetry-cpu")).toHaveTextContent("CPU: —");
-    expect(screen.getByTestId("unifi-telemetry-mem")).toHaveTextContent("Memory: —");
-    expect(screen.getByTestId("unifi-telemetry-wireless-clients")).toHaveTextContent(": —");
-    expect(screen.getByTestId("unifi-telemetry-uptime")).toHaveTextContent(": —");
+    expect(screen.getByTestId("unifi-telemetry-online").textContent).toBe("—Not reported");
+    expect(screen.getByTestId("unifi-telemetry-cpu").textContent).toBe("CPU: —Not reported");
+    expect(screen.getByTestId("unifi-telemetry-mem").textContent).toBe("Memory: —Not reported");
+    expect(screen.getByTestId("unifi-telemetry-wireless-clients")).toHaveTextContent(": —Not reported");
+    expect(screen.getByTestId("unifi-telemetry-uptime")).toHaveTextContent(": —Not reported");
     expect(screen.queryByTestId("unifi-telemetry-stale-uplink")).toBeNull();
   });
 
@@ -212,5 +212,41 @@ describe("TelemetryViewerCard", () => {
     b.unmount();
     renderCard({}, { empty: true });
     expect(screen.getByTestId("unifi-telemetry-devices-empty")).toBeTruthy();
+  });
+});
+
+describe("TelemetryViewerCard — a value that is missing", () => {
+  const client: TelemetryClient = {
+    id: "c1", mac: "cc:dd", hostname: null, ipAddress: null, connectedDeviceId: null,
+    isWired: false, ssid: "Office", signalDbm: null, isStale: false,
+  };
+  const signalOf = (over: Partial<TelemetryClient>) => {
+    const { container, unmount } = render(
+      <TelemetryViewerCard telemetrySite="s1" sitesByOrg={[]} telemetryLoading={false} telemetryError={null}
+        telemetry={{ devices: [], clients: [{ ...client, ...over }] }} onLoadTelemetry={() => {}} />,
+    );
+    const cells = [...container.querySelectorAll('[data-testid="unifi-telemetry-client-row"] td')].map((c) => c.textContent);
+    unmount();
+    return cells;
+  };
+
+  it("says a wired client has no signal, and a Wi-Fi client did not report its own", () => {
+    expect(signalOf({ isWired: true }).at(-1)).toBe("—Not applicable");
+    expect(signalOf({}).at(-1)).toBe("—Not reported");
+    expect(signalOf({}).slice(0, 2)).toEqual(["—Not reported", "—Not reported"]);
+  });
+
+  it("says a device without Wi-Fi has no wireless clients to count", () => {
+    renderCard({ wifiCapable: false, wirelessClientCount: null });
+    expect(screen.getByTestId("unifi-telemetry-wireless-clients")).toHaveTextContent(": —Not applicable");
+  });
+
+  it("says a MAC, a client count and an uptime below zero were not reported, and keeps a count of 0", () => {
+    renderCard({ mac: null, numClients: null, uptimeSeconds: -1 });
+    const cells = [...screen.getByTestId("unifi-telemetry-device-row").querySelectorAll("td")].map((c) => c.textContent);
+    expect(cells.slice(1, 3)).toEqual(["—Not reported", "—Not reported"]);
+    expect(screen.getByTestId("unifi-telemetry-uptime")).toHaveTextContent(": —Not reported");
+    renderCard({ numClients: 0 });
+    expect(screen.getAllByTestId("unifi-telemetry-device-row")[1]!.querySelectorAll("td")[2]!.textContent).toBe("0");
   });
 });
