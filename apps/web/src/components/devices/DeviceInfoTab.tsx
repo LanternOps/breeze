@@ -24,6 +24,9 @@ import {
   getVpnProviderIcon,
   isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
+import { STATUS_PILL } from "../billing/shared/statusPillRoles";
+import { STATUS_ROLE } from "./DeviceRecordHeader";
+import type { DeviceStatus } from "./deviceTypes";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchForOrg } from "@/lib/orgFetch";
@@ -413,9 +416,9 @@ function PlaintextServerConnectionNotice({
 }
 
 const LOG_SHIPPING_CHIP_CLASS: Record<string, string> = {
-  healthy: "bg-success/10 text-success border-success/30",
+  healthy: STATUS_PILL.success,
   quiet: "bg-muted/40 text-muted-foreground border-muted",
-  failing: "bg-warning/10 text-warning border-warning/40",
+  failing: STATUS_PILL.warning,
 };
 
 /**
@@ -651,13 +654,6 @@ function Section({
     </div>
   );
 }
-
-const statusColors: Record<string, string> = {
-  online: "bg-success/15 text-success border-success/30",
-  offline: "bg-destructive/15 text-destructive border-destructive/30",
-  maintenance: "bg-warning/15 text-warning border-warning/30",
-  updating: "bg-info/15 text-info border-info/30",
-};
 
 export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: DeviceInfoTabProps) {
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
@@ -1589,7 +1585,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           </dt>
           <dd>
             <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[status] ?? "bg-muted/40 text-muted-foreground border-muted"}`}
+              className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_PILL[STATUS_ROLE[status as DeviceStatus] ?? "neutral"]}`}
             >
               {status.charAt(0).toUpperCase() + status.slice(1)}
             </span>
@@ -1663,9 +1659,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           />
           {info.desktopAccess.mode === "unavailable" && (
             <div className="pt-3">
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+              <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <p className="text-sm text-amber-700 dark:text-amber-400">
+                <p className="text-sm text-warning-ink">
                   {info.desktopAccess.reason === "unsupported_os"
                     ? t("remote:connectDesktopButton.unavailable.unsupportedOs")
                     : info.desktopAccess.reason === "manual_install"
@@ -1736,7 +1732,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       def.name
                     )}
                     {def.required && (
-                      <span className="ml-1 text-amber-500">
+                      <span className="ml-1 text-warning-ink">
                         {t("deviceInfoTab.text2")}
                       </span>
                     )}

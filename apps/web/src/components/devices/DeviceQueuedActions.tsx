@@ -245,7 +245,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
           data-testid="power-hold-banner"
           className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm"
         >
-          <p className="flex items-center gap-2 font-medium text-warning">
+          <p className="flex items-center gap-2 font-medium text-warning-ink">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {t("queuedActions.powerHold.title", { action: humanizeCommandType(heldPowerRow.type) })}
           </p>

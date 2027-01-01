@@ -255,10 +255,10 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
           <XCircle className="h-3 w-3 shrink-0" /> {error}
         </p>
       )}
-      <div className="mt-3 grid gap-3 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div>
           <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.path')}</p>
-          <p className="mt-0.5 truncate font-mono text-xs text-foreground">{vault.vaultPath}</p>
+          <p className="mt-0.5 truncate font-mono text-xs text-foreground" title={vault.vaultPath}>{vault.vaultPath}</p>
         </div>
         <div>
           <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.type')}</p>

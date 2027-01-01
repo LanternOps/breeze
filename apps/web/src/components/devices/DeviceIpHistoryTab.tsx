@@ -8,6 +8,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { FilterSelect } from '@/components/shared/FilterSelect';
+import { CHIP_TONE } from '@/components/shared/chipTones';
 import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { ReadRegion } from '@/components/shared/states/ReadRegion';
@@ -87,19 +88,9 @@ function formatAssignment(value: string | undefined, t: TFunction): string {
   return t(/* i18n-dynamic */ `recordWords.ipAssignment.${word}`);
 }
 
+/** How an address is given is not a state; a link-local one means that none was given. */
 function badgeClassForAssignment(value?: string): string {
-  switch (value) {
-    case "dhcp":
-      return "bg-blue-500/10 text-blue-600";
-    case "static":
-      return "bg-emerald-500/10 text-emerald-600";
-    case "vpn":
-      return "bg-violet-500/10 text-violet-600";
-    case "link-local":
-      return "bg-amber-500/10 text-amber-700";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
+  return value === "link-local" ? CHIP_TONE.warning : CHIP_TONE.neutral;
 }
 
 const NO_FILTERS = {
@@ -254,7 +245,7 @@ export default function DeviceIpHistoryTab({
       id: "type",
       label: t("deviceIpHistoryTab.type"),
       cell: (row) => (
-        <span className="inline-flex rounded px-1.5 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
+        <span className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}>
           {(row.ipType ?? "ipv4").toUpperCase()}
         </span>
       ),
@@ -296,8 +287,8 @@ export default function DeviceIpHistoryTab({
         <span
           className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${
             row.isActive
-              ? "bg-green-500/10 text-green-600"
-              : "bg-muted text-muted-foreground"
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           }`}
         >
           {row.isActive

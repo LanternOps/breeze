@@ -206,7 +206,7 @@ export default function PossibleReplacementBanner({
         </p>
         <p
           data-testid="possible-replacement-message"
-          className="mt-1 text-sm text-muted-foreground"
+          className="mt-1 text-sm break-words text-muted-foreground"
         >
           {t('possibleReplacementBanner.message', { hostname: label })}
         </p>
@@ -234,7 +234,7 @@ export default function PossibleReplacementBanner({
               type="button"
               data-testid="possible-replacement-reattach"
               onClick={() => setReattachTarget({ source: reattachView.source, candidate: reattachCandidate })}
-              className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-sm font-medium text-primary hover:bg-primary/20"
+              className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-sm font-medium text-primary-ink hover:bg-primary/20"
             >
               {t('possibleReplacementBanner.reattach')}
             </button>
