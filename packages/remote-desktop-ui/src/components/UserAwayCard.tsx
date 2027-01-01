@@ -17,8 +17,8 @@ interface Props extends AwayUser {
 
 /**
  * Asks the operator to choose a user or to accept the one in the picture; until
- * then nothing is sent. It leaves the picture visible and takes no focus, so
- * that a key typed at that moment accepts nothing. At the bottom, as the
+ * then nothing is sent. It leaves the picture visible and the focus in it: the
+ * picture swallows every key, Tab too, so that none accepts anything. At the bottom, as the
  * messages of the bar come down from the top.
  */
 export function UserAwayCard({ name, silent, canChoose, onContinue }: Props) {

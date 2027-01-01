@@ -1634,6 +1634,12 @@ exports[`the session > after a lost line: the block is off 1`] = `
 ]
 `;
 
+exports[`the session > after a lost line: the clipboard is not copied yet 1`] = `
+[
+  "span: Nothing is copied until it is clear whose screen this is.",
+]
+`;
+
 exports[`the session > after a lost line: the screen cannot be shown 1`] = `
 [
   "span: 0:05",
@@ -1656,7 +1662,7 @@ exports[`the session > after a lost line: the user is gone, and it is one pictur
 [
   "span: 0:05",
   "p: This may be another user",
-  "p: max is not signed in there any more. Your keyboard and mouse are not sent.",
+  "p: The session of max is not there any more. Your keyboard and mouse are not sent.",
   "p: Look at the picture first. Continue only if it is the right one.",
   "button: Continue with this picture",
 ]
@@ -1668,7 +1674,7 @@ exports[`the session > after a lost line: the user is gone, others are there 1`]
   "option: Session",
   "option: olive",
   "p: This may be another user",
-  "p: max is not signed in there any more. Your keyboard and mouse are not sent.",
+  "p: The session of max is not there any more. Your keyboard and mouse are not sent.",
   "p: Choose a user in the bar above, or continue with the picture you see.",
   "button: Continue with this picture",
 ]

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  authorized, connected, fakeHost, inputTypes, press, renderViewer, stubWebRTC, type FakePeer,
+  authorized, connected, fakeHost, inputTypes, press, renderViewer, SIGN_IN_KEYS, stubWebRTC, typeKeys, type FakePeer,
 } from '../__tests__/viewerHarness';
 import type { PeerMediaContext, RemoteDesktopHost } from '../host';
 
@@ -58,6 +58,7 @@ const session = (sessionId: number, username: string, more: object = {}) => (
 );
 const OLIVE = session(1, 'olive');
 const MAX = session(2, 'max');
+const realSetTimeout = globalThis.setTimeout;
 const LEFT = { index: 0, name: 'Left', width: 1920, height: 1080, isPrimary: true };
 const RIGHT = { index: 1, name: 'Right', width: 1280, height: 1024, isPrimary: false };
 
@@ -198,6 +199,53 @@ describe('the user after a lost line', () => {
     await click(screen.getByText(en.userAwayContinue));
     await act(async () => { press(canvas, 'a'); });
     expect(input()).toBeGreaterThan(0);
+  });
+
+  it('a name, Tab, a password and Enter answer no card about the user', async () => {
+    const s = await withMax();
+    s.video().focus();
+    const picture = document.activeElement;
+    for (const list of [[OLIVE], [OLIVE, session(2, 'admin')], null]) {
+      const peer = await s.lose();
+      await typeKeys('m', 'Tab');
+      if (list) await sessions(peer, list);
+      else await advance(5_100);
+      expect(card()).toBeTruthy();
+      await typeKeys(...SIGN_IN_KEYS);
+      await advance(3_000);
+      await typeKeys(...SIGN_IN_KEYS);
+      expect(card()).toBeTruthy();
+      expect(document.activeElement).toBe(picture);
+      expect(inputTypes(peer)).toEqual([]);
+    }
+    expect(s.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('does not copy the clipboard of somebody who is not confirmed, by itself or by a click', async () => {
+    const { clipboard } = fakeHost().host;
+    const writeText = vi.fn(async () => {});
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const s = await withMax({ clipboard: { ...clipboard, writeText } });
+    const arrives = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(0); await new Promise((r) => { realSetTimeout(r, 20); }); }); };
+    const copy = async () => {
+      await click(screen.getByTestId('clipboard-chip'));
+      await click(screen.getByTestId('clipboard-copy-remote'));
+      await arrives();
+    };
+    await act(async () => { press(s.video(), 'a'); fireEvent.keyDown(s.video(), { key: 'c', code: 'KeyC', ctrlKey: true }); });
+    const peer = await s.lose();
+    await act(async () => {
+      peer.clipboard.receive({ type: 'status', hostToViewer: true, viewerToHost: true, chunked: true, suppressesBaseline: true });
+      peer.clipboard.receive({ type: 'text', text: 'of somebody' });
+    });
+    await arrives();
+    expect(writeText).not.toHaveBeenCalled();
+    await copy();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(line()).toBe(en.copyWaitsForUser);
+    await sessions(peer);
+    await copy();
+    expect(writeText).toHaveBeenCalledWith('of somebody');
   });
 
   it('a paste from before the loss is not typed into the new connection, also beside a new one', async () => {
@@ -563,4 +611,22 @@ describe('the limits of the stream', () => {
       expect(await up(FakeSocket.all[i])).toEqual([chosen]);
     }
   });
+});
+
+it('keys typed for the remote press nothing while the viewer changes to VNC', async () => {
+  mocks.connectVnc.mockImplementation(() => new Promise(() => {}));
+  const s = await viewer();
+  await s.rerender({ connection: { ...authorized(), osType: 'macos' } });
+  await connected(s.peers[1]);
+  await click(screen.getByTitle(en.switchTransport));
+  s.video().focus();
+  await click(screen.getAllByText('VNC').slice(-1)[0]);
+  await vi.waitFor(() => expect(mocks.connectVnc).toHaveBeenCalled());
+  expect(screen.getByText(en.cancel)).toBeTruthy();
+  for (let i = 0; i < 2; i++) {
+    await typeKeys(...SIGN_IN_KEYS);
+    await advance(5_000);
+  }
+  expect(screen.getByText(en.cancel)).toBeTruthy();
+  expect(s.onDisconnect).not.toHaveBeenCalled();
 });

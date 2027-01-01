@@ -760,6 +760,17 @@ const sessionScenarios: Record<string, Scenario> = {
     await act(async () => { mocks.connectWebRTC.mock.calls[peers.length][1].onConnected(); });
     return added(before);
   },
+  'after a lost line: the clipboard is not copied yet': async () => {
+    await comesBackAs(USERS(1));
+    const before = texts();
+    const channel = new FakeChannel('clipboard', []);
+    await act(async () => { mocks.connectWebRTC.mock.calls.slice(-1)[0][1].onClipboardChannel(channel); });
+    await act(async () => { channel.receive({ type: 'text', text: 'hi' }); });
+    await click(screen.getByTestId('clipboard-chip'));
+    await until(() => !screen.getByTestId<HTMLButtonElement>('clipboard-copy-remote').disabled);
+    await click(screen.getByTestId('clipboard-copy-remote'));
+    return added(before);
+  },
   'after a lost line: nobody says who it is, and a key is pressed': async () => {
     const lines = await comesBackAs();
     await act(async () => { fireEvent.keyDown(document.querySelector('video')!, { key: 'a', code: 'KeyA' }); });

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  API_URL, FakeChannel, authorized, connected, deepLink, fakeHost, press, renderViewer, stubWebRTC, type FakePeer,
+  API_URL, FakeChannel, authorized, connected, deepLink, fakeHost, press, renderViewer, SIGN_IN_KEYS, stubWebRTC, typeKeys, type FakePeer,
 } from '../__tests__/viewerHarness';
 import type { RemoteDesktopHost } from '../host';
 
@@ -290,6 +290,64 @@ it('says on the screen that the VNC link is not valid any more', async () => {
   await advance(0);
   expect(screen.getByText(new RegExp(`^${en.vncConnectCodeInvalid}`))).toBeTruthy();
   expect(view.onError).toHaveBeenCalledWith(en.vncConnectCodeInvalid);
+});
+
+describe('keys typed for the remote while the line goes', () => {
+  /** What a card that replaces the picture could do with them. */
+  const nothingPressed = (s: { onDisconnect: unknown }) => {
+    expect(s.onDisconnect).not.toHaveBeenCalled();
+    expect(mocks.end).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  };
+
+  it('stay with the picture while the viewer reconnects, also after a pause', async () => {
+    const s = await open();
+    s.video().focus();
+    const picture = document.activeElement;
+    await typeKeys('m', 'a');
+    mocks.connectWebRTC.mockImplementation(() => new Promise(() => {}));
+    await lose(s.peer);
+    for (let i = 0; i < 2; i++) {
+      await typeKeys(...SIGN_IN_KEYS);
+      expect(document.activeElement).toBe(picture);
+      await advance(5_000);
+    }
+    expect(screen.getByText(en.reconnecting)).toBeTruthy();
+    expect(state()).toBe(en.stateReconnecting);
+    nothingPressed(s);
+  });
+
+  it('press nothing when the picture that had them is gone, as on VNC', async () => {
+    const s = await open();
+    mocks.connectWebRTC.mockImplementation(() => new Promise(() => {}));
+    await lose(s.peer);
+    (document.activeElement as HTMLElement).blur();
+    await typeKeys(...SIGN_IN_KEYS);
+    expect(document.activeElement).toBe(document.body);
+    nothingPressed(s);
+    // The bar is still there for somebody who is in it.
+    const more = screen.getByTitle(en.moreOptions);
+    more.focus();
+    await typeKeys('Tab');
+    expect(document.activeElement).not.toBe(more);
+  });
+
+  it('press nothing on the card of a session that has ended; after a pause its button can be reached', async () => {
+    const s = await open();
+    s.video().focus();
+    await typeKeys('m', 'a');
+    await act(async () => { s.peer.control.receive({ type: 'session_ending', reason: 'idle_timeout_exceeded' }); });
+    const card = document.activeElement!;
+    expect([card.tagName, card.getAttribute('role')]).toEqual(['DIV', 'group']);
+    await typeKeys(...SIGN_IN_KEYS);
+    expect(document.activeElement).toBe(card);
+    nothingPressed(s);
+    await advance(2_000);
+    await typeKeys('Tab');
+    expect(document.activeElement).toBe(screen.getByText(en.close));
+    await typeKeys('Enter');
+    expect(s.onDisconnect).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('a screen reader', () => {

@@ -190,6 +190,7 @@ export const en = {
     'the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.',
   clipboardEmpty:
     "Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
+  copyWaitsForUser: 'Nothing is copied until it is clear whose screen this is.',
   clipboardRemoteNotCopied: 'The remote clipboard could not be copied to this computer.',
   clipboardViewOnly: 'View only is on — nothing is sent to the remote.',
 
@@ -301,7 +302,7 @@ export const en = {
   // After a lost line the viewer asks for the same user again.
   userNotReconnected: 'Could not go back to {name}: {reason}',
   userAwayTitle: 'This may be another user',
-  userMissing: '{name} is not signed in there any more. Your keyboard and mouse are not sent.',
+  userMissing: 'The session of {name} is not there any more. Your keyboard and mouse are not sent.',
   userSilent: 'The remote computer does not say if this is still {name}. Your keyboard and mouse are not sent.',
   userUnknown: 'This is a new connection, and no user was chosen for it. Your keyboard and mouse are not sent.',
   userAwayChoose: 'Choose a user in the bar above, or continue with the picture you see.',

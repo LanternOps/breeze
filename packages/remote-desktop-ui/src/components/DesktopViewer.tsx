@@ -488,6 +488,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const webrtcMouseMovePendingRef = useRef<{ x: number; y: number } | null>(null);
   const webrtcMouseMoveRafRef = useRef<number | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  /** There was a picture to type into since the last connection the operator asked for. */
+  const wasConnectedRef = useRef(false);
+  if (status === 'connected') wasConnectedRef.current = true;
   // #6818: since when the end user has been asked to allow the connect attempt
   // that is under way.
   const [askingSince, setAskingSince] = useState<number | null>(null);
@@ -1271,8 +1274,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ? clipboardWhile(() => clipboardSyncRef.current === sync, host.clipboard)
               : host.clipboard,
             hasFocus: () => document.hasFocus(),
-            lastInputAt: () => lastRemoteInputAtRef.current,
-            lastCopyIntentAt: () => lastCopyIntentAtRef.current,
+            // What was typed before the loss was not for somebody who is not confirmed.
+            lastInputAt: () => (waitsForUser() ? null : lastRemoteInputAtRef.current),
+            lastCopyIntentAt: () => (waitsForUser() ? null : lastCopyIntentAtRef.current),
             onChange: (state) => {
               if (clipboardSyncRef.current === sync) setClipboardState(state);
             },
@@ -1776,6 +1780,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     failedSwitchRef.current = null;
     switchingSessionRef.current = false;
     setSwitchingSession(null);
+    wasConnectedRef.current = false;
     setAwayUser(null);
     setSessions([]);
     setActiveSessionId(linkedSessionId ?? null);
@@ -3099,10 +3104,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handleCopyRemoteClipboard = useCallback(async () => {
     const target = activeClipboard();
     if (!target) return;
+    if (inputBlocked()) {
+      setPasteNotice(strings[waitsForUser() ? 'copyWaitsForUser' : heldText()]);
+      return;
+    }
     if (!(await whileRunning(target.copyRemoteClipboard())) && !tornDownRef.current) {
       setPasteNotice(strings.clipboardRemoteNotCopied);
     }
-  }, [activeClipboard, strings]);
+  }, [activeClipboard, inputBlocked, waitsForUser, heldText, strings]);
 
   // "Send clipboard to remote": for pasting from a menu on the remote, which
   // no keystroke here can detect.
@@ -4256,7 +4265,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         )}
 
         {status === 'connecting' && (
-          <StateCard label={strings.stateConnecting} className="bg-gray-900/80">
+          <StateCard label={strings.stateConnecting} leavesFocus={wasConnectedRef.current} className="bg-gray-900/80">
             <div className="text-center">
               <div className="animate-spin w-8 h-8 border-2 border-accent border-t-transparent rounded-full mx-auto mb-4" />
               <p className="text-gray-300">{askingSince !== null ? strings.awaitingApproval : strings.connecting}</p>
@@ -4271,7 +4280,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           </StateCard>
         )}
         {status === 'reconnecting' && (
-          <StateCard label={strings.stateReconnecting} className="bg-gray-900/60 backdrop-blur-[2px]">
+          <StateCard label={strings.stateReconnecting} leavesFocus className="bg-gray-900/60 backdrop-blur-[2px]">
             <div className="text-center bg-gray-900/80 rounded-xl px-8 py-6 shadow-2xl border border-retry/50">
               <div className="animate-spin w-8 h-8 border-2 border-retry border-t-transparent rounded-full mx-auto mb-4" />
               <p className="text-gray-200 font-medium mb-1">{strings.reconnecting}</p>
@@ -4308,6 +4317,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
                     session is not (#10421): the token cannot reconnect it. */}
                 {errorCard.showRetry && <button
                   onClick={() => {
+                    wasConnectedRef.current = false;
                     setErrorMessage(null);
                     userDisconnectRef.current = false;
                     iceBudgetRef.current.resetFailures();

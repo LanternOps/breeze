@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { formatViewerString } from '../strings/types';
 import { useViewerStrings } from '../strings/StringsContext';
 import { formatDuration } from './duration';
@@ -31,32 +31,64 @@ export function WaitingTime({ since }: { since?: number | null }) {
   );
 }
 
+/** A card that asks something takes keys only after this time without one: until then they were meant for the remote. */
+const QUIET_MS = 1_000;
+
 interface CardProps {
   /** What the card says first. */
   label: string;
   className: string;
+  /** The viewer goes on by itself: the focus stays with the picture, and Tab does not lead to "Cancel". */
+  leavesFocus?: boolean;
   children: ReactNode;
 }
 
+const nowhere = () => !document.activeElement || document.activeElement === document.body;
+
 /**
- * Covers the picture. It takes the keyboard focus when that was in the picture,
- * which sends nothing any more, or nowhere; never from the bar. The focus is on
- * the card, not on its button: a key that was meant for the remote presses nothing.
+ * Covers the picture. Nothing typed for the remote may press its button, which
+ * can end the session. While the viewer goes on by itself the picture keeps the
+ * focus and swallows the keys. Any other card takes the focus when that was in
+ * the picture or nowhere, never from the bar or a dialog; it is on the card,
+ * not on a button, and the typing has to stop before Tab reaches one.
  */
-export function StateCard({ label, className, children }: CardProps) {
+export function StateCard({ label, className, leavesFocus = false, children }: CardProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const quietSince = useRef(Date.now());
+  const settled = useRef(false);
+
   useEffect(() => {
-    const active = document.activeElement;
-    if (active?.closest('[role="dialog"]')) return;
-    const card = ref.current;
-    if (!active || active === document.body || card?.parentElement?.contains(active)) card?.focus({ preventScroll: true });
-  }, []);
+    if (!leavesFocus) {
+      const active = document.activeElement;
+      if (active?.closest('[role="dialog"]')) return;
+      if (nowhere() || ref.current?.parentElement?.contains(active)) ref.current?.focus({ preventScroll: true });
+      return;
+    }
+    // A picture that is hidden or replaced meanwhile drops the focus.
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Tab' && nowhere()) e.preventDefault();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [leavesFocus]);
+
+  const holdTyping = (e: KeyboardEvent) => {
+    if (settled.current) return;
+    const now = Date.now();
+    settled.current = now - quietSince.current >= QUIET_MS;
+    quietSince.current = now;
+    if (settled.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
     <div
       ref={ref}
       role="group"
       aria-label={label}
       tabIndex={-1}
+      onKeyDownCapture={leavesFocus ? undefined : holdTyping}
       className={`absolute inset-0 flex items-center justify-center p-3 outline-hidden ${className}`}
     >
       {children}
