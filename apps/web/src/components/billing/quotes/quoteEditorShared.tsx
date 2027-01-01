@@ -13,7 +13,7 @@ import {
 } from '../shared/saveCues';
 import type { QuoteLineRecurrence } from './quoteTypes';
 
-export { useSavedFlash, fieldRing, seamless, UnsavedFieldHint } from '../shared/saveCues';
+export { useSavedFlash, fieldRing, seamless, UnsavedFieldHint, UnsavedOnBorder } from '../shared/saveCues';
 
 export const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 

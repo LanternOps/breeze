@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -366,5 +367,25 @@ describe('ArchiveOrgModal — focus', () => {
     await user.tab();
     expect(screen.getByTestId('org-archive-close')).toHaveFocus();
     expect(screen.getByRole('dialog', { name: 'Archiving started' })).toBeInTheDocument();
+  });
+});
+
+describe('ArchiveOrgModal — the day the data is deleted', () => {
+  readAs();
+  const archived = async (purgeAt: string) => {
+    routeFetch({ archive: () => ({ payload: { status: 'archived', purgeAt } }) });
+    renderModal();
+    fireEvent.click(screen.getByTestId('org-archive-submit'));
+    return screen.findByTestId('org-archive-purge-summary');
+  };
+
+  it('is written in the language of the console', async () => {
+    expect(await archived('2026-11-24T18:00:00.000Z')).toHaveTextContent('24.11.2026');
+  });
+
+  it('says Unknown when it cannot be read', async () => {
+    const summary = await archived('soon');
+    expect(summary).toHaveTextContent('Unknown');
+    expect(summary).not.toHaveTextContent('soon');
   });
 });

@@ -652,14 +652,14 @@ export default function UserRiskPage() {
               {t("securityUserRiskPage.atRiskUsers")}
             </h2>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <div className="flex h-10 min-w-0 flex-1 rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-                <SearchBox
-                  value={search}
-                  onChange={(q) => setAddress({ q, page: "" })}
-                  scope={t("securityUserRiskPage.searchUsers")}
-                  testId="user-risk-search"
-                />
-              </div>
+              <SearchBox
+                value={search}
+                onChange={(q) => setAddress({ q, page: "" })}
+                scope={t("securityUserRiskPage.searchUsers")}
+                testId="user-risk-search"
+                framed
+                className="flex-1"
+              />
               <FilterSelect
                 label={t("securityUserRiskPage.scoreFilterLabel")}
                 value={band?.id ?? ""}

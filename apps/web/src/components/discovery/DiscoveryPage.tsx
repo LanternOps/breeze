@@ -25,6 +25,7 @@ import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { readBody, useRead } from '../shared/states/useRead';
 import NetworkTopologyMap from './NetworkTopologyMap';
+import { changesFiltersForOtherSite } from './networkChangeFilter';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
 import { fetchWithAuth } from '../../stores/auth';
@@ -169,6 +170,8 @@ function dropAssetFromAddress(): void {
   replaceUrl(`${pathname}${params.size > 0 ? `?${params}` : ''}${hash}`);
 }
 
+const NO_PROFILES: ApiDiscoveryProfile[] = [];
+
 export default function DiscoveryPage() {
   usePageHistory();
   const { t } = useTranslation(['discovery', 'networkAssets']);
@@ -214,8 +217,10 @@ export default function DiscoveryPage() {
   // Read together with the hash state of the tabs (`useHashState` has one listener): on Back a tab that
   // is left is then gone before it could write its own keys into the address of the next one.
   const [activeTab, setActiveTab] = useHashState<DiscoveryTab>('assets', (hash) => parseDiscoveryHash(hash).tab);
-  const [profiles, setProfiles] = useState<ApiDiscoveryProfile[]>([]);
-  const [profilesKnown, setProfilesKnown] = useState(false);
+  // With the organization they were read for: those of the former one are never shown as this one's.
+  const [loadedProfiles, setLoadedProfiles] = useState<{ orgId: string; rows: ApiDiscoveryProfile[] } | null>(null);
+  const profilesKnown = loadedProfiles !== null && loadedProfiles.orgId === currentOrgId;
+  const profiles = profilesKnown ? loadedProfiles.rows : NO_PROFILES;
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string>();
   const [profilesFailed, setProfilesFailed] = useState(false);
@@ -290,8 +295,7 @@ export default function DiscoveryPage() {
     if (currentOrgId === null) {
       setProfilesError(undefined);
       if (allOrgsMode) {
-        setProfiles([]);
-        setProfilesKnown(false);
+        setLoadedProfiles(null);
         setProfilesFailed(false);
         setProfilesDenied(false);
         setProfilesLoading(false);
@@ -313,8 +317,7 @@ export default function DiscoveryPage() {
       }
       const data = await response.json();
       if (seq !== profilesSeq.current) return;
-      setProfiles(asList(data, 'profiles'));
-      setProfilesKnown(true);
+      setLoadedProfiles({ orgId: currentOrgId, rows: asList(data, 'profiles') });
     } catch (err) {
       if (seq !== profilesSeq.current) return;
       setProfilesFailed(true);
@@ -331,10 +334,10 @@ export default function DiscoveryPage() {
   // `#profiles/site/<id>` lists one site's profiles.
   const profilesSiteId = siteFromHash.siteId;
   const displayProfiles = useMemo(
-    () => profiles
+    () => (readsAllowed ? profiles : NO_PROFILES)
       .filter(profile => !profilesSiteId || profile.siteId === profilesSiteId)
       .map(profile => mapProfileToDisplay(profile, t)),
-    [profiles, profilesSiteId, t]
+    [readsAllowed, profiles, profilesSiteId, t]
   );
   const profileNames = useMemo(() => Object.fromEntries(profiles.map(p => [p.id, p.name])), [profiles]);
   const profileNamesState = profilesLoading ? 'loading' : profilesFailed ? 'failed' : 'known';
@@ -590,7 +593,7 @@ export default function DiscoveryPage() {
       tab: 'changes',
       siteId,
       // A baseline is one site's: it goes with the site, in the same history entry.
-      filters: resetFilters ? {} : { ...readDiscoveryFilters(window.location.hash, 'changes'), baseline: undefined },
+      filters: resetFilters ? {} : changesFiltersForOtherSite(window.location.hash),
     });
   }, []);
 
@@ -679,7 +682,7 @@ export default function DiscoveryPage() {
         <DiscoveryProfileList
           profiles={displayProfiles}
           otherSites={profiles.length > displayProfiles.length}
-          loading={profilesLoading}
+          loading={profilesLoading || !(readsAllowed && (profilesKnown || profilesFailed))}
           error={profilesError}
           denied={profilesDenied}
           onRetry={fetchProfiles}
@@ -693,6 +696,7 @@ export default function DiscoveryPage() {
 
       {activeTab === 'jobs' && (
         <DiscoveryJobList
+          key={currentOrgId}
           profileSubnets={profilesKnown ? profileSubnets : undefined}
           profilesLoading={profilesLoading}
           profileNames={profileNames}
@@ -727,6 +731,7 @@ export default function DiscoveryPage() {
 
       {activeTab === 'changes' && (readsAllowed || keepViewWhileResolving) && (
         <NetworkChangesPanel
+          key={currentOrgId}
           currentOrgId={currentOrgId}
           siteOptions={siteOptions}
           siteId={siteFromHash.scope.status === 'pending' ? siteFromHash.scope.siteId : siteFromHash.siteId}
@@ -740,6 +745,7 @@ export default function DiscoveryPage() {
         // own site dropdown still lets a user pick one when creating a baseline.
         // "Changes" of a baseline opens the Changes tab on that baseline, on the same site when one is set.
         <NetworkBaselinesPanel
+          key={currentOrgId}
           currentOrgId={currentOrgId}
           currentSiteId={siteFromHash.siteId ?? null}
           siteOptions={siteOptions}

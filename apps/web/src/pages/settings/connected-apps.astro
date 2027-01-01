@@ -17,7 +17,8 @@ const locale = Astro.locals.locale;
     >
       <MaturityBadge feature="mcp_oauth" slot="badge" />
     </PageHeader>
-    <McpUrlCard client:only="react" requireOAuth />
+    {/* An island is no box of its own: without one the space to the list below is lost. */}
+    <div><McpUrlCard client:only="react" requireOAuth /></div>
     <ConnectedAppsList client:only="react" />
   </div>
 </DashboardLayout>

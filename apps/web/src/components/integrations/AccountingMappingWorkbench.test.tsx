@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
+import { isOff } from "../psa/psaListTestKit";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 // Every mutating control here is gated on
 // `accounting:manage`. This suite covers the workbench's own behaviour, so it
@@ -11,8 +13,19 @@ vi.mock("../../lib/permissions", () => ({
 }));
 
 const fetchWithAuthMock = vi.fn();
-vi.mock("../../stores/auth", () => ({
+vi.mock("../../stores/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../stores/auth")>()),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
+  registerOrgIdProvider: vi.fn(),
+}));
+// Each row is drawn twice, as a table row and as a card for a phone; these tests are about the row.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => <div>{table}</div>,
+}));
+
+vi.mock("../../lib/authScope", () => ({
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
 }));
 
 // runAction surfaces success/error toasts via showToast from ../shared/Toast.
@@ -36,6 +49,13 @@ function pendingResponse() {
     resolve = r;
   });
   return { promise, resolve };
+}
+
+/** An action in the menu of a row, which this opens. */
+function menuAction(action: "create" | "unlink" | "sync", id: string, provider = "quickbooks"): HTMLElement {
+  const menu = screen.getByTestId(`${provider}-mapping-menu-${id}`);
+  if (menu.getAttribute("aria-expanded") !== "true") fireEvent.click(menu);
+  return screen.getByTestId(`${provider}-mapping-action-${action}-${id}`);
 }
 
 const ORG_ID = "11111111-1111-1111-1111-111111111111";
@@ -101,6 +121,8 @@ beforeEach(() => {
   window.location.hash = "";
 });
 
+giveTabsRoom();
+
 describe("AccountingMappingWorkbench", () => {
   it("loads customer proposals and marks ambiguous rows for manual selection", async () => {
     fetchWithAuthMock.mockResolvedValueOnce(
@@ -115,7 +137,7 @@ describe("AccountingMappingWorkbench", () => {
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
 
     expect(
-      await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`),
+      await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`),
     ).toBeInTheDocument();
     expect(
       screen.getByTestId(`quickbooks-mapping-confidence-${ORG_ID}`),
@@ -163,14 +185,14 @@ describe("AccountingMappingWorkbench", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 
     // The select is already showing the proposal's suggested candidate
     // ("qb-12") without the operator touching it — Confirm must work from
     // that pre-filled value, not require a redundant re-selection.
     expect(screen.getByTestId(`quickbooks-mapping-remote-${ORG_ID}`)).toHaveValue("qb-12");
-    expect(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`)).not.toBeDisabled();
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    expect(isOff(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`))).toBe(false);
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith(
@@ -227,9 +249,9 @@ describe("AccountingMappingWorkbench", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     // Still "Not synced" — the PUT hasn't resolved yet.
     expect(
@@ -283,8 +305,8 @@ describe("AccountingMappingWorkbench", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-unlink-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("unlink", ORG_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith(
@@ -313,12 +335,10 @@ describe("AccountingMappingWorkbench", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
 
-    expect(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`)).toBeDisabled();
-    expect(
-      screen.getByTestId(`quickbooks-mapping-sync-${ITEM_ID}`),
-    ).toBeDisabled();
+    expect(isOff(menuAction("create", ITEM_ID, "quickbooks"))).toBe(true);
+    expect(isOff(menuAction("sync", ITEM_ID, "quickbooks"))).toBe(true);
     expect(
       screen.getByTestId("quickbooks-income-account-required"),
     ).toBeInTheDocument();
@@ -351,7 +371,7 @@ describe("AccountingMappingWorkbench", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
 
     // The banner still shows (no income account saved), and create is still
     // gated — but this confirmed row's sync is an UPDATE, not a create, so it
@@ -359,10 +379,10 @@ describe("AccountingMappingWorkbench", () => {
     expect(
       screen.getByTestId("quickbooks-income-account-required"),
     ).toBeInTheDocument();
-    expect(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`)).toBeDisabled();
-    expect(screen.getByTestId(`quickbooks-mapping-sync-${ITEM_ID}`)).not.toBeDisabled();
+    expect(isOff(menuAction("create", ITEM_ID, "quickbooks"))).toBe(true);
+    expect(isOff(menuAction("sync", ITEM_ID, "quickbooks"))).toBe(false);
 
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-sync-${ITEM_ID}`));
+    fireEvent.click(menuAction("sync", ITEM_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith(
@@ -425,14 +445,14 @@ describe("AccountingMappingWorkbench", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
 
     expect(
       screen.queryByTestId("quickbooks-income-account-required"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`)).not.toBeDisabled();
+    expect(isOff(menuAction("create", ITEM_ID, "quickbooks"))).toBe(false);
 
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`));
+    fireEvent.click(menuAction("create", ITEM_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith(
@@ -474,7 +494,7 @@ describe("AccountingMappingWorkbench", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
     expect(screen.getByTestId("quickbooks-income-account-required")).toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId("quickbooks-income-account-select"), {
@@ -493,7 +513,7 @@ describe("AccountingMappingWorkbench", () => {
     expect(
       screen.queryByTestId("quickbooks-income-account-required"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`)).not.toBeDisabled();
+    expect(isOff(menuAction("create", ITEM_ID, "quickbooks"))).toBe(false);
 
     const patchCall = fetchWithAuthMock.mock.calls[2]!;
     expect(patchCall[0]).toBe("/accounting/quickbooks/settings");
@@ -505,7 +525,7 @@ describe("AccountingMappingWorkbench", () => {
 
   it("surfaces sync errors on the affected row", async () => {
     fetchWithAuthMock
-      .mockResolvedValueOnce(jsonResponse({ data: [suggestedOrgProposal] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ ...suggestedOrgProposal, linkStatus: "confirmed" }] }))
       .mockResolvedValueOnce(
         jsonResponse({ error: "QuickBooks mapping is stale" }, 409),
       );
@@ -517,8 +537,8 @@ describe("AccountingMappingWorkbench", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID, "quickbooks"));
 
     expect(
       await screen.findByTestId(`quickbooks-mapping-error-${ORG_ID}`),
@@ -625,7 +645,7 @@ describe("AccountingMappingWorkbench", () => {
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
 
     expect(
-      await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`),
+      await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`),
     ).toBeInTheDocument();
     // The failure is still reported — it is not swallowed, just isolated.
     expect(showToastMock).toHaveBeenCalledWith(
@@ -651,7 +671,7 @@ describe("AccountingMappingWorkbench", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 
     expect(
       screen.getByTestId(`quickbooks-mapping-confidence-${ORG_ID}`),
@@ -682,7 +702,7 @@ describe("AccountingMappingWorkbench remote candidate search", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 
     const box = screen.getByTestId(`quickbooks-mapping-search-${ORG_ID}`);
     fireEvent.change(box, { target: { value: "acm" } });
@@ -713,7 +733,7 @@ describe("AccountingMappingWorkbench remote candidate search", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
 
     fireEvent.change(screen.getByTestId(`quickbooks-mapping-search-${ITEM_ID}`), {
       target: { value: "support" },
@@ -753,7 +773,7 @@ describe("AccountingMappingWorkbench remote candidate search", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 
     fireEvent.change(screen.getByTestId(`quickbooks-mapping-search-${ORG_ID}`), {
       target: { value: "acme" },
@@ -762,7 +782,7 @@ describe("AccountingMappingWorkbench remote candidate search", () => {
     await waitFor(() => expect(select).toHaveTextContent("Acme Corporation"));
     fireEvent.change(select, { target: { value: "qb-77" } });
 
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     await waitFor(() => {
       const call = fetchWithAuthMock.mock.calls.find(
@@ -829,8 +849,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     await waitFor(() => expect(syncCalls()).toHaveLength(1));
     const syncCall = syncCalls()[0]!;
@@ -876,8 +896,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
+    fireEvent.click(menuAction("create", ITEM_ID, "quickbooks"));
 
     await waitFor(() => expect(syncCalls()).toHaveLength(1));
     await waitFor(() =>
@@ -911,8 +931,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-create-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("create", ORG_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-status-${ORG_ID}`)).toHaveTextContent(
@@ -950,8 +970,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-create-${ITEM_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
+    fireEvent.click(menuAction("create", ITEM_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-status-${ITEM_ID}`)).toHaveTextContent(
@@ -1001,7 +1021,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
 
     fireEvent.change(screen.getByTestId(`quickbooks-mapping-search-${ORG_ID}`), {
       target: { value: "acme" },
@@ -1010,7 +1030,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     await waitFor(() => expect(select).toHaveTextContent("Acme Corporation"));
     fireEvent.change(select, { target: { value: "qb-77" } });
 
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     await waitFor(() => expect(select.value).toBe("qb-77"));
     // Must show the searched candidate's own name ("Acme Corporation") or, at
@@ -1026,11 +1046,11 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
     const table = await screen.findByTestId("quickbooks-mapping-table");
-    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent?.trim())).toEqual([
       "Name",
       "Suggested match",
       "QuickBooks record",
-      "Actions",
+      "Row actions",
     ]);
   });
 
@@ -1047,8 +1067,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-unlink-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("unlink", ORG_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-linkstatus-${ORG_ID}`)).toHaveTextContent(
@@ -1070,8 +1090,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     expect(await screen.findByTestId(`quickbooks-mapping-error-${ORG_ID}`)).toHaveTextContent(
       /rejected the customer name/i,
@@ -1093,7 +1113,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
 
   it("shows 'Sync failed' only when the mapping itself carries syncStatus=error", async () => {
     fetchWithAuthMock
-      .mockResolvedValueOnce(jsonResponse({ data: [suggestedOrgProposal] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ ...suggestedOrgProposal, linkStatus: "confirmed" }] }))
       .mockResolvedValueOnce(
         jsonResponse({
           data: {
@@ -1108,8 +1128,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-status-${ORG_ID}`)).toHaveTextContent(
@@ -1149,8 +1169,8 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ITEM_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ITEM_ID}`));
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-linkstatus-${ITEM_ID}`)).toHaveTextContent(
@@ -1205,7 +1225,7 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
     // returns the linked remote id, the row must show the link without the
     // operator reloading the whole list.
     fetchWithAuthMock
-      .mockResolvedValueOnce(jsonResponse({ data: [ambiguousOrgProposal] }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ ...ambiguousOrgProposal, linkStatus: "create_new" }] }))
       .mockResolvedValueOnce(
         jsonResponse({ data: { ...confirmedSynced, remoteEntityId: "qb-99", confidence: "existing_link", proposedRemoteName: "Created customer in QuickBooks" } }),
       );
@@ -1214,13 +1234,13 @@ describe("AccountingMappingWorkbench auto-sync after a decision", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
     expect(screen.getByTestId(`quickbooks-mapping-remote-${ORG_ID}`)).toHaveValue("");
     expect(screen.getByTestId(`quickbooks-mapping-confidence-${ORG_ID}`)).toHaveTextContent(
       /ambiguous/i,
     );
 
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-sync-${ORG_ID}`));
+    fireEvent.click(menuAction("sync", ORG_ID, "quickbooks"));
 
     await waitFor(() =>
       expect(screen.getByTestId(`quickbooks-mapping-remote-${ORG_ID}`)).toHaveValue("qb-99"),
@@ -1251,7 +1271,8 @@ describe("AccountingMappingWorkbench provider wiring", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    fireEvent.click(await screen.findByTestId(`quickbooks-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID));
 
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith({ type: "error", message: serverText }),
@@ -1290,14 +1311,14 @@ describe("Xero W03", () => {
     );
     fireEvent.click(screen.getByTestId("xero-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`xero-mapping-table-row-${ITEM_ID}`);
 
     expect(screen.queryByTestId("xero-income-account-select")).toBeNull();
     expect(screen.getByTestId("xero-income-account-in-settings")).toHaveTextContent("settings step");
     expect(
       fetchWithAuthMock.mock.calls.some((c) => String(c[0]).includes("/accounting/xero/income-accounts")),
     ).toBe(false);
-    expect(screen.getAllByTestId(/^xero-mapping-create-/)[0]).toBeDisabled();
+    expect(isOff(menuAction("create", ITEM_ID, "xero"))).toBe(true);
   });
 
   it("re-enables Create new when the parent's income account arrives after mount", async () => {
@@ -1314,8 +1335,8 @@ describe("Xero W03", () => {
     );
     fireEvent.click(screen.getByTestId("xero-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ITEM_ID}`);
-    expect(screen.getAllByTestId(/^xero-mapping-create-/)[0]).toBeDisabled();
+    await screen.findByTestId(`xero-mapping-table-row-${ITEM_ID}`);
+    expect(isOff(menuAction("create", ITEM_ID, "xero"))).toBe(true);
 
     rerender(
       <AccountingMappingWorkbench
@@ -1326,7 +1347,7 @@ describe("Xero W03", () => {
       />,
     );
 
-    expect(screen.getAllByTestId(/^xero-mapping-create-/)[0]).toBeEnabled();
+    expect(isOff(menuAction("create", ITEM_ID, "xero"))).toBe(false);
     expect(screen.queryByTestId("xero-income-account-in-settings")).toBeNull();
   });
 
@@ -1339,7 +1360,7 @@ describe("Xero W03", () => {
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-tab-items"));
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ITEM_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ITEM_ID}`);
 
     expect(screen.getByTestId("quickbooks-income-account-select")).toBeInTheDocument();
   });
@@ -1362,7 +1383,7 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
 
     fireEvent.change(screen.getByTestId(`xero-mapping-search-${ORG_ID}`), { target: { value: "acme" } });
 
@@ -1415,9 +1436,9 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
 
-    fireEvent.click(screen.getByTestId(`xero-mapping-sync-${ORG_ID}`));
+    fireEvent.click(menuAction("sync", ORG_ID, "xero"));
 
     expect(await screen.findByTestId(`xero-mapping-duplicate-hint-${ORG_ID}`)).toBeInTheDocument();
     await waitFor(() =>
@@ -1427,7 +1448,7 @@ describe("Xero W03", () => {
     const select = screen.getByTestId(`xero-mapping-remote-${ORG_ID}`);
     await waitFor(() => expect(select).toHaveValue("xc-7"));
 
-    fireEvent.click(screen.getByTestId(`xero-mapping-confirm-${ORG_ID}`));
+    fireEvent.click(screen.getByTestId(`xero-mapping-inline-confirm-${ORG_ID}`));
 
     await waitFor(() => {
       const call = fetchWithAuthMock.mock.calls.find(
@@ -1455,9 +1476,9 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
 
-    fireEvent.click(screen.getByTestId(`xero-mapping-sync-${ORG_ID}`));
+    fireEvent.click(menuAction("sync", ORG_ID, "xero"));
 
     expect(await screen.findByTestId(`xero-mapping-error-${ORG_ID}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`xero-mapping-duplicate-hint-${ORG_ID}`)).toBeNull();
@@ -1483,8 +1504,8 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`xero-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID, "xero"));
     await screen.findByTestId(`xero-mapping-duplicate-hint-${ORG_ID}`);
     await waitFor(() =>
       expect(screen.getByTestId(`xero-mapping-remote-${ORG_ID}`)).toHaveValue("xc-7"),
@@ -1514,7 +1535,7 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
     fireEvent.change(screen.getByTestId(`quickbooks-mapping-search-${ORG_ID}`), { target: { value: "acme" } });
     await waitFor(() => {
       const calls = fetchWithAuthMock.mock.calls.filter((c) => String(c[0]).includes("/remote-candidates"));
@@ -1550,8 +1571,8 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`xero-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID, "xero"));
     await screen.findByTestId(`xero-mapping-duplicate-hint-${ORG_ID}`);
 
     const select = screen.getByTestId(`xero-mapping-remote-${ORG_ID}`);
@@ -1583,8 +1604,8 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`xero-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID, "xero"));
 
     await screen.findByTestId(`xero-mapping-duplicate-hint-${ORG_ID}`);
     await waitFor(() =>
@@ -1608,8 +1629,8 @@ describe("Xero W03", () => {
       <AccountingMappingWorkbench provider="xero" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("xero-mapping-load"));
-    await screen.findByTestId(`xero-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`xero-mapping-sync-${ORG_ID}`));
+    await screen.findByTestId(`xero-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(menuAction("sync", ORG_ID, "xero"));
 
     await screen.findByTestId(`xero-mapping-duplicate-hint-${ORG_ID}`);
     expect(container.querySelector("img")).toBeNull();
@@ -1676,8 +1697,8 @@ describe("AccountingMappingWorkbench — decision racing the worker's sync (#738
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
 
     await waitFor(
       () =>
@@ -1725,8 +1746,8 @@ describe("AccountingMappingWorkbench — decision racing the worker's sync (#738
       <AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />,
     );
     fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
-    await screen.findByTestId(`quickbooks-mapping-row-${ORG_ID}`);
-    fireEvent.click(screen.getByTestId(`quickbooks-mapping-confirm-${ORG_ID}`));
+    await screen.findByTestId(`quickbooks-mapping-table-row-${ORG_ID}`);
+    fireEvent.click(screen.getByTestId(`quickbooks-mapping-inline-confirm-${ORG_ID}`));
   }
 
   it("poll exhaustion: a row still pending after the window stays Not synced, toasts 'saved', and stops polling", async () => {
@@ -1786,5 +1807,102 @@ describe("AccountingMappingWorkbench — decision racing the worker's sync (#738
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("AccountingMappingWorkbench tab strip", () => {
+  const show = () =>
+    render(<AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />);
+  const tabOf = (id: "customers" | "items") => screen.getByTestId(`quickbooks-mapping-tab-${id}`);
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    window.location.hash = "";
+  });
+
+  it("moves with the arrow keys, Home and End, and each panel carries the name of its tab", () => {
+    show();
+    expect(screen.getByRole("tablist", { name: "Customer and item mapping" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: tabOf("customers").textContent! })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
+    expect(tabOf("items")).toHaveFocus();
+    expect(window.location.hash).toBe("#quickbooks-items");
+    expect(screen.getByRole("tabpanel", { name: tabOf("items").textContent! })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf("items"), { key: "Home" });
+    expect(tabOf("customers")).toHaveFocus();
+    fireEvent.keyDown(tabOf("customers"), { key: "End" });
+    expect(tabOf("items")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps the loaded mappings when Home is pressed on the open tab", async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [] }));
+    show();
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId("quickbooks-mapping-empty");
+    fireEvent.keyDown(tabOf("customers"), { key: "Home" });
+    expect(screen.getByTestId("quickbooks-mapping-empty")).toBeInTheDocument();
+  });
+
+  it("shows no rows of the tab before after Back", async () => {
+    fetchWithAuthMock.mockImplementation(async () => jsonResponse({ data: [] }));
+    show();
+    fireEvent.click(tabOf("items"));
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId("quickbooks-mapping-empty");
+    act(() => {
+      window.location.hash = "#quickbooks-customers";
+      fireEvent(window, new HashChangeEvent("hashchange"));
+    });
+    expect(tabOf("customers")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
+
+  it("drops the answer for a tab that was left while it loaded", async () => {
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    show();
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
+    await act(async () => { answer(await jsonResponse({ data: [] })); });
+    await waitFor(() => expect(screen.getByTestId("quickbooks-mapping-load")).toBeEnabled());
+    expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
+
+  it("there and back: the old answer writes no rows, and each tab can load meanwhile", async () => {
+    const asked: { url: string; answer: (r: Response) => void }[] = [];
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      url.includes("income-accounts")
+        ? jsonResponse({ data: [] })
+        : new Promise<Response>((answer) => { asked.push({ url, answer }); }));
+    const load = () => screen.getByTestId("quickbooks-mapping-load");
+    const answer = async (i: number, data: unknown[], status = 200) => {
+      await act(async () => { asked[i]!.answer(await jsonResponse(status === 200 ? { data } : { error: "late" }, status)); });
+    };
+    show();
+    fireEvent.click(load());
+    expect(load()).toBeDisabled();
+
+    fireEvent.click(tabOf("items"));
+    expect(load()).toBeEnabled();
+    fireEvent.click(load());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]!.url).toContain("entityType=catalog_item");
+
+    fireEvent.click(tabOf("customers"));
+    expect(load()).toBeEnabled();
+    await answer(0, [suggestedOrgProposal]);
+    expect(screen.queryByTestId("quickbooks-mapping-table")).toBeNull();
+
+    fireEvent.click(load());
+    expect(asked).toHaveLength(3);
+    // The late failure of Items neither ends the mark of this load nor speaks up.
+    showToastMock.mockClear();
+    await answer(1, [], 500);
+    expect(load()).toBeDisabled();
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    await answer(2, [{ ...suggestedOrgProposal, breezeDisplayName: "Newest" }]);
+    expect(screen.getByText("Newest")).toBeInTheDocument();
+    expect(load()).toBeEnabled();
   });
 });

@@ -1,8 +1,9 @@
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
-import type { Permission } from '@/stores/auth';
+import '@/lib/i18n';
+import type { ScriptExecution } from './scriptRun';
+import { choose, menuOf, row, showScriptRuns, signIn } from './runListKit';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
@@ -11,8 +12,9 @@ const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
-  return { ...actual, fetchWithAuth: fetchWithAuthMock };
+  return { ...actual, registerOrgIdProvider: vi.fn(), fetchWithAuth: fetchWithAuthMock };
 });
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 // Imported AFTER the mocks above are registered so ScriptExecutionsPage picks
@@ -34,14 +36,6 @@ useAuthStore.setState({
   },
 });
 
-// The runs fit on one page, unless a test says otherwise.
-const onePage = {
-  page: 1, pageSize: 50, total: 1, status: 'all',
-  onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onStatusChange: vi.fn(),
-} as const;
-const withScriptsExecute: Permission[] = [{ resource: 'scripts', action: 'execute' }];
-const withoutScriptsExecute: Permission[] = [{ resource: 'scripts', action: 'read' }];
-
 function exec(overrides: Partial<ScriptExecution> = {}): ScriptExecution {
   return {
     id: 'e1',
@@ -59,61 +53,53 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 
+const show = (run: ScriptExecution) => showScriptRuns(fetchWithAuthMock, [run]);
+const entries = () => menuOf('e1').map((item) => item.textContent);
+const graceSent = () => fetchWithAuthMock.mock.calls
+  .filter(([url]) => String(url).endsWith('/cancel')).map(([, init]) => JSON.parse(init.body).graceSeconds);
+
 describe('Stop affordance', () => {
-  it.each(['pending', 'queued', 'running'] as const)('is offered on %s', (status) => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
-    expect(screen.getByTestId('cancel-execution-e1')).toBeInTheDocument();
+  beforeEach(() => signIn());
+
+  it.each(['pending', 'queued', 'running'] as const)('is offered on %s', async (status) => {
+    await show(exec({ status }));
+    expect(entries()).toContain('Stop');
   });
 
-  it.each(['completed', 'failed', 'timeout', 'cancelled'] as const)('is absent on %s', (status) => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
-    expect(screen.queryByTestId('cancel-execution-e1')).toBeNull();
+  it.each(['completed', 'failed', 'timeout', 'cancelled'] as const)('is absent on %s', async (status) => {
+    await show(exec({ status }));
+    expect(entries()).not.toContain('Stop');
   });
 
-  it('shows a disabled Stopping… spinner while cancelling', () => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'cancelling' })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
-    expect(screen.getByTestId('cancel-execution-e1')).toBeDisabled();
+  it('is off while cancelling, and says why', async () => {
+    await show(exec({ status: 'cancelling' }));
+    const stop = menuOf('e1').find((item) => item.textContent?.startsWith('Stop'))!;
+    expect(stop).toHaveAttribute('aria-disabled', 'true');
+    expect(stop).toHaveTextContent('Stopping…');
   });
 
-  it('is HIDDEN, not disabled, without scripts:execute', () => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} onCancel={vi.fn()} permissions={withoutScriptsExecute} />);
-    expect(screen.queryByTestId('cancel-execution-e1')).toBeNull();
+  it('is HIDDEN, not disabled, without scripts:execute', async () => {
+    signIn(['read']);
+    await show(exec({ status: 'running' }));
+    expect(entries()).toEqual([]);
   });
 
-  it('is absent entirely without an onCancel handler, regardless of permission', () => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} permissions={withScriptsExecute} />);
-    expect(screen.queryByTestId('cancel-execution-e1')).toBeNull();
-  });
-
-  it('Force stop sends graceSeconds 0', async () => {
+  it.each([['confirm-force-stop', 0], ['confirm-stop', 5]])('%s sends graceSeconds %i', async (button, grace) => {
     const user = userEvent.setup();
-    const onCancel = vi.fn().mockResolvedValue(undefined);
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} onCancel={onCancel} permissions={withScriptsExecute} />);
-    await user.click(screen.getByTestId('cancel-execution-e1'));
-    await user.click(screen.getByTestId('confirm-force-stop'));
-    expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }), 0);
+    await show(exec({ status: 'running' }));
+    await choose('e1', 'Stop');
+    await user.click(screen.getByTestId(button));
+    await waitFor(() => expect(graceSent()).toEqual([grace]));
   });
 
-  it('the primary Stop confirm sends the default 5s grace', async () => {
-    const user = userEvent.setup();
-    const onCancel = vi.fn().mockResolvedValue(undefined);
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} onCancel={onCancel} permissions={withScriptsExecute} />);
-    await user.click(screen.getByTestId('cancel-execution-e1'));
-    await user.click(screen.getByTestId('confirm-stop'));
-    expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }), 5);
-  });
-
-  it('an OD9-C loser renders the too-late copy, not a bare Completed', () => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'completed', cancelState: 'unconfirmed' })]} permissions={withScriptsExecute} />);
+  it('an OD9-C loser renders the too-late copy, not a bare Completed', async () => {
+    await show(exec({ status: 'completed', cancelState: 'unconfirmed' }));
     expect(screen.getByText(/too late/i)).toBeInTheDocument();
   });
 
-  it('a genuinely confirmed cancel still reads as plain Cancelled', () => {
-    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'cancelled', cancelState: 'confirmed' })]} permissions={withScriptsExecute} />);
-    // "Cancelled" also appears as a <select> option in the status filter, so
-    // scope to the row's status badge specifically.
-    const badges = screen.getAllByText('Cancelled');
-    expect(badges.some((el) => el.tagName !== 'OPTION')).toBe(true);
+  it('a genuinely confirmed cancel still reads as plain Cancelled', async () => {
+    await show(exec({ status: 'cancelled', cancelState: 'confirmed' }));
+    expect(row('e1')).toHaveTextContent('Cancelled');
   });
 });
 
@@ -166,7 +152,7 @@ describe('ScriptExecutionsPage cancel + polling', () => {
     render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
     await screen.findByText('alpha-01');
 
-    await user.click(screen.getByTestId(`cancel-execution-${EXECUTION_ID}`));
+    await choose(EXECUTION_ID, 'Stop');
     await user.click(screen.getByTestId('confirm-stop'));
 
     await waitFor(() => {
@@ -181,7 +167,7 @@ describe('ScriptExecutionsPage cancel + polling', () => {
     render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
     await screen.findByText('alpha-01');
 
-    await user.click(screen.getByTestId(`cancel-execution-${EXECUTION_ID}`));
+    await choose(EXECUTION_ID, 'Stop');
     await user.click(screen.getByTestId('confirm-stop'));
 
     await waitFor(() => {
@@ -202,7 +188,7 @@ describe('ScriptExecutionsPage cancel + polling', () => {
 
     const executionsCallsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
 
-    await user.click(screen.getByTestId(`cancel-execution-${EXECUTION_ID}`));
+    await choose(EXECUTION_ID, 'Stop');
     await user.click(screen.getByTestId('confirm-stop'));
 
     await waitFor(() => {

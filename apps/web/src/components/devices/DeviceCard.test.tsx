@@ -359,7 +359,7 @@ describe('DeviceCard site link (ui-flow W03)', () => {
     render(<DeviceCard device={baseDevice} onClick={onClick} />);
     await act(async () => {});
     const link = screen.getByTestId('site-record-link');
-    expect(link).toHaveAttribute('href', '/settings/sites/site-1');
+    expect(link).toHaveAttribute('href', '/sites/site-1');
     fireEvent.click(link);
     expect(onClick).not.toHaveBeenCalled();
   });

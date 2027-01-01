@@ -19,9 +19,9 @@ import { hashFor as ticketsQueueHash } from '@/components/tickets/ticketsPageHas
 import { SITE_RECORD_TABS, type SiteRecordTab } from '@/components/sites/record/siteRecordTabs';
 import { encodeAlertsHash } from '@/components/alerts/alertsHash';
 
-/** The site record's path. W14 moves it to `/sites/<id>`; only this changes. */
+/** The site record's path. */
 function recordPath(siteId: string): string {
-  return `/settings/sites/${siteId}`;
+  return `/sites/${siteId}`;
 }
 
 /** A tab of the site's record. */
