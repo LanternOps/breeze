@@ -35,7 +35,7 @@ A live feed of the latest backup activity. Each job card shows:
 - Status: **Success** (green), **Partial** (amber), **Running** (blue), **Failed** (red), **Queued** (gray), **Canceled**
 - Start time, duration, and data size
 
-Click **View all** to see the full job history and search it by device or configuration. A filter bar narrows it by status and by configuration, and the address of the page keeps the filter, so you can share or bookmark it. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
+Choose the name of the configuration to open that job. Click **View all** to see the full job history and search it by device or configuration. A filter bar narrows it by status and by configuration, and the address of the page keeps the filter, so you can share or bookmark it. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
 
 An organization that has no backup yet shows **Nothing is backed up yet** with a link to set one up, instead of the health summary. If the only backup so far is a part of a first backup, it shows **The first backup is not finished yet**.
 
@@ -57,7 +57,7 @@ At the end you see how many devices started, were refused or were not sent. If s
 
 ### Attention Items
 
-Issues requiring admin action — failed jobs, configuration errors, or policy gaps — listed with severity indicators. An entry about one device links to that device.
+Issues requiring admin action — failed jobs, configuration errors, or policy gaps — listed with severity indicators. An entry about one device links to that device. The list shows at most 20 entries. If there are more, a link opens the backup health list with every backup whose status is **Unsuccessful** or **Completed with errors**.
 
 ---
 
