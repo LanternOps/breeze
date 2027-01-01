@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { coerceFormResponses, type TicketFormField } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
@@ -15,6 +16,7 @@ import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
 import CreateTicketDeviceField from './CreateTicketDeviceField';
 import TicketFormFields from './TicketFormFields';
+import { FieldReadFailed, TICKET_FIELD_CLASS, TicketCategoryField, TicketDescriptionField, TicketPriorityField, TicketSubjectField, ticketDraftBody, useTicketCategories } from './ticketDraft';
 import { checkFormAnswers } from './ticketFormAnswerErrors';
 import type { TicketPriority } from './ticketConfig';
 import { isUuid } from './ticketsPageHash';
@@ -27,28 +29,21 @@ import { useUnsavedForms } from '../settings/unsavedForms';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { PageHeader } from '../shared/PageHeader';
-import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
 import { showToast } from '../shared/Toast';
 
 interface Option { id: string; name: string }
-interface CategoryOption { id: string; name: string; parentId: string | null }
 interface AvailableTicketForm {
   id: string; name: string; description: string | null; categoryId: string | null;
   fields: TicketFormField[]; defaultPriority: TicketPriority | null; titleTemplate: string | null;
 }
 
-/** Under an optional field whose choices could not be read. A refusal has no Retry. */
-function FieldReadFailed({ error, message, onRetry, testId }: { error: LoadError; message: string; onRetry: () => unknown; testId: string }) {
-  const { t } = useTranslation('common');
-  if (error.kind !== 'forbidden') return <ReadFailed message={message} onRetry={onRetry} testId={testId} retryTestId={`${testId}-retry`} />;
-  return <p role="alert" className="text-xs text-muted-foreground" data-testid={testId}>{message} {t('shared.accessDenied.message')}</p>;
-}
-
 // Sentinel for the "type a requester manually" choice in the select.
 const MANUAL_REQUESTER = '__manual__';
+/** `createTicketSchema` refuses a longer description. */
+const DESCRIPTION_MAX = 50_000;
 
 /** Pure parser for `#orgId=<id>` (the organization record's Tickets tab links
  *  here as `/tickets/new#orgId=<id>` — #5075 W03), fed to `useHashState` so the
@@ -75,11 +70,10 @@ export default function CreateTicketPage() {
   const orgScope = useOrgScope();
   const orgDefaultApplied = useRef(false);
   const [orgs, setOrgs] = useState<Option[]>([]);
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const categoryRead = useTicketCategories();
+  const { categories } = categoryRead;
   // The category of the picked form, while no categories are there to adopt it from.
   const awaitedFormCategory = useRef<string | null>(null);
-  const [categoriesError, setCategoriesError] = useState<LoadError | null>(null);
-  const categoriesSeq = useRef(0);
   const [orgId, setOrgId] = useHashState('', parseOrgIdHash);
   const [orgLocked, setOrgLocked] = useState(false);
   const [subject, setSubject] = useState('');
@@ -131,23 +125,6 @@ export default function CreateTicketPage() {
     enabled: !!orgId,
   });
 
-  // Category is an optional field: a failure is said there and never blocks the form.
-  const loadCategories = useCallback(async () => {
-    const seq = ++categoriesSeq.current;
-    try {
-      const body = await readBody<{ data?: Array<CategoryOption & { isActive: boolean }> }>(await fetchWithAuth('/ticket-categories'));
-      if (seq !== categoriesSeq.current) return;
-      setCategories(
-        (body.data ?? [])
-          .filter((c) => c.isActive)
-          .map((c) => ({ id: c.id, name: c.name, parentId: c.parentId ?? null }))
-      );
-      setCategoriesError(null);
-    } catch (err) {
-      if (seq === categoriesSeq.current) setCategoriesError(loadErrorFromThrown(err));
-    }
-  }, []);
-
   const loadOptions = useCallback(async () => {
     setLoadError(false);
     const claims = getJwtClaims();
@@ -183,7 +160,7 @@ export default function CreateTicketPage() {
     }
   }, []);
 
-  useEffect(() => { void loadOptions(); void loadCategories(); }, [loadOptions, loadCategories]);
+  useEffect(() => { void loadOptions(); }, [loadOptions]);
 
   // Resolve the header default once after hydration; explicit links and edits win.
   useEffect(() => {
@@ -198,15 +175,6 @@ export default function CreateTicketPage() {
     if (!awaited || categories.length === 0) return;
     awaitedFormCategory.current = null;
     if (categories.some((c) => c.id === awaited)) setCategoryId((current) => current || awaited);
-  }, [categories]);
-
-  // Build "Parent / Child" labels for category options; plain name when no parent.
-  const categoryLabel = useMemo(() => {
-    const byId = new Map(categories.map((c) => [c.id, c]));
-    return (c: CategoryOption) => {
-      const parent = c.parentId ? byId.get(c.parentId) : undefined;
-      return parent ? `${parent.name} / ${c.name}` : c.name;
-    };
   }, [categories]);
 
   useEffect(() => {
@@ -333,11 +301,8 @@ export default function CreateTicketPage() {
           method: 'POST',
           body: JSON.stringify({
             orgId,
-            subject: subject.trim() || undefined,
-            description: description.trim() || undefined,
+            ...ticketDraftBody({ subject, description, categoryId, priority: priorityTouched ? priority : undefined }),
             deviceId: deviceId || undefined,
-            categoryId: categoryId || undefined,
-            ...(priorityTouched ? { priority } : {}),
             ticketType,
             // Requester: a selected contact/login or a free-text name/email. Omit
             // everything when left blank — the API then defaults the requester to
@@ -362,16 +327,18 @@ export default function CreateTicketPage() {
       }
       // The ticket is saved: the way to it must not ask about unsaved work.
       flushSync(() => setCreated(true));
-      void navigateTo(`/tickets#${result.data.internalNumber ?? result.data.id}`);
+      const ticket = `/tickets#${result.data.internalNumber ?? result.data.id}`;
+      // The queue lists the header's organization: it goes to the ticket's own, or the ticket could not open there (#13748).
+      if (orgScope.scope === 'org' && orgScope.orgId !== orgId) {
+        void applyOrgSwitch(orgId, t('common:layout.org.toast.switched', { name: orgs.find((o) => o.id === orgId)?.name ?? '' }), ticket);
+      } else void navigateTo(ticket);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       sent.current = ticketCreated;
       setSaving(false);
     }
-  }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t]);
-
-  const selectCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
+  }, [canSubmit, orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, orgScope.scope, orgScope.orgId, orgs, t]);
 
   if (loadError) {
     return (
@@ -392,7 +359,7 @@ export default function CreateTicketPage() {
       {!orgLocked && (
         <div>
           <label className="text-sm font-medium" htmlFor="ct-org">{t('common:labels.organization')}</label>
-          <select id="ct-org" value={orgId} onChange={(e) => (clearedByOrgChange().length > 0 ? setAskedOrg(e.target.value) : changeOrg(e.target.value))} required className={selectCls} data-testid="create-ticket-org-input">
+          <select id="ct-org" value={orgId} onChange={(e) => (clearedByOrgChange().length > 0 ? setAskedOrg(e.target.value) : changeOrg(e.target.value))} required className={TICKET_FIELD_CLASS} data-testid="create-ticket-org-input">
             <option value="">{t('createTicketPage.selectOrganization')}</option>
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
@@ -404,7 +371,7 @@ export default function CreateTicketPage() {
           <select
             id="ct-form"
             data-testid="create-ticket-form-picker"
-            className={selectCls}
+            className={TICKET_FIELD_CLASS}
             value={formId}
             onChange={(e) => {
               const next = forms.find((f) => f.id === e.target.value) ?? null;
@@ -451,14 +418,8 @@ export default function CreateTicketPage() {
           />
         </>
       )}
-      <div>
-        <label className="text-sm font-medium" htmlFor="ct-subject">{t('createTicketPage.subject')}</label>
-        <input id="ct-subject" value={subject} onChange={(e) => setSubject(e.target.value)} required={!selectedForm} maxLength={255} className={selectCls} data-testid="create-ticket-subject-input" />
-      </div>
-      <div>
-        <label className="text-sm font-medium" htmlFor="ct-desc">{t('common:labels.description')}</label>
-        <textarea id="ct-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={5} className={selectCls} data-testid="create-ticket-description-input" />
-      </div>
+      <TicketSubjectField id="ct-subject" testId="create-ticket-subject-input" value={subject} onChange={setSubject} required={!selectedForm} />
+      <TicketDescriptionField id="ct-desc" testId="create-ticket-description-input" value={description} onChange={setDescription} maxLength={DESCRIPTION_MAX} rows={5} />
       <StateRegion label={t('createTicketPage.requesterOptional')}>
         <label className="text-sm font-medium" htmlFor="ct-requester">{t('createTicketPage.requesterOptional')}</label>
         <select
@@ -466,7 +427,7 @@ export default function CreateTicketPage() {
           value={requesterId}
           onChange={(e) => { setRequesterId(e.target.value); setSaveRequesterContact(false); }}
           disabled={!orgId}
-          className={selectCls}
+          className={TICKET_FIELD_CLASS}
           data-testid="create-ticket-requester-input"
         >
           <option value="">{t('createTicketPage.defaultYou')}</option>
@@ -483,7 +444,7 @@ export default function CreateTicketPage() {
               maxLength={255}
               placeholder={t('common:labels.name')}
               aria-label={t('createTicketPage.requesterName')}
-              className={selectCls}
+              className={TICKET_FIELD_CLASS}
               data-testid="create-ticket-requester-name-input"
             />
             <input
@@ -493,7 +454,7 @@ export default function CreateTicketPage() {
               maxLength={255}
               placeholder={t('createTicketPage.emailOptional')}
               aria-label={t('createTicketPage.requesterEmail')}
-              className={selectCls}
+              className={TICKET_FIELD_CLASS}
               data-testid="create-ticket-requester-email-input"
             />
             <label className="flex items-start gap-2 text-sm sm:col-span-2">
@@ -526,26 +487,28 @@ export default function CreateTicketPage() {
       />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StateRegion label={t('createTicketPage.category')}>
-          <label className="text-sm font-medium" htmlFor="ct-cat">{t('createTicketPage.category')}</label>
-          <select id="ct-cat" value={categoryId} onChange={(e) => { chosen.current.categoryId = e.target.value; setCategoryId(e.target.value); }} className={selectCls} data-testid="create-ticket-category-input">
-            <option value="">{t('common:labels.none')}</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
-          </select>
-          {categoriesError && <FieldReadFailed error={categoriesError} message={t('createTicketPage.categoriesFailed')} onRetry={loadCategories} testId="create-ticket-categories-failed" />}
+          <TicketCategoryField
+            id="ct-cat"
+            testId="create-ticket-category-input"
+            failedTestId="create-ticket-categories-failed"
+            value={categoryId}
+            onChange={(next) => { chosen.current.categoryId = next; setCategoryId(next); }}
+            read={categoryRead}
+          />
         </StateRegion>
-        <div>
-          <label className="text-sm font-medium" htmlFor="ct-pri">{t('createTicketPage.priority')}</label>
-          <select id="ct-pri" value={priority} onChange={(e) => { const next = e.target.value as TicketPriority; chosen.current.priority = next; setPriority(next); setPriorityTouched(true); }} className={selectCls} data-testid="create-ticket-priority-input">
-            <option value="low">{t('createTicketPage.priorityOptions.low')}</option><option value="normal">{t('createTicketPage.priorityOptions.normal')}</option><option value="high">{t('createTicketPage.priorityOptions.high')}</option><option value="urgent">{t('createTicketPage.priorityOptions.urgent')}</option>
-          </select>
-        </div>
+        <TicketPriorityField
+          id="ct-pri"
+          testId="create-ticket-priority-input"
+          value={priority}
+          onChange={(next) => { chosen.current.priority = next; setPriority(next); setPriorityTouched(true); }}
+        />
         <div>
           <label className="text-sm font-medium" htmlFor="ct-type">{t('createTicketPage.type')}</label>
           <select
             id="ct-type"
             value={ticketType}
             onChange={(e) => { if (isTicketType(e.target.value)) setTicketType(e.target.value); }}
-            className={selectCls}
+            className={TICKET_FIELD_CLASS}
             data-testid="create-ticket-type-input"
           >
             {TICKET_TYPE_ORDER.map((type) => (

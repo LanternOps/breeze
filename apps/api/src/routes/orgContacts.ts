@@ -20,6 +20,7 @@ import {
   type ContactActor,
 } from '../services/contacts/crud';
 import { getPagination } from '../utils/pagination';
+import { listSortParams } from '../utils/listSort';
 import { commitContactImport, previewContactImport } from '../services/contacts/import';
 import { contactCreateAuditEvent, writeContactAudit, writeContactImportAudits } from '../services/contacts/audit';
 import { confirmContactsAsRequester, loadContactSites, type RequesterConfirmResult } from '../services/contacts/requesterConfirm';
@@ -58,6 +59,7 @@ const listQuerySchema = z.object({
   // paging code is the same on both lists.
   page: z.string().optional(),
   limit: z.string().optional(),
+  ...listSortParams(['name', 'email', 'title']),
 });
 
 const previewImportSchema = z.object({
@@ -316,7 +318,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
       const auth = c.get('auth') as AuthContext;
       const org = await resolveAccessibleOrg(c);
       if (org instanceof Response) return org;
-      const { siteId, role, ...pagination } = c.req.valid('query');
+      const { siteId, role, sort, order, ...pagination } = c.req.valid('query');
       const { page, limit, offset } = getPagination(pagination);
 
       // A filter naming a barred site is a 403, matching the sibling
@@ -332,7 +334,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
         ...(auth.allowedSiteIds ? { allowedSiteIds: auth.allowedSiteIds } : {}),
       };
       const total = await countContacts(db, org.id, filters);
-      const data = await listContacts(db, org.id, filters, { limit, offset });
+      const data = await listContacts(db, org.id, filters, { limit, offset, ...(sort ? { sort, order } : {}) });
       return c.json({ data, pagination: { page, limit, total } });
     },
   );

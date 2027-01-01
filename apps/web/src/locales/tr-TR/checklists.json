@@ -6,7 +6,9 @@
     "addPlaceholder": "Adım ekle",
     "add": "Ekle",
     "internalOnly": "Dahili — müşteriye asla gösterilmez",
-    "detailPlaceholder": "Bu adım için isteğe bağlı not"
+    "detailPlaceholder": "Bu adım için isteğe bağlı not",
+    "start": "Kontrol listesi ekle",
+    "createTemplate": "Adımları yeniden kullanmak için kontrol listesi şablonu oluştur"
   },
   "actions": {
     "moveUp": "Yukarı taşı",

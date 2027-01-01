@@ -38,14 +38,16 @@ const FLOW_TOOL_PREFIX = 'flow__';
  * acronyms (EDR, DNS, AI, ...) render the same everywhere (#10197 makes it
  * acronym-aware).
  */
-export function catalogToolLabel(t: CatalogTranslateFn, toolName: string): string {
+/** `label` is the name the server or the catalog gave (a flow's own name); it needs no translation. */
+export function catalogToolLabel(t: CatalogTranslateFn, toolName: string, label?: string): string {
+  if (label) return label;
   if (toolName.startsWith(FLOW_TOOL_PREFIX)) return sentenceCase(toolName);
   return t(/* i18n-dynamic */ `settings:aiAgentsPage.catalog.tools.${toolName}`, { defaultValue: formatToolName(toolName) });
 }
 
 /** A bare (action-less) operation is labelled by its tool. */
-export function catalogActionLabel(t: CatalogTranslateFn, toolName: string, action: string | null): string {
-  if (action === null) return catalogToolLabel(t, toolName);
+export function catalogActionLabel(t: CatalogTranslateFn, toolName: string, action: string | null, label?: string): string {
+  if (action === null) return catalogToolLabel(t, toolName, label);
   return t(/* i18n-dynamic */ `settings:aiAgentsPage.catalog.actions.${toolName}.${action}`, { defaultValue: sentenceCase(action) });
 }
 

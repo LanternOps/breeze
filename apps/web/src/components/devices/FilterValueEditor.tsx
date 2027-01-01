@@ -24,7 +24,9 @@ import type {
 } from '@breeze/shared';
 import { operatorLabel } from './filterFields';
 import { defaultFilterValue } from './defaultFilterValue';
+import { valueShape } from '../filters/ConditionRow';
 import { ValueInput } from '../filters/ValueInput';
+import { conditionIsComplete } from '../../lib/filterConditionCompleteness';
 import { formatHeldDateTime } from '../../lib/filterDateTime';
 import { filterValueLabel } from '../filters/filterValueLabels';
 import { X, Search } from 'lucide-react';
@@ -73,7 +75,10 @@ export function FilterValueEditor({
     // below / atLeast / equals all take the same { name, version } value: keep what was typed.
     const v = condition.value;
     const keepSoftwareVersion = field.key === 'software.version' && typeof v === 'object' && v !== null && 'name' in v && 'version' in v;
-    onChange({ ...condition, operator: nextOp, value: keepSoftwareVersion ? v : defaultFilterValue(field, nextOp) });
+    // A typed number too, where the next operator takes one.
+    const keepNumber = field.type === 'number' && typeof v !== 'object'
+      && valueShape(nextOp) === 'scalar' && conditionIsComplete({ ...condition, operator: nextOp }, field);
+    onChange({ ...condition, operator: nextOp, value: keepSoftwareVersion || keepNumber ? v : defaultFilterValue(field, nextOp) });
   };
 
   const setValue = (v: FilterValue) => {
@@ -144,7 +149,7 @@ export function FilterValueEditor({
         className="rounded border bg-background px-2 py-1 text-sm"
       >
         {(field.operators.includes(op) ? field.operators : [op, ...field.operators]).map(o => (
-          <option key={o} value={o}>{operatorLabel(o)}</option>
+          <option key={o} value={o}>{operatorLabel(o, field.key)}</option>
         ))}
       </select>
 
@@ -412,7 +417,7 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
 export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondition, lookups?: {
   orgs?: NamedRef[]; sites?: NamedRef[]; groups?: NamedRef[];
 }): string {
-  const op = operatorLabel(c.operator);
+  const op = operatorLabel(c.operator, c.field);
   if (NO_VALUE_OPERATORS.includes(c.operator)) return `${field.label} ${op}`;
   // A value reads as its label (#14387): the field's own labels (a page's
   // fields carry the column's: "Method is BitLocker", not "bitlocker"), the

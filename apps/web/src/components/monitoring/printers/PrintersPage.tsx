@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileText, Package, Printer, Search } from 'lucide-react';
-import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
+import { Download, FileText, Package, Printer } from 'lucide-react';
+import type { FilterConditionGroup, NetworkAssetListRow, PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
-import type { TableSort } from '@/lib/tableSort';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../../shared/SiteScopeChip';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -16,11 +15,23 @@ import { EmptyState } from '../../shared/EmptyState';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 import { PageHeader } from '../../shared/PageHeader';
 import { OrgLoadFailedState } from '../../shared/OrgLoadFailedState';
-import { PrinterSummaryCards, CARD_FILTER_OPTIONS } from './PrinterSummaryCards';
-import { PrinterSuppliesTable } from './PrinterSuppliesTable';
+import { FilterBar } from '../../shared/filter/FilterBar';
+import { isGroup } from '../../shared/filter/filterGroup';
+import { UnreadableFilterState } from '../../shared/filter/UnreadableFilterState';
+import { useListFilterHash } from '../../shared/filter/useListFilterHash';
+import { StateRegion, useStateRegion } from '../../shared/states/StateRegion';
+import { sameFilter } from '../../devices/deviceGroupMenuData';
+import type { ListSource } from '../../shared/list/types';
+import { LoadingState } from '../../shared/states/LoadingState';
+import { PRINTER_LEGACY_KEYS, PRINTER_LEGACY_SORTS } from '../../networkAssets/legacyPrinterKeys';
+import NetworkAssetListView from '../../networkAssets/NetworkAssetListView';
+import type { NetworkAssetQuery } from '../../networkAssets/networkAssetSource';
+import { printerFilterFields, printerSupports, type PrinterFilterChoices } from '../../networkAssets/printerFilters';
+import { matchesPrinterRow, toPrinterRows } from '../../networkAssets/printerRows';
+import { PrinterSummaryCards, RUNS_OUT_SOON } from './PrinterSummaryCards';
 import { PrinterUsageTable } from './PrinterUsageTable';
-import { DEFAULT_PRINTER_FILTERS, filterPrinters, filterUsage, sortPrinters, type PrinterFilters, type PrinterSortKey, type PrinterStateFilter } from './printerFilters';
-import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
+import { DEFAULT_PRINTER_FILTERS, filterUsage, matchesUsageSearch } from './printerFilters';
+import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash, PRINTERS_TABS, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
 import { resolveUsageRange } from './usagePeriods';
 import { suppliesCsv, usageCsv } from './printersCsv';
 
@@ -28,12 +39,22 @@ const DEFAULT_HASH_STATE: PrintersHashState = {
   tab: 'supplies',
   filters: DEFAULT_PRINTER_FILTERS,
   period: 'last30',
-  sort: null,
   from: null,
   to: null,
 };
 
 const TAB_PREFIX = 'printers-tab-';
+
+/** What needs attention first; the header of Supplies brings it back. */
+const ATTENTION_FIRST = { key: 'supplies', dir: 'asc' } as const;
+const NO_ROWS: NetworkAssetListRow[] = [];
+
+/** With all the columns on a small screen: names wrap, the link to set up monitoring does not, and two level bars stand side by side. */
+const ROOM_IN_CELLS = [
+  '[&_td_[data-testid^=printer-setup-]]:whitespace-nowrap',
+  '[&_td:has([data-testid=mini-supply-bar])]:min-w-41',
+  '[&_td_a>span]:whitespace-normal',
+].join(' ');
 
 const PERIOD_KEYS: Record<UsagePeriod, string> = {
   last30: 'printers.usage.period.last30',
@@ -61,7 +82,21 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** `printers-supplies-2026-12-03.csv` becomes `printers-supplies-2026-12-03-truncated.csv` when the rows were cut. */
 const csvName = (base: string, truncated: boolean) => `${base}${truncated ? '-truncated' : ''}.csv`;
 
+/** Whether the filter asks when supplies run out, at any depth. */
+const asksRunOut = (filter: FilterConditionGroup | null): boolean =>
+  filter !== null && filter.conditions.some((entry) => (isGroup(entry) ? asksRunOut(entry) : entry.field === 'runsOutWithinDays'));
+
 const tabPanel = (tab: PrintersTab) => ({ role: 'tabpanel', id: overflowPanelId(tab, TAB_PREFIX), 'aria-labelledby': overflowTabId(tab, TAB_PREFIX) });
+
+/** It goes with the message it stands in, so the region keeps the keyboard focus. */
+function ClearFilters({ label, onClear }: { label: string; onClear(): void }) {
+  const region = useStateRegion();
+  return (
+    <button type="button" onClick={(event) => { region?.retryStarted(event.currentTarget); onClear(); }} className={BUTTON}>
+      {label}
+    </button>
+  );
+}
 
 /**
  * Printer supplies and page counts across the fleet (#13018). The rows link to
@@ -69,19 +104,27 @@ const tabPanel = (tab: PrintersTab) => ({ role: 'tabpanel', id: overflowPanelId(
  * Works with one organization or with all of them selected.
  */
 export default function PrintersPage() {
-  const { t } = useTranslation('monitoring');
+  const { t } = useTranslation(['monitoring', 'networkAssets', 'common', 'patches', 'settings']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const scope = useOrgScope();
   const [hashState, setHashState] = useHashState<PrintersHashState>(DEFAULT_HASH_STATE, parsePrintersHash);
-  const { tab, filters, period, sort } = hashState;
+  const { tab, period } = hashState;
+  // One filter for both tabs. It is applied here, to the printers of the answer.
+  const filterState = useListFilterHash({ knownTabs: PRINTERS_TABS, legacyKeys: PRINTER_LEGACY_KEYS, supports: printerSupports });
+  const { filter, search, held } = filterState;
   // Only `none` and `resolved` let the page read; the site is sent to both requests.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
   const readsAllowed = siteFromHash.canRead;
   const scopedSiteId = siteFromHash.siteId;
   const siteInHash = siteFromHash.scope.status !== 'reading' && siteFromHash.scope.status !== 'none';
 
-  const [fleet, setFleet] = useState<Load<PrinterFleetResponse>>({ status: 'idle' });
+  const [fleetRead, setFleet] = useState<Load<PrinterFleetResponse> & { siteId?: string }>({ status: 'idle' });
+  // From the first render of another site on, the printers of the one before are not the answer:
+  // a list that saw them would put the page of the address back to their last one.
+  const fleet: Load<PrinterFleetResponse> = fleetRead.status === 'ready' && fleetRead.siteId !== scopedSiteId ? { status: 'loading' } : fleetRead;
   const [usage, setUsage] = useState<Load<PrinterUsageResponse>>({ status: 'idle' });
+  // Every printer the list shows, over all its pages and in its order: what the supplies export holds.
+  const [listedRows, setListedRows] = useState(NO_ROWS);
   // Out-of-order guards: an org switch or a period change can overlap a slower
   // earlier request, which must never replace the newer answer.
   const fleetSeq = useRef(0);
@@ -92,17 +135,6 @@ export default function PrintersPage() {
     setHashState(parsePrintersHash(nextHash));
     replaceUrl(`${window.location.pathname}${window.location.search}${nextHash}`);
   }, [setHashState]);
-
-  const onSort = (next: TableSort<PrinterSortKey> | null) => update({ sort: next });
-  const setFilters = useCallback((next: Partial<PrinterFilters>) => {
-    const merged = { ...filters, ...next };
-    if (merged.siteId !== filters.siteId) {
-      // A site is the page's scope: it goes in as a new entry (Back restores it) and is resolved before reading.
-      window.location.hash = writePrintersHash(window.location.hash, { filters: merged });
-      return;
-    }
-    update({ filters: merged });
-  }, [filters, update]);
 
   const scopeKey = scope.ready ? `${scope.scope}:${scope.orgId ?? ''}` : null;
 
@@ -122,7 +154,7 @@ export default function PrintersPage() {
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as PrinterFleetResponse;
       if (seq !== fleetSeq.current) return;
-      setFleet({ status: 'ready', data });
+      setFleet({ status: 'ready', data, siteId });
     } catch {
       if (seq !== fleetSeq.current) return;
       if (keepRows) showToast({ type: 'error', message: stableT('common:recordPage.refreshFailed') });
@@ -186,29 +218,63 @@ export default function PrintersPage() {
 
   const fleetData = fleet.status === 'ready' ? fleet.data : null;
   const estimatesMissing = fleetData?.supplyHistoryTruncated === true;
-  const sites = useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const p of fleetData?.printers ?? []) byId.set(p.siteId, p.siteName ?? p.siteId);
-    return [...byId].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [fleetData]);
-  const visibleRows = useMemo(
-    () => (fleetData ? sortPrinters(filterPrinters(fleetData.printers, filters), sort) : []),
-    [fleetData, filters, sort],
-  );
-  const filtersActive = filters.state !== 'all' || filters.siteId !== null || filters.query !== '';
+  // An answer that was cut is only made whole by reading one site: choosing it then is the page's scope, not a filter of what is here.
+  const cut = fleetData?.truncated === true || estimatesMissing
+    || (tab === 'usage' && (usage.status === 'ready' ? usage.data.truncated : usage.status === 'error' && usage.tooLarge === true));
   const showOrg = scope.ready && scope.scope === 'all';
+  const printerRows = useMemo(() => toPrinterRows(fleetData?.printers ?? []), [fleetData]);
+  const choices = useMemo<PrinterFilterChoices>(() => {
+    const organizations = new Map(printerRows.map((row) => [row.orgId, row.orgName]));
+    const sites = new Map(printerRows.map((row) => [row.siteId, { name: row.siteName ?? row.siteId, ...(showOrg && { orgName: row.orgName }) }]));
+    return {
+      organizations: [...organizations].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+      sites: [...sites].map(([id, site]) => ({ id, ...site })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }, [printerRows, showOrg]);
+  // A list that was cut names only some of the sites: one that is not in it is not known to be gone.
+  const fields = useMemo(
+    () => printerFilterFields(t, choices, filter, !fleetData ? 'loading' : fleetData.truncated ? 'failed' : 'known'),
+    [t, choices, filter, fleetData],
+  );
+  // Named on the chip of a link that has it, but not offered: what cannot narrow this page now.
+  const hiddenFields = [
+    ...(showOrg && choices.organizations!.length > 0 ? [] : ['organization']),
+    ...(!siteInHash && !cut && choices.sites.length > 0 ? [] : ['site']),
+    ...(estimatesMissing ? ['runsOutWithinDays'] : []),
+  ];
+  const loadingFleet = fleetData === null;
+  const source = useMemo<ListSource<NetworkAssetListRow, NetworkAssetQuery>>(() => ({
+    kind: 'static',
+    rows: printerRows,
+    whole: true,
+    loading: loadingFleet,
+    supports: printerSupports,
+    matches: (row, state) => matchesPrinterRow(row, state.filter, state.search),
+  }), [printerRows, loadingFleet]);
+  // Without the list there is nobody to say what it shows: the next one reports its own rows.
+  useEffect(() => {
+    if (tab !== 'supplies') setListedRows(NO_ROWS);
+  }, [tab]);
   // With no resolvable range the page asks the user to pick one, so earlier data must not be exportable.
   const usageData = usage.status === 'ready' && range !== null ? usage.data : null;
-  const usageOrgs = useMemo(
-    () => (usageData && fleetData ? filterUsage(usageData.orgs, fleetData.printers, filters).filter((org) => org.printers.length > 0) : []),
-    [usageData, fleetData, filters],
-  );
-  // The cards and the state filter count printers; the report lists only those that were read in the period.
+  // The report says nothing of a printer's state or model, so the filter is asked of its row in the list.
+  const usageOrgs = useMemo(() => {
+    if (!usageData || !fleetData || held) return [];
+    // Without a filter the totals are the report's own.
+    if (!filter && search.trim() === '') return usageData.orgs.filter((org) => org.printers.length > 0);
+    const rows = new Map(printerRows.map((row) => [row.id, row]));
+    return filterUsage(usageData.orgs, (printer, org) => {
+      const row = rows.get(printer.assetId);
+      if (filter && !(row && matchesPrinterRow(row, filter, ''))) return false;
+      return matchesUsageSearch(printer, org.orgName, search) || (row !== undefined && matchesPrinterRow(row, null, search));
+    });
+  }, [usageData, fleetData, printerRows, held, filter, search]);
+  // The cards and the filters count printers; the report lists only those that were read in the period.
   const withoutReadings = useMemo(() => {
     if (!usageData || usageData.truncated) return 0;
     const read = new Set(usageData.orgs.flatMap((org) => org.printers.map((p) => p.assetId)));
-    return visibleRows.filter((row) => !read.has(row.assetId)).length;
-  }, [usageData, visibleRows]);
+    return held ? 0 : printerRows.filter((row) => !read.has(row.id) && matchesPrinterRow(row, filter, search)).length;
+  }, [usageData, printerRows, held, filter, search]);
   const siteIds = useMemo(() => new Map((fleetData?.printers ?? []).map((p) => [p.assetId, p.siteId])), [fleetData]);
   // What is still open to narrow, so a notice never asks for a choice that is made already.
   const narrow = siteInHash ? null : showOrg ? t('printers.narrow.orgOrSite') : t('printers.narrow.site');
@@ -222,7 +288,7 @@ export default function PrintersPage() {
   const exportCsv = () => {
     if (tab === 'supplies') {
       if (!fleetData) return;
-      const csv = suppliesCsv(visibleRows, {
+      const csv = suppliesCsv(listedRows, {
         organization: t('printers.csv.organization'),
         site: t('printers.csv.site'),
         printer: t('printers.csv.printer'),
@@ -237,9 +303,9 @@ export default function PrintersPage() {
         lifeCount: t('printers.csv.lifeCount'),
         lastReading: t('printers.csv.lastReading'),
       });
-      const cut = fleetData.truncated === true;
-      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, cut));
-      if (cut) warnTruncatedExport(visibleRows.length);
+      const listCut = fleetData.truncated === true;
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, listCut));
+      if (listCut) warnTruncatedExport(listedRows.length);
       if (estimatesMissing) showToast({ type: 'warning', message: t('printers.export.noEstimates') });
       return;
     }
@@ -258,14 +324,15 @@ export default function PrintersPage() {
       replaced: t('printers.csv.replaced'),
       notes: t('printers.csv.notes'),
     });
-    const cut = usageData.truncated === true;
+    // A filter is asked of the list of printers, so a report under one misses what that list does.
+    const usageCut = usageData.truncated === true || (fleetData?.truncated === true && (filter !== null || search.trim() !== ''));
     downloadBlob(
       new Blob([csv], { type: 'text/csv;charset=utf-8' }),
-      csvName(`printers-usage-${usageData.range.from}-to-${usageData.range.to}`, cut),
+      csvName(`printers-usage-${usageData.range.from}-to-${usageData.range.to}`, usageCut),
     );
-    if (cut) warnTruncatedExport(usageOrgs.reduce((sum, org) => sum + org.printers.length, 0));
+    if (usageCut) warnTruncatedExport(usageOrgs.reduce((sum, org) => sum + org.printers.length, 0));
   };
-  const canExport = tab === 'supplies' ? visibleRows.length > 0 : usageOrgs.length > 0;
+  const canExport = tab === 'supplies' ? listedRows.length > 0 : usageOrgs.length > 0;
 
   const header = (
     <PageHeader
@@ -301,11 +368,20 @@ export default function PrintersPage() {
     />
   );
 
-  const clearFiltersButton = (
-    <button type="button" onClick={() => setFilters(DEFAULT_PRINTER_FILTERS)} className={BUTTON}>
-      {t('printers.filters.clear')}
-    </button>
-  );
+  /** No printer is left. Without estimates nobody knows which run out: the words say so instead. */
+  const noMatch = (testId: string) => {
+    const unknown = estimatesMissing && asksRunOut(filter);
+    const cardOnly = sameFilter(filter, RUNS_OUT_SOON);
+    return (
+      <EmptyState
+        size="sm"
+        title={unknown && cardOnly ? t('printers.empty.runsOutUnknown') : t('printers.empty.noMatch')}
+        description={unknown && !cardOnly ? t('printers.runsOut.historyTooLong') : undefined}
+        action={<ClearFilters label={t('printers.filters.clear')} onClear={filterState.clearFilters} />}
+        testId={testId}
+      />
+    );
+  };
 
   const tabs = (
     <OverflowTabs
@@ -324,45 +400,31 @@ export default function PrintersPage() {
   // One set of filters for both tabs, as the cards above them.
   const toolbar = (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {!siteInHash && (
-          <select
-            value={filters.siteId ?? ''}
-            onChange={(e) => setFilters({ siteId: e.target.value || null })}
-            className={CONTROL}
-            aria-label={t('printers.filters.site')}
-            data-testid="printers-filter-site"
-          >
-            <option value="">{t('printers.filters.allSites')}</option>
-            {sites.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        )}
+      <FilterBar
+        state={filterState}
+        fields={fields}
+        hiddenFields={hiddenFields}
+        supports={printerSupports}
+        // The rows are here already: nothing to wait for.
+        search={{ scope: t('networkAssets:filters.searchPrintersPlaceholder'), wait: false }}
+        testId="printers-filter"
+        testIds={(part) => (part === 'search' ? 'printers-search' : undefined)}
+      />
+      {cut && !siteInHash && choices.sites.length > 0 && (
         <select
-          value={filters.state}
-          onChange={(e) => setFilters({ state: e.target.value as PrinterStateFilter })}
+          value=""
+          // A new entry, so that Back restores the page; the site is resolved before anything is read.
+          onChange={(e) => { window.location.hash = writePrintersHash(window.location.hash, { filters: { siteId: e.target.value || null } }); }}
           className={CONTROL}
-          aria-label={t('printers.filters.state')}
-          data-testid="printers-filter-state"
+          aria-label={t('printers.filters.site')}
+          data-testid="printers-filter-site"
         >
-          <option value="all">{t('printers.filters.allStates')}</option>
-          {CARD_FILTER_OPTIONS.map((o) => (
-            <option key={o.filter} value={o.filter} disabled={estimatesMissing && o.filter === 'runs_out_soon'}>{t(/* i18n-dynamic */ o.labelKey)}</option>
+          <option value="">{t('printers.filters.allSites')}</option>
+          {choices.sites.map(({ id, name, orgName }) => (
+            <option key={id} value={id}>{orgName ? t('networkAssets:cells.nameInOrg', { name, organization: orgName }) : name}</option>
           ))}
         </select>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            value={filters.query}
-            onChange={(e) => setFilters({ query: e.target.value })}
-            placeholder={t('printers.filters.search')}
-            aria-label={t('printers.filters.search')}
-            className={`${CONTROL} w-56 pl-8`}
-            data-testid="printers-search"
-          />
-        </div>
-        {filtersActive && clearFiltersButton}
-      </div>
+      )}
       {tab === 'usage' && (
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -404,16 +466,30 @@ export default function PrintersPage() {
     </div>
   );
 
-  // Each table keeps one slot from its loading frame to its loaded rows, so it
-  // is updated in place rather than remounted when the data arrives.
-  const renderSupplies = () => {
-    if (!fleetData) return <PrinterSuppliesTable rows={[]} showOrg={showOrg} loading sort={sort} onSort={onSort} />;
-    if (visibleRows.length === 0) {
-      const title = estimatesMissing && filters.state === 'runs_out_soon' ? t('printers.empty.runsOutUnknown') : t('printers.empty.noMatch');
-      return <EmptyState size="sm" title={title} action={clearFiltersButton} testId="printers-no-match" />;
-    }
-    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} onChanged={() => reloadFleet.current()} sort={sort} onSort={onSort} />;
-  };
+  // The list is mounted from the first read on, and says itself that it loads. Not before the scope is
+  // known: another scope is another list at page 1, and a link names its own page.
+  const renderSupplies = () => (scopeKey === null ? (
+    <>
+      {toolbar}
+      <LoadingState layout="rows" testId="printers-loading" />
+    </>
+  ) : (
+    <NetworkAssetListView
+      page="printers"
+      listId="network-assets.printers"
+      source={source}
+      // Not the site: choosing or leaving one drops the page from the address, and Back brings it again.
+      sourceKey={scopeKey}
+      defaultSort={ATTENTION_FIRST}
+      legacySortKeys={PRINTER_LEGACY_SORTS}
+      filterState={filterState}
+      filterBar={toolbar}
+      onChanged={() => reloadFleet.current()}
+      onSortedRows={setListedRows}
+      supplyHistoryMissing={estimatesMissing}
+      states={{ empty: noPrinters, noMatch: noMatch('printers-no-match') }}
+    />
+  ));
 
   const renderUsageContent = () => {
     if (range === null) {
@@ -440,8 +516,8 @@ export default function PrintersPage() {
     }
     if (!usageData || !fleetData) return <PrinterUsageTable orgs={[]} days={0} loading />;
     if (usageData.orgs.every((org) => org.printers.length === 0)) return <EmptyState size="sm" title={t('printers.usage.empty')} testId="printers-usage-empty" />;
-    if (usageOrgs.length === 0) return <EmptyState size="sm" title={t('printers.empty.noMatch')} action={clearFiltersButton} testId="printers-usage-no-match" />;
-    return <PrinterUsageTable orgs={usageOrgs} siteIds={siteIds} days={usageData.range.days} />;
+    if (usageOrgs.length === 0) return noMatch('printers-usage-no-match');
+    return <PrinterUsageTable orgs={usageOrgs} siteIds={siteIds} days={usageData.range.days} truncated={usageData.truncated} />;
   };
 
   const fleetFailed = scope.status !== 'error' && fleet.status === 'error';
@@ -464,9 +540,8 @@ export default function PrintersPage() {
         </div>
       )}
       {readsAllowed && scope.status !== 'error' && !fleetFailed && noPrintersYet && noPrinters}
-      {/* A card counts without the search, so its list drops it. */}
       {showMain && fleetData && (
-        <PrinterSummaryCards summary={fleetData.summary} estimatesMissing={estimatesMissing} active={filters.state} onSelect={(state) => setFilters({ state, query: '' })} />
+        <PrinterSummaryCards summary={fleetData.summary} estimatesMissing={estimatesMissing} filterState={filterState} />
       )}
       {showMain && fleetData?.truncated && (
         <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-truncated">
@@ -479,25 +554,27 @@ export default function PrintersPage() {
         </div>
       )}
       {showMain && tabs}
-      {showMain && toolbar}
-      {showMain && tab === 'supplies' && (
-        <div {...tabPanel('supplies')}>
-          {renderSupplies()}
-        </div>
-      )}
+      {showMain && tab === 'supplies' && <div className={ROOM_IN_CELLS} {...tabPanel(tab)}>{renderSupplies()}</div>}
       {showMain && tab === 'usage' && (
-        <div className="space-y-3" {...tabPanel('usage')}>
-          {usageData?.truncated && (
-            <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-usage-truncated">
-              {withNarrow(t('printers.usage.truncated'))}
-            </div>
-          )}
-          {withoutReadings > 0 && (
-            <p className="text-xs text-muted-foreground" data-testid="printers-usage-without-readings">
-              {t('printers.usage.withoutReadings', { count: withoutReadings })}
-            </p>
-          )}
-          {renderUsageContent()}
+        <div className="space-y-4" {...tabPanel(tab)}>
+          {toolbar}
+          <StateRegion label={t('printers.tabs.usage')} className="space-y-3">
+            {held ? <UnreadableFilterState onClear={filterState.clearFilters} testId="printers-unreadable" /> : (
+              <>
+                {usageData?.truncated && (
+                  <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-usage-truncated">
+                    {withNarrow(t('printers.usage.truncated'))}
+                  </div>
+                )}
+                {withoutReadings > 0 && (
+                  <p className="text-xs text-muted-foreground" data-testid="printers-usage-without-readings">
+                    {t('printers.usage.withoutReadings', { count: withoutReadings })}
+                  </p>
+                )}
+                {renderUsageContent()}
+              </>
+            )}
+          </StateRegion>
         </div>
       )}
     </div>

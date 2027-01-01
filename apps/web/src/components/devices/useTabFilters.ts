@@ -5,9 +5,24 @@ import { useHashState } from '@/lib/useHashState';
 
 /** The keys each tab keeps its filters under (`RecordTab.hashKeys`): they leave the address with the tab. */
 export const TAB_FILTER_KEYS = {
-  alerts: ['alertStatus', 'alertFrom', 'alertTo'],
+  // Beside these the tab's address holds `chat`, the open transcript (`EarlierChats`).
+  tickets: ['ticketStatus', 'ticketSearch', 'ticketRows'],
+  alerts: ['alertStatus', 'alertFrom', 'alertTo', 'alertSeverity', 'alertRows'],
+  performance: ['perfRange', 'storageRange'],
+  software: ['swSearch', 'swPublisher', 'swType', 'swPage'],
   vulnerabilities: ['vulnStatus', 'vulnShow'],
 } as const;
+
+/** The rows a tab shows at first, and how many "Show more" adds. */
+export const TAB_ROWS_STEP = 50;
+/** The most rows one address may ask for. */
+export const MAX_TAB_ROWS = 1000;
+
+/** How many rows an address asks for: whole steps of "Show more". */
+export function tabRowsWanted(value: string): number {
+  const rows = Number(value);
+  return Number.isInteger(rows) && rows > TAB_ROWS_STEP ? Math.min(Math.ceil(rows / TAB_ROWS_STEP) * TAB_ROWS_STEP, MAX_TAB_ROWS) : TAB_ROWS_STEP;
+}
 
 /**
  * The filters of one tab of the device record, kept behind the tab in the

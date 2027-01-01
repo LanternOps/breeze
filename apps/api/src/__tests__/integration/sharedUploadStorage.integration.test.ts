@@ -137,7 +137,7 @@ async function seed() {
     const res = await call(on, '', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fileName: 'tool.msi', fileSize: FILE.length, chunkSize: CHUNK, version: '1.0.0' }),
+      body: JSON.stringify({ fileName: 'tool.msi', fileSize: FILE.length, chunkSize: CHUNK, version: randomUUID() }),
     });
     expect(res.status, await res.clone().text()).toBe(201);
     return ((await res.json()) as { data: { uploadId: string } }).data.uploadId;

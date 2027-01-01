@@ -480,7 +480,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Action menu** (`shared/ActionMenu.tsx`): `bg-popover`, hairline, 6px radius, Menu shadow, 176px minimum width, 4px vertical padding, optional 12px muted item descriptions, and hairline separators.
 
 ### Tables
-- **Header:** sentence case ("Last seen", "Agent ID"), never uppercase: Label (`text-xs font-medium`, no letter-spacing) in `muted-foreground`, often on a `bg-muted/40` band. This is what the shared list's `ListTable` renders for every column, sortable or not (#14388); a new table follows it, and an older table that still sets `uppercase tracking-wide` is drift. Sortable headers use `SortableTh`, a button with direction chevrons and `aria-sort`.
+- **Header:** sentence case ("Last seen", "Agent ID"), never uppercase: Label (`text-xs font-medium`, no letter-spacing) in `muted-foreground`, often on a `bg-muted/40` band. This is what the shared list's `ListTable` renders for every column, sortable or not (#14388); a new table follows it, and an older table that still sets `uppercase tracking-wide` is drift. Sortable headers use `SortableTh`, a button with direction chevrons and `aria-sort`. A header that stays in place while the rows scroll uses `STICKY_TABLE_HEAD` (`components/shared/stickyTableHead.ts`): the same band, opaque. Guard: `no-see-through-sticky-header.test.ts`.
 - **Body:** `divide-y` hairlines, `px-3`/`px-4 py-3` cells, row hover `bg-muted/40` or `bg-muted/50`, and tabular numerals by default.
 - **Responsive:** `ResponsiveTable` swaps to stacked cards below `sm`.
 

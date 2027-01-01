@@ -28,11 +28,14 @@ export class ScriptsPage extends BasePage {
 
   /** The status badge for one execution row, indexed by execution id. */
   executionStatus(executionId: string) {
-    return this.page.getByTestId(`execution-status-${executionId}`);
+    // The phone cards are in the page too, hidden: read the row of the table.
+    return this.page.getByTestId(`script-runs-table-row-${executionId}`).getByTestId(`execution-status-${executionId}`);
   }
 
-  cancelExecutionButton(executionId: string) {
-    return this.page.getByTestId(`cancel-execution-${executionId}`);
+  /** Stop is in the menu of the row. */
+  async askToStop(executionId: string) {
+    await this.page.getByTestId(`script-runs-table-row-${executionId}`).getByTestId(`script-runs-menu-${executionId}`).click();
+    await this.page.getByTestId(`script-runs-action-stop-${executionId}`).click();
   }
 
   confirmStopButton() {
@@ -44,12 +47,12 @@ export class ScriptsPage extends BasePage {
   }
 
   async cancelExecution(executionId: string) {
-    await this.cancelExecutionButton(executionId).click();
+    await this.askToStop(executionId);
     await this.confirmStopButton().click();
   }
 
   async forceStopExecution(executionId: string) {
-    await this.cancelExecutionButton(executionId).click();
+    await this.askToStop(executionId);
     await this.confirmForceStopButton().click();
   }
 }

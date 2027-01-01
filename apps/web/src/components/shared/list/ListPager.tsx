@@ -34,6 +34,8 @@ export interface ListPagerProps {
   /** null = the source did not count. */
   total: number | null;
   pageRowCount: number;
+  /** False when the page could not be read: the pager names the page, and no range of rows. Absent: true. */
+  rowsShown?: boolean;
   onPageChange(page: number): void;
   onPageSizeChange(size: ListPageSize): void;
   /** With one size there is nothing to choose, and no choice is drawn. */
@@ -57,6 +59,7 @@ export function ListPager({
   pageSize,
   total,
   pageRowCount,
+  rowsShown = true,
   onPageChange,
   onPageSizeChange,
   pageSizes = LIST_PAGE_SIZES,
@@ -84,7 +87,7 @@ export function ListPager({
     : { 'aria-disabled': off || busy, onClick: () => { if (!off && !busy) press(); } });
 
   let rangeText: string | null = null;
-  if (known && total > 0) {
+  if (known && total > 0 && rowsShown) {
     const from = Math.min((page - 1) * pageSize + 1, total);
     const to = Math.min(page * pageSize, total);
     rangeText = t('list.pager.range', {
@@ -92,7 +95,7 @@ export function ListPager({
       to: formatNumber(to),
       total: formatNumber(total),
     });
-  } else if (!known) {
+  } else if (!known || !rowsShown) {
     rangeText = t('list.pager.pageOnly', { page: formatNumber(page) });
   }
 
@@ -109,7 +112,7 @@ export function ListPager({
         <span />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             className={NAV_BUTTON}

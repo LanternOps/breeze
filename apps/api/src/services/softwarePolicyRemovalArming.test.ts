@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  disarmsRemoval, emptyAllowlistRefusal, policyUninstallsByItself, protectedAutoRemoveRefusal, rulesArmedForRemoval, willBeArmedForRemoval,
+  carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, policyUninstallsByItself, protectedAutoRemoveRefusal, rulesArmedForRemoval, willBeArmedForRemoval,
 } from './softwarePolicyRemovalArming';
 import { evaluateRuleArming, evaluateSoftwarePolicyArming, matchesSoftwareRule } from './softwarePolicyService';
 
@@ -330,5 +330,32 @@ describe('emptyAllowlistRefusal', () => {
     expect(emptyAllowlistRefusal(state, { ...state, isActive: undefined })).toBeNull();
     expect(emptyAllowlistRefusal({ ...state, isActive: false }, {})).toBeNull();
     expect(emptyAllowlistRefusal({ ...state, isActive: false }, { isActive: true })).toMatchObject(REFUSAL);
+  });
+});
+
+describe('a change of mode and the stored lists', () => {
+  const both = { mode: 'allowlist', rules: { software: [{ name: 'A' }], denied: [{ name: 'B' }] } };
+  const deniedOnly = { mode: 'allowlist', rules: { software: [], denied: [{ name: 'B' }] } };
+  const plain = { mode: 'blocklist', rules: { software: [{ name: 'A' }] } };
+
+  it('a policy with an opposite list needs every list it has', () => {
+    expect(carriedRuleListsRefusal(both, 'audit', undefined)?.error).toContain('Missing: software, denied.');
+    expect(carriedRuleListsRefusal(both, 'audit', { software: [] })?.error).toContain('Missing: denied.');
+    expect(carriedRuleListsRefusal(both, 'audit', { software: [], denied: null })?.error).toContain('Missing: denied.');
+    expect(carriedRuleListsRefusal(both, 'audit', { software: [], denied: [] })).toBeNull();
+    expect(carriedRuleListsRefusal(deniedOnly, 'blocklist', { denied: [] })).toBeNull();
+  });
+
+  it('the same mode, no mode, and a policy without such a list need nothing', () => {
+    expect(carriedRuleListsRefusal(both, 'allowlist', undefined)).toBeNull();
+    expect(carriedRuleListsRefusal(both, undefined, undefined)).toBeNull();
+    expect(carriedRuleListsRefusal(plain, 'allowlist', undefined)).toBeNull();
+  });
+
+  it('the assistant sends the software list to or from allowlist, and every list beside an opposite one', () => {
+    expect(carriedSoftwareListRefusal(plain, 'allowlist', undefined)?.code).toBe('SOFTWARE_LIST_REQUIRED_FOR_MODE');
+    expect(carriedSoftwareListRefusal(plain, 'allowlist', { software: [] })).toBeNull();
+    expect(carriedSoftwareListRefusal(plain, 'audit', undefined)).toBeNull();
+    expect(carriedSoftwareListRefusal(both, 'blocklist', { software: [] })?.code).toBe('SOFTWARE_LIST_REQUIRED_FOR_MODE');
   });
 });

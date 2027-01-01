@@ -27,6 +27,7 @@ import { ErrorState } from '@/components/shared/states';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
+import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 // Platform type
 export type Platform = 'windows' | 'macos' | 'linux';
@@ -729,7 +730,7 @@ export default function EventViewer({
             </div>
           ) : (
             <table className="min-w-full divide-y">
-              <thead className="bg-muted/40 sticky top-0">
+              <thead className={STICKY_TABLE_HEAD}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3 w-24">{t('eventViewer.fields.level')}</th>
                   <th className="px-4 py-3 w-44">{t('eventViewer.fields.dateTime')}</th>

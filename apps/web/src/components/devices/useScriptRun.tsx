@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { usePermissions } from '@/lib/permissions';
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
 import { useOrgStore } from '@/stores/orgStore';
 import { executeScript } from '../../services/deviceActions';
 import { admissionReasonsSummary } from '../scripts/admissionReason';
+import type { ScheduleTarget } from '../scripts/schedule/scheduleRules';
+import { useScheduleScript } from '../scripts/schedule/useScheduleScript';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
@@ -12,8 +16,30 @@ import type { Device } from './deviceTypes';
 import { toastUnknownScriptOutcome } from './scriptOutcomeToast';
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
 
-/** A device a script is to run on. One that no page showed has only its id. */
-export type ScriptTarget = Pick<Device, 'id' | 'hostname' | 'os' | 'orgId'> & Partial<Pick<Device, 'status'>>;
+/**
+ * A device a script is to run on. One that no page showed has only its id, also
+ * as its `hostname`; its `orgId` is then empty or the one the list was asked for.
+ */
+export type ScriptTarget = Pick<Device, 'id' | 'hostname' | 'os' | 'orgId'>
+  & Partial<Pick<Device, 'status' | 'displayName'>>
+  & { siteId?: string | null };
+
+/**
+ * The devices for **Schedule…**. Of one that no page showed nothing is claimed:
+ * its organization and name are read on the press, so a flow is never made for
+ * an organization that nobody saw the device in.
+ */
+const toScheduleTarget = (devices: ScriptTarget[]): ScheduleTarget => ({
+  type: 'devices',
+  devices: devices.map(({ id, hostname, displayName, orgId, siteId }) => (hostname === id
+    ? { id, name: id }
+    : {
+        id,
+        name: deviceDisplayLabel(displayName, hostname, id),
+        orgId: orgId || undefined,
+        siteId: siteId || undefined,
+      })),
+});
 
 type PendingRun = {
   script: Script;
@@ -32,18 +58,27 @@ type Options = {
   /** The page's one-action-at-a-time flag. */
   busy: boolean;
   setBusy: (busy: boolean) => void;
+  /** For a list that ticks its rows again when the person comes back from the flow editor. */
+  leaving?: {
+    /** What the list wants back; asked for when **Schedule…** is pressed. */
+    selection: () => unknown;
+    /** Gets the key of the stored choice before the page is left. */
+    keepKey: (key: string) => void;
+  };
 };
 
 /**
  * Run script on chosen devices: the script picker, the question that names the
  * script and its devices, the request, and what the server said for each
  * device. The Devices page and the devices of an application share it.
+ * **Schedule…** in the picker sends nothing: it opens the flow editor with the
+ * script and these devices filled in.
  */
-export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBusy }: Options): {
+export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBusy, leaving }: Options): {
   open: (devices: ScriptTarget[]) => void;
   dialogs: ReactNode;
 } {
-  const { t } = useTranslation('devices');
+  const { t } = useTranslation(['devices', 'scripts']);
   /** Where the runs just queued are listed, also those that wait for their device. */
   const openRuns = (scriptId: string) => ({
     label: t('devicesPage.toasts.openScriptRuns'),
@@ -73,6 +108,13 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   // Nothing of the earlier scope is drawn, also not until the effect ran.
   const inScope = shownScope === scopeKey && !forbidden;
 
+  const scheduling = useScheduleScript();
+  const scheduleTarget = useMemo(() => toScheduleTarget(picking ?? []), [picking]);
+  // What is on screen now, for the time after the organization was read. Each
+  // opening has a list of its own (see `open`), so it also tells two openings apart.
+  const onScreen = useRef<{ devices: ScriptTarget[] | null; canAct: typeof canAct }>({ devices: null, canAct });
+  onScreen.current = { devices: inScope ? picking : null, canAct };
+
   const os = useMemo(() => {
     // A device the list resolved but never showed has no OS here (#13860).
     const unique = [...new Set((picking ?? []).map((d) => d.os).filter(Boolean))];
@@ -88,13 +130,34 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
       showToast({ type: 'error', message: t('devicesPage.toasts.selectDeviceForScript') });
       return;
     }
-    setPicking(devices);
+    setPicking([...devices]);
   };
 
   const handleSelect = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
     if (!picking || !canAct(picking)) return;
     // The picker calls onClose() right after onSelect(), so the question keeps the devices itself.
     setPending({ script, runAs, parameters, devices: picking });
+  };
+
+  const handleSchedule = async (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+    const devices = picking;
+    if (!devices) return;
+    const isOpen = () => onScreen.current.devices === devices;
+    const mayAct = () => onScreen.current.canAct(devices);
+    let listSelection: unknown;
+    try {
+      listSelection = leaving?.selection();
+    } catch (err) {
+      // Only the way back is poorer for it.
+      console.warn('[useScriptRun] the list did not give its selection', err);
+    }
+    const left = mayAct() && await scheduling.schedule(
+      { script, runAs, parameters, target: scheduleTarget },
+      { isCurrent: () => isOpen() && mayAct(), listSelection, keepKey: leaving?.keepKey },
+    );
+    // Back shows the page without the dialog. It also closes, as for a run, when
+    // the page no longer has the devices; otherwise it stays and says why.
+    if (isOpen() && (left || !mayAct())) setPicking(null);
   };
 
   const send = async ({ script, runAs, parameters, devices }: PendingRun) => {
@@ -127,6 +190,10 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
       } else if (devices.length === 1) {
         // #11553: an offline device only picks the script up on reconnect; say so.
         const queuedParams = { script: script.name, hostname: devices[0].hostname };
+        if (admitted[0]?.delivery === 'indeterminate') {
+          showToast({ type: 'warning', message: t('devicesPage.toasts.scriptDeliveryUnknownOne', queuedParams), action: openRuns(script.id) });
+          return;
+        }
         showToast({
           type: 'success',
           message: admitted[0]?.delivery === 'queued_offline'
@@ -136,11 +203,13 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         });
       } else {
         const waiting = admitted.filter((target) => target.delivery === 'queued_offline').length;
+        const unknown = admitted.filter((target) => target.delivery === 'indeterminate').length;
         showToast({
-          type: 'success',
+          type: unknown > 0 ? 'warning' : 'success',
           message: [
             t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }),
             ...(waiting > 0 ? [t('devicesPage.confirmRunOffline', { count: waiting })] : []),
+            ...(unknown > 0 ? [t('scripts:scriptExecutionModal.toasts.deliveryUnknown', { count: unknown, formatted: formatNumber(unknown) })] : []),
           ].join('. '),
           action: openRuns(script.id),
         });
@@ -174,6 +243,12 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         deviceHostname={picking?.length === 1 ? picking[0].hostname : undefined}
         deviceCount={picking?.length}
         deviceOs={os}
+        schedule={scheduling.available ? {
+          blockFor: (script) => scheduling.blockFor(script, scheduleTarget),
+          onSchedule: (...choice) => void handleSchedule(...choice),
+          busy: scheduling.busy,
+          message: scheduling.message,
+        } : undefined}
       />
       {question && (
         <ConfirmDialog

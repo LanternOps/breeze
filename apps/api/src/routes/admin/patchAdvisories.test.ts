@@ -172,6 +172,65 @@ describe('patchAdvisoryAdminRoutes', () => {
       expect(q.params).toContain('candidate');
     });
 
+    it('a call without the page parameters answers as before: the rows alone, in the same order, 500 at most', async () => {
+      (db.execute as any).mockResolvedValueOnce([listRow()]);
+      const res = await mountApp().request('/admin/patch-advisories');
+      expect(Object.keys(await res.json())).toEqual(['data']);
+      expect(db.execute).toHaveBeenCalledTimes(1);
+      const q = render((db.execute as any).mock.calls[0][0]);
+      expect(q.params).toContain(500);
+      expect(q.sql).not.toMatch(/ILIKE|NULLS LAST/);
+      // The page and the answer are in one order, and the id ends it.
+      const orders = q.sql.split('ORDER BY').slice(1).map((part) => part.split('LIMIT')[0]!.replace(/\s+/g, ' ').trim());
+      expect(orders).toHaveLength(2);
+      expect(orders[0]).toBe("CASE a.state WHEN 'candidate' THEN 0 WHEN 'active' THEN 1 WHEN 'withdrawn' THEN 2 ELSE 3 END, a.first_flagged_at DESC, a.id");
+      expect(orders[1]).toBe(orders[0]);
+    });
+
+    it('a page carries the total that the same conditions count', async () => {
+      (db.execute as any).mockResolvedValueOnce([{ total: '612' }]).mockResolvedValueOnce([listRow()]);
+      const res = await mountApp().request('/admin/patch-advisories?limit=50&offset=550&state=active&search=fire');
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.pagination).toEqual({ total: 612, limit: 50, offset: 550 });
+      expect(body.data).toHaveLength(1);
+      const [count, page] = (db.execute as any).mock.calls.map(([call]: [unknown]) => render(call));
+      const where = (sqlText: string) => /WHERE (.*?)(?:ORDER BY|$)/s.exec(sqlText)![1]!.replace(/\$\d+/g, '$').replace(/\s+/g, ' ').trim();
+      expect(where(count.sql)).toBe(where(page.sql));
+      expect(count.params).toEqual(['active', '%fire%', '%fire%']);
+      expect(page.params).toEqual(expect.arrayContaining(['active', '%fire%', 50, 550]));
+    });
+
+    it('a typed % or _ is looked for as it is', async () => {
+      (db.execute as any).mockResolvedValueOnce([{ total: 0 }]).mockResolvedValueOnce([]);
+      await mountApp().request('/admin/patch-advisories?search=' + encodeURIComponent(' 100%_ '));
+      expect(render((db.execute as any).mock.calls[0][0]).params).toContain('%100\\%\\_%');
+    });
+
+    it.each([
+      ['package', /^lower\(a\.package_id\) DESC/],
+      ['version', /^string_to_array\(.*a\.version.*\)::numeric\[\] DESC/],
+      ['severity', /^CASE a\.severity WHEN 'removes_app' THEN 1 ELSE 0 END DESC/],
+      ['state', /^CASE a\.state WHEN 'candidate' THEN 0 .* END DESC/],
+      ['expires', /^a\.expires_at DESC/],
+    ])('sorts all of them by %s, with the usual order and the id after it', async (sort, by) => {
+      (db.execute as any).mockResolvedValueOnce([{ total: 0 }]).mockResolvedValueOnce([]);
+      const res = await mountApp().request(`/admin/patch-advisories?limit=50&sort=${sort}&order=desc`);
+      expect(res.status).toBe(200);
+      const text = render((db.execute as any).mock.calls[1][0]).sql;
+      const orders = text.split('ORDER BY').slice(1).map((part) => part.split('LIMIT')[0]!.replace(/\s+/g, ' ').trim());
+      expect(orders).toHaveLength(2);
+      for (const order of orders) expect(order).toMatch(/^.+ DESC NULLS LAST, CASE a\.state .+ a\.first_flagged_at DESC, a\.id$/);
+      expect(orders[1]).toBe(orders[0]);
+      expect(orders[0]).toMatch(by);
+    });
+
+    it.each(['sort=devices', 'order=up', 'limit=0', 'limit=501', 'offset=-1', 'search=', 'page=2'])('refuses %s with 400 and no db call', async (query) => {
+      const res = await mountApp().request(`/admin/patch-advisories?${query}`);
+      expect(res.status).toBe(400);
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
     it('rejects an unknown state with 400 and no db call', async () => {
       const res = await mountApp().request('/admin/patch-advisories?state=bogus');
       expect(res.status).toBe(400);

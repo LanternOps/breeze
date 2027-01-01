@@ -1,3 +1,4 @@
+import { readAs } from '@/__tests__/readerSettings';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EntraTenantPanel } from './EntraTenantPanel';
@@ -232,5 +233,34 @@ describe('EntraTenantPanel password-fallback notice (#11582)', () => {
     expect(calls('POST', `${BASE}/password-fallback/dismiss`)).toHaveLength(1);
     expect(calls('GET', BASE)).toHaveLength(1);
     expect(screen.getByTestId('entra-tenant-status')).toBeInTheDocument();
+  });
+});
+
+describe('EntraTenantPanel — dates', () => {
+  readAs();
+  const proven = (provenAt: string) => mockRoutes({
+    [`GET ${BASE}`]: () => json({ data: status({ tenantId: TENANT, state: 'proven', provenAt, provenVia: 'proof_run' }) }),
+  });
+
+  it('writes the day of the proof in the language of the console', async () => {
+    proven('2026-11-09T20:00:00.000Z');
+    renderPanel();
+    expect(await screen.findByTestId('entra-tenant-status')).toHaveTextContent('9.11.2026');
+  });
+
+  it('says Unknown for a day it cannot read', async () => {
+    proven('soon');
+    renderPanel();
+    expect(await screen.findByTestId('entra-tenant-status')).toHaveTextContent('proven Unknown via');
+  });
+
+  it('writes the end of a proof link in the language of the console', async () => {
+    mockRoutes({
+      [`GET ${BASE}`]: () => json({ data: status({ tenantId: TENANT, state: 'unproven' }) }),
+      [`POST ${BASE}/proof-links`]: () => json({ data: { url: 'https://portal.example.test/p', expiresAt: '2026-11-12T22:00:00.000Z', expectedTenantId: TENANT } }),
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByTestId('entra-tenant-create-link'));
+    expect(await screen.findByTestId('entra-tenant-link-expiry')).toHaveTextContent('12.11.2026, 14:00:00');
   });
 });

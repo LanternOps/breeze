@@ -12,9 +12,11 @@ import {
   mapAsset,
   type ApiDiscoveryAsset,
   type DiscoveredAsset,
-} from '../../discovery/DiscoveredAssetList';
+} from '../../networkAssets/assetTypes';
 import type { DeviceOption, AgentSearchResult, MoreAgents, NetworkAssetExtras } from './types';
 import { useStableT } from '@/lib/i18n/useStableT';
+import type { RecordStatus } from '../../shared/record';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../../shared/states/loadError';
 
 const toOption = (d: any): DeviceOption => ({
   id: d.id,
@@ -32,8 +34,11 @@ export function useNetworkAsset(assetId: string) {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [asset, setAsset] = useState<DiscoveredAsset | null>(null);
   const [extras, setExtras] = useState<NetworkAssetExtras>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [status, setStatus] = useState<RecordStatus>('loading');
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // Only the newest read counts: an older answer, or one for the asset before, is dropped.
+  const readSeq = useRef(0);
+  const loadedRef = useRef(false);
   // Text for the page's single polite live region — the only way screen
   // reader users hear about outcomes that don't otherwise move focus or
   // change what's on screen: a type save/reset, an unlink, opening the web UI
@@ -52,25 +57,25 @@ export function useNetworkAsset(assetId: string) {
     setTimeout(() => setLiveMessage(message), 0);
   }, []);
 
-  // `background: true` is used for the return-to-tab refresh below: it must
-  // not flash the loading skeleton over content the operator is already
-  // looking at, and a transient failure shouldn't blow away a working page —
-  // so it skips both the loading flag and the error state entirely.
+  // `background: true` is used for the return-to-tab refresh below and after a
+  // save: it must not flash the loading state over content the operator is
+  // already looking at, and a failure leaves the page as it is and says so.
   const fetchAsset = useCallback(async (opts?: { background?: boolean }): Promise<boolean> => {
-    const background = opts?.background ?? false;
+    // Without an asset on the page there is nothing to leave as it is.
+    const background = (opts?.background ?? false) && loadedRef.current;
+    const seq = ++readSeq.current;
+    const failed = (failure: RecordStatus | null): boolean => {
+      // A newer read answers for the page by now.
+      if (seq !== readSeq.current) return true;
+      // Null is an ended session: the redirect to the sign-in page answers that.
+      if (failure && background) setRefreshFailed(true);
+      else if (failure) setStatus(failure);
+      return false;
+    };
     try {
-      if (!background) {
-        setLoading(true);
-        setError(undefined);
-      }
-
+      if (!background) setStatus('loading');
       const response = await fetchWithAuth(`/discovery/assets/${assetId}`);
-      if (!response.ok) {
-        if (response.status === 404) {
-          throw new Error(stableT('networkDeviceDetailPage.errors.notFound'));
-        }
-        throw new Error(stableT('networkDeviceDetailPage.errors.load'));
-      }
+      if (!response.ok) return failed(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
 
       const body = await response.json();
       const raw: (ApiDiscoveryAsset & NetworkAssetExtras) | undefined =
@@ -79,8 +84,10 @@ export function useNetworkAsset(assetId: string) {
       // `mapAsset` (which never returns null) and render a blank "—" shell with
       // an `asset=undefined` deep-link. Treat a missing id as a load failure.
       if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') {
-        throw new Error(stableT('networkDeviceDetailPage.errors.malformed'));
+        return failed({ kind: 'error', message: stableT('networkDeviceDetailPage.errors.malformed'), retryable: true });
       }
+      if (seq !== readSeq.current) return true;
+      loadedRef.current = true;
       setAsset(mapAsset(raw));
       setExtras({
         model: raw.model ?? null,
@@ -98,25 +105,17 @@ export function useNetworkAsset(assetId: string) {
         suggestedBridgeDeviceId: (raw as NetworkAssetExtras).suggestedBridgeDeviceId ?? null,
         autoLinkSuppressedAt: (raw as NetworkAssetExtras).autoLinkSuppressedAt ?? null,
       });
-      // Only the silent return-to-tab refresh needs an announcement — the
-      // initial load already has a visible loading state, and any manual
-      // "Try again" click follows an error the operator was already looking at.
+      setStatus('ready');
+      setRefreshFailed(false);
+      // Only the silent refresh needs an announcement — the initial load already
+      // has a visible loading state, and a manual Retry follows an error the
+      // operator was already looking at.
       if (background) {
         announce(stableT('networkDeviceDetailPage.live.refreshed'));
       }
       return true;
     } catch (err) {
-      if (!background) {
-        setError(err instanceof Error ? err.message : stableT('networkDeviceDetailPage.errors.load'));
-      } else {
-        // Keep the working page as-is, but leave a trail: a 404 here means the
-        // asset was removed while the tab was hidden and every later refresh
-        // will fail the same way.
-        console.warn('[network-device] background refresh failed', assetId, err);
-      }
-      return false;
-    } finally {
-      if (!background) setLoading(false);
+      return failed(loadErrorFromThrown(err));
     }
   }, [assetId, stableT, announce]);
 
@@ -262,10 +261,18 @@ export function useNetworkAsset(assetId: string) {
     [agentCount, searchAgents],
   );
 
+  // The failed first read in one sentence, for the list's Web UI button.
+  const error = typeof status === 'string'
+    ? undefined
+    : status.kind === 'notFound'
+      ? t('networkDeviceDetailPage.errors.notFound')
+      : (status.kind === 'error' && status.message) || t('networkDeviceDetailPage.errors.load');
+
   return {
     asset,
     extras,
-    loading,
+    status,
+    refreshFailed,
     error,
     liveMessage,
     announce,

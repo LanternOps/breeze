@@ -30,8 +30,8 @@ export interface BackupHealthCursor {
   k: string;
 }
 
-const BASE64URL_TOKEN_RE = /^[A-Za-z0-9_-]{1,4096}$/;
-const ROW_KEY_RE = /^(?:breeze|provider):[0-9a-fA-F-]{36}$/;
+export const BASE64URL_TOKEN_RE = /^[A-Za-z0-9_-]{1,4096}$/;
+export const ROW_KEY_RE = /^(?:breeze|provider):[0-9a-fA-F-]{36}$/;
 
 /** Per-request default page size when the client passes no `limit`. */
 export const BACKUP_HEALTH_DEFAULT_LIMIT = 50;

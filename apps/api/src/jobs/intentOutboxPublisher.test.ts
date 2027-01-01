@@ -275,7 +275,11 @@ describe('intentOutboxPublisher.publishOutboxRows', () => {
     expect(pamAddMock).toHaveBeenCalledWith(
       'pam.desired_state_changed',
       { actuationId: '50000000-0000-4000-8000-000000000001', generation: 3 },
-      expect.objectContaining({ jobId: 'pam-50000000-0000-4000-8000-000000000001-3' }),
+      expect.objectContaining({
+        jobId: 'pam-50000000-0000-4000-8000-000000000001-3',
+        attempts: ACTION_INTENT_JOB_ATTEMPTS,
+        backoff: { type: 'exponential', delay: ACTION_INTENT_JOB_BACKOFF_MS },
+      }),
     );
     expect(addMock).not.toHaveBeenCalled();
     expect(contextDuringAdd).toBe(false);

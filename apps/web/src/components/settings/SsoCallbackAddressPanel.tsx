@@ -57,6 +57,8 @@ export default function SsoCallbackAddressPanel({ providerId, callback, onSwitch
         onUnauthorized: () => navigateTo('/login', { replace: true }),
       });
       window.location.assign(data.authUrl);
+      // With unsaved changes the browser asks first; whoever stays can test again.
+      setTesting(false);
     } catch (err) {
       handleActionError(err, t('ssoCallbackAddress.testFailedToStart'));
       setTesting(false);

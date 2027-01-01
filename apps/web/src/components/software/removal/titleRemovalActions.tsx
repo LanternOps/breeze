@@ -27,7 +27,7 @@
  */
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KEEP_REMOVING_MAX_TITLES, type KeepRemovingResult } from '@breeze/shared';
+import { KEEP_REMOVING_MAX_TITLES, type KeepRemovingResult, type SoftwareListConfirm } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { usePermissions } from '../../../lib/permissions';
@@ -36,6 +36,8 @@ import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
+import { useListQuestion } from '../titles/ListTakeoverDialog';
+import { confirmField, isListQuestion, listRefusalMessage } from '../titles/listQuestions';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { useTitlesChange } from '../titles/useTitlesChange';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
@@ -48,7 +50,7 @@ type KeepWrite = 'keep' | 'stop';
 type Translate = ReturnType<typeof useTranslation<['policies', 'errors']>>['t'];
 
 /** Keep or stop removing `titles` in `orgId`; toasts the outcome. Throws what runAction throws. */
-async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], orgId: string, t: Translate) {
+async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], orgId: string, t: Translate, confirm?: SoftwareListConfirm) {
   const result = await runAction<KeepRemovingResult>({
     request: () =>
       fetchWithAuth(write === 'keep' ? '/software-inventory/keep-removing' : '/software-inventory/stop-removing', {
@@ -57,9 +59,13 @@ async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], o
         body: JSON.stringify({
           orgId,
           titles: titles.map((title) => ({ name: title.name, ...(title.vendor ? { vendor: title.vendor } : {}) })),
+          ...confirmField(confirm),
         }),
       }),
     errorFallback: write === 'keep' ? t('software.titleRemoval.keepFailed') : t('software.titleRemoval.stopFailed'),
+    friendly: (code, _message, body) => listRefusalMessage(code, body, orgId),
+    // Only Keep removing is asked about; its question is shown in a dialog and not as a failure.
+    ...(write === 'keep' ? { suppressErrorToast: isListQuestion } : {}),
   });
   if (write === 'keep') {
     showKeepRemovingOn(titles.map((title) => title.name), result);
@@ -109,10 +115,12 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
   // The title being removed, with the organization (null = all) and site (null = none) the user saw.
   const [removal, setRemoval] = useState<{ title: SoftwareTitleKey; orgId: string | null; siteId: string | null } | null>(null);
   const [pendingKeep, setPendingKeep] = useState<PendingKeep | null>(null);
+  const { start: startKeep, drop: dropQuestion, element: questionDialog } = useListQuestion(`${orgId}|${siteId}`);
   // Another filter, search or site: a question about a title of the list before goes away.
   useTitlesChange(siteId, () => {
     setRemoval(null);
     setPendingKeep(null);
+    dropQuestion();
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -217,18 +225,25 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
 
   const confirmKeep = async () => {
     if (!pendingKeep) return;
+    const { titles, orgId: target } = pendingKeep;
     setSubmitting(true);
-    try {
-      await writeKeepRemoving('keep', pendingKeep.titles, pendingKeep.orgId, t);
-    } catch (err) {
-      toastUnlessToasted(err, t('software.titleRemoval.keepFailed'));
-      setSubmitting(false);
-      setPendingKeep(null);
-      return;
-    }
-    setSubmitting(false);
-    setPendingKeep(null);
-    refresh();
+    // A question opens over this confirm: its Cancel comes back to the chosen titles.
+    await startKeep({
+      action: 'keep',
+      askable: true,
+      titles,
+      orgId: target,
+      confirmLabel: t('software.titleRemoval.keepRemoving'),
+      send: (confirm) => writeKeepRemoving('keep', titles, target, t, confirm),
+      onSaved: () => {
+        setPendingKeep(null);
+        refresh();
+      },
+      onFailed: (err) => {
+        toastUnlessToasted(err, t('software.titleRemoval.keepFailed'));
+        setPendingKeep(null);
+      },
+    }, () => setSubmitting(false));
   };
 
   const element = (
@@ -245,7 +260,11 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       {pendingKeep && (
         <ConfirmDialog
           open
-          onClose={() => setPendingKeep(null)}
+          onClose={() => {
+            setPendingKeep(null);
+            // Closed while its request runs: a question does not come back over the page.
+            if (submitting) dropQuestion();
+          }}
           onConfirm={() => void confirmKeep()}
           title={
             pendingKeep.titles.length === 1
@@ -264,6 +283,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
           </p>
         </ConfirmDialog>
       )}
+      {questionDialog}
     </>
   );
 

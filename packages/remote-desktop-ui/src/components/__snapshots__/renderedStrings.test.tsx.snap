@@ -1287,6 +1287,13 @@ exports[`notices > text begun before the picture 1`] = `
 ]
 `;
 
+exports[`notices > the server skipped a late click 1`] = `
+[
+  "span[title]: A click was too late and was not sent. Click again.",
+  "span: A click was too late and was not sent. Click again.",
+]
+`;
+
 exports[`notices > typed text dropped by a change of the mode 1`] = `
 [
   "span[title]: Typed text was not sent — the keyboard mode changed while you were composing.",

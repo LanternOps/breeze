@@ -15,27 +15,30 @@ import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
-import { ListPager } from "../shared/list/ListPager";
-import { ErrorState } from "../shared/states/ErrorState";
-import { LoadingState } from "../shared/states/LoadingState";
-import { NoMatchState } from "../shared/states/NoMatchState";
-import { StateRegion } from "../shared/states/StateRegion";
-import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import ReadFailed from "../shared/ReadFailed";
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { navigateTo } from "@/lib/navigation";
+import { replaceUrl } from "@/lib/replaceUrl";
 import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import LinkSubscriptionPicker from "./LinkSubscriptionPicker";
+import { Pax8CompanyList, type OrgOption, type Pax8Company } from "./Pax8CompanyList";
+import { Pax8SubscriptionList, type Pax8Subscription } from "./Pax8SubscriptionList";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
-import { SuggestionChip } from "./matching/SuggestionChip";
 import { SuggestedMatchReviewModal } from "./matching/SuggestedMatchReviewModal";
 import {
   buildReviewLists,
-  type Pax8CompanySuggestion,
   type Pax8MappingSummary,
 } from "./matching/pax8Suggestions";
 import { waitForSyncCompletion } from "./pax8SyncPoll";
+import {
+  Pax8DisconnectButton,
+  Pax8DisconnectedNotice,
+  type Pax8Kept,
+  type Pax8KeptSoFar,
+} from "./Pax8Disconnect";
 
 // ── Types mirrored from apps/api/src/routes/pax8.ts ────────────────────────
 interface Pax8Integration {
@@ -55,43 +58,6 @@ interface Pax8Integration {
   hasWebhookSecret: boolean;
 }
 
-interface Pax8Company {
-  pax8CompanyId: string;
-  pax8CompanyName: string | null;
-  status: string | null;
-  mappedOrgId: string | null;
-  mappedOrgName: string | null;
-  ignored: boolean;
-  lastSeenAt: string | null;
-  updatedAt: string | null;
-  firstSeenAt?: string | null;
-  suggestion?: Pax8CompanySuggestion | null;
-}
-
-interface Pax8Subscription {
-  id: string;
-  pax8SubscriptionId: string;
-  pax8CompanyId: string | null;
-  pax8CompanyName: string | null;
-  orgId: string | null;
-  productId: string | null;
-  productName: string | null;
-  vendorName: string | null;
-  status: string | null;
-  billingTerm: string | null;
-  quantity: number | null;
-  unitPrice: string | null;
-  unitCost: string | null;
-  currencyCode: string | null;
-  contractLineId: string | null;
-  syncEnabled: boolean | null;
-}
-
-interface OrgOption {
-  id: string;
-  name: string;
-}
-
 const UNAUTHORIZED = () =>
   void navigateTo(loginPathWithNext(), { replace: true });
 /** Pax8 writes are MFA-gated server-side; a 403 "MFA required" should read as a
@@ -104,13 +70,24 @@ function isMfaError(err: unknown): boolean {
   );
 }
 
-const SUBSCRIPTIONS_PER_PAGE = 50;
+/** Takes the search, order and page of both lists out of the address. */
+function forgetListViews(): void {
+  const [key, ...params] = window.location.hash.replace(/^#/, "").split("&");
+  const kept = params.filter((param) => !/^(companies|subscriptions)\./.test(param));
+  if (kept.length !== params.length) {
+    replaceUrl(`${window.location.pathname}${window.location.search}#${[key, ...kept].join("&")}`);
+  }
+}
 
 export default function Pax8Integration() {
   const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [integration, setIntegration] = useState<Pax8Integration | null>(null);
+  // Set while Pax8 is disconnected but was connected before.
+  const [kept, setKept] = useState<Pax8KeptSoFar | null>(null);
+  // Counts what this page did to the connection: a read from before is dropped.
+  const connectionRef = useRef(0);
 
   // Config form
   const [name, setName] = useState("Pax8");
@@ -128,16 +105,15 @@ export default function Pax8Integration() {
 
   // Companies + subscriptions
   const [companies, setCompanies] = useState<Pax8Company[]>([]);
-  const [subscriptions, setSubscriptions] = useState<Pax8Subscription[]>([]);
-  const [subsSearch, setSubsSearch] = useState("");
-  const [subsLoading, setSubsLoading] = useState(false);
-  const [subsError, setSubsError] = useState<LoadError | null>(null);
-  // What the rows on screen are the answer to; null before the first one.
-  const [subsAnswer, setSubsAnswer] = useState<{ page: number; search: string; total: number } | null>(null);
-  const subsQueryRef = useRef({ page: 1, search: "" });
-  const subsSeq = useRef(0);
+  const [companiesRead, setCompaniesRead] = useState(false);
+  const [companiesError, setCompaniesError] = useState<LoadError | null>(null);
+  const [companiesLoading, setCompaniesLoading] = useState(false);
+  // The newest read of the companies: an older answer is dropped.
+  const companiesSeq = useRef(0);
+  // A change makes the list of subscriptions read its page again.
+  const [subscriptionsToken, setSubscriptionsToken] = useState(0);
   const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
-  const [mappingCompanyId, setMappingCompanyId] = useState<string | null>(null);
+  const [mappingCompanyIds, setMappingCompanyIds] = useState<ReadonlySet<string>>(new Set());
   const [linkingSub, setLinkingSub] = useState<Pax8Subscription | null>(null);
   const [summary, setSummary] = useState<Pax8MappingSummary | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -160,6 +136,7 @@ export default function Pax8Integration() {
       (clientId.trim().length > 0 && clientSecret.trim().length > 0));
 
   const fetchIntegration = useCallback(async () => {
+    const connection = connectionRef.current;
     const res = await fetchWithAuth("/pax8/integration");
     if (res.status === 401) {
       UNAUTHORIZED();
@@ -168,78 +145,61 @@ export default function Pax8Integration() {
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
-        `Failed to load Pax8 integration (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
+        t("pax8Integration.failedToLoadStatus", {
+          status: res.status,
+          reason: String((json as Record<string, unknown>).error ?? res.statusText),
+        }),
       );
     }
-    const data = (json as { data: Pax8Integration | null }).data;
+    if (connection !== connectionRef.current) return null;
+    const { data, disconnected } = json as { data: Pax8Integration | null; disconnected?: Pax8Kept };
     setIntegration(data);
+    setKept(data ? null : (disconnected ?? null));
     if (data) setName(data.name);
+    // The form goes on with the name from before, unless another was typed.
+    else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
     return data;
   }, []);
 
-  /** One page of the partner's subscriptions, whatever organization is selected. False = the read failed. */
-  const loadSubscriptions = useCallback(async (page = subsQueryRef.current.page, search = subsQueryRef.current.search): Promise<boolean> => {
-    const seq = ++subsSeq.current;
-    subsQueryRef.current = { page, search };
-    setSubsLoading(true);
+  const reloadSubscriptions = useCallback(() => setSubscriptionsToken((token) => token + 1), []);
+
+  /** Null: the companies could not be read. */
+  const fetchCompanies = useCallback(async (): Promise<Pax8Company[] | null> => {
+    const connection = connectionRef.current;
+    const seq = ++companiesSeq.current;
+    let loaded: Pax8Company[] | null = null;
+    let loadedSummary: Pax8MappingSummary | null = null;
     let error: LoadError | null = null;
+    setCompaniesLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: String(SUBSCRIPTIONS_PER_PAGE) });
-      if (search) params.set("search", search);
-      const res = await fetchWithAuth(`/pax8/subscriptions?${params}`, { skipOrgIdInjection: true });
-      const json = (await res.json().catch(() => null)) as {
-        data?: Pax8Subscription[];
-        pagination?: { total?: number };
-      } | null;
-      if (seq !== subsSeq.current) return true;
-      if (res.ok && Array.isArray(json?.data)) {
-        setSubscriptions(json.data);
-        setSubsAnswer({ page, search, total: json.pagination?.total ?? json.data.length });
+      const res = await fetchWithAuth("/pax8/companies");
+      const body = (await res.json().catch(() => null)) as { data?: Pax8Company[]; summary?: Pax8MappingSummary } | null;
+      if (res.ok && body) {
+        loaded = body.data ?? [];
+        loadedSummary = body.summary ?? null;
       } else {
-        error = loadErrorFromStatus(res.ok ? 500 : res.status, json);
+        error = loadErrorFromStatus(res.ok ? 500 : res.status, body);
       }
     } catch (err) {
-      if (seq !== subsSeq.current) return true;
       error = loadErrorFromThrown(err);
     }
-    setSubsError(error);
-    setSubsLoading(false);
-    return error === null;
+    if (connection !== connectionRef.current) return null;
+    if (seq !== companiesSeq.current) return loaded;
+    setCompaniesLoading(false);
+    setCompaniesRead(loaded !== null);
+    setCompaniesError(error);
+    if (loaded) {
+      setCompanies(loaded);
+      setSummary(loadedSummary);
+    }
+    return loaded;
   }, []);
 
-  const reloadSubscriptions = useCallback(async () => {
-    if (await loadSubscriptions()) return;
-    // The mutation already toasted success; its row may be out of date.
-    showToast({
-      type: "error",
-      message: t("pax8Integration.subscriptionsListCouldNotBeRefreshedItMay"),
-    });
-  }, [loadSubscriptions, t]);
-
-  // The search runs on the server, over every page, once typing pauses.
-  useEffect(() => {
-    const search = subsSearch.trim();
-    if (search === subsQueryRef.current.search) return;
-    const timer = window.setTimeout(() => void loadSubscriptions(1, search), 300);
-    return () => window.clearTimeout(timer);
-  }, [subsSearch, loadSubscriptions]);
-
   const fetchCompaniesAndSubs = useCallback(async () => {
-    const [companiesRes] = await Promise.all([
-      fetchWithAuth("/pax8/companies"),
-      loadSubscriptions(),
-    ]);
-    const companiesJson = await companiesRes.json().catch(() => ({}));
-    let loadedCompanies: Pax8Company[] | null = null;
-    if (companiesRes.ok) {
-      const body = companiesJson as {
-        data?: Pax8Company[];
-        summary?: Pax8MappingSummary;
-      };
-      loadedCompanies = body.data ?? [];
-      setCompanies(loadedCompanies);
-      setSummary(body.summary ?? null);
-    }
+    const connection = connectionRef.current;
+    reloadSubscriptions();
+    const loadedCompanies = await fetchCompanies();
+    if (connection !== connectionRef.current) return loadedCompanies;
     try {
       const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
       setOrgOptions(orgs);
@@ -247,19 +207,14 @@ export default function Pax8Integration() {
       // Preserve prior behavior: a failed org fetch leaves orgOptions as-is.
     }
     return loadedCompanies;
-  }, [loadSubscriptions]);
+  }, [fetchCompanies, reloadSubscriptions]);
 
   /**
    * Re-read companies after a mutation that already succeeded. A failed or
    * non-OK refresh must never surface as a failed mutation: warn instead.
    */
   const refreshAfterMutation = useCallback(async () => {
-    let loaded: Pax8Company[] | null = null;
-    try {
-      loaded = await fetchCompaniesAndSubs();
-    } catch {
-      loaded = null;
-    }
+    const loaded = await fetchCompaniesAndSubs();
     if (loaded === null) {
       showToast({
         type: "warning",
@@ -318,7 +273,9 @@ export default function Pax8Integration() {
           : t("pax8Integration.integrationConnected"),
         onUnauthorized: UNAUTHORIZED,
       });
+      connectionRef.current += 1;
       setIntegration(result);
+      setKept(null);
       setName(result.name);
       setClientId("");
       setClientSecret("");
@@ -433,6 +390,48 @@ export default function Pax8Integration() {
     }
   }, [integration, companies, fetchIntegration, fetchCompaniesAndSubs]);
 
+  const mappedCustomers = useMemo(
+    () => (companiesRead
+      ? new Set(companies.flatMap((c) => (c.mappedOrgId && !c.ignored ? [c.mappedOrgId] : []))).size
+      : null),
+    [companies, companiesRead],
+  );
+
+  /** Back to the form to connect. What was typed stays; what belongs to the connection goes. */
+  const handleDisconnected = useCallback(() => {
+    connectionRef.current += 1;
+    syncAbortRef.current?.abort();
+    syncAbortRef.current = null;
+    setSyncing(false);
+    setNewSinceSync(0);
+    setTestResult(null);
+    setLoadError(null);
+    setReviewOpen(false);
+    setLinkingSub(null);
+    setIntegration(null);
+    setCompanies([]);
+    setCompaniesRead(false);
+    setSummary(null);
+    setCompaniesError(null);
+    setCompaniesLoading(false);
+    forgetListViews();
+    setKept({ mappedOrganizations: mappedCustomers, linkedSubscriptions: null });
+    // The server's own numbers; without them the note stays as it is.
+    fetchIntegration().catch((err) => console.warn("[pax8] could not read what was kept:", err));
+  }, [mappedCustomers, fetchIntegration]);
+
+  /** The answer to a disconnect got lost: shows it if it happened, else leaves the page alone. */
+  const checkDisconnected = useCallback(async () => {
+    try {
+      const res = await fetchWithAuth("/pax8/integration");
+      if (!res.ok) return;
+      const json = (await res.json()) as { data?: Pax8Integration | null };
+      if (json.data === null) handleDisconnected();
+    } catch {
+      // Still no answer. The failed disconnect was already reported.
+    }
+  }, [handleDisconnected]);
+
   const mapCompany = useCallback(
     async (
       company: Pax8Company,
@@ -440,7 +439,8 @@ export default function Pax8Integration() {
       source?: "manual" | "suggestion",
     ) => {
       if (!integration) return;
-      setMappingCompanyId(company.pax8CompanyId);
+      const savingEnds = () => setMappingCompanyIds((ids) => new Set([...ids].filter((id) => id !== company.pax8CompanyId)));
+      setMappingCompanyIds((ids) => new Set([...ids, company.pax8CompanyId]));
       try {
         await runAction({
           request: () =>
@@ -461,7 +461,7 @@ export default function Pax8Integration() {
         });
       } catch (err) {
         handleActionError(err, t("pax8Integration.failedToMapThePax8Company"));
-        setMappingCompanyId(null);
+        savingEnds();
         return;
       }
       // Re-read: the server decides the row's final shape (mappedOrgId,
@@ -469,7 +469,7 @@ export default function Pax8Integration() {
       try {
         await refreshAfterMutation();
       } finally {
-        setMappingCompanyId(null);
+        savingEnds();
       }
     },
     [integration, refreshAfterMutation],
@@ -479,53 +479,6 @@ export default function Pax8Integration() {
     () => buildReviewLists(companies),
     [companies],
   );
-
-  /** Ambiguous rows only offer their candidates; a currently mapped org stays selectable. */
-  const optionsFor = (company: Pax8Company): OrgOption[] => {
-    const s = company.suggestion;
-    if (!s || s.status !== "ambiguous") return orgOptions;
-    const allowed = new Set(s.candidates.map((c) => c.orgId));
-    if (company.mappedOrgId) allowed.add(company.mappedOrgId);
-    return orgOptions.filter((o) => allowed.has(o.id));
-  };
-
-  const renderChip = (company: Pax8Company) => {
-    const s = company.suggestion;
-    if (!s || company.mappedOrgId) return null;
-    const testId = `pax8-company-suggestion-${company.pax8CompanyId}`;
-    const detail = t("externalMatch.matchedOn", { key: s.matchKey });
-    return (
-      <div className="mb-1">
-        {s.status === "match" && (
-          <SuggestionChip
-            testId={testId}
-            label={t("externalMatch.suggested", { target: s.orgName })}
-            detail={detail}
-            disabled={mappingCompanyId === company.pax8CompanyId}
-            onAccept={() => void mapCompany(company, s.orgId, "suggestion")}
-          />
-        )}
-        {s.status === "ambiguous" && (
-          <SuggestionChip
-            testId={testId}
-            label={t("externalMatch.possibleMatches", { count: s.candidates.length })}
-            detail={detail}
-          />
-        )}
-        {s.status === "contested" && (
-          <SuggestionChip
-            testId={testId}
-            label={t("externalMatch.alsoMatches", {
-              names: s.contestedWith
-                .map((w) => w.pax8CompanyName ?? w.pax8CompanyId)
-                .join(", "),
-            })}
-            detail={detail}
-          />
-        )}
-      </div>
-    );
-  };
 
   const confirmBulk = useCallback(
     async (keys: string[]) => {
@@ -595,7 +548,7 @@ export default function Pax8Integration() {
           successMessage: t("pax8Integration.subscriptionUnlinked"),
           onUnauthorized: UNAUTHORIZED,
         });
-        void reloadSubscriptions();
+        reloadSubscriptions();
       } catch (err) {
         if (isMfaError(err)) {
           showToast({
@@ -634,7 +587,7 @@ export default function Pax8Integration() {
             : t("pax8Integration.observationsResumed"),
           onUnauthorized: UNAUTHORIZED,
         });
-        void reloadSubscriptions();
+        reloadSubscriptions();
       } catch (err) {
         if (isMfaError(err)) {
           showToast({
@@ -753,6 +706,7 @@ export default function Pax8Integration() {
         <p className="mb-4 text-sm text-muted-foreground">
           {t("pax8Integration.enterYourPax8OAuthClientCredentialsSecretsAre")}
         </p>
+        {!isConfigured && kept && <Pax8DisconnectedNotice kept={kept} />}
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
@@ -919,6 +873,12 @@ export default function Pax8Integration() {
                 )}
                 {t("pax8Integration.syncNow")}
               </button>
+              <Pax8DisconnectButton
+                mappedCustomers={mappedCustomers}
+                disabled={saving || testing}
+                onDisconnected={handleDisconnected}
+                onUncertain={checkDisconnected}
+              />
             </>
           )}
           {testResult && (
@@ -983,7 +943,6 @@ export default function Pax8Integration() {
       {isConfigured && (
         <div
           className="rounded-xl border bg-card p-6 shadow-xs"
-          data-testid="pax8-companies"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">
@@ -1044,72 +1003,26 @@ export default function Pax8Integration() {
             onClose={() => setReviewOpen(false)}
             testIdPrefix="pax8"
           />
-          {companies.length === 0 ? (
-            <p
-              className="text-sm text-muted-foreground"
-              data-testid="pax8-companies-empty"
-            >
-              {t("pax8Integration.noPax8CompaniesYetRunASyncTo")}
-            </p>
-          ) : (
-            <table
-              className="min-w-full divide-y text-sm"
-              data-testid="pax8-companies-table"
-            >
-              <thead>
-                <tr className="text-left text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.pax8Company")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("common:labels.status")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.breezeOrganization")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {companies.map((company) => (
-                  <tr
-                    key={company.pax8CompanyId}
-                    data-testid={`pax8-company-${company.pax8CompanyId}`}
-                  >
-                    <td className="px-3 py-2">
-                      <div className="font-medium">
-                        {company.pax8CompanyName ?? company.pax8CompanyId}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">
-                      {company.status ?? "—"}
-                    </td>
-                    <td className="px-3 py-2">
-                      {renderChip(company)}
-                      <select
-                        value={company.mappedOrgId ?? ""}
-                        disabled={mappingCompanyId === company.pax8CompanyId}
-                        onChange={(e) =>
-                          void mapCompany(company, e.target.value || null)
-                        }
-                        className="h-9 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                        data-testid={`pax8-company-map-${company.pax8CompanyId}`}
-                        aria-label={`Map ${company.pax8CompanyName ?? company.pax8CompanyId} to a Breeze organization`}
-                      >
-                        <option value="">
-                          {t("pax8Integration.unmapped")}
-                        </option>
-                        {optionsFor(company).map((org) => (
-                          <option key={org.id} value={org.id}>
-                            {org.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <StateRegion label={t("pax8Integration.companyMapping")} className="space-y-4">
+            {companiesError && companies.length > 0 && (
+              <ReadFailed
+                variant="warning"
+                message={t("pax8Integration.companiesRefreshFailed")}
+                retrying={companiesLoading}
+                onRetry={async () => { await fetchCompanies(); }}
+                testId="pax8-companies-refresh-failed"
+              />
+            )}
+            <Pax8CompanyList
+              companies={companies}
+              loading={companiesLoading && companies.length === 0}
+              error={companies.length === 0 ? companiesError : null}
+              onRetry={() => void fetchCompanies()}
+              organizations={orgOptions}
+              savingIds={mappingCompanyIds}
+              onMap={mapCompany}
+            />
+          </StateRegion>
         </div>
       )}
 
@@ -1117,7 +1030,6 @@ export default function Pax8Integration() {
       {isConfigured && (
         <div
           className="rounded-xl border bg-card p-6 shadow-xs"
-          data-testid="pax8-subscriptions"
         >
           <h2 className="text-lg font-semibold">
             {t("pax8Integration.subscriptions")}
@@ -1127,157 +1039,13 @@ export default function Pax8Integration() {
               "pax8Integration.subscriptionObservationDescription",
             )}
           </p>
-          <StateRegion label={t("pax8Integration.subscriptions")}>
-          {(subsAnswer?.total || subsSearch || subsAnswer?.search) ? (
-            <input
-              type="search"
-              value={subsSearch}
-              onChange={(event) => setSubsSearch(event.target.value)}
-              placeholder={t("pax8Integration.searchSubscriptions")}
-              aria-label={t("pax8Integration.searchSubscriptions")}
-              data-testid="pax8-subscriptions-search"
-              className="mb-4 h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
-          ) : null}
-          {subsError ? (
-            <ErrorState
-              title={t("pax8Integration.subscriptionsLoadFailed")}
-              message={subsError.message}
-              busy={subsLoading}
-              onRetry={subsError.retryable ? () => void loadSubscriptions() : undefined}
-              testId="pax8-subscriptions-error"
-            />
-          ) : !subsAnswer ? (
-            <LoadingState layout="rows" columns={5} rows={5} testId="pax8-subscriptions-loading" />
-          ) : subscriptions.length === 0 && subsAnswer.search ? (
-            <NoMatchState
-              object={t("pax8Integration.subscriptions")}
-              onClearFilters={() => setSubsSearch("")}
-              testId="pax8-subscriptions-no-match"
-            />
-          ) : subscriptions.length === 0 && subsAnswer.total === 0 ? (
-            <p
-              className="text-sm text-muted-foreground"
-              data-testid="pax8-subscriptions-empty"
-            >
-              {t("pax8Integration.noSubscriptionsYetRunASyncToPull")}
-            </p>
-          ) : (
-            <table
-              className="min-w-full divide-y text-sm"
-              data-testid="pax8-subscriptions-table"
-            >
-              <thead>
-                <tr className="text-left text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.product")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.company")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.qty")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.unitCost")}
-                  </th>
-                  <th className="px-3 py-2 font-medium">
-                    {t("pax8Integration.statusActions")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {subscriptions.map((sub) => (
-                  <tr key={sub.id} data-testid={`pax8-subscription-${sub.id}`}>
-                    <td className="px-3 py-2">
-                      <div className="font-medium">
-                        {sub.productName ??
-                          sub.productId ??
-                          sub.pax8SubscriptionId}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {sub.vendorName ?? ""}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">
-                      {sub.pax8CompanyName ?? sub.pax8CompanyId ?? "—"}
-                    </td>
-                    <td className="px-3 py-2">{sub.quantity ?? "—"}</td>
-                    <td className="px-3 py-2">
-                      {sub.unitCost
-                        ? `${sub.currencyCode ?? "USD"} ${sub.unitCost}`
-                        : "—"}
-                    </td>
-                    <td className="px-3 py-2">
-                      {sub.orgId == null ? (
-                        <span className="text-xs text-muted-foreground">
-                          {t("pax8Integration.mapCompanyFirst")}
-                        </span>
-                      ) : sub.contractLineId ? (
-                        <div className="flex flex-wrap gap-2">
-                          <span className="inline-flex items-center gap-1 text-xs text-emerald-600">
-                            {sub.syncEnabled
-                              ? t("pax8Integration.observingQuantity")
-                              : t("pax8Integration.observationPaused")}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setLinkingSub(sub)}
-                            data-testid={`pax8-subscription-change-${sub.id}`}
-                            className="text-xs underline hover:text-foreground"
-                          >
-                            {t("pax8Integration.changeLink")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void toggleSync(sub)}
-                            data-testid={`pax8-subscription-togglesync-${sub.id}`}
-                            className="text-xs underline hover:text-foreground"
-                          >
-                            {sub.syncEnabled
-                              ? t("pax8Integration.pauseObservations")
-                              : t("pax8Integration.resumeObservations")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void unlinkSubscription(sub)}
-                            data-testid={`pax8-subscription-unlink-${sub.id}`}
-                            className="text-xs underline text-destructive hover:opacity-80"
-                          >
-                            {t("pax8Integration.unlink")}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setLinkingSub(sub)}
-                          data-testid={`pax8-subscription-link-${sub.id}`}
-                          className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-                        >
-                          {t("pax8Integration.linkForObservation")}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {!subsError && subsAnswer && subsAnswer.total > SUBSCRIPTIONS_PER_PAGE && (
-            <div className="mt-4">
-              <ListPager
-                page={subsAnswer.page}
-                pageSize={SUBSCRIPTIONS_PER_PAGE}
-                pageSizes={[SUBSCRIPTIONS_PER_PAGE]}
-                total={subsAnswer.total}
-                pageRowCount={subscriptions.length}
-                onPageChange={(page) => void loadSubscriptions(page)}
-                onPageSizeChange={() => undefined}
-                testId="pax8-subscriptions-pager"
-              />
-            </div>
-          )}
-          </StateRegion>
+          <Pax8SubscriptionList
+            refreshToken={subscriptionsToken}
+            organizations={orgOptions}
+            onLink={setLinkingSub}
+            onToggle={toggleSync}
+            onUnlink={unlinkSubscription}
+          />
           {linkingSub && integration && linkingSub.orgId && (
             <LinkSubscriptionPicker
               key={linkingSub.id}
@@ -1291,7 +1059,7 @@ export default function Pax8Integration() {
               }}
               onDone={() => {
                 setLinkingSub(null);
-                void reloadSubscriptions();
+                reloadSubscriptions();
               }}
               onCancel={() => setLinkingSub(null)}
             />

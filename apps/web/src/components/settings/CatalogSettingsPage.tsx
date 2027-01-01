@@ -1,12 +1,15 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useJwtClaims } from '../../lib/authScope';
+import { usePageHistory } from '../../lib/usePageHistory';
 import { PageHeader } from '../shared/PageHeader';
 import CatalogItemsTab from './CatalogItemsTab';
 import CatalogDefaultsCard from './CatalogDefaultsCard';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 export default function CatalogSettingsPage() {
+  // The catalog's list keeps its search, filter, order and page in the address.
+  usePageHistory();
   const { t } = useTranslation('settings');
   // Catalog routes enforce requireScope('partner','system') server-side. Gate
   // the page client-side so org-scope users get a clear "partner accounts only"

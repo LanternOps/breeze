@@ -26,6 +26,15 @@ describe('summarizeToolInputForAudit (#6268)', () => {
     expect(summarizeToolInputForAudit('ioc_hunt', { action: 'sweep_status', sweepId: 's-1' })).toEqual({ action: 'sweep_status', sweepId: 's-1' });
   });
 
+  it('replaces the note of a fleet finding with whether one was given', () => {
+    const input = { action: 'dismiss', findingId: 'f-1', notes: 'on HIDDEN-HOST only' };
+    expect(summarizeToolInputForAudit('manage_fleet_findings', input))
+      .toEqual({ action: 'dismiss', findingId: 'f-1', noteProvided: true });
+    expect(summarizeToolInputForAudit('manage_fleet_findings', { action: 'reopen', findingId: 'f-1' }))
+      .toEqual({ action: 'reopen', findingId: 'f-1', noteProvided: false });
+    expect(input.notes).toBe('on HIDDEN-HOST only');
+  });
+
   it('is the identity for every other tool', () => {
     const input = { action: 'scan', deviceId: 'd-1', iocs: [{ kind: 'md5', value: MD5 }] };
     expect(summarizeToolInputForAudit('security_scan', input)).toBe(input);

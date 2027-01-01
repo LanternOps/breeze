@@ -159,6 +159,7 @@ type seedScaleResult struct {
 	HeapLimitBytes, RSSLimitBytes                                 uint64
 	ManifestLimitBytes                                            int64
 	HeapPassed, RSSPassed, ManifestPassed                         bool
+	seedScaleManifest
 }
 
 func (r seedScaleResult) uploads() int { return r.Files - r.BaseFiles*r.UnchangedPercent/100 }
@@ -190,7 +191,7 @@ func (r *seedScaleResult) withinBudget() bool {
 	if growth := r.AfterBaseDecode.HeapBytes; growth > r.AfterWalk.HeapBytes {
 		r.BaseManifestShare = float64(growth-r.AfterWalk.HeapBytes) / float64(r.PeakHeapBytes)
 	}
-	// Use the 2M budget until 5M. Report the 5M manifest ceiling at every size.
+	// Use the 2M budget until 5M.
 	r.HeapLimitBytes, r.RSSLimitBytes = 1<<30, 1536<<20
 	if r.Files >= 5_000_000 {
 		r.HeapLimitBytes, r.RSSLimitBytes = 2<<30, 3<<30
@@ -199,6 +200,10 @@ func (r *seedScaleResult) withinBudget() bool {
 	r.HeapPassed = r.PeakHeapBytes <= r.HeapLimitBytes
 	r.RSSPassed = r.PeakRSSBytes <= r.RSSLimitBytes
 	r.ManifestPassed = r.ManifestBytes <= r.ManifestLimitBytes
+	if r.Segmented {
+		// No object may be larger than a reader accepts, whatever the total.
+		r.ManifestPassed = r.seedScaleManifest.passed()
+	}
 	for _, phase := range r.phases() {
 		phase.HeapPassed = phase.PeakHeapBytes <= r.HeapLimitBytes
 		phase.RSSPassed = phase.PeakRSSBytes <= r.RSSLimitBytes
@@ -207,10 +212,7 @@ func (r *seedScaleResult) withinBudget() bool {
 	return r.MemoryPassed
 }
 
-func (r seedScaleResult) passed() bool {
-	// Only the 5 M single-object manifest criterion waits for W08b2.
-	return r.MemoryPassed && (r.ManifestPassed || r.Files == 5_000_000)
-}
+func (r seedScaleResult) passed() bool { return r.MemoryPassed && r.ManifestPassed }
 
 func TestSeedScaleVerdicts(t *testing.T) {
 	for _, n := range []int{20_000, 2_000_000, 4_999_999, 5_000_000} {
@@ -219,8 +221,8 @@ func TestSeedScaleVerdicts(t *testing.T) {
 			t.Errorf("%d files accepted over memory limit", n)
 		}
 		r.MemoryPassed, r.ManifestPassed = true, false
-		if r.passed() != (n == 5_000_000) {
-			t.Errorf("%d files: wrong manifest verdict", n)
+		if r.passed() {
+			t.Errorf("%d files accepted with an unreadable manifest", n)
 		}
 		r.ManifestPassed = true
 		if !r.passed() {
@@ -254,13 +256,16 @@ const seedScaleCommand = "BREEZE_BACKUP_ACCEPTANCE=1 go test -count=1 -v -run '^
 
 // BREEZE_BACKUP_ACCEPTANCE_PASS=streaming (default), legacy or seed.
 // Seed uses one fresh process per slice, sharing the size's timeout equally.
-// BREEZE_BACKUP_ACCEPTANCE_VARIANT=standard (default), resumed,
+// BREEZE_BACKUP_ACCEPTANCE_VARIANT=standard (default), resumed, shadow-paths,
 // unique-descriptor, or nearly-full-disk (streaming preflight only).
+// BREEZE_BACKUP_ACCEPTANCE_SEGMENTS=off runs without the segmented manifest.
+// The gzip ratio of the generated names is far better than that of real ones:
+// TestManifestSegmentRatio measures that.
 // From agent/, allow more than the sum of all child timeouts (default 2 x 3h):
 // BREEZE_BACKUP_ACCEPTANCE=1 go test -count=1 -v -run '^TestSeedScale$' -timeout 7h ./internal/backup
 func TestSeedScale(t *testing.T) {
 	if os.Getenv("BREEZE_BACKUP_ACCEPTANCE") != "1" {
-		t.Skip("seed mode uses BREEZE_BACKUP_ACCEPTANCE_PASS=seed (5 M waits for W08b2); parent timeout must exceed total child timeouts; run " + seedScaleCommand)
+		t.Skip("seed mode uses BREEZE_BACKUP_ACCEPTANCE_PASS=seed; parent timeout must exceed total child timeouts; run " + seedScaleCommand)
 	}
 	raw, ok := os.LookupEnv("BREEZE_BACKUP_ACCEPTANCE_FILES")
 	if !ok {
@@ -301,9 +306,6 @@ func TestSeedScale(t *testing.T) {
 		}
 		var r seedScaleResult
 		if !t.Run(strconv.Itoa(count), func(t *testing.T) {
-			if seed && count >= 5_000_000 {
-				t.Skip("5 M seed waits for W08b2")
-			}
 			if seed && (count < 3 || percent != 0 || base != min(count, 2_000_000)) {
 				t.Fatal("seed requires >=3 files and generates its own bases")
 			}
@@ -325,9 +327,6 @@ func TestSeedScale(t *testing.T) {
 			}
 		}) {
 			return
-		}
-		if seed && count >= 5_000_000 {
-			continue
 		}
 		if r.Files == 0 {
 			t.Fatal("missing scale measurement")
@@ -391,7 +390,9 @@ func runSeedScaleChild(t *testing.T, count, base int, timeout time.Duration) see
 			r.Slices = append(r.Slices, s)
 			r.PeakHeapBytes = max(r.PeakHeapBytes, s.PeakHeapBytes)
 			r.PeakRSSBytes = max(r.PeakRSSBytes, s.PeakRSSBytes)
-			r.ManifestBytes = max(r.ManifestBytes, s.ManifestBytes)
+			if s.ManifestBytes >= r.ManifestBytes {
+				r.ManifestBytes, r.seedScaleManifest = s.ManifestBytes, s.seedScaleManifest
+			}
 		}
 		r.withinBudget()
 		return r
@@ -440,7 +441,11 @@ func measureSeedScale(t *testing.T, count, baseCount, percent int) seedScaleResu
 	}
 	// Long OS temporary prefixes set a lower bound. Use a short acceptance
 	// directory for a reproducible 40-byte absolute root.
-	root += strings.Repeat("x", max(0, 40-len(root)))
+	length := 40
+	if os.Getenv("BREEZE_BACKUP_ACCEPTANCE_VARIANT") == "shadow-paths" {
+		length = seedScaleShadowRoot
+	}
+	root += strings.Repeat("x", max(0, length-len(root)))
 	r := seedScaleResult{Files: count, BaseFiles: baseCount, RootLength: len(root), UnchangedPercent: percent,
 		Pass: os.Getenv("BREEZE_BACKUP_ACCEPTANCE_PASS"), Variant: os.Getenv("BREEZE_BACKUP_ACCEPTANCE_VARIANT")}
 	switch r.Pass {
@@ -453,7 +458,7 @@ func measureSeedScale(t *testing.T, count, baseCount, percent int) seedScaleResu
 	switch r.Variant {
 	case "":
 		r.Variant = "standard"
-	case "standard", "resumed", "unique-descriptor":
+	case "standard", "resumed", "unique-descriptor", "shadow-paths":
 	case "nearly-full-disk":
 		if r.Pass != "streaming" {
 			t.Fatal("nearly-full-disk needs a streaming workspace")
@@ -539,6 +544,7 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 		seedScaleJournal(t, root, p.SnapshotID(), r)
 	}
 	var stream streamRun
+	stream.result.limits = seedScaleLimits(t)
 	workspace := ""
 	if r.Pass == "streaming" {
 		workspace = seedScaleOpen(t, &stream)
@@ -560,6 +566,11 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 					files[i].sd = seedScaleDescriptor(i)
 				}
 			}
+			if r.Variant == "shadow-paths" {
+				for i := range files {
+					files[i].originalPath = seedScaleLivePath(files[i].snapshotPath)
+				}
+			}
 			return
 		}
 		stream.walk = newWalkSink(stream.workspace.Dir, 0)
@@ -569,14 +580,18 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 		if err := stream.walk.finish(); err != nil {
 			t.Fatal(err)
 		}
-		if r.Variant == "unique-descriptor" {
-			// Inject synthetic NTFS metadata after the real OS walk on every
-			// platform. The extra walk sort is charged to this variant only.
+		if r.Variant == "unique-descriptor" || r.Variant == "shadow-paths" {
+			// Inject synthetic NTFS metadata or live paths after the real OS walk on
+			// every platform. The extra walk sort is charged to these variants only.
 			raw := stream.walk
 			stream.walk = newWalkSink(stream.workspace.Dir, 0)
 			i := 0
 			err := raw.drain(func(f backupFile) error {
-				f.sd = seedScaleDescriptor(i)
+				if r.Variant == "shadow-paths" {
+					f.originalPath = seedScaleLivePath(f.snapshotPath)
+				} else {
+					f.sd = seedScaleDescriptor(i)
+				}
 				i++
 				return stream.walk.add(f)
 			})
@@ -641,7 +656,7 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 		}
 	})
 	r.Planned, r.PlanWindows = p.planned, p.windows
-	r.ManifestBytes = p.manifestBytes.Load()
+	r.ManifestBytes, r.seedScaleManifest = p.manifestBytes.Load(), p.manifest
 	r.AfterSnapshot.PeakManifestCopyBytes = p.copyBytes.Load()
 	if r.DiskFull {
 		return
