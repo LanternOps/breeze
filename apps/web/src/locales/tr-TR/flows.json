@@ -293,7 +293,7 @@
       "event": "Bir olay tarafından",
       "webhook": "Webhook ile",
       "mcp": "MCP ile",
-      "ai_agent": "Bir yapay zekâ aracısı tarafından"
+      "ai_agent": "Bir yapay zeka aracısı tarafından"
     },
     "columns": {
       "started": "Başlangıç",
@@ -369,9 +369,9 @@
       "egress_blocked": "Giden istek, çıkış politikası tarafından engellendi.",
       "http_status": "Dış API bir hata durumuyla yanıt verdi.",
       "notify_failed": "Bildirim gönderilemedi.",
-      "ai_budget_exhausted": "Kuruluşun yapay zekâ bütçesi tükendi.",
-      "ai_output_invalid": "Yapay zekâ sonucu beklenen biçimle eşleşmedi.",
-      "ai_token_cap_reached": "Çalıştırma yapay zekâ jeton sınırına ulaştı.",
+      "ai_budget_exhausted": "Kuruluşun yapay zeka bütçesi tükendi.",
+      "ai_output_invalid": "Yapay zeka sonucu beklenen biçimle eşleşmedi.",
+      "ai_token_cap_reached": "Çalıştırma yapay zeka belirteç sınırına ulaştı.",
       "targets_over_cap": "Adım, bu çalıştırmanın işlem yapabileceğinden fazla cihazı hedefledi.",
       "targets_unresolvable": "Adımın cihaz hedefi çözümlenemedi.",
       "alert_create_failed": "Uyarı oluşturulamadı.",
@@ -419,7 +419,7 @@
       "hide": "Ayrıntıları gizle",
       "loading": "Yükleniyor...",
       "loadFailed": "Adım ayrıntıları yüklenemedi.",
-      "pruned": "Ayrıntılar saklama ilkesi nedeniyle kaldırıldı.",
+      "pruned": "Ayrıntılar saklama politikası nedeniyle kaldırıldı.",
       "redacted": "Adım ayrıntıları erişiminizle görüntülenemiyor.",
       "aiUsage": "Yapay zeka: {{input}} giriş, {{output}} çıkış token'ı, {{cost}}",
       "costBelow": "{{amount}} altında",
@@ -621,11 +621,11 @@
       },
       "managed_row": {
         "title": "Breeze tarafından yönetiliyor",
-        "line": "Bu işin sahibi bir yapay zekâ aracısı veya bir izleyici; iş tek başına değil, sahibiyle birlikte taşınır."
+        "line": "Bu işin sahibi bir yapay zeka aracısı veya bir izleyici; iş tek başına değil, sahibiyle birlikte taşınır."
       },
       "policy_workflow": {
-        "title": "Bir ilke iş akışının parçası",
-        "line": "Yapılandırma ilkeleri bu işi çalıştırır; ilke iş akışları taşındığında o da taşınır."
+        "title": "Bir politika iş akışının parçası",
+        "line": "Yapılandırma politikaları bu işi çalıştırır; politika iş akışları taşındığında o da taşınır."
       },
       "already_retired": {
         "title": "Zaten kapatılmış",
@@ -633,7 +633,7 @@
       },
       "compliance_remediation_target": {
         "title": "Uyumluluk düzeltmesi için kullanılıyor",
-        "line": "Bir uyumluluk ilkesi cihazları düzeltmek için bu işi çalıştırır; şimdilik iş olarak kalır."
+        "line": "Bir uyumluluk politikası cihazları düzeltmek için bu işi çalıştırır; şimdilik iş olarak kalır."
       },
       "event_dispatch_not_durable": {
         "title": "Olay teslimi burada kalıcı değil",

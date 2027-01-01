@@ -3,7 +3,7 @@
     "shared": {
       "status": {
         "draft": "Taslak",
-        "active": "Aktif",
+        "active": "Etkin",
         "paused": "Duraklatıldı",
         "cancelled": "İptal edildi",
         "expired": "Süresi dolmuş"
@@ -110,7 +110,7 @@
         "outcomeLoadError": "Bu dönemin sonucu yüklenemedi."
       },
       "summary": {
-        "active": "Bu sözleşme aktiftir ve kendi ritmine göre faturalar oluşturacaktır.",
+        "active": "Bu sözleşme etkindir ve kendi ritmine göre faturalar oluşturacaktır.",
         "inactive": "Faturalar sözleşme etkinken oluşturulur."
       },
       "actions": {
@@ -361,9 +361,9 @@
       },
       "stats": {
         "estimatedMonthlyRecurring": "Tah. aylık yinelenen",
-        "activeContractCount": "{{count}} aktif sözleşmeler",
-        "activeContractCount_one": "{{count}} aktif sözleşme",
-        "activeContractCount_other": "{{count}} aktif sözleşmeler"
+        "activeContractCount": "{{count}} etkin sözleşmeler",
+        "activeContractCount_one": "{{count}} etkin sözleşme",
+        "activeContractCount_other": "{{count}} etkin sözleşmeler"
       },
       "empty": {
         "title": "Henüz sözleşme yok",
@@ -392,7 +392,7 @@
       },
       "cancelConfirm": {
         "title": "Sözleşmeleri iptal et",
-        "message": "Seçilen {{count}} sözleşme/sözleşmeler iptal edilsin mi? Aktif ve duraklatılmış sözleşmeler iptal edilecek; bu geri alınamaz.",
+        "message": "Seçilen {{count}} sözleşme/sözleşmeler iptal edilsin mi? Etkin ve duraklatılmış sözleşmeler iptal edilecek; bu geri alınamaz.",
         "confirm": "Sözleşmeleri iptal et"
       },
       "deleteConfirm": {
@@ -400,7 +400,7 @@
         "message": "{{count}} taslak sözleşmeler silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
         "message_one": "{{count}} taslak sözleşme silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
         "message_other": "{{count}} taslak sözleşmeler silinsin mi? Yalnızca taslaklar silinir{{untouched}}; bu geri alınamaz.",
-        "untouchedSuffix": "— seçiminizdeki tüm aktif veya duraklatılmış sözleşmelere dokunulmaz",
+        "untouchedSuffix": "— seçiminizdeki tüm etkin veya duraklatılmış sözleşmelere dokunulmaz",
         "confirm": "Taslakları sil"
       },
       "fromQuoteReady": "{{number}} kaynaklı · etkinleştirmeye hazır",
@@ -409,9 +409,9 @@
     "contractPax8Drawer": {
       "title": "Pax8 aboneliğini bağlayın",
       "subtitlePicked": "Bağlantı oluşturmak için bu sözleşmede bir satır seçin (veya bir satır oluşturun).",
-      "subtitleChoose": "Bu sözleşmeye eklemek için senkronize edilmiş bir abonelik seçin.",
+      "subtitleChoose": "Bu sözleşmeye eklemek için eşitlenmiş bir abonelik seçin.",
       "loadingSubscriptions": "Abonelikler yükleniyor…",
-      "empty": "Bu kuruluş için henüz hiçbir Pax8 aboneliği senkronize edilmedi. Bunları Entegrasyonlar → Pax8 altında senkronize edin.",
+      "empty": "Bu kuruluş için henüz hiçbir Pax8 aboneliği eşitlenmedi. Bunları Entegrasyonlar → Pax8 altında eşitleyin.",
       "subscriptionFallback": "Pax8 aboneliği",
       "quantity": "adet {{quantity}}",
       "priceEach": "{{currency}} {{price}}/adet",
@@ -474,7 +474,7 @@
         "modeClearHint": "Satırlar silinir ve yeni para biriminde elle yeniden eklenir. Herhangi bir satır manuel olduğunda zorunludur.",
         "modeReprice": "Katalog satırlarını yeniden fiyatlandır",
         "modeRepriceHint": "Her katalog satırı yeni para biriminin fiyat listesinden çözümlenir. Yalnızca tüm satırlar katalogdan geliyorsa mümkündür.",
-        "confirm": "Bunun aktif bir sözleşmeyi yeniden damgaladığını ve toplu olarak geri alınamayacağını anlıyorum.",
+        "confirm": "Bunun etkin bir sözleşmeyi yeniden damgaladığını ve toplu olarak geri alınamayacağını anlıyorum.",
         "submit": "Para birimini değiştir"
       },
       "blockers": {
@@ -502,7 +502,7 @@
       "object": "anlaşma şablonu",
       "search": "Şablonları ad, açıklama veya sahibe göre arayın",
       "allOrgs": "Tüm kuruluşlar",
-      "ownerOrg": "Organizasyon",
+      "ownerOrg": "Kuruluş",
       "noVersions": "Henüz sürüm yok",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Arşiv",
@@ -521,7 +521,7 @@
         "latestVersion": "En son sürüm"
       },
       "status": {
-        "active": "Aktif",
+        "active": "Etkin",
         "archived": "Arşivlendi"
       },
       "empty": {
@@ -538,7 +538,7 @@
         "allOrganizations": "Tüm kuruluşlar",
         "partnerWide": "İş ortağı çapında şablon",
         "thisOrgOnly": "Yalnızca bu kuruluş",
-        "organization": "Organizasyon",
+        "organization": "Kuruluş",
         "selectOrg": "Bir kuruluş seçin",
         "orgRequired": "Kuruluşa ait şablon için bir kuruluş seçin.",
         "nameRequired": "Bir şablon adı girin.",
@@ -554,7 +554,7 @@
         "signer": "İmzalayan",
         "signedAt": "İmzalandı",
         "quote": "Alıntı",
-        "organization": "Organizasyon"
+        "organization": "Kuruluş"
       },
       "download": "PDF'yi indir",
       "preparing": "Hazırlanıyor…",
@@ -813,9 +813,9 @@
     },
     "recordSigned": {
       "title": "İmzalı anlaşmayı kaydet",
-      "organization": "Organizasyon",
-      "organizationPlaceholder": "Bir organizasyon seçin",
-      "orgFallback": "bu organizasyon",
+      "organization": "Kuruluş",
+      "organizationPlaceholder": "Bir kuruluş seçin",
+      "orgFallback": "bu kuruluş",
       "template": "Anlaşma şablonu",
       "templatePlaceholder": "Bir anlaşma şablonu seçin",
       "templatesError": "Anlaşma şablonları yüklenemedi.",
@@ -846,7 +846,7 @@
     "requests": {
       "columns": {
         "template": "Şablon",
-        "organization": "Organizasyon",
+        "organization": "Kuruluş",
         "recipients": "Alıcılar",
         "sent": "Gönderildi",
         "expires": "Bitiş",
@@ -920,9 +920,9 @@
     "send": {
       "title": "İmzaya gönder",
       "contract": "Bir sözleşmeye bağla (isteğe bağlı)",
-      "contractsError": "Bu organizasyonun sözleşmeleri yüklenemedi. Anlaşmayı yine de gönderip daha sonra bir sözleşmeye bağlayabilirsiniz.",
+      "contractsError": "Bu kuruluşun sözleşmeleri yüklenemedi. Anlaşmayı yine de gönderip daha sonra bir sözleşmeye bağlayabilirsiniz.",
       "recipients": "Alıcılar",
-      "recipientsHelp": "E-posta adresleri; virgül veya yeni satırla ayırın. Organizasyonun fatura kişisiyle önceden doldurulur.",
+      "recipientsHelp": "E-posta adresleri; virgül veya yeni satırla ayırın. Kuruluşun fatura kişisiyle önceden doldurulur.",
       "recipientsRequired": "En az bir alıcı e-postası ekleyin.",
       "recipientsInvalid": "Bunlar geçerli e-posta adresleri gibi görünmüyor: {{emails}}",
       "recipientsTooMany": "En fazla 50 alıcı.",
@@ -1819,11 +1819,11 @@
       "source": "Kaynak",
       "sourceEcExpress": "EC Express (tam SKU / parça numarası)",
       "sourceNightly": "TD SYNNEX kataloğu (gecelik dosya)",
-      "syncedDaysAgo": "{{count}} gün önce senkronize edildi",
-      "syncedHoursAgo": "{{count}} saat önce senkronize edildi",
-      "syncedJustNow": "az önce senkronize edildi",
-      "syncedMinutesAgo": "{{count}} dakika önce senkronize edildi",
-      "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
+      "syncedDaysAgo": "{{count}} gün önce eşitlendi",
+      "syncedHoursAgo": "{{count}} saat önce eşitlendi",
+      "syncedJustNow": "az önce eşitlendi",
+      "syncedMinutesAgo": "{{count}} dakika önce eşitlendi",
+      "syncedUnknown": "eşitleme zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
       "warehouses": "Depolar: {{list}}",
       "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
@@ -2415,7 +2415,7 @@
       "contractDescription": "Bu fatura bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "error": "Fatura geçersiz kılınamadı.",
-      "reason": "Sebep",
+      "reason": "Neden",
       "reissue": "Yeni taslak olarak yeniden yayınlayın",
       "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden düzenlendi",
       "success": "Fatura geçersiz kılındı",
@@ -2545,7 +2545,7 @@
     "bulkVoid": {
       "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
-      "reason": "Sebep",
+      "reason": "Neden",
       "submit": "Faturaların geçersiz olması",
       "title": "Faturaların geçersiz olması"
     },
@@ -2633,13 +2633,13 @@
     },
     "currency": {
       "title": "Para birimi",
-      "description": "Bu organizasyon için yeni teklifler, faturalar, sözleşmeler, zaman kayıtları ve parçalar bu para birimiyle damgalanır. Hiçbir mevcut kayıt değiştirilmez.",
+      "description": "Bu kuruluş için yeni teklifler, faturalar, sözleşmeler, zaman kayıtları ve parçalar bu para birimiyle damgalanır. Hiçbir mevcut kayıt değiştirilmez.",
       "label": "Faturalama para birimi",
       "partnerDefault": "Devralınmaz: her kuruluş kendi faturalandırma para birimini korur. İş ortağı varsayılanı ({{currency}}) yalnızca bundan sonra oluşturulan kuruluşlara uygulanır.",
       "loading": "{{currency}} birimine geçişin neleri etkileyeceği kontrol ediliyor…",
       "error": "Bu değişikliğin etkisi okunamadı. Yeniden deneyin veya etkiyi görmeden para birimini değiştirin.",
       "panelTitle": "Faturalama para birimi {{currency}} olarak değiştirilsin mi?",
-      "none": "Bu organizasyonda başka bir para birimiyle damgalanmış hiçbir kayıt yok.",
+      "none": "Bu kuruluşta başka bir para birimiyle damgalanmış hiçbir kayıt yok.",
       "groupTitle": "{{currency}} ile damgalanmış",
       "counts": {
         "draftInvoices": "Taslak faturalar",
@@ -2656,9 +2656,9 @@
       "partsDetail": "{{ready}} faturaya hazır, {{nonBillable}} faturalanamaz",
       "amounts": "İşçilik {{labor}} · Parçalar {{parts}}",
       "warningsTitle": "Geçerliliğini yitirecek yapılandırma",
-      "warningRate": "Organizasyonun varsayılan saatlik ücreti {{currency}} cinsindendir ve yeni zaman kayıtlarına artık uygulanmayacak.",
+      "warningRate": "Kuruluşun varsayılan saatlik ücreti {{currency}} cinsindendir ve yeni zaman kayıtlarına artık uygulanmayacak.",
       "warningCategories": "Başka bir para birimindeki {{count}} talep kategorisi ücreti atlanacak.",
-      "warningOverrides": "Başka bir para birimindeki {{count}} organizasyon katalog fiyatı geçersiz kılması atlanacak.",
+      "warningOverrides": "Başka bir para birimindeki {{count}} kuruluş katalog fiyatı geçersiz kılması atlanacak.",
       "recovery": "Yukarıdaki {{currency}} kalemlerini faturalamak için {{currency}} cinsinden bir taslak oluşturun.",
       "rateLess": "{{count}} faturalanmamış zaman kaydında saat var ancak saatlik ücret yok. Bir ücret belirleyin — para birimi değişikliği bunları etkilemez.",
       "retention": "Yalnızca gelecekteki belgeler, zaman kayıtları ve parçalar değişir. Hiçbir tutar dönüştürülmez; mevcut taslaklar, sözleşmeler ve faturalanmamış kalemler damgalandıkları para birimini korur.",
@@ -2667,8 +2667,8 @@
       "confirm": "Para birimini değiştir",
       "changing": "Değiştiriliyor…",
       "cancel": "İptal",
-      "changeError": "Organizasyonun faturalama para birimi değiştirilemedi.",
-      "changeSuccess": "Organizasyonun faturalama para birimi güncellendi"
+      "changeError": "Kuruluşun faturalama para birimi değiştirilemedi.",
+      "changeSuccess": "Kuruluşun faturalama para birimi güncellendi"
     },
     "loadError": "Faturalandırma ayarları yüklenemedi.",
     "paymentsError": "Ödeme hatırlatmaları ve otomatik ödeme yüklenemedi veya bunlara erişiminiz yok. Bu sayfadaki diğer ayarlar yine de kaydedilebilir.",
@@ -2887,7 +2887,7 @@
       "markupHelp": "Her istek için Breeze'in USD maliyetine eklenir. 25, maliyet artı %25 faturalandırır. Yalnızca fiyat listesindeki modelleri faturalandırmak için boş bırakın.",
       "markupInvalid": "En fazla iki ondalık basamakla 0 ile 1000 arasında bir yüzde girin.",
       "priceListTitle": "Fiyat listesi",
-      "priceListHelp": "Fiyatlar milyon jeton başına {{currency}} cinsindendir. Listedeki bir model, marj yerine kendi fiyatını kullanır.",
+      "priceListHelp": "Fiyatlar milyon belirteç başına {{currency}} cinsindendir. Listedeki bir model, marj yerine kendi fiyatını kullanır.",
       "priceListEmpty": "Henüz model fiyatı yok.",
       "addRate": "Model fiyatı ekle",
       "removeRate": "Kaldır",

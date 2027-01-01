@@ -10,7 +10,7 @@
     "description": "Kararınız gerektiğinde yeni istekler burada görünür."
   },
   "requestedBy": "İsteyen: {{client}}",
-  "proposedByAgent": "{{agent}} tarafından önerildi (yapay zeka temsilcisi)",
+  "proposedByAgent": "{{agent}} tarafından önerildi (yapay zeka aracısı)",
   "targetDevice": "Hedef cihaz: <device/>",
   "removalDevices": {
     "heading_one": "{{org}} içinde {{count}} cihaz:",
@@ -104,7 +104,7 @@
   "errors": {
     "noApproverDevice": "Profilinizde bir onay cihazı kaydedip yeniden deneyin.",
     "notSoleApprover": "Bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
-    "siteCeiling": "Bu onay, organizasyon genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
+    "siteCeiling": "Bu onay, kuruluş genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
     "siteAccessDenied": "Erişiminiz bu isteğin sitesini kapsamıyor, bu nedenle başka bir onaylayıcı karar vermelidir.",
     "selfApprovalForbidden": "Bu isteği siz oluşturdunuz, bu nedenle başka bir onaylayıcı onaylamalıdır.",
     "mfaRequired": "Bu isteği onaylamak için ikinci faktör gerekir: çok faktörlü kimlik doğrulamayla açılmış bir oturum veya kimlik doğrulayıcı uygulamanızdaki bir kod. Kodu aşağıya girip yeniden onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
@@ -119,8 +119,8 @@
     "passwordThrottled": "Çok fazla şifre denendi. Birkaç dakika bekleyip yeniden deneyin.",
     "passwordUnavailable": "Şifreniz şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
     "batchMfaRequired": "Bu istekleri birlikte onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Her isteği kimlik doğrulayıcı uygulamanızdaki bir kodla ayrı ayrı onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
-    "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili organizasyonun değil, iş ortağından birinin onaylaması gerekir.",
-    "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
+    "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili kuruluşun değil, iş ortağından birinin onaylaması gerekir.",
+    "approverScopeRequired": "Bu onay, iş ortağının tüm kuruluşlarını etkiler; bu nedenle tüm kuruluşlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "verificationFailed": "Doğrulama iptal edildi veya başarısız oldu. Yeniden deneyin.",
     "alreadyDecided": "Bu isteğe zaten karar verildi veya isteğin süresi doldu.",
     "expired": "Bu istek, karar verilmeden önce sona erdi.",
@@ -211,18 +211,18 @@
     "recursive": "Tüm alt ağaç",
     "thisFolderOnly": "Bu klasör ve doğrudan içindeki dosyalar",
     "sensitiveHeading": "Açıkça istenen hassas depolar",
-    "noSensitive": "Tarayıcı parolaları ve çerezleri, kimlik bilgisi depoları, özel anahtarlar ve kayıtlı belirteçlerin bilinen konumları bu yolların içinde bile hariç tutulur. Bu sabit bir listedir; bu yollardaki diğer her şey okunabilir.",
+    "noSensitive": "Tarayıcı şifreleri ve çerezleri, kimlik bilgisi depoları, özel anahtarlar ve kayıtlı belirteçlerin bilinen konumları bu yolların içinde bile hariç tutulur. Bu sabit bir listedir; bu yollardaki diğer her şey okunabilir.",
     "opList": "listeleme",
     "opRead": "okuma",
     "classes": {
-      "browser_secrets": "Tarayıcı parolaları, çerezleri ve anahtarları",
+      "browser_secrets": "Tarayıcı şifreleri, çerezleri ve anahtarları",
       "credential_store": "İşletim sistemi kimlik bilgisi depoları",
       "private_keys": "Özel anahtarlar (SSH, GnuPG, TLS)",
       "session_tokens": "Kayıtlı oturum belirteçleri ve bulut kimlik bilgileri"
     }
   },
   "operatorPlan": {
-    "title": "Yapay zekâ görevi için plan",
+    "title": "Yapay zeka görevi için plan",
     "summary_one": "{{count}} etki, plan revizyonu {{revision}}",
     "summary_other": "{{count}} etki, plan revizyonu {{revision}}",
     "groupBreeze": "Breeze cihazları",

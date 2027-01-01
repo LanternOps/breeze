@@ -34,8 +34,8 @@
     "alertsDelivery": "Uyarılar – Teslimat",
     "alertsCorrelations": "Uyarı Korelasyonları",
     "alertsDetail": "Uyarı Ayrıntıları",
-    "alertsMonitors": "Uyarılar – Monitörler",
-    "alertsMonitorDetail": "Uyarılar – Monitör",
+    "alertsMonitors": "Uyarılar – İzleyiciler",
+    "alertsMonitorDetail": "Uyarılar – İzleyici",
     "alerts": "Uyarılar",
     "analytics": "Analitik",
     "approvals": "Eylem Onayları",
@@ -87,8 +87,8 @@
     "oauthConsent": "Erişimi yetkilendir",
     "oauthError": "Uygulama bağlantısı başarısız oldu",
     "onedrive": "OneDrive",
-    "organizations": "Organizasyonlar",
-    "organizationsDetail": "Organizasyon",
+    "organizations": "Kuruluşlar",
+    "organizationsDetail": "Kuruluş",
     "pam": "Ayrıcalıklı Erişim",
     "partner": "İş ortağına genel bakış",
     "patches": "Yamalar",
@@ -114,18 +114,18 @@
     "reportsSeriesEdit": "Çok Kuruluşlu Raporu Düzenle",
     "reportsTemplates": "Rapor Şablonları",
     "resetPassword": "Şifreyi Sıfırla",
-    "scriptsDetail": "Komut Dosyasını Düzenle",
-    "aiScriptProposal": "Komut dosyası önerisi",
+    "scriptsDetail": "Betiği Düzenle",
+    "aiScriptProposal": "Betik önerisi",
     "scriptsDetailExecutions": "Çalıştırma Geçmişi",
-    "scripts": "Komut Dosyaları",
-    "scriptsNew": "Yeni Komut Dosyası",
+    "scripts": "Betikler",
+    "scriptsNew": "Yeni Betik",
     "securityAdminAudit": "Yönetici Hesabı Denetimi",
     "securityAntivirus": "Antivirüs Kapsamı",
     "securityEdr": "EDR",
     "securityEncryption": "Şifreleme Durumu",
     "securityFirewall": "Güvenlik Duvarı Durumu",
     "security": "Güvenlik",
-    "securityPasswordPolicy": "Parola Politikası",
+    "securityPasswordPolicy": "Şifre Politikası",
     "securityRecommendations": "Güvenlik Önerileri",
     "securityScore": "Güvenlik Puanı",
     "securityTrends": "Güvenlik Eğilimleri",
@@ -146,9 +146,9 @@
     "settingsEnrollmentKeys": "Kayıt Anahtarları",
     "settings": "Ayarlar",
     "settingsOfficeAddinBindings": "Outlook Eklenti Bağlamaları",
-    "settingsOrganizationsDetail": "Organizasyon Ayarları",
-    "settingsOrganizationsDetailBilling": "Organizasyon Faturalandırması",
-    "settingsOrganizations": "Organizasyonlar",
+    "settingsOrganizationsDetail": "Kuruluş Ayarları",
+    "settingsOrganizationsDetailBilling": "Kuruluş Faturalandırması",
+    "settingsOrganizations": "Kuruluşlar",
     "settingsPartner": "Ortak Ayarları",
     "settingsPartnerServicePrincipals": "Hizmet Sorumluları",
     "settingsProfile": "Profil Ayarları",
@@ -186,8 +186,8 @@
     "wispThread": "Wisp konuşması",
     "wisp": "Wisp",
     "wispChat": "Breeze AI",
-    "aiTasks": "Yapay Zekâ Görevleri",
-    "aiTask": "Yapay zekâ görevi",
+    "aiTasks": "Yapay Zeka Görevleri",
+    "aiTask": "Yapay zeka görevi",
     "settingsAi": "Yapay zeka ayarları",
     "settingsFlowLimits": "Akış sınırları",
     "ticketsImport": "Biletleri İçe Aktar",
@@ -240,7 +240,7 @@
   },
   "settingsIndex": {
     "heading": "Ayarlar",
-    "description": "Hesaplar, faturalandırma, cihazlar, yapay zekâ ve entegrasyonlar: tüm ayar sayfaları, gruplanmış ve aranabilir.",
+    "description": "Hesaplar, faturalandırma, cihazlar, yapay zeka ve entegrasyonlar: tüm ayar sayfaları, gruplanmış ve aranabilir.",
     "cards": {
       "ticketing": {
         "title": "Bilet Yönetimi",
@@ -258,8 +258,8 @@
         "description": "Ödeme hatırlatmaları, otomatik ödeme ve kart ücretleri."
       },
       "organizations": {
-        "title": "Organizasyonlar",
-        "description": "Organizasyonları, sözleşmeleri ve hesap ayarlarını yönetin."
+        "title": "Kuruluşlar",
+        "description": "Kuruluşları, sözleşmeleri ve hesap ayarlarını yönetin."
       },
       "users": {
         "title": "Kullanıcılar",
@@ -310,7 +310,7 @@
       },
       "profile": {
         "title": "Profilim",
-        "description": "Adınız, parolanız, iki adımlı oturum açma, dil ve onay cihazlarınız."
+        "description": "Adınız, şifreniz, iki adımlı oturum açma, dil ve onay cihazlarınız."
       },
       "apiKeys": {
         "title": "API anahtarları",
@@ -329,22 +329,22 @@
         "description": "Wisp’in hatırladıklarını inceleyin, onaylayın ve geri çekin."
       },
       "aiAgents": {
-        "description": "Yapay zekâ ajanlarını açıp kapatın ve kendi başlarına neler yapabileceklerini belirleyin."
+        "description": "Yapay zeka aracılarını açıp kapatın ve kendi başlarına neler yapabileceklerini belirleyin."
       },
       "aiUsage": {
-        "description": "Kuruluşa göre yapay zekâ mesajları, token’lar ve maliyet."
+        "description": "Kuruluşa göre yapay zeka mesajları, token’lar ve maliyet."
       },
       "aiModels": {
-        "description": "Yapay zekâ sağlayıcılarını bağlayın, model fiyatlarını belirleyin ve varsayılan modeli seçin."
+        "description": "Yapay zeka sağlayıcılarını bağlayın, model fiyatlarını belirleyin ve varsayılan modeli seçin."
       },
       "aiScriptAuthoring": {
-        "description": "Yapay zekânın betik yazarken ve çalıştırırken neler yapabileceği."
+        "description": "Yapay zekanın betik yazarken ve çalıştırırken neler yapabileceği."
       },
       "toolSources": {
-        "description": "Yapay zekâ ajanlarının ve akışların kullanabileceği harici araçları bağlayın."
+        "description": "Yapay zeka aracılarının ve akışların kullanabileceği harici araçları bağlayın."
       },
       "knowledgeSources": {
-        "description": "Yapay zekânın soruları yanıtlamak için okuduğu belgeler ve web sayfaları."
+        "description": "Yapay zekanın soruları yanıtlamak için okuduğu belgeler ve web sayfaları."
       },
       "flowLimits": {
         "title": "Akış sınırları",
@@ -364,7 +364,7 @@
       "placeholder": "Ayarlarda ara…"
     },
     "noResults": "Aramanızla eşleşen ayar yok.",
-    "noResultsAi": "Aramanızla eşleşen yapay zekâ ayarı yok.",
+    "noResultsAi": "Aramanızla eşleşen yapay zeka ayarı yok.",
     "openAll": "Tüm ayarları aç"
   },
   "settingsBillingPage": {
@@ -376,9 +376,9 @@
     "description": "OAuth üzerinden iş ortağınızın verilerine erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
   },
   "settingsOrganizationBillingPage": {
-    "backLink": "← Organizasyon ayarları",
+    "backLink": "← Kuruluş ayarları",
     "heading": "Faturalandırma ayarları",
-    "description": "Bu organizasyonun faturalarında kullanılan vergi kimliği ve fatura adresi."
+    "description": "Bu kuruluşun faturalarında kullanılan vergi kimliği ve fatura adresi."
   },
   "alertsCorrelationsPage": {
     "description": "Gruplandırılmış uyarı olaylarını, paylaşılan kanıtları ve talep üzerine kök neden analizini (RCA) inceleyin."

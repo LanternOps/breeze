@@ -376,7 +376,7 @@
       "failed": "başarısız oldu"
     },
     "friendly": {
-      "orgNotAccessible": "Bu organizasyon ortağınızın bünyesinde mevcut değil.",
+      "orgNotAccessible": "Bu kuruluş ortağınızın bünyesinde mevcut değil.",
       "rowNotFound": "Bu gelen e-posta artık kullanılamıyor.",
       "rowAlreadyResolved": "Bu gelen e-posta zaten işlendi. Liste yenileniyor.",
       "noSender": "Bu e-postanın kullanılabilir bir gönderen adresi bulunmadığından destek talebi haline getirilemez. Reddedin veya bant dışı takip edin."
@@ -747,7 +747,7 @@
         "device_vulnerabilities": "Güvenlik açıkları: {{count}}",
         "organization_key_dates": "Önemli tarih hatırlatıcıları: {{count}}",
         "service_deliverable_occurrences": "Teslimat oluşumları: {{count}}",
-        "ai_operator_task_targets": "Yapay zekâ görevi hedefleri: {{count}}",
+        "ai_operator_task_targets": "Yapay zeka görevi hedefleri: {{count}}",
         "ticket_drafts": "Atılan taslaklar: {{count}}"
       },
       "droppedHeading": "Kaldırılan bağlantılar",
@@ -819,7 +819,7 @@
       "stepUpHint": "Göndermek için onaylayıcı cihazınızda onaylayın.",
       "stepUpNeedsDevice": "Yapay zeka asistanı olarak göndermek için bir onaylayıcı cihaz kurun veya Benim adıma gönder seçeneğini kullanın.",
       "pendingSent": "Onaylandı. Yanıt birazdan görünecek.",
-      "sentAsAi": "Yapay zekâ asistanı olarak gönderildi.",
+      "sentAsAi": "Yapay zeka asistanı olarak gönderildi.",
       "hold": {
         "reply_requester_unverified": "Talep sahibinin kimliği doğrulanmadı, bu nedenle bir teknisyen yanıtlamalı.",
         "reply_sensitive_topic": "Talep hassas bir konudan söz ediyor, bu nedenle bir teknisyen yanıtlamalı.",
@@ -1183,10 +1183,10 @@
         "failed": "Kişi onaylanamadı."
       },
       "assist": {
-        "account": "{{host}} üzerindeki {{name}} işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
-        "accountNoHost": "{{name}} işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
-        "accountNoName": "{{host}} üzerindeki bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
-        "accountUnknown": "Bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "account": "{{host}} üzerindeki {{name}} işletim sistemi hesabı, Breeze aracıyı tarafından doğrulandı.",
+        "accountNoHost": "{{name}} işletim sistemi hesabı, Breeze aracıyı tarafından doğrulandı.",
+        "accountNoName": "{{host}} üzerindeki bir işletim sistemi hesabı, Breeze aracıyı tarafından doğrulandı.",
+        "accountUnknown": "Bir işletim sistemi hesabı, Breeze aracıyı tarafından doğrulandı.",
         "notLinked": "Bir kişiyle ilişkilendirilmedi.",
         "contactHint": "En iyi ulaşma yolu: {{hint}}",
         "blocking": "Çalışamıyor",
@@ -1240,7 +1240,7 @@
         "confirmedBySomeone": "Onaylandı {{ago}}",
         "fromAlert": "Uyarıdan",
         "fromAssist": "Bu bilgisayarda Breeze Assist tarafından bağlandı.",
-        "unconfirmedAi": "Yapay zekâ seçti. Onaylanmadı.",
+        "unconfirmedAi": "Yapay zeka seçti. Onaylanmadı.",
         "unconfirmedApi": "Bir entegrasyon belirledi. Onaylanmadı.",
         "unconfirmedOther": "Onaylanmadı.",
         "confirm": "Cihazı onayla",
@@ -1265,21 +1265,21 @@
     }
   },
   "ticketWork": {
-    "title": "Yapay zekâ tanılaması",
+    "title": "Yapay zeka tanılaması",
     "diagnose": "Tanıla",
     "tryAgain": "Yeniden dene",
     "limitReached": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
     "refused": {
       "device_link_untrusted": "Önce bu talepteki cihazı doğrulayın.",
       "no_device": "Önce bu talebe bir cihaz bağlayın.",
-      "stage_disabled": "Yapay zekâ tanılaması bu organizasyon için açık değil.",
-      "agent_off": "Yardım masası aracısı bu organizasyon için kapalı.",
+      "stage_disabled": "Yapay zeka tanılaması bu kuruluş için açık değil.",
+      "agent_off": "Yardım masası aracısı bu kuruluş için kapalı.",
       "run_active": "Bir tanılama zaten çalışıyor.",
       "ticket_run_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
       "ticket_closed": "Bu talep çözüldü veya kapatıldı.",
       "ticket_work_run_active": "Bir tanılama zaten çalışıyor.",
       "ticket_work_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
-      "other": "Yapay zekâ tanılaması başlatılamadı."
+      "other": "Yapay zeka tanılaması başlatılamadı."
     }
   }
 }

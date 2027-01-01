@@ -77,7 +77,7 @@
     },
     "confirmCancel": {
       "title": "Bu tarama iptal edilsin mi?",
-      "message": "\"{{name}}\" taraması iptal edildi olarak işaretlenir ve henüz ulaşmamış sonuçlar kaydedilmez. Taramaya başlamış bir ajan taramayı yine de tamamlayabilir. Zaten bulunan varlıklar kalır.",
+      "message": "\"{{name}}\" taraması iptal edildi olarak işaretlenir ve henüz ulaşmamış sonuçlar kaydedilmez. Taramaya başlamış bir aracı taramayı yine de tamamlayabilir. Zaten bulunan varlıklar kalır.",
       "confirm": "Taramayı iptal et",
       "keep": "Taramaya devam et"
     },
@@ -185,8 +185,8 @@
       "agentLinksRemoved_other": "{{count}} aracı bağlantısı kaldırıldı",
       "monitorsReattached_one": "{{count}} izleyici yeniden bağlandı",
       "monitorsReattached_other": "{{count}} izleyici yeniden bağlandı",
-      "topologyPoliciesDisabled_one": "{{count}} topoloji ilkesi devre dışı bırakıldı",
-      "topologyPoliciesDisabled_other": "{{count}} topoloji ilkesi devre dışı bırakıldı"
+      "topologyPoliciesDisabled_one": "{{count}} topoloji politikası devre dışı bırakıldı",
+      "topologyPoliciesDisabled_other": "{{count}} topoloji politikası devre dışı bırakıldı"
     },
     "days": {
       "monday": "Pazartesi",
@@ -251,14 +251,14 @@
       "timeout": "Zaman Aşımı (ms)",
       "timezone": "Saat Dilimi",
       "username": "Kullanıcı adı",
-      "scanAgent": "Tarama ajanı"
+      "scanAgent": "Tarama aracıyı"
     },
     "options": {
       "everyHours": "Her {{count}} saatte bir",
       "selectSite": "Bir site seçin...",
-      "automaticAgent": "Otomatik (bu alt ağlardaki bir ajanı tercih et)",
+      "automaticAgent": "Otomatik (bu alt ağlardaki bir aracıyı tercih et)",
       "agentOffline": "{{name}} (çevrimdışı)",
-      "pinnedAgentUnlisted": "Sabitlenmiş ajan (bu sitede değil)"
+      "pinnedAgentUnlisted": "Sabitlenmiş aracı (bu sitede değil)"
     },
     "placeholders": {
       "profileName": "Karargah taraması",
@@ -308,9 +308,9 @@
       "moveAssetsUnknown": "Bu profilin keşfettiği ağ varlıklarını da yeni siteye taşı"
     },
     "scanAgentHelp": {
-      "automatic": "Bu sitede, alt ağlardan birinde adresi olan çevrimiçi bir ajan tercih edilir.",
-      "pinned": "Taramalar yalnızca bu ajandan çalışır. Ajan çevrimdışıysa tarama başka bir ajana geçmek yerine başarısız olur.",
-      "loadError": "Bu sitenin ajanları yüklenemedi. Otomatik seçim kullanılabilir durumda."
+      "automatic": "Bu sitede, alt ağlardan birinde adresi olan çevrimiçi bir aracı tercih edilir.",
+      "pinned": "Taramalar yalnızca bu aracıdan çalışır. Aracı çevrimdışıysa tarama başka bir aracıya geçmek yerine başarısız olur.",
+      "loadError": "Bu sitenin aracıları yüklenemedi. Otomatik seçim kullanılabilir durumda."
     },
     "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar.",
     "secret": {
@@ -374,7 +374,7 @@
     "search": "Ada veya alt ağa göre ara",
     "scheduleHint": "Programlar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "paused": "Duraklatıldı",
       "draft": "Taslak",
       "error": "Hata"
@@ -698,14 +698,14 @@
   },
   "proxyConnect": {
     "title": "{{target}} için vekil",
-    "throughAgent": "Temsilci aracılığıyla",
+    "throughAgent": "Aracı aracılığıyla",
     "connect": "Bağlan",
     "allowSelfSigned": "Kendinden imzalı sertifikaya izin ver (yazıcılar, iLO/IPMI, anahtarlar için ortaktır)",
     "discoveredThisAsset": "bu varlığı keşfetti",
-    "pickAgentHint": "{{ip}} ile aynı ağda bir temsilci seçin.",
+    "pickAgentHint": "{{ip}} ile aynı ağda bir aracı seçin.",
     "scheme": "Protokol",
     "allowSelfSignedHint": "Sertifika doğrulamasını yalnızca bu oturum için atlar.",
-    "throughAgentHelp": "Bu varlığa giden trafik, aynı ağda olması gereken seçili Breeze temsilcisi üzerinden aktarılır."
+    "throughAgentHelp": "Bu varlığa giden trafik, aynı ağda olması gereken seçili Breeze aracısı üzerinden aktarılır."
   },
   "assetTypes": {
     "workstation": "İş İstasyonu",

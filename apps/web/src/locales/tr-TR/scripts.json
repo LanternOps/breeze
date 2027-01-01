@@ -64,7 +64,7 @@
     },
     "alertWorkflow": {
       "severity": "Önem dereceleri",
-      "kind": "Monitör türleri",
+      "kind": "İzleyici türleri",
       "hint": "Her değeri eşleştirmek için grubu boş bırakın. Mevcut gelişmiş filtreler korunur."
     },
     "validation": {
@@ -97,12 +97,12 @@
       "deviceEnrolled": "Cihaz kaydedildi",
       "alertTriggered": "Uyarı Tetiklendi",
       "alertResolved": "Uyarı Çözümlendi",
-      "scriptCompleted": "Komut Dosyası Tamamlandı",
-      "scriptFailed": "Komut Dosyası Başarısız",
+      "scriptCompleted": "Betik Tamamlandı",
+      "scriptFailed": "Betik Başarısız",
       "policyViolation": "Politika İhlali",
       "huntressIncidentCreated": "Huntress Olay Oluşturuldu",
       "huntressIncidentUpdated": "Huntress Olay Güncellendi",
-      "huntressAgentOffline": "Huntress Temsilci Çevrimdışı",
+      "huntressAgentOffline": "Huntress Aracı Çevrimdışı",
       "sentinelOneThreatDetected": "SentinelOne Tehdidi Algılandı",
       "sentinelOneDeviceIsolated": "SentinelOne Cihazı İzole Edildi",
       "sentinelOneThreatActionCompleted": "SentinelOne Tehdit Eylemi Tamamlandı"
@@ -119,10 +119,10 @@
       "doesNotContain": "içermez"
     },
     "actionTypes": {
-      "runScript": "Komut Dosyasını Çalıştır",
+      "runScript": "Betiği Çalıştır",
       "sendNotification": "Bildirim Gönder",
       "createAlert": "Uyarı Oluştur",
-      "executeCommand": "Komutu Yürüt",
+      "executeCommand": "Komutu Çalıştır",
       "deploySoftware": "Yazılımı Dağıtın",
       "aiTriage": "Yapay Zeka Triyajı"
     },
@@ -135,7 +135,7 @@
     },
     "failure": {
       "stop": {
-        "label": "Yürütmeyi Durdur",
+        "label": "Çalıştırmayı Durdur",
         "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz."
       },
       "continue": {
@@ -171,7 +171,7 @@
       "webhookUrl": "Web kancası URL'si",
       "webhookSecret": "Webhook Sırrı (isteğe bağlı)",
       "mode": "Modu",
-      "script": "Komut Dosyası",
+      "script": "Betik",
       "runAs": "Farklı Çalıştır",
       "notificationChannel": "Bildirim Kanalı",
       "severity": "Önem",
@@ -190,14 +190,14 @@
       }
     },
     "hints": {
-      "whenOffline": "Kuyruğa alınan iş cihazı bekler ve bir sonraki bağlantısında çalışır ya da 7 gün sonra sona erer. Atla cihazı dışarıda bırakır: adım başarısız değil, atlandı olarak kaydedilir. Yürütmeyi Durdur veya Durdur ve Bildir seçiliyken sonraki işlemler de bu cihazda atlanır; Devam et seçiliyken yine de çalışır."
+      "whenOffline": "Kuyruğa alınan iş cihazı bekler ve bir sonraki bağlantısında çalışır ya da 7 gün sonra sona erer. Atla cihazı dışarıda bırakır: adım başarısız değil, atlandı olarak kaydedilir. Çalıştırmayı Durdur veya Durdur ve Bildir seçiliyken sonraki işlemler de bu cihazda atlanır; Devam et seçiliyken yine de çalışır."
     },
     "placeholders": {
       "name": "Günlük bakım kontrolü",
       "description": "Bu otomasyonun ne yaptığını açıklayın...",
       "webhookSecret": "Otomatik olarak oluşturmak için boş bırakın",
       "value": "Değer",
-      "selectScript": "Bir komut dosyası seçin...",
+      "selectScript": "Bir betik seçin...",
       "selectChannel": "Bir kanal seçin...",
       "alertMessage": "Uyarı Mesajı",
       "selectSoftware": "Yazılımı seçin..."
@@ -275,9 +275,9 @@
     "read": {
       "reading": "İşler okunuyor: şu ana kadar {{read}} / {{total}}.",
       "limit": "{{total}} işten en son değiştirilen {{read}} tanesi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
-      "monitors": "Bunların {{count}} tanesi bir monitöre ait ve burada listelenmiyor.",
-      "monitors_one": "Bunların {{count}} tanesi bir monitöre ait ve burada listelenmiyor.",
-      "monitors_other": "Bunların {{count}} tanesi bir monitöre ait ve burada listelenmiyor.",
+      "monitors": "Bunların {{count}} tanesi bir izleyiciye ait ve burada listelenmiyor.",
+      "monitors_one": "Bunların {{count}} tanesi bir izleyiciye ait ve burada listelenmiyor.",
+      "monitors_other": "Bunların {{count}} tanesi bir izleyiciye ait ve burada listelenmiyor.",
       "failed": "{{total}} işten yalnızca {{read}} tanesi okunabildi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
       "changed": "Liste okunurken değişti. Bir iş eksik olabilir.",
       "emptySoFar": "Şu ana kadar okunan {{read}} işte eşleşme yok. Kalanı hâlâ okunuyor.",
@@ -330,13 +330,13 @@
       "hideLogs": "Günlükleri Gizle",
       "viewLogs": "Günlükleri Görüntüle",
       "cancelRun": "Çalıştırmayı iptal et",
-      "partnerScopeTooltip": "Bu çalıştırma, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir. İptal etmesi için tam yetkili bir iş ortağı yöneticisinden isteyin veya bunun yerine kendi cihazlarınızdaki tek tek yürütmeleri durdurun.",
+      "partnerScopeTooltip": "Bu çalıştırma, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir. İptal etmesi için tam yetkili bir iş ortağı yöneticisinden isteyin veya bunun yerine kendi cihazlarınızdaki tek tek çalıştırmaları durdurun.",
       "confirmCancelRunTitle": "Bu çalıştırma iptal edilsin mi?",
-      "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası yürütmesini durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
+      "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası çalıştırmasını durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
-      "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
+      "cancelRunSuccess_one": "İptal edildi — {{count}} çalıştırma durduruldu.",
+      "cancelRunSuccess_other": "İptal edildi — {{count}} çalıştırma durduruldu.",
       "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
@@ -370,15 +370,15 @@
     },
     "scriptOutput": {
       "show_one": "Komut çıktısını göster",
-      "show_other": "Komut dosyası çıktısını göster ({{count}})",
-      "hide_one": "Komut dosyası çıktısını gizle",
-      "hide_other": "Komut dosyası çıktısını gizle ({{count}})",
+      "show_other": "Betik çıktısını göster ({{count}})",
+      "hide_one": "Betik çıktısını gizle",
+      "hide_other": "Betik çıktısını gizle ({{count}})",
       "exitCode": "Çıkış kodu {{code}}",
       "empty": "Çıkış yok",
       "stderr": "stderr",
-      "untitled": "Komut Dosyası",
-      "awaiting": "Temsilcinin rapor vermesi bekleniyor…",
-      "truncated": "Çıktı kesildi — tam metin için cihazın komut dosyası geçmişine bakın."
+      "untitled": "Betik",
+      "awaiting": "Aracının rapor vermesi bekleniyor…",
+      "truncated": "Çıktı kesildi — tam metin için cihazın betik geçmişine bakın."
     },
     "commandOutput": {
       "show_one": "Komut çıktısını göster",
@@ -396,7 +396,7 @@
     "skipReason": {
       "no_target_devices": "Hedeflenen cihaz yoktu.",
       "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
-      "policy_inactive": "Yapılandırma ilkesi etkin değil.",
+      "policy_inactive": "Yapılandırma politikası etkin değil.",
       "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi.",
       "all_devices_covered": "Tüm hedef cihazlar bu otomasyonu sessiz dönem içinde zaten çalıştırdı."
     },
@@ -442,7 +442,7 @@
     "loading": "İşler yükleniyor...",
     "refreshFailed": "Liste yeniden okunamadı. İşleri önceki hâlleriyle gösteriyor.",
     "link": {
-      "missing": "Bu bağlantıdaki iş burada değil. Silinmiş, bir monitöre ait veya erişiminiz yok.",
+      "missing": "Bu bağlantıdaki iş burada değil. Silinmiş, bir izleyiciye ait veya erişiminiz yok.",
       "failed": "Bu bağlantıdaki iş okunamadı."
     },
     "title": "İşler",
@@ -521,20 +521,20 @@
       "copyToClipboard": "Panoya kopyala",
       "runAgain": "Tekrar çalıştır"
     },
-    "title": "Yürütme Ayrıntıları",
-    "partial": "Bu yürütmenin bazı ayrıntıları yüklenemedi.",
+    "title": "Çalıştırma Ayrıntıları",
+    "partial": "Bu çalıştırmanın bazı ayrıntıları yüklenemedi.",
     "statusDescription": {
-      "running": "Komut dosyası şu anda yürütülüyor...",
-      "completed": "Komut dosyası başarıyla tamamlandı",
-      "failed": "Komut dosyası yürütme başarısız oldu",
-      "timeout": "Komut dosyası yürütme zaman aşımına uğradı",
-      "pending": "Komut dosyası çalıştırılmayı bekliyor",
-      "queued": "Komut dosyası cihaza gönderilmek üzere sırada",
-      "queuedAwaitingPickup": "Henüz etkin bir ajan oturumu bunu almadı. Betik, cihazın ajanı bir sonraki bağlantısında teslim edilir.",
+      "running": "Betik şu anda çalıştırılıyor...",
+      "completed": "Betik başarıyla tamamlandı",
+      "failed": "Betik çalıştırma başarısız oldu",
+      "timeout": "Betik çalıştırma zaman aşımına uğradı",
+      "pending": "Betik çalıştırılmayı bekliyor",
+      "queued": "Betik cihaza gönderilmek üzere sırada",
+      "queuedAwaitingPickup": "Henüz etkin bir aracı oturumu bunu almadı. Betik, cihazın aracıyı bir sonraki bağlantısında teslim edilir.",
       "deviceOffline": "Cihaz çevrimdışı. Betik, cihaz yeniden bağlandığında teslim edilir.",
       "notPickedUp": "Cihaz bu çalıştırmayı zamanında almadı.",
       "cancelling": "Durdurma istendi — cihazdan onay bekleniyor.",
-      "cancelled": "Komut dosyası cihazda durduruldu",
+      "cancelled": "Betik cihazda durduruldu",
       "cancelledBeforeDelivery": "Cihaza ulaşmadan iptal edildi — hiçbir şey çalışmadı"
     },
     "fields": {
@@ -596,16 +596,16 @@
       "queuedAwaitingPickup": "Kuyrukta — alınmayı bekliyor"
     },
     "headers": {
-      "script": "Komut Dosyası",
+      "script": "Betik",
       "started": "Başlatıldı",
       "completed": "Tamamlandı",
       "duration": "Süre",
       "exitCode": "Çıkış Kodu",
       "lastOutput": "Son çıktı"
     },
-    "empty": "Hiçbir yürütme bulunamadı. Filtrelerinizi ayarlamayı deneyin.",
-    "noneYet": "Bu komut dosyası henüz çalıştırılmadı.",
-    "object": "komut dosyası yürütmeleri",
+    "empty": "Hiçbir çalıştırma bulunamadı. Filtrelerinizi ayarlamayı deneyin.",
+    "noneYet": "Bu betik henüz çalıştırılmadı.",
+    "object": "betik çalıştırmaları",
     "requested": "İstendi: {{time}}",
     "expires": "Sona erme: {{when}}",
     "pageOnly": {
@@ -616,26 +616,26 @@
       "viewDetails": "Ayrıntıları görüntüle",
       "stop": "Durdur",
       "forceStop": "Hemen durdur",
-      "confirmStopTitle": "Bu yürütme durdurulsun mu?",
+      "confirmStopTitle": "Bu çalıştırma durdurulsun mu?",
       "confirmStopOnDevice": "{{script}} işlemini {{device}} cihazında durdurmak üzeresiniz.",
-      "stopRules": "Cihazın henüz almadığı bir yürütme çalıştırılmaz. Aksi halde Breeze cihazdan onu durdurmasını ister; bu birkaç saniye sürebilir. Çevrimdışı bir cihaza istek, 2 saat içinde yeniden çevrimiçi olursa iletilir. “Hemen durdur” bekleme süresini atlar: cihaz, isteği alır almaz işlemi sonlandırır."
+      "stopRules": "Cihazın henüz almadığı bir çalıştırma çalıştırılmaz. Aksi halde Breeze cihazdan onu durdurmasını ister; bu birkaç saniye sürebilir. Çevrimdışı bir cihaza istek, 2 saat içinde yeniden çevrimiçi olursa iletilir. “Hemen durdur” bekleme süresini atlar: cihaz, isteği alır almaz işlemi sonlandırır."
     },
     "errors": {
-      "noLongerCancellable": "Bu yürütme zaten tamamlandı ve artık durdurulamaz.",
-      "cancelFailed": "Yürütme durdurulamadı."
+      "noLongerCancellable": "Bu çalıştırma zaten tamamlandı ve artık durdurulamaz.",
+      "cancelFailed": "Çalıştırma durdurulamadı."
     },
     "stopMany": {
-      "action": "Yürütmeleri durdur",
-      "title_one": "{{count}} yürütme durdurulsun mu?",
-      "title_other": "{{count}} yürütme durdurulsun mu?",
+      "action": "Çalıştırmaları durdur",
+      "title_one": "{{count}} çalıştırma durdurulsun mu?",
+      "title_other": "{{count}} çalıştırma durdurulsun mu?",
       "message": "{{script}} işlemini bu cihazlarda durdurmak üzeresiniz.",
-      "messageOnDevice": "Bu komut dosyalarını {{device}} cihazında durdurmak üzeresiniz.",
+      "messageOnDevice": "Bu betikleri {{device}} cihazında durdurmak üzeresiniz.",
       "states": "Çalışan: {{running}}. Cihazı bekleyen: {{waiting}}. Cihaz çevrimdışı: {{offline}}.",
-      "hasEnded": "Bu yürütme sona erdi.",
+      "hasEnded": "Bu çalıştırma sona erdi.",
       "result": "{{script}} durduruluyor: {{result}}",
-      "resultOnDevice": "{{device}} cihazındaki yürütmeler durduruluyor: {{result}}",
-      "asked_one": "{{count}} yürütme için durdurma istendi.",
-      "asked_other": "{{count}} yürütme için durdurma istendi.",
+      "resultOnDevice": "{{device}} cihazındaki çalıştırmalar durduruluyor: {{result}}",
+      "asked_one": "{{count}} çalıştırma için durdurma istendi.",
+      "asked_other": "{{count}} çalıştırma için durdurma istendi.",
       "stopped_one": "{{count}} yürütme durduruldu.",
       "stopped_other": "{{count}} yürütme durduruldu.",
       "alreadyStopping_one": "{{count}} yürütme zaten durduruluyordu.",
@@ -652,7 +652,7 @@
   },
   "scriptAiInput": {
     "placeholder": {
-      "ready": "İhtiyacınız olan komut dosyasını açıklayın...",
+      "ready": "İhtiyacınız olan betiği açıklayın...",
       "opening": "Breeze AI açılıyor..."
     },
     "actions": {
@@ -670,12 +670,12 @@
       "title": "Onay Gerekli",
       "approve": "Onayla",
       "reject": "Reddet",
-      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+      "policyRefused": "Kuruluşunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
       "openInApprovals": "Eylem Onayları'nda aç"
     },
     "empty": {
       "title": "Breeze AI",
-      "description": "Breeze AI'dan bu komut dosyasını yazmasını veya incelemesini isteyin."
+      "description": "Breeze AI'dan bu betiği yazmasını veya incelemesini isteyin."
     }
   },
   "scriptAiPanel": {
@@ -690,15 +690,15 @@
   },
   "scriptCategoryTree": {
     "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
+      "fetch": "Betikler getirilemedi",
       "generic": "Bir hata oluştu",
       "rename": "Kategori yeniden adlandırılamadı"
     },
-    "allScripts": "Tüm Komut Dosyaları",
+    "allScripts": "Tüm Betikler",
     "selectedCategory": "Seçilen Kategori",
     "loading": "Kategoriler yükleniyor...",
-    "title": "Komut Dosyası Kategorileri",
-    "description": "Komut dosyalarını iç içe geçmiş klasörler halinde düzenleyin.",
+    "title": "Betik Kategorileri",
+    "description": "Betikleri iç içe geçmiş klasörler halinde düzenleyin.",
     "actions": {
       "newCategory": "Yeni Kategori",
       "rename": "Yeniden adlandır",
@@ -706,10 +706,10 @@
     },
     "empty": {
       "categories": "Kategori bulunamadı. Başlamak için bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
+      "scripts": "Betik bulunamadı."
     },
-    "highlightDescription": "{{category}} ve alt kategorileri altında etiketlenen komut dosyaları",
-    "selectDescription": "Komut dosyalarını vurgulamak için bir kategori seçin.",
+    "highlightDescription": "{{category}} ve alt kategorileri altında etiketlenen betikler",
+    "selectDescription": "Betikleri vurgulamak için bir kategori seçin.",
     "idLabel": "Kimlik: {{id}}",
     "renameDialog": {
       "title": "Kategoriyi Yeniden Adlandır",
@@ -723,59 +723,59 @@
     },
     "deleteDialog": {
       "title": "Kategoriyi Sil",
-      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Komut dosyaları kalır ancak kategorisiz olur."
+      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Betikler kalır ancak kategorisiz olur."
     },
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "draft": "Taslak",
       "archived": "Arşivlendi"
     }
   },
   "scriptEditPage": {
     "errors": {
-      "fetch": "Komut dosyası getirilemedi",
-      "save": "Komut dosyası kaydedilemedi",
-      "duplicate": "Komut dosyası çoğaltılamadı"
+      "fetch": "Betik getirilemedi",
+      "save": "Betik kaydedilemedi",
+      "duplicate": "Betik çoğaltılamadı"
     },
     "toast": {
-      "created": "Komut dosyası oluşturuldu",
-      "saved": "Komut dosyası kaydedildi",
+      "created": "Betik oluşturuldu",
+      "saved": "Betik kaydedildi",
       "duplicated": "Kopya oluşturuldu. Şimdi kopyayı düzenliyorsunuz.",
-      "copyMade": "Kopya oluşturuldu. Komut dosyaları listesinde bulabilirsiniz."
+      "copyMade": "Kopya oluşturuldu. Betikler listesinde bulabilirsiniz."
     },
-    "object": "komut dosyası",
+    "object": "betik",
     "actions": {
-      "backToScripts": "Komut Dosyalarına Geri Dön",
-      "executionHistory": "Yürütme Geçmişi",
+      "backToScripts": "Betiklere Geri Dön",
+      "executionHistory": "Çalıştırma Geçmişi",
       "duplicate": "Çoğalt",
       "run": "Cihazlarda çalıştır",
-      "create": "Komut Dosyası Oluştur",
+      "create": "Betik Oluştur",
       "saveChanges": "Değişiklikleri Kaydet"
     },
-    "runUnsaved": "Komut dosyasını çalıştırmak için değişikliklerinizi kaydedin: çalıştırmada kayıtlı sürüm kullanılır.",
+    "runUnsaved": "Betiği çalıştırmak için değişikliklerinizi kaydedin: çalıştırmada kayıtlı sürüm kullanılır.",
     "duplicateUnsaved": {
       "title": "Değişiklikleriniz olmadan çoğaltılsın mı?",
-      "message": "Kopya, bu komut dosyasının kaydedilmiş sürümünü alır. Sayfa kopyaya geçtiği için kaydedilmemiş değişiklikleriniz kaybolur.",
+      "message": "Kopya, bu betiğin kaydedilmiş sürümünü alır. Sayfa kopyaya geçtiği için kaydedilmemiş değişiklikleriniz kaybolur.",
       "confirm": "Vazgeç ve çoğalt"
     },
     "breadcrumb": {
-      "scripts": "Komut Dosyaları",
-      "new": "Yeni Komut Dosyası",
-      "edit": "Komut Dosyasını Düzenle"
+      "scripts": "Betikler",
+      "new": "Yeni Betik",
+      "edit": "Betiği Düzenle"
     },
     "title": {
-      "new": "Yeni Komut Dosyası",
-      "edit": "Komut Dosyasını Düzenle"
+      "new": "Yeni Betik",
+      "edit": "Betiği Düzenle"
     }
   },
   "scriptExecutionModal": {
     "errors": {
       "selectDevice": "Lütfen en az bir cihaz seçin",
-      "executionFailed": "Yürütme başarısız oldu",
+      "executionFailed": "Çalıştırma başarısız oldu",
       "sitesUnread": "Siteler yüklenemedi, bu yüzden cihazlar siteye göre daraltılamıyor.",
       "sitesForbidden": "Sitelere erişiminiz yok, bu yüzden cihazlar siteye göre daraltılamıyor."
     },
-    "title": "Komut Dosyasını Çalıştır",
+    "title": "Betiği Çalıştır",
     "fields": {
       "language": "Dil",
       "category": "Kategori",
@@ -795,12 +795,12 @@
       "selectAllOnline": "Tümünü çevrimiçi seç",
       "clear": "Temizle ({{count}})",
       "advancedFilters": "Gelişmiş Filtreler",
-      "executing": "Yürütülüyor...",
+      "executing": "Çalıştırılıyor...",
       "started": "Başladı!",
       "queued": "Kuyruğa alındı",
       "reviewResult": "Sonucu incele",
-      "confirmExecute": "Yürütmeyi Onayla",
-      "execute": "Yürüt"
+      "confirmExecute": "Çalıştırmayı Onayla",
+      "execute": "Çalıştır"
     },
     "searchPlaceholder": "Ana bilgisayar adına göre ara...",
     "filters": {
@@ -811,11 +811,11 @@
       "maintenance": "Bakım"
     },
     "advancedFilter": {
-      "incomplete": "Filtreyi uygulamak için tüm koşulları tamamlayın veya filtresiz seçim yapmak için Gelişmiş Filtreler’i kapatın. O zamana kadar cihaz seçilemez ve komut dosyası çalıştırılamaz.",
+      "incomplete": "Filtreyi uygulamak için tüm koşulları tamamlayın veya filtresiz seçim yapmak için Gelişmiş Filtreler’i kapatın. O zamana kadar cihaz seçilemez ve betik çalıştırılamaz.",
       "outside": "Filtrelerin dışında",
       "notLoaded": "Şu ana kadar yüklenen cihazlar arasında değil",
-      "selectedOutside_one": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalır ve komut dosyası bu cihazda çalıştırılır.",
-      "selectedOutside_other": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalırlar ve komut dosyası bu cihazlarda çalıştırılır.",
+      "selectedOutside_one": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalır ve betik bu cihazda çalıştırılır.",
+      "selectedOutside_other": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalırlar ve betik bu cihazlarda çalıştırılır.",
       "listChanged": "Eşleşen cihazlar yüklenirken değişti. Yeniden deneyin.",
       "tooLarge": "Bu filtrede burada uygulanamayacak kadar çok koşul veya iç içe grup var. Bazılarını kaldırın.",
       "removedOutside_one": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
@@ -824,15 +824,15 @@
     },
     "matchCount": "{{count}} eşleşmesi",
     "empty": {
-      "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu komut dosyası {{os}} gerektirir.",
+      "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu betik {{os}} gerektirir.",
       "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "showAllDevices": "Tüm cihazları göster"
     },
     "leftOut": {
       "some": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor.",
-      "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir.",
-      "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir."
+      "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu betiği çalıştırabilir.",
+      "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu betiği çalıştırabilir."
     },
     "orSeparator": "veya ",
     "progress": {
@@ -858,29 +858,29 @@
       "reasons": {
         "not_found_or_inaccessible": "Cihaz bulunamadı veya erişilemiyor",
         "site_access_denied": "Bu cihazın sitesine erişiminiz yok",
-        "script_org_mismatch": "Komut dosyası, cihazdan farklı bir kuruluşa ait",
-        "os_incompatible": "Komut dosyası bu cihazın işletim sistemiyle uyumlu değil",
+        "script_org_mismatch": "Betik, cihazdan farklı bir kuruluşa ait",
+        "os_incompatible": "Betik bu cihazın işletim sistemiyle uyumlu değil",
         "device_decommissioned": "Cihaz hizmet dışı bırakıldı",
         "maintenance_suppressed": "Atlandı: cihaz bir bakım penceresinde",
-        "secret_delivery_unavailable": "Bu sunucuda gizli bilgi iletimi yapılandırılmamış (etkin gizli bilgi şifreleme anahtarı yok); komut dosyası çalıştırılmadı",
-        "secrets_unsupported_run_as": "Bu komut dosyası sistem bağlamında çalıştırma gerektiren gizli değişkenler kullanıyor; kullanıcı olarak çalışacak şekilde yapılandırılmış ve çalıştırılmadı",
-        "secret_gate_unavailable": "Sunucu bu cihazın gizli bilgi iletim yeteneğini doğrulayamadı ve bu komut dosyası gizli değişkenler kullanıyor; komut dosyası çalıştırılmadı",
-        "agent_upgrade_required": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
-        "agent_upgrade_required_recorded": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
-        "unresolved_variables": "Bu komut dosyası bu cihaz için tanımlı olmayan değişkenlere başvuruyor; komut dosyası çalıştırılmadı",
-        "unresolved_parameters": "Bu komut dosyasının doldurulamayan parametreleri var; komut dosyası çalıştırılmadı",
-        "unknown": "Sunucu bu komut dosyasını bu cihazda çalıştırmayı reddetti",
-        "device_offline": "Cihaz çevrimdışı; komut dosyası sıraya alınmadı",
-        "device_pending_assignment": "Cihaz bir kuruluşa atanmayı bekliyor; komut dosyası sıraya alınmadı",
-        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini denetleyemedi; komut dosyası sıraya alınmadı",
-        "insert_failed": "Sunucu bu komut dosyası çalıştırmasını kaydedemedi; komut dosyası sıraya alınmadı",
-        "delivery_cancelled_recorded": "Cihaz artık bu komut dosyasını almaya uygun değil; çalıştırma iptal edildi",
-        "requester_no_authority": "Hesabınızın bu cihazda komut dosyası çalıştırmasına izin veren bir iş ortağı veya kuruluş üyeliği yok"
+        "secret_delivery_unavailable": "Bu sunucuda gizli bilgi iletimi yapılandırılmamış (etkin gizli bilgi şifreleme anahtarı yok); betik çalıştırılmadı",
+        "secrets_unsupported_run_as": "Bu betik sistem bağlamında çalıştırma gerektiren gizli değişkenler kullanıyor; kullanıcı olarak çalışacak şekilde yapılandırılmış ve çalıştırılmadı",
+        "secret_gate_unavailable": "Sunucu bu cihazın gizli bilgi iletim yeteneğini doğrulayamadı ve bu betik gizli değişkenler kullanıyor; betik çalıştırılmadı",
+        "agent_upgrade_required": "Aracı yükseltmesi gerekiyor: bu betik gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; betik çalıştırılmadı",
+        "agent_upgrade_required_recorded": "Aracı yükseltmesi gerekiyor: bu betik gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; betik çalıştırılmadı",
+        "unresolved_variables": "Bu betik bu cihaz için tanımlı olmayan değişkenlere başvuruyor; betik çalıştırılmadı",
+        "unresolved_parameters": "Bu betiğin doldurulamayan parametreleri var; betik çalıştırılmadı",
+        "unknown": "Sunucu bu betiği bu cihazda çalıştırmayı reddetti",
+        "device_offline": "Cihaz çevrimdışı; betik sıraya alınmadı",
+        "device_pending_assignment": "Cihaz bir kuruluşa atanmayı bekliyor; betik sıraya alınmadı",
+        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini denetleyemedi; betik sıraya alınmadı",
+        "insert_failed": "Sunucu bu betik çalıştırmasını kaydedemedi; betik sıraya alınmadı",
+        "delivery_cancelled_recorded": "Cihaz artık bu betiği almaya uygun değil; çalıştırma iptal edildi",
+        "requester_no_authority": "Hesabınızın bu cihazda betik çalıştırmasına izin veren bir iş ortağı veya kuruluş üyeliği yok"
       }
     },
     "confirm": {
-      "title": "Yürütmeyi Onayla",
-      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Komut dosyaları sıraya alınır ve hemen yürütülmeye başlar.",
+      "title": "Çalıştırmayı Onayla",
+      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Betikler sıraya alınır ve hemen çalıştırılmaya başlar.",
       "descriptionOffline": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır."
     },
     "selectedCount": "{{count}} cihaz seçildi",
@@ -941,31 +941,31 @@
         "perGroup": "Grup başına cihazlar: {{groups}}.",
         "groupNotFound": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
         "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı.",
-        "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
+        "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda betik çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
       }
     },
     "overDeviceCap": "{{count}} cihaz seçildi; bu, çalıştırma başına {{max}} sınırını aşıyor. Bazı cihazların seçimini kaldırın veya çalıştırmayı bölün."
   },
   "secretParameters": {
-    "requiresSystemContext": "Bu komut dosyası gizli değişkenler kullanır; bunlar yalnızca hedef oturum seçilmeyen, sistem bağlamındaki çalıştırmalara iletilir. \"Oturum açmış kullanıcı\" seçiliyken veya belirli bir oturum hedeflendiğinde cihazlar \"çalıştırılmadı\" hatasıyla başarısız olur."
+    "requiresSystemContext": "Bu betik gizli değişkenler kullanır; bunlar yalnızca hedef oturum seçilmeyen, sistem bağlamındaki çalıştırmalara iletilir. \"Oturum açmış kullanıcı\" seçiliyken veya belirli bir oturum hedeflendiğinde cihazlar \"çalıştırılmadı\" hatasıyla başarısız olur."
   },
   "scriptExecutionsPage": {
     "errors": {
-      "fetchScript": "Komut dosyası getirilemedi",
-      "openRun": "Bu bağlantıdaki yürütme açılamadı.",
-      "execute": "Komut dosyası yürütülemedi"
+      "fetchScript": "Betik getirilemedi",
+      "openRun": "Bu bağlantıdaki çalıştırma açılamadı.",
+      "execute": "Betik çalıştırılamadı"
     },
     "actions": {
-      "backToScripts": "Komut Dosyalarına Geri Dön",
-      "runScript": "Komut Dosyasını Çalıştır"
+      "backToScripts": "Betiklere Geri Dön",
+      "runScript": "Betiği Çalıştır"
     },
     "breadcrumb": {
-      "scripts": "Komut Dosyaları",
-      "script": "Komut Dosyası",
+      "scripts": "Betikler",
+      "script": "Betik",
       "executions": "Çalıştırmalar"
     },
-    "title": "Yürütme Geçmişi",
+    "title": "Çalıştırma Geçmişi",
     "fields": {
       "language": "Dil",
       "category": "Kategori",
@@ -983,7 +983,7 @@
       "linux": "Linux"
     },
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "draft": "Taslak",
       "archived": "Arşivlendi"
     }
@@ -996,7 +996,7 @@
     },
     "unsavedConfirm": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan ayrılmak mı istiyorsunuz?",
     "actions": {
-      "saveScript": "Komut dosyasını kaydet",
+      "saveScript": "Betiği kaydet",
       "removeParameter": "Parametreyi kaldır",
       "addParameter": "Parametre ekle",
       "removeMapping": "Eşlemeyi kaldır",
@@ -1004,15 +1004,15 @@
     },
     "availability": {
       "title": "Kullanılabilir",
-      "description": "Bu komut dosyasını hangi kuruluşların görebileceğini ve çalıştırabileceğini değiştirin. \"Tüm kuruluşlarım\" bunu iş ortağı çapında yapar.",
+      "description": "Bu betiği hangi kuruluşların görebileceğini ve çalıştırabileceğini değiştirin. \"Tüm kuruluşlarım\" bunu iş ortağı çapında yapar.",
       "partner": "Tüm kuruluşlarım",
       "organization": "Belirli bir kuruluş",
       "selectOrganization": "Bir kuruluş seçin",
       "requiresFullPartnerAccess": "Tam iş ortağı kuruluş erişimi gerektirir. Tüm kuruluşlara erişimi olan bir iş ortağı yöneticisine sorun.",
-      "partnerWideReadOnly": "Bu komut dosyası tüm kuruluşlarınız için geçerlidir. Düzenlemek için tam iş ortağı kuruluşu erişimi gerekir."
+      "partnerWideReadOnly": "Bu betik tüm kuruluşlarınız için geçerlidir. Düzenlemek için tam iş ortağı kuruluşu erişimi gerekir."
     },
     "fields": {
-      "name": "Komut dosyası adı",
+      "name": "Betik adı",
       "category": "Kategori",
       "language": "Dil",
       "targetOs": "Hedef İşletim Sistemi",
@@ -1026,10 +1026,10 @@
       "fallbackValue": "Yedek değer"
     },
     "validation": {
-      "nameRequired": "Komut dosyası adı gerekli",
+      "nameRequired": "Betik adı gerekli",
       "categoryRequired": "Kategori gerekli",
       "osRequired": "En az bir işletim sistemi seçin",
-      "contentRequired": "Komut dosyası içeriği gerekli",
+      "contentRequired": "Betik içeriği gerekli",
       "timeoutRequired": "Bir zaman aşımı değeri girin",
       "timeoutWhole": "Zaman aşımı tam sayı olmalıdır",
       "timeoutMin": "Zaman aşımı en az 1 saniye olmalıdır",
@@ -1037,19 +1037,19 @@
       "exitCodeWhole": "Çıkış kodu negatif olmayan bir tam sayı olmalıdır",
       "exitCodeDuplicate": "Yinelenen çıkış kodu {{code}}"
     },
-    "categoriesUnread": "Diğer komut dosyalarının kategorileri yüklenemedi, bu nedenle yalnızca standart kategoriler sunuluyor.",
+    "categoriesUnread": "Diğer betiklerin kategorileri yüklenemedi, bu nedenle yalnızca standart kategoriler sunuluyor.",
     "placeholders": {
       "name": "Geçici Dosyaları Temizle",
-      "description": "Bu komut dosyasının ne yaptığını açıklayın...",
+      "description": "Bu betiğin ne yaptığını açıklayın...",
       "parameterName": "parametreAdı",
       "defaultValue": "Varsayılan",
       "options": "seçenek1, seçenek2, seçenek3",
       "exitCode": "ör. 1"
     },
     "sections": {
-      "content": "Komut Dosyası İçeriği",
+      "content": "Betik İçeriği",
       "parameters": "Parametreler",
-      "executionSettings": "Yürütme Ayarları",
+      "executionSettings": "Çalıştırma Ayarları",
       "exitCodeSeverity": "Çıkış Kodu Önem Derecesi"
     },
     "ai": {
@@ -1057,7 +1057,7 @@
       "button": "Breeze AI"
     },
     "parameters": {
-      "emptyPrefix": "Henüz parametre yok. Parametreler, kullanıcıların çalışma zamanında değerler sağlamasına olanak tanır; komut dosyanızda bunlara şu şekilde başvurun:",
+      "emptyPrefix": "Henüz parametre yok. Parametreler, kullanıcıların çalışma zamanında değerler sağlamasına olanak tanır; betiğinizde bunlara şu şekilde başvurun:",
       "emptyMiddle": "(PowerShell/Bash) veya",
       "emptySuffix": "(Python).",
       "sourceAriaLabel": "{{index}} parametresinin kaynağı"
@@ -1074,17 +1074,17 @@
       "secretRejected": "\"{{key}}\" bir gizli bilgidir — kaydetme reddedilir. Gizli olmayan bir değişken seçin.",
       "notSecret": "\"{{key}}\" gizli değil. Gizli bir değişken seçin veya kaynağı \"Bir değişkenden\" olarak değiştirin.",
       "notSecretRow": "Gizli değil — \"Bir değişkenden\" kullanın",
-      "secretHint": "Yalnızca {{env}} ortam değişkeni olarak iletilir; komut dosyasına asla yazılmaz. Sistem bağlamında çalıştırma ve güvenli gizli bilgi iletimini destekleyen bir aracı gerektirir.",
+      "secretHint": "Yalnızca {{env}} ortam değişkeni olarak iletilir; betiğe asla yazılmaz. Sistem bağlamında çalıştırma ve güvenli gizli bilgi iletimini destekleyen bir aracı gerektirir.",
       "secretRequiredHelp": "İşaretli değilse: bu gizli değişken cihazın kuruluşu için tanımlanmamışsa betik yine de çalışır ve {{env}} ayarlanmaz. Var olan ancak okunamayan bir gizli değişken çalıştırmayı yine de başarısız kılar.",
-      "hint": "Komut dosyası çalıştığında her hedef cihaz için çözülür; kimseden istenmez."
+      "hint": "Betik çalıştığında her hedef cihaz için çözülür; kimseden istenmez."
     },
     "securityReview": {
       "title": "Güvenlik incelemesi",
-      "blockedHint_one": "Bu komut dosyası, aracının onay olmadan çalıştırmayı reddettiği 1 desenle eşleşiyor.",
-      "blockedHint_other": "Bu komut dosyası, aracının onay olmadan çalıştırmayı reddettiği {{count}} desenle eşleşiyor. Kabul etmek istediğiniz her birini onaylayın.",
+      "blockedHint_one": "Bu betik, aracının onay olmadan çalıştırmayı reddettiği 1 desenle eşleşiyor.",
+      "blockedHint_other": "Bu betik, aracının onay olmadan çalıştırmayı reddettiği {{count}} desenle eşleşiyor. Kabul etmek istediğiniz her birini onaylayın.",
       "clearedHint": "Algılanan tüm desenler onaylandı.",
-      "willBlock": "Onaylanmadı — aracı bu komut dosyasını çalıştırmayı reddedecek.",
-      "footnote": "Bir onay yalnızca bu komut dosyası için geçerlidir ve yalnızca burada listelenen desenleri kapsar. Daha sonra farklı riskli bir işlem eklerseniz, onu da onaylayana kadar engellenir."
+      "willBlock": "Onaylanmadı — aracı bu betiği çalıştırmayı reddedecek.",
+      "footnote": "Bir onay yalnızca bu betik için geçerlidir ve yalnızca burada listelenen desenleri kapsar. Daha sonra farklı riskli bir işlem eklerseniz, onu da onaylayana kadar engellenir."
     },
     "parameterSources": {
       "runtime": "Çalışma anında sorulur",
@@ -1094,11 +1094,11 @@
       "tenantSecret": "Gizli bir değişkenden (ortam değişkeni)"
     },
     "execution": {
-      "timeoutHint": "Komut dosyası bu sürenin sonunda sonlandırılır. Varsayılan 300 saniye (5 dakika) çoğu görev için uygundur. Maksimum 3600s (1 saat).",
+      "timeoutHint": "Betik bu sürenin sonunda sonlandırılır. Varsayılan 300 saniye (5 dakika) çoğu görev için uygundur. Maksimum 3600s (1 saat).",
       "elevatedHint": "macOS/Linux'ta sudo'yu, Windows'de runas'ı kullanır."
     },
     "exitCodeSeverity": {
-      "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, ilke veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
+      "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, politika veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
       "suppressAlert": "Uyarıyı bastır",
       "emptySuffix": "seçeneğini seçin (uyarı oluşturulmaz). Listelemediğiniz sıfır dışı bir kod, listelenen en yakın düşük kodun önem derecesini veya orta derecesini kullanır.",
       "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
@@ -1150,8 +1150,8 @@
       "empty": "Henüz değişken yok.",
       "secretUnavailable": "Gizli — kaynağı \"Gizli bir değişkenden\" olan bir parametre üzerinden bağlayın.",
       "unknown": "{{keys}} için değişken yok — hedeflenen cihazlar siz onu oluşturana kadar başarısız olacaktır.",
-      "unread": "Değişkenler yüklenemedi, bu nedenle komut dosyasındaki bilinmeyen değişkenler belirtilmiyor.",
-      "forbidden": "Değişkenlere erişiminiz yok, bu nedenle komut dosyasındaki bilinmeyen değişkenler belirtilmiyor."
+      "unread": "Değişkenler yüklenemedi, bu nedenle betikteki bilinmeyen değişkenler belirtilmiyor.",
+      "forbidden": "Değişkenlere erişiminiz yok, bu nedenle betikteki bilinmeyen değişkenler belirtilmiyor."
     },
     "customFieldHelp": {
       "title": "Özel alanları okuma ve yazma",
@@ -1167,14 +1167,14 @@
     }
   },
   "scriptFilters": {
-    "category": "Komut dosyası ayrıntıları",
-    "search": "Komut dosyalarında ara",
-    "builtIn": "Yerleşik komut dosyaları",
-    "unknownOrganization": "Bilinmeyen organizasyon",
-    "includesNeverRun": "Hiç çalıştırılmamış komut dosyalarını içerir",
+    "category": "Betik ayrıntıları",
+    "search": "Betiklerde ara",
+    "builtIn": "Yerleşik betikler",
+    "unknownOrganization": "Bilinmeyen kuruluş",
+    "includesNeverRun": "Hiç çalıştırılmamış betikleri içerir",
     "orNever": "{{condition}} veya hiçbir zaman",
     "wholeMonths": "Aylar için yalnızca tam sayılar kullanılabilir",
-    "notHere": "Komut dosyası listesi buna göre filtrelenemez"
+    "notHere": "Betik listesi buna göre filtrelenemez"
   },
   "scriptList": {
     "never": "Hiçbir zaman",
@@ -1206,25 +1206,25 @@
       "lastRun": "Son Çalıştırma"
     },
     "actions": {
-      "duplicateTitle": "Komut dosyasını çoğalt"
+      "duplicateTitle": "Betiği çoğalt"
     },
     "bulk": {
       "changeCategory": "Kategoriyi değiştir",
-      "deleteTitle": "Komut dosyalarını sil",
-      "deleteMessage": "Seçili komut dosyaları ({{formatted}}) silinsin mi? Silinemeyen komut dosyaları atlanır ve sonradan belirtilir.",
+      "deleteTitle": "Betikleri sil",
+      "deleteMessage": "Seçili betikler ({{formatted}}) silinsin mi? Silinemeyen betikler atlanır ve sonradan belirtilir.",
       "categoryTitle": "Kategoriyi değiştir",
-      "categoryMessage": "Seçili komut dosyalarının ({{formatted}}) kategorisini belirleyin.",
+      "categoryMessage": "Seçili betiklerin ({{formatted}}) kategorisini belirleyin.",
       "categoryPlaceholder": "Bir kategori seçin veya yazın",
-      "failed": "Komut dosyaları değiştirilemedi",
+      "failed": "Betikler değiştirilemedi",
       "codes": {
         "NOT_FOUND": "Bulunamadı",
-        "SYSTEM_SCRIPT_READ_ONLY": "Sistem komut dosyaları salt okunurdur",
-        "PARTNER_WIDE_FORBIDDEN": "Partner genelindeki komut dosyaları için izin gerekir",
-        "ACTIVE_EXECUTIONS": "Etkin yürütmeleri var"
+        "SYSTEM_SCRIPT_READ_ONLY": "Sistem betikler salt okunurdur",
+        "PARTNER_WIDE_FORBIDDEN": "Partner genelindeki betikler için izin gerekir",
+        "ACTIVE_EXECUTIONS": "Etkin çalıştırmaları var"
       }
     },
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "draft": "Taslak",
       "archived": "Arşivlendi"
     }
@@ -1246,14 +1246,14 @@
   },
   "scriptTagManager": {
     "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
+      "fetch": "Betikler getirilemedi",
       "generic": "Bir hata oluştu",
       "add": "Etiket eklenemedi",
       "delete": "Etiket silinemedi",
       "assign": "Etiketler atanamadı"
     },
     "loading": "Etiketler yükleniyor...",
-    "title": "Komut Dosyası Etiketleri\n__BREEZE_TOKEN_1__ komut dosyalarında ",
+    "title": "Betik Etiketleri\n__BREEZE_TOKEN_1__ betiklerde ",
     "summary": "{{scriptCount}} betikte {{tagCount}} etiket",
     "description": "Yeniden kullanılabilir etiketleri yönetin",
     "sections": {
@@ -1263,20 +1263,20 @@
     },
     "empty": {
       "tags": "Etiket bulunamadı. Aşağıda bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
+      "scripts": "Betik bulunamadı."
     },
-    "usedOn": "{{count}} komut dosyalarında kullanılır",
+    "usedOn": "{{count}} betiklerde kullanılır",
     "actions": {
       "deleteTag": "Etiketi sil",
-      "applyTags": "Seçili komut dosyalarına etiket uygulama"
+      "applyTags": "Seçili betiklere etiket uygulama"
     },
     "placeholders": {
       "tagName": "Etiket adı"
     },
-    "bulkDescription": "Komut dosyalarını seçin, ardından uygulanacak etiketleri seçin.",
+    "bulkDescription": "Betikleri seçin, ardından uygulanacak etiketleri seçin.",
     "deleteDialog": {
       "title": "Etiketi Sil",
-      "message": "\"{{name}}\" etiketi silinsin mi? Tüm komut dosyalarından kaldırılır."
+      "message": "\"{{name}}\" etiketi silinsin mi? Tüm betiklerden kaldırılır."
     }
   },
   "scriptTemplateGallery": {
@@ -1285,7 +1285,7 @@
       "load": "Şablonlar yüklenemedi"
     },
     "title": "Şablon Galerisi",
-    "description": "Yeniden kullanılabilir komut dosyası şablonlarına göz atın.",
+    "description": "Yeniden kullanılabilir betik şablonlarına göz atın.",
     "searchPlaceholder": "Arama şablonları",
     "languages": {
       "powershell": "PowerShell",
@@ -1301,21 +1301,21 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Komut dosyası sürümleri getirilemedi"
+      "fetch": "Betik sürümleri getirilemedi"
     },
     "loading": "Sürüm geçmişi yükleniyor...",
     "version": "Sürüm {{number}}",
     "showEarlier_one": "Önceki {{count}} sürümü göster",
     "showEarlier_other": "Önceki {{count}} sürümü göster",
     "hideEarlier": "Önceki sürümleri gizle",
-    "sameText": "Komut dosyası metni güncel sürümle aynı",
-    "differentText": "Komut dosyası metni güncel sürümden farklı",
+    "sameText": "Betik metni güncel sürümle aynı",
+    "differentText": "Betik metni güncel sürümden farklı",
     "openProposal": "Öneriyi aç",
     "nameUnavailable": "Ad kullanılamıyor",
     "approvalMethod": {
       "supervised_self": "isteyen kişi tarafından onaylandı",
       "four_eyes": "ikinci bir kişi tarafından onaylandı",
-      "unattended_reviewer_gated": "yapay zekâ incelemesinden sonra gözetimsiz çalıştırıldı",
+      "unattended_reviewer_gated": "yapay zeka incelemesinden sonra gözetimsiz çalıştırıldı",
       "direct_ui": "konsolda kaydedildi",
       "automation": "bir otomasyon tarafından çalıştırıldı",
       "unattended_mcp_principal": "MCP üzerinden gözetimsiz çalıştırıldı"
@@ -1323,37 +1323,37 @@
   },
   "scriptsPage": {
     "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "execute": "Komut dosyası yürütülemedi",
-      "delete": "Komut dosyası silinemedi",
-      "deleteTryAgain": "Komut dosyası silinemedi. Lütfen tekrar deneyin.",
+      "fetch": "Betikler getirilemedi",
+      "execute": "Betik çalıştırılamadı",
+      "delete": "Betik silinemedi",
+      "deleteTryAgain": "Betik silinemedi. Lütfen tekrar deneyin.",
       "alreadyInLibrary": "\"{{name}}\" zaten kitaplığınızda",
-      "import": "Komut dosyası içe aktarılamadı",
-      "duplicate": "Komut dosyası çoğaltılamadı",
-      "runLink": "Bu bağlantıdaki komut dosyası listede olmadığından buradan çalıştırılamaz.",
+      "import": "Betik içe aktarılamadı",
+      "duplicate": "Betik çoğaltılamadı",
+      "runLink": "Bu bağlantıdaki betik listede olmadığından buradan çalıştırılamaz.",
       "linkForbidden": "Bu bağlantının gerektirdiği izne sahip değilsiniz."
     },
     "toast": {
       "deleting": "\"{{name}}\" siliniyor...",
-      "deleteCancelled": "Komut dosyasının silinmesi iptal edildi",
+      "deleteCancelled": "Betiğin silinmesi iptal edildi",
       "deleteTooLate": "Geri almak için çok geç: “{{name}}” zaten siliniyor",
       "deleted": "\"{{name}}\" silindi"
     },
-    "loading": "Komut dosyaları yükleniyor...",
-    "title": "Komut Dosyası Kitaplığı",
-    "description": "Komut dosyalarını cihazlarınız arasında yönetin ve yürütün.",
+    "loading": "Betikler yükleniyor...",
+    "title": "Betik Kitaplığı",
+    "description": "Betikleri cihazlarınız arasında yönetin ve çalıştırın.",
     "actions": {
       "importFromLibrary": "Kütüphaneden İçe Aktar",
-      "newScript": "Yeni Komut Dosyası",
-      "createScript": "Komut dosyası oluştur",
+      "newScript": "Yeni Betik",
+      "createScript": "Betik oluştur",
       "deleting": "Siliniyor..."
     },
     "empty": {
-      "title": "Henüz komut dosyası yok",
-      "description": "Filonuzdaki görevleri otomatikleştirmek için ilk komut dosyanızı oluşturun."
+      "title": "Henüz betik yok",
+      "description": "Filonuzdaki görevleri otomatikleştirmek için ilk betiğinizi oluşturun."
     },
     "deleteDialog": {
-      "title": "Komut Dosyasını Sil",
+      "title": "Betiği Sil",
       "confirmPrefix": "Silmek istediğinizden emin misiniz?",
       "confirmSuffix": "Bu işlem geri alınamaz."
     },
@@ -1363,30 +1363,30 @@
       "chooseOrg": "Bir kuruluş seçin",
       "partnerPermission": "Tüm kuruluşlar için betik içe aktaramazsınız. Bunun yerine bir kuruluş seçin.",
       "importSuccess": "“{{name}}” içe aktarıldı",
-      "title": "Sistem Komut Dosyası Kitaplığı",
-      "description": "Komut dosyalarını kuruluşunuza aktarın",
-      "searchPlaceholder": "Sistem komut dosyalarını arayın...",
-      "empty": "Sistem komut dosyası yok",
-      "loadFailed": "Komut dosyası kitaplığı yüklenemedi",
-      "noMatches": "Aramanızla eşleşen komut dosyası yok",
+      "title": "Sistem Betik Kitaplığı",
+      "description": "Betikleri kuruluşunuza aktarın",
+      "searchPlaceholder": "Sistem betikleri arayın...",
+      "empty": "Sistem betik yok",
+      "loadFailed": "Betik kitaplığı yüklenemedi",
+      "noMatches": "Aramanızla eşleşen betik yok",
       "imported": "İçe aktarıldı",
       "import": "İçe Aktar",
-      "availableCount": "{{count}} komut dosyaları mevcut"
+      "availableCount": "{{count}} betikler mevcut"
     }
   },
   "bundle": {
     "exportButton": "Dışa aktar",
     "importButton": "Paketi içe aktar",
-    "exportTitle": "Komut dosyası paketini dışa aktar",
-    "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek komut dosyalarını seçin.",
+    "exportTitle": "Betik paketini dışa aktar",
+    "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek betikleri seçin.",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
-    "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
-    "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",
-    "loadFailed": "Komut dosyaları yüklenemedi",
-    "exportFailed": "Komut dosyaları dışa aktarılamadı",
-    "importTitle": "Komut dosyası paketini içe aktar",
-    "importDescription": "Bir paket (.json) veya gevşek komut dosyaları (.ps1, .sh, .py, .bat) yükleyin.",
-    "systemWarning": "İçe aktarılan komut dosyaları, yönetilen cihazlarda SİSTEM olarak çalıştırılabilir. Paketleri yalnızca güvendiğiniz bir kaynaktan içe aktarın.",
+    "exportEmpty": "Dışa aktarılacak betik yok.",
+    "incomplete": "Bu liste eksik: {{shown}} betik gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen betikleri alır.",
+    "loadFailed": "Betikler yüklenemedi",
+    "exportFailed": "Betikler dışa aktarılamadı",
+    "importTitle": "Betik paketini içe aktar",
+    "importDescription": "Bir paket (.json) veya gevşek betikler (.ps1, .sh, .py, .bat) yükleyin.",
+    "systemWarning": "İçe aktarılan betikler, yönetilen cihazlarda SİSTEM olarak çalıştırılabilir. Paketleri yalnızca güvendiğiniz bir kaynaktan içe aktarın.",
     "chooseFiles": "Dosyaları seç",
     "chooseFolder": "Klasör seç",
     "parseErrors": "Bazı dosyalar okunamadı",
@@ -1397,26 +1397,26 @@
     "statusNew": "Yeni",
     "statusConflict": "Ad çakışması",
     "statusConflictPartnerWide": "İş ortağı genelinde mevcut",
-    "partnerWideConflictHint": "İş ortağı genelinde paylaşılan bir komut dosyası bu adı zaten kullanıyor. Burada salt okunurdur — atlayın veya yeniden adlandırın.",
-    "modeLabel": "Aynı adda bir komut dosyası zaten mevcut olduğunda",
+    "partnerWideConflictHint": "İş ortağı genelinde paylaşılan bir betik bu adı zaten kullanıyor. Burada salt okunurdur — atlayın veya yeniden adlandırın.",
+    "modeLabel": "Aynı adda bir betik zaten mevcut olduğunda",
     "modeSkip": "Atla",
     "modeRename": "Yeni bir adla içe aktarın",
-    "modeNewVersion": "Mevcut komut dosyasının yeni bir sürümü olarak ekle",
+    "modeNewVersion": "Mevcut betiğin yeni bir sürümü olarak ekle",
     "tagLegacy": "Eski içe aktarma olarak etiketle",
     "tagLegacyHint": "Bir Fleet Design'ın bu betiklerin ne için olduğunu envantere alabilmesi için legacy-import etiketini ekler.",
     "partnerWide": "Tüm kuruluşların kullanımına sunun (iş ortağı çapında)",
-    "importCommit_one": "{{count}} komut dosyasını içe aktar",
-    "importCommit_other": "{{count}} komut dosyalarını içe aktar",
+    "importCommit_one": "{{count}} betiği içe aktar",
+    "importCommit_other": "{{count}} betikleri içe aktar",
     "resultSummary": "{{imported}} içe aktarıldı, {{renamed}} yeniden adlandırıldı, {{versioned}} sürümü oluşturuldu, {{skipped}} atlandı, {{failed}} başarısız oldu",
-    "scriptCount": "{{count}} komut dosyaları pakette",
+    "scriptCount": "{{count}} betikler pakette",
     "statusInvalid": "Geçersiz",
-    "exportLimit": "Paket başına en fazla {{max}} komut dosyasını dışa aktarabilirsiniz.",
+    "exportLimit": "Paket başına en fazla {{max}} betiği dışa aktarabilirsiniz.",
     "importDoneTitle": "İçe aktarma tamamlandı",
     "importDoneNothing": "Hiçbir şey içe aktarılmadı",
-    "importDonePartly": "Komut dosyalarının yalnızca bir kısmı içe aktarıldı. Nedenler aşağıda.",
-    "importDoneFailed": "Hiçbir komut dosyası içe aktarılmadı. Nedenler aşağıda.",
-    "importDoneSkipped": "Hiçbir şey içe aktarılmadı: tüm komut dosyaları atlandı.",
-    "importDoneOpen": "Komut dosyasını aç",
+    "importDonePartly": "Betiklerin yalnızca bir kısmı içe aktarıldı. Nedenler aşağıda.",
+    "importDoneFailed": "Hiçbir betik içe aktarılmadı. Nedenler aşağıda.",
+    "importDoneSkipped": "Hiçbir şey içe aktarılmadı: tüm betikler atlandı.",
+    "importDoneOpen": "Betiği aç",
     "resultActionImported": "İçe aktarıldı",
     "resultActionRenamed": "{{name}} adından yeniden adlandırıldı",
     "resultActionVersioned": "Yeni sürüm olarak eklendi",
@@ -1463,13 +1463,13 @@
   "provenance": {
     "origin": "Köken",
     "originHuman": "İnsan",
-    "originAiProposal": "Yapay zekâ önerisi",
+    "originAiProposal": "Yapay zeka önerisi",
     "originImported": "İçe aktarıldı",
     "originSystem": "Yerleşik",
     "reviewed": "İncelendi",
     "editedSinceReview": "İncelemeden sonra düzenlendi",
     "notReviewed": "İncelenmedi",
-    "notReviewedDetail": "Yapay zekâ tarafından oluşturuldu ve bir kişi tarafından onaylandı, ancak bu sürüm üzerinde model incelemesi yapılmadı.",
+    "notReviewedDetail": "Yapay zeka tarafından oluşturuldu ve bir kişi tarafından onaylandı, ancak bu sürüm üzerinde model incelemesi yapılmadı.",
     "provenanceTitle": "Kaynak geçmişi",
     "reviewSummary": "İnceleme özeti",
     "approvedBy": "Onaylayan",
@@ -1477,26 +1477,26 @@
   },
   "scriptProposalDetail": {
     "loadError": "Bu öneri yüklenemedi.",
-    "object": "komut dosyası önerisi",
-    "pageName": "Komut dosyası önerisi",
-    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
+    "object": "betik önerisi",
+    "pageName": "Betik önerisi",
+    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak kuruluş birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan betik çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
     "savedScript": "Kitaplığa kaydedildi",
-    "openSavedScript": "Komut dosyasını aç",
-    "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
-    "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
-    "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
+    "openSavedScript": "Betiği aç",
+    "noReview": "Bu betik için kayıtlı bir yapay zeka incelemesi yok.",
+    "dangerousPatterns": "Betikte bulunan tehlikeli kalıplar",
+    "scanHits": "Güvenlik taraması betiği neden reddetti",
     "findingLine": "(satır {{line}})",
     "claim": {
-      "exitCode": "Komut dosyası {{code}} çıkış koduyla biter",
+      "exitCode": "Betik {{code}} çıkış koduyla biter",
       "serviceRunning": "“{{name}}” hizmeti çalışıyor",
       "processAbsent": "“{{name}}” işlemi çalışmıyor",
       "fileExists": "“{{path}}” dosyası mevcut",
       "outputMatches": "Çıktı “{{pattern}}” ile eşleşiyor"
     },
     "runs": "Çalıştırmalar",
-    "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
+    "noRuns": "Bu betik, görebildiğiniz hiçbir cihazda çalışmadı.",
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
@@ -1504,7 +1504,7 @@
     "status": {
       "proposed": "İnceleme bekliyor",
       "scan_rejected": "Güvenlik taramasında reddedildi",
-      "review_failed": "Yapay zekâ incelemesi başarısız",
+      "review_failed": "Yapay zeka incelemesi başarısız",
       "reviewed": "İncelendi",
       "approved": "Onaylandı",
       "rejected": "Reddedildi",

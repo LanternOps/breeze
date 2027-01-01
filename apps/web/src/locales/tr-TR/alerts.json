@@ -45,7 +45,7 @@
     "observed": "Gözlemlendi",
     "baseline": "Temel",
     "model": "Modeli",
-    "openDeviceAnomalies": "Açık cihaz anormallikleri",
+    "openDeviceAnomalies": "Açık cihaz anomalileri",
     "linkedTickets": "Bağlantılı Biletler",
     "linkedTicketsFailedToLoad": "Bağlantılı biletler yüklenemedi.",
     "directlyRelatedAlerts": "Bu uyarıyla doğrudan eşleşenler",
@@ -53,7 +53,7 @@
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",
-    "managedInConfigurationPolicies": "Yapılandırma İlkelerinde Yönetilir",
+    "managedInConfigurationPolicies": "Yapılandırma Politikalarında Yönetilir",
     "timeline": "Zaman Çizelgesi",
     "triggered": "Tetiklendi",
     "acknowledged": "Onaylandı",
@@ -74,7 +74,7 @@
       "info": "Bilgi"
     },
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
@@ -88,7 +88,7 @@
       "rearmNewEvidence": "Yeni kanıtla yeniden devreye girer",
       "rearmAfterDelay": "{{minutes}} dk sonra yeniden devreye girer",
       "sources": {
-        "monitor": "bu monitör",
+        "monitor": "bu izleyici",
         "org": "kuruluş varsayılanı",
         "partner": "iş ortağı varsayılanı",
         "builtin": "yerleşik varsayılan",
@@ -105,7 +105,7 @@
     "baseline": "Temel",
     "confidence": "Güven",
     "model": "Modeli",
-    "openDeviceAnomalies": "Açık cihaz anormallikleri",
+    "openDeviceAnomalies": "Açık cihaz anomalileri",
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",
@@ -137,7 +137,7 @@
       "info": "Bilgi"
     },
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
@@ -171,7 +171,7 @@
     "searchIs": "Arama: {{text}}",
     "searchTooLong": "Arama metni çok uzun. En fazla {{max}} karakter kullanın.",
     "fields": {
-      "aiNoise": "Yapay zekânın gürültü olarak işaretledikleri"
+      "aiNoise": "Yapay zekanın gürültü olarak işaretledikleri"
     },
     "aiNoiseHidden": "gizli",
     "deviceIs": "Cihaz: {{name}}",
@@ -214,8 +214,8 @@
     "groupedIncidentUnavailableAlertCorrelationDisabled": "Uyarı grubu kullanılamıyor: uyarı korelasyonu devre dışı",
     "groupedIncident": "Uyarı grubu:",
     "related": "ilgili",
-    "promotedMetricAnomaly": "Yükseltilmiş metrik anormalliği",
-    "mlAnomaly": "ML anormalliği:",
+    "promotedMetricAnomaly": "Yükseltilmiş metrik anomalisi",
+    "mlAnomaly": "ML anomalisi:",
     "markAsSeenStopsEscalationButKeeps": "Görüldüğü gibi işaretle — yükseltmeyi durdurur ancak uyarıyı etkin tutar",
     "ack": "Teşekkürler",
     "closeThisAlertMarksTheIssueAs": "Bu uyarıyı kapatın — sorunu düzeltildi olarak işaretler",
@@ -224,7 +224,7 @@
     "selectAlert": "{{title}} seçeneğini seçin",
     "openIncidentGroup": "{{groupId}} uyarı grubunu aç",
     "noiseCut": "· {{percent}}% gürültü kesintisi",
-    "mlAnomalySummary": "ML anormalliği: {{metric}} · {{type}} · {{confidence}}",
+    "mlAnomalySummary": "ML anomalisi: {{metric}} · {{type}} · {{confidence}}",
     "metricFallback": "metrik",
     "acknowledgeAlert": "Teşekkür: {{title}}",
     "resolveAlert": "Çöz: {{title}}",
@@ -239,7 +239,7 @@
       "info": "Bilgi"
     },
     "statusLabel": {
-      "active": "Aktif",
+      "active": "Etkin",
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
@@ -272,7 +272,7 @@
     "templateSeverity": "Şablonun önem derecesi",
     "targets": "Hedefler",
     "targetType": "Hedef türü",
-    "organization": "Organizasyon",
+    "organization": "Kuruluş",
     "site": "Sitesi",
     "group": "Grup",
     "device": "Cihaz",
@@ -405,7 +405,7 @@
     "group": "Grup",
     "device": "Cihaz",
     "allStatus": "Tüm durumlar",
-    "active": "Aktif",
+    "active": "Etkin",
     "paused": "Duraklatıldı",
     "name": "İsim",
     "template": "Şablon",
@@ -480,7 +480,7 @@
     "alert": "uyarı",
     "allClear": "Her şey yolunda",
     "noActiveAlertsYourFleetIsHealthy": "Etkin uyarı yok. Filonuz sağlıklı.",
-    "setUpMonitors": "Monitörleri ayarla",
+    "setUpMonitors": "İzleyicileri ayarla",
     "failedToFetchAlerts": "Uyarılar yüklenemedi",
     "unknownDevice": "Bilinmiyor",
     "failedToAcknowledgeAlert": "Uyarı onaylanamadı",
@@ -549,7 +549,7 @@
     },
     "severityAlertCount_one": "{{count}} {{severity}} uyarısı",
     "severityAlertCount_other": "{{count}} {{severity}} uyarıları",
-    "activeAndAcknowledged": "Aktif ve onaylanan uyarılar"
+    "activeAndAcknowledged": "Etkin ve onaylanan uyarılar"
   },
   "alertsTabStrip": {
     "alertsSections": "Uyarılar bölümleri",
@@ -558,7 +558,7 @@
     "tabs": {
       "alerts": "Uyarılar",
       "correlations": "Korelasyonlar",
-      "monitors": "Monitörler",
+      "monitors": "İzleyiciler",
       "delivery": "Teslimat"
     }
   },
@@ -573,18 +573,18 @@
     "nameMissing": "Bir ad girin.",
     "title": "Teslimat",
     "subtitle": "Kime, nasıl haber verilir.",
-    "precedence": "Bir monitörün kendi bildirim ayarı önceliklidir; aksi halde yukarıdan itibaren eşleşen ilk satır uygulanır.",
+    "precedence": "Bir izleyicinin kendi bildirim ayarı önceliklidir; aksi halde yukarıdan itibaren eşleşen ilk satır uygulanır.",
     "sections": {
       "channels": "Kanallar",
       "routing": "Yönlendirme",
-      "escalation": "Yükseltme ilkeleri",
+      "escalation": "Yükseltme politikaları",
       "inheritedChannels": "Ortağınız tarafından paylaşılanlar"
     },
     "search": {
-      "rules": "Kuralları ada, koşula, kanala veya ilkeye göre ara",
+      "rules": "Kuralları ada, koşula, kanala veya politikaya göre ara",
       "ruleObjects": "yönlendirme kuralları",
-      "policies": "İlkeleri ada göre ara",
-      "policyObjects": "yükseltme ilkeleri",
+      "policies": "Politikaları ada göre ara",
+      "policyObjects": "yükseltme politikaları",
       "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor"
     },
     "routing": {
@@ -600,7 +600,7 @@
       "customizeForOrg": "Bu kuruluş için özelleştir",
       "matchAll": "Tüm uyarılar",
       "severities": "Önem dereceleri",
-      "monitorKinds": "Monitör türleri",
+      "monitorKinds": "İzleyici türleri",
       "sites": "Siteler",
       "sendTo": "Gönderilecek",
       "escalateVia": "Yükseltme yolu",
@@ -628,11 +628,11 @@
     },
     "escalation": {
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
-      "new": "Yeni yükseltme ilkesi",
-      "edit": "Yükseltme ilkesini düzenle",
-      "view": "Yükseltme ilkesini görüntüle",
-      "emptyTitle": "Henüz yükseltme ilkesi yok",
-      "emptyDescription": "Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
+      "new": "Yeni yükseltme politikası",
+      "edit": "Yükseltme politikasını düzenle",
+      "view": "Yükseltme politikasını görüntüle",
+      "emptyTitle": "Henüz yükseltme politikası yok",
+      "emptyDescription": "Bir politika, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
       "steps": "Adımlar",
       "addStep": "Adım ekle",
       "removeStep": "Adımı kaldır",
@@ -644,14 +644,14 @@
       "maxTimes": "Ek gönderimler",
       "stepCount_one": "{{count}} adım",
       "stepCount_other": "{{count}} adım",
-      "created": "Yükseltme ilkesi oluşturuldu",
-      "saved": "Yükseltme ilkesi kaydedildi",
-      "deleted": "Yükseltme ilkesi silindi",
-      "failedToSave": "Yükseltme ilkesi kaydedilemedi",
-      "failedToDelete": "Yükseltme ilkesi silinemedi",
-      "deleteConfirm": "\"{{name}}\" yükseltme ilkesi silinsin mi? Buna başvuran monitörler ve yönlendirme satırları yükseltmeyi durduracak.",
-      "discardTitle": "Bu yükseltme ilkesindeki değişiklikler silinsin mi?",
-      "linkFailed": "Bu bağlantıdaki yükseltme ilkesi açılamadı. Silinmiş olabilir, başka bir kuruluşa ait olabilir veya düzenleme yetkiniz olmayabilir.",
+      "created": "Yükseltme politikası oluşturuldu",
+      "saved": "Yükseltme politikası kaydedildi",
+      "deleted": "Yükseltme politikası silindi",
+      "failedToSave": "Yükseltme politikası kaydedilemedi",
+      "failedToDelete": "Yükseltme politikası silinemedi",
+      "deleteConfirm": "\"{{name}}\" yükseltme politikası silinsin mi? Buna başvuran izleyiciler ve yönlendirme satırları yükseltmeyi durduracak.",
+      "discardTitle": "Bu yükseltme politikasındaki değişiklikler silinsin mi?",
+      "linkFailed": "Bu bağlantıdaki yükseltme politikası açılamadı. Silinmiş olabilir, başka bir kuruluşa ait olabilir veya düzenleme yetkiniz olmayabilir.",
       "legacyRepaired": "Kaydedilen politikada mevcut biçime uymayan adımlar vardı ve bu adımlar düzenlendi.",
       "delayRange": "1 ile 10080 dakika (7 gün) arasında bir tam sayı girin.",
       "minutesRange": "1–1440 dakika arasında bir tam sayı girin.",
@@ -734,7 +734,7 @@
       "device_context": "cihaz notu",
       "device_change": "cihaz değişikliği",
       "event_log": "olay günlüğü",
-      "agent_log": "ajan günlüğü",
+      "agent_log": "aracı günlüğü",
       "metric_rollup": "metrik"
     },
     "evidenceKind": {
@@ -743,7 +743,7 @@
       "time_window": "aynı zaman aralığı",
       "same_rule": "aynı kural",
       "same_template": "aynı şablon",
-      "same_config_policy_item": "aynı ilke öğesi",
+      "same_config_policy_item": "aynı politika öğesi",
       "shared_log_correlation": "ortak günlük korelasyonu",
       "related_log_correlation": "ilişkili günlük korelasyonu",
       "flapping_suppression": "dalgalanma bastırma"
@@ -786,7 +786,7 @@
       "evidence": "Kanıt özeti:",
       "gaps": "Eksik kanıtlar:"
     },
-    "rcaDisabledForOrganization": "RCA Organizasyon İçin Devre Dışı Bırakıldı",
+    "rcaDisabledForOrganization": "RCA Kuruluş İçin Devre Dışı Bırakıldı",
     "rcaDisabled": "RCA Devre Dışı",
     "explainIncident": "Grubu açıkla",
     "severity": {
@@ -798,7 +798,7 @@
     },
     "status": {
       "open": "Açık",
-      "active": "Aktif",
+      "active": "Etkin",
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
@@ -865,7 +865,7 @@
     "warning": "Uyarı",
     "info": "Bilgi",
     "pushoverConfiguration": "Pushover Yapılandırma",
-    "applicationToken": "Uygulama Jetonu",
+    "applicationToken": "Uygulama Belirteci",
     "leaveBlankToInheritFromPartner": "İş ortağından devralmak için boş bırakın",
     "value30CharAppKeyFromYourPushover": "Pushover uygulamanızdan 30 karakterlik uygulama anahtarı. Boş iş ortağı varsayılanını kullanır.",
     "userOrGroupKey": "Kullanıcı veya Grup Anahtarı",
@@ -897,7 +897,7 @@
     "authentication": "Kimlik Doğrulaması",
     "noAuthentication": "Kimlik Doğrulaması Yok",
     "basicAuth": "Temel Kimlik Doğrulaması",
-    "bearerToken": "Taşıyıcı Jetonu",
+    "bearerToken": "Taşıyıcı Belirteci",
     "apiKey": "API anahtarı",
     "username": "Kullanıcı adı",
     "password": "Şifre",
@@ -956,9 +956,9 @@
       "integrationKeyRequired": "Entegrasyon anahtarını girin.",
       "tokenRequired": "Belirteci girin.",
       "usernameRequired": "Kullanıcı adını girin.",
-      "passwordRequired": "Parolayı girin.",
+      "passwordRequired": "Şifreyi girin.",
       "userKeyTooLong": "Kullanıcı anahtarı 30 karakter veya daha az olmalıdır",
-      "tokenTooLong": "Jeton 30 karakter veya daha az olmalıdır",
+      "tokenTooLong": "Belirteç 30 karakter veya daha az olmalıdır",
       "deviceNameTooLong": "Cihaz adı 25 karakter veya daha az olmalıdır",
       "emailRequired": "En az bir e-posta alıcısı gerekli",
       "allEmailFormat": "Tüm e-posta alıcıları geçerli e-posta adresleri olmalıdır (ör. ad@example.com)",
@@ -1133,9 +1133,9 @@
   },
   "templates": {
     "frozen": {
-      "title": "Yeni uyarı şablonları monitör olarak oluşturulur",
+      "title": "Yeni uyarı şablonları izleyici olarak oluşturulur",
       "body": "Mevcut şablonlar burada düzenlenebilir kalır ve bir sonraki sürümde dönüştürülür.",
-      "link": "Monitörleri aç"
+      "link": "İzleyicileri aç"
     }
   },
   "subject": {
@@ -1147,7 +1147,7 @@
     "automatically": "Otomatik olarak",
     "reason": {
       "condition_cleared": "Koşul ortadan kalktı.",
-      "source_retired": "Monitör artık bu cihaz için geçerli değil.",
+      "source_retired": "İzleyici artık bu cihaz için geçerli değil.",
       "expired": "Uyarının süresi doldu."
     }
   }

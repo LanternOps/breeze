@@ -365,7 +365,7 @@
     "installFailure": {
       "badgeDevices_one": "Kurulum {{count}} cihazda başarısız oldu",
       "badgeDevices_other": "Kurulum {{count}} cihazda başarısız oldu",
-      "noReason": "Ajan bir neden bildirmedi",
+      "noReason": "Aracı bir neden bildirmedi",
       "failedAt": "Son kurulum denemesi başarısız oldu: {{when}}"
     },
     "outstandingDevices": {
@@ -484,14 +484,14 @@
       "deleteRing": "Zil silinemedi",
       "approveUnknown": "Onay durumu bilinmiyor — sunucu yanıtı okunamadı. Hangi yamaların onaylandığını onaylamak için yenileyin.",
       "approveAbortedWithFailures": "{{message}} ({{count}} yamaları da bundan önce sunucu tarafından reddedilmişti.)",
-      "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
+      "checkRingLinks": "Bu halkayı hangi politikaların kullandığı denetlenemedi; hiçbir şey silinmedi",
       "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
       "declineStopped": "Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu.",
       "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
-      "ringCreatedNoPolicy": "Güncelleme halkası oluşturuldu. Bir yapılandırma ilkesi onu onay halkası olarak kullanana kadar hiçbir şey yüklemez.",
+      "ringCreatedNoPolicy": "Güncelleme halkası oluşturuldu. Bir yapılandırma politikası onu onay halkası olarak kullanana kadar hiçbir şey yüklemez.",
       "ringDeleted": "Güncelleme halkası silindi",
       "chooseDevicesForInstall": "Bu yükleme için cihazları seçin.",
       "bulkApproved_one": "{{count}} yama onaylandı",
@@ -522,10 +522,10 @@
     },
     "emptyRingSeverityNotice": "Bu halkada henüz cihaz yok. Cihazların bildirdiği önem derecesi cihazlar atandığında görünür; o zamana kadar yamaların çoğu Derecelendirilmemiş olarak görünür.",
     "ringDelete": {
-      "messageNone": "Bu halkayı kullanan ilke yok. Onay kuralları ve zamanlama ayarları silinecek ve geri yüklenemeyecek.",
+      "messageNone": "Bu halkayı kullanan politika yok. Onay kuralları ve zamanlama ayarları silinecek ve geri yüklenemeyecek.",
       "title": "{{name}} silinsin mi?",
-      "messageOne": "1 ilke, siz başka bir halka seçene kadar zamanlanmış yama uygulamayı durduracak.",
-      "messageMany": "{{count}} ilke, siz başka bir halka seçene kadar zamanlanmış yama uygulamayı durduracak.",
+      "messageOne": "1 politika, siz başka bir halka seçene kadar zamanlanmış yama uygulamayı durduracak.",
+      "messageMany": "{{count}} politika, siz başka bir halka seçene kadar zamanlanmış yama uygulamayı durduracak.",
       "confirm": "Halkayı sil"
     },
     "installChoice": {
@@ -612,7 +612,7 @@
     "skipReasonNone": "Bir neden kaydedilmedi.",
     "skipReasonUnknown": "Burada henüz metni olmayan bir nedenle atlandı: {{code}}",
     "skipReasons": {
-      "no_approved_patches": "Yüklenecek bir şey yok: bu cihazda bekleyen güncelleme yoktu ya da onaylar ile halkanın veya ilkenin kuralları hiçbirine izin vermedi. Bekleyen güncellemeleri ve onayları denetleyin.",
+      "no_approved_patches": "Yüklenecek bir şey yok: bu cihazda bekleyen güncelleme yoktu ya da onaylar ile halkanın veya politikanın kuralları hiçbirine izin vermedi. Bekleyen güncellemeleri ve onayları denetleyin.",
       "ring_deleted": "Cihaza gönderilmedi: güncelleme halkası silindi.",
       "ring_disabled": "Cihaza gönderilmedi: güncelleme halkası devre dışı bırakıldı. Halkayı yeniden etkinleştirmek bu yüklemeyi geri getirmez; yeniden çalıştırın.",
       "ring_unavailable": "Cihaza gönderilmedi: güncelleme halkası silinmiş veya devre dışı bırakılmıştı.",
@@ -630,9 +630,9 @@
       "run_not_started_in_time": "Gönderilmedi: çalıştırma, zamanından sonraki 30 dakika içinde başlamadığı için kapatıldı.",
       "run_stopped_before_device": "Gönderilmedi: çalıştırma, sıra bu cihaza gelmeden sona erdi veya kesintiye uğradı. Bir çalıştırma en fazla 6 saat boyunca veya bir sonraki planlı çalıştırmaya kadar, her sitede aynı anda 10 olmak üzere yükleme başlatır.",
       "maintenance_window": "Çalıştırma geç başladı ve bir bakım penceresi bu cihazda yamaları bekletiyordu.",
-      "policy_no_longer_applies": "Sıra bu cihaza geldiğinde çalıştırmanın yama ilkesi artık bu cihaz için geçerli değildi.",
-      "invalid_patch_sources": "Bu işle kaydedilen güncelleme kaynakları okunamadı, bu yüzden hiçbir şey yüklenmedi. Yama ilkesindeki kaynakları denetleyin, ardından işi yeniden çalıştırın.",
-      "invalid_patch_app_rules": "Bu işle kaydedilen uygulama kuralları okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının ve yama ilkesinin uygulama kurallarını denetleyin, ardından işi yeniden çalıştırın.",
+      "policy_no_longer_applies": "Sıra bu cihaza geldiğinde çalıştırmanın yama politikası artık bu cihaz için geçerli değildi.",
+      "invalid_patch_sources": "Bu işle kaydedilen güncelleme kaynakları okunamadı, bu yüzden hiçbir şey yüklenmedi. Yama politikasındaki kaynakları denetleyin, ardından işi yeniden çalıştırın.",
+      "invalid_patch_app_rules": "Bu işle kaydedilen uygulama kuralları okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının ve yama politikasının uygulama kurallarını denetleyin, ardından işi yeniden çalıştırın.",
       "invalid_patch_categories": "Bu işle kaydedilen güncelleme kategorileri okunamadı, bu yüzden hiçbir şey yüklenmedi. Güncelleme halkasının kategorilerini denetleyin, ardından işi yeniden çalıştırın.",
       "superseded_by_next_occurrence": "Cihaza gönderilmedi: cihaz bu yüklemeyi almadan önce sonraki planlı çalıştırma devraldı. Yapılacak bir şey yok.",
       "job_timed_out_device": "Cihaza gönderilmedi: bu çalıştırma daha önce kapatıldı.",
@@ -677,8 +677,8 @@
     "unknownRing": "Seçili halka (adı yüklenemedi)"
   },
   "ringWithoutPolicy": {
-    "message": "Bu halkayı kullanan bir ilke yok, bu yüzden hiçbir şey yüklemez.",
-    "link": "İlke seç"
+    "message": "Bu halkayı kullanan bir politika yok, bu yüzden hiçbir şey yüklemez.",
+    "link": "Politika seç"
   },
   "updateRingForm": {
     "discardChanges": {
@@ -745,7 +745,7 @@
       "productWindows10": "Windows 10",
       "releaseLabel": "Sürüm",
       "releasePlaceholder": "25H2",
-      "pinNote": "Her cihazdaki Windows Update bu sürümü hedefleyecek şekilde ayarlanır (Windows Update for Business hedef sürüm ilkesi). İlkenin \"Breeze tek Windows Update kaynağıdır\" ayarı açık değilse Windows, sürümü Breeze onayı dışında kendi zamanlamasına göre indirip yükleyebilir.",
+      "pinNote": "Her cihazdaki Windows Update bu sürümü hedefleyecek şekilde ayarlanır (Windows Update for Business hedef sürüm politikası). Politikanın \"Breeze tek Windows Update kaynağıdır\" ayarı açık değilse Windows, sürümü Breeze onayı dışında kendi zamanlamasına göre indirip yükleyebilir.",
       "validation": {
         "release": "25H2 gibi bir sürüm girin."
       }
@@ -841,7 +841,7 @@
     "noMatches": "Eşleşme yok.",
     "orEnterAPackageIDManually": "Veya manuel olarak bir paket kimliği girin",
     "removeRuleFor": "{{application}} kuralını kaldır",
-    "scopeNote": "Bu kurallar, yapılandırma ilkesi bu halkaya bağlı olan her cihaz için geçerlidir.",
+    "scopeNote": "Bu kurallar, yapılandırma politikası bu halkaya bağlı olan her cihaz için geçerlidir.",
     "linuxPackage": "Linux paketi",
     "appPackage": "Uygulama paketi",
     "manualRuleType": "Kural türü",
@@ -987,11 +987,11 @@
   "heldVersions": {
     "loading": "Bekletilen sürümler yükleniyor",
     "loadFailed": "Bekletilen sürümler yüklenemedi.",
-    "description": "Breeze'in kurmayacağı sürümler. Bir sürüm, yalnızca tek bir organizasyon için bekletildiği belirtilmedikçe iş ortağı hesabınızdaki tüm cihazlar için geçerlidir.",
+    "description": "Breeze'in kurmayacağı sürümler. Bir sürüm, yalnızca tek bir kuruluş için bekletildiği belirtilmedikçe iş ortağı hesabınızdaki tüm cihazlar için geçerlidir.",
     "search": "Bekletilen sürümlerde ara...",
     "object": "bekletilen sürüm",
-    "onlyFor": "Yalnızca {{organization}} için. İkinci bir organizasyon bildirirse tümü için bekletilir.",
-    "oneOrganization": "bir organizasyon",
+    "onlyFor": "Yalnızca {{organization}} için. İkinci bir kuruluş bildirirse tümü için bekletilir.",
+    "oneOrganization": "bir kuruluş",
     "holdForAll": "Tümü için beklet",
     "holdButton": "Sürüm beklet",
     "empty": "Bekletilen sürüm yok.",
@@ -1022,7 +1022,7 @@
       "message": "{{packageId}} {{version}}, tüm kuruluşlardaki bütün cihazlarınıza yeniden kurulabilecek."
     },
     "toasts": {
-      "heldForAll": "{{packageId}} {{version}}, siz serbest bırakana kadar artık tüm organizasyonlar için bekletiliyor.",
+      "heldForAll": "{{packageId}} {{version}}, siz serbest bırakana kadar artık tüm kuruluşlar için bekletiliyor.",
       "released": "{{packageId}} {{version}} serbest bırakıldı",
       "held": "{{packageId}} {{version}} bekletiliyor"
     },

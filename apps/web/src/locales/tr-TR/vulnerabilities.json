@@ -8,9 +8,9 @@
     "heading": "Bilet oluştur — {{count}} bulgular",
     "heading_one": "Bilet oluştur — {{count}} bulma",
     "heading_other": "Bilet oluştur — {{count}} bulgular",
-    "crossOrgNote": "Seçim {{count}} organizasyonu kapsar — organizasyon başına bir bilet oluşturulacaktır.",
-    "crossOrgNote_one": "Seçim {{count}} organizasyonu kapsar — ​​organizasyon başına bir bilet oluşturulacaktır.",
-    "crossOrgNote_other": "Seçim {{count}} organizasyonu kapsar — ​​organizasyon başına bir bilet oluşturulacaktır.",
+    "crossOrgNote": "Seçim {{count}} kuruluşu kapsar — kuruluş başına bir bilet oluşturulacaktır.",
+    "crossOrgNote_one": "Seçim {{count}} kuruluşu kapsar — ​​kuruluş başına bir bilet oluşturulacaktır.",
+    "crossOrgNote_other": "Seçim {{count}} kuruluşu kapsar — ​​kuruluş başına bir bilet oluşturulacaktır.",
     "autoDetailNote": "Cihaz ve CVE ayrıntıları kuruluşa göre otomatik olarak eklenir.",
     "fields": {
       "note": "Not (isteğe bağlı)",
@@ -268,7 +268,7 @@
       "mitigate": "{{deviceText}} üzerindeki {{findingText}} işaretleri hafifletildi ve notunuz telafi edici kontrol olarak kaydedildi. Breeze cihazları değiştirmez."
     },
     "fields": {
-      "reason": "Sebep",
+      "reason": "Neden",
       "mitigationNote": "Azaltma notu",
       "acceptedUntil": "Şu tarihe kadar kabul edildi:"
     },
@@ -286,13 +286,13 @@
     },
     "clean": {
       "title": "Filonuzda açık güvenlik açığı yok",
-      "description": "Tespit edilen her bulguya yama uygulandı, etkileri hafifletildi veya kabul edildi. Taramalar yürütüldükçe yeni bulgular burada görünecektir.",
+      "description": "Tespit edilen her bulguya yama uygulandı, etkileri hafifletildi veya kabul edildi. Taramalar çalıştırıldıkça yeni bulgular burada görünecektir.",
       "lastDetected": "Son bulgu tespit edildi {{date}}"
     },
     "unscanned": {
       "title": "Henüz güvenlik açığı bulgusu yok",
       "description": "Breeze her cihazın yazılımını ve işletim sistemi envanterini bilinen CVE'lere göre kontrol eder ve yama, hafifletme veya risk kabulü gerektiren her şeyi burada sıraya koyar.",
-      "setupHint": "Tarama varsayılan olarak kapalıdır; bunu bir yapılandırma ilkesinin Güvenlik Açığı sekmesinde etkinleştirin.",
+      "setupHint": "Tarama varsayılan olarak kapalıdır; bunu bir yapılandırma politikasının Güvenlik Açığı sekmesinde etkinleştirin.",
       "setupAction": "Güvenlik açığı taramasını ayarlayın"
     },
     "unknown": {

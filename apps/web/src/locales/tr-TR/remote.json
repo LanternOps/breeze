@@ -55,7 +55,7 @@
     "fallback": {
       "openInBrowser": "Tarayıcıda aç",
       "linuxLimitation": "Linux görüntüleyici henüz aracısı hizmet olarak çalışan bir cihazda uzak masaüstü açamaz; tüm Windows cihazları bu kapsamdadır.",
-      "linuxFirstRun": "Linux'ta indirmeyi yürütülebilir hale getirin (chmod +x) ve bir kez çalıştırın. Bu, izleyiciyi kaydeder, böylece oturumlar bundan sonra otomatik olarak açılır.",
+      "linuxFirstRun": "Linux'ta indirmeyi çalıştırılabilir hale getirin (chmod +x) ve bir kez çalıştırın. Bu, izleyiciyi kaydeder, böylece oturumlar bundan sonra otomatik olarak açılır.",
       "linuxFuse": "Pencere açmadan kapanırsa FUSE 2 gerekir: Debian 13 / Ubuntu 24.04+ için libfuse2t64, eski sürümler için libfuse2 yükleyin ya da --appimage-extract-and-run ile çalıştırın.",
       "title": "Görüntüleyici açılmadı mı?",
       "viewerDescription": "Görüntüleyici açıldıysa bunu kapatabilirsiniz. Aksi takdirde aşağıdan indirin.",
@@ -72,7 +72,7 @@
     "loginWindow": {
       "connectVnc": "VNC Aktarması ile bağlan",
       "description": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü başlatılmadı.",
-      "enableVncRelay": "Oturum açma ekranında oturum açmak için bu cihazın yapılandırma ilkesinde VNC Aktarmasını etkinleştirin veya bir kullanıcı oturum açtıktan sonra yeniden bağlanın.",
+      "enableVncRelay": "Oturum açma ekranında oturum açmak için bu cihazın yapılandırma politikasında VNC Aktarmasını etkinleştirin veya bir kullanıcı oturum açtıktan sonra yeniden bağlanın.",
       "title": "Bu Mac oturum açma penceresinde",
       "unavailableTitle": "Uzak Masaüstü kullanılamıyor",
       "useVncRelay": "Oturum açma ekranında oturum açmak için VNC Aktarmasını kullanın."
@@ -85,7 +85,7 @@
       "setUpMfa": "MFA'yı ayarla",
       "reasons": {
         "session_ended": "Oturum zaten sona ermişti.",
-        "user_inactive": "Hesabınız artık aktif değil.",
+        "user_inactive": "Hesabınız artık etkin değil.",
         "epoch_baseline_missing": "İzinleriniz doğrulanamadı. Yeniden bağlanmayı deneyin.",
         "permissions_changed": "Bu oturum başladıktan sonra izinleriniz değişti. Mevcut erişiminizle devam etmek için yeniden bağlanın.",
         "membership_removed": "Artık bu kuruluşa veya cihaza erişiminiz yok.",
@@ -106,9 +106,9 @@
       "manualInstall": "Oturum açma penceresi masaüstü yalnızca yönetilen yüklemeler için desteklenir",
       "missingEntitlement": "Oturum açma penceresi masaüstü, gerekli Apple yetkisi onaylanana kadar engellenir",
       "missingPermission": "macOS gözetimsiz masaüstü erişimi için gereken izinler hâlâ eksik",
-      "noDisplaySession": "Aktif grafik oturumu yok — önce cihazın konsolunda bir masaüstü oturumu açın",
+      "noDisplaySession": "Etkin grafik oturumu yok — önce cihazın konsolunda bir masaüstü oturumu açın",
       "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
-      "unsupportedOs": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü bu Mac'i orada denetleyemez. Oturum açma ekranına bağlanmak için cihazın yapılandırma ilkesinde VNC Aktarmasını etkinleştirin.",
+      "unsupportedOs": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü bu Mac'i orada denetleyemez. Oturum açma ekranına bağlanmak için cihazın yapılandırma politikasında VNC Aktarmasını etkinleştirin.",
       "virtualDisplay": "Bu Mac için yakalanabilir ekran mevcut değil. macOS Ekran Paylaşımı yoluyla bağlanmak için VNC Aktarmasını etkinleştirin.",
       "waylandUnsupported": "Uzak masaüstü henüz Wayland oturumlarında desteklenmiyor",
       "x11AuthFailed": "Görüntü sunucusunda kimlik doğrulaması yapılamadı (X yetkilisi)",
@@ -268,7 +268,7 @@
   },
   "fileManager": {
     "absolutePathHint": "Mutlak klasör yolunu girin",
-    "activeCount": "{{count}} aktif",
+    "activeCount": "{{count}} etkin",
     "activity": "Etkinlik",
     "cancelled": "İptal edildi",
     "cancelledUploadNote": "Bu tarayıcıda yükleme durduruldu. Yazma komutu zaten cihaza ulaştıysa, dosya hala orada kayıtlı olabilir.",
@@ -530,7 +530,7 @@
     "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
     "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
     "valuesTruncated_other": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
-    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir."
+    "listNotExactReason": "Bu cihazdaki aracı, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Aracı güncellemesi gerekebilir."
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -626,7 +626,7 @@
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "Breeze aracısı yeniden başlatılıyor. Cihaz otomatik olarak yeniden bağlanacaktır...",
-    "agentRestartingTitle": "Temsilci Yeniden Başlatılıyor",
+    "agentRestartingTitle": "Aracı Yeniden Başlatılıyor",
     "deviceRegion": "Cihaz",
     "errors": {
       "actionUnverified": "İşlemin yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
@@ -647,7 +647,7 @@
       "queryEvents": "Etkinlikler sorgulanamadı",
       "registryKeyExists": "Burada bu adla bir anahtar zaten var. Hiçbir şey değiştirilmedi.",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
-      "registryListNotExact": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
+      "registryListNotExact": "Bu cihazdaki aracı, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
       "registryUnverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "registryValueChanged": "Cihazdaki değer, siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
       "registryValueChangedDelete": "Cihazdaki değer artık gördüğünüz değer değil. Hiçbir şey silinmedi ve anahtar yeniden okundu.",
@@ -661,7 +661,7 @@
       "taskDetails": "Görev ayrıntıları yüklenemedi",
       "taskHistory": "Görev geçmişi yüklenemedi"
     },
-    "policyDisabled": "Bir yapılandırma ilkesi uzak sistem araçlarını devre dışı bıraktı.",
+    "policyDisabled": "Bir yapılandırma politikası uzak sistem araçlarını devre dışı bıraktı.",
     "policyDisabledNamed": "\"{{name}}\" yapılandırma politikası uzak sistem araçlarını devre dışı bıraktı.",
     "policyDisabledTitle": "Bu cihaz için uzak araçlar devre dışı bırakıldı",
     "tabs": {
@@ -702,7 +702,7 @@
     "noTriggers": "Yapılandırılmış tetikleyici yok",
     "noneInFolder": "Bu klasörde zamanlanmış görev yok",
     "notLoaded": "Bu cihaz için hiçbir zamanlanmış görev yüklenmedi",
-    "programScript": "Program/komut dosyası",
+    "programScript": "Program/betik",
     "runNow": "Şimdi Çalıştır",
     "searchPlaceholder": "Görevleri arayın...",
     "startProgram": "Program başlat",
@@ -762,17 +762,17 @@
     },
     "actionBlocked": "İşlem Engellendi",
     "adjustHint": "Aramanızı veya filtrelerinizi değiştirmeyi deneyin.",
-    "agentRestartConfirm": "Breeze temsilcisini yeniden başlatmak bu cihazın Breeze ile bağlantısını kısa süreliğine keser. Devam edilsin mi?",
-    "agentStopBlocked": "Breeze temsilcisi buradan durdurulamaz; durdurmak bu cihazın uzaktan yönetimini keser.",
+    "agentRestartConfirm": "Breeze aracısını yeniden başlatmak bu cihazın Breeze ile bağlantısını kısa süreliğine keser. Devam edilsin mi?",
+    "agentStopBlocked": "Breeze aracısı buradan durdurulamaz; durdurmak bu cihazın uzaktan yönetimini keser.",
     "allStatus": "Tüm Durumlar",
     "cannotStartMasked": "Maskelenmiş birimler başlatılamaz. Önce cihazda birimin maskesini kaldırın.",
-    "cannotStopAgent": "Temsilci Durdurulamıyor",
+    "cannotStopAgent": "Aracı Durdurulamıyor",
     "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine “Hizmeti Yeniden Başlatın” düğmesini kullanın.",
     "changeStartupType": "Başlangıç Türünü Değiştir",
     "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",
     "displayName": "Görünen Ad",
-    "executablePath": "Yürütülebilir Yol",
+    "executablePath": "Çalıştırılabilir Yol",
     "loading": "Yükleniyor",
     "noDescription": "Açıklama yok",
     "noServicesAvailable": "Mevcut Hizmet Yok",
@@ -837,7 +837,7 @@
       "totalSessions": "Toplam Oturum Sayısı"
     },
     "status": {
-      "active": "Aktif",
+      "active": "Etkin",
       "connecting": "Bağlanılıyor...",
       "disconnected": "Bağlantı Kesildi",
       "failed": "Başarısız",
@@ -1009,10 +1009,10 @@
     },
     "sessionTitle": "VNC oturumu",
     "ended": {
-      "password": "Cihaz parolayı reddetti",
+      "password": "Cihaz şifreyi reddetti",
       "refused": "Cihaz bağlantıyı reddetti",
       "lost": "Cihazla bağlantı koptu",
-      "passwordHint": "Yeniden denemek, parolayı tekrar yazabileceğiniz yeni bir oturum açar.",
+      "passwordHint": "Yeniden denemek, şifreyi tekrar yazabileceğiniz yeni bir oturum açar.",
       "hint": "Yeniden denemek yeni bir oturum açar."
     }
   },
@@ -1022,8 +1022,8 @@
     "newSession": "Yeni destek oturumu",
     "form": {
       "title": "Bir destek oturumu başlatın",
-      "attributionOrg": "Organizasyon (isteğe bağlı)",
-      "attributionOrgHint": "Yalnızca raporlama içindir; bu organizasyonun verilerine erişim vermez veya erişimi değiştirmez.",
+      "attributionOrg": "Kuruluş (isteğe bağlı)",
+      "attributionOrgHint": "Yalnızca raporlama içindir; bu kuruluşun verilerine erişim vermez veya erişimi değiştirmez.",
       "attributionOrgNone": "İlişkilendirilmemiş",
       "attributionLabel": "Referans etiketi (isteğe bağlı)",
       "attributionLabelPlaceholder": "Bu oturum kim veya ne için?",

@@ -13,8 +13,8 @@
     "expired": "Süresi doldu"
   },
   "operatorTaskDetail": {
-    "object": "yapay zekâ görevi",
-    "back": "Yapay zekâ görevlerine dön",
+    "object": "yapay zeka görevi",
+    "back": "Yapay zeka görevlerine dön",
     "agent": "{{name}} tarafından işleniyor",
     "requestedBy": "Talep eden",
     "wispFor": "{{name}} için Wisp",
@@ -39,7 +39,7 @@
       "label": "Aşama",
       "investigate": "İncele",
       "plan": "Planla",
-      "execute": "Yürüt",
+      "execute": "Çalıştır",
       "verify": "Doğrula",
       "document": "Belgele"
     },
@@ -47,7 +47,7 @@
       "label": "Bekleniyor",
       "approval": "Onay",
       "information": "Bilgi",
-      "execution": "Yürütme",
+      "execution": "Çalıştırma",
       "device": "Cihaz",
       "maintenanceWindow": "Bakım penceresi",
       "verificationWindow": "Doğrulama penceresi"
@@ -59,7 +59,7 @@
       "waitingForDevice": "Cihaz bekleniyor",
       "waitingForMaintenanceWindow": "Bakım penceresi bekleniyor",
       "waitingForVerificationWindow": "Doğrulama penceresi bekleniyor",
-      "waitingForExecution": "Yürütme bekleniyor",
+      "waitingForExecution": "Çalıştırma bekleniyor",
       "queued": "Kabul için sırada",
       "inProgress": "Devam ediyor",
       "paused": "Duraklatıldı",
@@ -117,26 +117,26 @@
     "refreshFailed": "Görev güncellenemedi. Bu sayfa, {{time}} itibarıyla durumunu gösteriyor."
   },
   "operatorTaskFeed": {
-    "loading": "Yapay zekâ görevleri yükleniyor…",
-    "loadFailed": "Yapay zekâ görevleri yüklenemedi.",
-    "empty": "Bu cihaz için yapay zekâ görevi yok.",
-    "emptyHint": "Bir uyarıdan yapay zekâ görevi başlattığınızda yapay zekâ çalışanları cihazdaki sorunları inceler ve çözer. Bu cihazın yapay zekâ görevleri burada görünür.",
-    "learnMore": "Yapay zekâ görevleri hakkında bilgi edinin"
+    "loading": "Yapay zeka görevleri yükleniyor…",
+    "loadFailed": "Yapay zeka görevleri yüklenemedi.",
+    "empty": "Bu cihaz için yapay zeka görevi yok.",
+    "emptyHint": "Bir uyarıdan yapay zeka görevi başlattığınızda yapay zeka çalışanları cihazdaki sorunları inceler ve çözer. Bu cihazın yapay zeka görevleri burada görünür.",
+    "learnMore": "Yapay zeka görevleri hakkında bilgi edinin"
   },
   "delegate": {
-    "button": "Yapay zekâ görevi başlat",
-    "dialogTitle": "Yapay zekâ görevi başlat",
-    "dialogMessage": "Yapay zekâ çalışanları bunu aşağıdaki tarifi kullanarak inceleyecek ve çözmeye çalışacaktır.",
-    "orgLabel": "Organizasyon",
+    "button": "Yapay zeka görevi başlat",
+    "dialogTitle": "Yapay zeka görevi başlat",
+    "dialogMessage": "Yapay zeka çalışanları bunu aşağıdaki tarifi kullanarak inceleyecek ve çözmeye çalışacaktır.",
+    "orgLabel": "Kuruluş",
     "deviceLabel": "Cihaz",
     "serviceNameLabel": "Hizmet adı",
     "serviceNamePlaceholder": "ör. Yazdırma Kuyruğu",
-    "serviceNameError": "Bu yapay zekâ görevini başlatmak için hizmet adını girin.",
+    "serviceNameError": "Bu yapay zeka görevini başlatmak için hizmet adını girin.",
     "workflowLabel": "Tarif",
     "workflowName": "Hizmet kurtarma",
     "confirmLabel": "Başlat",
-    "queued": "Yapay zekâ görevi başlatıldı.",
-    "failed": "Yapay zekâ görevi başlatılamadı."
+    "queued": "Yapay zeka görevi başlatıldı.",
+    "failed": "Yapay zeka görevi başlatılamadı."
   },
   "effectTool": {
     "googleSetVacation": "Gmail otomatik yanıtını ayarla",
@@ -162,7 +162,7 @@
   },
   "workspace": {
     "tabs": {
-      "label": "Yapay zekâ görevi bölümleri",
+      "label": "Yapay zeka görevi bölümleri",
       "tasks": "Görevler",
       "library": "Kitaplık"
     },
@@ -171,7 +171,7 @@
   "taskList": {
     "loading": "Görevler yükleniyor...",
     "loadFailed": "Görevler yüklenemedi.",
-    "empty": "Henüz yapay zekâ görevi yok.",
+    "empty": "Henüz yapay zeka görevi yok.",
     "emptyHint": "Kitaplıktan, bir talepten, bir kişiden veya bir uyarıdan başlattığınız görevler burada görünür.",
     "allStates": "Tüm durumlar",
     "waitingAny": "Bekleyen veya beklemeyen",
@@ -549,6 +549,6 @@
     "theApprover": "hesap oluşturmayı onaylayan kişi",
     "whoReveals": "Geçici şifreyi yalnızca hesap oluşturmayı onaylayan kişi, yalnızca bir kez gösterebilir — bu görevi başlatan teknisyen gösteremez. Şifreyi yüz yüze veya telefonla iletin.",
     "noRevealer": "Breeze bu geçici şifreyi gösterebilecek kimseyi bulamadı.",
-    "revealNeedsFeedAccess": "Bunu yalnızca siz Yapay Zeka Yönetişimi, Onaylar bölümünde gösterebilirsiniz, ancak rolünüz bu sayfayı açamıyor. Bir yöneticiden yapay zekâ oturumu denetimi erişimi isteyin."
+    "revealNeedsFeedAccess": "Bunu yalnızca siz Yapay Zeka Yönetişimi, Onaylar bölümünde gösterebilirsiniz, ancak rolünüz bu sayfayı açamıyor. Bir yöneticiden yapay zeka oturumu denetimi erişimi isteyin."
   }
 }

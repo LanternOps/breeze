@@ -4,7 +4,7 @@
     "justNow": "az önce",
     "offlineFor": "çevrimdışı {{duration}}",
     "sessionStates": {
-      "active": "aktif",
+      "active": "etkin",
       "idle": "boşta",
       "locked": "kilitli",
       "away": "uzakta",
@@ -22,7 +22,7 @@
       "pause_unknown": "Breeze bu sohbetin duraklatılıp duraklatılmadığını denetleyemediği için soruluyor",
       "outside_plan": "Bu, onaylanan planın sıradaki adımı olmadığı için soruluyor",
       "many_devices": "{{count}} cihazı etkilediği için soruluyor",
-      "all_customers": "İş ortağının tüm organizasyonlarını etkileyebileceği için soruluyor",
+      "all_customers": "İş ortağının tüm kuruluşlarını etkileyebileceği için soruluyor",
       "runs_as_admin": "Cihazda yönetici olarak çalıştığı için soruluyor",
       "remote_control": "Bir cihazın uzaktan denetimini aldığı için soruluyor",
       "customer_sees": "Bir müşteriye veya son kullanıcıya ulaşabileceği için soruluyor",
@@ -80,13 +80,13 @@
     "contentChanged": "Bu isteğin ayrıntıları oluşturulduktan sonra değiştiği için artık onaylanamaz.",
     "expired": "Bu isteğin süresi, karar verilmeden doldu.",
     "notSoleApprover": "Artık başka bir onaylayan gerekiyor; artık kendi isteğinizi onaylayamazsınız.",
-    "siteCeiling": "Bu onay, organizasyon genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, artık başka bir onaylayan bu isteğe karar vermelidir.",
+    "siteCeiling": "Bu onay, kuruluş genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, artık başka bir onaylayan bu isteğe karar vermelidir.",
     "mfaRequired": "Bu eylemi onaylamak için ikinci faktör gerekir. Oturumu kapatıp ikinci faktörünüzle yeniden oturum açın veya Eylem Onayları sayfasında kimlik doğrulayıcı uygulamanızdaki bir kodla onaylayın.",
-    "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+    "policyRefused": "Kuruluşunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
     "openInApprovals": "Eylem Onayları'nda aç",
     "codeRejected": "Bu kod kabul edilmedi. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
-    "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili organizasyonun değil, iş ortağından birinin onaylaması gerekir.",
-    "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
+    "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili kuruluşun değil, iş ortağından birinin onaylaması gerekir.",
+    "approverScopeRequired": "Bu onay, iş ortağının tüm kuruluşlarını etkiler; bu nedenle tüm kuruluşlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "noApproverDevice": "Kendi isteğinizi onaylamak için Touch ID / Windows Hello gerekir.",
     "freshFactorRequired": "Bu kontrol, bu onay için yapılmış yeni bir geçiş anahtarı doğrulaması (Touch ID, Windows Hello veya donanım anahtarı) gerektirir. Tekrar deneyin.",
     "registerDevice": "Bu cihazı kaydedin",
@@ -100,8 +100,8 @@
     "refusedToast": "Onayınız engellendi, bu nedenle istek reddedildi.",
     "runContextLabel": "Çalıştırma bağlamı:",
     "runContextChosenByAssistant": "Breeze AI tarafından seçildi",
-    "runContextScriptDefault": "komut dosyasının kayıtlı varsayılanı",
-    "runContextOverrides": "Breeze AI tarafından seçildi ve komut dosyasının kayıtlı varsayılanını ({{context}}) geçersiz kılıyor"
+    "runContextScriptDefault": "betiğin kayıtlı varsayılanı",
+    "runContextOverrides": "Breeze AI tarafından seçildi ve betiğin kayıtlı varsayılanını ({{context}}) geçersiz kılıyor"
   },
   "aiChatInput": {
     "waiting": "Yanıt bekleniyor...",
@@ -116,7 +116,7 @@
     "stopped": "Durduruldu",
     "unknownTool": "Bilinmeyen araç",
     "toolResult": "Araç sonucu",
-    "unattendedRelease": "Yapay zekâ betik incelemecisi tarafından incelendi ve onay kartı olmadan yayınlandı.",
+    "unattendedRelease": "Yapay zeka betik incelemecisi tarafından incelendi ve onay kartı olmadan yayınlandı.",
     "openScriptProposal": "Çalıştırmalarını görmek veya kitaplığa kaydetmek için öneriyi açın",
     "pauseAi": "AI'yi duraklat",
     "paused": "Bu sohbet duraklatıldı. Her değişiklik önce onay ister.",
@@ -136,7 +136,7 @@
       },
       "securityOverview": {
         "label": "Güvenliğe genel bakış",
-        "prompt": "Bana güvenlik hakkında genel bilgi verin — tüm aktif tehditler, son taramalar ve ilgilenilmesi gereken cihazlar"
+        "prompt": "Bana güvenlik hakkında genel bilgi verin — tüm etkin tehditler, son taramalar ve ilgilenilmesi gereken cihazlar"
       },
       "diskSpace": {
         "label": "Disk alanı raporu",
@@ -222,7 +222,7 @@
   "aiPlanProgressBar": {
     "completed": "Plan tamamlandı ({{completed}}/{{total}})",
     "aborted": "Plan {{step}} adımında iptal edildi",
-    "executing": "Yürütülüyor: {{step}} / {{total}} Adımı",
+    "executing": "Çalıştırılıyor: {{step}} / {{total}} Adımı",
     "stop": "Durdur",
     "stepTitle": "Adım {{step}}: {{name}}"
   },
@@ -233,7 +233,7 @@
     "stepCount_other": "{{count}} adımlar",
     "approveAll": "Tümünü Onayla",
     "reject": "Reddet",
-    "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Eylem Onayları sayfasında onaylayın."
+    "policyRefused": "Kuruluşunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Eylem Onayları sayfasında onaylayın."
   },
   "aiToolCallCard": {
     "running": "Çalışıyor...",
@@ -251,7 +251,7 @@
     "title": "Breeze AI for Office",
     "description": "Müşterilerinizin Excel'inde yönetilen yapay zeka asistanı — sağlama, politika, denetim, kullanım ve şablonlar",
     "tabs": {
-      "orgs": "Organizasyonlar",
+      "orgs": "Kuruluşlar",
       "sessions": "Oturumlar",
       "usage": "Office eklentisi kullanımı",
       "templates": "Şablonlar"
@@ -259,8 +259,8 @@
   },
   "orgsTab": {
     "status": {
-      "active": "Aktif",
-      "consentedOff": "Onay verildi, yapay zekâ kapalı",
+      "active": "Etkin",
+      "consentedOff": "Onay verildi, yapay zeka kapalı",
       "consentPending": "Onay bekleniyor",
       "notProvisioned": "Temel hazırlığı yapılmadı"
     },
@@ -349,7 +349,7 @@
     "messages": {
       "saved": "Politika kaydedildi"
     },
-    "organizations": "Organizasyonlar",
+    "organizations": "Kuruluşlar",
     "title": "Kuruluş politikası",
     "description": "Bu müşteri kuruluşunun Breeze AI for Office'inin yapmasına izin verilen her şey.",
     "sections": {
@@ -396,7 +396,7 @@
       "creditCard": "Kredi kartı numaraları (Luhn onaylı)",
       "ssn": "SSN / ulusal kimlikler",
       "iban": "IBAN hesap numaraları",
-      "apiKey": "API anahtarlar ve jetonlar",
+      "apiKey": "API anahtarlar ve belirteçler",
       "email": "E-posta adresleri",
       "phone": "Telefon numaraları"
     },
@@ -418,10 +418,10 @@
     "patternCompiles": "Desen derlenir — eşleşmeleri görmek için yukarıya bir test örneği ekleyin",
     "patternError": "Desen hatası: {{error}}",
     "savePolicy": "Kaydetme politikası",
-    "titleFor": "{{organization}} için ilke",
-    "unsavedConfirm": "Bu ilkede kaydedilmemiş değişiklikler var. Çıkılsın ve değişiklikler atılsın mı?",
-    "discardTitle": "Bu ilkedeki değişiklikler atılsın mı?",
-    "discardMessage": "Değişiklikleriniz kaydedilmedi. İlkeden çıkmak bunları atar.",
+    "titleFor": "{{organization}} için politika",
+    "unsavedConfirm": "Bu politikada kaydedilmemiş değişiklikler var. Çıkılsın ve değişiklikler atılsın mı?",
+    "discardTitle": "Bu politikadaki değişiklikler atılsın mı?",
+    "discardMessage": "Değişiklikleriniz kaydedilmedi. Politikadan çıkmak bunları atar.",
     "discardConfirm": "Değişiklikleri at"
   },
   "sessionsTab": {
@@ -478,7 +478,7 @@
     "flagDialog": {
       "title": "Oturumu işaretle",
       "description": "İşaretleme, oturumu takip için işaretler ve denetim günlüğüne kaydedilir.",
-      "reason": "Sebep (isteğe bağlı)",
+      "reason": "Neden (isteğe bağlı)",
       "flagging": "İşaretleniyor…"
     },
     "unflagDialog": {
@@ -547,7 +547,7 @@
       "month": "Ay",
       "messages": "Mesajlar",
       "sessions": "Oturumlar",
-      "tokens": "Jetonlar (giriş/çıkış)",
+      "tokens": "Belirteçler (giriş/çıkış)",
       "cost": "Maliyet"
     },
     "rowCount": "{{count}} satırlar",
@@ -566,7 +566,7 @@
       "start": "Konuşma başlatılamadı.",
       "send": "Mesaj gönderilemedi.",
       "abortPlan": "Plan iptal edilemedi.",
-      "pause": "Yapay zekâ duraklatılamadı.",
+      "pause": "Yapay zeka duraklatılamadı.",
       "interrupt": "Yanıt durdurulamadı.",
       "flag": "Konuşma işaretlenemedi.",
       "unflag": "Konuşmanın işareti kaldırılamadı."
@@ -584,7 +584,7 @@
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
-    "description": "Aynı anda birden fazla görüşme yürütün. Bir sekmede cihaz sorununu araştırırken diğerinde politika yapılandırın.",
+    "description": "Aynı anda birden fazla görüşme çalıştırın. Bir sekmede cihaz sorununu araştırırken diğerinde politika yapılandırın.",
     "newConversation": "Yeni Konuşma",
     "limit": "5'e kadar eşzamanlı görüşme"
   },
@@ -613,7 +613,7 @@
   "scriptProposal": {
     "unavailable": "Bu öneri artık kullanılamıyor. Karara bağlanmış, süresi dolmuş veya başka bir kuruluşa ait olabilir.",
     "loadFailed": "Bu öneri yüklenemedi. Biraz sonra tekrar deneyin.",
-    "title": "Yapay zekâ tarafından yazılan betik",
+    "title": "Yapay zeka tarafından yazılan betik",
     "openPage": "Öneriyi aç",
     "opensInNewTab": "(yeni sekmede açılır)",
     "goal": "Amaç",
@@ -654,23 +654,23 @@
     "ownerScopeOrganization": "Yalnızca bu kuruluş",
     "ownerScopePartner": "Bu iş ortağına bağlı tüm kuruluşlar",
     "nameRequired": "Bir ad girilmesi zorunludur.",
-    "reviewFailedTitle": "Yapay zekâ incelemesi başarısız oldu",
+    "reviewFailedTitle": "Yapay zeka incelemesi başarısız oldu",
     "reviewFailureUnknown": "Herhangi bir neden kaydedilmedi.",
-    "overrideApproved": "Başarılı bir yapay zekâ incelemesi olmadan onaylandı",
+    "overrideApproved": "Başarılı bir yapay zeka incelemesi olmadan onaylandı",
     "overrideExplain": "İnceleme bir karara varamadı, yani bu betiği hiçbir şey denetlemedi. Betiği yukarıda okuyup kendiniz onaylayabilirsiniz.",
-    "overrideRun": "Yapay zekâ incelemesi olmadan çalıştır",
-    "overrideRunNotice": "Bu betiğin, başarılı bir yapay zekâ incelemesi olmadan cihazlarında çalışmasını onaylıyorsunuz. Denetim günlüğü bunu sizin adınıza kaydeder.",
+    "overrideRun": "Yapay zeka incelemesi olmadan çalıştır",
+    "overrideRunNotice": "Bu betiğin, başarılı bir yapay zeka incelemesi olmadan cihazlarında çalışmasını onaylıyorsunuz. Denetim günlüğü bunu sizin adınıza kaydeder.",
     "overrideRunConfirm": "Onayla ve çalıştır",
     "overrideRunSuccess": "Betik cihazlarına gönderildi",
     "overrideRunUndelivered": "Betiği almayan cihazlar: {{count}}",
-    "overrideSave": "Yapay zekâ incelemesi olmadan kitaplığa kaydet",
-    "overrideSaveNotice": "Bu betiği doğrulanmış bir çalıştırma ve başarılı bir yapay zekâ incelemesi olmadan kaydediyorsunuz. Denetim günlüğü bunu sizin adınıza kaydeder.",
+    "overrideSave": "Yapay zeka incelemesi olmadan kitaplığa kaydet",
+    "overrideSaveNotice": "Bu betiği doğrulanmış bir çalıştırma ve başarılı bir yapay zeka incelemesi olmadan kaydediyorsunuz. Denetim günlüğü bunu sizin adınıza kaydeder.",
     "overrideErrorExpired": "Bu teklifin süresi doldu. Yeni bir teklif isteyin.",
     "overrideErrorState": "Bu teklif değişti. Güncel durumunu kontrol edin.",
     "overrideErrorNotSoleApprover": "Bu betiğin, isteyen kişiden başka biri tarafından onaylanması gerekir.",
     "overrideErrorStepUp": "İş ortağınız, bu ekranın sağlayabileceğinden daha güçlü bir onay gerektiriyor.",
     "overrideErrorNoDevice": "Hiçbir hedef cihaz betiği almadı, bu yüzden hiçbir şey çalışmadı. Yeniden deneyebilirsiniz.",
-    "overrideErrorPolicy": "Yapay zekâ veri politikası, bir kullanıcı profili yolunu okuduğu için bu betiği reddediyor.",
+    "overrideErrorPolicy": "Yapay zeka veri politikası, bir kullanıcı profili yolunu okuduğu için bu betiği reddediyor.",
     "overrideErrorStrict": "Bu tehlike kalıplarını onaylamak betik yazma izni ve MFA gerektirir ve her kalıp işaretlenmelidir.",
     "savedToLibrary": "Betik kütüphanesine kaydedildi"
   },
@@ -744,8 +744,8 @@
   },
   "aiContinuation": {
     "reason": {
-      "cross_connection": "{{model}} farklı bir yapay zekâ bağlantısı kullanıyor, bu nedenle bu sohbet ona geçemez.",
-      "connection_changed": "Yapay zekâ bağlantısı son yanıttan beri değişti, bu nedenle bu sohbet model değiştiremez.",
+      "cross_connection": "{{model}} farklı bir yapay zeka bağlantısı kullanıyor, bu nedenle bu sohbet ona geçemez.",
+      "connection_changed": "Yapay zeka bağlantısı son yanıttan beri değişti, bu nedenle bu sohbet model değiştiremez.",
       "transcript_too_large": "Bu konuşma {{model}} için çok uzun.",
       "fit_unverifiable": "Breeze bu konuşmanın {{model}} modeline sığdığını doğrulayamadı."
     },
@@ -794,10 +794,10 @@
       "grantEnded": "Wisp bu kapsam için artık açık değil. Yeniden açmak için kimliğinizi doğrulayın.",
       "unattendedReadsTitle": "Gözetimsiz okumaları aç",
       "eventLogsTitle": "Wisp'in daha fazla olay günlüğü okumasına izin ver",
-      "actingTitle": "Wisp'in ilke dahilinde işlem yapmasına izin ver",
-      "actingExplain": "Bu, Wisp'in durmuş bir hizmeti sormadan yeniden başlatmasına izin verir; ancak yalnızca yapay zeka aracısı ilkenizin izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde. Bunu istediğiniz zaman düşürebilirsiniz.",
+      "actingTitle": "Wisp'in politika dahilinde işlem yapmasına izin ver",
+      "actingExplain": "Bu, Wisp'in durmuş bir hizmeti sormadan yeniden başlatmasına izin verir; ancak yalnızca yapay zeka aracısı politikanızın izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde. Bunu istediğiniz zaman düşürebilirsiniz.",
       "actingNeedsFactor": "Bunu açmak için bir geçiş anahtarı veya kimlik doğrulayıcı uygulaması gerekir. Önce profilinizde birini kurun.",
-      "levelNotAvailable": "İlke dahilinde işlem yapma bu organizasyon için açık değil.",
+      "levelNotAvailable": "Politika dahilinde işlem yapma bu kuruluş için açık değil.",
       "grantChanged": "Bu Wisp yetkisi, onaylarken değişti. Bunu kapatıp tekrar deneyin."
     },
     "header": {
@@ -838,7 +838,7 @@
         "registryValue": "Bir kayıt defteri değerini oku",
         "securityLog": "Güvenlik olay günlüğünde arama yap",
         "eventLogs": "Şu olay günlüklerinde arama yap: Uygulama, WMI, Windows Hello, Microsoft Entra oturum açma, Hyper-V, yazdırma ve zamanlanmış görevler; ayrıca Sistem ve Kurulum günlüklerinde filtreli aramalar",
-        "eventLogsNote": "Programlar bu günlüklere kendi metinlerini yazar, bu nedenle kişisel veri veya parola içerebilirler. PowerShell günlükleri için her zaman sorulur.",
+        "eventLogsNote": "Programlar bu günlüklere kendi metinlerini yazar, bu nedenle kişisel veri veya şifre içerebilirler. PowerShell günlükleri için her zaman sorulur.",
         "eventLogsNew": "Yeni: Bu anahtar, Uygulama, Hyper-V ve oturum açma günlükleri gibi daha fazla olay günlüğünü de kapsayabilir. Siz onaylayana kadar Wisp bunları okumadan önce sormaya devam eder.",
         "eventLogsConfirm": "İncele ve onayla",
         "deviceNote": "Bir cihaz hakkında not kaydet",
@@ -849,12 +849,12 @@
         "description": "Wisp’in arka plan kontrollerinin önerdiği düzeltmelere ne olacağını seçin.",
         "record_only": "Yalnızca kaydet: Wisp ne yapacağını kaydeder ve hiçbir şey göndermez",
         "ask": "Önce sor: her düzeltme bir kişi için onay kartına dönüşür",
-        "act_within_policy": "İlke dahilinde işlem yap: Breeze’in ilkesi, güven kazanmış düzeltmeleri kabul edebilir",
-        "full_auto": "Tam otomatik: Breeze’in ilkesi, sizin yapabileceğiniz her uygun düzeltmeyi kabul edebilir",
+        "act_within_policy": "Politika dahilinde işlem yap: Breeze’in politikası, güven kazanmış düzeltmeleri kabul edebilir",
+        "full_auto": "Tam otomatik: Breeze’in politikası, sizin yapabileceğiniz her uygun düzeltmeyi kabul edebilir",
         "notAvailable": "Henüz kullanılamıyor",
         "applies": "Sonraki kontrolden itibaren geçerli olur. Endişeler, hatırlatmalar ve özetler her düzeyde sürer.",
-        "actingUnavailable": "Bu organizasyon için henüz açılmadı.",
-        "actingHelp": "Wisp, durmuş bir hizmeti yalnızca ilkenizin izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde kendi başına yeniden başlatabilir. Bunu açmak, sizin olduğunuzu onaylamanızı ister."
+        "actingUnavailable": "Bu kuruluş için henüz açılmadı.",
+        "actingHelp": "Wisp, durmuş bir hizmeti yalnızca politikanızın izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde kendi başına yeniden başlatabilir. Bunu açmak, sizin olduğunuzu onaylamanızı ister."
       },
       "summaryRefine": {
         "title": "Model tarafından yazılan oturum notları",
@@ -912,8 +912,8 @@
       "summaryRefineFailed": "Oturum notları değiştirilemedi",
       "autonomySaved": "Kaydedildi. Sonraki kontrolden itibaren geçerli olur.",
       "autonomyFailed": "Wisp’in ne kadar işlem yapabileceği değiştirilemedi",
-      "actingOn": "Wisp artık ilkeniz dahilinde işlem yapabilir",
-      "actingOnFailed": "Wisp'in ilke dahilinde işlem yapmasına izin verilemedi"
+      "actingOn": "Wisp artık politikanız dahilinde işlem yapabilir",
+      "actingOnFailed": "Wisp'in politika dahilinde işlem yapmasına izin verilemedi"
     },
     "spend": {
       "meter": "Bugün {{budget}} içinden {{spent}}",
@@ -923,13 +923,13 @@
       "atCeiling": "Bugünün bütçesi planınızın sınırında.",
       "seePlans": "Planları gör",
       "label": "Bugünkü Wisp harcaması",
-      "allAiMonth": "Bu ay tüm yapay zekâ: {{amount}}",
+      "allAiMonth": "Bu ay tüm yapay zeka: {{amount}}",
       "allAiMessages": "{{formatted}} mesaj",
       "allAiMessages_one": "{{formatted}} mesaj",
       "allAiMessages_other": "{{formatted}} mesaj"
     },
     "notice": {
-      "creditsExhausted": "Yapay zekâ krediniz bitti."
+      "creditsExhausted": "Yapay zeka krediniz bitti."
     },
     "pause": "Wisp'i duraklat",
     "resume": "Devam et",
@@ -1043,7 +1043,7 @@
         "site": "Konumlar",
         "alert": "Uyarılar",
         "run": "Aracı çalıştırmaları",
-        "task": "Yapay Zekâ Görevleri",
+        "task": "Yapay Zeka Görevleri",
         "user": "Kullanıcılar"
       },
       "loading": "Aranıyor…",
@@ -1153,7 +1153,7 @@
     "talk": {
       "openFailed": "Sohbet açılamadı: {{message}}",
       "button": "Wisp ile konuş",
-      "buttonPlain": "Bunu yapay zekâya sor",
+      "buttonPlain": "Bunu yapay zekaya sor",
       "draft": "{{label}} hakkında: ",
       "switchFocus": "Wisp, {{from}} üzerine odaklanmış. {{to}} odağına geçilsin mi?"
     },
@@ -1280,7 +1280,7 @@
       "notSent": "Gönderilmedi: {{reason}}",
       "refusal": {
         "propose_cap": "Wisp tek bir kontrolde izin verilenden fazla düzeltme önerdi.",
-        "concern_not_in_org": "Belirtilen endişe bu organizasyonda yok.",
+        "concern_not_in_org": "Belirtilen endişe bu kuruluşta yok.",
         "tier_not_proposable": "Bu yalnızca veri okur, bu yüzden onaylanacak bir şey yok.",
         "tool_blocked": "Bu tür bir eylemi Wisp hiçbir zaman önermez.",
         "not_tier3": "Bu eylem bir onay kartına konamaz.",
@@ -1290,10 +1290,10 @@
         "standing_instruction_unverified": "Kalıcı talimatlar doğrulanamadığı için bekletildi.",
         "target_unresolved": "Tam olarak bir cihaz belirtmedi.",
         "target_indirect": "Bu eylem tek bir cihaza bağlanamıyor.",
-        "target_not_in_org": "Cihaz bu organizasyonda değil.",
+        "target_not_in_org": "Cihaz bu kuruluşta değil.",
         "target_outside_reach": "Cihaz, yetkinizin kapsadığı sitelerin dışında.",
         "scope_argument_mismatch": "Belirtilen cihaz eylemle eşleşmedi.",
-        "agent_policy_denied": "Yapay zeka aracısı ilkesi, Wisp’in bunu önermesine izin vermiyor.",
+        "agent_policy_denied": "Yapay zeka aracısı politikası, Wisp’in bunu önermesine izin vermiyor.",
         "effect_unpinnable": "Bunun neyi değiştireceği belirlenemedi.",
         "script_not_runnable": "Önerilen betik çalıştırılamıyor.",
         "create_refused": "Breeze onayı oluşturmayı reddetti."
@@ -1306,23 +1306,23 @@
         "not_checked": "Wisp bunu yaptı: {{target}}. Breeze bu tür bir düzeltmeyi kontrol edemez."
       },
       "attempt": {
-        "inProgress": "Wisp tarafından ilkeniz uyarınca ele alındı, devam ediyor.",
-        "done": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}.",
+        "inProgress": "Wisp tarafından politikanız uyarınca ele alındı, devam ediyor.",
+        "done": "Wisp bunu politikanız uyarınca kendi başına yaptı: {{target}}.",
         "restarted": {
-          "checking": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Düzelmenin kalıcı olup olmadığı kontrol ediliyor.",
-          "held": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Düzelme kalıcı oldu.",
-          "did_not_hold": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Düzelme kalıcı olmadı: sorun geri geldi.",
-          "unknown": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Breeze düzelmenin kalıcı olup olmadığını belirleyemedi.",
-          "not_checked": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Breeze bu tür bir düzeltmeyi kontrol edemez."
+          "checking": "Wisp bunu politikanız uyarınca kendi başına yaptı: {{target}}. Düzelmenin kalıcı olup olmadığı kontrol ediliyor.",
+          "held": "Wisp bunu politikanız uyarınca kendi başına yaptı: {{target}}. Düzelme kalıcı oldu.",
+          "did_not_hold": "Wisp bunu politikanız uyarınca kendi başına yaptı: {{target}}. Düzelme kalıcı olmadı: sorun geri geldi.",
+          "unknown": "Wisp bunu politikanız uyarınca kendi başına yaptı: {{target}}. Breeze düzelmenin kalıcı olup olmadığını belirleyemedi.",
+          "not_checked": "Wisp bunu politikanız uyarınca kendi başına yaptı: {{target}}. Breeze bu tür bir düzeltmeyi kontrol edemez."
         },
-        "failed": "Wisp bunu ilkeniz uyarınca denedi ve başarısız oldu: {{target}}.",
+        "failed": "Wisp bunu politikanız uyarınca denedi ve başarısız oldu: {{target}}.",
         "withdrawn": "Wisp bunu yapmadı: {{target}}. {{reason}}",
         "notSent": "Wisp bunu yapmadı: {{target}}. Cihaza ulaşılamadı; bu yüzden hiçbir şey gönderilmedi.",
         "unconfirmed": "Wisp bunun çalışıp çalışmadığını doğrulayamadı: {{target}}. Gözetimsiz yeniden başlatmalar, biri bunu inceleyene kadar burada duraklatıldı.",
         "why": {
           "switchedOff": "Kendi başına işlem yapma, gönderilebilmeden önce kapatıldı.",
           "shape": "Artık Wisp'in kendi başına yapmasına izin verilenle uyuşmuyordu.",
-          "policy": "Yapay zeka aracısı ilkeniz, kontrol edildiği sırada buna izin vermiyordu.",
+          "policy": "Yapay zeka aracısı politikanız, kontrol edildiği sırada buna izin vermiyordu.",
           "runStopped": "Bunu öneren kontrol durduruldu.",
           "runSlotUsed": "Wisp bu kontrol için zaten bir kez işlem yapmıştı.",
           "kill": "Yapay zeka acil durdurma anahtarı açıktı.",

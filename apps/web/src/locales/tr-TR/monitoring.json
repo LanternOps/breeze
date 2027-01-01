@@ -1,23 +1,23 @@
 {
   "managed": {
-    "readOnly": "Bir monitör tarafından yönetiliyor",
-    "description": "Bu kayıt bir monitörden oluşturulur ve doğrudan düzenlenemez. Bunun yerine monitörden yönetin.",
-    "open": "Monitörü aç",
-    "badge": "Monitör tarafından yönetiliyor",
-    "badgeHint": "Bir monitör tarafından yönetiliyor — bunun yerine monitörden düzenleyin.",
-    "monitorLabel": "Monitör"
+    "readOnly": "Bir izleyici tarafından yönetiliyor",
+    "description": "Bu kayıt bir izleyiciden oluşturulur ve doğrudan düzenlenemez. Bunun yerine izleyiciden yönetin.",
+    "open": "İzleyiciyi aç",
+    "badge": "İzleyici tarafından yönetiliyor",
+    "badgeHint": "Bir izleyici tarafından yönetiliyor — bunun yerine izleyiciden düzenleyin.",
+    "monitorLabel": "İzleyici"
   },
   "list": {
     "views": {
-      "ariaLabel": "Monitör görünümleri",
-      "all": "Tüm monitörler",
+      "ariaLabel": "İzleyici görünümleri",
+      "all": "Tüm izleyiciler",
       "needsConversion": "Dönüştürme gerekiyor"
     },
-    "title": "Monitörler",
+    "title": "İzleyiciler",
     "description": "Bir koşulu izleyin, cihazda yanıt verin, bildirin ve tekrarlamaya devam ederse yükseltin.",
-    "new": "Yeni monitör",
-    "empty": "Henüz monitör yok.",
-    "emptyDescription": "Cihazlarınızdaki bir koşulu izlemek ve koşul gerçekleştiğinde uyarı oluşturmak için bir monitör oluşturun.",
+    "new": "Yeni izleyici",
+    "empty": "Henüz izleyici yok.",
+    "emptyDescription": "Cihazlarınızdaki bir koşulu izlemek ve koşul gerçekleştiğinde uyarı oluşturmak için bir izleyici oluşturun.",
     "columns": {
       "name": "Ad",
       "kind": "Tür",
@@ -33,15 +33,15 @@
     "policiesHidden": "Burada listelenmeyen: {{total}}",
     "notDeployed": "Dağıtılmadı",
     "toggleEnabled": "Etkin: {{name}}",
-    "switchedOn": "{{name}} monitörü etkinleştirildi",
-    "switchedOff": "{{name}} monitörü devre dışı bırakıldı",
-    "deleted": "{{name}} monitörü silindi",
+    "switchedOn": "{{name}} izleyiciyi etkinleştirildi",
+    "switchedOff": "{{name}} izleyiciyi devre dışı bırakıldı",
+    "deleted": "{{name}} izleyiciyi silindi",
     "errors": {
-      "fetch": "Monitörler yüklenemedi",
-      "delete": "Monitör silinemedi",
-      "toggle": "Monitör güncellenemedi"
+      "fetch": "İzleyiciler yüklenemedi",
+      "delete": "İzleyici silinemedi",
+      "toggle": "İzleyici güncellenemedi"
     },
-    "deleteConfirm": "{{name}} monitörü silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
+    "deleteConfirm": "{{name}} izleyiciyi silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
     "bulk": {
       "codeNotFound": "Artık mevcut değil veya erişiminiz dışında",
       "codeOwnershipForbidden": "Erişiminiz bunu değiştirmeye izin vermiyor",
@@ -50,39 +50,39 @@
       "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
       "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
       "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
-      "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
-      "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
-      "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
+      "disableTitle_one": "Bu izleyici devre dışı bırakılsın mı?",
+      "disableTitle_other": "{{formatted}} izleyici devre dışı bırakılsın mı?",
+      "disableMessage": "Devre dışı bırakılan bir izleyici yeniden etkinleştirilene kadar uyarı oluşturmaz.",
       "attached_one": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
       "attached_other": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
-      "disableTitle": "{{formatted}} monitör devre dışı bırakılsın mı?",
+      "disableTitle": "{{formatted}} izleyici devre dışı bırakılsın mı?",
       "attached": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur."
     },
     "builtIn": "Yerleşik",
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
       "title": "Önerilenler",
-      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin."
+      "description": "Yerleşik izleyicileri bir yapılandırma politikasına ekleyin."
     },
     "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
     "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
-    "readOnly": "Monitörleri değiştirme izniniz yok.",
+    "readOnly": "İzleyicileri değiştirme izniniz yok.",
     "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
   },
   "monitorFilters": {
-    "searchScope": "Monitörleri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
+    "searchScope": "İzleyicileri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
     "disabled": "Devre dışı",
-    "notHere": "Monitörler listesi buna göre filtrelenemez",
+    "notHere": "İzleyiciler listesi buna göre filtrelenemez",
     "ownerNotKnown": "Kuruluş bilinmiyor",
     "leftEnabled": "{{name}} artık etkin ve filtreyle eşleşmiyor",
     "leftDisabled": "{{name}} artık devre dışı ve filtreyle eşleşmiyor",
-    "noOrgNames": "Kuruluş adları kullanılamıyor; bu nedenle arama, monitörleri kuruluşlarına göre bulamaz.",
-    "attachesHidden_one": "Filtrenin gizlediği {{formatted}} monitörü ekler.",
-    "attachesHidden_other": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
-    "attachesHidden": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
-    "attachesSomeHidden_one": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
-    "attachesSomeHidden_other": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
-    "attachesSomeHidden": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor."
+    "noOrgNames": "Kuruluş adları kullanılamıyor; bu nedenle arama, izleyicileri kuruluşlarına göre bulamaz.",
+    "attachesHidden_one": "Filtrenin gizlediği {{formatted}} izleyiciyi ekler.",
+    "attachesHidden_other": "Hepsi filtre tarafından gizlenen {{formatted}} izleyiciyi ekler.",
+    "attachesHidden": "Hepsi filtre tarafından gizlenen {{formatted}} izleyiciyi ekler.",
+    "attachesSomeHidden_one": "{{total}} izleyici ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden_other": "{{total}} izleyici ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden": "{{total}} izleyici ekler; {{formatted}} tanesi filtre tarafından gizleniyor."
   },
   "lifecycle": {
     "autoResolveOn": "Açık",
@@ -109,13 +109,13 @@
   },
   "lifecycleDefaults": {
     "title": "Yaşam döngüsü varsayılanları",
-    "descriptionPartner": "Tüm kuruluşların monitörleri için varsayılan. Bir kuruluş bunu geçersiz kılabilir; bir monitörün kendi ayarı her ikisinden de önceliklidir.",
-    "descriptionOrg": "Bu kuruluş için iş ortağı varsayılanını geçersiz kılar. Devralmak için bir alanı boş bırakın. Bir monitörün kendi ayarı bundan önceliklidir.",
+    "descriptionPartner": "Tüm kuruluşların izleyicileri için varsayılan. Bir kuruluş bunu geçersiz kılabilir; bir izleyicinin kendi ayarı her ikisinden de önceliklidir.",
+    "descriptionOrg": "Bu kuruluş için iş ortağı varsayılanını geçersiz kılar. Devralmak için bir alanı boş bırakın. Bir izleyicinin kendi ayarı bundan önceliklidir.",
     "readOnly": "İş ortağı varsayılanını değiştirme izniniz yok.",
     "saved": "Yaşam döngüsü varsayılanları kaydedildi",
     "saveAction": "Varsayılanları kaydet",
-    "overrideCount_one": "{{count}} monitör bunu geçersiz kılıyor",
-    "overrideCount_other": "{{count}} monitör bunu geçersiz kılıyor",
+    "overrideCount_one": "{{count}} izleyici bunu geçersiz kılıyor",
+    "overrideCount_other": "{{count}} izleyici bunu geçersiz kılıyor",
     "errors": {
       "load": "Yaşam döngüsü varsayılanları yüklenemedi.",
       "save": "Yaşam döngüsü varsayılanları kaydedilemedi."
@@ -123,12 +123,12 @@
     "readOnlyOrg": "Bu varsayılanları değiştirme izniniz yok."
   },
   "editor": {
-    "attachedToPolicy": "Monitör oluşturuldu ve ilkeye bağlandı",
-    "titleNew": "Yeni monitör",
-    "titleEdit": "Monitörü düzenle",
+    "attachedToPolicy": "İzleyici oluşturuldu ve politikaya bağlandı",
+    "titleNew": "Yeni izleyici",
+    "titleEdit": "İzleyiciyi düzenle",
     "breadcrumb": {
-      "monitors": "Monitörler",
-      "new": "Yeni monitör"
+      "monitors": "İzleyiciler",
+      "new": "Yeni izleyici"
     },
     "sections": {
       "watch": "Ne izlenecek",
@@ -140,10 +140,10 @@
     },
     "lifecycle": {
       "overrides": {
-        "org": "Bu monitör, kuruluş varsayılanını ({{value}}) geçersiz kılıyor",
-        "partner": "Bu monitör, iş ortağı varsayılanını ({{value}}) geçersiz kılıyor",
-        "builtin": "Bu monitör, yerleşik varsayılanı ({{value}}) geçersiz kılıyor",
-        "unknown": "Bu monitör, devralınan varsayılanı geçersiz kılıyor."
+        "org": "Bu izleyici, kuruluş varsayılanını ({{value}}) geçersiz kılıyor",
+        "partner": "Bu izleyici, iş ortağı varsayılanını ({{value}}) geçersiz kılıyor",
+        "builtin": "Bu izleyici, yerleşik varsayılanı ({{value}}) geçersiz kılıyor",
+        "unknown": "Bu izleyici, devralınan varsayılanı geçersiz kılıyor."
       },
       "partnerWideHint": "Kendi varsayılanı olan bir kuruluş, burada gösterilen devralınan değer yerine onu kullanır.",
       "inheritedUnavailable": "Devralınan değerler yüklenemedi. Yine de kaydedebilirsiniz.",
@@ -153,7 +153,7 @@
       "settings": "Ayarlar",
       "activity": "Etkinlik"
     },
-    "kindFixed": "Tür, monitör oluşturulurken belirlenir. Başka bir şeyi izlemek için yeni bir monitör oluşturun.",
+    "kindFixed": "Tür, izleyici oluşturulurken belirlenir. Başka bir şeyi izlemek için yeni bir izleyici oluşturun.",
     "fields": {
       "match": "Eşleşme",
       "name": "Ad",
@@ -184,16 +184,16 @@
       "organization": "Yalnızca bu kuruluş"
     },
     "actions": {
-      "save": "Monitörü kaydet",
+      "save": "İzleyiciyi kaydet",
       "saving": "Kaydediliyor…",
-      "create": "Monitör oluştur",
+      "create": "İzleyici oluştur",
       "test": "Bir cihazda test et",
       "delete": "Sil"
     },
     "errors": {
-      "load": "Monitör yüklenemedi",
-      "save": "Monitör kaydedilemedi",
-      "delete": "Monitör silinemedi",
+      "load": "İzleyici yüklenemedi",
+      "save": "İzleyici kaydedilemedi",
+      "delete": "İzleyici silinemedi",
       "test": "Test başarısız oldu",
       "generic": "Bir şeyler ters gitti",
       "invalidCondition": "Bazı koşul değerleri eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
@@ -201,10 +201,10 @@
       "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir.",
       "attachments": "Politika listesi yenilenemedi."
     },
-    "saved": "Monitör kaydedildi",
-    "deleted": "Monitör silindi",
-    "detached": "Monitör kaldırıldı",
-    "loading": "Monitör yükleniyor…",
+    "saved": "İzleyici kaydedildi",
+    "deleted": "İzleyici silindi",
+    "detached": "İzleyici kaldırıldı",
+    "loading": "İzleyici yükleniyor…",
     "noAttachments": "Henüz hiçbir yapılandırma politikasına eklenmedi.",
     "testResult": {
       "triggered": "{{device}} üzerinde koşul karşılandı",
@@ -229,12 +229,12 @@
       "orgDefault": "Kuruluş varsayılanı: {{name}}",
       "everythingElse": "Diğer her şey",
       "inboxOnly": "Yalnızca gelen kutusu",
-      "monitorOverride": "Monitöre özel ayar",
+      "monitorOverride": "İzleyiciye özel ayar",
       "escalation": "{{name}} üzerinden yükseltilir",
       "withoutSite": "Site seçilmedi; siteye özel kurallar uygulanmaz.",
       "testRules": "Bu kural kümesini test et",
-      "kind": "Monitör türü",
-      "noKind": "Monitör türü yok",
+      "kind": "İzleyici türü",
+      "noKind": "İzleyici türü yok",
       "site": "Konum",
       "noSite": "Site yok",
       "sitesFailed": "Siteler yüklenemedi.",
@@ -266,7 +266,7 @@
       "pingName": "{{label}} için ping"
     },
     "psaBoardDefault": "Bağlantının varsayılan panosunu kullan",
-    "psaBoardHelp": "Bu monitörün uyarı ticket’ları, bağlantının varsayılan panosu yerine bu panoda oluşturulur.",
+    "psaBoardHelp": "Bu izleyicinin uyarı ticket’ları, bağlantının varsayılan panosu yerine bu panoda oluşturulur.",
     "psaBoardReadOnly": "Uyarı ticket’ları PSA panosu #{{id}} içine gider",
     "psaBoardUnavailable": "PSA panoları yüklenemedi, bu nedenle pano geçersiz kılma şu anda kullanılamıyor.",
     "clearsWhen": {
@@ -280,15 +280,15 @@
       "customHint": "Bu koşul API üzerinden ayarlandı ve burada düzenlenemez. Kaydetmek onu olduğu gibi korur.",
       "replaceCustom": "Değiştir",
       "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
-      "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu monitörün uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
+      "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu izleyicinin uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
     },
     "load": {
-      "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
-      "noAccess": "Bu monitöre erişiminiz yok.",
-      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+      "notFound": "Bu izleyici bulunamadı. Silinmiş olabilir.",
+      "noAccess": "Bu izleyiciye erişiminiz yok.",
+      "reloadFailed": "İzleyici yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
     },
     "pickers": {
-      "scriptsFailed": "Komut dosyaları yüklenemedi.",
+      "scriptsFailed": "Betikler yüklenemedi.",
       "softwareFailed": "Yazılım başlıkları yüklenemedi.",
       "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
       "testDevicesFailed": "Cihazlar yüklenemedi.",
@@ -376,8 +376,8 @@
     "nameserver": "Ad sunucusu",
     "degradedIsFailure": "Bozulmuşu hata say",
     "maxResponseMs": "Şundan yavaşsa başarısız (ms)",
-    "eventLogCollectionNoSource": "Bilgi ve Uyarı düzeyindeki Uygulama olayları yalnızca {{providers}} sağlayıcılarından toplanır. Diğer kaynakların olayları, kaynak bir Olay Günlükleri yapılandırma ilkesinde listelenmedikçe yalnızca Hata veya Kritik düzeyinde bu kuralla eşleşir (Yapılandırma ilkesi → Olay Günlükleri → Uygulama sağlayıcıları).",
-    "eventLogCollectionSourceNotCollected": "Aracı, \"{{source}}\" kaynağından Bilgi veya Uyarı düzeyindeki Uygulama olaylarını, kaynak bir Olay Günlükleri yapılandırma ilkesinde listelenmedikçe toplamaz (Yapılandırma ilkesi → Olay Günlükleri → Uygulama sağlayıcıları). Aksi takdirde bu kural yalnızca kaynağın Hata veya Kritik olaylarıyla eşleşir. Yerleşik sağlayıcılar: {{providers}}."
+    "eventLogCollectionNoSource": "Bilgi ve Uyarı düzeyindeki Uygulama olayları yalnızca {{providers}} sağlayıcılarından toplanır. Diğer kaynakların olayları, kaynak bir Olay Günlükleri yapılandırma politikasında listelenmedikçe yalnızca Hata veya Kritik düzeyinde bu kuralla eşleşir (Yapılandırma politikası → Olay Günlükleri → Uygulama sağlayıcıları).",
+    "eventLogCollectionSourceNotCollected": "Aracı, \"{{source}}\" kaynağından Bilgi veya Uyarı düzeyindeki Uygulama olaylarını, kaynak bir Olay Günlükleri yapılandırma politikasında listelenmedikçe toplamaz (Yapılandırma politikası → Olay Günlükleri → Uygulama sağlayıcıları). Aksi takdirde bu kural yalnızca kaynağın Hata veya Kritik olaylarıyla eşleşir. Yerleşik sağlayıcılar: {{providers}}."
   },
   "operators": {
     "gt": "büyüktür",
@@ -445,13 +445,13 @@
   },
   "deploy": {
     "title": "Yapılandırma politikasına ekle",
-    "monitor": "Eklenecek monitör",
-    "monitorCount_one": "{{formatted}} monitör",
-    "monitorCount_other": "{{formatted}} monitör",
-    "selectMonitor": "Bir monitör seçin",
-    "noMonitorsForPartnerGroup": "Bu grubu hiçbir monitör izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
-    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
-    "partnerWideMonitorsHidden": "İş ortağı genelindeki monitörler listelenmez: Birini eklemek için tam iş ortağı erişimi gerekir.",
+    "monitor": "Eklenecek izleyici",
+    "monitorCount_one": "{{formatted}} izleyici",
+    "monitorCount_other": "{{formatted}} izleyici",
+    "selectMonitor": "Bir izleyici seçin",
+    "noMonitorsForPartnerGroup": "Bu grubu hiçbir izleyici izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki izleyicileri kabul eder ve hiç yok.",
+    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir izleyici izleyemez. Bir kuruluş grubu yalnızca o kuruluşun izleyicilerini ve iş ortağı genelindeki izleyicileri kabul eder ve hiç yok.",
+    "partnerWideMonitorsHidden": "İş ortağı genelindeki izleyiciler listelenmez: Birini eklemek için tam iş ortağı erişimi gerekir.",
     "partnerWidePoliciesRefused": "Tüm kuruluşlara yönelik yapılandırma politikalarını değiştiremezsiniz; bu nedenle burada hiçbiri seçilemez veya oluşturulamaz.",
     "noPolicyFits": "Hiçbir yapılandırma politikası bunu kabul edemez. Aşağıda bir tane oluşturun.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
@@ -467,20 +467,20 @@
     "noOrgSelected": "Önce bir kuruluş seçin.",
     "unknownOrganization": "Bilinmeyen kuruluş",
     "policyName": "Yapılandırma politikasının adı",
-    "defaultName": "Monitörler – {{target}}",
+    "defaultName": "İzleyiciler – {{target}}",
     "attach": "Ekle",
-    "attached": "Monitör eklendi",
-    "attachedCount_one": "{{formatted}} monitör “{{policy}}” politikasına eklendi",
-    "attachedCount_other": "{{formatted}} monitör “{{policy}}” politikasına eklendi",
-    "progress": "{{total}} monitörden {{done}} tanesi tamamlandı",
+    "attached": "İzleyici eklendi",
+    "attachedCount_one": "{{formatted}} izleyici “{{policy}}” politikasına eklendi",
+    "attachedCount_other": "{{formatted}} izleyici “{{policy}}” politikasına eklendi",
+    "progress": "{{total}} izleyiciden {{done}} tanesi tamamlandı",
     "stopping": "Durduruluyor…",
     "report": {
-      "some": "{{total}} monitörden {{attached}} tanesi “{{policy}}” politikasına eklendi",
-      "none": "Hiçbir monitör eklenmedi.",
+      "some": "{{total}} izleyiciden {{attached}} tanesi “{{policy}}” politikasına eklendi",
+      "none": "Hiçbir izleyici eklenmedi.",
       "created": "“{{policy}}” yapılandırma politikası oluşturuldu.",
-      "monitorGone": "Monitör artık mevcut değil.",
+      "monitorGone": "İzleyici artık mevcut değil.",
       "policyGone": "Yapılandırma politikası artık mevcut değil. Başka bir tane seçin.",
-      "noAnswer": "Sunucu yanıt vermedi. Monitör yine de eklenmiş olabilir.",
+      "noAnswer": "Sunucu yanıt vermedi. İzleyici yine de eklenmiş olabilir.",
       "noAnswerNew": "Sunucu yanıt vermedi. Yapılandırma politikası yine de oluşmuş olabilir: Yenisini oluşturmadan önce mevcut politikalar arasında arayın.",
       "notSent": "Gönderilmeyenler: {{names}}",
       "before": "Daha önce eklenmiş olanlar: {{names}}"
@@ -489,30 +489,30 @@
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
     "detach": "Kaldır",
     "detachFrom": "{{policy}} politikasından kaldır",
-    "detachMessage": "“{{name}}” monitörü, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
+    "detachMessage": "“{{name}}” izleyiciyi, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
     "errors": {
       "loadGroups": "Cihaz grupları yüklenemedi.",
       "loadSites": "Konumlar yüklenemedi.",
-      "attach": "Monitör eklenemedi",
-      "detach": "Monitör kaldırılamadı",
-      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
-      "notAttachable": "Bu monitör o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik monitörleri, bir kuruluşun politikası ise başka bir kuruluşun monitörünü kabul etmez.",
+      "attach": "İzleyici eklenemedi",
+      "detach": "İzleyici kaldırılamadı",
+      "linkedFeature": "Bu politikanın izleyicileri paylaşılan bir özellik politikasından geliyor. O politikayı düzenleyin veya başka bir politika seçin.",
+      "notAttachable": "Bu izleyici o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik izleyicileri, bir kuruluşun politikası ise başka bir kuruluşun izleyicisini kabul etmez.",
       "notAttachableShort": "Bu yapılandırma politikası başka bir kuruluşa veya tüm kuruluşlara ait olduğu için bunları kabul etmiyor",
-      "mixedOwners": "Bu monitörler farklı kuruluşlara ait ve tek bir yapılandırma politikası hepsini içeremez. Her kuruluşun monitörlerini ayrı ayrı ekleyin.",
-      "loadMonitors": "Monitörler yüklenemedi.",
+      "mixedOwners": "Bu izleyiciler farklı kuruluşlara ait ve tek bir yapılandırma politikası hepsini içeremez. Her kuruluşun izleyicilerini ayrı ayrı ekleyin.",
+      "loadMonitors": "İzleyiciler yüklenemedi.",
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
     "organizationGroups": "Kuruluş grupları"
   },
   "policyTab": {
-    "title": "Monitörler",
-    "description": "Bu politikaya eklenen monitörler. Devre dışı bırakılan satırlar, bir monitörü bu politikanın kapsamı için kapatır; geçersiz kılmalar eşiklerini değiştirir.",
+    "title": "İzleyiciler",
+    "description": "Bu politikaya eklenen izleyiciler. Devre dışı bırakılan satırlar, bir izleyiciyi bu politikanın kapsamı için kapatır; geçersiz kılmalar eşiklerini değiştirir.",
     "attachExisting": "Mevcut olanı ekle",
-    "createNew": "Monitör oluştur",
-    "empty": "Eklenmiş monitör yok.",
+    "createNew": "İzleyici oluştur",
+    "empty": "Eklenmiş izleyici yok.",
     "columns": {
-      "monitor": "Monitör",
+      "monitor": "İzleyici",
       "kind": "Tür",
       "enabled": "Etkin",
       "overrides": "Geçersiz Kılmalar",
@@ -525,12 +525,12 @@
     },
     "save": "Kaydet",
     "errors": {
-      "save": "Monitörler kaydedilemedi"
+      "save": "İzleyiciler kaydedilemedi"
     }
   },
   "legacy": {
     "title": "Eski uyarı kuralları",
-    "description": "Bir monitör tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
+    "description": "Bir izleyici tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
     "empty": "Dönüştürülmesi gereken bağımsız uyarı kuralı yok.",
     "object": "eski uyarı kuralı",
     "searchScope": "Uyarı kurallarını ada, şablona veya kuruluşa göre ara",
@@ -539,7 +539,7 @@
       "template": "Şablon",
       "target": "Hedef",
       "owner": "Sorumlu",
-      "active": "Aktif"
+      "active": "Etkin"
     },
     "targets": {
       "all": "Tüm cihazlar",
@@ -547,11 +547,11 @@
       "group": "Cihaz grubu",
       "device": "Cihaz"
     },
-    "convert": "Monitöre dönüştür",
-    "convertNamed": "Monitöre dönüştür: {{name}}",
+    "convert": "İzleyiciye dönüştür",
+    "convertNamed": "İzleyiciye dönüştür: {{name}}",
     "partnerWideLocked": "Bu kural her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu dönüştürebilir.",
     "converted": "Dönüştürüldü",
-    "notConvertible": "Bu kuralın koşulları tek bir monitör olarak ifade edilemez.",
+    "notConvertible": "Bu kuralın koşulları tek bir izleyici olarak ifade edilemez.",
     "systemManaged": "Sistem tarafından yönetilen kural. Breeze bu uyarıyı kendisi oluşturur, bu nedenle dönüştürülecek bir şey yoktur.",
     "errors": {
       "fetch": "Uyarı kuralları yüklenemedi",
@@ -576,7 +576,7 @@
       "active": "Etkin"
     },
     "kinds": {
-      "policyViolation": "İlke ihlalleri: {{subject}}",
+      "policyViolation": "Politika ihlalleri: {{subject}}",
       "configCompliance": "Yapılandırma uyumluluğu: {{subject}}"
     },
     "toggle": "{{name}} uyarısını aç veya kapat",
@@ -591,18 +591,18 @@
     "title": "Cihazlar",
     "count": "Cihazlar ({{formatted}})",
     "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
-    "limit": "Bu liste eksik olabilir: bir monitör için en fazla {{formatted}} cihaz denetlenir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "limit": "Bu liste eksik olabilir: bir izleyici için en fazla {{formatted}} cihaz denetlenir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
     "unavailable": "Kaldırıldı veya kullanılamıyor",
     "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
-    "unavailableHint": "Monitörde bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "unavailableHint": "İzleyicide bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
     "orgUnknown": "kuruluş bilinmiyor",
     "columns": {
       "enabled": "Etkin",
       "overrides": "Geçersiz Kılmalar",
       "source": "Kaynak politika"
     },
-    "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
-    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu monitör tarafından kapsanmıyor. Denetlenmeyen başka cihazlar da var.",
+    "empty": "Bu izleyici tarafından henüz kapsanan bir cihaz yok.",
+    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu izleyici tarafından kapsanmıyor. Denetlenmeyen başka cihazlar da var.",
     "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"
@@ -635,7 +635,7 @@
     "filters": {
       "search": "Cihazları ada veya siteye göre arayın",
       "responsesPaused": "Yanıtlar duraklatıldı",
-      "notHere": "Bir monitörün cihazları buna göre filtrelenemez"
+      "notHere": "Bir izleyicinin cihazları buna göre filtrelenemez"
     },
     "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
     "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi. O zamana kadar üzerlerinde hiçbir işlem çalıştırılamaz.",
@@ -667,7 +667,7 @@
       "rowsCount_other": "{{count}} eski kural",
       "policiesCount_one": "{{count}} yapılandırma politikası",
       "policiesCount_other": "{{count}} yapılandırma politikası",
-      "text": "{{policies}}deki {{rows}} henüz monitöre dönüştürülmedi.",
+      "text": "{{policies}}deki {{rows}} henüz izleyiciye dönüştürülmedi.",
       "review": "İncele",
       "convertEverything": "Tümünü dönüştür…",
       "confirmTitle": "Tüm yapılandırma politikalarınızdaki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
@@ -679,18 +679,18 @@
       }
     },
     "pendingPolicies": {
-      "title": "Eski kuralları olan ilkeler",
-      "loading": "İlkeler yükleniyor…",
-      "empty": "Hiçbir ilke satır içi uyarı kuralı, izleme veya uyarıyla tetiklenen otomasyon taşımıyor.",
-      "error": "Eski kurallara sahip ilkeler yüklenemedi."
+      "title": "Eski kuralları olan politikalar",
+      "loading": "Politikalar yükleniyor…",
+      "empty": "Hiçbir politika satır içi uyarı kuralı, izleme veya uyarıyla tetiklenen otomasyon taşımıyor.",
+      "error": "Eski kurallara sahip politikalar yüklenemedi."
     },
     "title": "Dönüştürme gerekiyor",
-    "description": "Bu ilkedeki satır içi uyarı kuralları, hizmet/süreç izlemeleri ve uyarıyla tetiklenen otomasyonlar henüz monitöre dönüştürülmedi. Dönüştürme, kaynak satırı yerinde emekliye ayırır; hiçbir şey silinmez.",
+    "description": "Bu politikadaki satır içi uyarı kuralları, hizmet/süreç izlemeleri ve uyarıyla tetiklenen otomasyonlar henüz izleyiciye dönüştürülmedi. Dönüştürme, kaynak satırı yerinde emekliye ayırır; hiçbir şey silinmez.",
     "checking": "Cihazlar kontrol ediliyor…",
     "devicesChecked_one": "{{count}} cihaz aynı davranış için kontrol edildi.",
     "devicesChecked_other": "{{count}} cihaz aynı davranış için kontrol edildi.",
     "blocked": {
-      "parent_unconverted": "Önce üst ilkeyi dönüştürün — satır içi kuralları bu ilkenin neyi devralacağını belirler.",
+      "parent_unconverted": "Önce üst politikayı dönüştürün — satır içi kuralları bu politikanın neyi devralacağını belirler.",
       "prerequisite_missing": "Ön koşul olan bir düzeltme bu sunucuda henüz dağıtılmadı. Dönüştürme o zamana kadar devre dışı."
     },
     "refusedTitle_one": "Dönüştürme reddedildi: {{count}} cihazın davranışı değişirdi.",
@@ -699,18 +699,18 @@
     "convertAll_one": "{{count}} dönüştürülebiliri dönüştür",
     "convertAll_other": "{{count}} dönüştürülebilirin tümünü dönüştür",
     "retire": "Emekliye ayır",
-    "converted": "{{rows}} eski satır {{monitors}} monitöre dönüştürüldü.",
+    "converted": "{{rows}} eski satır {{monitors}} izleyiciye dönüştürüldü.",
     "retired": "{{name}} emekliye ayrıldı.",
     "undone_one": "{{count}} dönüştürme geri alındı.",
     "undone_other": "{{count}} dönüştürme geri alındı.",
-    "openAlerts_one": "{{count}} açık uyarı monitöre taşınıyor",
-    "openAlerts_other": "{{count}} açık uyarı monitöre taşınıyor",
+    "openAlerts_one": "{{count}} açık uyarı izleyiciye taşınıyor",
+    "openAlerts_other": "{{count}} açık uyarı izleyiciye taşınıyor",
     "sourceTables": {
       "config_policy_alert_rules": "Satır içi uyarı kuralı",
       "config_policy_monitoring_watches": "Hizmet/süreç izleme",
       "alert_templates": "Uyarı şablonu",
       "automations": "Uyarıyla tetiklenen otomasyon",
-      "config_policy_automations": "İlke otomasyonu",
+      "config_policy_automations": "Politika otomasyonu",
       "network_monitors": "Ağ denetimi"
     },
     "outcomes": {
@@ -718,18 +718,18 @@
       "unconvertible": "Dönüştürülemez"
     },
     "roles": {
-      "primary": "Monitör",
-      "resource_cpu": "CPU monitörü",
-      "resource_memory": "Bellek monitörü",
+      "primary": "İzleyici",
+      "resource_cpu": "CPU izleyiciyi",
+      "resource_memory": "Bellek izleyiciyi",
       "response": "Yanıt"
     },
     "reasons": {
       "unknown": "Dönüştürülemez ({{code}}).",
-      "nested_group": "Kural, koşul gruplarını iç içe kullanıyor; bileşik bir monitör tek bir düz gruptur.",
+      "nested_group": "Kural, koşul gruplarını iç içe kullanıyor; bileşik bir izleyici tek bir düz gruptur.",
       "no_condition": "Şablonun değerlendirilebilir bir koşulu yok ve hiç tetiklenmedi.",
-      "escalation_policy_axis": "Yükseltme ilkesi bir kuruluşa ait ancak ilke iş ortağı genelinde.",
-      "custom": "Özel koşulların monitör türü yok.",
-      "process_count": "Süreç sayısı koşullarının monitör türü yok."
+      "escalation_policy_axis": "Yükseltme politikası bir kuruluşa ait ancak politika iş ortağı genelinde.",
+      "custom": "Özel koşulların izleyici türü yok.",
+      "process_count": "Süreç sayısı koşullarının izleyici türü yok."
     },
     "errors": {
       "preview": "Dönüştürme ön izlemesi yüklenemedi",
@@ -749,15 +749,15 @@
       "deadline": "Eski uyarıların emekliye ayrılması kaynak değerlendiriciyi kaldırdıktan sonra geri alma kullanılamaz."
     },
     "errorCodes": {
-      "preview_stale": "İlke bu önizlemeden sonra değişti. Dönüştürmeden önce yeniden önizleyin.",
+      "preview_stale": "Politika bu önizlemeden sonra değişti. Dönüştürmeden önce yeniden önizleyin.",
       "conversion_contended": "Eş zamanlı değişiklikler dönüştürmeyi kesintiye uğrattı. Hiçbir şey değiştirilmedi. Tekrar deneyin.",
       "preview_failed": "Önizleme oluşturulamadı. Daha sonra yeniden deneyin.",
       "equivalence_delta": "Dönüştürülen izleyiciler her cihazda eski kurallar gibi davranmayacak. Dönüştürmeden önce önizlemeyi inceleyin.",
       "CONVERSION_PREREQUISITE_MISSING": "Gerekli bir platform güncellemesi henüz dağıtılmadığı için dönüştürme yapılamıyor.",
-      "blocked": "Bu dönüştürme engellendi. Önce üst ilkeyi dönüştürün, ardından yeniden deneyin.",
+      "blocked": "Bu dönüştürme engellendi. Önce üst politikayı dönüştürün, ardından yeniden deneyin.",
       "already_converted": "Bu kurallar zaten dönüştürüldü. Güncel durumu görmek için yenileyin.",
-      "partner_wide_denied": "İş ortağı genelindeki ilkeleri dönüştürmek için tam iş ortağı erişimi gerekir.",
-      "policy_not_found": "İlke bulunamadı. Silinmiş olabilir.",
+      "partner_wide_denied": "İş ortağı genelindeki politikaları dönüştürmek için tam iş ortağı erişimi gerekir.",
+      "policy_not_found": "Politika bulunamadı. Silinmiş olabilir.",
       "source_not_found": "Eski kural bulunamadı. Zaten dönüştürülmüş veya silinmiş olabilir.",
       "conversion_not_found": "Bu dönüştürme bulunamadı.",
       "conversion_revert_unavailable": "Bu dönüştürme artık geri alınamaz.",
@@ -765,11 +765,11 @@
       "unknown": "Dönüştürme başarısız oldu. Yeniden deneyin."
     },
     "retirement": {
-      "summary_one": "{{count}} eski kural bir monitöre dönüştürülemedi — inceleyin.",
-      "summary_other": "{{count}} eski kural monitörlere dönüştürülemedi — inceleyin.",
+      "summary_one": "{{count}} eski kural bir izleyiciye dönüştürülemedi — inceleyin.",
+      "summary_other": "{{count}} eski kural izleyicilere dönüştürülemedi — inceleyin.",
       "review": "İncele",
       "dismiss": "Kapat",
-      "openAlertsNote": "Bu kurallar artık tetiklenmiyor. Açık uyarıları biri çözene kadar açık kalır; hâlâ gerekiyorsa koşulu bir monitör olarak yeniden oluşturun.",
+      "openAlertsNote": "Bu kurallar artık tetiklenmiyor. Açık uyarıları biri çözene kadar açık kalır; hâlâ gerekiyorsa koşulu bir izleyici olarak yeniden oluşturun.",
       "reasons": {
         "custom_condition": "özel koşul",
         "nested_group": "iç içe koşul grubu",
@@ -779,19 +779,19 @@
         "parent_unconverted": "üst politika dönüştürülmedi",
         "policy_inactive": "politika etkin değil veya arşivlenmiş",
         "prerequisite_missing": "bu sunucuda ön koşul düzeltmesi eksik",
-        "metric_without_kind": "metriğin monitör türü yok",
-        "child_kind_not_composable": "koşul bileşik monitörde kullanılamaz",
+        "metric_without_kind": "metriğin izleyici türü yok",
+        "child_kind_not_composable": "koşul bileşik izleyicide kullanılamaz",
         "too_many_conditions": "çok fazla koşul",
         "too_many_responses": "ondan fazla yanıt gerekir",
         "auto_resolve_conditions": "özel çözüm koşulları korunamıyor",
         "target_unconvertible": "yanıt hedefi dönüştürülemiyor",
-        "already_managed": "zaten bir monitör tarafından yönetiliyor",
+        "already_managed": "zaten bir izleyici tarafından yönetiliyor",
         "no_org": "denetim hiçbir kuruluşa ait değil",
         "asset_missing": "bağlı keşfedilen varlık artık mevcut değil",
-        "condition_invalid": "denetim ayarları geçerli bir monitör koşulu oluşturmuyor",
+        "condition_invalid": "denetim ayarları geçerli bir izleyici koşulu oluşturmuyor",
         "no_active_rules": "denetimin etkin bir uyarı kuralı yok",
         "multiple_network_rules": "denetimin birden fazla etkin uyarı kuralı var",
-        "network_predicate_unsupported": "uyarı koşulunun monitörlerde karşılığı yok",
+        "network_predicate_unsupported": "uyarı koşulunun izleyicilerde karşılığı yok",
         "network_threshold_out_of_range": "hata eşiği aralık dışında (en fazla 100 ardışık hata)",
         "site_binding_unrepresentable": "konuma bağlı denetim hiçbir keşfedilen varlığa bağlı değil",
         "config_override_unrepresentable": "özel hedef veya zaman aşımı korunamıyor",
@@ -806,13 +806,13 @@
     }
   },
   "device": {
-    "title": "Etkin monitörler",
-    "empty": "Bu cihaza uygulanan monitör yok.",
-    "error": "Etkin monitörler yüklenemedi.",
-    "resetConfirm": "{{device}} cihazındaki “{{monitor}}” monitörünün yükseltmesi sıfırlansın mı? Bu, tekrarlama sayacını sıfırlar ve otomatik yanıtları devam ettirir. Açık olayı kapatmaz veya uyarıyı çözmez.",
-    "monitor": "Monitör",
+    "title": "Etkin izleyiciler",
+    "empty": "Bu cihaza uygulanan izleyici yok.",
+    "error": "Etkin izleyiciler yüklenemedi.",
+    "resetConfirm": "{{device}} cihazındaki “{{monitor}}” izleyicisinin yükseltmesi sıfırlansın mı? Bu, tekrarlama sayacını sıfırlar ve otomatik yanıtları devam ettirir. Açık olayı kapatmaz veya uyarıyı çözmez.",
+    "monitor": "İzleyici",
     "kind": "Tür",
-    "policy": "Kaynak ilke",
+    "policy": "Kaynak politika",
     "state": "Durum",
     "episode": "Açık olay",
     "escalation": "Yükseltme"
@@ -853,7 +853,7 @@
           "correction_refused": "Saat düzeltmesi reddedildi",
           "clock_offset": "Cihazın saati yanlış",
           "timezone_mismatch": "Saat dilimi beklenenden farklı",
-          "policy_not_applied": "Saat ilkesi uygulanmadı",
+          "policy_not_applied": "Saat politikası uygulanmadı",
           "policy_conflict_gpo": "Grup İlkesi saat ayarlarını denetliyor"
         }
       },
@@ -915,7 +915,7 @@
     },
     "reason": {
       "failing": "Sorgulama başarısız oluyor",
-      "noAgent": "Hiçbir ajan erişemiyor",
+      "noAgent": "Hiçbir aracı erişemiyor",
       "noTemplate": "SNMP şablonu yok",
       "assetMoved": "Yazıcı taşındı",
       "neverPolled": "Henüz sorgulanmadı"

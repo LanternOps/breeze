@@ -142,7 +142,7 @@
   "pinnedVersions": "Sabitlenmiş şablon sürümleri",
   "fieldProvenance": "Alan kökeni",
   "partner": "Ortak şablonu",
-  "organization": "Organizasyon şablonu",
+  "organization": "Kuruluş şablonu",
   "inheritWithoutTemplate": "Sabitlenmiş şablon yok — geri dönüşü devral",
   "moreVersions": "Daha fazla yayınlanmış sürüm yükle",
   "siteOverrides": "Site geçersiz kılmaları",
@@ -438,7 +438,7 @@
       "streak": "{{context}} ({{family}}): art arda {{failures}} başarısızlık, {{successes}} başarı",
       "activeAlert": "Açık uyarı",
       "readOnly": "İzlemeyi görüntüleyebilirsiniz ancak değiştiremezsiniz.",
-      "intentRequired": "İzlemeyi etkinleştirmeden önce bu ilkeyi site yapılandırmasında açın."
+      "intentRequired": "İzlemeyi etkinleştirmeden önce bu politikayı site yapılandırmasında açın."
     },
     "telemetry": {
       "heading": "Bağlantı noktası ölçümü",
@@ -561,7 +561,7 @@
     "cancel": "Durdur",
     "started": "Ağ incelemesi başlatıldı",
     "startFailed": "Ağ incelemesi başlatılamadı",
-    "intro": "Yapay zekâdan bu seçimi kaydedilmiş kanıtlara göre açıklamasını isteyin. Yalnızca okur; onayınız olmadan hiçbir şey çalışmaz.",
+    "intro": "Yapay zekadan bu seçimi kaydedilmiş kanıtlara göre açıklamasını isteyin. Yalnızca okur; onayınız olmadan hiçbir şey çalışmaz.",
     "phase": {
       "starting": "İnceleme başlatılıyor…",
       "gathering_evidence": "Kanıtlar toplanıyor…",
@@ -580,13 +580,13 @@
     "historical": "Farklı bir seçim veya harita revizyonu için önceki yanıt. Önerilen kontroller devre dışı.",
     "fallback": "Bu sayfadaki kanıtlar, durum bilgisi ve tanılamalar çalışmaya devam eder.",
     "errors": {
-      "disabled": "Bu kuruluş veya konum için yapay zekâ açıklamaları kapalı.",
-      "notConfigured": "Yapay zekâ bu sunucuda yapılandırılmamış. Bir yöneticinin bir model sağlayıcı anahtarı eklemesi gerekiyor.",
-      "limit": "Yapay zekâ inceleme sınırına ulaşıldı. Daha sonra tekrar deneyin.",
+      "disabled": "Bu kuruluş veya konum için yapay zeka açıklamaları kapalı.",
+      "notConfigured": "Yapay zeka bu sunucuda yapılandırılmamış. Bir yöneticinin bir model sağlayıcı anahtarı eklemesi gerekiyor.",
+      "limit": "Yapay zeka inceleme sınırına ulaşıldı. Daha sonra tekrar deneyin.",
       "scopeChanged": "Seçim veya konumu değişti. Yeni bir açıklama başlatın.",
       "accessChanged": "Artık bu konumun topolojisine erişiminiz yok.",
-      "invalid": "Açıklama doğrulanamadı, bu nedenle hiçbir yapay zekâ ifadesi gösterilmiyor.",
-      "generic": "Yapay zekâ açıklaması şu anda kullanılamıyor."
+      "invalid": "Açıklama doğrulanamadı, bu nedenle hiçbir yapay zeka ifadesi gösterilmiyor.",
+      "generic": "Yapay zeka açıklaması şu anda kullanılamıyor."
     },
     "citation": {
       "label": "Kanıt {{n}}",
@@ -800,7 +800,7 @@
         "evidenceNoPrefix": "{{site}} sitesinin ağını {{from}} ile {{to}} arasında {{days}} günde bildirdi. Bu süre boyunca {{assigned}} ağında gözlem yok.",
         "move": "{{site}} sitesine taşı",
         "keep": "{{site}} sitesinde tut",
-        "confirmMove": "Taşıma, {{device}} için hangi sitenin yapılandırma ilkelerinin, bakım pencerelerinin, uyarı yönlendirmesinin ve raporlarının geçerli olduğunu değiştirir. Breeze onu otomatik olarak geri taşımaz.",
+        "confirmMove": "Taşıma, {{device}} için hangi sitenin yapılandırma politikalarının, bakım pencerelerinin, uyarı yönlendirmesinin ve raporlarının geçerli olduğunu değiştirir. Breeze onu otomatik olarak geri taşımaz.",
         "cancel": "İptal",
         "moved": "{{device}} cihazı {{site}} sitesine taşındı.",
         "kept": "{{device}} cihazı {{site}} sitesinde kalıyor. Bu cihaz için öneriler kapalı.",

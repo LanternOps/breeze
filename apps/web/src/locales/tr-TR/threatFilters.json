@@ -29,7 +29,7 @@
     "already_contained": "Zaten karantinada",
     "closed": "Bu tehdit kapalı",
     "no_device": "Bu tehdit bir cihaza bağlı değil",
-    "agent_too_old": "Geri yükleme için bu cihazda daha yeni bir ajan gerekir",
+    "agent_too_old": "Geri yükleme için bu cihazda daha yeni bir aracı gerekir",
     "file_location_unknown": "Breeze dosyanın nerede olduğunu bilmiyor",
     "has_incident": "Bu tehdidin zaten bir olayı var",
     "wrong_state": "Bu tehdidin şu anki durumunda mümkün değil"

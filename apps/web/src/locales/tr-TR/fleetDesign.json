@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Filo Tasarımı",
-    "description": "Bu kuruluşun filosu için yapay zekâ tarafından hazırlanan bir tasarım: her cihazın ne işe yaradığı, nelerin izleneceği ve nelerin değiştiği.",
+    "description": "Bu kuruluşun filosu için yapay zeka tarafından hazırlanan bir tasarım: her cihazın ne işe yaradığı, nelerin izleneceği ve nelerin değiştiği.",
     "orgLabel": "Kuruluş",
     "selectOrgPlaceholder": "Kullanılabilir kuruluş yok",
     "siteLabel": "Saha (isteğe bağlı)",
@@ -26,12 +26,12 @@
       "applied": "Uygulandı"
     },
     "startSkipped": {
-      "modeOff": "Tasarımcı ajan bu kuruluş için kapalı.",
-      "killSwitchOff": "Yapay zekâ ajanları şu anda platform genelinde kapalı.",
-      "agentDisabled": "Tasarımcı ajan bu kuruluş için devre dışı.",
-      "noEffectiveAgent": "Bu kuruluş için yapılandırılmış bir tasarımcı ajan yok.",
-      "orgBudgetExceeded": "Bu kuruluşun yapay zekâ bütçesi bu dönem için tükendi.",
-      "agentDailyBudgetExceeded": "Tasarımcı ajanın günlük bütçesi tükendi.",
+      "modeOff": "Tasarımcı aracı bu kuruluş için kapalı.",
+      "killSwitchOff": "Yapay zeka aracıları şu anda platform genelinde kapalı.",
+      "agentDisabled": "Tasarımcı aracı bu kuruluş için devre dışı.",
+      "noEffectiveAgent": "Bu kuruluş için yapılandırılmış bir tasarımcı aracı yok.",
+      "orgBudgetExceeded": "Bu kuruluşun yapay zeka bütçesi bu dönem için tükendi.",
+      "agentDailyBudgetExceeded": "Tasarımcı aracının günlük bütçesi tükendi.",
       "maxConcurrentDesignRuns": "Bu kuruluş için zaten bir Filo Tasarımı çalıştırması sürüyor.",
       "designRate": "Bu kuruluş şu an için Filo Tasarımı çalıştırma sınırına ulaştı.",
       "duplicate": "Eşdeğer bir Filo Tasarımı çalıştırması zaten istenmişti.",
@@ -46,10 +46,10 @@
         "missing": "Henüz bir Fleet Designer aracısı yok.",
         "off": "Fleet Designer aracısı kapalı.",
         "disabled": "Fleet Designer aracısı devre dışı.",
-        "killSwitchOff": "Yapay zekâ aracıları şu anda platform genelinde kapalı."
+        "killSwitchOff": "Yapay zeka aracıları şu anda platform genelinde kapalı."
       },
       "enableHint": "Buradan etkinleştirin. Tasarımcı yalnızca filonuzu okur ve bir tasarım yazar; hiçbir cihazı değiştirmez.",
-      "askPartnerAdmin": "Bir iş ortağı yöneticisinden Fleet Designer aracısını Ayarlar → Yapay Zekâ Aracıları altında etkinleştirmesini isteyin.",
+      "askPartnerAdmin": "Bir iş ortağı yöneticisinden Fleet Designer aracısını Ayarlar → Yapay Zeka Aracıları altında etkinleştirmesini isteyin.",
       "killSwitchHint": "Bu bir platform ayarıdır; bu sayfadaki hiçbir şey onu değiştiremez.",
       "enableButton": "Fleet Designer'ı etkinleştir",
       "enableSuccess": "Fleet Designer etkinleştirildi.",
@@ -57,10 +57,10 @@
       "errors": {
         "partnerScopeRequired": "Fleet Designer aracısını yalnızca bir iş ortağı yöneticisi etkinleştirebilir.",
         "partnerAdminRequired": "Fleet Designer aracısını yalnızca bir iş ortağı yöneticisi etkinleştirebilir.",
-        "killSwitchOff": "Yapay zekâ aracıları şu anda platform genelinde kapalı.",
+        "killSwitchOff": "Yapay zeka aracıları şu anda platform genelinde kapalı.",
         "agentKindExists": "Zaten bir tasarımcı aracısı var. Sayfayı yenileyip tekrar deneyin.",
-        "actPrerequisitesNotMet": "Tasarımcı aracısının çalışabilmesi için bir alıcıya ihtiyacı var. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin.",
-        "invalidRecipients": "Hesabınız tasarımcının alıcısı olarak ayarlanamadı. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin."
+        "actPrerequisitesNotMet": "Tasarımcı aracısının çalışabilmesi için bir alıcıya ihtiyacı var. Ayarlar → Yapay Zeka Aracıları altında bir alıcı ekleyin.",
+        "invalidRecipients": "Hesabınız tasarımcının alıcısı olarak ayarlanamadı. Ayarlar → Yapay Zeka Aracıları altında bir alıcı ekleyin."
       }
     },
     "evidenceTruncated": "Kanıtlar kısaltıldı — bu tasarım tüm filoyu görmedi.",
@@ -85,7 +85,7 @@
     "applied": "Uygulandı",
     "unnamedDevice": "Bir cihaz",
     "functionGroup": "“{{name}}” cihaz grubu",
-    "functionPolicy": "“{{name}}” ilkesi",
+    "functionPolicy": "“{{name}}” politikası",
     "findingCount": "{{title}} — {{count}} cihaz",
     "functionMeta": "{{count}} cihaz · %{{pct}} güven",
     "roleCorrectionLabel": "{{from}} → {{to}}",
@@ -141,7 +141,7 @@
     "partial": "Tasarımın yalnızca bir kısmı uygulandı.",
     "stoppedAt": {
       "groups": "İşlem cihaz gruplarında durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
-      "policies": "İşlem izleme ilkelerinde durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
+      "policies": "İşlem izleme politikalarında durdu: hiçbiri oluşturulmadı veya değiştirilmedi, sonrakiler de uygulanmadı.",
       "scripts": "İşlem betiklerde durdu: hiçbiri oluşturulmadı, sonrakiler de uygulanmadı.",
       "roles": "İşlem rol düzeltmelerinde durdu: hiçbiri yapılmadı.",
       "other": "Geri kalanı uygulanamadı."
@@ -151,7 +151,7 @@
     "rollbackRefused": "Bazı öğeler geri alınamadı:",
     "close": "Kapat",
     "rollbackConfirmTitle": "Bu tasarım geri alınsın mı?",
-    "rollbackConfirmBody": "Bu tasarımın belirlediği cihaz grupları, ilkeler ve roller geri alınır. O zamandan beri değişenler olduğu gibi kalır, oluşturulan betikler kitaplıkta kalır."
+    "rollbackConfirmBody": "Bu tasarımın belirlediği cihaz grupları, politikalar ve roller geri alınır. O zamandan beri değişenler olduğu gibi kalır, oluşturulan betikler kitaplıkta kalır."
   },
   "errors": {
     "genericPreview": "Bu Filo Tasarımının önizlemesi başarısız oldu.",
@@ -159,7 +159,7 @@
     "genericRollback": "Bu Filo Tasarımı geri alınamadı.",
     "blocked": "Bu tasarım henüz uygulanamaz — engelleri giderip tekrar deneyin.",
     "site_restricted": "Sahayla sınırlı hesaplar bir Filo Tasarımını uygulayamaz veya geri alamaz.",
-    "no_designer_agent": "Bu kuruluş için yapılandırılmış bir tasarımcı ajan yok.",
+    "no_designer_agent": "Bu kuruluş için yapılandırılmış bir tasarımcı aracı yok.",
     "not_found": "Bu Filo Tasarımı bulunamadı.",
     "scripts_write_required": "Betik oluşturmak için Betikler yazma izni gerekir. Önerilen betiklerin seçimini kaldırın veya bir yöneticiden isteyin."
   },
@@ -167,8 +167,8 @@
     "notInDesign": "bu tasarımın parçası değil",
     "olderFormat": "eski bir biçimde yazılmış; uygulamak için yeni bir tasarım oluşturun",
     "functionNotSelected": "ait olduğu işlev seçili değil",
-    "retiredGone": "artık ilkesinde yer almıyor",
-    "partnerWide": "tüm kuruluşlar için olan bir ilkede; hesabınız bu ilkeyi değiştiremez",
+    "retiredGone": "artık politikasında yer almıyor",
+    "partnerWide": "tüm kuruluşlar için olan bir politikada; hesabınız bu politikayı değiştiremez",
     "sourceRetired": "artık buradan değiştirilemeyen eski bir izleme türünü kullanıyor",
     "scriptNotAllowed": "hesabınız bu kuruluş için betik oluşturamaz",
     "scriptInvalid": "betik geçerli değil",
@@ -178,7 +178,7 @@
     "roleByHand": "rolü elle ayarlanmış",
     "changedSince": "tasarım uygulandıktan sonra değiştirildi veya bu olasılık dışlanamıyor",
     "groupInUse": "cihaz grubunda artık başka cihazlar da var",
-    "policyGone": "ilkesi artık yok",
+    "policyGone": "politikası artık yok",
     "needsScriptsWrite": "Betikler yazma izni gerekir"
   },
   "drift": {
@@ -194,7 +194,7 @@
       "drift": "Sapma",
       "kind": "Tür",
       "item": "Öğe",
-      "scope": "İşlev / ilke",
+      "scope": "İşlev / politika",
       "detail": "Ayrıntı"
     },
     "kinds": {

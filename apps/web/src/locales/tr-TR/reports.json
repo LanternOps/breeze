@@ -129,7 +129,7 @@
       "customRangeIncomplete": "Sorguyu çalıştırmak için önce başlangıç olmak üzere bir başlangıç ve bitiş tarihi seçin.",
       "description": "Çevrimiçi cihazlarınızı sorgulamak için bir ölçüm ve toplama seçin",
       "errors": {
-        "failedToExecuteQuery": "Sorgu yürütülemedi",
+        "failedToExecuteQuery": "Sorgu çalıştırılamadı",
         "noDevicesSelected": "Sorgu için seçili cihaz yok"
       },
       "labels": {
@@ -170,7 +170,7 @@
       "defaultPeriodLabel": "Son 30 gün",
       "downtime": "Kesinti {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Yapılandırma ilkesi bakım pencereleri hariç",
+        "maintenanceApplied": "Yapılandırma politikası bakım pencereleri hariç",
         "maintenanceSkipped": "Bakım pencereleri hariç tutulmadı: kontrol edilecek cihaz sayısı çok fazla",
         "maintenanceUnavailable": "Bakım pencereleri hariç tutulmadı: durum kullanılamıyor",
         "none": "Hariç tutulan yok",
@@ -196,7 +196,7 @@
       },
       "form": {
         "cancel": "İptal",
-        "excludeMaintenance": "Yapılandırma ilkesinin bakım penceresindeki cihazları hariç tut",
+        "excludeMaintenance": "Yapılandırma politikasının bakım penceresindeki cihazları hariç tut",
         "excludeWeekends": "Hafta sonlarını hariç tut",
         "measurementWindow": "Ölçüm aralığı",
         "name": "Ad",
@@ -256,7 +256,7 @@
   "reports": {
     "dashboardWidgets": {
       "accessDenied": "Bu kontrol paneli verilerini görüntüleme izniniz yok.",
-      "activeAlerts": "Aktif Uyarılar",
+      "activeAlerts": "Etkin Uyarılar",
       "averages": "Ortalamalar",
       "complianceScore": "Uyumluluk Puanı",
       "cpu": "CPU",
@@ -288,7 +288,7 @@
       "cancel": "İptal",
       "createReport": "Rapor oluştur",
       "includeManualAssets": "Elle girilen varlıkları dahil et",
-      "includeManualAssetsHelp": "Satın alma veya garanti tarihi olan manuel varlıklar ajanlı cihazların yanında görünür.",
+      "includeManualAssetsHelp": "Satın alma veya garanti tarihi olan manuel varlıklar aracılı cihazların yanında görünür.",
       "includeOtherEquipment": "Diğer ekipmanları listele",
       "includeOtherEquipmentHelp": "Yazıcılar, ağ ve IoT donanımı değiştirme takvimi olmadan listelenir.",
       "replaceAgeYears": "Değiştirmeyi planla (yıl sonra)",
@@ -468,7 +468,7 @@
         "ticket_sla_attainment": "Bilet SLA Başarımı",
         "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
         "ar_aging": "Alacak Yaşlandırması (AR Aging)",
-        "ai_usage_by_client": "Müşteri Bazında Yapay Zekâ Kullanımı",
+        "ai_usage_by_client": "Müşteri Bazında Yapay Zeka Kullanımı",
         "mrr_renewals": "MRR ve Yenilemeler",
         "quote_win_rate": "Teklif kazanma oranı",
         "client_profitability": "Müşteri karlılığı",
@@ -610,7 +610,7 @@
         "ticket_sla_attainment": "Bilet SLA Başarımı",
         "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
         "ar_aging": "Alacak Yaşlandırması (AR Aging)",
-        "ai_usage_by_client": "Müşteri Bazında Yapay Zekâ Kullanımı",
+        "ai_usage_by_client": "Müşteri Bazında Yapay Zeka Kullanımı",
         "mrr_renewals": "MRR ve Yenilemeler",
         "quote_win_rate": "Teklif kazanma oranı",
         "client_profitability": "Müşteri karlılığı",
@@ -833,7 +833,7 @@
         },
         "compliance": {
           "label": "Uyumluluk",
-          "description": "Son 7 günde iletişim kuran cihazlar. Hiçbir ilke denetlenmez."
+          "description": "Son 7 günde iletişim kuran cihazlar. Hiçbir politika denetlenmez."
         },
         "performance": {
           "label": "Performans",
@@ -996,7 +996,7 @@
         "ticket_sla_attainment": "Bilet SLA Başarımı",
         "technician_time_billability": "Teknisyen Zamanı ve Faturalandırılabilirlik",
         "ar_aging": "Alacak Yaşlandırması (AR Aging)",
-        "ai_usage_by_client": "Müşteri Bazında Yapay Zekâ Kullanımı",
+        "ai_usage_by_client": "Müşteri Bazında Yapay Zeka Kullanımı",
         "mrr_renewals": "MRR ve Yenilemeler",
         "quote_win_rate": "Teklif kazanma oranı",
         "client_profitability": "Müşteri karlılığı",
@@ -1016,7 +1016,7 @@
         "asOfRunDate": "Çalıştırma tarihi itibarıyla",
         "format": "Biçimi"
       },
-      "syncing": "Şablonlar senkronize ediliyor...",
+      "syncing": "Şablonlar eşitleniyor...",
       "search": "Şablonlarda ve kayıtlı raporlarda ara",
       "searchOnShown": "Arama ve tür filtresi yalnızca şimdiye kadar yüklenen kayıtlı raporlara bakar.",
       "objects": "şablon",
@@ -1071,12 +1071,12 @@
           "description": "Ödenmemiş fatura bakiyeleri güncel / 1–30 / 31–60 / 61–90 / 90+ gün gecikmiş olarak gruplandırılır, para birimi başına dönüşüm yapılmadan tek bir toplam kullanılır. Vade tarihi olmayan faturalar kendi grubunu alır, asla “güncel” sayılmaz."
         },
         "ai_usage_by_client": {
-          "name": "Müşteri Bazında Yapay Zekâ Kullanımı",
-          "description": "Dönem için müşteri başına platform yapay zekâ kullanımı: istek sayısı, token, Breeze maliyeti, müşterinin faturalandırma profiline göre tahsil edilecek tutar ve halihazırda faturalanan kısım. Kapsama dahil kullanım ve fiyatı olmayan modeller ayrı gösterilir, asla karıştırılmaz."
+          "name": "Müşteri Bazında Yapay Zeka Kullanımı",
+          "description": "Dönem için müşteri başına platform yapay zeka kullanımı: istek sayısı, token, Breeze maliyeti, müşterinin faturalandırma profiline göre tahsil edilecek tutar ve halihazırda faturalanan kısım. Kapsama dahil kullanım ve fiyatı olmayan modeller ayrı gösterilir, asla karıştırılmaz."
         },
         "mrr_renewals": {
           "name": "MRR ve Yenilemeler",
-          "description": "Aktif sözleşmelerden aylık ve yıllık yinelenen gelir; rapor çalıştırıldığı gün ölçülür. Seçilen ufuk içinde yenilenen sözleşmeler ve yinelenen olarak gerçekten faturalanan tutar da yer alır. Para birimi başına bir toplam kümesi, dönüştürme yapılmaz."
+          "description": "Etkin sözleşmelerden aylık ve yıllık yinelenen gelir; rapor çalıştırıldığı gün ölçülür. Seçilen ufuk içinde yenilenen sözleşmeler ve yinelenen olarak gerçekten faturalanan tutar da yer alır. Para birimi başına bir toplam kümesi, dönüştürme yapılmaz."
         },
         "quote_win_rate": {
           "name": "Teklif kazanma oranı",
@@ -1088,7 +1088,7 @@
         },
         "client_profitability": {
           "name": "Müşteri karlılığı",
-          "description": "Dönem için müşteri başına faturalanan gelir; kaynağa göre (yinelenen, iş gücü, ürünler, yapay zekâ, diğer), bunlara karşılık kaydedilen saatler ve tek bir ortak saatlik ücretten isteğe bağlı iş gücü maliyeti tahmini ile. Bu ücreti kullanan rakamlar tahmin olarak etiketlenir. Para birimi başına bir toplam kümesi, asla dönüştürülmez."
+          "description": "Dönem için müşteri başına faturalanan gelir; kaynağa göre (yinelenen, iş gücü, ürünler, yapay zeka, diğer), bunlara karşılık kaydedilen saatler ve tek bir ortak saatlik ücretten isteğe bağlı iş gücü maliyeti tahmini ile. Bu ücreti kullanan rakamlar tahmin olarak etiketlenir. Para birimi başına bir toplam kümesi, asla dönüştürülmez."
         },
         "backup_status": {
           "name": "Yedekleme Durumu Raporu",
@@ -1212,7 +1212,7 @@
       "groupByAutomatic": "Otomatik: tüm kuruluşlar için kuruluşa, tek bir kuruluş için modele göre",
       "groupByValues": {
         "organization": "Kuruluş",
-        "model": "Yapay zekâ modeli"
+        "model": "Yapay zeka modeli"
       },
       "periodNote": "Ücretler UTC takvim ayına göre faturalandırılır. Başka bir saat diliminde ayarlanan bir dönem, ay sınırlarına yakın kullanım için faturadan farklı olabilir.",
       "unpricedNote": "Müşterinin faturalandırma profilinde fiyatı olmayan bir modelin kullanımı fiyatsız olarak sayılır. Asla ücretsiz kabul edilmez.",
@@ -1268,7 +1268,7 @@
     "ownerScope": {
       "legend": "Raporun kapsamı",
       "allOrganizations": "Tüm kuruluşlar",
-      "allOrganizationsHint": "Her çalıştırmada belirlenen tüm aktif ve deneme sürümündeki kuruluşları kapsar. Hariç tutulan kuruluşlar raporun notlarında listelenir. Tüm kuruluşlara erişim gerektirir.",
+      "allOrganizationsHint": "Her çalıştırmada belirlenen tüm etkin ve deneme sürümündeki kuruluşları kapsar. Hariç tutulan kuruluşlar raporun notlarında listelenir. Tüm kuruluşlara erişim gerektirir.",
       "singleOrganization": "Tek bir kuruluş",
       "singleOrganizationHint": "Kuruluş seçicide seçili olan kuruluş.",
       "singleOrganizationDisabledHint": "Kuruluş kapsamlı bir rapor oluşturmak için kuruluş seçicide bir kuruluş seçin.",
@@ -1385,7 +1385,7 @@
           "actions": "Eylemler"
         },
         "states": {
-          "active": "Aktif",
+          "active": "Etkin",
           "excluded": "Hariç tutuldu",
           "ineligible": "Uygun değil",
           "blocked_no_authority": "Engellendi: sahibin erişimi yok",

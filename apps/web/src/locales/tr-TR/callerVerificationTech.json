@@ -7,12 +7,12 @@
   "tier": "Düzey {{tier}}",
   "actions": {
     "any": "Genel destek talebi",
-    "reset_password": "Parolayı sıfırla",
+    "reset_password": "Şifreyi sıfırla",
     "disable_user": "Hesabı devre dışı bırak"
   },
   "scriptActions": {
     "any": "bu isteği onaylamayı",
-    "reset_password": "parolayı sıfırlamayı",
+    "reset_password": "şifreyi sıfırlamayı",
     "disable_user": "hesabı devre dışı bırakmayı"
   },
   "methods": {
@@ -23,7 +23,7 @@
     "administrative_stepup": "Yönetici onayı"
   },
   "methodUnavailable": {
-    "method_disabled": "İlke tarafından kapatıldı veya yapılandırılmadı",
+    "method_disabled": "Politika tarafından kapatıldı veya yapılandırılmadı",
     "no_destination": "Kayıtlı, yerleşik bir iletişim bilgisi yok",
     "helper_outdated": "İş istasyonu yardımcısı kullanılamıyor",
     "no_binding": "Kişi bir dizin hesabına bağlı değil",
@@ -37,7 +37,7 @@
     "destination_recent": "İletişim bilgisi yakın zamanda değişti",
     "attestation": "Teknisyen geri araması",
     "administrative": "Yönetici onayı",
-    "method_disabled": "Yöntem ilke tarafından kapatıldı"
+    "method_disabled": "Yöntem politika tarafından kapatıldı"
   },
   "status": {
     "pending": "Arayan bekleniyor",
@@ -159,7 +159,7 @@
     "loadFailed": "Doğrulama ayrıntıları yüklenemedi."
   },
   "policy": {
-    "title": "Arayan doğrulama ilkesi",
+    "title": "Arayan doğrulama politikası",
     "partnerHelp": "Tüm kuruluşlar için temel düzey. Kuruluşlar bunu yalnızca daha sıkı hale getirebilir.",
     "orgHelp": "Bu kuruluş için geçersiz kılma. İş ortağı temel düzeyini yalnızca daha sıkı hale getirebilirsiniz.",
     "allOrgs": "Tüm kuruluşlar",
@@ -172,14 +172,14 @@
     },
     "tierCapHint": "En yüksek seviye {{max}}. 3. seviye iş istasyonu doğrulaması gerektirir ve bu sürümde mevcut değildir.",
     "ignored": "Bazı ayarlar iş ortağı temel düzeyinden daha gevşek olduğu için yok sayılıyor: {{fields}}",
-    "readOnly": "Bu ilkeyi görüntüleyebilirsiniz ancak değiştiremezsiniz.",
-    "save": "İlkeyi kaydet",
+    "readOnly": "Bu politikayı görüntüleyebilirsiniz ancak değiştiremezsiniz.",
+    "save": "Politikayı kaydet",
     "saving": "Kaydediliyor…",
-    "loadFailed": "İlke yüklenemedi.",
+    "loadFailed": "Politika yüklenemedi.",
     "yes": "Evet",
     "no": "Hayır",
     "fields": {
-      "requiredTierResetPassword": "Parola sıfırlamak için gereken düzey",
+      "requiredTierResetPassword": "Şifre sıfırlamak için gereken düzey",
       "requiredTierDisableUser": "Hesabı devre dışı bırakmak için gereken düzey",
       "disableUserAuthorizerRoles": "Hesabın devre dışı bırakılmasını talep edebilecek kişi rolleri",
       "verificationTtlMinutes": "Doğrulamanın kullanılabilir kaldığı süre (dakika)",
@@ -249,7 +249,7 @@
     "stepup_invalidated": "Onay artık geçerli değil. Baştan başlayın.",
     "subject_unmatched": "Hesap bilinen bir kişiye bağlı değil.",
     "target_rebound": "Hesabın bağlantısı değişti. Baştan başlayın.",
-    "ticket_required": "İlke bu doğrulama için bir destek kaydı gerektiriyor."
+    "ticket_required": "Politika bu doğrulama için bir destek kaydı gerektiriyor."
   },
   "toasts": {
     "attested": "Geri arama kaydedildi",
@@ -258,6 +258,6 @@
     "bound": "Dizin hesabı bağlandı",
     "unbound": "Dizin hesabının bağlantısı kaldırıldı",
     "synced": "Dizin eşitlemesi tamamlandı",
-    "policySaved": "İlke kaydedildi"
+    "policySaved": "Politika kaydedildi"
   }
 }

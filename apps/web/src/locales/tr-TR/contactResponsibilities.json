@@ -15,7 +15,7 @@
     "portal": "Portal"
   },
   "scope": {
-    "organization": "Tüm organizasyon",
+    "organization": "Tüm kuruluş",
     "site": "Bu site",
     "device_group": "Cihaz grubu"
   },
