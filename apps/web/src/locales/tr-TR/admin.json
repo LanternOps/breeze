@@ -1445,6 +1445,7 @@
       "requestMetadata": "Meta Veri İste",
       "fields": {
         "timestamp": "Zaman damgası:",
+        "organization": "Organizasyon:",
         "action": "Eylem:",
         "resource": "Kaynak:",
         "details": "Ayrıntılar:",

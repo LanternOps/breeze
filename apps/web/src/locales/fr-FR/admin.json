@@ -1445,6 +1445,7 @@
       "requestMetadata": "Métadonnées de demande",
       "fields": {
         "timestamp": "Horodatage :",
+        "organization": "Organisation :",
         "action": "Action :",
         "resource": "Ressource :",
         "details": "Détails :",

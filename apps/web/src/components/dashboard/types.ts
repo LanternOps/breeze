@@ -116,6 +116,8 @@ export interface OfflineDevice {
 /** GET /audit-logs/logs rows (fields the activity table uses, with `correction` and `corrects`) */
 export interface AuditLogEntry extends AuditCorrectionFields {
   id: string;
+  /** Null on an entry of the whole partner. */
+  orgId?: string | null;
   userName?: string;
   /** `role` is the kind of actor: `user`, `agent`, `api_key`, `system`. */
   user?: { id: string; name: string; email: string; role?: string };

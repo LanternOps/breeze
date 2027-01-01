@@ -18,6 +18,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditOrganization } from './AuditOrganization';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -58,6 +59,7 @@ import { auditResourceLink } from './auditResourceLink';
 import { EntityLink } from '../shared/EntityLink';
 import { UserLink } from '../remote/UserLink';
 import { usePermissions } from '@/lib/permissions';
+import { useOrgScope } from '@/hooks/useOrgScope';
 
 /**
  * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
@@ -117,6 +119,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
+  // With one organization in view the header, or the record around this tab, says whose the entries are.
+  const showOrganization = useOrgScope().scope === 'all' && !orgId;
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
@@ -546,6 +550,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       ),
       cardCell: (entry) => [formatDateTime(entry.timestamp, { timeZone: timezone }), formatResourceType(entry.resourceType)].filter(Boolean).join(' · '),
     },
+    ...(showOrganization ? [{
+      id: 'organization',
+      label: t('common:labels.organization'),
+      cell: (entry: AuditLogEntry) => <div className="max-w-32 2xl:max-w-48"><AuditOrganization orgId={entry.orgId} /></div>,
+      cardCell: (entry: AuditLogEntry) => <AuditOrganization orgId={entry.orgId} />,
+    }] : []),
     {
       id: 'user',
       label: t('audit.auditLogViewer.columns.user'),

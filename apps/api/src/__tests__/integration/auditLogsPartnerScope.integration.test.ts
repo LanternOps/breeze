@@ -25,7 +25,7 @@ import { Hono } from 'hono';
 import { describe, it, expect } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { auditLogs, partnerUsers } from '../../db/schema';
+import { auditLogs, organizations, partnerUsers } from '../../db/schema';
 import { aiRoutes } from '../../routes/ai';
 import { auditLogRoutes } from '../../routes/auditLogs';
 import { createAccessToken } from '../../services/jwt';
@@ -296,6 +296,49 @@ describe('Audit Trail routes — partner-scoped rows (#7696)', () => {
     });
     expect(exp.status).toBe(200);
     expectVisibility(idsOf((await exp.json()).data), f, ['partnerA', 'orgA1'], 'POST /export');
+  });
+
+  it('says whose an entry is in every answer, and the CSV file names the organization', async () => {
+    const f = await fixture();
+    const own = [[f.ids.orgA1, f.orgA1.id], [f.ids.partnerA, null]].sort();
+    const whose = (rows: Array<{ id: string; orgId: string | null }>) =>
+      rows.filter((r) => Object.values(f.ids).includes(r.id)).map((r) => [r.id, r.orgId]).sort();
+    const marker = encodeURIComponent(f.marker);
+    const partner = await mintClient('partner', f.partnerA.id, f.orgA1.id);
+    for (const [path, key] of [
+      [`/audit-logs?limit=100&action=${marker}`, 'entries'],
+      ['/audit-logs/logs?limit=100&skipCount=true', 'data'],
+      [`/audit-logs/search?q=${marker}&limit=100`, 'data'],
+      [`/audit-logs/reports/user-activity?${windowQuery()}`, 'recentActivity'],
+    ] as const) {
+      expect(whose((await (await partner.get(path)).json())[key]), path).toEqual(own);
+    }
+    for (const [id, orgId] of own) {
+      expect(await (await partner.get(`/audit-logs/logs/${id}`)).json()).toMatchObject({ id, orgId });
+    }
+    const json = await partner.post('/audit-logs/export', { format: 'json', filters: { action: f.marker } });
+    expect(whose((await json.json()).data)).toEqual(own);
+
+    const lastCells = async (client: typeof partner) => {
+      const lines = (await (await client.get(`/audit-logs/export?action=${marker}`)).text()).split('\n');
+      expect(lines[0]!.endsWith('"correction","orgId","orgName"')).toBe(true);
+      return lines.slice(1).map((line) => line.split(',').slice(-2).join(',')).sort();
+    };
+    const ofOrg = `"${f.orgA1.id}","${f.orgA1.name}"`;
+    expect(await lastCells(partner)).toEqual(['"",""', ofOrg].sort());
+    // A person of one organization reads the name of their own.
+    expect(await lastCells(await mintClient('organization', f.partnerA.id, f.orgA1.id))).toEqual([ofOrg]);
+  });
+
+  it('the file has the id but no name of an organization that is never shown to people', async () => {
+    const f = await fixture();
+    const hidden = await createOrganization({ partnerId: f.partnerA.id });
+    await getTestDb().update(organizations).set({ type: 'quick_support' }).where(eq(organizations.id, hidden.id));
+    const action = `${f.marker}.hidden`;
+    await seedRow({ orgId: hidden.id, partnerId: null, action });
+    const partner = await mintClient('partner', f.partnerA.id, f.orgA1.id);
+    const csv = await (await partner.get(`/audit-logs/export?columns=action,orgId,orgName&action=${encodeURIComponent(action)}`)).text();
+    expect(csv.split('\n').slice(1)).toEqual([`"${action}","","${hidden.id}",""`]);
   });
 
   it('a pinned ?orgId= narrows to that org only (partner rows are not org rows)', async () => {

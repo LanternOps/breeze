@@ -45,7 +45,7 @@ import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { onTimerChanged, onBillingChanged } from '../../lib/timerActions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { usePageItemName } from '../layout/usePageItemName';
+import { usePageItemName, usePageItemOrg } from '../layout/usePageItemName';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 
 interface Props {
@@ -109,6 +109,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // The focus view and the standalone page name the browser tab; an embedded
   // preview must not relabel its host page.
   usePageItemName((namesPage ?? expanded) && ticket ? [ticket.internalNumber, ticket.subject].filter(Boolean).join(' ') : undefined);
+  usePageItemOrg((namesPage ?? expanded) ? ticket?.orgId : undefined);
   useRecordPageContext(ticket ? { kind: 'ticket', id: ticket.id, orgId: ticket.orgId, label: [ticket.internalNumber ?? ticket.id.slice(0, 8), ticket.subject].filter(Boolean).join(' ') } : null);
   const [loading, setLoading] = useState(true);
   /** Why there is no ticket to show. */

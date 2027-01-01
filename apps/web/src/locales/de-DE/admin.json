@@ -1445,6 +1445,7 @@
       "requestMetadata": "Anfragemetadaten",
       "fields": {
         "timestamp": "Zeitstempel:",
+        "organization": "Organisation:",
         "action": "Aktion:",
         "resource": "Ressource:",
         "details": "Einzelheiten:",
