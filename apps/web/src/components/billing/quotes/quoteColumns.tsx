@@ -66,11 +66,9 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
           <a
             href={`/billing/quotes/${quote.id}`}
             data-testid={`quotes-row-link-${quote.id}`}
-            // A draft without a number shows a dash; the Status column says Draft. The link still needs a name.
-            aria-label={quote.quoteNumber ? undefined : t('billing:quotes.page.table.draftQuote')}
             className={cn(ROW_LINK_CLASS, 'whitespace-nowrap')}
           >
-            {quote.quoteNumber ?? <span aria-hidden="true" className="text-muted-foreground">—</span>}
+            {quote.quoteNumber ?? t('billing:quotes.page.table.draftQuote')}
           </a>
           {quote.title?.trim() && (
             <div className="mt-0.5 max-w-[18rem] truncate text-xs font-normal text-muted-foreground" data-testid={`quotes-title-${quote.id}`}>

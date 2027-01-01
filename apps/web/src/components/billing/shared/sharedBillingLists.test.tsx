@@ -318,6 +318,8 @@ describe.each([
       expect(tick).toHaveAccessibleName(expect.stringContaining(`${word} ${id.slice(0, 8)}`));
       fireEvent.click(tick);
       expect(screen.getByTestId(`${name}-table-row-${id}`)).not.toHaveTextContent(id.slice(0, 8));
+      // The link is the one way to open the record with the mouse: a dash is too small to hit.
+      for (const link of screen.getAllByTestId(`${name}-row-link-${id}`)) expect(link).toHaveTextContent(new RegExp(`^${word}$`));
     }
     fireEvent.click(await screen.findByTestId(`${name}-bulk-action-delete`));
     const question = (await screen.findByTestId(`${name}-bulk-delete-confirm`)).closest('[role="alertdialog"], [role="dialog"]') as HTMLElement;
