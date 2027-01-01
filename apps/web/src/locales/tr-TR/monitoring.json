@@ -183,11 +183,14 @@
       "partner": "Tüm kuruluşlar (iş ortağı çapında)",
       "organization": "Yalnızca bu kuruluş"
     },
+    "cloneName": "{{name}} kopyası",
+    "cloneNoRecovery": "Özgün izleyicide, yeni bir izleyicinin devralamayacağı özel bir düzelme koşulu var. Oluşturmadan önce bu izleyicinin ne zaman düzeleceğini ayarlayın.",
     "actions": {
       "save": "Monitörü kaydet",
       "saving": "Kaydediliyor…",
       "create": "Monitör oluştur",
       "test": "Bir cihazda test et",
+      "clone": "Kopyala",
       "delete": "Sil"
     },
     "errors": {

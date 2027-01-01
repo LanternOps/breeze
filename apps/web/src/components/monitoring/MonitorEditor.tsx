@@ -51,6 +51,7 @@ import { RestartResponseFields } from './MonitorAuthoringFields';
 import DeployMonitorDialog from './DeployMonitorDialog';
 import MonitorDevicesLink from './MonitorDevicesLink';
 import MonitorActivityTab from './MonitorActivityTab';
+import { cloneMonitorHref } from './monitorListActions';
 import MonitorLifecycleFields from './MonitorLifecycleFields';
 import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
 import { useListLoad, type ListLoadResult } from './useListLoad';
@@ -232,6 +233,40 @@ const DEFAULT_VALUES: MonitorFormValues = {
   aiAgentId: null,
 };
 
+/** The form of a stored monitor, as the API returns it. */
+function formValuesOf(monitor: any): MonitorFormValues {
+  const storedRecovery = monitor.autoResolveConditions ?? null;
+  const recoveryIsKindShaped = isKindShapedRecoveryCondition(monitor.kind, storedRecovery);
+  return {
+    name: monitor.name ?? '',
+    description: monitor.description ?? '',
+    kind: monitor.kind,
+    enabled: monitor.enabled ?? true,
+    condition: monitor.condition ?? defaultConditionFor(monitor.kind),
+    severity: monitor.severity ?? 'high',
+    cooldownMinutes: monitor.cooldownMinutes ?? null,
+    autoResolve: monitor.autoResolve ?? null,
+    rearmMode: monitor.rearmMode ?? null,
+    // The delay only exists with after_delay. A stray one would fail the pair rule on a
+    // field that isn't rendered, and Save would do nothing with no visible reason.
+    rearmDelayMinutes: monitor.rearmMode === 'after_delay' ? (monitor.rearmDelayMinutes ?? null) : null,
+    clearsWhenEnabled: recoveryIsKindShaped,
+    clearsWhen: recoveryIsKindShaped ? storedRecovery : null,
+    rawRecoveryCondition: recoveryIsKindShaped ? null : storedRecovery,
+    responses: monitor.responses ?? [],
+    deliveryMode: monitor.deliveryMode ?? 'inherit',
+    deliveryChannelIds: monitor.deliveryChannelIds ?? [],
+    escalationPolicyId: monitor.escalationPolicyId ?? null,
+    recurrenceThreshold: monitor.recurrenceThreshold ?? null,
+    recurrenceWindowDays:
+      typeof monitor.recurrenceWindowHours === 'number' ? Math.round(monitor.recurrenceWindowHours / 24) : null,
+    recurrenceActions: monitor.recurrenceActions ?? [],
+    pauseResponsesOnEscalation: monitor.pauseResponsesOnEscalation ?? true,
+    aiAgentId: monitor.aiAgentId ?? null,
+    psaBoardId: typeof monitor.psaBoardId === 'number' ? String(monitor.psaBoardId) : '',
+  };
+}
+
 async function loadScripts(): Promise<ListLoadResult<Script>> {
   let truncated = false;
   const { data } = await fetchAllScripts<Script>({ onTruncated: () => { truncated = true; } });
@@ -264,6 +299,8 @@ export interface MonitorEditorProps {
 type EditorTab = 'settings' | 'activity';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** As the API checks it (createMonitorDefinitionSchema). */
+const MONITOR_NAME_MAX = 200;
 const EDITOR_TABS = ['settings', 'activity'] as const;
 const hashSegments = (hash: string): string[] => hash.replace(/^#/, '').split('&').filter(Boolean);
 /** `#<tab>&key=value…`, or the keys alone with the tab among them. */
@@ -364,6 +401,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   // currently selected org from the org store in that case.
   const [monitorOrgId, setMonitorOrgId] = useState<string | null>(null);
   const [prefillOrgId, setPrefillOrgId] = useState<string | null>(null);
+  // The monitor a new one starts as a copy of (#12242); the address names it.
+  const [cloneOf, setCloneOf] = useState<string | null>(null);
+  const [cloneLacksRecovery, setCloneLacksRecovery] = useState(false);
   const [assetPrefillError, setAssetPrefillError] = useState(false);
   const [assetPrefillAttempt, setAssetPrefillAttempt] = useState(0);
   const [monitorPartnerId, setMonitorPartnerId] = useState<string | null>(null);
@@ -424,12 +464,12 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
   // Whether the caller is a partner, and which organization is selected, is known
   // only after the form was made (#15365): the default follows it until the
-  // person, or the asset the monitor is made for, chose the owner.
-  const ownerFromAsset = useRef(false);
+  // person, or the asset the monitor is made for, or the monitor it is a copy of, chose the owner.
+  const ownerFromSource = useRef(false);
   const startOwner = canManagePartnerWide ? defaultOwnerScope : 'organization';
   const ownerChosen = dirtyFields.ownerScope === true;
   useEffect(() => {
-    if (!isNew || ownerFromAsset.current || ownerChosen || startValues.current.ownerScope === startOwner) return;
+    if (!isNew || ownerFromSource.current || ownerChosen || startValues.current.ownerScope === startOwner) return;
     startWith({ ownerScope: startOwner });
   }, [isNew, ownerChosen, startOwner, startWith]);
   // In the All organizations view there is no organization for "this one" to mean.
@@ -560,36 +600,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       setLoadedPsaBoardId(typeof monitor.psaBoardId === 'number' ? monitor.psaBoardId : null);
       setHasRead(true);
       if (keepEdits) return;
-      const storedRecovery = monitor.autoResolveConditions ?? null;
-      const recoveryIsKindShaped = isKindShapedRecoveryCondition(monitor.kind, storedRecovery);
-      reset({
-        name: monitor.name ?? '',
-        description: monitor.description ?? '',
-        kind: monitor.kind,
-        enabled: monitor.enabled ?? true,
-        condition: monitor.condition ?? defaultConditionFor(monitor.kind),
-        severity: monitor.severity ?? 'high',
-        cooldownMinutes: monitor.cooldownMinutes ?? null,
-        autoResolve: monitor.autoResolve ?? null,
-        rearmMode: monitor.rearmMode ?? null,
-        // The delay only exists with after_delay. A stray one would fail the pair rule on a
-        // field that isn't rendered, and Save would do nothing with no visible reason.
-        rearmDelayMinutes: monitor.rearmMode === 'after_delay' ? (monitor.rearmDelayMinutes ?? null) : null,
-        clearsWhenEnabled: recoveryIsKindShaped,
-        clearsWhen: recoveryIsKindShaped ? storedRecovery : null,
-        rawRecoveryCondition: recoveryIsKindShaped ? null : storedRecovery,
-        responses: monitor.responses ?? [],
-        deliveryMode: monitor.deliveryMode ?? 'inherit',
-        deliveryChannelIds: monitor.deliveryChannelIds ?? [],
-        escalationPolicyId: monitor.escalationPolicyId ?? null,
-        recurrenceThreshold: monitor.recurrenceThreshold ?? null,
-        recurrenceWindowDays:
-          typeof monitor.recurrenceWindowHours === 'number' ? Math.round(monitor.recurrenceWindowHours / 24) : null,
-        recurrenceActions: monitor.recurrenceActions ?? [],
-        pauseResponsesOnEscalation: monitor.pauseResponsesOnEscalation ?? true,
-        aiAgentId: monitor.aiAgentId ?? null,
-        psaBoardId: typeof monitor.psaBoardId === 'number' ? String(monitor.psaBoardId) : '',
-      });
+      reset(formValuesOf(monitor));
     } catch (err) {
       console.error('[monitor-editor] could not read the monitor', err);
       setLoadFailure('failed');
@@ -597,6 +608,57 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       setLoading(false);
     }
   }, [isNew, monitorId, reset]);
+
+  /**
+   * A new, unsaved monitor that starts as a copy (#12242): the same owner when the
+   * person may create for it, no attachments, and nothing is written until Save.
+   */
+  const fetchCloneSource = useCallback(async (sourceId: string) => {
+    setLoading(true);
+    setHasRead(false);
+    setLoadFailure(null);
+    try {
+      const response = await fetchWithAuth(`/monitor-definitions/${sourceId}`);
+      if (!response.ok) {
+        setLoadFailure(response.status === 404 ? 'notFound' : response.status === 403 ? 'noAccess' : 'failed');
+        return;
+      }
+      const source = (await response.json())?.data;
+      if (typeof source?.kind !== 'string') throw new Error('monitor response has no monitor');
+      const partnerWide = typeof source.orgId !== 'string';
+      if (!partnerWide) setPrefillOrgId(source.orgId);
+      // Who may not make a partner-wide monitor gets a copy for an organization.
+      ownerFromSource.current = true;
+      const values = formValuesOf(source);
+      // Only an existing monitor keeps a recovery condition of the old form: a new one is refused with it.
+      setCloneLacksRecovery(values.rawRecoveryCondition !== null);
+      startWith({
+        ...values,
+        rawRecoveryCondition: null,
+        name: stableT('monitoring:editor.cloneName', { name: source.name ?? '' }).slice(0, MONITOR_NAME_MAX),
+        ownerScope: partnerWide && canManagePartnerWide ? 'partner' : 'organization',
+      });
+      setHasRead(true);
+    } catch (err) {
+      console.error('[monitor-editor] could not read the monitor to copy', err);
+      setLoadFailure('failed');
+    } finally {
+      setLoading(false);
+    }
+  }, [canManagePartnerWide, startWith, stableT]);
+
+  useEffect(() => {
+    if (!isNew) return;
+    const sourceId = editorHashParams(window.location.hash).get('clone');
+    if (sourceId && UUID_RE.test(sourceId)) setCloneOf(sourceId);
+  }, [isNew]);
+  // Once: a later change of who is signed in must not replace what was typed.
+  const clonedFrom = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cloneOf || clonedFrom.current === cloneOf) return;
+    clonedFrom.current = cloneOf;
+    void fetchCloneSource(cloneOf);
+  }, [cloneOf, fetchCloneSource]);
 
   /** After an attach: the form, with its unsaved changes, is not touched (#14905). */
   const fetchAttachments = useCallback(async () => {
@@ -671,7 +733,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) return;
     let cancelled = false;
     setAssetPrefillError(false);
-    ownerFromAsset.current = true;
+    ownerFromSource.current = true;
     startWith({ ownerScope: 'organization' });
     const initialCondition = getValues('condition');
     const initialBinding = [initialCondition.checkType, initialCondition.target, initialCondition.assetId];
@@ -934,7 +996,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         <Breadcrumbs
           items={[
             { label: t('monitoring:editor.breadcrumb.monitors'), href: '/alerts/monitors' },
-            { label: t('monitoring:editor.titleEdit') },
+            { label: isNew ? t('monitoring:editor.breadcrumb.new') : t('monitoring:editor.titleEdit') },
           ]}
         />
         {loadFailure === 'noAccess' ? (
@@ -950,7 +1012,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               <button
                 type="button"
                 data-testid="monitor-editor-load-retry"
-                onClick={() => void fetchMonitor()}
+                onClick={() => void (cloneOf ? fetchCloneSource(cloneOf) : fetchMonitor())}
                 className="rounded-md border bg-background px-4 py-2 font-medium text-foreground hover:bg-muted"
               >
                 {t('common:actions.retry')}
@@ -978,16 +1040,33 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             {builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
           </>}
           actions={!isNew && (
-            <button
-              type="button"
-              data-testid="monitor-editor-test-open"
-              onClick={handleOpenTest}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-            >
-              {t('monitoring:editor.actions.test')}
-            </button>
+            <>
+              {canWrite && monitorId && (
+                <a
+                  href={cloneMonitorHref(monitorId)}
+                  data-testid="monitor-editor-clone"
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                >
+                  {t('monitoring:editor.actions.clone')}
+                </a>
+              )}
+              <button
+                type="button"
+                data-testid="monitor-editor-test-open"
+                onClick={handleOpenTest}
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {t('monitoring:editor.actions.test')}
+              </button>
+            </>
           )}
         />
+
+        {cloneLacksRecovery && (
+          <p role="status" data-testid="monitor-editor-clone-no-recovery" className="rounded-md border bg-muted/40 p-3 text-sm">
+            {t('monitoring:editor.cloneNoRecovery')}
+          </p>
+        )}
 
         {!isNew && (
           <OverflowTabs
