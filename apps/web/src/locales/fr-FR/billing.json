@@ -1985,16 +1985,14 @@
       "draftTitle": "Devis brouillon",
       "errors": {
         "loadFailed": "Impossible de charger le devis",
-        "missingId": "ID de devis manquant",
-        "notFound": "Devis introuvable.",
-        "unavailable": "Devis indisponible."
+        "missingId": "ID de devis manquant"
       },
+      "object": "devis",
       "tabs": {
         "editor": "Éditeur",
         "preview": "Aperçu",
         "detail": "Détails"
       },
-      "loading": "Chargement du devis…",
       "revisionBanner": "Il s’agit d’une révision de {{number}}. L’envoyer remplacera l’original et désactivera le lien que le client possède déjà.",
       "stale": {
         "done": "Votre modification a été effectuée, mais ce devis n'a pas pu être relu. Les informations affichées sont peut-être obsolètes.",
@@ -2796,9 +2794,6 @@
     "readOnlyNoPartnerWideNotice": "Les paramètres de facturation s'appliquent à toutes les organisations ; les modifier exige un accès complet aux organisations du partenaire. Vous disposez d'un accès en lecture seule."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Retour à {{label}}"
-    },
     "sortableTh": {
       "ascending": "Croissant",
       "descending": "Décroissant",

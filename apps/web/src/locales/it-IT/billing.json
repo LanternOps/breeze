@@ -1985,16 +1985,14 @@
       "draftTitle": "Preventivo in bozza",
       "errors": {
         "loadFailed": "Impossibile caricare il preventivo",
-        "missingId": "ID preventivo mancante",
-        "notFound": "Preventivo non trovato.",
-        "unavailable": "Preventivo non disponibile."
+        "missingId": "ID preventivo mancante"
       },
+      "object": "preventivo",
       "tabs": {
         "editor": "Editor",
         "preview": "Anteprima",
         "detail": "Dettaglio"
       },
-      "loading": "Caricamento del preventivo…",
       "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
       "stale": {
         "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati.",
@@ -2796,9 +2794,6 @@
     "readOnlyNoPartnerWideNotice": "Le impostazioni di fatturazione si applicano a tutte le organizzazioni, quindi modificarle richiede l'accesso completo alle organizzazioni del partner. Hai accesso in sola lettura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Torna a {{label}}"
-    },
     "sortableTh": {
       "ascending": "Crescente",
       "descending": "Decrescente",

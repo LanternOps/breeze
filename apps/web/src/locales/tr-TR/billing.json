@@ -1985,16 +1985,14 @@
       "draftTitle": "Taslak alıntı",
       "errors": {
         "loadFailed": "Teklif yüklenemedi",
-        "missingId": "Eksik teklif kimliği",
-        "notFound": "Alıntı bulunamadı.",
-        "unavailable": "Teklif kullanılamıyor."
+        "missingId": "Eksik teklif kimliği"
       },
+      "object": "teklif",
       "tabs": {
         "editor": "Editör",
         "preview": "Önizleme",
         "detail": "Ayrıntılar"
       },
-      "loading": "Teklif yükleniyor…",
       "revisionBanner": "Bu, {{number}} teklifinin bir revizyonudur. Gönderildiğinde orijinalin yerini alır ve müşterinin mevcut bağlantısını devre dışı bırakır.",
       "stale": {
         "done": "Değişikliğiniz yapıldı, ancak bu teklif yeniden okunamadı. Burada gördükleriniz eski olabilir.",
@@ -2796,9 +2794,6 @@
     "readOnlyNoPartnerWideNotice": "Faturalandırma ayarları tüm kuruluşlar için geçerlidir; değiştirmek için iş ortağı kuruluşlarına tam erişim gerekir. Yalnızca görüntüleme erişiminiz var."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "{{label}}'e geri dön"
-    },
     "sortableTh": {
       "ascending": "Artan",
       "descending": "Azalan",

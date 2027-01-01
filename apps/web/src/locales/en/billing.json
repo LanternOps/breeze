@@ -1985,16 +1985,14 @@
       "draftTitle": "Draft quote",
       "errors": {
         "loadFailed": "Failed to load quote",
-        "missingId": "Missing quote id",
-        "notFound": "Quote not found.",
-        "unavailable": "Quote unavailable."
+        "missingId": "Missing quote id"
       },
+      "object": "quote",
       "tabs": {
         "editor": "Editor",
         "preview": "Preview",
         "detail": "Details"
       },
-      "loading": "Loading quote…",
       "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has.",
       "stale": {
         "done": "Your change went through, but this quote could not be read again. What you see here may be old.",
@@ -2796,9 +2794,6 @@
     "readOnlyNoPartnerWideNotice": "Billing settings apply to all organizations, so changing them requires full partner org access. You have view-only access."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Back to {{label}}"
-    },
     "sortableTh": {
       "ascending": "Ascending",
       "descending": "Descending",

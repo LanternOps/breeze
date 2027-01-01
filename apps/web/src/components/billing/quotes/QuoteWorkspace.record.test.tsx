@@ -2,7 +2,7 @@
  * What the quote's page promises whatever draws its frame: what it reads, which
  * actions it offers to whom, what each asks first, and its addresses.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth: vi.fn() }));
@@ -178,5 +178,91 @@ describe('what a quote shows around its document', () => {
     await screen.findByTestId('quote-workspace-status');
     expect(fetchMock.mock.calls.filter(([url]) => url === '/quotes/q-1')).toHaveLength(1);
     expect(changes()).toEqual([]);
+  });
+});
+
+describe('a quote that cannot be shown', () => {
+  const answer = (status: number, body: unknown = {}) => {
+    window.history.replaceState(null, '', '/billing/quotes/q-1');
+    fetchMock.mockImplementation(async (url: string) => (url === '/quotes/q-1' ? json(body, status) : json({ data: {} })));
+  };
+  const toList = () => screen.getByRole('link', { name: 'Back to quotes' });
+
+  it('gone: says so, with the way to the list and no Retry', async () => {
+    answer(404);
+    render(<QuoteWorkspace id="q-1" />);
+    expect(await screen.findByText('This quote was not found')).toBeInTheDocument();
+    expect(toList()).toHaveAttribute('href', '/billing/quotes');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('no access: says so, and not that it failed or is gone', async () => {
+    answer(403);
+    render(<QuoteWorkspace id="q-1" />);
+    expect(await screen.findByTestId('quote-workspace-forbidden')).toBeInTheDocument();
+    expect(toList()).toHaveAttribute('href', '/billing/quotes');
+    expect(screen.queryByText('Failed to load quote')).toBeNull();
+    expect(screen.queryByText('This quote was not found')).toBeNull();
+  });
+
+  it.each([
+    ['the server fails', 500, {}],
+    ['the answer holds no quote', 200, { data: {} }],
+  ])('not read, because %s: Retry reads it again and shows it', async (_why, status, body) => {
+    answer(status, body);
+    render(<QuoteWorkspace id="q-1" />);
+    expect(await screen.findByText('Failed to load quote')).toBeInTheDocument();
+    answer(200, { data: quote('sent') });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('quote-workspace-title')).toHaveTextContent('New laptops');
+  });
+});
+
+it('a late answer for the quote before it never shows under the next one', async () => {
+  let late!: (r: Response) => void;
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/quotes/q-1') return new Promise<Response>((resolve) => { late = resolve; });
+    return Promise.resolve(json({ data: url === '/quotes/q-2' ? quote('sent', { id: 'q-2', title: 'The second' }) : {} }));
+  });
+  const view = render(<QuoteWorkspace id="q-1" />);
+  await waitFor(() => expect(late).toBeDefined());
+  view.rerender(<QuoteWorkspace id="q-2" />);
+  expect(await screen.findByTestId('quote-workspace-title')).toHaveTextContent('The second');
+  await act(async () => { late(json({ data: quote('sent') })); });
+  expect(screen.getByTestId('quote-workspace-title')).toHaveTextContent('The second');
+});
+
+describe('the frame of a quote', () => {
+  it('leads back to the list, and keeps title, actions and tabs in view', async () => {
+    open(quote('draft'));
+    const block = await screen.findByTestId('quote-workspace-pinned');
+    expect(within(block).getByRole('link', { name: 'Quotes' })).toHaveAttribute('href', '/billing/quotes');
+    for (const id of ['quote-title', 'quote-header-customer', 'quote-send', 'quote-tab-preview']) {
+      expect(block).toContainElement(screen.getByTestId(id));
+    }
+  });
+
+  it('says whose a sent one is; a draft says it once, in the switcher', async () => {
+    const view = open(quote('sent'));
+    expect(await screen.findByTestId('quote-workspace-scope-badge')).toHaveTextContent('Acme');
+    view.unmount();
+    open(quote('draft'));
+    await screen.findByTestId('quote-header-customer');
+    expect(screen.queryByTestId('quote-workspace-scope-badge')).toBeNull();
+  });
+
+  it('names a revision on every tab, once', async () => {
+    open(quote('draft', {}, { revisionOf: { id: 'q-0', quoteNumber: 'Q-2026-0000' } }));
+    for (const tab of ['preview', 'detail', 'editor']) {
+      fireEvent.click(await screen.findByTestId(`quote-tab-${tab}`));
+      expect(screen.getAllByTestId('quote-workspace-revision-banner')).toHaveLength(1);
+    }
+  });
+
+  it('is named by number and title in the browser tab', async () => {
+    document.title = 'Quote | Breeze RMM';
+    open(quote('sent'));
+    await screen.findByTestId('quote-workspace-title');
+    await waitFor(() => expect(document.title).toContain('Q-2026-0001 New laptops'));
   });
 });

@@ -945,7 +945,8 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
 
   // justify-end matters: the full-basis reason hints stretch this container
   // to full width, and without it the buttons drift LEFT whenever a hint shows.
-  const layout = header ? 'flex flex-wrap items-center justify-end gap-2' : 'space-y-2';
+  // `contents`: the record header lays these out in one wrapping row with what stands beside them.
+  const layout = header ? 'contents' : 'space-y-2';
   const btnBase = header
     ? 'inline-flex items-center justify-center rounded-md px-3 py-2 text-sm font-medium'
     : 'inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium';
@@ -1280,11 +1281,11 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           // button is disabled. Rendered LAST so in the header row it takes a
           // full-width basis and wraps onto its own line BELOW the whole action
           // cluster (never inline between buttons, which would drag the cluster
-          // into the page centre), right-aligned under the right-aligned buttons.
+          // into the page centre).
           <p
             id={`quote-send-empty-hint-${variant}`}
             data-testid="quote-send-empty-hint"
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {t('quotes.actions.emptyHint')}
           </p>
@@ -1297,7 +1298,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           <p
             id={`quote-send-held-hint-${variant}`}
             data-testid={heldReason === 'stale' ? 'quote-actions-stale-hint' : heldReason === 'saving' ? 'quote-send-saving-hint' : 'quote-send-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
+            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
           >
             {heldReason === 'stale' ? t('quotes.actions.staleHint')
               : heldReason === 'saving' ? t('quotes.actions.savingHint')

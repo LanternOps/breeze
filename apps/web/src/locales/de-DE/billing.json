@@ -1985,16 +1985,14 @@
       "draftTitle": "Angebotsentwurf",
       "errors": {
         "loadFailed": "Das Angebot konnte nicht geladen werden",
-        "missingId": "Fehlende Angebots-ID",
-        "notFound": "Angebot nicht gefunden.",
-        "unavailable": "Angebot nicht verfügbar."
+        "missingId": "Fehlende Angebots-ID"
       },
+      "object": "Angebot",
       "tabs": {
         "editor": "Herausgeber",
         "preview": "Vorschau",
         "detail": "Detailansicht"
       },
-      "loading": "Angebot wird geladen…",
       "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
       "stale": {
         "done": "Ihre Änderung wurde ausgeführt, aber dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
@@ -2796,9 +2794,6 @@
     "readOnlyNoPartnerWideNotice": "Die Rechnungseinstellungen gelten für alle Organisationen; zum Ändern ist voller Zugriff auf die Partnerorganisationen nötig. Sie haben nur Lesezugriff."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Zurück zu {{label}}"
-    },
     "sortableTh": {
       "ascending": "Aufsteigend",
       "descending": "Absteigend",

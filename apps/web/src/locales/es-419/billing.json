@@ -1985,16 +1985,14 @@
       "draftTitle": "Borrador de cotización",
       "errors": {
         "loadFailed": "No se pudo cargar la cotización",
-        "missingId": "Falta el ID de la cotización",
-        "notFound": "Cita no encontrada.",
-        "unavailable": "Cotización no disponible."
+        "missingId": "Falta el ID de la cotización"
       },
+      "object": "cotización",
       "tabs": {
         "editor": "Editor",
         "preview": "Vista previa",
         "detail": "Detalles"
       },
-      "loading": "Cargando cotización…",
       "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene.",
       "stale": {
         "done": "El cambio se realizó, pero no se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado.",
@@ -2796,9 +2794,6 @@
     "readOnlyNoPartnerWideNotice": "La configuración de facturación se aplica a todas las organizaciones, por lo que modificarla requiere acceso completo a las organizaciones del socio. Tienes acceso de solo lectura."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Volver a {{label}}"
-    },
     "sortableTh": {
       "ascending": "Ascendente",
       "descending": "Descendente",
