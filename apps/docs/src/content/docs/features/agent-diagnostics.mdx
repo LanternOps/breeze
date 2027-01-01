@@ -53,7 +53,7 @@ The primary components are:
 | `main` | Agent startup, shutdown, configuration loading |
 | `updater` | Agent self-update process, version checks, download status |
 
-Additional components log events from subsystems such as `terminal`, `executor`, `patching`, `filetransfer`, `mgmtdetect`, `mtls`, `config`, `health`, and others. Use the `component` query parameter to filter for any specific subsystem.
+Additional components log events from subsystems such as `terminal`, `executor`, `patching`, `fileops`, `mgmtdetect`, `mtls`, `config`, `health`, and others. Use the `component` query parameter to filter for any specific subsystem.
 
 The agent buffers logs internally and ships them in gzip-compressed batches every 60 seconds (or when the buffer reaches 500 entries) via `POST /agents/:id/logs`.
 
@@ -62,7 +62,7 @@ The agent buffers logs internally and ships them in gzip-compressed batches ever
 </Aside>
 
 <Aside type="note">
-  A dedicated Diagnostic Logs UI is not yet available in the web app. Logs are accessible via the API.
+  There is no page for diagnostic logs in the web app. Query them through the API, or ask [Breeze AI](/features/breeze-ai/) (**AI → Breeze AI**) to search a device's agent logs.
 </Aside>
 
 ### Filtering and searching
@@ -74,7 +74,7 @@ The `GET /devices/:id/diagnostic-logs` endpoint supports several filters you can
 | `level` | Comma-separated levels to include (e.g. `warn,error`) |
 | `component` | Filter to a single component (e.g. `heartbeat`) |
 | `since` / `until` | ISO 8601 timestamps to restrict to a time range |
-| `search` | Full-text keyword match across the message field |
+| `search` | Keyword match across the message and the structured fields |
 | `page` / `limit` | Pagination (max 1,000 per page) |
 
 All filters are additive — a log entry must match all active filters to appear.
@@ -93,34 +93,24 @@ AGENT_LOG_RETENTION_DAYS=30
 
 By default, the agent only ships `warn` and `error` logs to conserve bandwidth. You can temporarily lower the shipping level to capture `info` or `debug` logs without restarting the agent or redeploying configuration.
 
-Send the `set_log_level` command to the device:
-
-```json
-{
-  "action": "set_log_level",
-  "payload": {
-    "level": "debug",
-    "durationMinutes": 30
-  }
-}
-```
+Ask [Breeze AI](/features/breeze-ai/) for it (**AI → Breeze AI**), for example "Set the agent log level on DESK-01 to debug for 30 minutes". You need the `devices:execute` permission, and Breeze AI asks for your approval first unless your organization's approval mode runs such changes by itself. Breeze AI uses these values:
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `level` | string | Required | New shipping level: `debug`, `info`, `warn`, or `error` |
-| `durationMinutes` | int | `60` | Minutes the override stays in effect, from 1 to 1440 (24 hours). A missing or non-positive value uses the default and larger values are capped at 1440. |
+| `durationMinutes` | int | `60` | Minutes the override stays in effect, from 1 to 1440 (24 hours). |
 
-The override is always bounded. When it expires, every agent process goes back to its configured `log_shipping_level`, which is `warn` unless you changed it. That keeps verbose logging from being left on by accident and filling storage with debug data. To end an override early, send another `set_log_level` command with the configured level and a short duration.
+The override is always bounded. When it expires, every agent process goes back to its configured `log_shipping_level`, which is `warn` unless you changed it. That keeps verbose logging from being left on by accident and filling storage with debug data. To end an override early, ask Breeze AI to set the configured level again with a short duration.
 
 The agent stores the override, with its expiry time, in `log_shipping_override.json` next to `agent.yaml`. Because of that:
 
 - **It survives a restart.** If the agent service restarts while the override is active, it comes back at the override level rather than at `log_shipping_level`.
 - **It reaches the helper processes.** The desktop helper, the user helper and the backup helper each run their own log shipper. They read the override when they start and check again every 30 seconds. This is what makes the desktop helper's WebRTC and ICE diagnostics ship at `debug`.
 
-The AI `set_agent_log_level` tool waits up to 30 seconds for the agent's result. It reports the level the agent applied, the base level, the expiry time, and whether the override was persisted. If the agent could not write the override file, the tool warns you: the level then applies only to the running agent service, is lost on restart, and does not reach the desktop helper. Agents released before this change behave that way too.
+Breeze AI waits up to 30 seconds for the agent's result. It reports the level the agent applied, the base level, the expiry time, and whether the override was persisted. If the agent could not write the override file, Breeze AI warns you: the level then applies only to the running agent service, is lost on restart, and does not reach the desktop helper. Agents released before this change behave that way too.
 
 <Aside type="tip">
-  Use this when diagnosing a connectivity or update issue on a specific device. Lower the level to `debug`, reproduce the problem, then query the diagnostic logs API filtered to the time window. The level reverts on its own -- no cleanup step needed.
+  Use this when diagnosing a connectivity or update issue on a specific device. Lower the level to `debug`, reproduce the problem, then search the logs for that time window. The level reverts on its own -- no cleanup step needed.
 </Aside>
 
 ### API reference
@@ -135,12 +125,12 @@ The AI `set_agent_log_level` tool waits up to 30 seconds for the agent's result.
 | Parameter | Type | Description |
 |---|---|---|
 | `level` | string | Comma-separated levels: `debug`, `info`, `warn`, `error` |
-| `component` | string | Filter to a single component: `heartbeat`, `websocket`, `main`, `updater` |
+| `component` | string | Filter to a single component, for example `heartbeat`, `websocket`, `main` or `updater` |
 | `since` | ISO 8601 | Include only logs at or after this datetime |
 | `until` | ISO 8601 | Include only logs at or before this datetime |
-| `search` | string | Full-text search on the message field (case-insensitive) |
+| `search` | string | Search in the message and the structured fields (case-insensitive) |
 | `page` | number | Page number (1-based) |
-| `limit` | number | Results per page (max 1,000) |
+| `limit` | number | Results per page (default 50, max 1,000) |
 
 **Example — get the last 100 error logs from the websocket component:**
 
@@ -178,6 +168,8 @@ macOS and Linux also expose a `service status` subcommand (`sudo breeze-agent se
     - Restart automatically on failure (after 5 s on the first failure, 10 s on the second, 30 s on the third)
     - Reset the failure count after 24 hours of stable operation
 
+    The command also installs the [watchdog](/features/watchdog/). Add `--no-watchdog` to skip it.
+
     Safe to re-run on a host where the service already exists: it stops the running service, replaces the binary, repoints the registration at it, and then **starts the service again** if it was running beforehand or the host is already enrolled. A fresh, un-enrolled host is left stopped deliberately — enroll first, then start. If the service is meant to come back and fails to start, the command exits non-zero and says so rather than reporting success.
 
     <Aside type="caution">
@@ -189,7 +181,7 @@ macOS and Linux also expose a `service status` subcommand (`sudo breeze-agent se
     breeze-agent.exe service uninstall
     ```
 
-    Stops the service if it is running (waits up to 15 seconds), then removes it from the SCM. The agent binary itself is not deleted.
+    Stops the service if it is running (waits up to 15 seconds), then removes it from the SCM. On Windows the agent binary and the watchdog service stay; remove the watchdog first with `breeze-watchdog.exe service uninstall`. On macOS and Linux the command also removes the watchdog and the agent binary. The configuration stays on both.
   </TabItem>
   <TabItem label="Start">
     ```cmd
@@ -203,7 +195,7 @@ macOS and Linux also expose a `service status` subcommand (`sudo breeze-agent se
     breeze-agent.exe service stop
     ```
 
-    Sends a stop signal to the `BreezeAgent` service via the SCM. Equivalent to `sc stop BreezeAgent` or `Stop-Service BreezeAgent`.
+    Sends a stop signal to the `BreezeAgent` service via the SCM. Equivalent to `sc stop BreezeAgent` or `Stop-Service BreezeAgent`. While the [watchdog](/features/watchdog/) is installed, the stop is temporary: it starts the agent again after about 2 minutes.
   </TabItem>
 </Tabs>
 
@@ -233,11 +225,11 @@ breeze-agent.exe service uninstall
 
 **No diagnostic logs appearing**
 
-The agent must be running a version that supports log shipping. Check the agent version shown on the device detail page. If the agent is outdated, update it via **Devices & Assets → Select Device → Update Agent**.
+The agent must be running a version that supports log shipping. Open the device and check the agent version and **Log shipping** on the **Details** tab. **Failing** means the uploads do not arrive; hold the pointer over it to see the reason. An outdated agent updates itself when **Agent update policy** is **Automatic** in the [organization's default settings](/reference/organizations-and-sites/#organisation-default-settings).
 
 **Log level missing (e.g., no `info` or `debug` logs)**
 
-The agent's `log_shipping_level` controls what gets shipped. The default level is `warn`, so `info` and `debug` logs are not shipped unless the level is explicitly lowered. Use the `set_log_level` WebSocket command to temporarily lower the level. The change survives agent restarts, applies to the helper processes too, and reverts to `log_shipping_level` after 60 minutes by default (24 hours at most).
+The agent's `log_shipping_level` controls what gets shipped. The default level is `warn`, so `info` and `debug` logs are not shipped unless the level is explicitly lowered. Ask Breeze AI to lower it for a while, as described under [Adjusting the shipping level at runtime](#adjusting-the-shipping-level-at-runtime). The change survives agent restarts, applies to the helper processes too, and reverts to `log_shipping_level` after 60 minutes by default (24 hours at most).
 
 **Logs stop appearing after a certain date**
 
