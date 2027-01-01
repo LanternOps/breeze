@@ -537,6 +537,7 @@
       "queued": "Das Skript wartet auf die Übermittlung an das Gerät",
       "queuedAwaitingPickup": "Noch keine aktive Agent-Sitzung hat dies abgeholt. Das Skript wird zugestellt, sobald sich der Agent des Geräts das nächste Mal meldet.",
       "deviceOffline": "Das Gerät ist offline. Das Skript wird zugestellt, sobald es wieder verbunden ist.",
+      "notPickedUp": "Das Gerät hat diese Ausführung nicht rechtzeitig abgeholt.",
       "cancelling": "Abbruch angefordert – warte auf Bestätigung durch das Gerät.",
       "cancelled": "Das Skript wurde auf dem Gerät gestoppt",
       "cancelledBeforeDelivery": "Abgebrochen, bevor es das Gerät erreicht hat – es wurde nichts ausgeführt"

@@ -10,7 +10,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell, type ListColumn } from '../shared/list';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { MissingValue } from '../shared/states';
-import { executionRowStatusConfig, isExecutionFinished, resolveEffectiveExecutionStatus, resolveExecutionStatusLabel } from './executionStatus';
+import { executionRowStatusConfig, isExecutionFinished, isPastDeadline, resolveEffectiveExecutionStatus, resolveExecutionStatusLabel } from './executionStatus';
 import {
   computeDurationSeconds, executionDeviceName, executionReason, expiryOf, formatDuration, runDateTime, shortRunTime, type ScriptExecution,
 } from './scriptRun';
@@ -57,7 +57,7 @@ function RunStatus({ run, timezone }: { run: ScriptExecution; timezone?: string 
   const shown = resolveEffectiveExecutionStatus(run.status, run.deliverBy);
   const config = Object.hasOwn(executionRowStatusConfig, shown) ? executionRowStatusConfig[shown] : null;
   const Icon = config?.icon;
-  const reason = executionReason(run);
+  const reason = executionReason(run) ?? (isPastDeadline(run.status, run.deliverBy) ? t('executionDetails.statusDescription.notPickedUp') : null);
   return (
     <>
       <span

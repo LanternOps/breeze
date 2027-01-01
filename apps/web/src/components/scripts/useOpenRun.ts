@@ -4,6 +4,15 @@ import { readBody } from '../shared/states';
 import { isExecutionFinished } from './executionStatus';
 import type { ScriptExecution } from './scriptRun';
 
+/** So many failed background reads in a row, and the window says that it may be out of date. */
+const FAILURES_TO_SAY = 3;
+
+/** A run that the server called ended does not go on again: an answer from before its end comes late. */
+function newerOf(shown: ScriptExecution, read: ScriptExecution): ScriptExecution {
+  const overtaken = isExecutionFinished(shown.status) && !isExecutionFinished(read.status);
+  return overtaken ? { ...read, ...shown } : { ...shown, ...read };
+}
+
 /** How far the read of the run's own record is. */
 export type RunRecordState = 'loading' | 'error' | 'ready';
 
@@ -25,7 +34,10 @@ export interface OpenRun {
   record: RunRecordState;
   open(run: ScriptExecution): void;
   close(): void;
-  readAgain(): void;
+  /** Resolves when the read has ended. */
+  readAgain(): Promise<void>;
+  /** The run is off the list and its record could not be read several times in a row: it may have gone on since. */
+  mayBeOld: boolean;
   /** The run of the address could not be opened. */
   linkFailed: boolean;
   openLinkAgain(): Promise<void>;
@@ -34,7 +46,10 @@ export interface OpenRun {
 /**
  * The run whose details are open. A list leaves out what only the record of a
  * run has, so the record is read when the window opens and again when the run
- * ends. What was asked for a run that is closed by then is for nobody.
+ * ends. Once newer runs have pushed the open run off the list, its record is
+ * the one place that says how it goes on, so it is read with each new list.
+ * One read at a time: a slow answer is waited for, not asked for again. What
+ * was asked for a run that is closed by then is for nobody.
  */
 export function useOpenRun({ linkedId, rows, read, isOurs, complete }: OpenRunOptions): OpenRun {
   const [run, setRun] = useState<ScriptExecution | null>(null);
@@ -57,42 +72,77 @@ export function useOpenRun({ linkedId, rows, read, isOurs, complete }: OpenRunOp
     return latest.current.complete?.(record) ?? record;
   }, []);
 
+  // The read on its way, and what was known of the run when the last one began.
+  const onItsWay = useRef<{ background: boolean; ended: Promise<void> } | null>(null);
+  const began = useRef<{ id: string; rows: readonly ScriptExecution[]; finished: boolean } | null>(null);
+  const [readsEnded, setReadsEnded] = useState(0);
+  const [failures, setFailures] = useState(0);
+  const forget = useCallback(() => {
+    seq.current += 1;
+    onItsWay.current = null;
+    began.current = null;
+    setFailures(0);
+    setRecordRead(null);
+  }, []);
+
   // A background read leaves what the window shows alone until it has an answer.
-  const readRecord = useCallback(async (id: string, background = false) => {
-    const mine = ++seq.current;
-    if (!background) setRecordRead({ id, state: 'loading', ended: false });
-    try {
-      const record = await fetchRecord(id);
-      if (!record || mine !== seq.current) return;
-      setRun((prev) => (prev?.id === id ? { ...prev, ...record } : prev));
-      setRecordRead({ id, state: 'ready', ended: isExecutionFinished(record.status) });
-    } catch (err) {
-      if (mine !== seq.current) return;
-      console.warn('[scripts] could not read the details of a run', err);
-      if (!background) setRecordRead({ id, state: 'error', ended: false });
+  const readRecord = useCallback((id: string, background = false): Promise<void> => {
+    if (onItsWay.current) {
+      // Somebody waits for it now.
+      if (!background && onItsWay.current.background) {
+        onItsWay.current.background = false;
+        setRecordRead({ id, state: 'loading', ended: false });
+      }
+      return onItsWay.current.ended;
     }
+    const mine = ++seq.current;
+    const { rows: rowsNow, run: runNow } = latest.current;
+    const wasFinished = runNow !== null && isExecutionFinished(runNow.status);
+    began.current = { id, rows: rowsNow, finished: wasFinished };
+    if (!background) setRecordRead({ id, state: 'loading', ended: false });
+    const reading = { background, ended: Promise.resolve() };
+    onItsWay.current = reading;
+    reading.ended = (async () => {
+      try {
+        const record = await fetchRecord(id);
+        if (!record || mine !== seq.current) return;
+        setRun((prev) => (prev?.id === id ? newerOf(prev, record) : prev));
+        setRecordRead({ id, state: 'ready', ended: wasFinished || isExecutionFinished(record.status) });
+        setFailures(0);
+      } catch (err) {
+        if (mine !== seq.current) return;
+        console.warn('[scripts] could not read the details of a run', err);
+        if (reading.background) setFailures((n) => n + 1);
+        else setRecordRead({ id, state: 'error', ended: false });
+      } finally {
+        if (mine === seq.current) {
+          onItsWay.current = null;
+          setReadsEnded((n) => n + 1);
+        }
+      }
+    })();
+    return reading.ended;
   }, [fetchRecord]);
 
   const close = useCallback(() => {
-    seq.current += 1;
-    setRecordRead(null);
+    forget();
     setRun(null);
-  }, []);
+  }, [forget]);
   const open = useCallback((next: ScriptExecution) => {
-    seq.current += 1;
+    forget();
     setLinkFailed(false);
-    setRecordRead(null);
     setRun(next);
-  }, []);
+  }, [forget]);
 
   const openLinked = useCallback(async (id: string) => {
     const mine = ++seq.current;
+    began.current = { id, rows: latest.current.rows, finished: false };
     setLinkFailed(false);
     try {
       const record = await fetchRecord(id);
       if (!record || mine !== seq.current) return;
       const row = latest.current.rows.find((candidate) => candidate.id === id);
-      setRun({ ...row, ...record });
+      setRun(row ? newerOf(row, record) : record);
       setRecordRead({ id, state: 'ready', ended: isExecutionFinished(record.status) });
     } catch (err) {
       if (mine !== seq.current) return;
@@ -123,7 +173,7 @@ export function useOpenRun({ linkedId, rows, read, isOurs, complete }: OpenRunOp
     // The newest state of the open run, which a stop from inside of the window changes too.
     setRun((prev) => {
       const row = prev && rows.find((candidate) => candidate.id === prev.id);
-      return row ? { ...prev, ...row } : prev;
+      return row ? newerOf(prev, row) : prev;
     });
   }, [rows]);
   useEffect(() => {
@@ -134,23 +184,17 @@ export function useOpenRun({ linkedId, rows, read, isOurs, complete }: OpenRunOp
 
   const id = run?.id;
   const finished = run !== null && isExecutionFinished(run.status);
-  const completeId = recordRead?.ended ? recordRead.id : undefined;
-  const completeIdRef = useRef(completeId);
-  completeIdRef.current = completeId;
-  const readIdRef = useRef<string | undefined>(undefined);
-  readIdRef.current = recordRead?.state === 'ready' ? recordRead.id : undefined;
+  const onList = rows.some((candidate) => candidate.id === id);
+  const recordComplete = recordRead?.id === id && recordRead?.ended === true;
   useEffect(() => {
-    if (!id) return;
-    // A read that already saw the run ended is not repeated, nor the one that opened a link.
-    if (finished ? completeIdRef.current === id : readIdRef.current === id) return;
-    void readRecord(id);
-  }, [id, finished, readRecord]);
-
-  // Once newer runs have pushed the open run off the list, its own record is the one place that says that it ended.
-  useEffect(() => {
-    if (!id || finished || rows.some((candidate) => candidate.id === id)) return;
-    void readRecord(id, true);
-  }, [rows, id, finished, readRecord]);
+    // `readsEnded`: what changed while a read was on its way is looked at after it.
+    if (!id || onItsWay.current) return;
+    const last = began.current?.id === id ? began.current : null;
+    if (!last) void readRecord(id);
+    // A read from after the end that failed is left to Retry.
+    else if (finished) { if (!recordComplete && !last.finished) void readRecord(id); }
+    else if (!onList && last.rows !== rows) void readRecord(id, true);
+  }, [id, finished, recordComplete, onList, rows, readsEnded, readRecord]);
 
   const record: RunRecordState = !recordRead || recordRead.id !== id || (recordRead.state === 'ready' && finished && !recordRead.ended)
     ? 'loading'
@@ -161,7 +205,9 @@ export function useOpenRun({ linkedId, rows, read, isOurs, complete }: OpenRunOp
     record,
     open,
     close,
-    readAgain: () => { if (id) void readRecord(id); },
+    // With a record on screen it stays there until the next one comes.
+    readAgain: async () => { if (id) await readRecord(id, record === 'ready'); },
+    mayBeOld: failures >= FAILURES_TO_SAY && !finished && !onList,
     linkFailed: linkFailed && linkedId !== null,
     openLinkAgain: async () => { if (linkedId !== null) await openLinked(linkedId); },
   };

@@ -123,13 +123,16 @@ describe('the runs of a script', () => {
   });
 
   it('opens a link with page, size, status, search, period and order', async () => {
-    window.location.hash = '#page=2&size=25&status=completed&q=host&sort=-startedAt';
+    window.location.hash = '#page=2&size=25&status=completed&q=host&period=week&sort=-startedAt';
     total = 27;
-    rows = [run('a', { startedAt: '2026-08-10T10:00:00.000Z' }), run('b', { startedAt: '2026-08-11T10:00:00.000Z' }), run('c', { deviceHostname: 'other' })];
+    const daysAgo = (days: number) => ({ startedAt: new Date(Date.now() - days * 86_400_000).toISOString() });
+    // `old` is out of the period, and `c` is not what was searched for.
+    rows = [run('a', daysAgo(3)), run('old', daysAgo(8)), run('b', daysAgo(1)), run('c', { deviceHostname: 'other', ...daysAgo(2) })];
     await showScript();
     await waitFor(() => expect(tableRows().map((row) => within(row).getAllByRole('link')[0]!.textContent)).toEqual(['host-b', 'host-a']));
     expect(listReads().at(-1)).toBe('/scripts/s1/executions?page=2&limit=25&status=completed');
     expect(screen.getByTestId('script-runs-page-only')).toHaveTextContent('this page');
+    expect(screen.getByRole('combobox', { name: 'Date range' })).toHaveValue('week');
   });
 });
 

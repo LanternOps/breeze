@@ -227,6 +227,45 @@ describe('ScriptExecutionsPage pages', () => {
       expect(screen.getByText('host-61')).toBeInTheDocument();
     });
 
+    it('counts once at a time, also when the count takes longer than the wait', async () => {
+      await start('running');
+      const slow = deferred();
+      hold = (url) => (/&limit=1(&|$)/.test(url) ? slow.wait : undefined);
+      await wait(31_000);
+      const first = counts().length;
+      expect(first).toBeGreaterThan(0);
+      for (let i = 0; i < 95; i += 1) await wait(1_000);
+      expect(counts()).toHaveLength(first);
+      expect(failedReads()).toHaveLength(1);
+      hold = null;
+      await act(async () => slow.open());
+      await wait(100);
+      expect(failedReads()).toHaveLength(2);
+    });
+
+    it('reads nothing in a tab that was hidden while it counted, and reads at once when the person comes back', async () => {
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      try {
+        await start('running');
+        const slow = deferred();
+        hold = (url) => (/&limit=1(&|$)/.test(url) ? slow.wait : undefined);
+        await wait(31_000);
+        visible.mockReturnValue('hidden');
+        hold = null;
+        await act(async () => slow.open());
+        for (let i = 0; i < 90; i += 1) await wait(1_000);
+        expect(failedReads()).toHaveLength(1);
+        runs.s1![60] = run(61, 'failed');
+        visible.mockReturnValue('visible');
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        await wait(100);
+        expect(failedReads()).toHaveLength(2);
+        expect(screen.getByText('host-61')).toBeInTheDocument();
+      } finally {
+        visible.mockRestore();
+      }
+    });
+
     it('goes on when it cannot learn whether runs are open', async () => {
       await start('completed');
       failing = (url) => /&limit=1(&|$)/.test(url);
@@ -237,8 +276,11 @@ describe('ScriptExecutionsPage pages', () => {
   });
 
   it('keeps rows and count together while another filter is read', async () => {
+    // Running, so that only the read on its way can take its tick box away.
+    runs.s1![0] = run(1, 'running');
     render(<ScriptExecutionsPage scriptId="s1" />);
     await screen.findByText('host-1');
+    expect(screen.getByTestId('script-runs-table-select-run-1')).toBeEnabled();
     const slow = deferred();
     hold = (url) => (url.includes('status=failed') ? slow.wait : undefined);
     pickStatus('failed');
@@ -284,8 +326,11 @@ describe('ScriptExecutionsPage pages', () => {
     await waitFor(() => expect(listReads()).toHaveLength(2));
     // The rows of page 1 are marked as those of before until page 2 is there.
     await waitFor(() => expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByText('host-1')).toBeInTheDocument();
+    expect(screen.queryByText('host-51')).toBeNull();
     pickStatus('failed');
     await waitFor(() => expect(screen.getByTestId('script-runs-pager-range')).toHaveTextContent('1–3 of 3'));
+    expect(screen.queryByText('host-1')).toBeNull();
     await act(async () => slow.open());
     expect(screen.getByText('host-6')).toBeInTheDocument();
     expect(screen.queryByText('host-51')).toBeNull();

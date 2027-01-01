@@ -537,6 +537,7 @@
       "queued": "Script is queued for delivery to the device",
       "queuedAwaitingPickup": "No active agent session has picked this up yet. The script is delivered when the device's agent next checks in.",
       "deviceOffline": "The device is offline. The script is delivered when it reconnects.",
+      "notPickedUp": "The device did not pick up this run in time.",
       "cancelling": "Stop requested — waiting for the device to confirm.",
       "cancelled": "Script was stopped on the device",
       "cancelledBeforeDelivery": "Cancelled before it reached the device — nothing ran"

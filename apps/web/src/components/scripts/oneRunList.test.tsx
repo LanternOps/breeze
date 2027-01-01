@@ -246,6 +246,19 @@ describe('one stop question', () => {
   });
 });
 
+describe('the stop question on a low screen', () => {
+  it('scrolls its text, and keeps Cancel and Stop outside of what scrolls', async () => {
+    rows = [run('a', running)];
+    await showDevice();
+    choose('a', 'Stop');
+    const stop = await screen.findByTestId('confirm-stop');
+    const text = screen.getByRole('group', { name: 'Stop this execution?' });
+    expect(text).toHaveClass('overflow-y-auto');
+    expect(text).not.toContainElement(stop);
+    expect(text).not.toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+  });
+});
+
 describe('several runs of a device', () => {
   beforeEach(() => {
     rows = [run('a', running), run('b', { ...running, status: 'queued', startedAt: null, scriptId: 's2', scriptName: 'Print Reset' }), run('c')];
@@ -326,11 +339,41 @@ describe('one details window', () => {
     expect(within(dialog).getByTestId('execution-expiry')).toHaveTextContent(/Expires/);
   });
 
-  it('a run past its deadline reads as failed, as in the list', async () => {
-    rows = [run('a', { ...running, status: 'queued', startedAt: null, deliverBy: '2026-01-01T00:00:00.000Z' })];
-    await showDevice();
-    expect(row('a')).toHaveTextContent('Failed');
-    expect(await openRun('a')).toHaveTextContent('Script execution failed');
+  describe('a run that waited past its deadline', () => {
+    const late = { ...running, status: 'queued', startedAt: null, deliverBy: new Date(Date.now() - 3_600_000).toISOString() };
+    const NOT_IN_TIME = 'The device did not pick up this run in time.';
+
+    it('reads as failed in the list and in the window, and both say that it was not picked up in time', async () => {
+      rows = [run('a', late)];
+      await showDevice();
+      expect(row('a')).toHaveTextContent('Failed');
+      expect(row('a')).toHaveTextContent(NOT_IN_TIME);
+      const dialog = await openRun('a');
+      expect(dialog).toHaveTextContent('Failed');
+      expect(dialog).toHaveTextContent(NOT_IN_TIME);
+      expect(dialog).not.toHaveTextContent('has not finished');
+    });
+
+    it('offers no Stop: not in its menu, not in the window, not for several', async () => {
+      rows = [run('a', late), run('b', running)];
+      await showDevice();
+      expect(within(row('a')).getByRole('checkbox')).toBeDisabled();
+      expect(within(row('b')).getByRole('checkbox')).toBeEnabled();
+      expect(within(menuOf('a')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Run again']);
+      const dialog = await openRun('a');
+      expect(within(dialog).queryByTestId('cancel-execution')).toBeNull();
+    });
+
+    it('is what the server says once it confirmed the end, whatever the deadline was', async () => {
+      rows = [run('a', { deliverBy: late.deliverBy })];
+      await showDevice();
+      expect(row('a')).toHaveTextContent('Completed');
+      expect(row('a')).not.toHaveTextContent(NOT_IN_TIME);
+      const dialog = await openRun('a');
+      expect(dialog).toHaveTextContent('Script completed successfully');
+      expect(dialog).not.toHaveTextContent(NOT_IN_TIME);
+      expect(dialog).toHaveTextContent('output of a');
+    });
   });
 
   it('keeps what the list of the device holds when the record cannot be read, and says that a part is missing', async () => {

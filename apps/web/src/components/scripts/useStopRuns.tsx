@@ -145,6 +145,7 @@ export function useStopRuns({ listOf, orgId, newest, onStopped }: StopRunsOption
         confirmLabel={one ? t('executionHistory.actions.stop') : t('executionHistory.stopMany.action')}
         confirmTestId={one ? 'confirm-stop' : 'confirm-stop-runs'}
         startOnCancel
+        scrollBody
         isLoading={stopping}
       >
         <p className="mb-3 text-sm text-muted-foreground">{t('executionHistory.actions.stopRules')}</p>
@@ -157,7 +158,7 @@ export function useStopRuns({ listOf, orgId, newest, onStopped }: StopRunsOption
                 offline: formatNumber(runs.filter((run) => run.deviceStatus === 'offline').length),
               })}
             </p>
-            <p className="mb-3 mt-1 max-h-32 overflow-y-auto text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            <p className="mb-3 mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
               {namesOf(runs.map(listOf === 'script' ? executionDeviceName : scriptName))}
             </p>
           </>

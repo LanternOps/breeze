@@ -537,6 +537,7 @@
       "queued": "El script está en cola para enviarse al dispositivo",
       "queuedAwaitingPickup": "Ninguna sesión activa del agente lo ha recogido todavía. El script se entregará cuando el agente del dispositivo se reporte de nuevo.",
       "deviceOffline": "El dispositivo está sin conexión. El script se entregará cuando se vuelva a conectar.",
+      "notPickedUp": "El dispositivo no recogió esta ejecución a tiempo.",
       "cancelling": "Detención solicitada; esperando confirmación del dispositivo.",
       "cancelled": "El script se detuvo en el dispositivo",
       "cancelledBeforeDelivery": "Cancelado antes de llegar al dispositivo: no se ejecutó nada"
