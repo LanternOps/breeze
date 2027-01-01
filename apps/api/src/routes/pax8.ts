@@ -28,6 +28,14 @@ import {
 } from '../services/partnerWideAccess';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
 import { escapeLike } from '../utils/sql';
+import { isPgUniqueViolation } from '../utils/pgErrors';
+import {
+  describeDisconnectedPax8,
+  disconnectPax8Integration,
+  lockReconnectablePax8,
+  openOrderMessage,
+  PAX8_NOT_CONNECTED,
+} from './pax8Disconnect';
 import { loadMappableOrgs } from '../services/mappableOrgs';
 import {
   buildPax8CompanySuggestions,
@@ -202,27 +210,37 @@ pax8Routes.get('/integration', partnerScopes, readPerm, zValidator('query', inte
   const query = c.req.valid('query');
   const partner = resolvePartnerId(auth, query.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
-  return c.json({ data: await findActiveIntegration(partner.partnerId) });
+  const integration = await findActiveIntegration(partner.partnerId);
+  if (integration) return c.json({ data: integration });
+  const disconnected = await describeDisconnectedPax8(partner.partnerId);
+  return c.json({ data: null, ...(disconnected ? { disconnected } : {}) });
 });
 
-pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidator('json', upsertIntegrationSchema), async (c) => {
-  const auth = c.get('auth');
-  const body = c.req.valid('json');
-  const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
-  if ('error' in partner) return c.json({ error: partner.error }, partner.status);
-
+/** The save itself, in one transaction of its own. Unique index and lock settle what happens at the same moment. */
+async function storeConnection(
+  auth: AuthContext,
+  partnerId: string,
+  input: z.infer<typeof upsertIntegrationSchema>,
+): Promise<
+  | { refusal: string }
+  | { integration: typeof pax8Integrations.$inferSelect | undefined; change: 'create' | 'update' | 'reconnect' }
+> {
+  // Locked, so that this save cannot write back credentials that a disconnect erases.
   const [existing] = await db
     .select()
     .from(pax8Integrations)
-    .where(and(eq(pax8Integrations.partnerId, partner.partnerId), eq(pax8Integrations.isActive, true)))
-    .limit(1);
+    .where(and(eq(pax8Integrations.partnerId, partnerId), eq(pax8Integrations.isActive, true)))
+    .limit(1)
+    .for('update');
 
-  if (!existing && (!body.clientId || !body.clientSecret)) {
-    return c.json({ error: 'clientId and clientSecret are required when creating a Pax8 integration' }, 400);
+  if (!existing && (!input.clientId || !input.clientSecret)) {
+    return { refusal: 'clientId and clientSecret are required when creating a Pax8 integration' };
   }
 
-  const apiBaseUrl = body.apiBaseUrl ?? existing?.apiBaseUrl ?? DEFAULT_PAX8_API_BASE_URL;
-  const tokenUrl = body.tokenUrl ?? existing?.tokenUrl ?? DEFAULT_PAX8_TOKEN_URL;
+  // After a disconnect the same row is switched on again: the mapping hangs on it.
+  const previous = existing ? null : await lockReconnectablePax8(partnerId);
+  const apiBaseUrl = input.apiBaseUrl ?? (existing ?? previous)?.apiBaseUrl ?? DEFAULT_PAX8_API_BASE_URL;
+  const tokenUrl = input.tokenUrl ?? (existing ?? previous)?.tokenUrl ?? DEFAULT_PAX8_TOKEN_URL;
   const originChanged = existing && (
     urlOriginChanged(existing.apiBaseUrl, apiBaseUrl)
     || urlOriginChanged(existing.tokenUrl, tokenUrl)
@@ -230,50 +248,78 @@ pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidat
   const tokenConfigurationChanged = Boolean(existing && (
     existing.apiBaseUrl !== apiBaseUrl
     || existing.tokenUrl !== tokenUrl
-    || body.clientId !== undefined
-    || body.clientSecret !== undefined
+    || input.clientId !== undefined
+    || input.clientSecret !== undefined
   ));
-  if (originChanged && (!body.clientId || !body.clientSecret)) {
-    return c.json({
-      error: 'clientId and clientSecret must be re-entered when changing a Pax8 API or token origin',
-    }, 400);
+  if (originChanged && (!input.clientId || !input.clientSecret)) {
+    return { refusal: 'clientId and clientSecret must be re-entered when changing a Pax8 API or token origin' };
   }
 
-  const clientIdEncrypted = body.clientId ? encryptSecret(body.clientId) : existing?.clientIdEncrypted ?? null;
-  const clientSecretEncrypted = body.clientSecret ? encryptSecret(body.clientSecret) : existing?.clientSecretEncrypted ?? null;
+  const clientIdEncrypted = input.clientId ? encryptSecret(input.clientId) : existing?.clientIdEncrypted ?? null;
+  const clientSecretEncrypted = input.clientSecret ? encryptSecret(input.clientSecret) : existing?.clientSecretEncrypted ?? null;
   if (!clientIdEncrypted || !clientSecretEncrypted) {
-    return c.json({ error: 'Pax8 credentials are missing or could not be encrypted' }, 400);
+    return { refusal: 'Pax8 credentials are missing or could not be encrypted' };
   }
 
-  const webhookSecretEncrypted = body.webhookSecret !== undefined
-    ? encryptSecret(body.webhookSecret)
+  const webhookSecretEncrypted = input.webhookSecret !== undefined
+    ? encryptSecret(input.webhookSecret)
     : existing?.webhookSecretEncrypted ?? null;
   const payload = {
-    partnerId: partner.partnerId,
-    name: body.name,
+    partnerId,
+    name: input.name,
     clientIdEncrypted,
     clientSecretEncrypted,
     apiBaseUrl,
     tokenUrl,
     webhookSecretEncrypted,
-    isActive: body.isActive ?? existing?.isActive ?? true,
+    isActive: true,
     // A cached bearer token belongs to the endpoint/client tuple that minted
     // it. Clear it in the same row update so neither the test route nor a new
     // sync can carry an old tuple's token to a replacement API origin.
-    ...(tokenConfigurationChanged
+    ...(tokenConfigurationChanged || previous
       ? { accessTokenEncrypted: null, accessTokenExpiresAt: null }
       : {}),
     updatedAt: new Date(),
   };
 
-  const [integration] = existing
-    ? await db.update(pax8Integrations).set(payload).where(eq(pax8Integrations.id, existing.id)).returning()
-    : await db.insert(pax8Integrations).values({
-      ...payload,
-      createdBy: auth.user.id,
-      createdAt: new Date(),
-    }).returning();
+  if (existing) {
+    const [integration] = await db.update(pax8Integrations).set(payload).where(eq(pax8Integrations.id, existing.id)).returning();
+    return { integration, change: 'update' };
+  }
+  if (previous) {
+    const [integration] = await db.update(pax8Integrations)
+      .set({ ...payload, lastSyncStatus: null, lastSyncError: null })
+      .where(eq(pax8Integrations.id, previous.id))
+      .returning();
+    return { integration, change: 'reconnect' };
+  }
+  const [integration] = await db.insert(pax8Integrations).values({
+    ...payload,
+    createdBy: auth.user.id,
+    createdAt: new Date(),
+  }).returning();
+  return { integration, change: 'create' };
+}
 
+pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidator('json', upsertIntegrationSchema), async (c) => {
+  const auth = c.get('auth');
+  const body = c.req.valid('json');
+  const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
+  if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+  if (body.isActive === false) {
+    return c.json({ error: 'Use POST /pax8/integration/disconnect to disconnect Pax8' }, 400);
+  }
+
+  let stored: Awaited<ReturnType<typeof storeConnection>>;
+  try {
+    // Committed when this returns, so the worker finds the connection it is asked to sync.
+    stored = await withAuthDbAccessContext(auth, () => storeConnection(auth, partner.partnerId, body));
+  } catch (err) {
+    if (!isPgUniqueViolation(err, 'pax8_integrations_partner_active_idx')) throw err;
+    return c.json({ error: 'Somebody else has just connected Pax8. Reload the page to see the connection.' }, 409);
+  }
+  if ('refusal' in stored) return c.json({ error: stored.refusal }, 400);
+  const { integration, change } = stored;
   if (!integration) return c.json({ error: 'Failed to persist Pax8 integration' }, 500);
 
   let syncJobId: string | null = null;
@@ -290,7 +336,7 @@ pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidat
 
   writeRouteAudit(c, {
     orgId: null,
-    action: existing ? 'pax8.integration.update' : 'pax8.integration.create',
+    action: `pax8.integration.${change}`,
     resourceType: 'pax8_integration',
     resourceId: integration.id,
     resourceName: integration.name,
@@ -309,10 +355,32 @@ pax8Routes.post('/integration', partnerScopes, writePerm, requireMfa(), zValidat
     lastSyncError: integration.lastSyncError,
     hasClientId: true,
     hasClientSecret: true,
-    hasWebhookSecret: Boolean(webhookSecretEncrypted),
+    hasWebhookSecret: Boolean(integration.webhookSecretEncrypted),
     syncJobId,
     ...(syncWarning ? { syncWarning } : {}),
-  }, existing ? 200 : 201);
+  }, change === 'update' ? 200 : 201);
+});
+
+pax8Routes.post('/integration/disconnect', partnerScopes, writePerm, requireMfa(), zValidator('query', integrationQuerySchema), async (c) => {
+  const auth = c.get('auth');
+  const partner = resolvePartnerId(auth, c.req.valid('query').partnerId);
+  if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+
+  const outcome = await disconnectPax8Integration(auth, partner.partnerId);
+  if (outcome.status === 'order_open') {
+    return c.json({ error: openOrderMessage(outcome.order), code: 'PAX8_ORDER_OPEN', ...outcome.order }, 409);
+  }
+  if (outcome.status === 'disconnected') {
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'pax8.integration.disconnect',
+      resourceType: 'pax8_integration',
+      resourceId: outcome.integration.id,
+      resourceName: outcome.integration.name,
+      details: { partnerId: outcome.integration.partnerId },
+    });
+  }
+  return c.json({ success: true, changed: outcome.status === 'disconnected' });
 });
 
 pax8Routes.post('/integration/test', partnerScopes, writePerm, requireMfa(), zValidator('json', syncSchema), async (c) => {
@@ -321,7 +389,7 @@ pax8Routes.post('/integration/test', partnerScopes, writePerm, requireMfa(), zVa
   const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   const integration = await withAuthDbAccessContext(auth, () => findActiveIntegration(partner.partnerId, body.integrationId));
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   try {
     const { client } = await withAuthDbAccessContext(auth, () => createPax8ClientForIntegration(integration.id));
     // Pax8 is called with no transaction held: this route owns its DB context.
@@ -338,7 +406,7 @@ pax8Routes.post('/sync', partnerScopes, writePerm, requireMfa(), zValidator('jso
   const partner = resolvePartnerId(auth, body.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   const integration = await findActiveIntegration(partner.partnerId, body.integrationId);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   try {
     const jobId = await enqueuePax8Sync(integration.id);
     writeRouteAudit(c, {
@@ -411,7 +479,7 @@ pax8Routes.post('/companies/map', partnerScopes, writePerm, requireMfa(), zValid
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   const partner = resolvePartnerId(auth, integration.partnerId);
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
   if (body.orgId && !auth.canAccessOrg(body.orgId)) return c.json({ error: 'Access to target organization denied' }, 403);
@@ -486,7 +554,7 @@ pax8Routes.post('/companies/map-bulk', partnerScopes, writePerm, requireMfa(), z
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   const partner = resolvePartnerId(auth, integration.partnerId);
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
 
@@ -623,7 +691,7 @@ pax8Routes.post('/subscriptions/link', partnerScopes, writePerm, requireMfa(), z
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
   const partner = resolvePartnerId(auth, integration.partnerId);
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
 
@@ -668,7 +736,7 @@ pax8Routes.delete('/subscriptions/link', partnerScopes, writePerm, requireMfa(),
     .from(pax8Integrations)
     .where(and(...integrationScopeConditions(auth, body.integrationId)))
     .limit(1);
-  if (!integration) return c.json({ error: 'Pax8 integration not found' }, 404);
+  if (!integration) return c.json(PAX8_NOT_CONNECTED, 404);
 
   // Authorize on the subscription snapshot's org (unlink keys on the
   // subscription, and the link row may already be gone, so there is no contract

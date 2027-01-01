@@ -385,3 +385,60 @@ describe('ConfirmDialog — a dangerous control in its content', () => {
     expect(screen.getByText('Force')).toHaveFocus();
   });
 });
+
+describe('ConfirmDialog — a message with a list', () => {
+  it('is valid HTML: nothing for the browser to repair', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const message = <><ul><li>Zoom 6.4</li></ul><p>Install it anyway?</p></>;
+    render(<ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Held" message={message} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('Zoom 6.4');
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([]);
+    warn.mockRestore();
+    expect(screen.getByRole('list').closest('p')).toBeNull();
+    // The look of the message is the same as for plain text.
+    expect(screen.getByRole('list').parentElement).toHaveClass('mt-1', 'text-sm', 'text-muted-foreground');
+  });
+});
+
+describe('ConfirmDialog while its request runs', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
+    // The pressed button lost the focus: the key reaches the page, not the window.
+    ['Escape without focus in it', () => { (document.activeElement as HTMLElement | null)?.blur(); fireEvent.keyDown(document.body, { key: 'Escape' }); }],
+    ['a click beside it', () => fireEvent.click(screen.getByRole('dialog').parentElement!)],
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ];
+  const ask = (props: { isLoading?: boolean; closeWhileLoading?: boolean }) => {
+    const onClose = vi.fn();
+    const draw = (more: typeof props) => (
+      <ConfirmDialog open onClose={onClose} onConfirm={vi.fn()} title="Delete 2 drafts" message="They are gone for good." confirmTestId="confirm" {...more} />
+    );
+    const view = render(draw(props));
+    return { onClose, change: (more: typeof props) => view.rerender(draw(more)) };
+  };
+
+  it.each(ways)('stays open on %s, and closes that way once the request has ended', (_name, close) => {
+    const { onClose, change } = ask({ isLoading: true });
+    close();
+    expect(onClose).not.toHaveBeenCalled();
+    change({ isLoading: false });
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('a question that only waits for something it reads closes on %s', (_name, close) => {
+    const { onClose } = ask({ isLoading: true, closeWhileLoading: true });
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('confirm')).toHaveAttribute('aria-disabled', 'true');
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ConfirmDialog on a narrow screen', () => {
+  // Without it a long word, a table or a field widens the column past the window, which cuts it off.
+  it.each([false, true])('lets its text column get narrower than what is in it (scrollBody %s)', (scrollBody) => {
+    render(<ConfirmDialog open onClose={vi.fn()} onConfirm={vi.fn()} title="Delete 2 drafts" message="text" scrollBody={scrollBody} />);
+    expect(screen.getByRole('heading', { name: 'Delete 2 drafts' }).parentElement).toHaveClass('min-w-0', 'flex-1', 'break-words');
+  });
+});

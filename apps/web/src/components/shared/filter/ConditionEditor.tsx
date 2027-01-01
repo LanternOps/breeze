@@ -45,6 +45,7 @@ export function ConditionEditor({ field, condition, onChange, onApply, ready, re
               onChange={setOperator}
               operators={field.operators}
               fieldType={field.type}
+              fieldKey={field.key}
               label={t('filterBar.operator', { field: field.label })}
               className="w-full"
             />

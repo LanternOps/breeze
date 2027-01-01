@@ -98,13 +98,24 @@ The **Test connection** button is available when you edit an existing connection
 
 ## Managing Connections
 
-The PSA tab lists every connection with its provider, name, and status. You can search connections by name or provider and filter by status. Each row offers these actions:
+The PSA tab lists every connection with its provider, name, and status. You can search connections by name or provider, filter by status and sort the columns.
+
+If there are more than 50 connections, the page shows the first 50 and says how many there are in total. Search and the status filter then look only at the connections shown, and sorting is off.
+
+Each row shows **Edit**; the other actions are in the menu at the end of the row:
 
 | Action | What it does |
 |--------|--------------|
 | **Edit** | Open the connection to change its name or credentials, or to test it. An empty secret field keeps the stored secret, except when the instance URL moves to another server (all credentials must then be entered again) or when you enter the credentials of another sign-in method (they replace the former ones). Clearing another field, such as the user name, deletes the stored value; Breeze refuses that for a required field |
 | **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work. After **Resume**, alerts from the pause get their tickets if they are still open and inside the look-back window (24 hours by default). A ticket that was already waiting when you paused gets a new 24-hour window for its retries |
+| **Import companies** | Create or update organizations from the PSA's company list (see [Importing Companies](#importing-companies)) |
 | **Delete** | Remove the connection permanently |
+
+Which actions you see depends on what you may do:
+
+- **Add connection**, **Edit** (with **Test connection**), **Pause / Resume** and **Delete** need the permission to write organizations. Without it, you see the list only.
+- A partner-wide connection can be changed only by a partner user with access to all organizations. For others its actions are visible but off.
+- **Import companies** needs the permissions to write organizations and sites, and a partner user with access to all organizations, also when the connection belongs to a single organization. For others the action is not shown.
 
 Connection status is one of:
 
@@ -123,11 +134,11 @@ Connection status is one of:
 
 Bring a PSA's company list into Breeze as organizations, one connection at a time. For alert tickets, these company links determine which customer receives each ticket.
 
-On the PSA tab, each connection for a provider with a company/account object shows an **Import companies** button. ConnectWise, Autotask, Freshservice, ServiceNow, and Zendesk support this; Jira does not, because it has no company object to map onto an organization, so the button is not shown for a Jira connection.
+On the PSA tab, each connection for a provider with a company/account object offers **Import companies** in the menu at the end of its row. ConnectWise, Autotask, Freshservice, ServiceNow, and Zendesk support this; Jira does not, because it has no company object to map onto an organization, so the action is not shown for a Jira connection. It is also shown only to people who may import; see [Managing Connections](#managing-connections).
 
 <Steps>
 
-1. Click **Import companies** on the connection you want to pull from.
+1. Open the row menu of the connection you want to pull from and click **Import companies**.
 
 2. Click **Fetch** to pull the company list from the PSA. This is a live request — up to 1,000 companies are fetched per import, and nothing is created yet.
 
@@ -168,6 +179,10 @@ The **Alert tickets** card lives at **Settings → Integrations → PSA**, on th
 <Aside type="caution">
   This integration is **not yet verified against a live ConnectWise Manage tenant**. The developer-instance lab gate (#10534) was waived on October 31, 2026 because no instance was available. Live create/close verification with the merged build remains owed under #10528; unit tests do not replace it.
 </Aside>
+
+### Ticket summary
+
+The summary is the severity, the alert's title and the device name, for example `[HIGH] Disk full — HOST01`. When the title already names the device, the name is not added again, for example `[HIGH] Pending reboot on HOST01`.
 
 ### Manual creation
 

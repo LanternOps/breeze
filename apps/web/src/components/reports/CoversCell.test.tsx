@@ -1,7 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
+import { useAuthStore } from '../../stores/auth';
 import { CoversCell } from './CoversCell';
+
+const signIn = (scope: string, permissions = [{ resource: '*', action: '*' }]) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` } } as never);
+beforeEach(() => signIn('partner'));
 
 describe('CoversCell (multi-org report series W01)', () => {
   it('names the org of an org-owned report', () => {
@@ -9,6 +14,21 @@ describe('CoversCell (multi-org report series W01)', () => {
     const cell = screen.getByTestId('c');
     expect(cell).toHaveAttribute('data-covers-kind', 'org');
     expect(cell).toHaveTextContent('Acme Dental');
+  });
+
+  it('leads from the name of the org to its record', () => {
+    render(<CoversCell testId="c" orgId="org-a" orgName="Acme Dental" />);
+    expect(screen.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', '/organizations/org-a');
+  });
+
+  it.each([
+    ['an organization user', () => signIn('organization')],
+    ['a reader without organizations:read', () => signIn('partner', [{ resource: 'reports', action: 'read' }])],
+  ])('gives %s the name as text, not a link that ends in a refusal', (_who, signInAs) => {
+    signInAs();
+    render(<CoversCell testId="c" orgId="org-a" orgName="Acme Dental" />);
+    expect(screen.getByTestId('c')).toHaveTextContent('Acme Dental');
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('falls back to "Unknown organization" when an org-owned row carries no name', () => {

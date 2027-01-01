@@ -144,3 +144,25 @@ it('bounds and deduplicates event display data while persisting marks', async ()
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toEqual(Array.from({ length: 20 }, (_, i) => i));
 });
+
+it('records a wrong device clock with its offset, counts it, and clears it (#13666)', async () => {
+  const f = await fixture();
+  const ahead = (sequence: number, minutes: number) => {
+    const receivedAt = new Date(+NOW + sequence * 1_800_000);
+    return f.send(sequence, new Date(+receivedAt + minutes * 60_000), receivedAt);
+  };
+  await ahead(1, 25);
+  await ahead(2, 25);
+  let row = await f.row();
+  expect(row.findings).toContain('clock_offset');
+  expect(row.findingDetails.clock_offset).toEqual({
+    offset: '+00:25:00',
+    offsetSeconds: 1500,
+  });
+  expect(row.findingStreaks.clock_offset?.present).toBe(2);
+
+  await ahead(3, 0);
+  row = await f.row();
+  expect(row.findings).not.toContain('clock_offset');
+  expect(row.findingStreaks.clock_offset).toMatchObject({ present: 0, absent: 1 });
+});

@@ -41,6 +41,7 @@ import { deliverOccurrence } from '../../services/serviceDeliverableService';
 import { listPortalRuns, renderRunPdf } from '../../services/portal/reportsSelfService';
 import { generateThreatDetectionReport } from '../../services/threatDetectionReport';
 import { siteScopeFingerprint } from '../../services/siteScope';
+import { pdfText } from '../pdfText';
 import type { ThreatDetectionSummary } from '@breeze/shared';
 
 // publishEvent writes to a Redis stream — spy on it (deliverableSweep precedent).
@@ -471,7 +472,7 @@ describe('threat detection review evidence on real Postgres (#5784 W02)', () => 
     // The proof that the SERVER-SIDE path reached the new buildReportPdf arm
     // rather than falling silently through to renderGenericReport, which would
     // print the rows as a plain table and drop the whole designed summary.
-    const text = pdf.toString('latin1');
+    const text = pdfText(pdf);
     expect(text).toContain('Threat Detection Review');
     expect(text).toContain('What this covers');
     // The generic renderer has no such section and no coverage line.

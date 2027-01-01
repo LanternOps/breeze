@@ -19,8 +19,8 @@ test('Software Library: single-step Add Package modal + installer variable valid
   // Identity + first version live in ONE modal (no create-then-versions-tab).
   await expect(dialog.getByLabel('Name')).toBeVisible();
   await expect(dialog.getByLabel('Version')).toBeVisible();
-  await expect(dialog.getByRole('tab', { name: 'Download URL' })).toBeVisible();
-  await expect(dialog.getByRole('tab', { name: 'Upload file' })).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: 'Download URL' })).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: 'Upload file' })).toBeVisible();
   // Required first version: Create is gated until name + version + source.
   await expect(dialog.getByRole('button', { name: 'Create package' })).toBeDisabled();
 

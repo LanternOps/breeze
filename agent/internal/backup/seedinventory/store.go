@@ -41,6 +41,8 @@ type Coverage func(done []byte, scan func(add func(string, int) error) error) er
 type Options struct {
 	Coverage  Coverage
 	JoinRoots []string
+	// BeforeReset sees the saved list before it is made again.
+	BeforeReset func() error
 
 	// StateRoot is borrowed from the layout lock holder. Dir remains the
 	// display name and exclusion path when this handle is supplied.
@@ -50,6 +52,7 @@ type Options struct {
 	EnterWalk                                 func() func()
 	Exclude                                   func(relative string) bool
 	Skip                                      func(path string, info os.FileInfo) bool
+	Never                                     func(livePath string) bool // left out of new and saved lists, no part of the selection
 	Done                                      func(snapshotPath string) bool
 	Progress                                  func(Progress)
 	// SourceGone reports that the roots can no longer be read at all. It is
@@ -95,7 +98,8 @@ type store struct {
 	batch                []item
 	pathBytes            int
 	reported             int64
-	accepted             int64 // skipped entries that are no sign of a lost source
+	accepted             int64    // skipped entries that are no sign of a lost source
+	dropped              Progress // files of a saved list that Never leaves out
 }
 
 // Run requires exclusive ownership of the checked state files until visit
@@ -251,6 +255,8 @@ func (s *store) report() {
 	if s.Options.Progress != nil {
 		p := s.cursor.Progress
 		p.UnknownSubtrees = s.Skipped
+		p.SeedFilesInventoried -= s.dropped.SeedFilesInventoried
+		p.SeedBytesInventoried -= s.dropped.SeedBytesInventoried
 		s.Options.Progress(p)
 	}
 }

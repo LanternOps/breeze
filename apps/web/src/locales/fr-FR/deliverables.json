@@ -10,7 +10,11 @@
     "nextDue": "Prochaine échéance",
     "lastDelivered": "Dernière livraison",
     "status": "Statut",
-    "portal": "Portail"
+    "portal": "Portail",
+    "object": "livrables de service",
+    "search": "Rechercher par nom ou description",
+    "searchWithContract": "Rechercher par nom, description ou contrat",
+    "oneStatus": "Cette liste accepte un seul statut à la fois."
   },
   "cadence": {
     "monthly": "Mensuel",
@@ -73,6 +77,11 @@
     "autoEvidenceNone": "Aucun",
     "autoEvidenceHelp": "Le justificatif est généré le jour d'échéance et devient visible pour le client lorsque l'occurrence est livrée.",
     "autoEvidenceEmpty": "Aucun type de rapport de justificatif géré n'est encore disponible.",
+    "autoEvidenceTypes": "Types de rapport",
+    "autoEvidenceOwnReports": "Rapports de cette organisation",
+    "autoEvidenceTarget": "Exécute « {{name}} », que cette organisation possède déjà.",
+    "autoEvidenceTargetNew": "Cette organisation n'a pas encore de rapport de ce type. Il est créé à l'enregistrement.",
+    "autoEvidenceLoadFailed": "Impossible de charger les rapports de cette organisation. Vous pouvez tout de même choisir un type de rapport.",
     "owner": "Responsable",
     "ticketCategory": "Catégorie de ticket",
     "portalVisible": "Afficher dans le portail client",
@@ -286,12 +295,10 @@
     "collision": "Rien n'a été déplacé. Ces noms existent déjà dans le contrat cible : {{names}}"
   },
   "bulk": {
-    "select": "Sélectionner {{name}}",
-    "selectAll": "Sélectionner tous les livrables",
-    "count_one": "{{count}} sélectionné",
-    "count_other": "{{count}} sélectionnés",
     "reschedule": "Reporter la sélection",
-    "clear": "Effacer",
+    "dialogTitle": "Reporter des livrables",
+    "explain_one": "La plus ancienne occurrence ouverte de ce livrable reçoit la nouvelle date d’échéance :",
+    "explain_other": "La plus ancienne occurrence ouverte de chacun de ces {{count}} livrables reçoit la nouvelle date d’échéance :",
     "newDate": "Nouvelle date d’échéance",
     "done_one": "{{count}} occurrence reportée",
     "done_other": "{{count}} occurrences reportées",

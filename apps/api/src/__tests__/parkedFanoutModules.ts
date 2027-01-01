@@ -49,6 +49,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'jobs/auditBaselineJobs.ts': { guards: 4, reason: 'audit policy collection' },
   'services/auditBaselineService.ts': { guards: 1, reason: 'default audit baseline seeding over orgs' },
   'jobs/maintenanceRebootWorker.ts': { guards: 1, reason: 'maintenance reboot candidates' },
+  'services/patchCompliance/store.ts': { guards: 1, reason: 'patch compliance rows (#15191): Quick Support and parked devices get none, so the worker never judges them' },
   'jobs/oemUpdatesWorker.ts': { guards: 1, reason: 'vendor update not-returned monitor over armed status rows' },
   'services/oemUpdates/candidates.ts': { guards: 1, reason: 'due-device selection for scheduled vendor update runs' },
   'services/oemUpdates/rebootSweep.ts': { guards: 1, reason: 'overnight reboots owed by scheduled vendor update runs' },

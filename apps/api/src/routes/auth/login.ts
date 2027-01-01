@@ -941,6 +941,34 @@ async function rejectReusedRefreshToken(
   return refreshRejected(c, 'reuse_detected', c.json({ error: 'Invalid refresh token' }, 401));
 }
 
+/**
+ * The marker store cannot answer. The family row still proves one thing: a
+ * token that was exchanged longer ago than the rotation grace is a reuse, with
+ * or without the store (#13513). Everything else stays retryable, a failed read
+ * of the row included.
+ */
+async function refreshWithoutMarkerStore(
+  c: Context,
+  payload: { sub: string; email: string; jti?: string },
+  familyId: string,
+  presented: { jti: string; iat?: number },
+): Promise<Response> {
+  try {
+    const family = await getRefreshFamily(familyId, presented);
+    if (!family?.presentedAgain) return refreshStoreUnavailable(c);
+    if (family.revokedAt !== null) {
+      clearRefreshTokenCookie(c);
+      return refreshRejected(c, 'family_revoked', c.json({ error: 'Invalid refresh token' }, 401));
+    }
+    if (await rotationJustFinished(familyId, presented)) return refreshStoreUnavailable(c);
+  } catch (error) {
+    console.error('[auth] Could not read the refresh family while the marker store is unavailable:', error);
+    return refreshStoreUnavailable(c);
+  }
+  recordFailedLogin('refresh_store_unavailable');
+  return rejectReusedRefreshToken(c, payload, familyId, 'family_record');
+}
+
 // Refresh token
 loginRoutes.post('/refresh', async (c) => {
   const refreshToken = resolveRefreshToken(c);
@@ -990,6 +1018,7 @@ loginRoutes.post('/refresh', async (c) => {
     clearRefreshTokenCookie(c);
     return refreshRejected(c, 'legacy_token', c.json({ error: 'Invalid refresh token' }, 401));
   }
+  const presented = { jti: payload.jti, iat: payload.iat };
 
   // Refresh is pre-auth and therefore does not pass through authMiddleware.
   // Enforce the signed installation binding before rate limiting, replay
@@ -1024,7 +1053,7 @@ loginRoutes.post('/refresh', async (c) => {
   const refreshRateKey = `refresh:fam:${payload.fam}`;
   let admittedEntries: string[] | undefined;
   if (!e2eMode) {
-    if (!redis) return refreshStoreUnavailable(c);
+    if (!redis) return refreshWithoutMarkerStore(c, payload, payload.fam, presented);
     const refreshRateCheck = await rateLimiter(
       redis,
       refreshRateKey,
@@ -1043,7 +1072,7 @@ loginRoutes.post('/refresh', async (c) => {
       if (error instanceof RefreshRateLimitStoreUnavailable) return null;
       throw error;
     });
-    if (!refreshRateCheck) return refreshStoreUnavailable(c);
+    if (!refreshRateCheck) return refreshWithoutMarkerStore(c, payload, payload.fam, presented);
     if (!refreshRateCheck.allowed) {
       // Clamp to >=1: `resetAt` can round to 0 when the oldest entry in the
       // sliding window is about to age out, and a `Retry-After: 0` reads as
@@ -1077,7 +1106,7 @@ loginRoutes.post('/refresh', async (c) => {
       // Start the refund before responding and keep the retry deadline independent of Redis.
       void refundRateLimitEntries(redis, refreshRateKey, admittedEntries).catch(() => {});
     }
-    return refreshStoreUnavailable(c);
+    return refreshWithoutMarkerStore(c, payload, payload.fam, presented);
   }
   if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true

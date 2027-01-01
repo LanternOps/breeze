@@ -95,6 +95,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'PATCH', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/test\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
+  // Saving the connection commits before it queues the first sync: the worker
+  // takes a connection it does not see as active for a disconnected one.
+  { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
   // Catalog image import downloads a caller-supplied URL between a short
   // ownership read and a short image write.
@@ -169,6 +172,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // connection — so without this the admin sweep reproduces the #1105 / #2417
   // double-hold that D30 closed for the tenant-facing routes.
   { method: 'POST', pattern: /^\/api\/v1\/admin\/monitor-conversion\/partners\/[^/]+\/(preview|convert)\/?$/ },
+  // Tenant export: takes tens of seconds for a large org. Every read already runs
+  // in its own system context, so the request's transaction only pinned a second
+  // connection, idle, for the whole build.
+  { method: 'GET', pattern: /^\/api\/v1\/admin\/tenant-export\/[^/]+\/?$/ },
 
   // Only the entry points that open their OWN isolated transaction. /ledger and
   // /pending are ordinary reads and must keep the request's context.
@@ -531,6 +538,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction one pooled connection would sit idle-in-transaction for the
   // whole batch (#1105). The handler reads nothing outside those transactions.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
+  // #14784 row cancel: the device is told to stop only after the cancel has
+  // committed, and the answer says whether that reached it.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/[^/]+\/cancel\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered

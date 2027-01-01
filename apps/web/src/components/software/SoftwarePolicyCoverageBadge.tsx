@@ -1,54 +1,73 @@
-import { useEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, MonitorCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { fetchWithAuth } from "../../stores/auth";
-import { competitorList, type SoftwarePolicyCoverage } from "./softwarePolicyCompetitors";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import { PolicyCoverageVersionContext, queuePolicyCoverage, readPolicyCoverage } from "./policyCoverageReads";
+import { competitorLabel, competitorList, type SoftwarePolicyCoverage } from "./softwarePolicyCompetitors";
 
 /**
  * #9635 — how many devices a software policy actually governs. A device
  * follows ONE software policy (closest assignment, then priority, then age), so
  * a policy can be assigned yet apply to no device; this says so, and names the
- * policy that wins instead. Read-only; renders nothing until it has an answer.
+ * policy that wins instead. Read-only; says nothing until it has an answer.
+ *
+ * `inList`: one of many rows. It reads once the row is on screen, a few rows at
+ * a time. Without it the number is read at once (a question about the policy).
  */
-export default function SoftwarePolicyCoverageBadge({ policyId }: { policyId: string }) {
+export default function SoftwarePolicyCoverageBadge({ policyId, inList = false }: { policyId: string; inList?: boolean }) {
   const { t } = useTranslation("policies");
   const [coverage, setCoverage] = useState<SoftwarePolicyCoverage | null>(null);
   const [failed, setFailed] = useState(false);
 
+  const version = useContext(PolicyCoverageVersionContext);
+  const place = useRef<HTMLSpanElement>(null);
+  const [onScreen, setOnScreen] = useState(!inList);
+
+  // Until it was seen. The table row and the phone card of a policy are both
+  // in the page; the one that is not shown is never seen.
   useEffect(() => {
-    let cancelled = false;
-    setCoverage(null);
-    setFailed(false);
-    // A failure must not read as "nothing to flag" on a badge whose job is to
-    // warn that a policy governs no device: show "Coverage unavailable".
-    const fail = (detail: unknown) => {
-      if (cancelled) return;
-      console.warn(`[SoftwarePolicyCoverageBadge] coverage for ${policyId} unavailable:`, detail);
+    if (onScreen) return undefined;
+    if (typeof IntersectionObserver === "undefined" || !place.current) {
+      setOnScreen(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => { if (entries.some((entry) => entry.isIntersecting)) setOnScreen(true); },
+      { rootMargin: "100px" },
+    );
+    observer.observe(place.current);
+    return () => observer.disconnect();
+  }, [onScreen]);
+
+  const shownPolicy = useRef(policyId);
+  useEffect(() => {
+    // The number of another policy goes at once; an older one of this policy stays until the new one is here.
+    if (shownPolicy.current !== policyId) {
+      shownPolicy.current = policyId;
+      setCoverage(null);
+      setFailed(false);
+    }
+    if (!onScreen) return undefined;
+    const answered = (data: SoftwarePolicyCoverage) => {
+      setCoverage(data);
+      setFailed(false);
+    };
+    const refused = (err: unknown) => {
+      // Not "nothing to flag": the badge's job is to warn that a policy governs no device.
+      console.warn(`[SoftwarePolicyCoverageBadge] coverage for ${policyId} unavailable:`, err);
+      setCoverage(null);
       setFailed(true);
     };
-    // Promise.resolve().then: a synchronous throw from the fetch helper lands in
-    // .catch instead of crashing the row the badge sits in.
-    Promise.resolve()
-      .then(() => fetchWithAuth(`/software-policies/${policyId}/coverage`))
-      .then(async (res) => {
-        if (!res?.ok) return fail(`HTTP ${res?.status}`);
-        const json = await res.json();
-        const data = json?.data;
-        if (
-          !data ||
-          typeof data.appliesToDeviceCount !== "number" ||
-          typeof data.assignedDeviceCount !== "number" ||
-          !Array.isArray(data.overriddenBy)
-        ) {
-          return fail("malformed response");
-        }
-        if (!cancelled) setCoverage(data as SoftwarePolicyCoverage);
-      })
-      .catch(fail);
+    if (inList) return queuePolicyCoverage(policyId, answered, refused);
+    let cancelled = false;
+    readPolicyCoverage(policyId).then(
+      (data) => { if (!cancelled) answered(data); },
+      (err: unknown) => { if (!cancelled) refused(err); },
+    );
     return () => {
       cancelled = true;
     };
-  }, [policyId]);
+  }, [policyId, inList, onScreen, version]);
 
   const chip = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium";
 
@@ -64,7 +83,8 @@ export default function SoftwarePolicyCoverageBadge({ policyId }: { policyId: st
     );
   }
 
-  if (!coverage) return null;
+  // Something to look at for the observer, without a size of its own.
+  if (!coverage) return onScreen ? null : <span ref={place} aria-hidden="true" className="h-4 w-px" />;
 
   const names = competitorList(coverage.overriddenBy);
 
@@ -99,6 +119,7 @@ export default function SoftwarePolicyCoverageBadge({ policyId }: { policyId: st
     );
   }
 
+  const [before, after] = t("software.policyCoverage.overriddenBy", { names: "\u0000" }).split("\u0000");
   return (
     <span
       data-testid="software-policy-coverage"
@@ -110,7 +131,22 @@ export default function SoftwarePolicyCoverageBadge({ policyId }: { policyId: st
       {t("software.policyCoverage.appliesToNone")}
       <span aria-hidden="true">·</span>
       <span data-testid="software-policy-overridden-by">
-        {t("software.policyCoverage.overriddenBy", { names })}
+        {before}
+        {coverage.overriddenBy.map((winner, i) => (
+          <Fragment key={`${winner.configPolicyId}:${i}`}>
+            {i > 0 && ", "}
+            {competitorLabel(winner)}
+            {/* The configuration policy that brings the winner; without a name it cannot be read. */}
+            {winner.configPolicyName && winner.configPolicyId && (
+              <>
+                {" ("}
+                <a href={`/configuration-policies/${winner.configPolicyId}`} className={ENTITY_LINK_CLASS}>{winner.configPolicyName}</a>
+                {")"}
+              </>
+            )}
+          </Fragment>
+        ))}
+        {after}
       </span>
     </span>
   );

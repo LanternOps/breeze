@@ -1,22 +1,43 @@
 /**
  * #14572: policy sets and monitor resolutions read for many devices at once
- * equal the ones read device by device, against real Postgres in the workers'
- * system context.
+ * equal the ones read device by device, against real Postgres: in the workers'
+ * system context, and through the route that lists a monitor's devices for its callers.
  */
 import './setup';
-import { sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+
+const recorder = vi.hoisted(() => ({ queries: null as string[] | null }));
+
+// Records what the request pool sends; fixtures use the superuser test client.
+vi.mock('postgres', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('postgres')>();
+  const original = (actual as unknown as { default: (...args: unknown[]) => unknown }).default;
+  const wrapped = (url: unknown, options?: { connection?: { application_name?: string } }) =>
+    original(url, options?.connection?.application_name === 'breeze-api'
+      ? { ...options, debug: (_connection: number, query: string) => { recorder.queries?.push(query); } }
+      : options);
+  Object.assign(wrapped, original);
+  return { ...actual, default: wrapped };
+});
+
+import { withDbAccessContext, type DbAccessContext } from '../../db';
+import { devices } from '../../db/schema';
+import { monitorDefinitionRoutes } from '../../routes/monitorDefinitions';
 import { loadDeviceHierarchies, loadDeviceHierarchy } from '../../services/deviceHierarchy';
 import { DevicePolicySetFeatureNotReadError, loadDevicePolicySet, requireFeatureRead } from '../../services/devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from '../../services/devicePolicySetBatch';
+import { resolveSystemProtectionForDevice } from '../../services/featureConfigResolver';
 import { resolveMonitorsForDevices } from '../../services/monitors/monitorBatchResolver';
 import { resolveMonitorsForDevice, type MonitorResolution } from '../../services/monitors/monitorResolver';
 import {
   alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, partnerOwned, reviewedGroup, staticGroup, type MonitorShape,
 } from './alertEvaluationFixtures';
 import { createOrganization, createSite } from './db-utils';
+import { orgCaller, partnerCaller, type Caller } from './deviceListQuery.fixtures';
 import { policyWinnerFleet } from './policyWinnerFleet';
-import { seedDevice, sys } from './policySetFixtures';
+import { orgCtxFor, seedDevice, seedPolicy, sys, type SeedAssignment, type SeedLink } from './policySetFixtures';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -50,7 +71,8 @@ describe('policy sets read in one batch (#14572)', () => {
       const own = await sys(async () => loadDevicePolicySet((await loadDeviceHierarchy(id))!));
       // The heartbeat's set reads more features, and returns a policy that has none of them.
       const shape = (set: typeof own) => set.candidates.filter((c) => c.links.monitors)
-        .map(({ links, ...candidate }) => ({ ...candidate, monitors: links.monitors }));
+        // Only the batch reads the link's own policy and time.
+        .map(({ links, ...candidate }) => ({ ...candidate, monitors: { ...links.monitors, sourcePolicyId: undefined, updatedAt: undefined } }));
       expect(shape(sets.get(id)!)).toEqual(shape(own));
       expect(sets.get(id)!.hierarchy).toEqual(own.hierarchy);
       expect(sets.get(id)!.candidates.map((c) => c.policyId)).not.toContain(fleet.policies.stranger);
@@ -156,5 +178,139 @@ describe('monitors resolved in one batch (#14572)', () => {
     const reached = ids.filter((id) => { const r = batch.get(id); return r?.kind === 'resolved' && r.monitors.length > 0; });
     expect(batch.size).toBe(POLICY_SET_BATCH_SIZE + 1);
     expect(reached).toEqual([ids.at(-1)]);
+  });
+});
+
+describe('what a script run reads for its devices in one batch', () => {
+  /** Devices reached at every level, by the reviewed group with and without admission, by a parent's link and by nothing. */
+  async function scriptFleet() {
+    const t = await alertTenant();
+    const site2 = (await createSite({ orgId: t.orgId })).id;
+    const otherOrg = (await createOrganization({ partnerId: t.partnerId })).id;
+    const names = ['plain', 'admitted', 'proposed', 'grouped', 'own', 'inherits'] as const;
+    const devices = {} as Record<(typeof names)[number] | 'site2' | 'linux' | 'otherOrg', string>;
+    for (const name of names) devices[name] = await alertDevice(t);
+    devices.site2 = await seedDevice(t.orgId, site2, 'site2');
+    devices.linux = await seedDevice(t.orgId, t.siteId, 'linux', 'linux');
+    devices.otherOrg = await seedDevice(otherOrg, (await createSite({ orgId: otherOrg })).id, 'other');
+    const reviewed = await reviewedGroup(t, { members: [devices.admitted, devices.proposed], admitted: [devices.admitted] });
+    const grouped = await staticGroup(t, [devices.grouped]);
+    const levels: Record<string, SeedAssignment> = {
+      partner: { level: 'partner', targetId: t.partnerId },
+      site: { level: 'site', targetId: site2 },
+      reviewed: { level: 'device_group', targetId: reviewed },
+      group: { level: 'device_group', targetId: grouped },
+      linux: { level: 'organization', targetId: t.orgId, osFilter: ['linux'] },
+      device: { level: 'device', targetId: devices.own },
+    };
+    return { t, devices, levels };
+  }
+
+  runDb('the system protection settings equal the ones read device by device', async () => {
+    const { t, devices, levels } = await scriptFleet();
+    const link = (labelPrefix: string) => [{ featureType: 'system_protection' as const, inlineSettings: { beforeScripts: true, labelPrefix } }] satisfies SeedLink[];
+    await seedPolicy({ owner: partnerOwned(t), links: link('partner'), assignments: [levels.partner!] });
+    for (const level of ['site', 'reviewed', 'group', 'linux', 'device']) {
+      await seedPolicy({ owner: orgOwned(t), links: link(level), assignments: [levels[level]!] });
+    }
+    const parentPolicyId = await seedPolicy({ owner: orgOwned(t), status: 'inactive', links: link('parent') });
+    await seedPolicy({ owner: orgOwned(t), parentPolicyId, assignments: [{ level: 'device', targetId: devices.inherits }] });
+
+    const ids = Object.values(devices);
+    const sets = await sys(() => loadDevicePolicySets(ids, ['system_protection']));
+    const found = new Set<string>();
+    for (const id of ids) {
+      const fromSet = await sys(() => resolveSystemProtectionForDevice(id, { policySet: sets.get(id)! }));
+      expect(fromSet).toEqual(await sys(() => resolveSystemProtectionForDevice(id)));
+      found.add(JSON.stringify(fromSet));
+    }
+    // Not all the same answer: partner, site, reviewed, group, linux, device, parent.
+    expect(found.size).toBeGreaterThanOrEqual(7);
+  });
+
+  runDb('system protection with equal level, priority and time: the lowest assignment id wins in both reads', async () => {
+    const t = await alertTenant();
+    const deviceId = await alertDevice(t);
+    const createdAt = new Date(Date.UTC(2026, 0, 1));
+    for (const id of ['ffffffff-0000-4000-8000-000000014572', '11111111-0000-4000-8000-000000014572']) {
+      await seedPolicy({
+        owner: orgOwned(t),
+        links: [{ featureType: 'system_protection', inlineSettings: { beforeScripts: true, labelPrefix: id.slice(0, 8) } }],
+        assignments: [{ id, level: 'device', targetId: deviceId, createdAt }],
+      });
+    }
+    const policySet = (await sys(() => loadDevicePolicySets([deviceId], ['system_protection']))).get(deviceId)!;
+    const fromSet = await sys(() => resolveSystemProtectionForDevice(deviceId, { policySet }));
+    expect(JSON.stringify(fromSet)).toContain('11111111');
+    expect(await sys(() => resolveSystemProtectionForDevice(deviceId))).toEqual(fromSet);
+  });
+});
+
+describe('GET /monitor-definitions/:id/devices', () => {
+  const app = new Hono().route('/monitor-definitions', monitorDefinitionRoutes);
+  async function listed(caller: Caller, monitorId: string): Promise<Array<Record<string, unknown> & { deviceId: string }>> {
+    const res = await app.request(`/monitor-definitions/${monitorId}/devices`, { headers: { Authorization: `Bearer ${caller.token}` } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return (await res.json() as { data: Array<Record<string, unknown> & { deviceId: string }> }).data;
+  }
+
+  runDb('partner, organization and site-limited callers get what each device resolves to alone', async () => {
+    const fleet = await policyWinnerFleet({ makeMonitor: (owner) => alertMonitor(owner, 'runsScript'), groupOverrides: { value: 91 }, deviceOverrides: { value: 92 } });
+    const { tenant: t, siblingTenant } = fleet;
+    const otherSite = (await createSite({ orgId: t.orgId })).id;
+    await getTestDb().update(devices).set({ siteId: otherSite }).where(eq(devices.id, fleet.devices.overridden));
+    const all = Object.values(fleet.devices);
+    const inOrg = all.filter((id) => id !== fleet.devices.sibling);
+    const partnerCtx: DbAccessContext = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [t.orgId, siblingTenant.orgId], accessiblePartnerIds: [t.partnerId], userId: null, currentPartnerId: t.partnerId,
+    };
+    const orgCtx = orgCtxFor(t.orgId, t.partnerId);
+    const seen: number[][] = [];
+    for (const [caller, ctx, reach] of [
+      [await partnerCaller(t.partnerId), partnerCtx, all],
+      [await orgCaller(t.partnerId, t.orgId), orgCtx, inOrg],
+      [await orgCaller(t.partnerId, t.orgId, [otherSite]), orgCtx, [fleet.devices.overridden]],
+    ] as const) {
+      const batch = await withDbAccessContext(ctx, () => resolveMonitorsForDevices(all));
+      const alone = new Map<string, MonitorResolution>();
+      for (const id of all) alone.set(id, await withDbAccessContext(ctx, () => resolveMonitorsForDevice(id)));
+      for (const id of all) expect(sorted(batch.get(id))).toEqual(sorted(alone.get(id)));
+
+      const counts: number[] = [];
+      for (const monitorId of [fleet.monitors.first, fleet.monitors.second]) {
+        const expected = reach.flatMap((deviceId) => {
+          const r = alone.get(deviceId)!;
+          const m = r.kind === 'resolved' ? r.monitors.find((candidate) => candidate.monitorId === monitorId) : undefined;
+          return m ? [{ deviceId, enabled: m.enabled, overrides: m.overrides, sourcePolicyId: m.sourcePolicyId, sourceLevel: m.sourceLevel }] : [];
+        });
+        const rows = await listed(caller, monitorId);
+        expect(rows).toHaveLength(expected.length);
+        expect(rows).toEqual(expect.arrayContaining(expected.map((row) => expect.objectContaining(row))));
+        counts.push(rows.length);
+      }
+      seen.push(counts);
+    }
+    expect(seen).toEqual([[7, 5], [6, 5], [1, 1]]);
+  });
+
+  runDb('reads the policies once, however many devices the monitor reaches', async () => {
+    const t = await alertTenant();
+    const caller = await orgCaller(t.partnerId, t.orgId);
+    const monitorId = await alertMonitor(orgOwned(t));
+    await alertPolicy(orgOwned(t), { monitors: { attach: [{ monitorId }] }, assignments: [{ level: 'organization', targetId: t.orgId }] });
+    const policyReads = async (deviceCount: number) => {
+      recorder.queries = [];
+      try {
+        expect(await listed(caller, monitorId)).toHaveLength(deviceCount);
+        return recorder.queries.filter((query) => /(?:from|join) "(config_policy_\w+|configuration_policies)"/.test(query)).length;
+      } finally {
+        recorder.queries = null;
+      }
+    };
+    await alertDevice(t);
+    const one = await policyReads(1);
+    for (let i = 0; i < 4; i++) await alertDevice(t);
+    expect(one).toBeGreaterThan(0);
+    expect(await policyReads(5)).toBe(one);
   });
 });

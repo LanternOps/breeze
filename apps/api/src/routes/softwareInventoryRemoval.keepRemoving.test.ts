@@ -53,6 +53,7 @@ vi.mock('../services/softwareRemoval/stop', () => ({ stopRemovalRuns: vi.fn(), l
 vi.mock('../services/softwareKeepRemoving', () => ({
   keepRemovingTitles: mocks.keepRemovingTitles,
   stopRemovingTitles: mocks.stopRemovingTitles,
+  undoneWhenHeld: (work: () => Promise<unknown>) => work(),
 }));
 vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: mocks.managedOrgRefusal }));
 

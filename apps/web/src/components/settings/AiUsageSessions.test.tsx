@@ -26,7 +26,7 @@ describe('AiUsageSessions', () => {
   });
 
   it("opens the viewer's own conversation, a flagged and closed one too", async () => {
-    render(<AiUsageSessions first={[row({ flaggedAt: '2026-12-21T00:00:00Z' })]} flaggedOnly={false} />);
+    render(<AiUsageSessions first={[row({ flaggedAt: '2026-12-21T00:00:00Z' })]} flaggedOnly={false} sort={null} onSorted={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Printer offline' }));
     const drawer = await screen.findByRole('dialog', { name: 'Printer offline' });
     expect(await within(drawer).findByText('Why is it offline?')).toBeInTheDocument();
@@ -36,19 +36,20 @@ describe('AiUsageSessions', () => {
   });
 
   it("offers no opening of another person's conversation, which the server refuses", () => {
-    render(<AiUsageSessions first={[row({ userId: 'someone' }), row({ id: 'b', userId: null, title: 'Nobody' })]} flaggedOnly={false} />);
+    render(<AiUsageSessions first={[row({ userId: 'someone' }), row({ id: 'b', userId: null, title: 'Nobody' })]} flaggedOnly={false} sort={null} onSorted={() => {}} />);
     expect(screen.getByText('Printer offline')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    // The headers sort; no title opens anything.
+    for (const name of ['Printer offline', 'Nobody']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
   it('offers none without the permission to use Breeze AI', () => {
     viewer.user.permissions = [];
-    render(<AiUsageSessions first={[row({})]} flaggedOnly={false} />);
+    render(<AiUsageSessions first={[row({})]} flaggedOnly={false} sort={null} onSorted={() => {}} />);
     expect(screen.queryByRole('button', { name: 'Printer offline' })).not.toBeInTheDocument();
   });
 
   it('says why a conversation is flagged without a pointer', () => {
-    render(<AiUsageSessions first={[row({ flaggedAt: '2026-12-21T00:00:00Z', flagReason: 'Wrong device named' })]} flaggedOnly={false} />);
+    render(<AiUsageSessions first={[row({ flaggedAt: '2026-12-21T00:00:00Z', flagReason: 'Wrong device named' })]} flaggedOnly={false} sort={null} onSorted={() => {}} />);
     expect(screen.getByText('Wrong device named')).toBeVisible();
   });
 });

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { discoveredAssets, devices, deviceMetrics, deviceProcessSamples, metricRollups, snmpDevices, snmpMetrics } from '../../db/schema';
+import { discoveredAssets, devices, deviceMetrics, deviceProcessSamples, metricRollups, organizations, snmpDevices, snmpMetrics } from '../../db/schema';
 import {
   buildRawProcessSampleRollupStatement,
   rollupDeviceMetricsRange,
@@ -203,6 +203,14 @@ async function runRollup(
   });
 }
 
+/** Process rollups are written only for organizations with anomaly detection on (#14620). */
+async function setAnomalyDetection(orgId: string, enabled: boolean): Promise<void> {
+  await getTestDb()
+    .update(organizations)
+    .set({ settings: { mlFeatureFlags: { 'ml.anomalies.enabled': enabled } } })
+    .where(eq(organizations.id, orgId));
+}
+
 async function selectCpuRollups(orgId: string, deviceId: string) {
   return selectCpuRollupsForBucket(orgId, deviceId, 300);
 }
@@ -261,6 +269,8 @@ describe('metric rollups integration', () => {
     const organizationB = await createOrganization({ partnerId: partner.id, name: 'Rollup Org B' });
     orgA = organizationA.id;
     orgB = organizationB.id;
+    await setAnomalyDetection(orgA, true);
+    await setAnomalyDetection(orgB, true);
     siteA = (await createSite({ orgId: orgA, name: 'Rollup Site A' })).id;
     siteB = (await createSite({ orgId: orgB, name: 'Rollup Site B' })).id;
   });
@@ -389,6 +399,26 @@ describe('metric rollups integration', () => {
     const foldedDay = await selectCpuRollupsForBucket(orgA, device, 86400);
     expect(foldedDay.find((row) => row.bucketStart.getTime() === Date.parse('2026-06-18T00:00:00.000Z')))
       .toEqual(expect.objectContaining({ avgValue: 30, sampleCount: 2 }));
+  });
+
+  it('writes process rollups only while anomaly detection is on, the others always (#14620)', async () => {
+    const device = await insertDevice({ orgId: orgA, siteId: siteA, hostname: 'process-gate-device' });
+    const from = new Date('2026-06-18T12:00:00.000Z');
+    const to = new Date('2026-06-18T12:15:00.000Z');
+    await insertProcessSample({ orgId: orgA, deviceId: device, timestamp: from, cpu: 12, ramMb: 512 });
+    await insertMetric({ orgId: orgA, deviceId: device, timestamp: from, cpuPercent: 20 });
+    const sources = async () => [...new Set((await getTestDb()
+      .select({ source: metricRollups.sourceTable })
+      .from(metricRollups)
+      .where(eq(metricRollups.deviceId, device))).map((row) => row.source))].sort();
+
+    await setAnomalyDetection(orgA, false);
+    await runRollup(orgA, from, to);
+    expect(await sources()).toEqual(['device_metrics']);
+
+    await setAnomalyDetection(orgA, true);
+    await runRollup(orgA, from, to);
+    expect(await sources()).toEqual(['device_metrics', 'device_process_samples']);
   });
 
   it('materializes process sample buckets and replay-updates late process samples', async () => {

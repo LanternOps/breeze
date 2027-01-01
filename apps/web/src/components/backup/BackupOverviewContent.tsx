@@ -51,7 +51,7 @@ import {
 } from './backupDashboardHelpers';
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
 import { usePermissions } from '@/lib/permissions';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -404,9 +404,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
                 const partLabel = job.status === 'checkpointed' ? laterPartLabel(job, t) : null;
                 const known = mapped ?? statusConfig.warning;
+                const interrupted = isInterruptedBackup(job);
                 const status = partLabel
                   ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
-                  : { ...known, label: t(/* i18n-dynamic */ known.labelKey) };
+                  : interrupted
+                    ? { ...known, label: t('backupJobList.interrupted'), className: INTERRUPTED_STATUS_CLASS }
+                    : { ...known, label: t(/* i18n-dynamic */ known.labelKey) };
                 const StatusIcon = status.icon;
                 const rawLog = job.errorLog ? stripInternalTagPrefix(job.errorLog) : job.warning;
                 const skipped = isSkippedBackupMessage(job.status, rawLog);
@@ -445,7 +448,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         stay on the job's details, not in this red error line. */}
                     {jobDiagnostic ? (
                       <div data-testid="backup-recent-job-reason" className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
-                        job.status === 'cancelled'
+                        job.status === 'cancelled' || interrupted
                           ? 'text-muted-foreground'
                           : job.warning || job.status === 'completed'
                           ? 'border-warning/20 bg-warning/5 text-warning-ink'
@@ -638,6 +641,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         <BackupFailureCategoryHint
                           category={item.failureCategory ?? 'storage'}
                           cause={item.failureCause}
+                          hint={item.destinationRefusing ? t('failureCause.destination.refusing') : undefined}
                           className="mt-1"
                         />
                         <a

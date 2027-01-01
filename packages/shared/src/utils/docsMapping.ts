@@ -80,7 +80,7 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/settings/webhooks', docsPath: '/features/webhooks/', label: 'Webhooks' },
   { pattern: '/settings/filters', docsPath: '/reference/filters-and-search/', label: 'Filters & Search' },
   { pattern: '/settings/organizations', docsPath: '/reference/organizations-and-sites/', label: 'Organizations' },
-  { pattern: '/settings/sites', docsPath: '/reference/organizations-and-sites/', label: 'Sites' },
+  { pattern: '/sites', docsPath: '/reference/organizations-and-sites/', label: 'Sites' },
   {
     pattern: '/settings/partner',
     docsPath: '/reference/partner-management/',
