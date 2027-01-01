@@ -187,6 +187,7 @@
     "restoreFromSnapshot": "Restaurer à partir de cet instantané",
     "openSnapshot": "Ouvrir cet instantané",
     "configurationPolicy": "Politique de configuration",
+    "policyNotShown": "Une politique qui a été supprimée ou que vous ne pouvez pas voir",
     "showDetails": "Afficher les détails",
     "featureLinkId": "Lien de fonctionnalité ID",
     "errorLog": "Journal d’erreurs",

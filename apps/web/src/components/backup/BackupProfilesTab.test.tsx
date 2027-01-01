@@ -252,7 +252,7 @@ describe('who may change profiles, and whose they are', () => {
   describe('what is open is in the address', () => {
     const nameField = () => screen.findByLabelText('Name');
 
-    it('opens the profile of the address, and keeps typed text when the list is read again', async () => {
+    it('opens the profile of the address, and keeps typed text when the page renders again', async () => {
       window.history.replaceState(null, '', '/backup#profiles&profile=p1');
       serve({ data: [profile({})] });
       const { rerender } = render(<BackupProfilesTab />);

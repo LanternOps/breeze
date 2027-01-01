@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SnapshotBrowser from './SnapshotBrowser';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -37,6 +38,7 @@ describe('SnapshotBrowser', () => {
   });
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never });
     vi.clearAllMocks();
     window.location.hash = '';
 
@@ -701,6 +703,35 @@ describe('SnapshotBrowser', () => {
       expect(await screen.findByText('found.txt')).toBeInTheDocument();
     });
 
+    it('names the newest snapshot too once a folder of it is open', async () => {
+      window.location.hash = '#snapshots';
+      render(<SnapshotBrowser />);
+      fireEvent.click((await screen.findAllByRole('button', { name: /Docs/ }))[0]!);
+      expect(await screen.findByText('plan.txt')).toBeInTheDocument();
+      expect(window.location.hash).toBe('#snapshots&snapshot=snap-1&folder=%2FDocs');
+    });
+
+    it('reads every folder on the way again after one Retry', async () => {
+      let broken = true;
+      fetchMock.mockImplementation(async (input) => (broken && String(input).includes('/browse') ? makeJsonResponse({}, false, 500) : two(input)));
+      window.location.hash = '#snapshots&snapshot=snap-2&folder=%2FDocs';
+      render(<SnapshotBrowser />);
+      await screen.findByTestId('snapshot-files-error');
+      broken = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('plan.txt')).toBeInTheDocument();
+      expect((await screen.findAllByRole('button', { name: /Docs/ })).length).toBeGreaterThan(0);
+      expect(screen.queryByText('No file tree available.')).toBeNull();
+    });
+
+    it('shows the device as text to a person who may not open devices', async () => {
+      useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'backup', action: 'read' }] } as never });
+      window.location.hash = '#snapshots&snapshot=snap-2';
+      render(<SnapshotBrowser />);
+      await waitFor(async () => expect(await picker()).toHaveValue('snap-2'));
+      expect(screen.queryByRole('link', { name: 'SRV-2' })).toBeNull();
+    });
+
     it('says so when the snapshot of the link is not there, and opens the newest', async () => {
       window.location.hash = '#snapshots&snapshot=gone&folder=%2FDocs';
       render(<SnapshotBrowser />);
@@ -900,7 +931,7 @@ describe('SnapshotBrowser', () => {
         restore();
         expect(await dialog()).toHaveTextContent('Restore the folder Finance?');
         expect(await dialog()).toHaveTextContent('about 2,500 files');
-        expect(window.location.hash).toBe('#q=fin');
+        expect(window.location.hash).toBe('#snapshot=snap-1&q=fin');
         confirm();
         expect(window.location.hash).toBe(target);
       });
@@ -937,7 +968,7 @@ describe('SnapshotBrowser', () => {
         await type('other');
         await waitFor(() => expect(searchUrls()).toHaveLength(2));
         await act(async () => { give(holding(3)()); await new Promise((r) => setTimeout(r, 0)); });
-        expect(window.location.hash).toBe('#q=other');
+        expect(window.location.hash).toBe('#snapshot=snap-1&q=other');
         expect(screen.queryByTestId('snapshot-large-folder-dialog')).toBeNull();
       });
     });

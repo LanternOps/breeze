@@ -14,6 +14,7 @@ import { watchBackupJob } from './mssqlBackupWatch';
 import { saidOnlyWhile, startedInOrg } from './orgOfAction';
 import { useInstanceAddress } from './useInstanceAddress';
 import MssqlBackupChains, { readMssqlChains, type MssqlChainsRead } from './MssqlBackupChains';
+import { DeviceNameLink } from './DeviceNameLink';
 import HashLink from '../shared/HashLink';
 import { usePermissions } from '@/lib/permissions';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
@@ -462,7 +463,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
             {singleEligibleDiscoveryTarget ? (
               <div className="min-w-64 rounded-md border bg-background px-3 py-2 text-left text-sm">
                 <div className="font-medium text-foreground">
-                  <EntityLink kind="device" id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
+                  <DeviceNameLink id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
                 </div>
                 <div className="text-xs text-muted-foreground">{t('mssqlDashboard.protectedWindowsDevice')}</div>
               </div>
@@ -516,7 +517,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
             </div>
           ) : singleEligibleDiscoveryTarget ? (
             <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs">
-              <EntityLink kind="device" id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
+              <DeviceNameLink id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
             </div>
           ) : (
             <select

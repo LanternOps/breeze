@@ -35,7 +35,7 @@ import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { buildSnapshotHash } from './snapshotAddress';
-import { EntityLink } from '../shared/EntityLink';
+import { DeviceNameLink } from './DeviceNameLink';
 import HashLink from '../shared/HashLink';
 import { useTokenRequests } from './useTokenRequests';
 import { useTranslation } from 'react-i18next';
@@ -1483,7 +1483,7 @@ function RecoveryBootstrap() {
                     )
                     : <span className="break-all font-mono text-xs">{selectedToken.snapshotId ?? '-'}</span>} />
                   <DetailLine label={t('recoveryBootstrapTab.detail.device')} value={selectedToken.deviceId && selectedToken.deviceName
-                    ? <EntityLink kind="device" id={selectedToken.deviceId} name={selectedToken.deviceName} className="text-xs" />
+                    ? <DeviceNameLink id={selectedToken.deviceId} name={selectedToken.deviceName} className="text-xs" />
                     : <span className="break-all font-mono text-xs">{selectedToken.deviceName ?? selectedToken.deviceId ?? '-'}</span>} />
                   <DetailLine label={t('recoveryBootstrapTab.expires')} value={selectedToken.expiresAt ? formatTime(selectedToken.expiresAt) : '-'} />
                   <DetailLine label={t('recoveryBootstrapTab.detail.authenticated')} value={selectedToken.authenticatedAt ? formatTime(selectedToken.authenticatedAt) : '-'} />

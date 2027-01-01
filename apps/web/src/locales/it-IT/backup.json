@@ -187,6 +187,7 @@
     "restoreFromSnapshot": "Ripristina da questo snapshot",
     "openSnapshot": "Apri questo snapshot",
     "configurationPolicy": "Criterio di configurazione",
+    "policyNotShown": "Un criterio che è stato rimosso o che non puoi vedere",
     "showDetails": "Mostra dettagli",
     "featureLinkId": "ID collegamento funzionalità",
     "errorLog": "Log errori",

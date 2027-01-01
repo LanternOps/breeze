@@ -166,6 +166,8 @@ type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
 /** The step and the snapshot, in the address. What is typed and the host are not: a link never fills those in. */
 const STEP_KEY = 'vmstep';
+const MODE_KEY = 'vmmode';
+const RESTORE_MODES: readonly string[] = ['full', 'instant', 'rebuild'] satisfies RestoreMode[];
 const SNAPSHOT_KEY = 'vmsnapshot';
 
 const STEP_LABELS = {
@@ -314,7 +316,10 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const [vmName, setVmName] = useState('');
   const [virtualSwitch, setVirtualSwitch] = useState('');
   // The operator's pick; the mode in effect is derived below from what is available.
-  const [chosenMode, setMode] = useState<RestoreMode | null>(null);
+  // It is in the address with the step: a reload must not change the engine under it.
+  const [modeParam, setModeParam] = useHashParam(MODE_KEY);
+  const chosenMode = RESTORE_MODES.includes(modeParam) ? modeParam as RestoreMode : null;
+  const setMode = useCallback((next: RestoreMode | null) => setModeParam(next ?? ''), [setModeParam]);
   const fullMode = useFeatureAvailable('backup_vm_restore_new');
   const instantMode = useFeatureAvailable('backup_instant_boot');
   const [rebuildHostDeviceId, setRebuildHostDeviceId] = useState('');
@@ -333,7 +338,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
     includeIds: targetDeviceId ? [targetDeviceId] : [],
   });
   const selectedSnapshot = snapshots.find((s) => s.id === snapshotId);
-  const forgetLink = useCallback(() => setHashParams({ [SNAPSHOT_KEY]: '', [STEP_KEY]: '' }), []);
+  const forgetLink = useCallback(() => setHashParams({ [SNAPSHOT_KEY]: '', [STEP_KEY]: '', [MODE_KEY]: '' }), []);
   const [linkNotFound, dismissLinkNotFound] = useLinkNotFound({
     id: linkedSnapshotId, found: snapshotId !== '', listed: !loading && !snapshotsFailed, clear: forgetLink,
   });
@@ -351,7 +356,10 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   }, [fullMode.available, hypervEngineAvailable, instantMode.available, rebuildEngineAvailable]);
   const chosenModeAvailable = chosenMode !== null && availableModes.includes(chosenMode);
   // The pick while it stays available, else the first available mode (none: null).
-  const mode: RestoreMode | null = chosenModeAvailable ? chosenMode : (availableModes[0] ?? null);
+  // After a reload it is not known yet whether the mode of the address can be used: no other one takes its place.
+  const modePending = chosenMode !== null && !chosenModeAvailable
+    && (loading || snapshotsFailed || (chosenMode === 'full' && !fullMode.settled) || (chosenMode === 'instant' && !instantMode.settled));
+  const mode: RestoreMode | null = chosenModeAvailable ? chosenMode : modePending ? null : (availableModes[0] ?? null);
   // Rebuild engine hosts (W06d): platform-matched — the host must run the
   // snapshot's OS (the API refuses a mismatch with 409) — so the picker is
   // filtered server-side by the snapshot's platform and only loads once the
@@ -462,14 +470,17 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   // restorable, or no platform) is dropped, so the first available mode takes
   // over and a later snapshot does not silently bring the old pick back.
   useEffect(() => {
-    if (chosenMode !== null && !chosenModeAvailable) setMode(null);
-  }, [chosenMode, chosenModeAvailable]);
+    if (chosenMode === null || chosenModeAvailable || modePending) return;
+    setMode(null);
+    // Past the Mode step the choice is asked for again, never made for the person.
+    if (stepParam && stepParam !== 'mode') setStepParam('mode');
+  }, [chosenMode, chosenModeAvailable, modePending, setMode, setStepParam, stepParam]);
 
   // Once the operator moves past the Mode step, the mode in effect is pinned, so a
   // later /config answer that adds a mode cannot switch engines under the later steps.
   useEffect(() => {
     if (chosenMode === null && mode !== null && step !== 'snapshot' && step !== 'mode') setMode(mode);
-  }, [chosenMode, mode, step]);
+  }, [chosenMode, mode, setMode, step]);
 
   const canSubmit =
     mode === 'rebuild'

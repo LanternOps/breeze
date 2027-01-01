@@ -35,7 +35,7 @@ import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from '
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useHashParam } from '@/lib/useHashParam';
-import { EntityLink } from '../shared/EntityLink';
+import { DeviceNameLink } from './DeviceNameLink';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
 import { foldersDownTo } from './snapshotAddress';
 import {
@@ -192,10 +192,17 @@ export default function SnapshotBrowser() {
   const [linkedSearch, setLinkedSearch] = useHashParam('q');
   const folderOfAddress = useRef(linkedFolder);
   folderOfAddress.current = linkedFolder;
+  // A folder or a search is one of a snapshot: the address names both, also for the newest that opened by itself.
+  const shownSnapshot = useRef(selectedSnapshotId);
+  shownSnapshot.current = selectedSnapshotId;
+  const nameSnapshot = useCallback(() => {
+    if (shownSnapshot.current) setLinkedSnapshot(shownSnapshot.current);
+  }, [setLinkedSnapshot]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedFolder, showFolder] = useState(ROOT_DIR);
   const setSelectedFolder = (dir: string) => {
     showFolder(dir);
+    if (dir !== ROOT_DIR) nameSnapshot();
     setLinkedFolder(dir === ROOT_DIR ? '' : dir);
   };
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
@@ -378,8 +385,9 @@ export default function SnapshotBrowser() {
   const searched = useRef(searchQuery);
   useEffect(() => {
     searched.current = searchQuery;
+    if (searchQuery) nameSnapshot();
     setLinkedSearch(searchQuery);
-  }, [searchQuery, setLinkedSearch]);
+  }, [searchQuery, setLinkedSearch, nameSnapshot]);
   useEffect(() => {
     if (linkedSearch !== searched.current) setSearchInput(linkedSearch);
   }, [linkedSearch]);
@@ -739,11 +747,19 @@ export default function SnapshotBrowser() {
     );
   };
 
+  // One problem is shown; the other folders on the way to the open one may have failed with it.
+  const retryBrowse = () => {
+    if (!browseProblem) return;
+    void loadDir(browseProblem.dir, browseProblem.cursor);
+    for (const dir of [ROOT_DIR, ...foldersDownTo(selectedFolder)]) {
+      if (dir !== browseProblem.dir && !dirs[dir]) void loadDir(dir);
+    }
+  };
   const filesError = browseProblem && (
     <ErrorState
       testId="snapshot-files-error"
       title={t('snapshotBrowser.filesLoadFailed')}
-      onRetry={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
+      onRetry={retryBrowse}
     />
   );
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
@@ -861,7 +877,7 @@ export default function SnapshotBrowser() {
                 <SnapshotIntegrityBadge status={selectedSnapshot.integrityStatus} />
                 {selectedSnapshot.deviceName && (
                   <span data-testid="snapshot-device-name" className="text-sm text-muted-foreground">
-                    <EntityLink kind="device" id={selectedSnapshot.deviceId ?? ''} name={selectedSnapshot.deviceName} tone="muted" />
+                    <DeviceNameLink id={selectedSnapshot.deviceId ?? ''} name={selectedSnapshot.deviceName} tone="muted" />
                   </span>
                 )}
                 {selectedSnapshot.backupType && selectedSnapshot.backupType !== 'file' && (
@@ -1074,7 +1090,7 @@ export default function SnapshotBrowser() {
                   <button
                     type="button"
                     data-testid="snapshot-browse-timeout-retry"
-                    onClick={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
+                    onClick={retryBrowse}
                     className="mt-1 font-medium text-primary hover:underline"
                   >
                     {t('snapshotBrowser.tryAgain')}

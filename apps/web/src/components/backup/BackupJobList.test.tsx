@@ -418,6 +418,10 @@ describe('BackupJobList', () => {
       expect(await open({ configurationPolicy: null, policyId: 'policy-9' }, [BACKUP, DEVICES])).toHaveTextContent('policy-9');
     });
 
+    it('says that there is a policy when its name is not for this person', async () => {
+      expect(await open({ configurationPolicy: null, featureLinkId: 'link-1' }, [BACKUP, DEVICES])).toHaveTextContent('A policy that was removed or that you may not see');
+    });
+
     it('keeps the ids for support behind "Show details"', async () => {
       await open({ configurationPolicy: POLICY, featureLinkId: 'link-1', snapshotId: 'provider-1' }, [BACKUP, DEVICES]);
       expect(screen.getByText('link-1')).not.toBeVisible();

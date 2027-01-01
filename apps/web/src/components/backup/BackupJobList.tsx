@@ -901,7 +901,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                         mayOpenPolicy
                           ? <EntityLink kind="policy" id={details.configurationPolicy.id} name={details.configurationPolicy.name} />
                           : details.configurationPolicy.name
-                      ) : details.policyId ?? '--'}
+                      ) : details.policyId ?? (details.featureLinkId ? t('backupJobList.policyNotShown') : '--')}
                     </div>
                   </div>
                 </div>

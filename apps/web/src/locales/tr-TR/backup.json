@@ -187,6 +187,7 @@
     "restoreFromSnapshot": "Bu anlık görüntüden geri yükle",
     "openSnapshot": "Bu anlık görüntüyü aç",
     "configurationPolicy": "Yapılandırma politikası",
+    "policyNotShown": "Kaldırılmış veya görme izninizin olmadığı bir politika",
     "showDetails": "Ayrıntıları göster",
     "featureLinkId": "Özellik Bağlantı Kimliği",
     "errorLog": "Hata Günlüğü",

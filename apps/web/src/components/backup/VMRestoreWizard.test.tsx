@@ -1317,6 +1317,34 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     }
   });
 
+  it('keeps the chosen engine for a reload on a later step, also when the features answer last', async () => {
+    const realLoad = useFeaturesStore.getState().load;
+    window.location.hash = '#hyperv&vmsnapshot=snapshot-linux&vmstep=review&vmmode=full';
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [], load: async () => {} });
+    try {
+      mockWithSnapshots([{ ...wholeMachine, layoutPlatform: 'windows' }]);
+      render(<VMRestoreWizard orgId="org-1" />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('button', { name: /Start Rebuild/i })).toBeNull();
+      act(() => {
+        useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_vm_restore_new'] as never });
+      });
+      expect(await screen.findByRole('button', { name: /Start Full Restore/i })).toBeTruthy();
+    } finally {
+      useFeaturesStore.setState({ load: realLoad });
+    }
+  });
+
+  it('asks for the mode again when the one of the address can no longer be used', async () => {
+    window.location.hash = '#hyperv&vmsnapshot=snapshot-linux&vmstep=review&vmmode=instant';
+    preview(['backup_vm_restore_new']);
+    mockWithSnapshots([{ ...wholeMachine, layoutPlatform: 'windows' }]);
+    render(<VMRestoreWizard orgId="org-1" />);
+    expect(await screen.findByTestId('vm-restore-engine-rebuild')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Start /i })).toBeNull();
+  });
+
   it('subtitle does not mention instant boot while it is not previewed', async () => {
     preview(['backup_vm_restore_new']);
     mockWithSnapshots([plainSnapshot]);

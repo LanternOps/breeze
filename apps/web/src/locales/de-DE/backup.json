@@ -187,6 +187,7 @@
     "restoreFromSnapshot": "Aus diesem Snapshot wiederherstellen",
     "openSnapshot": "Diesen Snapshot öffnen",
     "configurationPolicy": "Konfigurationsrichtlinie",
+    "policyNotShown": "Eine Richtlinie, die entfernt wurde oder die Sie nicht sehen dürfen",
     "showDetails": "Details anzeigen",
     "featureLinkId": "Feature-Link-ID",
     "errorLog": "Fehlerprotokoll",
