@@ -41,7 +41,7 @@ import { appendBillingListParams } from '../../lib/api/billingList';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
-import { orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
+import { useListScope } from './shared/useListScope';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { INVOICE_STATUSES, BULK_ID_LIMIT, type FilterFieldDefinition } from '@breeze/shared';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
@@ -135,8 +135,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // so it doesn't silently widen the invoice view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const headerScope = orgScopeKey(useOrgScope());
-  const scope = lockedOrgId ? `locked:${lockedOrgId}` : headerScope;
+  const scope = useListScope(lockedOrgId);
 
   // ---- the list: its filter is held here, for the cards above it ----------
   const hashPrefix = lockedOrgId ? 'invoices' : undefined;
@@ -352,7 +351,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         refresh();
         return true;
       } catch (err) {
-        if (reportActionError(err, t('invoicesPage.bulk.failed', { verb }))) refresh();
+        if (reportActionError(err, t('invoicesPage.bulk.failed', { verb }))) {
+          // It may have been carried out: the ticks go, so that it is not sent a second time by a habit.
+          untick(ids);
+          refresh();
+        }
         return false;
       } finally {
         bulkRunning.current = false;

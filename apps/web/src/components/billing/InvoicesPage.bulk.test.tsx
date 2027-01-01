@@ -168,6 +168,7 @@ describe('InvoicesPage bulk actions', () => {
       fireEvent.click(screen.getByTestId('invoices-bulk-issue-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
       await waitFor(() => expect(lists()).toBeGreaterThan(before));
+      await waitFor(() => expect(screen.queryByTestId('invoices-bulk-action-issue')).toBeNull());
       expect(posts()).toHaveLength(1);
     });
   });

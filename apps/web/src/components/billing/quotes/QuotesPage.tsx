@@ -37,7 +37,7 @@ import { QUOTE_COLUMNS, QUOTE_SORTS, QuoteAmount, quoteColumns } from './quoteCo
 import { FilterBar } from '../../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../../shared/list';
 import { EmptyState } from '../../shared/states';
-import { orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
+import { useListScope } from '../shared/useListScope';
 import { usePageHistory } from '@/lib/usePageHistory';
 import AccessDenied from '../../shared/AccessDenied';
 import { PageHeader } from '../../shared/PageHeader';
@@ -99,8 +99,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   // so it doesn't silently widen the quote view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const headerScope = orgScopeKey(useOrgScope());
-  const scope = lockedOrgId ? `locked:${lockedOrgId}` : headerScope;
+  const scope = useListScope(lockedOrgId);
 
   // ---- the list: its filter is held here, for the cards above it ----------
   const hashPrefix = lockedOrgId ? 'quotes' : undefined;

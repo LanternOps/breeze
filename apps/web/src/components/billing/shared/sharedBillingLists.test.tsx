@@ -38,7 +38,7 @@ describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {
     localStorage.clear();
     window.history.replaceState(null, '', '/list');
     useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
-    useOrgStore.setState({ currentOrgId: null });
+    useOrgStore.setState({ currentOrgId: null, error: null });
     book = Array.from({ length: 120 }, (_, i) => row(i));
     intercept = () => undefined;
     fetchWithAuth.mockImplementation(async (input: string, init?: RequestInit) => {
@@ -176,6 +176,54 @@ describe.each(PAGES)('$name list', ({ name, Page, sort, card, row }) => {
     expect(rowOf('r800')).toBeNull();
     expect(box('r900')).not.toBeChecked();
     expect(posted()).toEqual([]);
+  });
+
+  it('an action that ends after a switch of the organization: the new one has its rows and its totals, and no question comes back', async () => {
+    await open();
+    await screen.findByTestId(card);
+    fireEvent.click(box('r3'));
+    fireEvent.click(await screen.findByTestId(`${name}-bulk-action-delete`));
+    let finish!: (r: Response) => void;
+    let totals!: (r: Response) => void;
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((r) => { finish = r; });
+      if (url === `/${name}/totals`) return new Promise<Response>((r) => { totals ??= r; });
+      return answer(url, init);
+    });
+    fireEvent.click(await screen.findByTestId(`${name}-bulk-delete-confirm`));
+    await waitFor(() => expect(finish).toBeDefined());
+    act(() => { useOrgStore.setState({ currentOrgId: 'org-a' }); });
+    await waitFor(() => expect(totals).toBeDefined());
+    await act(async () => { finish(json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0 } })); });
+    await act(async () => { totals(json({ data: { totalCount: 9, draftCount: 9, activeCount: 9, fallbackCurrencyCode: 'USD' } })); });
+    expect(await screen.findByTestId(card)).toBeInTheDocument();
+  });
+
+  it('a question left behind by a switch of the organization does not come back with it', async () => {
+    await open();
+    fireEvent.click(box('r3'));
+    fireEvent.click(await screen.findByTestId(`${name}-bulk-action-delete`));
+    await screen.findByTestId(`${name}-bulk-delete-confirm`);
+    act(() => { useOrgStore.setState({ currentOrgId: 'org-a' }); });
+    act(() => { useOrgStore.setState({ currentOrgId: null }); });
+    await waitFor(() => expect(rowOf('r3')).toBeInTheDocument());
+    expect(screen.queryByTestId(`${name}-bulk-delete-confirm`)).toBeNull();
+  });
+
+  it('the organizations could not be read: the question still names what is ticked', async () => {
+    await open();
+    fireEvent.click(box('r3'));
+    act(() => { useOrgStore.setState({ error: 'x' }); });
+    fireEvent.click(await screen.findByTestId(`${name}-bulk-action-delete`));
+    const question = (await screen.findByTestId(`${name}-bulk-delete-confirm`)).closest('[role="alertdialog"], [role="dialog"]') as HTMLElement;
+    expect(question).toHaveTextContent('N-3');
+  });
+
+  it('a status list that no link ever had narrows nothing', async () => {
+    window.history.replaceState(null, '', '/list#status=draft,sent');
+    await open();
+    expect(listCalls().every((q) => !q.has('status'))).toBe(true);
   });
 
   it('without the permission for the list only the denial stands on the page', async () => {

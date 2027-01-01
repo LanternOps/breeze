@@ -27,7 +27,11 @@ export function useBillingTotals<T extends BillingTotalsBase>(resource: 'invoice
   const [held, setState] = useState<{ scope: string; totals: T | null; failed: boolean; loading: boolean }>({ scope, totals: null, failed: false, loading: true });
   const state = held.scope === scope ? held : { totals: null, failed: false, loading: true };
   const seq = useRef(0);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const reload = useCallback(async () => {
+    // Asked by an action that began in an organization since left: this one reads its own.
+    if (scopeRef.current !== scope) return;
     const mine = ++seq.current;
     setState((s) => (s.scope === scope ? { ...s, loading: true } : { scope, totals: null, failed: false, loading: true }));
     let totals: T | null = null;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', async (original) => ({
@@ -122,7 +122,8 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     answer = () => ok({ totalCount: 0, awaitingCount: 0, draftCount: 0, [amounts]: [], fallbackCurrencyCode: null });
     render(<Page />);
     await waitFor(() => expect(totalsCalls()).toHaveLength(1));
-    await screen.findAllByText(/./);
+    await screen.findByTestId(`${name}-empty`);
+    await act(async () => { await Promise.resolve(); });
     expect(screen.queryByTestId(card)).not.toBeInTheDocument();
     expect(screen.queryByTestId(`${name}-totals-error`)).not.toBeInTheDocument();
   });

@@ -34,7 +34,8 @@ const abortIf = (signal: AbortSignal) => {
  * page is one request; a jump reads forward to the page, 100 rows at a time.
  * Pages are those of the list as it is now: when the count changed, or rows come
  * again that were further up (the server starts over when the cursor row is
- * gone), the places are forgotten and the page is read from the top.
+ * gone), or the list ends before its count (the cursor row went down the
+ * order), the places are forgotten and the page is read from the top.
  *
  * `scope` names whose rows these are; a change forgets everything.
  */
@@ -45,6 +46,7 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
   const readRef = useRef(read);
   readRef.current = read;
   const trailRef = useRef<Trail | null>(null);
+  const changes = useRef(0);
   const known = useRef({ scope, rows: new Map<string, Row>() });
   if (known.current.scope !== scope) known.current = { scope, rows: new Map() };
 
@@ -57,6 +59,7 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
       const trail = trailRef.current?.key === key ? trailRef.current : startOver();
       const rows: Row[] = [];
       let at = Math.max(0, ...[...trail.marks.keys()].filter((mark) => mark <= start));
+      const resumed = at > 0;
       for (;;) {
         const limit = Math.min(MAX_LIMIT, (at < start ? start : start + pageSize) - at);
         const cursor = trail.marks.get(at);
@@ -85,6 +88,7 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
           trail.marks.set(at, last);
         }
         const ended = body.data.length < limit;
+        if (ended && resumed && !trusting && total !== null && at < total) return 'moved';
         // Every row was read: their number is the count, and the last page is where a page past it goes.
         if (ended && rows.length === 0 && at > 0) return readFrom(Math.floor((at - 1) / pageSize) * pageSize, trusting);
         if (ended) return { rows, total: at };
@@ -94,15 +98,20 @@ export function useCursorPages<Row extends { id: string }, P extends object>(
 
     const start = (page - 1) * pageSize;
     for (let attempt = 1; ; attempt += 1) {
+      const before = changes.current;
       // A list that changes all the time is shown as it came the third time.
       const answer = await readFrom(start, attempt > 2);
-      if (answer !== 'moved') return answer;
+      // A change made here meanwhile: what was read may be from before it.
+      if (answer !== 'moved' && (before === changes.current || attempt > 2)) return answer;
       startOver();
     }
   }, [scope]);
 
   /** After a change made here: the rows may be in another order. */
-  const forget = useCallback(() => { trailRef.current = null; }, []);
+  const forget = useCallback(() => {
+    trailRef.current = null;
+    changes.current += 1;
+  }, []);
   /** The rows among `ids` that were read, on whatever page, as last seen. */
   const rowsOf = useCallback((ids: readonly string[]): Row[] => ids.flatMap((id) => known.current.rows.get(id) ?? []), []);
 

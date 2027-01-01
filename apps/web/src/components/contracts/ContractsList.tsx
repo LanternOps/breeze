@@ -29,7 +29,7 @@ import { CONTRACT_COLUMNS, CONTRACT_SORTS, contractColumns } from './contractCol
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
-import { orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
+import { useListScope } from '../billing/shared/useListScope';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
@@ -93,8 +93,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // — but NOT in the locked embed, where `#orgId=` is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const headerScope = orgScopeKey(useOrgScope());
-  const scope = lockedOrgId ? `locked:${lockedOrgId}` : headerScope;
+  const scope = useListScope(lockedOrgId);
 
   const hashPrefix = lockedOrgId ? 'contracts' : undefined;
   const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(STATUSES) }), [hashPrefix]);

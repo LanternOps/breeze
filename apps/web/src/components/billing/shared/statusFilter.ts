@@ -7,8 +7,8 @@ import type { LegacyFilterKey } from '../../shared/filter/legacyFilterKeys';
 export const statusCondition = (value: string): FilterCondition => ({ field: 'status', operator: 'equals', value });
 
 /** What `status=` meant in a link from before `filters`. One the list does not know narrowed nothing. */
-export const legacyStatus = (statuses: readonly string[]): LegacyFilterKey => ([value]) =>
-  (value !== undefined && statuses.includes(value) ? statusCondition(value) : undefined);
+export const legacyStatus = (statuses: readonly string[]): LegacyFilterKey => ([value, ...more]) =>
+  (value !== undefined && more.length === 0 && statuses.includes(value) ? statusCondition(value) : undefined);
 
 /** For a list whose endpoint takes one status and nothing else. `reason` is translated. */
 export const oneStatusOnly = (statuses: readonly string[], reason: string): FilterSupports => (filter) => {

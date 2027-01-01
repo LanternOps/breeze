@@ -68,6 +68,27 @@ describe('useCursorPages', () => {
     expect(page.total).toBe(book.length);
   });
 
+  it('the last record of the page before went far down the order: no record is left out, and the count stays', async () => {
+    const { load } = open().result.current;
+    await load(at(1), signal());
+    const [moved] = book.splice(49, 1);
+    book.push(moved!);
+    const page = await load(at(2), signal());
+    expect(ids(page)).toEqual(book.slice(50, 100).map((r) => r.id));
+    expect(page.total).toBe(230);
+  });
+
+  it('a change made here while a page is read: the page is read again after it', async () => {
+    const hook = open();
+    let answer!: (r: Response) => void;
+    read.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    const page = hook.result.current.load(at(1), signal());
+    book = book.slice(1);
+    hook.result.current.forget();
+    answer(new Response(JSON.stringify({ data: rowsOf(0, 50), total: 230 })));
+    expect(ids(await page)[0]).toBe('r1');
+  });
+
   it('another filter, another organization and a change made here all start from the top', async () => {
     const hook = open();
     await hook.result.current.load(at(1), signal());
