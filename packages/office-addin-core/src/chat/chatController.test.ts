@@ -133,7 +133,8 @@ describe('ChatController — streaming', () => {
       blockReason: 'dlp_blocked:creditCard',
     });
     expect(controller.getState().banner?.kind).toBe('blocked');
-    expect(controller.getState().banner?.text).toContain('dlp_blocked:creditCard');
+    expect(controller.getState().banner?.text).toContain('(creditCard)');
+    expect(controller.getState().banner?.text).not.toContain('dlp_blocked');
   });
 });
 

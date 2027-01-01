@@ -23,14 +23,14 @@ function change(overrides: Partial<AppliedChange> = {}): AppliedChange {
 describe('ChangesPanel', () => {
   it('shows the empty state when no changes have been applied', () => {
     const { getByTestId } = render(
-      <ChangesPanel changes={[]} onRevert={() => {}} onClose={() => {}} />,
+      <ChangesPanel documentNoun="workbook" changes={[]} onRevert={() => {}} onClose={() => {}} />,
     );
     expect(getByTestId('changes-empty')).toBeTruthy();
   });
 
   it('lists changes with target + tool, and an enabled Undo on revertible rows', () => {
     const { getByTestId } = render(
-      <ChangesPanel changes={[change()]} onRevert={() => {}} onClose={() => {}} />,
+      <ChangesPanel documentNoun="workbook" changes={[change()]} onRevert={() => {}} onClose={() => {}} />,
     );
     const row = getByTestId('change-item-chg-1');
     expect(row.textContent).toContain('Sheet1!B2');
@@ -42,6 +42,7 @@ describe('ChangesPanel', () => {
   it('shows why the last undo did not run', () => {
     const { getByTestId } = render(
       <ChangesPanel
+        documentNoun="workbook"
         changes={[change({ revertError: 'The worksheet this change was proposed for no longer exists' })]}
         onRevert={() => {}}
         onClose={() => {}}
@@ -53,7 +54,7 @@ describe('ChangesPanel', () => {
   it('calls onRevert with the change id when Undo is clicked', () => {
     const onRevert = vi.fn();
     const { getByTestId } = render(
-      <ChangesPanel changes={[change()]} onRevert={onRevert} onClose={() => {}} />,
+      <ChangesPanel documentNoun="workbook" changes={[change()]} onRevert={onRevert} onClose={() => {}} />,
     );
     fireEvent.click(getByTestId('change-undo-chg-1'));
     expect(onRevert).toHaveBeenCalledWith('chg-1');
@@ -62,6 +63,7 @@ describe('ChangesPanel', () => {
   it('shows a non-revertible row WITHOUT an Undo button (marks it not revertible)', () => {
     const { getByTestId, queryByTestId } = render(
       <ChangesPanel
+        documentNoun="workbook"
         changes={[
           change({ id: 'chg-2', toolName: 'create_sheet', target: 'Budget', revertible: false, before: undefined, after: undefined }),
         ]}
@@ -76,6 +78,7 @@ describe('ChangesPanel', () => {
   it('shows a reverted row in its reverted state (no active Undo)', () => {
     const { getByTestId, queryByTestId } = render(
       <ChangesPanel
+        documentNoun="workbook"
         changes={[change({ id: 'chg-3', reverted: true })]}
         onRevert={() => {}}
         onClose={() => {}}
@@ -90,7 +93,7 @@ describe('ChangesPanel', () => {
   it('fires onClose from the close button', () => {
     const onClose = vi.fn();
     const { getByTestId } = render(
-      <ChangesPanel changes={[]} onRevert={() => {}} onClose={onClose} />,
+      <ChangesPanel documentNoun="workbook" changes={[]} onRevert={() => {}} onClose={onClose} />,
     );
     fireEvent.click(getByTestId('changes-close'));
     expect(onClose).toHaveBeenCalled();

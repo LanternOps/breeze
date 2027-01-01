@@ -1,0 +1,395 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
+import type { SendMessageAccepted, SessionCreated } from '../api/types';
+import { deferred, historyOf, historyRow, setup, texts, userTexts, write } from './chatTestStubs';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const flush = () => vi.advanceTimersByTimeAsync(0);
+const question = (content = 'q1') => historyRow('user', { content });
+const answer = (content = 'a1') => historyRow('assistant', { content, contentBlocks: [{ type: 'text', text: content }] });
+
+describe('after a lost connection (Send must not stay off)', () => {
+  it('a finished answer in the history ends the turn, and the next question is sent', async () => {
+    const { controller, streams, api } = setup({
+      api: { getSession: vi.fn(async () => historyOf([question(), answer('The whole answer')])) },
+    });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'The wh' });
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null, streamingText: '' });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'The whole answer']);
+    await controller.send('q2');
+    expect(api.sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the question alone', [question()]],
+    ['a tool call without a result', [question(), historyRow('assistant', { content: 'Let me look', contentBlocks: [{ type: 'tool_use', id: 't' }] })]],
+  ])('%s cannot say: Send waits, and comes back after a limit', async (_name, rows) => {
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf(rows)) } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: 'unsure' });
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+    expect(controller.getState().thread.find((m) => m.kind === 'user')).toMatchObject({ delivery: 'unanswered' });
+  });
+
+  it('also when the history cannot be read', async () => {
+    const { controller, streams } = setup({
+      api: { getSession: vi.fn(async () => { throw new TypeError('Failed to fetch'); }) },
+    });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: 'unsure' });
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(controller.getState().busy).toBe(false);
+  });
+
+  it('a word of the answer shows that it runs: no limit, and the end brings the missed part', async () => {
+    let rows = [question()];
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf(rows)) } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'One ' });
+    await streams[0]!.onReconnect?.();
+    controller.handleEvent({ type: 'message_delta', text: 'three' });
+    expect(controller.getState().waiting).toBeNull();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(controller.getState().busy).toBe(true);
+    rows = [question(), answer('One two three')];
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    expect(controller.getState().busy).toBe(false);
+    await flush();
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'One two three']);
+  });
+
+  it('the field of a newer Breeze decides, whatever the rows look like', async () => {
+    const getSession = vi.fn(async () => historyOf([question()], { turnRunning: true }));
+    const { controller, streams } = setup({ api: { getSession } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: null });
+    getSession.mockResolvedValueOnce(historyOf([question()], { turnRunning: false }));
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+  });
+
+  it('a waiting card means that Breeze waits for the person, not that something is lost', async () => {
+    const { controller, streams } = setup({
+      api: { getSession: vi.fn(async () => historyOf([question(), historyRow('tool_use', { toolName: 'write_range', toolUseId: 'tu-1' })])) },
+    });
+    await controller.send('q1');
+    controller.handleEvent(write('tu-1'));
+    await flush();
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: null });
+    expect(controller.approvals.getPending()).toHaveLength(1);
+    expect(texts(controller.getState().thread)).toEqual(['q1']);
+  });
+
+  it('a reconnect while the first question is still going out keeps the question and the turn', async () => {
+    const going = deferred<SendMessageAccepted>();
+    const { controller, streams } = setup({ api: { sendMessage: vi.fn(() => going.promise) } });
+    const sending = controller.send('q1');
+    await flush();
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState().busy).toBe(true);
+    expect(userTexts(controller.getState().thread)).toEqual(['q1']);
+    going.resolve({ accepted: true });
+    await sending;
+    expect(controller.getState().busy).toBe(true);
+  });
+
+  it('does not replace a long chat by its oldest rows (the history stops at 500)', async () => {
+    const rows = Array.from({ length: 500 }, (_, i) => question(`old ${i}`));
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf(rows)) } });
+    await controller.send('newest');
+    await streams[0]!.onReconnect?.();
+    expect(userTexts(controller.getState().thread)).toEqual(['newest']);
+  });
+});
+
+describe('"Ask again"', () => {
+  it('takes the answer when it is there by now, without a second question', async () => {
+    const getSession = vi.fn(async () => historyOf([question()]));
+    const { controller, streams, api } = setup({ api: { getSession } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    getSession.mockResolvedValue(historyOf([question(), answer()]));
+    await controller.askAgain();
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'a1']);
+  });
+
+  it('sends the question again when there is none; two presses send one', async () => {
+    const { controller, streams, api } = setup({ api: { getSession: vi.fn(async () => historyOf([question()])) } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    await Promise.all([controller.askAgain(), controller.askAgain()]);
+    expect(api.sendMessage).toHaveBeenCalledTimes(2);
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: null });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(controller.getState().busy).toBe(true);
+  });
+
+  it('goes on waiting when Breeze still works on the question', async () => {
+    const sendMessage = vi.fn(async (): Promise<void> => undefined);
+    const { controller, streams } = setup({
+      api: { sendMessage, getSession: vi.fn(async () => historyOf([question()])) },
+    });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    sendMessage.mockRejectedValueOnce(new ApiError(409, 'A message is already being processed for this session'));
+    await controller.askAgain();
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: 'unsure' });
+    expect(userTexts(controller.getState().thread)).toEqual(['q1']);
+  });
+});
+
+describe('"New chat" keeps nothing of the old one', () => {
+  it('pressed while the session is being made: the old question is not sent, the next one starts its own', async () => {
+    const first = deferred<SessionCreated>();
+    const createSession = vi.fn<() => Promise<SessionCreated>>(() => first.promise);
+    const { controller, api } = setup({ api: { createSession } });
+    const old = controller.send('old');
+    await flush();
+    controller.startNewSession();
+    createSession.mockResolvedValueOnce({ sessionId: 'sess-new', writeMode: 'readwrite', writeApproval: 'ask' });
+    await controller.send('new');
+    first.resolve({ sessionId: 'sess-old', writeMode: 'readwrite', writeApproval: 'allow_auto' });
+    await old;
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendMessage).toHaveBeenCalledWith('sess-new', { content: 'new' });
+    expect(controller.getState().writeApproval).toBe('ask');
+    expect(userTexts(controller.getState().thread)).toEqual(['new']);
+  });
+
+  it('pressed while the question is being sent: a late refusal and late words are dropped', async () => {
+    const going = deferred<SendMessageAccepted>();
+    const { controller, streams } = setup({ api: { sendMessage: vi.fn(() => going.promise) } });
+    const old = controller.send('old');
+    await flush();
+    controller.startNewSession();
+    going.reject(new ApiError(402, 'No budget'));
+    await old;
+    streams[0]!.onEvent({ type: 'message_delta', text: 'old answer' });
+    streams[0]!.onPermanentError?.(new Error('gone'));
+    expect(controller.getState()).toMatchObject({ thread: [], streamingText: '', banner: null, busy: false });
+  });
+
+  it('a history that arrives late does not fill the new chat', async () => {
+    const late = deferred<ReturnType<typeof historyOf>>();
+    const { controller, api } = setup({ api: { getSession: vi.fn(() => late.promise) } });
+    const resuming = controller.resumeSession('past-1');
+    controller.startNewSession();
+    late.resolve(historyOf([question('past'), answer()]));
+    await resuming;
+    expect(controller.getState().thread).toEqual([]);
+    expect(api.streamEvents).not.toHaveBeenCalled();
+  });
+
+  it('the flag stays with the old chat, also when its answer comes late', async () => {
+    const flagging = deferred();
+    const flagSession = vi.fn(async () => undefined);
+    const { controller } = setup({ api: { flagSession } });
+    await controller.send('q');
+    await controller.flagConversation();
+    expect(controller.getState().flagged).toBe(true);
+    controller.startNewSession();
+    expect(controller.getState().flagged).toBe(false);
+
+    await controller.send('q');
+    flagSession.mockImplementationOnce(() => flagging.promise as Promise<undefined>);
+    const late = controller.flagConversation();
+    controller.startNewSession();
+    flagging.resolve();
+    await late;
+    expect(controller.getState().flagged).toBe(false);
+  });
+
+  it('an error in the middle of an answer closes the half sentence', async () => {
+    const { controller } = setup();
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'Half an ans' });
+    controller.handleEvent({ type: 'session_error', message: 'Stream failed' });
+    controller.handleEvent({ type: 'message_delta', text: 'Second answer' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'Half an ans', 'Second answer']);
+  });
+});
+
+describe('the typed question', () => {
+  const offline = () => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  it('one press, one question: a second press while the document is read does nothing', async () => {
+    const reading = deferred<undefined>();
+    const { controller, api } = setup({ host: { captureContext: () => reading.promise } });
+    controller.setDraft('hello');
+    const first = controller.send();
+    expect(controller.getState()).toMatchObject({ busy: true, draft: '' });
+    const second = controller.send('hello');
+    reading.resolve(undefined);
+    await Promise.all([first, second]);
+    expect(api.createSession).toHaveBeenCalledTimes(1);
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a question that was refused stays with "Not sent"; "Try again" sends it once', async () => {
+    const sendMessage = vi.fn(async (): Promise<void> => undefined);
+    const { controller } = setup({ api: { sendMessage } });
+    sendMessage.mockRejectedValueOnce(new ApiError(402, 'No budget left today.'));
+    await controller.send('q1');
+    const failed = controller.getState().thread[0]!;
+    expect(failed).toMatchObject({ kind: 'user', text: 'q1', delivery: 'failed' });
+    expect(controller.getState().busy).toBe(false);
+
+    await Promise.all([controller.retry(failed.id), controller.retry(failed.id)]);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(userTexts(controller.getState().thread)).toEqual(['q1']);
+    expect(controller.getState().thread[0]).not.toHaveProperty('delivery', 'failed');
+    expect(controller.getState()).toMatchObject({ busy: true, banner: null });
+  });
+
+  it('a question that arrived although its answer was lost is not sent a second time', async () => {
+    const { controller, api } = setup({
+      api: {
+        sendMessage: vi.fn(async () => offline()),
+        getSession: vi.fn(async () => historyOf([question('q1'), answer()])),
+      },
+    });
+    await controller.send('q1');
+    await controller.retry(controller.getState().thread[0]!.id);
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'a1']);
+    expect(controller.getState().busy).toBe(false);
+  });
+
+  it('a question that did not arrive survives the reconnect', async () => {
+    const sendMessage = vi.fn(async (): Promise<void> => undefined);
+    const { controller, streams } = setup({
+      api: { sendMessage, getSession: vi.fn(async () => historyOf([question('same'), answer()])) },
+    });
+    await controller.send('same');
+    controller.handleEvent({ type: 'message_delta', text: 'a1' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    sendMessage.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await controller.send('same');
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState().thread.map((m) => (m.kind === 'user' ? (m.delivery ?? 'sent') : m.kind)))
+      .toEqual(['sent', 'assistant', 'failed']);
+  });
+
+  it('a suggestion leaves the typed text alone', async () => {
+    const { controller } = setup();
+    controller.setDraft('my own words');
+    await controller.send('Draft a reply');
+    expect(controller.getState().draft).toBe('my own words');
+  });
+
+  it('text typed while the question goes out is kept', async () => {
+    const going = deferred<SendMessageAccepted>();
+    const { controller } = setup({ api: { sendMessage: vi.fn(() => going.promise) } });
+    controller.setDraft('q1');
+    const sending = controller.send();
+    await flush();
+    controller.setDraft('next');
+    going.reject(new ApiError(429, 'Slow down.'));
+    await sending;
+    expect(controller.getState().draft).toBe('next');
+  });
+
+  it('a document that never answers does not hold the question back for good', async () => {
+    const { controller, api } = setup({ host: { captureContext: () => new Promise(() => {}) } });
+    void controller.send('q1');
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.sendMessage).toHaveBeenCalledWith('sess-1', { content: 'q1' });
+  });
+
+  it('an answer that is complete before the send is confirmed does not leave Send off', async () => {
+    const going = deferred<SendMessageAccepted>();
+    const { controller } = setup({ api: { sendMessage: vi.fn(() => going.promise) } });
+    const sending = controller.send('q1');
+    await flush();
+    controller.handleEvent({ type: 'message_delta', text: 'quick' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    going.resolve({ accepted: true });
+    await sending;
+    expect(controller.getState().busy).toBe(false);
+  });
+});
+
+describe('a chat opened from the history', () => {
+  it('whose answer is still running keeps Send off and takes the words as they come', async () => {
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf([question()])) } });
+    await controller.resumeSession('past-1');
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: 'unsure' });
+    streams[0]!.onEvent({ type: 'message_delta', text: 'x' });
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: null });
+  });
+
+  it('whose last question is old is free at once', async () => {
+    const old = new Date(Date.now() - 3_600_000).toISOString();
+    const { controller } = setup({
+      api: { getSession: vi.fn(async () => historyOf([historyRow('user', { content: 'q', createdAt: old })])) },
+    });
+    await controller.resumeSession('past-1');
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+  });
+
+  it('that cannot be read says so', async () => {
+    const { controller } = setup({ api: { getSession: vi.fn(async () => { throw new TypeError('Failed to fetch'); }) } });
+    await controller.resumeSession('past-1');
+    expect(controller.getState().banner).toMatchObject({ kind: 'error' });
+    expect(controller.getState().busy).toBe(false);
+  });
+
+  it('whose answer ends between the history and the stream is free', async () => {
+    const getSession = vi.fn(async () => historyOf([question(), answer()], { turnRunning: false }));
+    getSession.mockResolvedValueOnce(historyOf([question()], { turnRunning: true }));
+    const { controller } = setup({ api: { getSession } });
+    await controller.resumeSession('past-1');
+    expect(controller.getState().busy).toBe(false);
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'a1']);
+  });
+
+  it('with more rows than the history holds is free at once when it is old', async () => {
+    const rows = Array.from({ length: 500 }, (_, i) => question(`old ${i}`));
+    const history = historyOf(rows);
+    history.session.lastActivityAt = new Date(Date.now() - 3_600_000).toISOString();
+    const { controller } = setup({ api: { getSession: vi.fn(async () => history) } });
+    await controller.resumeSession('past-1');
+    expect(controller.getState().busy).toBe(false);
+  });
+});
+
+describe('what comes after the end of a turn', () => {
+  it('a late end of an action does not switch Send off again', async () => {
+    const { controller } = setup();
+    await controller.send('q1');
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    controller.handleEvent({
+      type: 'tool_completed', toolUseId: 't', toolName: 'write_range', status: 'timeout', redactions: [], blockReason: null,
+    });
+    expect(controller.getState().busy).toBe(false);
+  });
+
+  it('a history that still says "running" right after the end does not either', async () => {
+    const { controller, streams } = setup({
+      api: { getSession: vi.fn(async () => historyOf([question()], { turnRunning: true })) },
+    });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(controller.getState().busy).toBe(false);
+  });
+});

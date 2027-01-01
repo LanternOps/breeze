@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { ChatPane } from './ChatPane';
+import { ChatController } from '../chat/chatController';
 import type { HostAdapter } from '../host/types';
 import type { ClientSession } from '../auth/session';
 
@@ -49,5 +50,75 @@ describe('ChatPane (core, host-parameterized)', () => {
     render(<ChatPane session={SESSION} host={host} clientHost="word" />);
     await waitFor(() => expect(host.captureSelectionAddress).toHaveBeenCalled());
     expect(host.subscribeSelectionChanged).toHaveBeenCalled();
+  });
+});
+
+describe('ChatPane — messages stand above the text field', () => {
+  function mounted() {
+    let controller!: ChatController;
+    const subscribe = vi.spyOn(ChatController.prototype, 'subscribe').mockImplementation(function (this: ChatController, cb) {
+      controller = this;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const listeners = (this as any).listeners as Set<() => void>;
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    });
+    render(<ChatPane session={SESSION} host={fakeHost()} clientHost="outlook" />);
+    subscribe.mockRestore();
+    return controller;
+  }
+
+  it('an error is an alert, outside the thread, and can be dismissed', () => {
+    const controller = mounted();
+    act(() => controller.handleEvent({ type: 'session_error', message: 'No budget left.' }));
+    const banner = screen.getByTestId('chat-banner');
+    expect(banner.getAttribute('role')).toBe('alert');
+    expect(banner.textContent).toContain('No budget left.');
+    expect(screen.getByTestId('chat-scroll').contains(banner)).toBe(false);
+    expect(banner.compareDocumentPosition(screen.getByTestId('composer-input')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Dismiss'));
+    expect(screen.queryByTestId('chat-banner')).toBeNull();
+  });
+
+  it('offers "Ask again" only while it is unsure', () => {
+    const controller = mounted();
+    const askAgain = vi.spyOn(controller, 'askAgain').mockResolvedValue();
+    expect(screen.queryByTestId('ask-again')).toBeNull();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    act(() => (controller as any).update({ busy: true, waiting: 'unsure' }));
+    fireEvent.click(screen.getByTestId('ask-again'));
+    expect(askAgain).toHaveBeenCalledTimes(1);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    act(() => (controller as any).update({ waiting: 'asking' }));
+    expect((screen.getByTestId('ask-again') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ChatPane — History and Changes are windows', () => {
+  it.each([
+    ['changes-button', 'changes-panel', 'changes-close'],
+    ['history-button', 'history-panel', 'history-close'],
+  ])('%s: focus in, the rest out of reach, Escape closes, focus back', (button, panel, close) => {
+    render(<ChatPane session={SESSION} host={fakeHost({ documentNoun: 'email' })} clientHost="outlook" />);
+    // Not focused by the click, as in the web view of Office on a Mac.
+    fireEvent.click(screen.getByTestId(button));
+    const dialog = screen.getByRole('dialog');
+    expect(screen.getByTestId(panel)).toBe(dialog);
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByTestId(close));
+    expect(screen.getByTestId('composer-input').closest('[inert]')).toBeTruthy();
+    expect(dialog.closest('[inert]')).toBeNull();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('composer-input').closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId(button));
+  });
+
+  it('the empty list of changes names what is open', () => {
+    render(<ChatPane session={SESSION} host={fakeHost({ documentNoun: 'email' })} clientHost="outlook" />);
+    fireEvent.click(screen.getByTestId('changes-button'));
+    expect(screen.getByTestId('changes-empty').textContent).toContain('edits this email');
   });
 });

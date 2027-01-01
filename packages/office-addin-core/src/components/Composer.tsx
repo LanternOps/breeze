@@ -1,3 +1,4 @@
+import { useId, useRef } from 'react';
 import { useSelectionAddress } from '../hooks/useSelectionAddress';
 import { parseAddress, stripSheet } from '../lib/address';
 import type { WorkbookContextKind } from '../api/types';
@@ -5,18 +6,16 @@ import type { WorkbookContextKind } from '../api/types';
 // Excel-flavored defaults. Hosts that don't fit the workbook vocabulary
 // (Outlook: mail) override these via the optional `contextOptions` /
 // `composerPlaceholder` props below; Excel/Word/PowerPoint inherit them.
-const DEFAULT_CONTEXT_OPTIONS: Array<{ value: WorkbookContextKind; label: string }> = [
+export const DEFAULT_CONTEXT_OPTIONS: Array<{ value: WorkbookContextKind; label: string }> = [
   { value: 'selection', label: 'Selection' },
   { value: 'sheet', label: 'Whole sheet' },
   { value: 'none', label: '(none)' },
 ];
 const DEFAULT_COMPOSER_PLACEHOLDER = 'Ask anything about this workbook…';
 
-// Tooltip on the context picker (and chip) — explains what the control does.
-// Host-neutral wording ("this file") since the picker only shows on the
-// document hosts (Excel/Word/PowerPoint); Outlook hides it.
-const CONTEXT_PICKER_HINT =
-  'Choose how much of this file the assistant can see for your next message: your current selection, the whole file, or nothing (a general question).';
+// Tooltip on the context picker and the chip: explains what the control does.
+const contextPickerHint = (noun: string): string =>
+  `Choose how much of this ${noun} the assistant can see for your next message, or "(none)" for a general question.`;
 
 // Excel-flavored chip: the selection label is a sheet-qualified range, so we
 // strip the sheet for the selection chip (`Selection B2`) and surface the sheet
@@ -59,7 +58,7 @@ export function Composer({
   contextOptions = DEFAULT_CONTEXT_OPTIONS,
   composerPlaceholder = DEFAULT_COMPOSER_PLACEHOLDER,
   formatContextChip,
-  hideContextPicker = false,
+  documentNoun = 'document',
 }: {
   draft: string;
   busy: boolean;
@@ -78,49 +77,57 @@ export function Composer({
   // OPTIONAL host-specific chip formatter (Word/Outlook supply one); when omitted
   // the Excel address-aware default is used so Excel is untouched.
   formatContextChip?: (kind: WorkbookContextKind, selectionLabel: string | undefined) => string;
-  // OPTIONAL: hide the context-source dropdown (Outlook); the chip still shows.
-  hideContextPicker?: boolean;
+  // OPTIONAL: what is open ("workbook", "email"), for the tooltip.
+  documentNoun?: string;
 }) {
   const selection = useSelectionAddress({
     captureSelectionAddress,
     subscribeSelectionChanged,
   });
+  const inputId = useId();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const hint = contextPickerHint(documentNoun);
   const chip = (formatContextChip ?? excelContextChip)(contextKind, selection ?? undefined);
   return (
     <div className="border-t border-gray-200 p-2">
       <div className="mb-1 flex items-center gap-2">
         <span
-          className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700"
+          className="min-w-0 truncate rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700"
           data-testid="context-chip"
-          title={CONTEXT_PICKER_HINT}
+          title={hint}
         >
           {chip}
         </span>
-        {!hideContextPicker && (
-          <select
-            className="ml-auto rounded border border-gray-200 text-xs"
-            value={contextKind}
-            onChange={(e) => onContextKindChange(e.target.value as WorkbookContextKind)}
-            data-testid="context-select"
-            title={CONTEXT_PICKER_HINT}
-            aria-label={CONTEXT_PICKER_HINT}
-          >
-            {contextOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        )}
+        <select
+          className="ml-auto shrink-0 rounded border border-gray-200 text-xs"
+          value={contextKind}
+          onChange={(e) => onContextKindChange(e.target.value as WorkbookContextKind)}
+          data-testid="context-select"
+          title={hint}
+          aria-label="Send with your question"
+        >
+          {contextOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
       </div>
+      <label htmlFor={inputId} className="mb-0.5 block text-xs font-medium text-gray-600">
+        Your question
+      </label>
       <form
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          // The button goes off with the press and would drop the focus to the page.
+          inputRef.current?.focus();
           onSend();
         }}
       >
         <textarea
+          id={inputId}
+          ref={inputRef}
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={(e) => {

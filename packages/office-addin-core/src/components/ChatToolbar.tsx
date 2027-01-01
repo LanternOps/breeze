@@ -46,9 +46,7 @@ export function ChatToolbar({
             className="rounded border-gray-300"
             data-testid="auto-apply-checkbox"
           />
-          <span>
-            {autoApply ? 'Auto-apply writes' : 'Ask before each write'}
-          </span>
+          <span>Apply changes without asking</span>
         </label>
       ) : (
         <span />

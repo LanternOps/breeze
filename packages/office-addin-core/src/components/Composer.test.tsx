@@ -134,20 +134,10 @@ describe('Composer', () => {
     expect(screen.getByTestId('context-chip').getAttribute('title')).toBe(title);
   });
 
-  it('hides the context-source dropdown when hideContextPicker is set (chip stays)', async () => {
-    render(
-      <Composer
-        {...baseProps}
-        {...selectionProps('Re: Q3 budget')}
-        hideContextPicker
-        formatContextChip={(kind, label) => (kind === 'none' ? 'No email data' : label ?? 'This email')}
-      />,
-    );
-    expect(screen.queryByTestId('context-select')).toBeNull();
-    // The live context chip is still rendered.
-    await waitFor(() =>
-      expect(screen.getByTestId('context-chip').textContent).toContain('Re: Q3 budget'),
-    );
+  it('the text field has a visible label, and the picker a short name', () => {
+    render(<Composer {...baseProps} {...selectionProps(undefined)} />);
+    expect(screen.getByLabelText('Your question')).toBe(screen.getByTestId('composer-input'));
+    expect(screen.getByLabelText('Send with your question')).toBe(screen.getByTestId('context-select'));
   });
 
   it('renders host-supplied contextOptions and composerPlaceholder when provided', () => {

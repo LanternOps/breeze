@@ -17,6 +17,10 @@ import {
   type StreamHandle,
 } from '../api/client';
 import { ApprovalStore } from '../approval/approvalStore';
+import { errorSentence, isBareCode, withLocalTimes } from './chatErrors';
+import { ResultSender } from './resultSender';
+import { noteSent, type SentContext } from './sentContext';
+import { answeredToolIds, HISTORY_LIMIT, stillUnsent, threadFromHistory, turnOf } from './threadHistory';
 import type { HostAdapter } from '../host/types';
 import type {
   ClientAiStreamEvent,
@@ -45,6 +49,30 @@ type ToolRequest = Extract<ClientAiStreamEvent, { type: 'tool_request' }>;
  * the cap only guards against a missing/slow open signal hanging the message.
  */
 const STREAM_OPEN_TIMEOUT_MS = 2000;
+
+/**
+ * Max time a question waits for the document to be read. Office can hold a read
+ * back for as long as it likes (a cell in edit mode, an open window).
+ */
+const CAPTURE_LIMIT_MS = 10_000;
+
+/**
+ * After a lost connection, how long Send stays off when neither the history nor
+ * a new event says whether Breeze still works on the answer. Too early does no
+ * harm: Breeze refuses a second question while it answers the first.
+ */
+const UNSURE_LIMIT_MS = 60_000;
+
+const NOT_IN_TIME = 'This change was not applied in time. Ask again if you still want it.';
+const CLOSED_BY_BREEZE = 'This change was not applied: Breeze no longer waits for it.';
+
+/** What is true when the result of an action did not reach Breeze. */
+const NOT_TOLD: Record<ToolResultBody['status'], string> = {
+  success: 'The change is in your document. Breeze was not told.',
+  rejected: 'Nothing was changed. Breeze was not told that you rejected the change.',
+  error: 'Breeze could not be reached.',
+};
+const READ_NOT_TOLD = 'Breeze could not be reached.';
 
 /**
  * Host-neutral tool runner: invokes one executor from the host's tool layer and
@@ -88,13 +116,29 @@ const realApi: ChatApi = {
 };
 
 export type ThreadMessage =
-  | { kind: 'user'; id: number; text: string; context?: WorkbookContext }
+  | {
+      kind: 'user';
+      id: number;
+      text: string;
+      /** What went with it; absent while the document is read, or when the history does not say. */
+      sent?: SentContext;
+      /**
+       * Absent: it was sent. 'failed': it was not. 'unanswered': it was sent, the
+       * connection broke, and Breeze did not say what became of the answer.
+       */
+      delivery?: 'sending' | 'failed' | 'unanswered';
+    }
   | { kind: 'assistant'; id: number; text: string }
   | {
       kind: 'tool';
       id: number;
+      toolUseId: string | null;
       toolName: string;
-      status: ToolCompletedStatus;
+      /**
+       * From the history also 'open' (no result yet) and 'not_done' (rejected or
+       * failed: the history of an older Breeze does not say which).
+       */
+      status: ToolCompletedStatus | 'open' | 'not_done';
       redactions: number;
       blockReason: string | null;
     };
@@ -103,6 +147,13 @@ export type ChatState = {
   thread: ThreadMessage[];
   streamingText: string;
   busy: boolean;
+  /**
+   * After a lost connection: 'unsure' while nothing says whether the answer is
+   * still being written (the pane offers "Ask again"), 'asking' while it asks.
+   */
+  waiting: 'unsure' | 'asking' | null;
+  /** Changes when the thread becomes another one (new chat, chat opened from the history). */
+  threadKey: number;
   /** 'notice': something the user should know that is not a failure (a change not applied, a policy change). */
   banner: { kind: 'error' | 'blocked' | 'notice'; text: string } | null;
   draft: string;
@@ -120,18 +171,6 @@ export type ChatState = {
   /** True once the end user has flagged this conversation (Feature 2). */
   flagged: boolean;
 };
-
-const ERROR_BANNERS: Record<string, string> = {
-  budget_exceeded:
-    "Your organization's AI budget for this period has been reached. Contact your IT provider.",
-  rate_limited: 'You are sending messages too quickly. Wait a moment and try again.',
-  no_session: 'Not signed in. Reload the task pane.',
-};
-
-function bannerText(err: unknown): string {
-  if (err instanceof ApiError) return ERROR_BANNERS[err.code] ?? `Request failed (${err.code}).`;
-  return err instanceof Error ? err.message : 'Something went wrong.';
-}
 
 export type ChatControllerDeps = {
   api?: ChatApi;
@@ -165,6 +204,8 @@ export class ChatController {
     thread: [],
     streamingText: '',
     busy: false,
+    waiting: null,
+    threadKey: 0,
     banner: null,
     draft: '',
     contextKind: 'selection',
@@ -181,6 +222,22 @@ export class ChatController {
   // before anyone is listening. Re-armed by every openStream().
   private streamReady: Promise<void> = Promise.resolve();
   private nextId = 1;
+  /**
+   * Number of the chat in the pane. Everything that waits notes it first; what
+   * comes back under an older number is dropped.
+   */
+  private chat = 0;
+  /** A question is on its way; whether the turn already ended meanwhile. */
+  private sending = false;
+  private endedWhileSending = false;
+  /** Raised by every question and event, so that a history read before it is not taken for newer. */
+  private epoch = 0;
+  /** Events may have been missed: read the history once the answer is complete. */
+  private missed = false;
+  /** Questions marked "Not sent" that may have arrived (only the confirmation was lost). */
+  private maybeSent = new Set<number>();
+  private unsureTimer: ReturnType<typeof setTimeout> | undefined;
+  private results: ResultSender;
   private api: ChatApi;
   private host: HostAdapter;
   private clientHost: ClientHost;
@@ -194,6 +251,12 @@ export class ChatController {
     this.capture = deps.captureContext ?? this.host.captureContext;
     this.captureName = deps.captureName ?? this.host.captureName;
     const host = this.host;
+    this.results = new ResultSender({
+      post: (sessionId, result) => this.api.postToolResult(sessionId, result),
+      onFailed: (result, willRetry) => this.showNotTold(result, willRetry),
+      onArrived: () => this.clearNotTold(),
+      onNoLongerWanted: (result) => this.resultCameTooLate(result),
+    });
     this.approvals = new ApprovalStore({
       postToolResult: async (result) => {
         if (!this.sessionId) throw new Error('No active session for tool result');
@@ -203,10 +266,13 @@ export class ChatController {
       // Bind execution to the host's tool layer so apply/auto-apply/revert use
       // the same executors as the dispatcher.
       execute: (toolName, input) => runTool(toolName, input, host.toolExecutors),
-      // A failed Apply/Reject/auto-apply post must NOT vanish: surface it (or
-      // swallow the benign post-timeout 404) instead of letting the model's
-      // parked turn hang until the bridge timeout.
-      reportPostError: (err) => this.handlePostError(err),
+      // A failed Apply/Reject/auto-apply post must NOT vanish: say what is
+      // true and send the result again, instead of letting the model's parked
+      // turn hang until the bridge timeout.
+      reportPostError: (err, result) => {
+        if (this.sessionId) this.results.failed(err, this.sessionId, result);
+      },
+      onExpired: () => this.update({ banner: { kind: 'notice', text: NOT_IN_TIME } }),
       onTargetMoved: (reason) =>
         this.update({ banner: { kind: 'notice', text: `Change not applied. ${reason}` } }),
     });
@@ -291,15 +357,17 @@ export class ChatController {
    */
   async flagConversation(reason?: string): Promise<void> {
     if (!this.sessionId) return;
+    const chat = this.chat;
     try {
       await this.api.flagSession(this.sessionId, reason);
-      this.update({ flagged: true });
+      if (chat === this.chat) this.update({ flagged: true });
     } catch (err) {
-      this.update({ banner: { kind: 'error', text: bannerText(err) } });
+      if (chat === this.chat) this.update({ banner: { kind: 'error', text: errorSentence(err) } });
     }
   }
 
-  private async ensureSession(): Promise<string> {
+  /** The session of this chat; null when the pane moved to another chat meanwhile. */
+  private async ensureSession(chat: number): Promise<string | null> {
     if (this.sessionId) return this.sessionId;
     let workbookName: string | undefined;
     try {
@@ -307,18 +375,20 @@ export class ChatController {
     } catch {
       workbookName = undefined; // workbook-name capture must never block session creation
     }
+    if (chat !== this.chat) return null;
     const created = await this.api.createSession({
       host: this.clientHost,
       ...(workbookName ? { workbookName } : {}),
     });
+    if (chat !== this.chat) return null;
     this.sessionId = created.sessionId;
     // Surface the effective org write policy so the pane can render (or hide)
     // the Auto/Ask toggle. Auto is impossible unless the org opted in.
     this.applyWriteApproval(created.writeApproval);
-    this.openStream(this.sessionId);
+    this.openStream(created.sessionId);
     // Gate the first message on the subscription being live (see streamReady).
     await this.streamReady;
-    return this.sessionId;
+    return chat === this.chat ? created.sessionId : null;
   }
 
   private openStream(sessionId: string): void {
@@ -335,16 +405,24 @@ export class ChatController {
       clearTimeout(timer);
       release();
     };
+    const chat = this.chat;
     this.stream = this.api.streamEvents(sessionId, {
       onOpen: markReady,
-      onEvent: (event) => this.handleEvent(event),
+      onEvent: (event) => {
+        if (chat === this.chat) this.handleEvent(event);
+      },
       onReconnect: async () => {
-        await this.resync();
+        if (chat !== this.chat) return;
+        this.missed = true;
+        await this.settle();
       },
       onPermanentError: () => {
         markReady(); // unblock any pending first send so it can surface the error
+        if (chat !== this.chat) return;
+        this.stopUnsure();
         this.update({
           busy: false,
+          waiting: null,
           banner: { kind: 'error', text: 'Connection to Breeze lost. Reload the task pane.' },
         });
       },
@@ -356,70 +434,271 @@ export class ChatController {
     return this.api.listSessions(this.clientHost);
   }
 
-  /** "New chat" — tear down the current session/stream and reset the thread. */
-  startNewSession(): void {
+  /** Leaves the chat in the pane: its stream, its cards, and everything still under way. */
+  private leaveChat(sessionId: string | null): void {
+    this.chat += 1;
+    this.epoch += 1;
     this.stream?.stop();
     this.stream = null;
-    this.sessionId = null;
-    // Cards proposed in the old session can no longer be applied.
+    this.sessionId = sessionId;
+    this.sending = false;
+    this.missed = false;
+    this.maybeSent.clear();
+    this.stopUnsure();
+    this.results.stop();
+    // Cards proposed in the chat that is left can no longer be applied.
     this.approvals.discardPending();
     this.update({
       thread: [],
+      threadKey: this.state.threadKey + 1,
       streamingText: '',
       busy: false,
+      waiting: null,
       banner: null,
-      draft: '',
       usage: null,
+      flagged: false,
     });
+  }
+
+  /** "New chat" — tear down the current session/stream and reset the thread. */
+  startNewSession(): void {
+    this.leaveChat(null);
+    this.update({ draft: '' });
   }
 
   /**
    * Resume a past session: tear down any current stream, adopt the chosen id,
    * rehydrate the thread from server history (already redacted), and reopen the
-   * live SSE stream so new turns flow.
+   * live SSE stream so new turns flow. An answer may still be running in it.
    */
   async resumeSession(sessionId: string): Promise<void> {
-    this.stream?.stop();
-    this.stream = null;
-    this.sessionId = sessionId;
-    // Cards proposed in the previous session can no longer be applied.
-    this.approvals.discardPending();
-    this.update({ thread: [], streamingText: '', busy: false, banner: null, usage: null });
-    // resync() adopts the resumed session's write policy; when the history
-    // cannot be read, fall back to Ask rather than keep the previous session's.
-    if (!(await this.resync())) this.applyWriteApproval('ask');
+    this.leaveChat(sessionId);
+    const chat = this.chat;
+    // Until the history says otherwise an answer may be running: Send is off.
+    this.update({ busy: true });
+    const turn = await this.resync();
+    if (chat !== this.chat) return;
+    this.update({ threadKey: this.state.threadKey + 1 });
+    if (turn === 'failed') {
+      // Without the history the write policy is unknown too: fall back to Ask
+      // rather than keep the previous session's.
+      this.applyWriteApproval('ask');
+      this.update({
+        busy: false,
+        banner: { kind: 'error', text: 'The messages of this chat could not be loaded. Open it again from History.' },
+      });
+    } else if (turn === 'unknown') this.becomeUnsure();
     this.openStream(sessionId);
+    await this.streamReady;
+    // The answer may have ended after the history was read and before the stream was open.
+    if (chat === this.chat && this.state.busy && !this.sending) await this.settle();
   }
 
+  /** Changes one question of the thread. */
+  private patchQuestion(id: number, patch: Pick<Extract<ThreadMessage, { kind: 'user' }>, 'delivery' | 'sent'>): void {
+    this.update({
+      thread: this.state.thread.map((m) => (m.id === id && m.kind === 'user' ? { ...m, ...patch } : m)),
+    });
+  }
+
+  private removeItem(id: number): void {
+    this.update({ thread: this.state.thread.filter((m) => m.id !== id) });
+  }
+
+  /** Reads what the person chose to share; undefined when that fails or takes too long. */
+  private async readContext(kind: WorkbookContextKind): Promise<WorkbookContext | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.capture(kind),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), CAPTURE_LIMIT_MS);
+        }),
+      ]);
+    } catch {
+      return undefined; // context capture must never block sending
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Sends the text field, or `content` (a suggestion, which leaves what stands
+   * in the field alone). Send is off from the first press on.
+   */
   async send(content?: string): Promise<void> {
     const text = (content ?? this.state.draft).trim();
     if (!text || this.state.busy) return;
-    let workbookContext: WorkbookContext | undefined;
-    try {
-      workbookContext = await this.capture(this.state.contextKind);
-    } catch {
-      workbookContext = undefined; // context capture must never block sending
+    this.update({ busy: true, banner: null, ...(content === undefined ? { draft: '' } : {}) });
+    await this.submit(text);
+  }
+
+  /** "Try again" on a question that was not sent, "Ask again" on one without an answer. */
+  async retry(id: number): Promise<void> {
+    const item = this.state.thread.find((m) => m.id === id);
+    if (this.state.busy || item?.kind !== 'user') return;
+    if (item.delivery !== 'failed' && item.delivery !== 'unanswered') return;
+    const chat = this.chat;
+    this.update({ busy: true, banner: null });
+    if (this.sessionId && (item.delivery === 'unanswered' || this.maybeSent.has(id))) {
+      // It may have arrived, or been answered by now: look before asking twice.
+      const turn = await this.resync();
+      if (chat !== this.chat) return;
+      if (turn === 'failed') {
+        this.update({ busy: false, banner: { kind: 'error', text: 'Breeze could not be reached. Check your connection.' } });
+        return;
+      }
+      if (item.delivery === 'failed' && !this.state.thread.some((m) => m.id === id)) {
+        if (turn === 'unknown') this.becomeUnsure();
+        return;
+      }
+      if (item.delivery === 'unanswered' && turn !== 'unknown') return;
+      this.update({ busy: true });
     }
-    this.update({
-      thread: [
-        ...this.state.thread,
-        { kind: 'user', id: this.nextId++, text, ...(workbookContext ? { context: workbookContext } : {}) },
-      ],
-      draft: '',
-      busy: true,
-      banner: null,
-    });
+    if (item.delivery === 'failed') this.removeItem(id);
+    await this.submit(item.text);
+  }
+
+  /**
+   * "Ask again" while nothing says whether the answer still runs: take the
+   * answer when it is there by now, else send the question once more. Breeze
+   * refuses that while it still works on the first one; then the wait goes on.
+   */
+  async askAgain(): Promise<void> {
+    if (this.state.waiting !== 'unsure') return;
+    const chat = this.chat;
+    this.stopUnsure();
+    this.update({ waiting: 'asking', banner: null });
+    const turn = await this.resync();
+    // An event or the history has answered meanwhile.
+    if (chat !== this.chat || !this.isAsking()) return;
+    if (turn === 'failed') {
+      this.becomeUnsure();
+      this.update({ banner: { kind: 'error', text: 'Breeze could not be reached. Check your connection.' } });
+      return;
+    }
+    const question = this.lastQuestion();
+    if (!question) {
+      this.update({ busy: false, waiting: null });
+      return;
+    }
+    this.update({ waiting: null });
+    await this.submit(question.text, true);
+  }
+
+  private isAsking(): boolean {
+    return this.state.busy && this.state.waiting === 'asking';
+  }
+
+  private lastQuestion(): Extract<ThreadMessage, { kind: 'user' }> | undefined {
+    return this.state.thread
+      .filter((m) => m.kind === 'user')
+      .filter((m) => m.delivery !== 'failed')
+      .at(-1);
+  }
+
+  /**
+   * Puts a question into the thread and sends it. The caller has set `busy`.
+   * `again`: an answer to it may still be running, so a 409 means "wait".
+   */
+  private async submit(text: string, again = false): Promise<void> {
+    const chat = this.chat;
+    const id = this.nextId++;
+    const kind = this.state.contextKind;
+    this.sending = true;
+    this.endedWhileSending = false;
+    this.epoch += 1;
+    this.update({ thread: [...this.state.thread, { kind: 'user', id, text, delivery: 'sending' }] });
+    const context = await this.readContext(kind);
+    if (chat !== this.chat) return;
+    this.patchQuestion(id, { sent: noteSent(kind, context) });
     try {
-      const sessionId = await this.ensureSession();
+      const sessionId = await this.ensureSession(chat);
+      if (sessionId === null) return;
+      const { tooLarge: _note, ...workbookContext } = context ?? {};
       const accepted = await this.api.sendMessage(sessionId, {
         content: text,
-        ...(workbookContext ? { workbookContext } : {}),
+        ...(context ? { workbookContext: workbookContext as WorkbookContext } : {}),
       });
+      if (chat !== this.chat) return;
+      this.sending = false;
+      this.patchQuestion(id, { delivery: undefined });
+      if (this.endedWhileSending) this.update({ busy: false });
       // The turn's start carries the org's current write policy.
       if (accepted?.writeApproval) this.applyWriteApproval(accepted.writeApproval);
     } catch (err) {
-      this.update({ busy: false, banner: { kind: 'error', text: bannerText(err) } });
+      if (chat !== this.chat) return;
+      this.sending = false;
+      if (again && err instanceof ApiError && err.status === 409) {
+        this.removeItem(id);
+        this.becomeUnsure();
+        this.update({ banner: { kind: 'notice', text: errorSentence(err) } });
+        return;
+      }
+      if (!(err instanceof ApiError)) this.maybeSent.add(id);
+      this.patchQuestion(id, { delivery: 'failed' });
+      // A data rule is also told over the stream, with the full sentence: keep that one.
+      const told = this.state.banner && isBareCode(err, 'dlp_blocked');
+      this.update({
+        busy: false,
+        ...(told ? {} : { banner: { kind: 'error' as const, text: errorSentence(err) } }),
+      });
     }
+  }
+
+  /** Breeze shows that it works on the answer: the wait has no limit any more. */
+  private signOfLife(): void {
+    this.epoch += 1;
+    // A question marked "Not sent" is being answered: its confirmation was lost.
+    if (this.maybeSent.size > 0) this.missed = true;
+    if (this.state.busy && !this.state.waiting) return;
+    this.stopUnsure();
+    this.update({
+      busy: true,
+      waiting: null,
+      thread: this.state.thread.map((m) =>
+        m.kind === 'user' && m.delivery === 'unanswered' ? { ...m, delivery: undefined } : m,
+      ),
+    });
+  }
+
+  private endTurn(patch: Partial<ChatState>): void {
+    this.epoch += 1;
+    this.stopUnsure();
+    if (this.sending) this.endedWhileSending = true;
+    this.flushStreaming();
+    this.update({ ...patch, busy: this.sending, waiting: null });
+  }
+
+  private stopUnsure(): void {
+    clearTimeout(this.unsureTimer);
+    this.unsureTimer = undefined;
+  }
+
+  /** Nothing says whether the answer still runs: keep Send off, but not for good. */
+  private becomeUnsure(): void {
+    this.stopUnsure();
+    this.update({ busy: true, waiting: 'unsure' });
+    this.unsureTimer = setTimeout(() => void this.giveUpWaiting(), UNSURE_LIMIT_MS);
+  }
+
+  private async giveUpWaiting(): Promise<void> {
+    const chat = this.chat;
+    await this.resync();
+    if (chat !== this.chat || this.state.waiting !== 'unsure') return;
+    const question = this.lastQuestion();
+    if (question) this.patchQuestion(question.id, { delivery: 'unanswered' });
+    this.update({ busy: false, waiting: null });
+  }
+
+  /** After a gap: read the history, and find out whether the turn is still running. */
+  private async settle(): Promise<void> {
+    const chat = this.chat;
+    const turn = await this.resync();
+    if (chat !== this.chat || !this.state.busy || this.state.waiting === 'asking') return;
+    if (turn !== 'unknown' && turn !== 'failed') return;
+    // A card in the pane is a sign of its own: Breeze waits for the person.
+    if (this.approvals.getPending().length === 0) this.becomeUnsure();
   }
 
   /** Moves any streamed text into the thread, optionally appending one more item. */
@@ -434,35 +713,56 @@ export class ChatController {
   handleEvent(event: ClientAiStreamEvent): void {
     switch (event.type) {
       case 'message_delta':
+        this.signOfLife();
         this.update({ streamingText: this.state.streamingText + event.text });
         break;
       case 'turn_complete':
-        this.flushStreaming();
-        this.update({ busy: false, usage: event.usage });
+        this.endTurn({ usage: event.usage });
+        // Part of this answer may have been written while the connection was gone.
+        if (this.missed) void this.resync();
         break;
       case 'tool_request':
+        this.signOfLife();
         void this.handleToolRequest(event);
         break;
       case 'tool_completed': {
-        this.flushStreaming({
+        // It can also come after the end of the turn, which it does not start again.
+        if (this.state.busy) this.signOfLife();
+        const row: ThreadMessage = {
           kind: 'tool',
           id: this.nextId++,
+          toolUseId: event.toolUseId,
           toolName: event.toolName,
           status: event.status,
           redactions: event.redactions.reduce((n, r) => n + r.count, 0),
           blockReason: event.blockReason,
-        });
+        };
+        const shown = this.state.thread.some((m) => m.kind === 'tool' && m.toolUseId === event.toolUseId);
+        if (shown)
+          this.update({
+            thread: this.state.thread.map((m) =>
+              m.kind === 'tool' && m.toolUseId === event.toolUseId ? { ...row, id: m.id } : m,
+            ),
+          });
+        else this.flushStreaming(row);
+        if (event.status === 'success') this.wasToldAfterAll();
+        // Breeze no longer waits for this change: its card must not stay.
+        if (this.approvals.withdraw(event.toolUseId))
+          this.update({
+            banner: { kind: 'notice', text: event.status === 'timeout' ? NOT_IN_TIME : CLOSED_BY_BREEZE },
+          });
         if (event.blockReason)
           this.update({
             banner: {
               kind: 'blocked',
-              text: `Blocked by your IT provider's data policy (${event.blockReason}).`,
+              text: `Blocked by your IT provider's data policy${ruleOf(event.blockReason)}.`,
             },
           });
         break;
       }
       case 'session_error':
-        this.update({ busy: false, banner: { kind: 'error', text: event.message } });
+        // Also closes the half sentence, or the next answer would be glued to it.
+        this.endTurn({ banner: { kind: 'error', text: withLocalTimes(event.message) } });
         break;
       case 'ping':
         break; // server keepalive — nothing to do
@@ -486,78 +786,116 @@ export class ChatController {
       return;
     }
     const { status, output } = await runTool(request.toolName, request.input, this.host.toolExecutors);
-    // A non-mutating tool result posts directly (no approval card). The post can
-    // still be rejected (network/5xx, or the post-timeout 404) — surface it via
-    // the same classifier the approval store uses instead of letting the parked
-    // turn hang silently.
-    try {
-      await this.api.postToolResult(sessionId, { toolUseId: request.toolUseId, status, output });
-    } catch (err) {
-      this.handlePostError(err);
-    }
+    // A non-mutating tool result posts directly (no approval card), under the
+    // session that asked for it. A failed post is handled as for a card.
+    await this.results.send(sessionId, { toolUseId: request.toolUseId, status, output });
+  }
+
+  /** What the pane last said about a result that did not reach Breeze. */
+  private notTold: { toolUseId: string; text: string } | null = null;
+
+  private sayNotTold(toolUseId: string, kind: 'error' | 'notice', text: string): void {
+    this.notTold = { toolUseId, text };
+    this.update({ banner: { kind, text } });
+  }
+
+  private showNotTold(result: ToolResultBody, willRetry: boolean): void {
+    // 'success' of a read changed nothing.
+    const text = this.approvals.wasApplied(result.toolUseId) || result.status === 'rejected'
+      ? NOT_TOLD[result.status]
+      : READ_NOT_TOLD;
+    this.sayNotTold(result.toolUseId, 'error', willRetry ? `${text} Sending it again…` : text);
+  }
+
+  /** Takes the sentence away when it still stands there. */
+  private clearNotTold(): void {
+    if (this.notTold && this.state.banner?.text === this.notTold.text) this.update({ banner: null });
+    this.notTold = null;
+  }
+
+  private hasArrived(toolUseId: string): boolean {
+    return this.state.thread.some((m) => m.kind === 'tool' && m.toolUseId === toolUseId && m.status === 'success');
+  }
+
+  /** Breeze has the result: only the confirmation was lost. */
+  private wasToldAfterAll(): void {
+    if (this.notTold && this.hasArrived(this.notTold.toolUseId)) this.clearNotTold();
+  }
+
+  /** Breeze does not wait for this result: it stopped waiting, or it has the result already. */
+  private resultCameTooLate({ toolUseId }: ToolResultBody): void {
+    if (this.approvals.wasApplied(toolUseId) && !this.hasArrived(toolUseId))
+      this.sayNotTold(toolUseId, 'notice', NOT_TOLD.success);
+    else this.clearNotTold();
+    // When Breeze never said that it closed the request, the turn itself may be
+    // gone (Breeze was restarted), and nothing else would end it here.
+    if (this.state.busy && !this.sending && !this.approvals.isClosed(toolUseId)) void this.settle();
   }
 
   /**
-   * Classify a FAILED postToolResult. A post-timeout 404 `unknown_tool_request`
-   * is BENIGN — the server already gave up on that parked request (unknown id /
-   * already resolved / timed out), so re-reporting it does nothing useful: we
-   * swallow it (debug log only, no banner). ANY other failure (network error,
-   * 5xx) is surfaced to the user as an error banner AND logged, because the
-   * model's turn is now stuck waiting for a result that will never arrive.
+   * Replaces the local thread by the server history (already redacted), adopts
+   * the session's current write policy, and ends the turn here when the history
+   * shows that it is over. After a question or an event that is newer than the
+   * history, only the policy is taken; the thread is read again at the end of
+   * the turn.
    */
-  private handlePostError(err: unknown): void {
-    if (err instanceof ApiError && err.status === 404 && err.code === 'unknown_tool_request') {
-      // eslint-disable-next-line no-console
-      console.debug('client-ai: tool result post hit a benign 404 (server already gave up)', err);
-      return;
-    }
-    // eslint-disable-next-line no-console
-    console.error('client-ai: failed to post tool result to server', err);
-    this.update({
-      banner: {
-        kind: 'error',
-        text: "Couldn't send your change to Breeze. Check your connection and try again.",
-      },
-    });
-  }
-
-  /**
-   * After an SSE reconnect or a resume: replace the local thread with server
-   * history (already redacted) and adopt the session's current write policy.
-   * Returns false when the history could not be read.
-   */
-  private async resync(): Promise<boolean> {
-    if (!this.sessionId) return false;
+  private async resync(): Promise<'done' | 'running' | 'unknown' | 'failed'> {
+    const { sessionId, chat, epoch } = this;
+    if (!sessionId) return 'failed';
+    let history: SessionHistory;
     try {
-      const history = await this.api.getSession(this.sessionId);
-      this.applyWriteApproval(history.writeApproval === 'allow_auto' ? 'allow_auto' : 'ask');
-      const thread: ThreadMessage[] = [];
-      for (const m of history.messages) {
-        if (m.toolName) {
-          thread.push({
-            kind: 'tool',
-            id: this.nextId++,
-            toolName: m.toolName,
-            status: 'success',
-            redactions: 0,
-            blockReason: null,
-          });
-        } else if (m.role === 'user') {
-          thread.push({ kind: 'user', id: this.nextId++, text: m.content ?? '' });
-        } else if (m.content) {
-          thread.push({ kind: 'assistant', id: this.nextId++, text: m.content });
-        }
-      }
-      this.update({ thread, streamingText: '' });
-      return true;
+      history = await this.api.getSession(sessionId);
     } catch {
-      // keep the local thread when the history fetch fails — better stale than empty
-      return false;
+      return 'failed'; // keep the local thread — better stale than empty
     }
+    if (chat !== this.chat) return 'failed';
+    this.applyWriteApproval(history.writeApproval === 'allow_auto' ? 'allow_auto' : 'ask');
+    if (this.sending || epoch !== this.epoch) {
+      this.missed = true;
+      return 'running';
+    }
+    // Cards that were answered for the person while the connection was gone.
+    let closed = false;
+    for (const id of answeredToolIds(history.messages)) closed = this.approvals.withdraw(id) || closed;
+    if (closed) this.update({ banner: { kind: 'notice', text: CLOSED_BY_BREEZE } });
+
+    const turn = turnOf(history);
+    const known = this.state.thread;
+    // A full page holds the oldest rows: it must not replace a thread that has the newest.
+    if (history.messages.length < HISTORY_LIMIT || known.length === 0) {
+      const pending = new Set(this.approvals.getPending().map((p) => p.toolUseId));
+      const thread = threadFromHistory(history.messages, known, () => this.nextId++);
+      this.update({
+        thread: [
+          ...thread.filter((m) => !(m.kind === 'tool' && m.status === 'open' && pending.has(m.toolUseId ?? ''))),
+          ...stillUnsent(known, thread),
+        ],
+        streamingText: '',
+      });
+    }
+    this.missed = turn === 'unknown' || turn === 'running';
+    if (this.state.busy && turn === 'done') {
+      this.stopUnsure();
+      this.update({ busy: false, waiting: null });
+    } else if (this.state.busy && turn === 'running') {
+      this.stopUnsure();
+      this.update({ waiting: null });
+    }
+    this.wasToldAfterAll();
+    return turn;
   }
 
   dispose(): void {
+    this.chat += 1;
+    this.stopUnsure();
+    this.results.stop();
     this.stream?.stop();
     this.stream = null;
   }
+}
+
+/** " (creditCard)" from "dlp_blocked:creditCard"; nothing when no rule is named. */
+function ruleOf(blockReason: string): string {
+  const rule = blockReason.replace(/^dlp_blocked:?/, '');
+  return rule ? ` (${rule})` : '';
 }
