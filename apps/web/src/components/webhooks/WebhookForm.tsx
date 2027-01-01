@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -111,7 +111,7 @@ export default function WebhookForm({
   loading,
   isEditing = false
 }: WebhookFormProps) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'integrations']);
   const claims = useJwtClaims();
   const canManagePartnerWide = useAuthStore(state => state.user?.canManagePartnerWide === true);
   const showOwnerScope = !isEditing && canManagePartnerWide
@@ -162,6 +162,17 @@ export default function WebhookForm({
     control,
     name: 'headers'
   });
+  // The bin that was pressed goes with its header. The focus goes to the key of
+  // the header in its place and not to its bin: a second Enter would remove that one too.
+  const addHeaderRef = useRef<HTMLButtonElement>(null);
+  const removedHeader = useRef<number | null>(null);
+  useEffect(() => {
+    const index = removedHeader.current;
+    if (index === null) return;
+    removedHeader.current = null;
+    if (fields.length === 0) addHeaderRef.current?.focus();
+    else setFocus(`headers.${Math.min(index, fields.length - 1)}.key`);
+  }, [fields, setFocus]);
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const authType = watch('authType');
@@ -470,6 +481,7 @@ export default function WebhookForm({
             <p className="text-xs text-muted-foreground">{t('longTail.webhooks.WebhookForm.headers.subtitle')}</p>
           </div>
           <button
+            ref={addHeaderRef}
             type="button"
             onClick={() => append({ key: '', value: '' })}
             className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -486,18 +498,26 @@ export default function WebhookForm({
             {fields.map((field, index) => (
               <div key={field.id} className="flex items-center gap-2">
                 <input
+                  aria-label={t('integrations:webhookForm.headerKey', { number: index + 1 })}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerKey')}
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`headers.${index}.key`)}
                 />
                 <input
+                  aria-label={t('integrations:webhookForm.headerValue', { number: index + 1 })}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerValue')}
                   className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register(`headers.${index}.value`)}
                 />
                 <button
                   type="button"
-                  onClick={() => remove(index)}
+                  aria-label={watch(`headers.${index}.key`)
+                    ? t('integrations:webhookForm.removeNamedHeader', { number: index + 1, name: watch(`headers.${index}.key`) })
+                    : t('integrations:webhookForm.removeHeader', { number: index + 1 })}
+                  onClick={() => {
+                    removedHeader.current = index;
+                    remove(index);
+                  }}
                   className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />

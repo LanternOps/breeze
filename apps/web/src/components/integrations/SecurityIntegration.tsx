@@ -21,6 +21,7 @@ import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ListPager } from "../shared/list/ListPager";
 import { SortableTh } from "../shared/SortableTh";
+import { useListFocus } from "../shared/list/useListFocus";
 import { useSortedPages } from "../settings/useSortedPages";
 import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
@@ -32,6 +33,7 @@ import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { useMappingMove, type MappedThing } from "./useMappingMove";
+import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
 type Integration = {
@@ -578,6 +580,9 @@ export default function SecurityIntegration() {
     unmapText: (names) => t("mappingMove.sentineloneUnmap", { ...names }),
     testId: "s1-site",
   });
+  const mappingDrafts = useMappingDrafts(sites, asThing);
+  const mappingRef = useRef<HTMLDivElement>(null);
+  useListFocus(mappingRef, t("securityIntegration.siteMapping"));
 
   const header = (
     <IntegrationPanelHeader
@@ -692,10 +697,11 @@ export default function SecurityIntegration() {
           <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor="s1-connection-name" className="mb-1 block text-sm font-medium">
                 {t("common:labels.name")}
               </label>
               <input
+                id="s1-connection-name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -705,10 +711,11 @@ export default function SecurityIntegration() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor="s1-management-url" className="mb-1 block text-sm font-medium">
                 {t("securityIntegration.managementURL")}
               </label>
               <input
+                id="s1-management-url"
                 type="url"
                 value={managementUrl}
                 onChange={(e) => setManagementUrl(e.target.value)}
@@ -718,7 +725,7 @@ export default function SecurityIntegration() {
               />
             </div>
             <div className="md:col-span-2">
-              <label className="mb-1 block text-sm font-medium">
+              <label htmlFor="s1-api-token" className="mb-1 block text-sm font-medium">
                 {t("securityIntegration.apiToken")}
                 {integration && (
                   <span className="ml-1 text-xs text-muted-foreground">
@@ -728,6 +735,7 @@ export default function SecurityIntegration() {
               </label>
               <div className="relative">
                 <input
+                  id="s1-api-token"
                   type={showToken ? "text" : "password"}
                   value={apiToken}
                   onChange={(e) => setApiToken(e.target.value)}
@@ -905,6 +913,7 @@ export default function SecurityIntegration() {
       {/* Site → organization mapping (partner scope, once connected) */}
       {isPartnerAdmin && integration && (
         <div
+          ref={mappingRef}
           className="rounded-xl border bg-card p-6 shadow-xs"
           data-testid="s1-mapping"
         >
@@ -979,6 +988,7 @@ export default function SecurityIntegration() {
                 {siteList.pageRows.map((site) => (
                   <tr
                     key={site.s1SiteId}
+                    data-focus-row={site.s1SiteId}
                     className="border-b last:border-0"
                     data-testid={`s1-site-${site.s1SiteId}`}
                   >
@@ -999,28 +1009,16 @@ export default function SecurityIntegration() {
                       {site.agentsCount}
                     </td>
                     <td className="py-3 pr-4">
-                      <select
-                        value={site.mappedOrgId ?? ""}
-                        onChange={(e) =>
-                          mappingMove.ask(asThing(site), e.target.value || null)
-                        }
-                        disabled={!mayChange || mappingMove.busy(site.s1SiteId)}
-                        className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                        data-testid={`s1-site-map-${site.s1SiteId}`}
-                        aria-label={t("mappingMove.field", { name: asThing(site).name })}
-                      >
-                        <option value="">
-                          {t("securityIntegration.selectOrganization")}
-                        </option>
-                        {site.mappedOrgId && !orgOptions.some((org) => org.id === site.mappedOrgId) && (
-                          <option value={site.mappedOrgId}>{site.mappedOrgName ?? site.mappedOrgId}</option>
-                        )}
-                        {orgOptions.map((org) => (
-                          <option key={org.id} value={org.id}>
-                            {org.name}
-                          </option>
-                        ))}
-                      </select>
+                      <MappingOrgField
+                        thing={asThing(site)}
+                        organizations={orgOptions}
+                        placeholder={t("securityIntegration.selectOrganization")}
+                        drafts={mappingDrafts}
+                        mayChange={mayChange}
+                        busy={mappingMove.busy(site.s1SiteId)}
+                        onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
+                        testId={`s1-site-map-${site.s1SiteId}`}
+                      />
                     </td>
                     <td className="py-3">
                       {mappingMove.busy(site.s1SiteId) ? (

@@ -438,6 +438,20 @@
     "pax8Move": "{{name}} est associée à {{from}}. Ses abonnements vont immédiatement à {{to}}. Les liens avec les lignes de contrat de {{from}} restent, mais Breeze n’y enregistre plus de quantités.",
     "pax8Unmap": "{{name}} est associée à {{from}}. Ses abonnements n’appartiennent alors plus à aucune organisation. Les liens avec les lignes de contrat de {{from}} restent, mais Breeze n’y enregistre plus de quantités."
   },
+  "mappingDraft": {
+    "notSaved": "Non enregistré",
+    "discard": "Abandonner",
+    "saveFor": "Enregistrer : {{name}}",
+    "discardFor": "Abandonner : {{name}}",
+    "unmapFor": "Dissocier : {{name}}",
+    "leave": "Une association n’est pas enregistrée. Quitter cette page et l’abandonner ?"
+  },
+  "webhookForm": {
+    "headerKey": "En-tête {{number}} : clé",
+    "headerValue": "En-tête {{number}} : valeur",
+    "removeHeader": "Retirer l’en-tête {{number}}",
+    "removeNamedHeader": "Retirer l’en-tête {{number}} : {{name}}"
+  },
   "huntressIntegration": {
     "disconnect": "Déconnecter",
     "disconnectTitle": "Déconnecter Huntress ?",

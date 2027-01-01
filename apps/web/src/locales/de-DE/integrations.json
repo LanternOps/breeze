@@ -438,6 +438,20 @@
     "pax8Move": "{{name}} ist {{from}} zugeordnet. Die Abonnements gehen sofort an {{to}}. Verknüpfungen mit Vertragspositionen von {{from}} bleiben, aber Breeze erfasst dafür keine Mengen mehr.",
     "pax8Unmap": "{{name}} ist {{from}} zugeordnet. Die Abonnements gehören dann zu keiner Organisation. Verknüpfungen mit Vertragspositionen von {{from}} bleiben, aber Breeze erfasst dafür keine Mengen mehr."
   },
+  "mappingDraft": {
+    "notSaved": "Nicht gespeichert",
+    "discard": "Verwerfen",
+    "saveFor": "Speichern: {{name}}",
+    "discardFor": "Verwerfen: {{name}}",
+    "unmapFor": "Zuordnung aufheben: {{name}}",
+    "leave": "Eine Zuordnung ist nicht gespeichert. Diese Seite verlassen und die Zuordnung verwerfen?"
+  },
+  "webhookForm": {
+    "headerKey": "Header {{number}}: Schlüssel",
+    "headerValue": "Header {{number}}: Wert",
+    "removeHeader": "Header {{number}} entfernen",
+    "removeNamedHeader": "Header {{number}} entfernen: {{name}}"
+  },
   "huntressIntegration": {
     "disconnect": "Trennen",
     "disconnectTitle": "Huntress trennen?",

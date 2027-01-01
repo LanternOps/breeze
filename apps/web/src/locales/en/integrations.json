@@ -417,6 +417,20 @@
     "pax8Move": "{{name}} is mapped to {{from}}. Its subscriptions go to {{to}} right away. Links to contract lines of {{from}} stay, but Breeze no longer records quantities for them.",
     "pax8Unmap": "{{name}} is mapped to {{from}}. Its subscriptions then belong to no organization. Links to contract lines of {{from}} stay, but Breeze no longer records quantities for them."
   },
+  "mappingDraft": {
+    "notSaved": "Not saved",
+    "discard": "Discard",
+    "saveFor": "Save: {{name}}",
+    "discardFor": "Discard: {{name}}",
+    "unmapFor": "Unmap: {{name}}",
+    "leave": "A mapping is not saved. Leave this page and discard it?"
+  },
+  "webhookForm": {
+    "headerKey": "Header {{number}}: key",
+    "headerValue": "Header {{number}}: value",
+    "removeHeader": "Remove header {{number}}",
+    "removeNamedHeader": "Remove header {{number}}: {{name}}"
+  },
   "huntressIntegration": {
     "disconnect": "Disconnect",
     "disconnectTitle": "Disconnect Huntress?",
