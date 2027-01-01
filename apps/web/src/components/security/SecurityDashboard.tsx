@@ -529,7 +529,7 @@ interface DeviceCountsCardProps<K extends string> {
   conditions: CountConditions<K | "notReported">;
   labels: Record<K | "notReported", string>;
   /** The state the bar shows the share of. */
-  covered: K;
+  covered: NoInfer<K>;
   bar: string;
   footer: string;
 }
