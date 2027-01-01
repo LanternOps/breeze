@@ -292,8 +292,8 @@ const CASES: Case[] = [
     ask: () => rowAction('Front desk', 'Revoke'),
     confirm: /revoke/i,
     gone: () => {
-      expect(screen.getByTestId(`deploy-key-state-${ID}`)).toHaveTextContent('Revoked');
-      expect(screen.getByTestId(`deploy-key-state-${KEPT}`)).toHaveTextContent('Active');
+      expect(screen.getAllByTestId(`deploy-key-state-${ID}`)[0]).toHaveTextContent('Revoked');
+      expect(screen.getAllByTestId(`deploy-key-state-${KEPT}`)[0]).toHaveTextContent('Active');
     },
     cannotRead: () => screen.findByTestId('deploy-keys-refresh-error'),
   },

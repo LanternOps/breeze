@@ -107,8 +107,9 @@ describe('the address of the enrollment keys', () => {
 describe('the list of enrollment keys', () => {
   it('offers no order and no search, and says why', async () => {
     await open();
-    expect(screen.queryByRole('button', { name: /^Sort by/ })).toBeNull();
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    for (const head of table().getAllByRole('columnheader')) expect(within(head).queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /sort/i })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
     expect(table().getByRole('columnheader', { name: /^Name/ })).toHaveAttribute('title', 'Always the newest key first: this list cannot be sorted.');
   });
 

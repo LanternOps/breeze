@@ -4,7 +4,6 @@ import { KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../../stores/auth';
 import { ActionError, runAction } from '../../../lib/runAction';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../../shared/Toast';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
@@ -17,25 +16,19 @@ import {
   deployKeyState,
   type DeployKeyListing,
   type DeployKeyRow,
-  type DeployKeyState,
 } from '../../../lib/deployKeyResource';
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
-import HashLink from '../../shared/HashLink';
-import { ENTITY_LINK_CLASS } from '../../shared/EntityLink';
-import { DEPLOY_KEY_NAME_HASH, PARKED_KEY_NAME_HASH } from './deployKeyHash';
+import { SearchBox } from '../../shared/filter/SearchBox';
+import { ObjectList } from '../../shared/list';
+import { DEFAULT_DEPLOY_KEY_COLUMNS, deployKeyColumns, matchesDeployKey } from './deployKeyList';
+import { DEPLOY_KEY_NAME_HASH } from './deployKeyHash';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
 import TechnicianTriageSwitch from './TechnicianTriageSwitch';
 import { deployKeyIneligibleMessage, deployKeyRefusalMessage } from './deployKeyCopy';
 import { suppressStepUpToast, useDeployKeyStepUp } from './useDeployKeyStepUp';
 import '../../../lib/i18n';
-
-const STATE_ROLE: Record<DeployKeyState, 'success' | 'warning' | 'neutral'> = {
-  active: 'success',
-  expired: 'warning',
-  revoked: 'neutral',
-};
 
 interface RevokeResult {
   alreadyRevoked: boolean;
@@ -61,6 +54,11 @@ interface RevokeResult {
  *   revoked again, which re-runs it.
  */
 export default function DeployKeysPanel({ partnerId = null }: { partnerId?: string | null }) {
+  // Another partner starts anew: no key, question or late answer of the one before stays.
+  return <PartnerDeployKeys key={partnerId ?? ''} partnerId={partnerId} />;
+}
+
+function PartnerDeployKeys({ partnerId }: { partnerId: string | null }) {
   const { t } = useTranslation('devices');
   const [onlyName, setOnlyName] = useHashState<string | null>(null, (hash) =>
     parseHashGrammar(hash, ['deploy-keys']).params[DEPLOY_KEY_NAME_HASH]?.join(',') ?? null);
@@ -213,18 +211,20 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
     return items;
   }, [issueBlockedReason, t]);
 
-  const stateLabel = (state: DeployKeyState) => (state === 'active'
-    ? t('deployKeys.state.active')
-    : state === 'expired' ? t('deployKeys.state.expired') : t('deployKeys.state.revoked'));
-
-  const keys = listing?.deployKeys ?? [];
-  // A name that no key has any more narrows nothing.
-  const named = keys.filter((key) => key.name === onlyName);
-  const shownKeys = named.length > 0 ? named : keys;
-  // A waiting device names its key, not the key's id, and a rotated key keeps its
-  // name: the list shows this key's devices only when none wait under a namesake.
-  const canListParked = (key: DeployKeyRow) => key.parkedCount > 0
-    && !keys.some((other) => other.id !== key.id && other.name === key.name && other.parkedCount > 0);
+  const keys = useMemo(() => listing?.deployKeys ?? [], [listing]);
+  // An older server says nothing about it, and then neither does the page.
+  const cut = listing?.hasMore === true;
+  const shownKeys = useMemo(() => {
+    // A name that no key has any more narrows nothing.
+    const named = keys.filter((key) => key.name === onlyName);
+    return named.length > 0 ? named : keys;
+  }, [keys, onlyName]);
+  const columns = useMemo(() => deployKeyColumns(t, {
+    // A waiting device names its key, not the key's id, and a rotated key keeps its name: the list shows
+    // this key's devices only when none wait under a namesake, which a cut list may have left out.
+    canListParked: (key) => !cut && key.parkedCount > 0
+      && !keys.some((other) => other.id !== key.id && other.name === key.name && other.parkedCount > 0),
+  }), [t, keys, cut]);
   const activeCount = useMemo(() => keys.filter((k) => deployKeyState(k) === 'active').length, [keys]);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -360,74 +360,30 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
                 </button>
               </p>
             )}
-            <div className="relative overflow-x-auto rounded-md border">
-              <table className="w-full text-sm" data-testid="deploy-keys-table">
-                <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2">{t('deployKeys.columns.name')}</th>
-                    <th className="px-3 py-2">{t('deployKeys.columns.imageLabel')}</th>
-                    <th className="px-3 py-2">{t('deployKeys.columns.status')}</th>
-                    <th className="px-3 py-2">{t('deployKeys.columns.expires')}</th>
-                    <th className="px-3 py-2 text-right">{t('deployKeys.columns.uses')}</th>
-                    <th className="px-3 py-2 text-right">{t('deployKeys.columns.parked')}</th>
-                    <th className="px-3 py-2">{t('deployKeys.columns.lastUsed')}</th>
-                    <th className="px-3 py-2">{t('deployKeys.columns.sources')}</th>
-                    <th className="px-3 py-2"><span className="sr-only">{t('deployKeys.columns.actions')}</span></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {shownKeys.map((key) => {
-                    const state = deployKeyState(key);
-                    return (
-                      <tr key={key.id} className="hover:bg-muted/40" data-testid={`deploy-key-row-${key.id}`}>
-                        <td className="px-3 py-2 font-medium">
-                          {key.name}
-                          {key.rotatedFromId && (
-                            <span className="block text-xs font-normal text-muted-foreground">{t('deployKeys.rotatedSuccessor')}</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">{key.imageLabel}</td>
-                        <td className="px-3 py-2">
-                          <StatusPill role={STATE_ROLE[state]} label={stateLabel(state)} testId={`deploy-key-state-${key.id}`} />
-                        </td>
-                        <td className="px-3 py-2">{formatDate(key.expiresAt)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums" data-testid={`deploy-key-uses-${key.id}`}>
-                          {`${formatNumber(key.usageCount)} / ${formatNumber(key.maxUsage)}`}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums" data-testid={`deploy-key-parked-${key.id}`}>
-                          {canListParked(key) ? (
-                            <HashLink
-                              hash={`${PARKED_KEY_NAME_HASH}=${encodeURIComponent(key.name)}`}
-                              className={ENTITY_LINK_CLASS}
-                              aria-label={t('deployKeys.showParked', { count: key.parkedCount, name: key.name })}
-                            >
-                              {formatNumber(key.parkedCount)}
-                            </HashLink>
-                          ) : formatNumber(key.parkedCount)}
-                          {` / ${formatNumber(key.maxParked)}`}
-                        </td>
-                        <td className="px-3 py-2">
-                          {key.lastUsedAt ? (
-                            <>
-                              {formatDateTime(key.lastUsedAt)}
-                              {key.lastUsedIp && <span className="block font-mono text-xs text-muted-foreground">{key.lastUsedIp}</span>}
-                            </>
-                          ) : t('deployKeys.neverUsed')}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-xs">
-                          {key.sourceCidrs && key.sourceCidrs.length > 0 ? key.sourceCidrs.join(', ') : (
-                            <span className="font-sans text-muted-foreground">{t('deployKeys.anySource')}</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <ActionMenu label={t('deployKeys.actions.menu', { name: key.name })} items={rowActions(key)} testId={`deploy-key-actions-${key.id}`} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            {cut && (
+              <p className="text-sm text-warning-ink" data-testid="deploy-keys-cut">
+                {t('deployKeys.cut', { shown: formatNumber(keys.length) })}
+              </p>
+            )}
+            <ObjectList<DeployKeyRow, never>
+              listId="deploy-keys"
+              hashPrefix="keys"
+              label={t('deployKeys.title')}
+              object={t('deployKeys.object')}
+              columns={columns}
+              defaultColumns={DEFAULT_DEPLOY_KEY_COLUMNS}
+              source={{ kind: 'static', rows: shownKeys, whole: true, matches: matchesDeployKey }}
+              getRowId={(key) => key.id}
+              getRowLabel={(key) => key.name}
+              rowSelection={false}
+              renderRowActions={(key) => (
+                <ActionMenu label={t('deployKeys.actions.menu', { name: key.name })} items={rowActions(key)} testId={`deploy-key-actions-${key.id}`} />
+              )}
+              toolbar={(list) => (
+                <SearchBox framed value={list.search} onChange={list.setSearch} scope={t('deployKeys.search')} wait={false} className="sm:w-80" testId="deploy-keys-search" />
+              )}
+              testId="deploy-keys"
+            />
             </>
           )}
 
