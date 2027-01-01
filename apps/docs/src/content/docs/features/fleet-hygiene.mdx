@@ -74,5 +74,5 @@ Every remediation run — and every acknowledge/dismiss/reopen — is recorded i
 - Viewing findings requires `devices:read`; acknowledging, dismissing, and reopening require `devices:write`; remediation requires `devices:execute` plus MFA, and `scripts:execute` as well when the fix runs a script.
 
 <Aside type="note">
-Fleet findings are enabled by default. Detection can be turned off for one organization through the API only, by setting `settings.fleet.findings.enabled` to `false` on the organization; the console has no switch for it. The AI assistant can read the findings feed through its `get_fleet_findings` tool, and acknowledge, dismiss, or reopen findings through `manage_fleet_findings`.
+Fleet findings are enabled by default. Detection can be turned off for one organization through the API only, by setting `settings.fleet.findings.enabled` to `false` on the organization; the console has no switch for it. Send the organization's whole `settings` object, because the update replaces it. The AI assistant can read the findings feed through its `get_fleet_findings` tool, and acknowledge, dismiss, or reopen findings through `manage_fleet_findings`.
 </Aside>
