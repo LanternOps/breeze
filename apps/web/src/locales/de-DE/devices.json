@@ -112,7 +112,7 @@
       "unknown": "Unbekannt",
       "provider_api": "Windows-Anbieter-API",
       "w32tm_tokens": "Windows-Zeitstatustoken",
-      "events": "Time-Service-Ereignisse",
+      "events": "Zeitdienst-Ereignisse",
       "unavailable": "Nicht verfügbar",
       "none": "Nicht beigetreten",
       "workplace": "Am Arbeitsplatz registriert",
@@ -300,7 +300,7 @@
   },
   "addDeviceModal": {
     "cli": "CLI",
-    "installer": "Installer",
+    "installer": "Installationsprogramm",
     "macos": "macOS",
     "windows": "Windows",
     "networkErrorPleaseCheckYourConnection": "Netzwerkfehler. Bitte Verbindung prüfen.",
@@ -328,7 +328,7 @@
     "macosZip": "macOS (.zip)",
     "forLinuxUseTheCliCommands": "Für Linux die Registerkarte „CLI-Befehle“ verwenden.",
     "numberOfDevices": "Anzahl der Geräte",
-    "howManyDevicesWillUseThis": "Anzahl der Geräte, die diesen Installer verwenden.",
+    "howManyDevicesWillUseThis": "Anzahl der Geräte, die dieses Installationsprogramm verwenden.",
     "linkExpiresIn": "Link läuft ab in",
     "n1Hour": "1 Stunde",
     "n24Hours": "24 Stunden",
@@ -336,12 +336,12 @@
     "n30Days": "30 Tagen",
     "n90Days": "90 Tagen",
     "n1Year": "1 Jahr",
-    "afterThisWindowTheDownloadedInstaller": "Nach diesem Zeitraum akzeptieren der heruntergeladene Installer und der freigegebene Link keine neuen Registrierungen mehr. Ein heruntergeladener Installer funktioniert höchstens 30 Tage, und jeder Download über den freigegebenen Link enthält ein Token, das bis zu 30 Tage gültig ist. Bereits registrierte Geräte bleiben verbunden.",
+    "afterThisWindowTheDownloadedInstaller": "Nach diesem Zeitraum akzeptieren das heruntergeladene Installationsprogramm und der freigegebene Link keine neuen Registrierungen mehr. Ein heruntergeladenes Installationsprogramm funktioniert höchstens 30 Tage, und jeder Download über den freigegebenen Link enthält ein Token, das bis zu 30 Tage gültig ist. Bereits registrierte Geräte bleiben verbunden.",
     "generatingInstaller": "Installationsprogramm wird generiert...",
     "downloaded": "Heruntergeladen",
     "generatingLink": "Link wird generiert...",
     "generateLink": "Link generieren",
-    "shareThisLinkToDownloadThe": "Diesen Link freigeben, um den Installer von einem beliebigen Computer herunterzuladen:",
+    "shareThisLinkToDownloadThe": "Diesen Link freigeben, um das Installationsprogramm von einem beliebigen Computer herunterzuladen:",
     "copied": "Kopiert",
     "copy": "Kopieren",
     "validFor": "Gültig für",
@@ -351,8 +351,8 @@
     "setUpMfaInYourProfile": "MFA in den Profileinstellungen einrichten",
     "andSignInAgainThenRetry": "und erneut anmelden, anschließend wiederholen.",
     "retry": "Erneut versuchen",
-    "multiFactorAuthenticationIsRequiredTo2": "Zum Generieren von Installern ist eine Multi-Faktor-Authentifizierung erforderlich.",
-    "installerDownloadedRunItOn": "Installer heruntergeladen. Ausführen auf",
+    "multiFactorAuthenticationIsRequiredTo2": "Zum Generieren von Installationsprogrammen ist eine Multi-Faktor-Authentifizierung erforderlich.",
+    "installerDownloadedRunItOn": "Installationsprogramm heruntergeladen. Ausführen auf",
     "theTargetDevice": "dem Zielgerät",
     "toEnroll": ", um es zu registrieren.",
     "installTheBreezeAgentOnYour": "Den Breeze-Agent über die Befehlszeile auf dem Gerät installieren. Dazu das nachfolgende Installationstoken und die Befehle verwenden.",
@@ -408,7 +408,7 @@
     "moving": "Wird verschoben...",
     "toADifferentSite": "an einen anderen Standort.",
     "deviceMovedByOther": "Dieses Gerät wurde von jemand anderem verschoben – laden Sie die Seite neu, um den aktuellen Standort zu sehen",
-    "policyNote": "Durch das Verschieben ändern sich die Konfigurationsrichtlinien, Wartungsfenster, Alarmweiterleitung und Berichte des Standorts, die für {{device}} gelten. Breeze verschiebt es nicht automatisch zurück.",
+    "policyNote": "Durch das Verschieben ändern sich die Konfigurationsrichtlinien, Wartungsfenster, Warnungsweiterleitung und Berichte des Standorts, die für {{device}} gelten. Breeze verschiebt es nicht automatisch zurück.",
     "bulkIntro": "{{count}} ausgewählte Geräte an einen anderen Standort innerhalb von {{org}} verschieben.",
     "bulkIntro_one": "{{count}} ausgewähltes Gerät an einen anderen Standort innerhalb von {{org}} verschieben.",
     "bulkIntro_other": "{{count}} ausgewählte Geräte an einen anderen Standort innerhalb von {{org}} verschieben.",
@@ -422,8 +422,8 @@
     "moveDevices": "{{count}} Geräte verschieben",
     "moveDevices_one": "{{count}} Gerät verschieben",
     "moveDevices_other": "{{count}} Geräte verschieben",
-    "bulkPolicyNote": "Durch das Verschieben ändern sich die Konfigurationsrichtlinien, Wartungsfenster, Alarmweiterleitung und Berichte des Standorts, die für diese Geräte gelten. Breeze verschiebt sie nicht automatisch zurück.",
-    "failedToMoveDevices": "Geräte konnten nicht verschoben werden",
+    "bulkPolicyNote": "Durch das Verschieben ändern sich die Konfigurationsrichtlinien, Wartungsfenster, Warnungsweiterleitung und Berichte des Standorts, die für diese Geräte gelten. Breeze verschiebt sie nicht automatisch zurück.",
+    "failedToMoveDevices": "Geräte konnten nicht verschoben werden. Versuchen Sie es erneut.",
     "moveDevice": "Gerät verschieben"
   },
   "deviceActions": {
@@ -472,7 +472,7 @@
       },
       "lock": {
         "title": "Gerät sperren",
-        "message": "Den Bildschirm von {{hostname}} sperren? Die angemeldete Person muss ihr Kennwort erneut eingeben. Es wird nichts geschlossen.",
+        "message": "Den Bildschirm von {{hostname}} sperren? Die angemeldete Person muss ihr Passwort erneut eingeben. Es wird nichts geschlossen.",
         "messageOffline": "{{hostname}} ist nicht online. Das Gerät wird nur gesperrt, wenn es innerhalb von {{minutes}} Minuten wieder verbunden ist; danach verfällt die Sperre und wird nie ausgeführt.",
         "confirm": "Sperren"
       },
@@ -505,17 +505,17 @@
       },
       "permanentDelete": {
         "title": "{{hostname}} endgültig löschen?",
-        "message": "Damit wird der gesamte Verlauf dieses Geräts gelöscht — Tickets, Alarme, Patch- und Backup-Datensätze. Dies kann nicht rückgängig gemacht werden.",
+        "message": "Damit wird der gesamte Verlauf dieses Geräts gelöscht — Tickets, Warnungen, Patch- und Sicherungsdatensätze. Dies kann nicht rückgängig gemacht werden.",
         "confirm": "Endgültig löschen"
       },
       "clearSessions": {
         "title": "Sitzungen beenden",
-        "message": "Ihre eigenen hängengebliebenen Remote-Sitzungen für {{hostname}} beenden? Dadurch werden von Ihnen gestartete Verbindungsversuche beendet, die nie abgeschlossen wurden. Sitzungen anderer Benutzer und bestehende Verbindungen sind nicht betroffen.",
+        "message": "Ihre eigenen hängengebliebenen Remotesitzungen für {{hostname}} beenden? Dadurch werden von Ihnen gestartete Verbindungsversuche beendet, die nie abgeschlossen wurden. Sitzungen anderer Benutzer und bestehende Verbindungen sind nicht betroffen.",
         "confirm": "Sitzungen beenden"
       },
       "installHomebrew": {
         "title": "Homebrew installieren",
-        "message": "Installiert Homebrew auf {{hostname}} als der aktuell angemeldete Benutzer mit einer fest gepinnten, per Prüfsumme verifizierten Kopie des offiziellen Installationsprogramms. Erfordert eine Konsolensitzung mit Administratorrechten und eine aktive oder kennwortlose sudo-Berechtigung; andernfalls schlägt die Installation fehl und der Fehler wird zurückgemeldet.",
+        "message": "Installiert Homebrew auf {{hostname}} als der aktuell angemeldete Benutzer mit einer fest gepinnten, per Prüfsumme verifizierten Kopie des offiziellen Installationsprogramms. Erfordert eine Konsolensitzung mit Administratorrechten und eine aktive oder passwortlose sudo-Berechtigung; andernfalls schlägt die Installation fehl und der Fehler wird zurückgemeldet.",
         "confirm": "Homebrew installieren"
       },
       "restartAgent": {
@@ -533,7 +533,7 @@
       },
       "deleteManual": {
         "title": "{{hostname}} löschen?",
-        "message": "Dadurch wird dieser manuelle Asset dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.",
+        "message": "Dadurch wird dieses manuelle Asset dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.",
         "confirm": "Löschen"
       }
     },
@@ -558,7 +558,7 @@
     "rebootQueuedLabel": "Neu starten, sobald online",
     "rebootQueuedHint": "{{reason}}. Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
     "rebootQuarantinedHint": "{{reason}}. Der Neustart wird in die Warteschlange gestellt und läuft erst, wenn jemand das Gerät genehmigt hat und es sich wieder meldet.",
-    "remoteTools": "Remote-Tools",
+    "remoteTools": "Remotetools",
     "reRunAgentInventoryCollectorsSo": "Bestandsdaten jetzt neu erfassen",
     "refresh": "Aktualisieren",
     "forceRebootNow": "Jetzt erzwungen neu starten",
@@ -578,7 +578,7 @@
   },
   "deviceActivityFeed": {
     "activity": "Aktivität",
-    "view": "Ansicht →",
+    "view": "Anzeigen →",
     "couldnTLoadActivity": "Aktivität konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "noRecentActionsOnThisDevice": "Keine aktuellen Aktionen auf diesem Gerät.",
@@ -596,13 +596,13 @@
     "trigger": {
       "manual": "Manuelle Auslösung",
       "schedule": "Zeitplan",
-      "sweep_finding": "Prüfbefund",
+      "sweep_finding": "Sweep-Befund",
       "alert": "Warnung",
-      "monitor": "Überwachung",
+      "monitor": "Monitor",
       "fleet_finding": "Flottenbefund",
       "policy": "Richtlinie",
       "automation": "Automatisierung",
-      "ticket": "Supportanfrage",
+      "ticket": "Ticket",
       "anomaly": "Anomalie",
       "api": "API-Aufruf",
       "wisp_assessment": "Wisp-Prüfung"
@@ -613,13 +613,13 @@
     "anySeverity": "Jeder Schweregrad",
     "severityNotAllowed": "Der Link fragt nach einem Schweregrad. Ihre Rolle kann nicht nach Schweregrad filtern, daher werden alle angezeigt.",
     "suppressedNotAllowed": "Der Link fragt nach unterdrückten Warnungen. Ihre Rolle kann nicht nach diesem Status filtern, daher werden alle außer den verworfenen angezeigt.",
-    "failedToFetchAlertHistory": "Der Alarmverlauf konnte nicht abgerufen werden",
+    "failedToFetchAlertHistory": "Der Warnungsverlauf konnte nicht abgerufen werden",
     "from": "Von",
-    "loadingAlertHistory": "Benachrichtigungsverlauf wird geladen...",
+    "loadingAlertHistory": "Warnungsverlauf wird geladen...",
     "newestShown": "Die neuesten {{count}} Warnungen werden angezeigt. Es gibt weitere.",
     "noneMatch": "Keine Warnung dieses Geräts entspricht dem Filter.",
     "retry": "Erneut versuchen",
-    "alertHistory": "Alarmverlauf",
+    "alertHistory": "Warnungsverlauf",
     "showMore": "Mehr anzeigen",
     "statusFilter": "Status",
     "to": "Bis",
@@ -633,12 +633,12 @@
   "deviceAnomaliesPanel": {
     "all": "alle",
     "open": "offen",
-    "failedToLoadMetricAnomalies": "Messwertanomalien konnten nicht geladen werden",
+    "failedToLoadMetricAnomalies": "Metrikanomalien konnten nicht geladen werden",
     "failedToLoadShadowModelComparison": "Der Vergleich des Schattenmodells konnte nicht geladen werden",
-    "anomalyDismissed": "Anomalie abgewiesen",
-    "anomalyPromoted": "Anomalie gefördert",
-    "anomalyResolved": "Anomalie behoben",
-    "anomalyPromotedButNoAlertLink": "Die Anomalie wurde beworben, aber es wurde kein Warnungslink zurückgegeben",
+    "anomalyDismissed": "Anomalie verworfen",
+    "anomalyPromoted": "Anomalie hochgestuft",
+    "anomalyResolved": "Anomalie gelöst",
+    "anomalyPromotedButNoAlertLink": "Die Anomalie wurde hochgestuft, aber es wurde kein Link zur Warnung zurückgegeben",
     "v1ShadowComparison": "v1 Shadow-Vergleich",
     "shadowModelDisabledForThisOrganization": "Das Schattenmodell ist für diese Organisation deaktiviert.",
     "retry": "Erneut versuchen",
@@ -648,16 +648,16 @@
     "v1Only": "Nur v1",
     "v0Only": "Nur v0",
     "overlapRate": "Überlappungsrate",
-    "metricAnomalies": "Metrische Anomalien",
+    "metricAnomalies": "Metrikanomalien",
     "anomalyDetectionIsDisabledForThis": "Die Anomalieerkennung ist für diese Organisation deaktiviert.",
     "anomalyDetectionDisabled": "Anomalieerkennung deaktiviert",
-    "anomalyDetectionDisabledHint": "Aktiviere sie in den <orgLink>Organisationseinstellungen</orgLink> → KI.",
+    "anomalyDetectionDisabledHint": "Aktivieren Sie sie in den <orgLink>Organisationseinstellungen</orgLink> → KI.",
     "showingTheLinkedAnomalyAndRecent": "Zeigt die verknüpfte Anomalie und den aktuellen Anomalieverlauf an",
     "openSignalsDetectedFromMetricRollups": "Aus Metrik-Rollups erkannte offene Signale",
     "refreshAnomalies": "Anomalien aktualisieren",
     "anomalyPromotedToAlert": "Anomalie wurde zur Warnung hochgestuft",
     "on": "auf",
-    "openAlert": "Alarm öffnen",
+    "openAlert": "Warnung öffnen",
     "linkedAnomalyNotFound": "Verknüpfte Anomalie nicht gefunden",
     "noOpenAnomalies": "Keine offenen Anomalien",
     "noRecentlyClosedAnomalies": "In den letzten 7 Tagen wurden keine Anomalien geschlossen",
@@ -678,11 +678,11 @@
     "showRecentlyClosed": "Kürzlich geschlossene anzeigen",
     "couldNotUpdateEpisode": "Anomalie konnte nicht aktualisiert werden",
     "episodeDismissed": "7 Tage lang verworfen",
-    "episodeResolved": "Anomalie behoben",
-    "episodePromoted": "Anomalie zu Alarm hochgestuft",
+    "episodeResolved": "Anomalie gelöst",
+    "episodePromoted": "Anomalie zur Warnung hochgestuft",
     "snoozeStopped": "Stummschaltung beendet",
     "dismissFor7Days": "7 Tage verwerfen",
-    "promoteToAlert": "Zu Alarm hochstufen",
+    "promoteToAlert": "Zur Warnung hochstufen",
     "stopSnoozing": "Stummschaltung beenden",
     "ongoingSince": "Andauernd seit {{when}}",
     "recurrenceNth": "{{nth}} Mal in 7 Tagen",
@@ -694,7 +694,7 @@
       "expiredNoData": "abgelaufen: keine Daten für diese Metrik",
       "expiredOfflineSince": "abgelaufen: Gerät nicht gesehen seit {{when}}",
       "detectionOff": "geschlossen: Erkennung deaktiviert",
-      "user": "aufgelöst",
+      "user": "gelöst",
       "userDismissed": "verworfen",
       "snoozed": "stummgeschaltet"
     },
@@ -723,7 +723,7 @@
     "viewContracts": "Verträge anzeigen",
     "notBillable": {
       "decommissioned": "Nicht abgerechnet — dieses Gerät ist stillgelegt",
-      "ephemeral": "Nicht abgerechnet — dieses Gerät ist ein temporäres Support-Sitzungsgerät",
+      "ephemeral": "Nicht abgerechnet — dieses Gerät ist ein temporäres Supportsitzungsgerät",
       "not_billable": "Nicht abgerechnet — dieses Gerät ist derzeit nicht abrechenbar"
     },
     "error": {
@@ -753,14 +753,14 @@
     "avgBootTime": "Durchschnittliche Startzeit",
     "fastestBoot": "Schnellster Boot",
     "slowestBoot": "Langsamster Boot",
-    "bootsTracked": "Stiefel verfolgt",
+    "bootsTracked": "Erfasste Starts",
     "bootTimeTrend": "Boot-Zeit-Trend",
     "startupItemsLatestBoot": "Startelemente (neuester Start)",
     "name": "Name",
     "type": "Typ",
     "status": "Status",
     "cpuTime": "CPU-Zeit",
-    "diskIO": "Festplatten-E/A",
+    "diskIO": "Datenträger-E/A",
     "impact": "Auswirkungen",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
@@ -768,14 +768,14 @@
     "timestamp": "Zeitstempel",
     "totalTime": "Gesamtzeit",
     "osLoader": "Betriebssystem-Loader",
-    "desktopReady": "Bereit für den Desktop",
+    "desktopReady": "Desktop bereit",
     "startupItems": "Startelemente",
     "top": "Top",
-    "startupItemsByImpact": "Startelemente nach Impact",
+    "startupItemsByImpact": "Startelemente nach Auswirkungen",
     "msCpu": "ms CPU"
   },
   "deviceCard": {
-    "remoteTerminal": "Remote-Terminal",
+    "remoteTerminal": "Remoteterminal",
     "runScript": "Skript ausführen",
     "reboot": "Neu starten",
     "editDetails": "Details bearbeiten",
@@ -815,30 +815,30 @@
     "fetchingComparisonData": "Vergleichsdaten werden abgerufen...",
     "specsAtAGlance": "Spezifikationen auf einen Blick",
     "sideBySideHardwareAndAgent": "Parallele Hardware- und Agentendetails.",
-    "spec": "Spez",
+    "spec": "Spezifikation",
     "os": "Betriebssystem",
-    "disk": "Festplatte",
+    "disk": "Datenträger",
     "agentVersion": "Agent-Version",
-    "softwareDiff": "Software-Unterschied",
-    "commonPackagesAndSoftwareUniqueTo": "Gemeinsame Pakete und Software, die für jedes Gerät einzigartig sind.",
-    "commonApps": "gängige Apps",
+    "softwareDiff": "Softwareunterschiede",
+    "commonPackagesAndSoftwareUniqueTo": "Gemeinsame Pakete und Software, die nur auf einem der Geräte vorhanden ist.",
+    "commonApps": "gemeinsame Apps",
     "commonSoftware": "Gemeinsame Software",
-    "noSharedSoftwareDetected": "Keine freigegebene Software erkannt.",
-    "uniqueTo": "Einzigartig für",
-    "noUniqueSoftware": "Keine einzigartige Software.",
+    "noSharedSoftwareDetected": "Keine gemeinsame Software erkannt.",
+    "uniqueTo": "Nur auf",
+    "noUniqueSoftware": "Keine nur hier vorhandene Software.",
     "patchStatusComparison": "Vergleich des Patch-Status",
     "patchesTracked": "Patches verfolgt",
     "patch": "Patch",
     "noPatchDataAvailable": "Keine Patch-Daten verfügbar.",
     "pending2": "Ausstehend",
     "performanceComparison": "Leistungsvergleich",
-    "compareCpuRamAndDiskUtilization": "Vergleichen Sie CPU-, RAM- und Festplattenauslastungstrends.",
+    "compareCpuRamAndDiskUtilization": "Vergleichen Sie die Auslastungstrends von CPU, RAM und Datenträgern.",
     "noPerformanceDataAvailable": "Keine Leistungsdaten verfügbar.",
     "selectAtLeastTwoDevicesTo3": "Wählen Sie mindestens zwei Geräte aus, um auf Vergleichsdetails zuzugreifen.",
     "sharePrompt": "Kopieren Sie diesen Link, um den Vergleich zu teilen:",
-    "removeDevice": "Entfernen Sie {{hostname}}",
+    "removeDevice": "{{hostname}} entfernen",
     "readyToCompare": "Bereit zum Vergleich von {{count}} Geräten.",
-    "readyToCompare_one": "Bereit zum Vergleich von {{count}} Geräten.",
+    "readyToCompare_one": "Bereit zum Vergleich von {{count}} Gerät.",
     "readyToCompare_other": "Bereit zum Vergleich von {{count}} Geräten.",
     "deviceCount": "{{count}} Geräte",
     "deviceCount_one": "{{count}} Gerät",
@@ -859,7 +859,7 @@
     "labels": {
       "cpu": "CPU",
       "ram": "RAM",
-      "disk": "Festplatte",
+      "disk": "Datenträger",
       "organization": "Organisation"
     },
     "csv": {
@@ -867,8 +867,8 @@
       "item": "Element",
       "specs": "Spezifikationen",
       "software": "Software",
-      "common": "Gewöhnlich",
-      "uniqueToDevice": "Einzigartig für {{hostname}}",
+      "common": "Gemeinsam",
+      "uniqueToDevice": "Nur auf {{hostname}}",
       "patches": "Patches",
       "filename": "Gerätevergleich-{{timestamp}}.csv",
       "performance": "Leistung"
@@ -893,14 +893,14 @@
     "dataStartsLater": "{{hostname}}: Die verfügbaren Daten beginnen am {{time}}, also nach dem Anfang dieses Zeitraums."
   },
   "deviceComplianceTab": {
-    "failedToLoadComplianceStatus": "Der Konformitätsstatus konnte nicht geladen werden",
-    "loadingComplianceStatus": "Konformitätsstatus wird geladen...",
+    "failedToLoadComplianceStatus": "Der Compliance-Status konnte nicht geladen werden",
+    "loadingComplianceStatus": "Compliance-Status wird geladen...",
     "retry": "Erneut versuchen",
-    "configurationPolicyCompliance": "Einhaltung der Konfigurationsrichtlinien",
+    "configurationPolicyCompliance": "Compliance mit Konfigurationsrichtlinien",
     "failing": "Nicht bestanden",
     "refresh": "Aktualisieren",
-    "howThisDeviceFaresAcrossEvery": "Wie dieses Gerät bei allen ihm zugewiesenen Konfigurationsrichtlinien-Konformitätsregeln abschneidet.",
-    "check": "Überprüfen",
+    "howThisDeviceFaresAcrossEvery": "Wie dieses Gerät bei allen ihm zugewiesenen Compliance-Regeln der Konfigurationsrichtlinien abschneidet.",
+    "check": "Prüfung",
     "policy": "Richtlinie",
     "policyNotNamed": "Die Richtlinie dieser Prüfung konnte hier nicht benannt werden.",
     "status": "Status",
@@ -943,23 +943,23 @@
     "linkedProfiles": "Verknüpfte Profile",
     "multiBootOsProfilesLinkedTo": "Mit diesem Computer verknüpfte Multi-Boot-Betriebssystemprofile",
     "performance": "Leistung",
-    "cpuRamAndDiskUsageOver": "CPU, RAM und Festplattennutzung im Laufe der Zeit",
+    "cpuRamAndDiskUsageOver": "CPU-, RAM- und Datenträgernutzung im Zeitverlauf",
     "alerts": "Warnungen",
-    "alertHistoryForThisDevice": "Alarmverlauf für dieses Gerät",
+    "alertHistoryForThisDevice": "Warnungsverlauf für dieses Gerät",
     "anomalies": "Anomalien",
-    "metricAnomalySignalsForThisDevice": "Metrische Anomaliesignale für dieses Gerät",
+    "metricAnomalySignalsForThisDevice": "Anomaliesignale zu Metriken dieses Geräts",
     "tickets": "Tickets",
     "ticketsLinkedToThisDevice": "Mit diesem Gerät verknüpfte Tickets",
     "eventLog": "Ereignisprotokoll",
     "windowsMacosSystemEventLogs": "Windows-/macOS-Systemereignisprotokolle",
     "monitoring": "Überwachung",
-    "serviceProcessWatchResultsFromConfiguration": "Ergebnisse der Service-/Prozessüberwachung aus Konfigurationsrichtlinien",
+    "serviceProcessWatchResultsFromConfiguration": "Ergebnisse der Dienst-/Prozessüberwachung aus Konfigurationsrichtlinien",
     "compliance": "Compliance",
-    "perDeviceConfigurationPolicyComplianceResults": "Ergebnisse zur Einhaltung der Konfigurationsrichtlinien pro Gerät",
+    "perDeviceConfigurationPolicyComplianceResults": "Ergebnisse zur Compliance mit Konfigurationsrichtlinien pro Gerät",
     "hardware": "Hardware",
     "software": "Software",
     "patches": "Patches",
-    "osUpdateAndPatchStatus": "Betriebssystem-Update und Patch-Status",
+    "osUpdateAndPatchStatus": "Betriebssystem-Update- und Patch-Status",
     "vulnerabilities": "Schwachstellen",
     "cvesDetectedOnThisDevice": "Auf diesem Gerät erkannte CVEs",
     "peripherals": "Peripheriegeräte",
@@ -969,10 +969,10 @@
     "management": "Management",
     "agentSettingsAndDeviceManagement": "Agenteneinstellungen und Geräteverwaltung",
     "config": "Angewendete Richtlinien",
-    "resolvedConfigurationFromAllAssignedPolicies": "Konfiguration aller zugewiesenen Richtlinien behoben",
+    "resolvedConfigurationFromAllAssignedPolicies": "Aus allen zugewiesenen Richtlinien ermittelte Konfiguration",
     "security": "Sicherheit",
-    "playbooks": "Spielbücher",
-    "automatedRemediationPlaybookRuns": "Automatisierte Korrektur-Playbook-Ausführungen",
+    "playbooks": "Playbooks",
+    "automatedRemediationPlaybookRuns": "Automatisierte Ausführungen von Behebungs-Playbooks",
     "activities": "Aktivitäten",
     "auditLogForThisDevice": "Audit-Protokoll für dieses Gerät",
     "connections": "Verbindungen",
@@ -982,13 +982,13 @@
     "changeHistory": "Änderungsverlauf",
     "changeHistoryTitle": "Erfasste Konfigurations- und Inventaränderungen für dieses Gerät",
     "diskCleanup": "Datenträgerbereinigung",
-    "diskUsageAnalysisAndCleanup": "Analyse und Bereinigung der Festplattennutzung",
-    "bootPerf": "Startleistung",
+    "diskUsageAnalysisAndCleanup": "Analyse und Bereinigung der Datenträgernutzung",
+    "bootPerf": "Boot-Leistung",
     "systemRestore": "Systemwiederherstellung",
     "startupTimeAndBootProcessAnalysis": "Analyse der Startzeit und des Bootvorgangs",
     "backup": "Sicherung",
-    "backupStatusJobsSnapshotsAndVerification": "Sicherungsstatus, Jobs, Snapshots und Überprüfung",
-    "theOsReportsAPendingReboot": "Das Betriebssystem meldet einen ausstehenden Neustart (Markierungen für Windows-Registrierung/Linux-Neustart erforderlich).",
+    "backupStatusJobsSnapshotsAndVerification": "Sicherungsstatus, Aufträge, Snapshots und Verifizierung",
+    "theOsReportsAPendingReboot": "Das Betriebssystem meldet einen ausstehenden Neustart (Windows-Registrierung bzw. „reboot-required“-Markierung unter Linux).",
     "rebootPending": "Neustart steht aus",
     "backupRunning": "Sicherung läuft",
     "backupRunningTooltip": "Auf diesem Gerät läuft eine Sicherung. Den Fortschritt sehen Sie auf der Registerkarte „Sicherung“.",
@@ -1041,9 +1041,9 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Das Gerät konnte nicht isoliert werden",
     "failedToRemoveIsolation": "Die Isolierung konnte nicht entfernt werden",
-    "endpointProtectionEdr": "Endpunktschutz (EDR)",
+    "endpointProtectionEdr": "Endpoint-Schutz (EDR)",
     "isolateDevice": "Gerät isolieren",
-    "removeIsolation": "Isolation entfernen",
+    "removeIsolation": "Isolierung aufheben",
     "s1StatusUnknown": "SentinelOne-Isolierung für dieses Gerät konnte nicht geprüft werden",
     "sentineloneThreats": "SentinelOne-Bedrohungen",
     "loading": "Wird geladen…",
@@ -1054,10 +1054,10 @@
     "promoteToIncident": "Zum Vorfall hochstufen",
     "huntressIncidents": "Huntress-Vorfälle",
     "noHuntressIncidentsForThisDevice": "Keine Huntress-Vorfälle für dieses Gerät.",
-    "reported": "Berichtet:",
+    "reported": "Gemeldet:",
     "isolateThisDevice": "Dieses Gerät isolieren?",
-    "removeIsolation2": "Isolation entfernen?",
-    "sentineloneWillCutTheDeviceOff": "SentinelOne trennt das Gerät vom Netzwerk, bis Sie die Isolierung aufheben. Aktive Sitzungen werden gelöscht.",
+    "removeIsolation2": "Isolierung aufheben?",
+    "sentineloneWillCutTheDeviceOff": "SentinelOne trennt das Gerät vom Netzwerk, bis Sie die Isolierung aufheben. Aktive Sitzungen werden getrennt.",
     "sentineloneWillRestoreThisDeviceS": "SentinelOne stellt die Netzwerkkonnektivität dieses Geräts wieder her.",
     "cancel": "Abbrechen",
     "isolate": "Isolieren",
@@ -1071,7 +1071,7 @@
     "retry": "Erneut versuchen",
     "noConfigurationPolicies": "Keine Konfigurationsrichtlinien",
     "noConfigurationPoliciesAreCurrentlyAssigned": "Diesem Gerät sind derzeit keine Konfigurationsrichtlinien zugewiesen. Weisen Sie Richtlinien über die Seite „Konfigurationsrichtlinien“ zu.",
-    "goToConfigPolicies": "Gehen Sie zu Konfigurationsrichtlinien",
+    "goToConfigPolicies": "Zu den Konfigurationsrichtlinien",
     "viewBreezeDefaults": "Breeze-Standardeinstellungen anzeigen",
     "effectiveConfiguration": "Effektive Konfiguration",
     "refresh": "Aktualisieren",
@@ -1107,9 +1107,9 @@
       "restrictedBy": "{{feature}} wird eingeschränkt durch",
       "throughGroup": "über die Gruppe „<group/>“.",
       "explain": "Die Gruppe richtet sich nach Angaben, die das Gerät selbst meldet, daher kann diese Richtlinie Einstellungen nur verschärfen. Das Gerät erhält jeweils den strengeren Wert:",
-      "promptUnreadable": "Die Einstellungen für die Sitzungsabfrage konnten nicht gelesen werden. Fernsitzungen starten erst, wenn die Richtlinie erneut gespeichert wird.",
+      "promptUnreadable": "Die Einstellungen für die Sitzungsabfrage konnten nicht gelesen werden. Remotesitzungen starten erst, wenn die Richtlinie erneut gespeichert wird.",
       "restrictionUnreadable": "Die Einstellungen der einschränkenden Richtlinie konnten nicht gelesen werden. Das Gerät erhält während der Isolierung keine zusätzlichen Ziele.",
-      "remoteRestrictionUnreadable": "Die Einstellungen der einschränkenden Richtlinie konnten nicht gelesen werden. Alle Fernzugriffsfunktionen sind für dieses Gerät deaktiviert, bis die Richtlinie erneut gespeichert wird.",
+      "remoteRestrictionUnreadable": "Die Einstellungen der einschränkenden Richtlinie konnten nicht gelesen werden. Alle Remotefunktionen sind für dieses Gerät deaktiviert, bis die Richtlinie erneut gespeichert wird.",
       "value": {
         "minutes": "{{value}} Min.",
         "hours": "{{value}} Std.",
@@ -1121,7 +1121,7 @@
       "settings": {
         "webrtcDesktop": "Remotedesktop",
         "vncRelay": "VNC-Relay",
-        "remoteTools": "Remote-Tools",
+        "remoteTools": "Remotetools",
         "enableProxy": "Netzwerk-Proxy",
         "clipboardHostToViewer": "Zwischenablage vom Gerät",
         "clipboardViewerToHost": "Zwischenablage zum Gerät",
@@ -1154,9 +1154,9 @@
         "name": "Nur Name",
         "generic": "Generisch"
       },
-      "peripheralExplainAdmission": "Das Gerät ist noch nicht in diese Gruppe aufgenommen. Bis dahin gilt die Richtlinie der Gruppe nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
+      "peripheralExplainAdmission": "Das Gerät ist noch nicht für diese Gruppe freigegeben. Bis dahin gilt die Richtlinie der Gruppe nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
       "peripheralExplain": "Diese Gruppe wird nicht verwendet, um etwas auf ihren Geräten auszuführen. Ihre Richtlinie gilt daher nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
-      "afterAdmission": "Sobald das Gerät in die Gruppe aufgenommen ist, gilt diese Richtlinie vollständig.",
+      "afterAdmission": "Sobald das Gerät für die Gruppe freigegeben ist, gilt diese Richtlinie vollständig.",
       "peripheralRule": "{{action}}, aus <policy/>",
       "peripheralFromRestriction": "strenger, daher gilt die Richtlinie der Gruppe",
       "peripheralNoRule": "Für keine Geräteklasse gibt es eine Regel, daher sind Peripheriegeräte erlaubt.",
@@ -1270,7 +1270,7 @@
       "configureSettings": "Einstellungen setzen",
       "agents": "Agenten",
       "pollIntervalMinutes": "Abfrageintervall (Minuten)",
-      "diskHealthIntervalMinutes": "Intervall Festplattenzustand (Minuten)",
+      "diskHealthIntervalMinutes": "Intervall Datenträgerzustand (Minuten)",
       "enforceNtp": "NTP erzwingen",
       "ntpServers": "NTP-Server",
       "dockerEnabled": "Docker aktiviert",
@@ -1325,7 +1325,7 @@
     "noActivitiesMatchTheCurrentFilters": "Keine Aktivitäten entsprechen den aktuellen Filtern.",
     "action": "Aktion",
     "result": "Ergebnis",
-    "actor": "Schauspieler",
+    "actor": "Akteur",
     "email": "E-Mail",
     "timestamp": "Zeitstempel",
     "resourceType": "Ressourcentyp",
@@ -1341,7 +1341,7 @@
   },
   "systemCleanupPanel": {
     "title": "Systembereinigung",
-    "description": "Integrierte Wartungswerkzeuge, die Speicher freigeben, den die Dateiprüfung nicht sieht. Schätzungen können vom tatsächlich freigegebenen Speicherplatz abweichen.",
+    "description": "Integrierte Wartungstools, die Speicher freigeben, den die Dateiprüfung nicht sieht. Schätzungen können vom tatsächlich freigegebenen Speicherplatz abweichen.",
     "checkActions": "Verfügbare Aktionen prüfen",
     "checking": "Wird geprüft…",
     "run": "Auswahl ausführen",
@@ -1375,12 +1375,12 @@
       "busy": "nicht gestartet – Gerät war beschäftigt",
       "not_started": "nicht gestartet – Zeitbudget aufgebraucht"
     },
-    "runInProgress": "Auf diesem Gerät läuft bereits eine Systembereinigung. Warten Sie, bis sie beendet ist.",
+    "runInProgress": "Auf diesem Gerät läuft bereits eine Systembereinigung. Warten Sie, bis sie beendet ist, und versuchen Sie es dann erneut.",
     "consequence": {
       "removes_driver_rollback": "Dieses Gerät kann die entfernten Treiber danach nicht mehr auf ihre vorherigen Versionen zurücksetzen.",
       "removes_packages": "Nicht mehr benötigte Pakete werden deinstalliert.",
       "removes_os_rollback": "Dieses Gerät kann danach nicht mehr zur vorherigen Windows-Version zurückkehren.",
-      "removes_recovery_points": "Lokale Snapshots werden gelöscht. Ohne angeschlossene Time-Machine-Festplatte hat dieses Gerät keine weiteren Wiederherstellungspunkte."
+      "removes_recovery_points": "Lokale Snapshots werden gelöscht. Ohne angeschlossenen Time-Machine-Datenträger hat dieses Gerät keine weiteren Wiederherstellungspunkte."
     },
     "confirmMessage_one": "{{count}} Aktion wird auf diesem Gerät ausgeführt. Sie kann bis zu 90 Minuten dauern und lässt sich nicht rückgängig machen.",
     "confirmMessage_other": "{{count}} Aktionen werden auf diesem Gerät ausgeführt. Einige dauern bis zu 90 Minuten und lassen sich nicht rückgängig machen."
@@ -1392,16 +1392,16 @@
     "errorAgentUpdateRequired": "Aktualisieren Sie den Agenten auf Version {{minAgentVersion}} oder neuer, um die Bereinigung auszuführen.",
     "errorCleanupRunRequired": "Führen Sie vor der Bereinigung eine Bereinigungsvorschau aus.",
     "errorVolumeRequired": "Wählen Sie vor der Bereinigung ein Volume aus.",
-    "volumes": "Datenträger",
-    "volumesLoading": "Datenträger werden geladen...",
-    "volumesEmpty": "Für dieses Gerät wurden keine scanbaren Datenträger gemeldet.",
-    "failedToFetchVolumes": "Datenträger konnten nicht abgerufen werden",
+    "volumes": "Volumes",
+    "volumesLoading": "Volumes werden geladen...",
+    "volumesEmpty": "Für dieses Gerät wurden keine scanbaren Volumes gemeldet.",
+    "failedToFetchVolumes": "Volumes konnten nicht abgerufen werden",
     "volumeOsBadge": "OS",
     "volumeUsedOfTotal": "{{used}} von {{total}} belegt",
     "volumeCapacityUnknown": "Kapazität unbekannt",
     "volumeNeverScanned": "Nie gescannt",
     "volumeLastScanned": "Gescannt {{when}}",
-    "volumeSelectAria": "Datenträger {{mountPoint}} auswählen",
+    "volumeSelectAria": "Volume {{mountPoint}} auswählen",
     "scanCommandNotFound": "Der Scanbefehl wurde nicht gefunden",
     "scanCommandNotQueued": "Der Scanbefehl wurde nicht eingereiht",
     "scanStillRunning": "Der Scan des Dateisystems läuft noch. Klicken Sie in Kürze auf „Aktualisieren“.",
@@ -1419,37 +1419,37 @@
     "openFileManager": "Dateimanager öffnen",
     "scanRunning": "Scan läuft ({{status}})",
     "partialScanResult": "Teilweises Scanergebnis",
-    "noFilesystemSnapshotYetRunAnalyze": "Noch kein Snapshot für diesen Datenträger. Führen Sie „Jetzt analysieren“ aus.",
+    "noFilesystemSnapshotYetRunAnalyze": "Noch kein Snapshot für dieses Volume. Führen Sie „Jetzt analysieren“ aus.",
     "lastScan": "Letzter Scan",
     "trigger": "Auslöser",
     "threshold": "Schwelle",
-    "onDemand": "Auf Anfrage",
-    "runMode": "Run-Modus",
+    "onDemand": "Bei Bedarf",
+    "runMode": "Ausführungsmodus",
     "incremental": "Inkrementell",
     "baseline": "Baseline",
     "scanPath": "Scanpfad",
     "scannedDataInPath": "Gescannte Daten (im Pfad)",
-    "cleanupCandidates": "Aufräumkandidaten",
+    "cleanupCandidates": "Bereinigungskandidaten",
     "scanSummary": "Scan-Zusammenfassung",
     "filesScanned": "Dateien gescannt",
     "directoriesScanned": "Verzeichnisse durchsucht",
     "maxDepthReached": "Maximale Tiefe erreicht",
-    "permissionDenials": "Verweigerung der Erlaubnis",
+    "permissionDenials": "Verweigerte Zugriffe",
     "collectedSignals": "Gesammelte Signale",
     "oldDownloads": "Alte Downloads",
-    "unrotatedLogs": "Nicht gedrehte Protokolle",
+    "unrotatedLogs": "Nicht rotierte Protokolle",
     "trashSize": "Papierkorbgröße",
-    "duplicateGroups": "Doppelte Gruppen",
+    "duplicateGroups": "Duplikatgruppen",
     "scanErrors": "Scanfehler",
     "recentThresholdTriggers": "Aktuelle Schwellenwertauslöser",
     "noRecentThresholdTriggeredScans": "Keine aktuellen durch Schwellenwerte ausgelösten Scans.",
     "largestFiles": "Größte Dateien",
     "noFileDataAvailable": "Keine Dateidaten verfügbar.",
     "largestDirectories": "Größte Verzeichnisse",
-    "indicatesLowerBoundSizeFromPartial": "gibt die untere Grenzgröße aus der teilweisen Durchquerung an.",
+    "indicatesLowerBoundSizeFromPartial": "gibt die Mindestgröße aus einem unvollständigen Durchlauf an.",
     "noDirectoryDataAvailable": "Keine Verzeichnisdaten verfügbar.",
     "latestCleanupPreview": "Neueste Bereinigungsvorschau",
-    "estimatedRecovery": "Geschätzte Erholung",
+    "estimatedRecovery": "Geschätzter Platzgewinn",
     "candidateCount": "Anzahl der Kandidaten",
     "byCategory": "Nach Kategorie",
     "noSafeCleanupCategoriesFound": "Keine sicheren Bereinigungskategorien gefunden.",
@@ -1486,8 +1486,8 @@
     "resultRejected": "Abgelehnt",
     "resultSkippedBudget": "Nicht erreicht (Zeitlimit)",
     "resultFailures": "Fehler",
-    "tempAccumulation": "Temporäre Ansammlung",
-    "noTempAccumulationData": "Keine Daten zu temporären Ansammlungen.",
+    "tempAccumulation": "Ansammlung temporärer Dateien",
+    "noTempAccumulationData": "Keine Daten zur Ansammlung temporärer Dateien.",
     "historyTitle": "Bereinigungsverlauf",
     "historyEmpty": "Noch keine Bereinigungsläufe erfasst.",
     "historyLoadMore": "Mehr laden",
@@ -1536,7 +1536,7 @@
     },
     "viewDevices": "Geräte anzeigen",
     "failedToFetchDeviceGroups": "Gerätegruppen konnten nicht abgerufen werden",
-    "windows": "Fenster",
+    "windows": "Windows",
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "Die Gerätegruppe konnte nicht gespeichert werden",
@@ -1603,8 +1603,8 @@
     "applyPolicy": "Konfigurationsrichtlinie anwenden",
     "clearSelection": "Auswahl aufheben",
     "noDeviceGroupsYetCreateOne": "Noch keine Gerätegruppen. Erstellen Sie eine, um mit der Organisation von Geräten zu beginnen.",
-    "createYourFirstGroup": "Erstellen Sie Ihre erste Gruppe",
-    "selectAllGroups": "Wählen Sie alle Gruppen aus",
+    "createYourFirstGroup": "Erste Gruppe erstellen",
+    "selectAllGroups": "Alle Gruppen auswählen",
     "selectGroup": "Gruppe {{name}} auswählen",
     "search": {
       "scope": "Gruppen nach Name suchen",
@@ -1633,7 +1633,7 @@
     "defineMembershipRulesOrManuallyAssign": "Definieren Sie Mitgliedschaftsregeln oder weisen Sie Geräte manuell zu.",
     "updateTheGroupNameRulesAnd": "Aktualisieren Sie den Gruppennamen, die Regeln und die Zuweisungen.",
     "groupName": "Gruppenname",
-    "eGProductionLinux": "z.B. Produktions-Linux",
+    "eGProductionLinux": "z. B. Produktions-Linux",
     "groupType": "Gruppentyp",
     "autoMembershipFilter": "Automatischer Mitgliedschaftsfilter",
     "devicesMatchingTheseConditionsWillAutomatically": "Geräte, die diese Bedingungen erfüllen, werden automatisch der Gruppe beitreten.",
@@ -1670,7 +1670,7 @@
       "choicesFailed": "Die Konfigurationsrichtlinien konnten nicht geladen werden",
       "noneActive": "Es gibt keine aktive Konfigurationsrichtlinie, die angewendet werden kann."
     },
-    "selectAPolicy": "Wählen Sie eine Konfigurationsrichtlinie aus",
+    "selectAPolicy": "Konfigurationsrichtlinie auswählen",
     "applying": "Wird angewendet...",
     "ownerFilterAll": "Alle Gruppen",
     "ownerFilterOrganization": "Organisationsgruppen",
@@ -1721,20 +1721,20 @@
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Das Abrufen des Hardwareinventars ist fehlgeschlagen",
     "notReported": "Nicht gemeldet",
-    "loadingHardwareInventory": "Hardware-Inventar wird geladen...",
+    "loadingHardwareInventory": "Hardwareinventar wird geladen...",
     "retry": "Erneut versuchen",
     "coresNotReported": "Kerne nicht gemeldet",
     "memory": "Arbeitsspeicher",
     "totalInstalledRam": "Installierter RAM gesamt",
     "storage": "Speicher",
-    "totalDiskCapacity": "Gesamte Festplattenkapazität",
-    "diskDrives": "Festplatten",
+    "totalDiskCapacity": "Gesamte Datenträgerkapazität",
+    "diskDrives": "Datenträger",
     "drive": "Laufwerk",
     "size": "Größe",
     "used": "Verwendet",
     "usedPercent": "Belegt %",
     "health": "Zustand",
-    "noDiskInventoryReported": "Kein Festplatteninventar gemeldet.",
+    "noDiskInventoryReported": "Kein Datenträgerinventar gemeldet.",
     "networkAdapters": "Netzwerkadapter",
     "noNetworkAdaptersReported": "Keine Netzwerkadapter gemeldet.",
     "speedNotReported": "Geschwindigkeit nicht gemeldet",
@@ -1764,7 +1764,7 @@
   },
   "deviceInfoTab": {
     "updateStuck": "Das Agent-Update auf {{target}} scheint festzuhängen: {{attempts}} Versuche seit {{since}}, und das Gerät ist noch auf seiner alten Version. Der Updater versucht es bei jedem Heartbeat erneut; prüfen Sie die Agent-Protokolle oder das Gerät selbst, falls es keine sendet.",
-    "updateOfferWithheld": "Update-Angebote werden für dieses Gerät zurückgehalten (seit {{since}}): Es lässt sich nicht bestätigen, dass der Agent-Build die von diesem Server bereitgestellte Edition akzeptiert, daher bleibt er auf seiner aktuellen Version. Stellen Sie ihn mit einem Installer der bereitgestellten Edition oder einem Agent-Release wieder her, das seine Edition meldet.",
+    "updateOfferWithheld": "Update-Angebote werden für dieses Gerät zurückgehalten (seit {{since}}): Es lässt sich nicht bestätigen, dass der Agent-Build die von diesem Server bereitgestellte Edition akzeptiert, daher bleibt er auf seiner aktuellen Version. Stellen Sie ihn mit einem Installationsprogramm der bereitgestellten Edition oder einem Agent-Release wieder her, das seine Edition meldet.",
     "updateOfferWithheldOs": "Agent-Updates für dieses Gerät sind angehalten (seit {{since}}): Die macOS-Version liegt unter dem Minimum, das die aktuelle Agent-Version erfordert, daher bleibt es auf der installierten Agent-Version. Aktualisieren Sie macOS, um die Agent-Updates fortzusetzen.",
     "updateOfferWithheldOsUnknown": "Agent-Updates für dieses Gerät sind angehalten (seit {{since}}): Die macOS-Version konnte nicht ermittelt werden, und die aktuelle Agent-Version erfordert eine macOS-Mindestversion. Das Gerät bleibt daher auf der installierten Agent-Version, bis es seine macOS-Version meldet.",
     "helperInstallIssue": {
@@ -1822,7 +1822,7 @@
     },
     "plaintextServerConnection": {
       "title": "Die Verbindung des Agents ist nicht verschlüsselt",
-      "message": "Dieser Agent verbindet sich über einfaches http:// (einen unverschlüsselten WebSocket) mit dem Server. Jeder auf dem Netzwerkpfad zwischen Gerät und Server kann den Datenverkehr einschließlich der Zugangsdaten des Agents mitlesen und verändern. Ändern Sie die server_url des Agents auf die https://-Adresse des Servers.",
+      "message": "Dieser Agent verbindet sich über einfaches http:// (einen unverschlüsselten WebSocket) mit dem Server. Jeder auf dem Netzwerkpfad zwischen Gerät und Server kann den Datenverkehr einschließlich der Anmeldedaten des Agents mitlesen und verändern. Ändern Sie die server_url des Agents auf die https://-Adresse des Servers.",
       "howToFix": "So beheben Sie das Problem"
     },
     "logShipping": {
@@ -1904,9 +1904,9 @@
     "cpuModel": "CPU-Modell",
     "coresThreads": "Kerne / Threads",
     "ramTotal": "RAM gesamt",
-    "diskTotal": "Festplattenspeicher gesamt",
+    "diskTotal": "Datenträgerkapazität gesamt",
     "motherboard": "Hauptplatine",
-    "biosVersion": "BIOS Version",
+    "biosVersion": "BIOS-Version",
     "power": "Stromversorgung",
     "batteryCharge": "Batterieladung",
     "chargingState": "Ladezustand",
@@ -1914,13 +1914,13 @@
     "acPluggedIn": "Wechselstrom (angeschlossen)",
     "battery": "Batterie",
     "timeRemaining": "Verbleibende Zeit",
-    "timeToFull": "Zeit bis zur Vollendung",
+    "timeToFull": "Zeit bis zur vollen Ladung",
     "lastReported": "Zuletzt gemeldet",
     "vpn": "VPN",
     "interface": "Schnittstelle",
     "vpnIpv4": "VPN IPv4",
     "vpnIpv6": "VPN IPv6",
-    "vpnDnsName": "VPN DNS Name",
+    "vpnDnsName": "VPN-DNS-Name",
     "vpnState": "Zustand",
     "vpnConnected": "Verbunden",
     "vpnDisconnected": "Getrennt",
@@ -1933,7 +1933,7 @@
     "status": "Status",
     "lastSeen": "Zuletzt gesehen",
     "enrolled": "Registriert",
-    "systemUptime": "Systemverfügbarkeit",
+    "systemUptime": "Systemlaufzeit",
     "loggedInUser": "Angemeldeter Benutzer",
     "desktopAccess": "Desktop-Zugriff",
     "mode": "Modus",
@@ -1943,13 +1943,13 @@
     "notReady": "Nicht bereit",
     "remoteDesktopPermission": "Remotedesktopberechtigung",
     "unknown": "Unbekannt",
-    "granted": "Zugegeben",
+    "granted": "Erteilt",
     "missing": "Fehlt",
     "reason": "Grund",
     "lastChecked": "Zuletzt geprüft",
     "reasonLoginWindow": "Anmeldefenster (macOS)",
     "loginWindowReachabilityIsOnlyAdvertised": "Die Erreichbarkeit des Anmeldefensters wird nur für verwaltete Installationen mit bereitgestelltem Desktop-Helper angekündigt.",
-    "theNativeLoginWindowDesktopPath": "Der native Desktop-Pfad im Anmeldefenster ist hinter der Berechtigungsgenehmigung von Apple geschützt.",
+    "theNativeLoginWindowDesktopPath": "Der native Desktop-Pfad im Anmeldefenster setzt eine Genehmigung der Berechtigung (Entitlement) durch Apple voraus.",
     "theNativeLoginWindowDesktopPath2": "Der native Desktop-Pfad für das Anmeldefenster ist auf diesem Gerät noch nicht bereit.",
     "tags": "Tags",
     "customFields": "Benutzerdefinierte Felder",
@@ -1988,7 +1988,7 @@
     "ipAssignmentHistory": "IP-Zuweisungsverlauf",
     "refresh": "Aktualisieren",
     "searchIpInterfaceGatewayDns": "Nach IP, Schnittstelle, Gateway oder DNS suchen...",
-    "allAssignments": "Alle Aufgaben",
+    "allAssignments": "Alle Zuweisungen",
     "allInterfaces": "Alle Schnittstellen",
     "allIpTypes": "Alle IP-Typen",
     "ipv4": "IPv4",
@@ -2000,7 +2000,7 @@
     "interface": "Schnittstelle",
     "ipAddress": "IP-Adresse",
     "type": "Typ",
-    "assignment": "Aufgabe",
+    "assignment": "Zuweisung",
     "firstSeen": "Zum ersten Mal gesehen",
     "lastSeen": "Zuletzt gesehen",
     "status": "Status",
@@ -2013,22 +2013,22 @@
     "first": "Zuerst",
     "page": "Seite",
     "last": "Zuletzt",
-    "showingTheMostRecent": "Zeigt das Neueste an",
-    "assignmentsNarrowFiltersToInspectSpecific": "Aufgaben. Enge Filter zur Überprüfung bestimmter Bereiche."
+    "showingTheMostRecent": "Angezeigt werden die neuesten",
+    "assignmentsNarrowFiltersToInspectSpecific": "Zuweisungen. Grenzen Sie die Filter ein, um bestimmte Bereiche zu prüfen."
   },
   "deviceLinkedProfilesTab": {
-    "loadingLinkedProfiles": "Verlinkte Profile werden geladen…",
+    "loadingLinkedProfiles": "Verknüpfte Profile werden geladen…",
     "youDonTHaveAccessTo": "Sie haben keinen Zugriff auf die verknüpften Profile dieses Geräts.",
     "couldNotLoadLinkedProfiles": "Verknüpfte Profile konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "notPartOfALinkedGroup": "Nicht Teil einer verknüpften Gruppe",
     "multiBootMachinesRunASeparate": "Multi-Boot-Maschinen führen pro Betriebssystem einen separaten Breeze-Agenten aus, sodass dieselbe Hardware als mehrere Geräte angezeigt wird. Wählen Sie dieses Gerät und seine anderen Startprofile in der Geräteliste aus und wählen Sie dann",
-    "linkAsMultiBoot": "Link als Multiboot",
-    "toGroupThemWhenOnlyOne": "um sie zu gruppieren. Wenn nur ein Profil online ist, werden die erwarteten Offline-Geschwister als kleine Streifen darunter in der Geräteliste angezeigt – jedes Gerät bleibt ein vollständig verwalteter Endpunkt mit seinem eigenen Inventar und Verlauf.",
+    "linkAsMultiBoot": "Als Multi-Boot verknüpfen",
+    "toGroupThemWhenOnlyOne": "um sie zu gruppieren. Wenn nur ein Profil online ist, werden die übrigen, erwartungsgemäß offline befindlichen Profile in der Geräteliste als schmale Zeilen darunter angezeigt – jedes Gerät bleibt ein vollständig verwalteter Endpunkt mit seinem eigenen Inventar und Verlauf.",
     "profiles": "Profile",
     "guests_one": "{{count}} Gast",
     "guests_other": "{{count}} Gäste",
-    "unlinkThisDevice": "Heben Sie die Verknüpfung dieses Geräts auf",
+    "unlinkThisDevice": "Verknüpfung dieses Geräts aufheben",
     "removeLink": "Verknüpfung entfernen",
     "vmHostTitle": "VM-Host + Gäste",
     "multibootTitle": "Verknüpfte Boot-Profile",
@@ -2075,7 +2075,7 @@
     }
   },
   "deviceList": {
-    "diskUsage": "Festplattenbelegung",
+    "diskUsage": "Datenträgerbelegung",
     "osDiskUsageUnavailable": "Der Agent hat das Systemlaufwerk noch nicht erkannt.",
     "agentOnlyBulkAction": "Gilt nur für Agent-Geräte",
     "eligibleOfSelected": "{{count}} von {{total}}",
@@ -2096,7 +2096,7 @@
       "productSku": "Produktnummer",
       "hardwareModel": "Modell",
       "assetTag": "Asset-Tag",
-      "location": "Standort",
+      "location": "Ort",
       "source": "Quelle"
     },
     "statuses": {
@@ -2127,19 +2127,19 @@
     },
     "text": "—",
     "nA": "k. A.",
-    "improving": "Verbesserung",
+    "improving": "Verbessert sich",
     "stable": "Stabil",
-    "degrading": "Erniedrigend",
+    "degrading": "Verschlechtert sich",
     "pluggedInAc": "Angeschlossen (Wechselstrom)",
     "onBatteryPower": "Im Batteriebetrieb",
-    "networkDiscoveredDevice": "Vom Netzwerk erkanntes Gerät",
+    "networkDiscoveredDevice": "Im Netzwerk erkanntes Gerät",
     "agentManagedEndpoint": "Vom Agenten verwalteter Endpunkt",
     "network": "Netzwerk",
     "agent": "Agent",
     "yes": "Ja",
     "no": "Nein",
-    "agentSilent": "Agent still ·",
-    "theOsReportsAPendingReboot": "Das Betriebssystem meldet einen ausstehenden Neustart (Markierungen für Windows-Registrierung/Linux-Neustart erforderlich).",
+    "agentSilent": "Agent meldet sich nicht ·",
+    "theOsReportsAPendingReboot": "Das Betriebssystem meldet einen ausstehenden Neustart (Windows-Registrierung bzw. „reboot-required“-Markierung unter Linux).",
     "rebootPending": "Neustart steht aus",
     "text2": "+",
     "advancedFilterFailed": "Filter konnte nicht geladen werden – es werden keine Geräte angezeigt",
@@ -2147,13 +2147,13 @@
     "vpnClientRunning": "Client läuft",
     "on": "auf",
     "view": "Ansicht",
-    "remoteTerminal": "Remote-Terminal",
+    "remoteTerminal": "Remoteterminal",
     "reboot": "Neu starten",
     "editDetails": "Details bearbeiten",
     "agentV": "Agent v",
     "possibleDuplicate": "Mögliches Duplikat",
     "possibleDuplicateTitle": "Dieses Gerät ersetzt möglicherweise einen früheren Eintrag mit demselben Hostnamen. Zum Prüfen öffnen.",
-    "manualAsset": "Manueller Asset",
+    "manualAsset": "Manuelles Asset",
     "manual": "Manuell",
     "editManualAsset": "{{name}} bearbeiten",
     "deleteManualAsset": "{{name}} löschen",
@@ -2181,8 +2181,8 @@
     "controlPlaneBlockLastKnownTooltip": "Zuletzt gemeldet: {{time}}; das Gerät hat sich seitdem nicht gemeldet.",
     "agentVersionRelation": {
       "equalTooltip": "Entspricht der effektiven Version {{version}}",
-      "aheadTooltip": "Vor dem Pin {{version}}",
-      "behindTooltip": "Hinter dem Pin {{version}}"
+      "aheadTooltip": "Neuer als die festgelegte Version {{version}}",
+      "behindTooltip": "Älter als die festgelegte Version {{version}}"
     },
     "attention": {
       "alerts": {
@@ -2219,9 +2219,9 @@
     "allCategories": "Alle Kategorien",
     "source": "Quelle",
     "eGMicrosoftWindowsSecurityAuditing": "z. B. Microsoft-Windows-Security-Auditing",
-    "eGComAppleOpendirectoryd": "z.B. com.apple.opendirectoryd",
-    "eGSshd": "z.B. sshd",
-    "eGSourceName": "z.B. Quellenname",
+    "eGComAppleOpendirectoryd": "z. B. com.apple.opendirectoryd",
+    "eGSshd": "z. B. sshd",
+    "eGSourceName": "z. B. Quellenname",
     "startDate": "Startdatum",
     "endDate": "Enddatum",
     "deviceLogs": "Geräteprotokolle",
@@ -2241,7 +2241,7 @@
     "identityDirectoryStatus": "Identität und Verzeichnisstatus",
     "refresh": "Aktualisieren",
     "azureAdEntraIdJoined": "Mit Azure AD / Entra ID verbunden",
-    "domainJoined": "Domain beigetreten",
+    "domainJoined": "Domäne beigetreten",
     "workplaceJoined": "Arbeitsplatz beigetreten",
     "domain": "Domäne:",
     "tenantId": "Mandanten-ID:",
@@ -2253,10 +2253,10 @@
     "detectedManagementTools": "Erkannte Verwaltungstools",
     "tool": "Tool",
     "s": "s",
-    "detectedAcross": "quer erkannt",
-    "categor": "Kategorie",
-    "ies": "ies",
-    "y": "j",
+    "detectedAcross": "erkannt in",
+    "categor": "Kategori",
+    "ies": "en",
+    "y": "e",
     "noManagementToolsDetectedOnThis": "Auf diesem Gerät wurden keine Verwaltungstools erkannt.",
     "scanWarnings": "Scan-Warnungen",
     "lastScanned": "Zuletzt gescannt:",
@@ -2268,12 +2268,12 @@
     }
   },
   "deviceMetricsChart": {
-    "failedToLoadMetrics": "Die Messwerte konnten nicht geladen werden",
+    "failedToLoadMetrics": "Die Metriken konnten nicht geladen werden",
     "tryAgain": "Erneut versuchen",
     "performance": "Leistung",
-    "performanceMetrics": "Leistungskennzahlen",
+    "performanceMetrics": "Leistungsmetriken",
     "realTimeSystemResourceUtilization": "Systemressourcenauslastung in Echtzeit",
-    "disk": "Festplatte",
+    "disk": "Datenträger",
     "current": "aktuell"
   },
   "deviceMonitoringTab": {
@@ -2286,7 +2286,7 @@
       "error": "Fehler",
       "notFound": "Nicht gefunden",
       "running": "Wird ausgeführt",
-      "stopped": "Gestoppt"
+      "stopped": "Beendet"
     },
     "table": {
       "cpu": "CPU",
@@ -2297,7 +2297,7 @@
       "status": "Status",
       "type": "Typ"
     },
-    "title": "Service- und Prozessüberwachung",
+    "title": "Dienst- und Prozessüberwachung",
     "assignPolicy": "Konfigurationsrichtlinie zuweisen"
   },
   "deviceNetworkConnections": {
@@ -2346,15 +2346,15 @@
       "hideExcluded": "Ausgeschlossene ausblenden",
       "description": "Scans und Installationen für dieses Gerät einreihen",
       "installOsPatches": "Ausstehende Betriebssystem-Patches installieren ({{count}})",
-      "installThirdPartyPatches": "Installieren Sie Patches von Drittanbietern ({{count}})",
+      "installThirdPartyPatches": "Patches von Drittanbietern installieren ({{count}})",
       "lastScan": "Letzter Scan: {{label}}",
       "managePatches": "Patches verwalten",
       "managedByPolicy": "Verwaltet durch Richtlinie:",
-      "pendingApprovalCount": "({{count}} bis zur Genehmigung)",
+      "pendingApprovalCount": "({{count}} mit ausstehender Genehmigung)",
       "polling": "Abfrage läuft...",
       "refreshPatchData": "Patchdaten aktualisieren",
       "runOsPatchScan": "Betriebssystem-Patch-Scan ausführen",
-      "runThirdPartyScan": "Führen Sie einen Drittanbieter-Scan durch",
+      "runThirdPartyScan": "Drittanbieter-Scan ausführen",
       "title": "Patch-Steuerelemente"
     },
     "copy": {
@@ -2368,10 +2368,10 @@
       },
       "macos": {
         "installedNativeEmpty": "Es wurden keine Apple-Updates gemeldet.",
-        "installedNativePrimaryColumn": "Aktualisieren",
+        "installedNativePrimaryColumn": "Update",
         "installedNativeTitle": "Installierte Apple-Updates",
         "pendingNativeEmpty": "Keine ausstehenden Apple-Updates.",
-        "pendingNativePrimaryColumn": "Aktualisieren",
+        "pendingNativePrimaryColumn": "Update",
         "pendingNativeTitle": "Ausstehende Apple-Updates",
         "pendingThirdPartyEmpty": "Keine ausstehenden Paketaktualisierungen.",
         "pendingThirdPartyPrimaryColumn": "Paket",
@@ -2387,16 +2387,16 @@
       },
       "windows": {
         "installedNativeEmpty": "Es wurden keine Windows-Updates gemeldet.",
-        "installedNativePrimaryColumn": "Aktualisieren",
+        "installedNativePrimaryColumn": "Update",
         "installedNativeTitle": "Installierte Updates von Windows Update",
         "pendingNativeEmpty": "Keine ausstehenden Windows-Updates.",
-        "pendingNativePrimaryColumn": "Aktualisieren",
+        "pendingNativePrimaryColumn": "Update",
         "pendingNativeTitle": "Ausstehende Updates von Windows Update"
       }
     },
     "installPatchNotApprovedTitle": "Diese Organisation hat {{name}} nicht genehmigt. Genehmigen Sie den Patch vor der Installation.",
     "installPatchUserScopeTitle": "{{name}} ist im Profil des angemeldeten Benutzers installiert. Benutzerbezogene Apps können noch nicht aus dem Systemkontext gepatcht werden.",
-    "installPatchTitle": "Installieren Sie {{name}}",
+    "installPatchTitle": "{{name}} installieren",
     "loading": "Patch-Status wird geladen...",
     "notDownloadedTitle": "Noch nicht heruntergeladen – die Installation dauert länger",
     "notices": {
@@ -2410,7 +2410,7 @@
       "installStatusUnavailable": "Der Installationsstatus konnte nicht geprüft werden, da die Patch-Liste nicht geladen wurde. Aktualisieren Sie die Seite, um den aktuellen Status zu sehen.",
       "installingPolling": "Patches werden installiert... Updates werden abgefragt.",
       "noPendingForLabel": "Für {{label}} sind keine ausstehenden Patches verfügbar.",
-      "pendingApprovalSuffix": "(Einige Patches müssen möglicherweise noch genehmigt werden – genehmigen Sie sie zuerst oder aktualisieren Sie sie)",
+      "pendingApprovalSuffix": " (einige Patches müssen möglicherweise noch genehmigt werden – genehmigen Sie sie zuerst oder aktualisieren Sie die Ansicht)",
       "queueFailed": "{{label}} konnte nicht in die Warteschlange gestellt werden",
       "queued": "{{label}} in der Warteschlange",
       "queuedDetail": "{{label}} in der Warteschlange{{commandSuffix}}{{dispatchSuffix}}{{jobSuffix}}.",
@@ -2423,7 +2423,7 @@
     "thirdPartyScanFailed": "Drittanbieter-Scan fehlgeschlagen: {{reason}}",
     "rebootRequired": "Neustart erforderlich",
     "table": {
-      "approval": "Zustimmung",
+      "approval": "Genehmigung",
       "category": "Kategorie",
       "installed": "Installiert",
       "kb": "KB",
@@ -2451,7 +2451,7 @@
       "deferredUntil": "Automatische Genehmigung am {{date}}",
       "deferredUntilTitle": "Der Update-Ring {{ring}} hält neue Patches für sein Zurückstellungsfenster zurück. Dieser wird am {{date}} genehmigt und mit dem nächsten geplanten Patch-Lauf danach installiert.",
       "excluded": "Durch Richtlinie ausgeschlossen",
-      "managedByVendorUpdates": "Von Hersteller-Updates verwaltet",
+      "managedByVendorUpdates": "Durch Herstellerupdates verwaltet",
       "managedByVendorUpdatesTitle": "Das Update-Tool des Herstellers liefert dies auf diesem Gerät, daher überspringen geplante Patch-Läufe es.",
       "excludedSourceTitle": "Die Quellen der Patch-Richtlinie umfassen diesen Patch nicht, daher überspringen geplante Patch-Läufe ihn.",
       "excludedCategoryTitle": "Der Update-Ring {{ring}} schließt die Kategorie dieses Patches aus, daher überspringen geplante Patch-Läufe ihn.",
@@ -2459,7 +2459,7 @@
       "excludedHeldVersionTitle": "Diese Version ist gesperrt, daher überspringen geplante Installationen sie, bis die Sperre abläuft oder aufgehoben wird.",
       "excludedRingReferenceTitle": "Zurückgehalten: Die Patch-Richtlinie dieses Geräts verweist auf einen Update-Ring, der nicht mehr existiert oder für diesen Partner nicht verfügbar ist. Korrigieren Sie den Update-Ring der Richtlinie, um das Patchen fortzusetzen.",
       "excludedUserScopeTitle": "Nicht installierbar: Es handelt sich um eine Installation pro Benutzer, die Breeze noch nicht anwenden kann, daher installiert kein Patch-Lauf sie.",
-      "excludedFeatureUpdateTitle": "Update-Ring {{ring}} blockiert diese Windows-Funktionsversion (oder heftet Geräte an eine andere an), daher überspringen geplante Patch-Läufe sie.",
+      "excludedFeatureUpdateTitle": "Update-Ring {{ring}} blockiert diese Windows-Funktionsversion (oder legt Geräte auf eine andere fest), daher überspringen geplante Patch-Läufe sie.",
       "excludedDeclinedTitle": "Abgelehnt: Dieser Patch wurde ausdrücklich abgelehnt, daher installiert ihn die automatische Genehmigung des Rings nicht. Genehmigen Sie ihn erneut, um ihn zuzulassen.",
       "pending": "Genehmigung ausstehend",
       "needsApprovalRingTitle": "Der Update-Ring {{ring}} genehmigt diesen Patch nicht automatisch. Genehmigen Sie ihn manuell, um ihn zu installieren.",
@@ -2474,9 +2474,9 @@
       "held": "Gesperrt",
       "heldUntil": "Gesperrt bis {{date}}",
       "decisionDeferredUntil": "Zurückgestellt bis {{date}}",
-      "decisionDeferredUntilTitle": "Jemand hat diesen Patch zurückgestellt. Vor dem {{date}} installiert ihn kein geplanter Lauf; danach gelten wieder die Regeln des Updaterings.",
+      "decisionDeferredUntilTitle": "Jemand hat diesen Patch zurückgestellt. Vor dem {{date}} installiert ihn kein geplanter Lauf; danach gelten wieder die Regeln des Update-Rings.",
       "decisionDeferredNoDate": "Zurückgestellt, bis jemand entscheidet",
-      "decisionDeferredNoDateTitle": "Jemand hat diesen Patch ohne Datum zurückgestellt; geplante Läufe überspringen ihn, bis er freigegeben oder abgelehnt wird.",
+      "decisionDeferredNoDateTitle": "Jemand hat diesen Patch ohne Datum zurückgestellt; geplante Läufe überspringen ihn, bis er genehmigt oder abgelehnt wird.",
       "advisory": "Breeze-Hinweis",
       "advisoryUntil": "Breeze-Hinweis bis {{date}}",
       "excludedAdvisoryTitle": "Breeze rät von dieser Version ab, daher überspringen geplante Installationen sie, bis der Hinweis abläuft oder die Version freigegeben wird.",
@@ -2507,11 +2507,11 @@
     }
   },
   "devicePerformanceGraphs": {
-    "description": "CPU, RAM, Festplattennutzung und Netzwerkbandbreite im Zeitverlauf",
-    "diskActivity": "Festplattenaktivität",
+    "description": "CPU, RAM, Datenträgernutzung und Netzwerkbandbreite im Zeitverlauf",
+    "diskActivity": "Datenträgeraktivität",
     "latest": {
       "cpu": "CPU",
-      "disk": "Festplatte",
+      "disk": "Datenträger",
       "download": "Herunterladen",
       "ram": "RAM",
       "readOps": "Lesevorgänge",
@@ -2522,7 +2522,7 @@
     "loadError": "Die Leistungsdaten konnten nicht geladen werden.",
     "metrics": {
       "cpu": "CPU",
-      "disk": "Festplatte",
+      "disk": "Datenträger",
       "download": "Herunterladen",
       "ram": "Arbeitsspeicher",
       "readThroughput": "Lesedurchsatz",
@@ -2582,7 +2582,7 @@
   },
   "devicePeripheralsTab": {
     "actions": {
-      "alert": "Alarm",
+      "alert": "Warnung",
       "allow": "Zulassen",
       "block": "Blockieren",
       "read_only": "Nur lesen"
@@ -2590,7 +2590,7 @@
     "activePolicies": "Aktive Richtlinien",
     "emptyEvents": "Keine Peripherieereignisse auf diesem Gerät in den letzten 24 Stunden.",
     "eventsLoadFailed": "Die Peripherieereignisse konnten nicht geladen werden",
-    "emptyPolicies": "Keine aktiven Randpolitiken.",
+    "emptyPolicies": "Keine aktiven Peripherierichtlinien.",
     "policiesLoadFailed": "Die Peripherierichtlinien konnten nicht geladen werden",
     "eventTypes": {
       "blocked": "Blockiert",
@@ -2603,7 +2603,7 @@
     "newestShown": "Die neuesten {{shown}} von {{count}} Ereignissen werden angezeigt.",
     "summary": {
       "activePolicies": "Aktive Richtlinien",
-      "blocked24h": "Gesperrt (24h)",
+      "blocked24h": "Blockiert (24h)",
       "connected24h": "Verbunden (24h)",
       "events24h": "Ereignisse (24h)"
     },
@@ -2612,12 +2612,12 @@
       "deviceClass": "Geräteklasse",
       "event": "Ereignis",
       "name": "Name",
-      "occurredAt": "Geschehen um",
+      "occurredAt": "Aufgetreten am",
       "product": "Produkt",
       "serial": "Seriennummer",
       "target": "Ziel",
       "type": "Typ",
-      "vendor": "Anbieter"
+      "vendor": "Hersteller"
     },
     "targets": {
       "organization": "Organisation",
@@ -2641,7 +2641,7 @@
       "pending": "Ausstehend",
       "rolledBack": "Zurückgerollt",
       "running": "Wird ausgeführt",
-      "waiting": "Warten"
+      "waiting": "Wartet"
     },
     "stepStatus": {
       "completed": "Abgeschlossen",
@@ -2651,20 +2651,20 @@
       "skipped": "Übersprungen"
     },
     "steps": "Schritte",
-    "title": "Playbook-Geschichte",
+    "title": "Playbook-Verlauf",
     "triggeredBy": "Ausgelöst durch: {{user}}",
     "unknownPlaybook": "Unbekanntes Playbook"
   },
   "deviceReliabilityPanel": {
-    "askAi": "Fragen Sie KI nach Zuverlässigkeit",
+    "askAi": "KI zur Zuverlässigkeit befragen",
     "atRisk": "Gefährdet",
     "atRiskTooltip": "Wird angezeigt, wenn der Zuverlässigkeitswert ≤ 70 ist.",
-    "atRiskTooltipWithDrag": "Wird angezeigt, wenn der Zuverlässigkeitswert ≤ 70 ist. Größter Widerstand: {{drag}}.",
-    "biggestDrag": "Größter Widerstand",
+    "atRiskTooltipWithDrag": "Wird angezeigt, wenn der Zuverlässigkeitswert ≤ 70 ist. Größter Abzug: {{drag}}.",
+    "biggestDrag": "Größter Abzug",
     "biggestDragTooltip": "Für diesen Gerätetyp wird die Betriebszeit nicht bewertet (Workstations werden standardmäßig in den Ruhezustand versetzt und neu gestartet), daher wird stattdessen der Faktor angezeigt, der die meisten Punkte kostet. {{label}}: Zustand {{score}}/100, {{weight}} % der Punktzahl.",
     "details": "Details",
     "disabled": "Die Zuverlässigkeitsbewertung ist für diese Organisation deaktiviert.",
-    "distinctEvents": "Einzelne Ereignisse aus dem Jahr {{window}}.",
+    "distinctEvents": "Einzelne Ereignisse aus den {{window}}.",
     "empty": "Noch keine Zuverlässigkeitsdaten",
     "errors": {
       "loadDetail": "Zuverlässigkeitsdetails konnten nicht geladen werden",
@@ -2672,7 +2672,7 @@
       "malformedDetail": "Die Antwort auf die Zuverlässigkeitsdetails war fehlerhaft"
     },
     "factorTitle": "{{label}} — {{earned}} von {{weight}} Punkten (Zustand {{score}}/100)",
-    "hideOffenders": "Verstecken Sie störende Dienste und Komponenten",
+    "hideOffenders": "Störende Dienste und Komponenten ausblenden",
     "issueLabels": {
       "crashes": "Abstürze",
       "hangs": "Anwendung hängt",
@@ -2683,28 +2683,28 @@
     "lastDays": "letzten {{count}} Tagen",
     "loadingDetail": "Details werden geladen…",
     "mtbf": "MTBF",
-    "noOffenders": "Keine fehlerhaften Dienste oder Komponenten im {{window}} erfasst.",
-    "noneInWindow": "Keine {{window}}",
+    "noOffenders": "In den {{window}} wurden keine störenden Dienste oder Komponenten erfasst.",
+    "noneInWindow": "Keine in den {{window}}",
     "notScoredForType": "Für diesen Gerätetyp nicht bewertet",
     "notScoredTitle": "{{label}} – für diesen Gerätetyp nicht bewertet",
     "offenders": {
       "topHardware": "Top-Hardwarekomponenten",
-      "topProcesses": "Top Prozesse",
-      "topServices": "Top-Leistungen"
+      "topProcesses": "Top-Prozesse",
+      "topServices": "Top-Dienste"
     },
     "points": "{{earned}} / {{weight}} Pkt",
     "score": "Punktzahl",
     "scoreBands": {
       "critical": "Kritisch",
-      "fair": "Fair",
+      "fair": "Mittelmäßig",
       "good": "Gut",
-      "poor": "Arm"
+      "poor": "Schlecht"
     },
     "scoreBreakdownAria": "Punkteaufteilung: {{items}}",
     "scoreBreakdownItem": "{{label}} {{earned}} von {{weight}} Punkten",
     "scoreFactors": "Bewertungsfaktoren",
     "scoreFactorsTooltip": "Der Zustand jedes Faktors (0–100) × seine Gewichtung ergibt die Punkte; zusammen bilden sie die Bewertung {{score}}. Die Werte werden zur Anzeige gerundet. Für genaue Zahlen bewegen Sie den Mauszeiger über eine Zeile.",
-    "scoreTooltip": "Zuverlässigkeitswert {{score}}/100 – {{band}}. Bänder: ≤50 kritisch, ≤70 schlecht, ≤85 mittelmäßig, sonst gut.",
+    "scoreTooltip": "Zuverlässigkeitswert {{score}}/100 – {{band}}. Stufen: ≤50 kritisch, ≤70 schlecht, ≤85 mittelmäßig, sonst gut.",
     "scoredTitle": "{{label}} – Zustand {{score}}/100, ergibt {{earned}} von {{weight}} Punkten",
     "severity": {
       "critical": "Kritisch",
@@ -2712,12 +2712,12 @@
       "info": "Info",
       "warning": "Warnung"
     },
-    "showOffenders": "Zeigen Sie anstößige Dienste und Komponenten an",
+    "showOffenders": "Störende Dienste und Komponenten anzeigen",
     "title": "Zuverlässigkeit",
     "trend": "Trend",
     "trends": {
-      "degrading": "Erniedrigend",
-      "improving": "Verbesserung",
+      "degrading": "Verschlechtert sich",
+      "improving": "Verbessert sich",
       "stable": "Stabil"
     },
     "updated": "Aktualisiert {{date}}",
@@ -2787,7 +2787,7 @@
     "view": {
       "all": "Alle Ausführungen",
       "label": "Skriptansicht",
-      "latest": "Letztes pro Skript"
+      "latest": "Letzte pro Skript"
     }
   },
   "deviceSecurityTab": {
@@ -2799,7 +2799,7 @@
     "loadingThreats": "Bedrohungen werden geladen...",
     "recentScans": "Aktuelle Scans",
     "recentThreats": "Aktuelle Bedrohungen",
-    "runFullScan": "Führen Sie einen vollständigen Scan durch",
+    "runFullScan": "Vollständigen Scan ausführen",
     "scanStatus": {
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
@@ -2808,7 +2808,7 @@
       "cancelled": "Abgebrochen",
       "expired": "Abgelaufen"
     },
-    "scanType": "{{type}} scannen",
+    "scanType": "Scan: {{type}}",
     "scanTypes": {
       "custom": "Benutzerdefiniert",
       "full": "Vollständig",
@@ -2855,13 +2855,13 @@
     },
     "loading": "Softwareinventar wird geladen...",
     "pagination": {
-      "first": "Erstens",
+      "first": "Erste",
       "last": "Zuletzt",
       "pageOf": "Seite {{page}} von {{total}}",
       "showing": "Zeigt {{start}} - {{end}} von {{total}}"
     },
-    "policyEnableNudge": "– unten einzeln aktualisieren oder Drittanbieter-Patches in einer Konfigurationsrichtlinie aktivieren, um diese automatisch zu verwalten.",
-    "policyManagedNudge": "– Updates von Drittanbietern werden auf diesem Gerät richtlinienverwaltet.",
+    "policyEnableNudge": " – unten einzeln aktualisieren oder Drittanbieter-Patches in einer Konfigurationsrichtlinie aktivieren, um diese automatisch zu verwalten.",
+    "policyManagedNudge": " – Updates von Drittanbietern werden auf diesem Gerät richtlinienverwaltet.",
     "reasons": {
       "appleManaged": "Von Apple signierte Apps werden von macOS verwaltet – Deinstallation über Einstellungen, Aktualisierung über Software-Update.",
       "noUpdate": "Kein Update verfügbar – dieses Paket ist aktuell oder wird nicht von einem Paketmanager verfolgt.",
@@ -2913,15 +2913,15 @@
     "asOf": "Stand: {{time}}",
     "label": "Benutzer im Leerlauf",
     "locked": "Gesperrt",
-    "retryAria": "Der Ruhezustand konnte nicht geladen werden – versuchen Sie es erneut",
-    "retryTitle": "Der Ruhezustand konnte nicht geladen werden – klicken Sie, um es erneut zu versuchen",
+    "retryAria": "Der Leerlaufstatus konnte nicht geladen werden – erneut versuchen",
+    "retryTitle": "Der Leerlaufstatus konnte nicht geladen werden – klicken Sie, um es erneut zu versuchen",
     "unknown": "Unbekannt"
   },
   "deviceVulnerabilitiesTab": {
     "actions": {
       "acceptRisk": "Risiko akzeptieren",
       "markMitigated": "Als entschärft markieren",
-      "mitigate": "Abmildern",
+      "mitigate": "Entschärfen",
       "remediate": "Beheben",
       "remediateAll": "Alle beheben",
       "reopen": "Wieder öffnen"
@@ -2935,22 +2935,22 @@
     },
     "emptyAll": "Auf diesem Gerät wurden keine Schwachstellen festgestellt.",
     "emptyOpen": "Auf diesem Gerät wurden keine offenen Schwachstellen erkannt.",
-    "emptyStatus": "Keine {{status}}-Schwachstellen auf diesem Gerät.",
+    "emptyStatus": "Keine Schwachstellen mit dem Status „{{status}}“ auf diesem Gerät.",
     "errors": {
       "acceptRisk": "Risiko akzeptieren",
       "load": "Die Schwachstellen konnten nicht geladen werden",
-      "mitigate": "Abmildern",
+      "mitigate": "Entschärfen",
       "reopen": "Wieder öffnen",
       "scheduleRemediation": "Behebung konnte nicht geplant werden"
     },
-    "groupSummary": "{{cves}} · {{findings}} · {{patchReady}} Patch-bereit",
+    "groupSummary": "{{cves}} · {{findings}} · {{patchReady}} mit verfügbarem Patch",
     "hideFindings": "Befunde ausblenden",
     "knownExploited": "Bekanntermaßen ausgenutzt",
     "modal": {
       "acceptTitle": "Risiko von {{cve}} akzeptieren",
       "acceptedUntil": "Akzeptiert bis",
-      "mitigateTitle": "{{cve}} als gemindert markieren",
-      "mitigationNote": "Schadensbegrenzungshinweis",
+      "mitigateTitle": "{{cve}} als entschärft markieren",
+      "mitigationNote": "Notiz zur Entschärfung",
       "reason": "Grund"
     },
     "noPatchAvailable": "Kein Patch verfügbar",
@@ -3008,7 +3008,7 @@
     "lookupUnavailable": "Für diesen Hersteller ist keine Garantiesuche verfügbar",
     "manufacturer": "Hersteller",
     "noInformation": "Keine Garantie hinterlegt",
-    "renews": "Erneuert",
+    "renews": "Verlängert sich am",
     "serialNumber": "Seriennummer",
     "source": "Quelle: {{source}}",
     "startDate": "Startdatum",
@@ -3031,7 +3031,7 @@
       "queueFailed": "Die Garantieaktualisierung konnte nicht in die Warteschlange gestellt werden",
       "refreshFailed": "Garantieaktualisierung fehlgeschlagen: {{error}}",
       "refreshing": "Garantie wird aktualisiert…",
-      "stillInProgress": "Die Garantieaktualisierung ist noch im Gange; Die Karte wird aktualisiert, wenn der Vorgang abgeschlossen ist.",
+      "stillInProgress": "Die Garantieaktualisierung ist noch im Gange; die Karte wird aktualisiert, wenn der Vorgang abgeschlossen ist.",
       "updated": "Garantieinformationen aktualisiert.",
       "agentCollected": "Die Garantie dieses Geräts wird vom Breeze-Agenten erfasst, daher kann eine Herstellerabfrage nichts Neueres liefern.",
       "noVendorLookupKept": "Für diesen Hersteller ist keine Garantieabfrage verfügbar. Die vorhandenen Garantiedaten wurden beibehalten."
@@ -3057,7 +3057,7 @@
       "refresh": "Aktualisieren",
       "shutdown": "Herunterfahren"
     },
-    "importFromRmm": "Benutzerdefinierte Felder aus einer anderen RMM importieren",
+    "importFromRmm": "Benutzerdefinierte Felder aus einem anderen RMM importieren",
     "bulkPurge": {
       "andMore": "und {{count}} weitere",
       "confirm": "Endgültig löschen",
@@ -3067,13 +3067,13 @@
       "title_one": "{{count}} Gerät endgültig löschen?",
       "title_other": "{{count}} Geräte endgültig löschen?"
     },
-    "confirmRunAction": "Führen Sie {{script}} aus",
+    "confirmRunAction": "{{script}} ausführen",
     "confirmRunOffline_one": "{{count}} Gerät ist offline und führt es nur aus, wenn es rechtzeitig wieder online ist; danach verfällt die Ausführung.",
     "confirmRunOffline_other": "{{count}} Geräte sind offline und führen es nur aus, wenn sie rechtzeitig wieder online sind; danach verfällt die Ausführung.",
     "confirmRunOfflineAtLeast_one": "Mindestens {{count}} Gerät ist offline. Ein Gerät, das offline ist, führt es nur aus, wenn es rechtzeitig wieder online ist; danach verfällt die Ausführung.",
     "confirmRunOfflineAtLeast_other": "Mindestens {{count}} Geräte sind offline. Ein Gerät, das offline ist, führt es nur aus, wenn es rechtzeitig wieder online ist; danach verfällt die Ausführung.",
     "confirmRunOrgsUnknown": "{{action}}? Anzahl der Geräte: {{total}}. Die Liste hat nicht alle angezeigt, sie können daher zu mehreren Organisationen gehören.",
-    "confirmScriptRun": "Bestätigen Sie die Ausführung des Skripts",
+    "confirmScriptRun": "Skriptausführung bestätigen",
     "emptyDescription": "Beginnen Sie mit dem Hinzufügen Ihres ersten Geräts. Das Installationsprogramm und der Registrierungsschlüssel werden automatisch generiert.",
     "filterChoices": {
       "failed": "Diese Filterauswahlen konnten nicht geladen werden: {{names}}.",
@@ -3153,7 +3153,7 @@
       "deleteManualFailed": "{{hostname}} konnte nicht gelöscht werden.",
       "mfaRequired": "Diese Aktion erfordert eine Multi-Faktor-Authentifizierung. Bitte melden Sie sich erneut an.",
       "manualDeleted": "{{hostname}} gelöscht.",
-      "manualOnlyAction": "Wählen Sie einen manuellen Asset aus, um diese Aktion zu verwenden.",
+      "manualOnlyAction": "Wählen Sie ein manuelles Asset aus, um diese Aktion zu verwenden.",
       "manualSkipped": "{{count}} nicht-manuelle Geräte übersprungen — diese Aktion gilt nur für manuelle Assets.",
       "nonAgentSkipped": "{{count}} Geräte ohne Agent übersprungen — diese Aktion gilt nur für Agent-Geräte.",
       "bulkManualDeleted": "{{count}} manuelle Assets gelöscht.",
@@ -3310,14 +3310,14 @@
       "uninstallPending": "die Deinstallation des Agents steht noch aus.",
       "siteAccessDenied": "Sie haben keinen Zugriff auf den Standort.",
       "changed": "das Gerät hat sich inzwischen geändert. Laden Sie die Liste neu.",
-      "backupProtected": "die Backups des Geräts sind geschützt.",
+      "backupProtected": "die Sicherungen des Geräts sind geschützt.",
       "other": "das Gerät konnte nicht gelöscht werden."
     }
   },
   "filterAddDropdown": {
     "newGroup": "Neue Gruppe…",
     "categories": {
-      "core": "Kern",
+      "core": "Grunddaten",
       "os": "Betriebssystem",
       "hardware": "Hardware",
       "network": "Netzwerk",
@@ -3334,14 +3334,14 @@
       "status": "Status",
       "agentVersion": "Agent-Version",
       "enrolledAt": "Registriert am",
-      "lastSeenAt": "Zuletzt gesehen bei",
+      "lastSeenAt": "Zuletzt gesehen am",
       "tags": "Tags",
       "deviceRole": "Geräterolle",
       "lastUser": "Letzter Benutzer",
       "isHeadless": "Ohne Bildschirm",
       "uptimeSeconds": "Betriebszeit (Sekunden)",
       "watchdogStatus": "Watchdog-Status",
-      "quarantinedAt": "Unter Quarantäne gestellt bei",
+      "quarantinedAt": "Unter Quarantäne gestellt am",
       "osType": "Betriebssystemtyp",
       "osVersion": "Betriebssystemversion",
       "osBuild": "Betriebssystem-Build",
@@ -3356,7 +3356,7 @@
         "pending": "Benötigt Patches"
       },
       "alerts": {
-        "critical": "Kritischer Alarm aktiv"
+        "critical": "Kritische Warnung aktiv"
       },
       "system": {
         "rebootRequired": "Neustart erforderlich"
@@ -3366,10 +3366,10 @@
         "model": "Modell",
         "serialNumber": "Seriennummer",
         "cpuModel": "CPU-Modell",
-        "cpuCores": "CPU Kerne",
+        "cpuCores": "CPU-Kerne",
         "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Festplattengröße (GB)",
-        "gpuModel": "GPU Modell",
+        "diskTotalGb": "Datenträgergröße (GB)",
+        "gpuModel": "GPU-Modell",
         "health": "Hardwarezustand"
       },
       "network": {
@@ -3386,7 +3386,7 @@
         "installed": "Software installiert ist",
         "notInstalled": "Fehlende Software",
         "version": "Softwareversion",
-        "vendor": "Softwareanbieter"
+        "vendor": "Softwarehersteller"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
       "hasBrokenInstall": "App nach Update fehlt",
@@ -3414,10 +3414,10 @@
     "any": "Beliebig",
     "csvPlaceholder": "Durch Kommas getrennte App-Namen",
     "noMatches": "Keine Treffer",
-    "operator": "Betreiber",
+    "operator": "Operator",
     "organizations": "Organisationen",
-    "removeNamed": "Entfernen Sie {{name}}",
-    "removeSoftware": "Entfernen Sie {{name}}",
+    "removeNamed": "{{name}} entfernen",
+    "removeSoftware": "{{name}} entfernen",
     "searchNamed": "{{label}} suchen…",
     "searchSoftware": "Software suchen…",
     "sites": "Standorte",
@@ -3425,28 +3425,28 @@
   },
   "macOSPermissionsBanner": {
     "configuringDescription": "macOS fordert auf diesem Gerät zur Freigabe von Bildschirmaufzeichnung und Barrierefreiheit auf. Wenn die Abfragen geschlossen wurden, gewähren Sie die Berechtigungen unter Systemeinstellungen > Datenschutz und Sicherheit.",
-    "fullDiskAccess": "Vollständiger Festplattenzugriff",
-    "fullDiskAccessDescription": "Vollständiger Festplattenzugriff muss unter Systemeinstellungen > Datenschutz und Sicherheit > Vollständiger Festplattenzugriff gewährt werden. Flottenadministratoren können vollständigen Festplattenzugriff und Barrierefreiheit automatisch über ein MDM-PPPC-Profil gewähren — siehe die Seite zu macOS-Berechtigungen in der Dokumentation.",
-    "fullDiskAccessRequired": "Vollständiger Festplattenzugriff erforderlich",
-    "permissionsConfiguring": "Berechtigungen warten auf Freigabe",
+    "fullDiskAccess": "Festplattenvollzugriff",
+    "fullDiskAccessDescription": "Der Festplattenvollzugriff muss unter Systemeinstellungen > Datenschutz und Sicherheit > Festplattenvollzugriff gewährt werden. Flottenadministratoren können Festplattenvollzugriff und Barrierefreiheit automatisch über ein MDM-PPPC-Profil gewähren — siehe die Seite zu macOS-Berechtigungen in der Dokumentation.",
+    "fullDiskAccessRequired": "Festplattenvollzugriff erforderlich",
+    "permissionsConfiguring": "Berechtigungen warten auf Genehmigung",
     "remoteDesktop": "Remotedesktop",
     "remoteDesktopDescription": "Die Berechtigung für den macOS-Remotedesktop fehlt. Der Desktop-Pfad für das Anmeldefenster bleibt nicht verfügbar, bis er gewährt wird.",
     "remoteDesktopRequired": "Remotedesktopberechtigung erforderlich"
   },
   "macOSPermissionsCard": {
     "configuringWarning": "macOS fordert auf diesem Gerät zur Freigabe von Bildschirmaufzeichnung und Barrierefreiheit auf. Wenn die Abfragen geschlossen wurden, gewähren Sie die Berechtigungen unter Systemeinstellungen > Datenschutz und Sicherheit.",
-    "fullDiskAccessWarning": "Vollständiger Festplattenzugriff muss unter Systemeinstellungen > Datenschutz und Sicherheit > Vollständiger Festplattenzugriff gewährt werden — oder automatisch über ein MDM-PPPC-Profil. macOS fragt Bildschirmaufzeichnung und Barrierefreiheit separat ab.",
+    "fullDiskAccessWarning": "Der Festplattenvollzugriff muss unter Systemeinstellungen > Datenschutz und Sicherheit > Festplattenvollzugriff gewährt werden — oder automatisch über ein MDM-PPPC-Profil. macOS fragt Bildschirmaufzeichnung und Barrierefreiheit separat ab.",
     "lastChecked": "Zuletzt geprüft: {{date}}",
     "permissions": {
       "accessibility": "Barrierefreiheit",
-      "fullDiskAccess": "Vollständiger Festplattenzugriff",
+      "fullDiskAccess": "Festplattenvollzugriff",
       "remoteDesktop": "Remotedesktop",
       "screenRecording": "Bildschirmaufzeichnung"
     },
     "remoteDesktopWarning": "Für den unbeaufsichtigten Zugriff auf das Anmeldefenster unter macOS 14+ ist eine Remotedesktopberechtigung erforderlich.",
     "states": {
       "autoManaged": "Ausstehend",
-      "granted": "Zugegeben",
+      "granted": "Erteilt",
       "missing": "Fehlt",
       "unknown": "Unbekannt"
     },
@@ -3463,7 +3463,7 @@
     "durationLabel": "Dauer",
     "durationOptionOne": "1 Stunde ab jetzt",
     "durationOptionOther": "{{hours}} Stunden ab jetzt",
-    "durationHint": "Das Zeitfenster beginnt immer jetzt – eine Verlängerung ersetzt das aktuelle Fenster, statt es zu addieren.",
+    "durationHint": "Das Zeitfenster beginnt immer jetzt – eine Verlängerung ersetzt das aktuelle Fenster und wird nicht dazugerechnet.",
     "stepUpHeading": "Bestätigen Sie Ihre Identität",
     "stepUpIntro": "Ihre Organisation verlangt einen zweiten Faktor, bevor der Wartungsmodus starten kann.",
     "stepUpCodeLabel": "Authenticator-Code",
@@ -3485,7 +3485,7 @@
     "noEffectOnOs": "Unter {{os}} wartet ein Neustart nie auf Apps; dies entspricht also einem normalen sofortigen Neustart.",
     "warning": "Nicht gespeicherte Arbeit in geöffneten Apps auf diesem Gerät geht verloren. Der Neustart wartet weiterhin auf Befehle, die bereits auf dem Gerät laufen.",
     "typeHostname": "Geben Sie zur Bestätigung {{hostname}} ein",
-    "stepUpHeading": "Bestätigen Sie Ihre Identität",
+    "stepUpHeading": "Ihre Identität bestätigen",
     "stepUpPasskeyNote": "Sie bestätigen mit Ihrem Passkey.",
     "stepUpCodeLabel": "Authenticator-Code",
     "noStepUpFactor": "Fügen Sie Ihrem Konto eine Authenticator-App oder einen Passkey hinzu, bevor Sie ein Gerät erzwungen neu starten.",
@@ -3501,7 +3501,7 @@
   },
   "moveDeviceOrgDialog": {
     "ssoMethodLabel": "Verifizieren mit",
-    "ssoLocalMethod": "Breeze-Authentifikator oder Passkey",
+    "ssoLocalMethod": "Breeze-Authenticator oder Passkey",
     "ssoNote": "Ihr Identitätsanbieter öffnet sich in einem separaten Fenster und verlangt eine neue MFA-Verifizierung für diese Verschiebung.",
     "ssoUnavailable": "Die Verifizierungsoptionen konnten nicht geladen werden. Versuchen Sie es erneut.",
     "ssoPopupBlocked": "Erlauben Sie Pop-up-Fenster für Breeze und versuchen Sie es erneut.",
@@ -3557,7 +3557,7 @@
     "backToAssets": "Zurück zu Geräte & Assets",
     "backToDevices": "Zurück zu den Geräten",
     "confirmUnlink": "Verknüpfung dieses Geräts aufheben?",
-    "confirmUnlinkMessage": "Der Discovery-Eintrag und das verwaltete Gerät werden danach als separate Einträge angezeigt. Die automatische Verknüpfung bleibt für dieses Gerät deaktiviert, bis Sie es erneut verknüpfen.",
+    "confirmUnlinkMessage": "Das erkannte Asset und das verwaltete Gerät werden danach als separate Einträge angezeigt. Die automatische Verknüpfung bleibt für dieses Asset deaktiviert, bis Sie es erneut verknüpfen.",
     "connecting": "Verbindung wird hergestellt",
     "emptyPorts": "Beim letzten Scan wurden keine offenen Ports gefunden.",
     "emptySnmp": "Es wurden keine SNMP-Daten erfasst – das Asset hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
@@ -3568,12 +3568,12 @@
       "notFound": "Netzwerk-Asset nicht gefunden",
       "monitoringLoad": "Die Überwachungsdaten dieses Assets konnten nicht geladen werden. Versuchen Sie es erneut.",
       "checksLoad": "Netzwerkprüfungen konnten nicht geladen werden.",
-      "thresholdsLoad": "Schwellenwertalarme konnten nicht geladen werden.",
+      "thresholdsLoad": "Schwellenwertwarnungen konnten nicht geladen werden.",
       "templateLoad": "Die SNMP-Vorlage konnte nicht geladen werden."
     },
     "fields": {
       "assetType": "Typ",
-      "discoveryMethods": "Entdeckungsmethoden",
+      "discoveryMethods": "Erkennungsmethoden",
       "discoveryProfile": "Erkennungsprofil",
       "displayName": "Anzeigename",
       "firstSeen": "Zum ersten Mal gesehen",
@@ -3608,7 +3608,7 @@
       "refreshed": "Asset-Details aktualisiert"
     },
     "manuallySet": "Manuell eingestellt",
-    "manuallySetWithDetected": "Manuell eingestellt · Scan erkannt {{type}}",
+    "manuallySetWithDetected": "Manuell eingestellt · vom Scan erkannt: {{type}}",
     "object": "Netzwerk-Asset",
     "networkDevice": "Netzwerk-Asset",
     "notConfigured": "Nicht konfiguriert",
@@ -3627,7 +3627,7 @@
       "insecureHint": "Dieser Dienst überträgt Anmeldedaten im Klartext. Deaktivieren Sie ihn nach Möglichkeit auf dem Asset.",
       "kind": {
         "mgmt": "Verwaltung",
-        "remote": "Fernzugriff",
+        "remote": "Remotezugriff",
         "print": "Drucken",
         "file": "Dateifreigabe"
       }
@@ -3635,8 +3635,8 @@
     "proxyPort": "Port",
     "proxyPortInvalid": "Geben Sie einen Port zwischen 1 und 65535 ein",
     "proxyErrors": {
-      "disabled": "Ein Administrator hat den Proxy-Zugriff auf dieses Ziel deaktiviert. Bitten Sie ihn, es unter Einstellungen, Fernzugriff wieder zu aktivieren.",
-      "mfaRequired": "Für den Fernzugriff ist eine Zwei-Faktor-Authentifizierung erforderlich. Aktivieren Sie sie in Ihrem Profil und versuchen Sie es erneut.",
+      "disabled": "Ein Administrator hat den Proxy-Zugriff auf dieses Ziel deaktiviert. Bitten Sie ihn, den Zugriff unter Einstellungen, Remotezugriff wieder zu aktivieren.",
+      "mfaRequired": "Für den Remotezugriff ist eine Zwei-Faktor-Authentifizierung erforderlich. Aktivieren Sie sie in Ihrem Profil und versuchen Sie es erneut.",
       "noOnlineAgent": "Im Moment kann kein Online-Agent {{ip}} erreichen. Bringen Sie einen Agenten in diesem Netzwerk online und versuchen Sie es erneut.",
       "agentListFailed": "Die Liste der Agenten konnte nicht geladen werden. Erneut versuchen."
     },
@@ -3661,7 +3661,7 @@
       "pollConfiguration": "Abfragekonfiguration",
       "oids": "Objektkennungen (OIDs)",
       "networkChecks": "Netzwerkprüfungen",
-      "thresholds": "SNMP-Schwellenwertalarme",
+      "thresholds": "SNMP-Schwellenwertwarnungen",
       "history": "Verlauf",
       "deviceHealth": "Asset-Zustand"
     },
@@ -3697,14 +3697,14 @@
       "typeResetFailed": "Asset-Typ konnte nicht zurückgesetzt werden",
       "typeUpdateFailed": "Asset-Typ konnte nicht aktualisiert werden",
       "typeUpdated": "Asset-Typ aktualisiert",
-      "unlinkFailed": "Gerät konnte nicht getrennt werden",
-      "unlinked": "Gerät getrennt",
+      "unlinkFailed": "Die Verknüpfung des Geräts konnte nicht aufgehoben werden",
+      "unlinked": "Geräteverknüpfung aufgehoben",
       "linked": "Gerät verknüpft",
       "linkFailed": "Gerät konnte nicht verknüpft werden"
     },
     "unlink": "Verknüpfung aufheben",
     "unlinking": "Verknüpfung wird aufgehoben…",
-    "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
+    "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil jemand die Verknüpfung aufgehoben hat. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
     "linkManually": "Manuell verknüpfen…",
     "linkManuallySelectDevice": "Gerät auswählen",
     "linkManuallyLinking": "Wird verknüpft…",
@@ -3749,7 +3749,7 @@
         "typeConsequence": "Ändert die vorgeschlagene SNMP-Vorlage und die Asset-Ansicht.",
         "resetToDetected": "Auf erkannten Typ zurücksetzen",
         "tags": "Tags",
-        "tagsHint": "Schlagwörter durch Kommas trennen.",
+        "tagsHint": "Tags durch Kommas trennen.",
         "notes": "Notizen",
         "conflict": "Dieses Asset wurde an anderer Stelle geändert. Prüfen Sie die aktuellen Werte, bevor Sie erneut speichern.",
         "typeGroups": {
@@ -3846,7 +3846,7 @@
         "cascade": {
           "snmp": "Seine SNMP-Abfragekonfiguration",
           "metrics": "Alle erfassten Messwerte",
-          "thresholds": "Seine SNMP-Alarmschwellenwerte",
+          "thresholds": "Seine SNMP-Warnungsschwellenwerte",
           "topology": "Seine gespeicherte Position auf der Topologiekarte"
         }
       },
@@ -3956,8 +3956,8 @@
     "health": {
       "empty": {
         "title": "Es wird noch nichts überwacht",
-        "titleWithCheck": "Keine SNMP-Integritätsdaten",
-        "descriptionWithCheck": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst. Aktivieren Sie SNMP, um zusätzlich Integritätsdaten zu erfassen.",
+        "titleWithCheck": "Keine SNMP-Zustandsdaten",
+        "descriptionWithCheck": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst. Aktivieren Sie SNMP, um zusätzlich Zustandsdaten zu erfassen.",
         "action": "Überwachung einrichten",
         "benefit": {
           "printer": "Aktivieren Sie SNMP, um Toner- und Tintenstände, Papierfächer, Seitenzähler und Druckerfehler anzuzeigen.",
@@ -4045,9 +4045,9 @@
       }
     },
     "thresholds": {
-      "useCheck": "Eine Netzwerkprüfung kann einen Alarm auslösen, wenn das Asset nicht mehr antwortet.",
-      "emptyTitle": "Keine SNMP-Schwellenwertalarme eingerichtet",
-      "emptyDescription": "Abgefragte Werte dieses Assets lösen bisher keine Alarme aus."
+      "useCheck": "Eine Netzwerkprüfung kann eine Warnung auslösen, wenn das Asset nicht mehr antwortet.",
+      "emptyTitle": "Keine SNMP-Schwellenwertwarnungen eingerichtet",
+      "emptyDescription": "Abgefragte Werte dieses Assets lösen bisher keine Warnungen aus."
     },
     "loadingMonitoring": "Überwachungsdaten werden geladen…"
   },
@@ -4071,7 +4071,7 @@
     "subtitle": {
       "liveNow": "Live (jetzt)",
       "nearestSample": "Nächste Probe: {{time}}",
-      "noSample": "Diesmal gibt es in der Nähe keine Probe",
+      "noSample": "Keine Probe in der Nähe dieses Zeitpunkts",
       "noneNearTime": "Zu oder vor diesem Zeitpunkt wurde keine Prozessprobe aufgezeichnet",
       "noneRecorded": "Für dieses Gerät wurden noch keine Prozessproben erfasst"
     },
@@ -4081,15 +4081,15 @@
       "process": "Prozess",
       "ram": "RAM"
     },
-    "title": "Top Prozesse"
+    "title": "Top-Prozesse"
   },
   "quickAddChips": {
     "chips": {
       "critical": "Kritisch",
       "logShippingFailing": "Log-Übertragung fehlerhaft",
-      "lowDisk": "Wenig Festplattenspeicher",
+      "lowDisk": "Wenig Speicherplatz",
       "needsPatches": "Benötigt Patches",
-      "notSeen7d": "Nicht gesehen 7 T.",
+      "notSeen7d": "7 T. nicht gesehen",
       "offline": "Offline",
       "online": "Online",
       "rebootNeeded": "Neustart erforderlich",
@@ -4113,7 +4113,7 @@
     "runOnDevices_other": "Skript auf {{count}} Geräten ausführen",
     "runScript": "Skript ausführen",
     "searchPlaceholder": "Skripte suchen...",
-    "title": "Wählen Sie Skript",
+    "title": "Skript auswählen",
     "unnamedScript": "Unbenanntes Skript",
     "availableCount_one": "{{count}} Skript verfügbar",
     "availableCount_other": "{{count}} Skripte verfügbar",
@@ -4162,22 +4162,22 @@
     "reattachPendingOther": "Eine Neuverknüpfung dieses Geräts steht aus. Die Anfrage läuft am {{expiresAt}} ab."
   },
   "fleetPosture": {
-    "securityUnavailable": "Sicherheitsbefunde zum Fernzugriff konnten für diese Ansicht nicht geladen werden.",
+    "securityUnavailable": "Sicherheitsbefunde zum Remotezugriff konnten für diese Ansicht nicht geladen werden.",
     "title": "Flottenstatus-Bericht",
     "subtitle": "Auf welchen Endpunkten läuft noch konkurrierende Verwaltungssoftware — und wo kann sie sicher außer Betrieb genommen werden.",
     "labelCategory": "Kategorie",
     "categories": {
       "mdm": "MDM",
       "rmm": "RMM",
-      "remoteAccess": "Fernzugriff",
+      "remoteAccess": "Remotezugriff",
       "endpointSecurity": "Endpunktsicherheit",
       "policyEngine": "Richtlinien-Engine",
-      "backup": "Datensicherung",
+      "backup": "Sicherung",
       "identityMfa": "Identität / MFA",
       "siem": "SIEM",
       "dnsFiltering": "DNS-Filterung",
       "zeroTrustVpn": "Zero Trust / VPN",
-      "patchManagement": "Patch-Verwaltung"
+      "patchManagement": "Patch-Management"
     },
     "labelWindow": "Aktualitätsfenster",
     "windowDays_one": "{{count}} Tag",
@@ -4199,8 +4199,8 @@
     "neverScannedHint": "Status unbekannt — Registrierung prüfen, bevor etwas deinstalliert wird.",
     "freshOf": "{{fresh}} aktuell von {{total}}",
     "zeroCaveat": "Keine Erkennungen, aber {{unknown}} Gerät(e) ohne aktuellen Scan — vor Abschluss der Migration prüfen.",
-    "securityTitle": "Fernzugriffs-Agenten gefunden",
-    "securityBody": "Diese Fernzugriffs-Tools werden getrennt vom RMM installiert und können nach dessen Entfernung zurückbleiben. Dieser Bericht prüft nicht, ob das RMM, mit dem sie kamen, noch vorhanden ist: Prüfen Sie jeden Agenten, bevor Sie eine Migration abschließen.",
+    "securityTitle": "Remotezugriffsagenten gefunden",
+    "securityBody": "Diese Remotezugriffstools werden getrennt vom RMM installiert und können nach dessen Entfernung zurückbleiben. Dieser Bericht prüft nicht, ob das RMM, mit dem sie kamen, noch vorhanden ist: Prüfen Sie jeden Agenten, bevor Sie eine Migration abschließen.",
     "deviceCount_one": "{{count}} Gerät",
     "deviceCount_other": "{{count}} Geräte",
     "progressEnrolled_one": "{{count}} in Breeze registriert",
@@ -4246,11 +4246,11 @@
     "expired": "Deinstallation abgelaufen — der Agent hat sich nie gemeldet und ist möglicherweise noch installiert",
     "failed": "Agent-Deinstallation fehlgeschlagen",
     "cancelled": "Agent-Deinstallation abgebrochen",
-    "none": "Agent wurde installiert gelassen"
+    "none": "Agent blieb installiert"
   },
   "rmmCustomFieldImport": {
-    "title": "Aus einer anderen RMM importieren",
-    "description": "Übertragen Sie benutzerdefinierte Felder und deren Werte aus Ihrer bisherigen RMM.",
+    "title": "Aus einem anderen RMM importieren",
+    "description": "Übertragen Sie benutzerdefinierte Felder und deren Werte aus Ihrem bisherigen RMM.",
     "close": "Schließen",
     "sourceLabel": "Quelle",
     "sources": {
@@ -4261,14 +4261,14 @@
       "csv": "Allgemeine CSV-Datei"
     },
     "steps": {
-      "definitions": "Feld-Definitionen",
+      "definitions": "Felddefinitionen",
       "values": "Gerätewerte"
     },
     "definitionsLocked": "Nur Personen, deren Zugriff nicht auf einige Standorte beschränkt ist, können hier Felder anlegen. Sie können Werte für Geräte Ihrer Standorte importieren. Werte für ein Feld, das es nicht gibt, werden ausgelassen.",
-    "backToDefinitions": "Zurück zu den Feld-Definitionen"
+    "backToDefinitions": "Zurück zu den Felddefinitionen"
   },
   "customFieldDefinitionImport": {
-    "dropzone": "CSV-Datei mit der Feldliste Ihres bisherigen Anbieters hier ablegen oder klicken zum Durchsuchen",
+    "dropzone": "CSV-Datei mit der Feldliste Ihres bisherigen Anbieters hier ablegen oder zum Durchsuchen klicken",
     "errors": {
       "previewFailed": "Vorschau dieser Felddefinitionen fehlgeschlagen",
       "importFailed": "Import dieser Felddefinitionen fehlgeschlagen",
@@ -4308,7 +4308,7 @@
     "summary": "{{created}} erstellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen"
   },
   "customFieldValueImport": {
-    "dropzone": "CSV-Datei mit Gerätewerten hier ablegen oder klicken zum Durchsuchen",
+    "dropzone": "CSV-Datei mit Gerätewerten hier ablegen oder zum Durchsuchen klicken",
     "errors": {
       "previewFailed": "Vorschau dieser Werte fehlgeschlagen",
       "importFailed": "Import dieser Werte fehlgeschlagen"
@@ -4427,8 +4427,8 @@
     }
   },
   "manualAssetModal": {
-    "addTitle": "Manuellen Asset hinzufügen",
-    "editTitle": "Manuellen Asset bearbeiten",
+    "addTitle": "Manuelles Asset hinzufügen",
+    "editTitle": "Manuelles Asset bearbeiten",
     "cancel": "Abbrechen",
     "viewTitle": "Manuelles Asset",
     "close": "Schließen",
@@ -4449,14 +4449,14 @@
     "linkedUnknown": "ein unbekanntes Gerät",
     "errors": {
       "mfaRequired": "Diese Aktion erfordert eine Multi-Faktor-Authentifizierung. Bitte melden Sie sich erneut an.",
-      "createFailed": "Der manuelle Asset konnte nicht erstellt werden.",
-      "updateFailed": "Der manuelle Asset konnte nicht aktualisiert werden.",
-      "linkFailed": "Der Asset konnte nicht verknüpft werden.",
+      "createFailed": "Das manuelle Asset konnte nicht erstellt werden.",
+      "updateFailed": "Das manuelle Asset konnte nicht aktualisiert werden.",
+      "linkFailed": "Das Asset konnte nicht verknüpft werden.",
       "unlinkFailed": "Die Verknüpfung des Assets konnte nicht aufgehoben werden."
     },
     "toasts": {
-      "created": "Manueller Asset erstellt.",
-      "updated": "Manueller Asset aktualisiert.",
+      "created": "Manuelles Asset erstellt.",
+      "updated": "Manuelles Asset aktualisiert.",
       "linked": "Asset verknüpft.",
       "unlinked": "Verknüpfung des Assets aufgehoben."
     },
@@ -4472,7 +4472,7 @@
       "model": "Modell",
       "serialNumber": "Seriennummer",
       "assetTag": "Asset-Tag",
-      "location": "Standort",
+      "location": "Ort",
       "locationPlaceholder": "z. B. Schrank B, Regal 2",
       "assignedContact": "Zugewiesen an",
       "assignedContactPlaceholder": "Kontakte durchsuchen…",
@@ -4516,7 +4516,7 @@
   },
   "hardwareHealth": {
     "title": "Speicher & RAID",
-    "hardware": "Geräte",
+    "hardware": "Hardware",
     "ok": "Fehlerfrei",
     "warning": "Warnung",
     "critical": "Kritisch",
@@ -4525,15 +4525,15 @@
     "error": "Hardwarezustand konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "noReport": "Noch kein Hardwarebericht empfangen.",
-    "noTools": "Keine RAID- oder Laufwerksdiagnose erkannt — geprüft: {{sources}}",
+    "noTools": "Keine RAID- oder Datenträgerdiagnose erkannt — geprüft: {{sources}}",
     "disabled": "Hardwareüberwachung ist durch Richtlinie {{policy}} deaktiviert",
     "collected": "Erfasst {{time}}",
     "notSeen": "Nicht gesehen seit {{time}}",
     "predictive": "Vorhergesagter Ausfall",
-    "virtualDisks": "Virtuelle Laufwerke",
-    "physicalDisks": "Physische Laufwerke",
-    "osDisks": "Für das Betriebssystem sichtbare Laufwerke",
-    "backed": "Durch virtuelles RAID-Laufwerk bereitgestellt",
+    "virtualDisks": "Virtuelle Datenträger",
+    "physicalDisks": "Physische Datenträger",
+    "osDisks": "Für das Betriebssystem sichtbare Datenträger",
+    "backed": "Durch virtuellen RAID-Datenträger bereitgestellt",
     "enclosures": "Gehäuse: {{total}}",
     "identity": "Modell / Seriennummer / Firmware",
     "diskIdentity": "Steckplatz / Modell / Seriennummer / Medium / Schnittstelle",
@@ -4577,12 +4577,12 @@
     "batchGone_other": "{{count}} der ausgewählten Geräte warten nicht mehr auf eine Zuweisung.",
     "onlyOfKey": "Es werden nur die Geräte angezeigt, die mit dem Schlüssel „{{name}}“ registriert wurden.",
     "showAll": "Alle Geräte anzeigen",
-    "reportedCaption": "Rechnername, Betriebssystem, Seriennummer, MAC-Adresse und Modell werden vom jeweiligen Gerät gemeldet und nicht überprüft.",
+    "reportedCaption": "Hostname, Betriebssystem, Seriennummer, MAC-Adresse und Modell werden vom jeweiligen Gerät gemeldet und nicht überprüft.",
     "loading": "Geräte werden geladen…",
     "loadFailed": "Nicht zugewiesene Geräte konnten nicht geladen werden.",
     "empty": "Keine Geräte warten auf eine Zuweisung.",
     "noneOfKey": "Kein mit dem Schlüssel „{{name}}“ registriertes Gerät wartet auf eine Zuweisung.",
-    "emptyNext": "Ein Gerät erscheint hier, wenn es sich mit einem Bereitstellungsschlüssel registriert. Erstellen Sie einen Schlüssel, fügen Sie ihn in ein Systemabbild ein und weisen Sie dann die eintreffenden Geräte zu.",
+    "emptyNext": "Ein Gerät erscheint hier, wenn es sich mit einem Bereitstellungsschlüssel registriert. Erstellen Sie einen Schlüssel, legen Sie ihn in ein Maschinen-Image und weisen Sie dann die eintreffenden Geräte zu.",
     "emptyNextTechnician": "Ein Gerät erscheint hier, wenn es sich mit einem Bereitstellungsschlüssel Ihres Partners registriert. Die Schlüssel verwaltet ein vollständiger Partneradministrator.",
     "openDeployKeys": "Bereitstellungsschlüssel öffnen",
     "never": "Nie",
@@ -4598,7 +4598,7 @@
     },
     "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden.",
     "partnerRequired": "Der Wartebereich gehört zu einem Partner. Wählen Sie eine Organisation dieses Partners, um seine wartenden Geräte und Bereitstellungsschlüssel zu sehen.",
-    "technicianRoleNeeded": "Der Wartebereich erfordert eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zuzuordnen. Bitten Sie einen vollständigen Partner-Administrator darum.",
+    "technicianRoleNeeded": "Der Wartebereich erfordert eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zu verknüpfen. Bitten Sie einen vollständigen Partneradministrator darum.",
     "mfaRequired": {
       "title": "Anmeldung mit Multi-Faktor-Authentifizierung erforderlich",
       "setUp": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. <link>Richten Sie MFA in Ihrem Profil ein</link> und melden Sie sich dann erneut an.",
@@ -4701,7 +4701,7 @@
     },
     "ineligible": {
       "platformDisabled": "Die Registrierung per Bereitstellungsschlüssel ist auf dieser Breeze-Instanz nicht aktiviert.",
-      "partnerNotTrusted": "Bereitstellungsschlüssel erfordern ein Partnerkonto in gutem Zustand.",
+      "partnerNotTrusted": "Bereitstellungsschlüssel erfordern ein Partnerkonto ohne Beanstandungen.",
       "enrollmentSwitchOff": "Schalten Sie die Registrierung per Bereitstellungsschlüssel ein, um Schlüssel zu erstellen oder zu rotieren.",
       "paymentMethodMissing": "Bereitstellungsschlüssel erfordern eine hinterlegte Zahlungsmethode.",
       "billingStatus": "Bereitstellungsschlüssel sind nicht verfügbar, solange das Abonnement nicht in Ordnung ist.",
@@ -4739,7 +4739,7 @@
       "description": "Solange dies eingeschaltet ist, können Techniker mit Zugriff auf ausgewählte Organisationen diesen Wartebereich öffnen und wartende Geräte den Organisationen zuweisen oder neu verknüpfen, die sie verwalten. Bereitstellungsschlüssel, Ablauf und beide Schalter bleiben bei vollständigen Partneradministratoren. Das Einschalten erfordert einen zweiten Faktor; das Ausschalten wirkt sofort.",
       "exposure": "Jeder dieser Techniker sieht alle wartenden Geräte des Partners, einschließlich Hostname und Seriennummer von Geräten, die Kunden gehören können, die er nicht verwaltet.",
       "stepUpIntro": "Damit sehen Techniker, die auf ausgewählte Organisationen beschränkt sind, alle wartenden Geräte des Partners. Daher ist Ihr zweiter Faktor erforderlich.",
-      "roleNeeded": "Techniker brauchen außerdem eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zuzuordnen. Die integrierte Rolle Partner Technician hat keines von beiden."
+      "roleNeeded": "Techniker brauchen außerdem eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zu verknüpfen. Die integrierte Rolle Partner Technician hat keines von beiden."
     }
   },
   "assignParkedDialog": {
@@ -4761,14 +4761,14 @@
     "sitesFailed": "Die Standorte dieser Organisation konnten nicht geladen werden.",
     "noOrgs": "Keine Organisation kann Geräte aufnehmen.",
     "possession": "Ich habe auf anderem Weg bestätigt, dass dieses Gerät zu diesem Kunden gehört",
-    "collisionHeading": "An diesem Standort gibt es bereits ein Gerät mit diesem Rechnernamen.",
+    "collisionHeading": "An diesem Standort gibt es bereits ein Gerät mit diesem Hostnamen.",
     "collisionAccept": "Trotzdem zuweisen und eine Identitätskonflikt-Warnung auslösen",
     "stepUpHeading": "Bestätigen Sie Ihre Identität",
     "stepUpIntro": "Bestätigen Sie die Zuweisung mit Ihrem zweiten Faktor.",
     "stepUpCodeLabel": "Authentifizierungscode",
     "stepUpPasskeyNote": "Ihr Passkey wird angefordert, wenn Sie fortfahren.",
     "stepUpRetry": "Diese Bestätigung wurde nicht akzeptiert. Versuchen Sie es erneut.",
-    "noStepUpFactor": "Richten Sie eine Authentifizierungs-App oder einen Passkey ein, um Geräte zuzuweisen.",
+    "noStepUpFactor": "Richten Sie eine Authenticator-App oder einen Passkey ein, um Geräte zuzuweisen.",
     "cancel": "Abbrechen",
     "close": "Schließen",
     "submit": "Zuweisen",
@@ -4785,7 +4785,7 @@
       "DEVICE_PARKING_EXPIRED": "Abgelaufen",
       "TARGET_ORG_INVALID": "Organisation kann keine Geräte aufnehmen",
       "TARGET_SITE_INVALID": "Standort nicht verfügbar",
-      "DEVICE_IDENTITY_COLLISION": "Rechnername existiert am Standort bereits",
+      "DEVICE_IDENTITY_COLLISION": "Hostname existiert am Standort bereits",
       "PARTNER_DEVICE_LIMIT_REACHED": "Gerätelimit erreicht",
       "STEP_UP_REQUIRED": "Bestätigung erforderlich",
       "ASSIGNMENT_FAILED": "Fehlgeschlagen",
@@ -5228,7 +5228,7 @@
     }
   },
   "endpointChat": {
-    "footer": "Der Benutzer sieht dies als Chatfenster. Ein Chat gewährt nie Fernzugriff.",
+    "footer": "Der Benutzer sieht dies als Chatfenster. Ein Chat gewährt nie Remotezugriff.",
     "loadFailed": "Chats konnten nicht geladen werden.",
     "loading": "Wird geladen...",
     "back": "Zurück zu den Chats",
@@ -5285,22 +5285,22 @@
     "viewAlerts": "Warnungen anzeigen"
   },
   "physicalPlacementCard": {
-    "title": "Physischer Standort",
+    "title": "Aufstellort",
     "room": "Raum",
     "rack": "Rack",
-    "rackUnit": "Rack-Einheit",
+    "rackUnit": "Höheneinheit",
     "heightU": "Höhe (HE)",
-    "add": "Standort hinzufügen",
+    "add": "Aufstellort hinzufügen",
     "edit": "Bearbeiten",
     "save": "Speichern",
     "saving": "Wird gespeichert...",
     "cancel": "Abbrechen",
-    "remove": "Standort entfernen",
-    "loadFailed": "Physischer Standort konnte nicht geladen werden.",
-    "linkedNotice": "Dieses Asset ist mit einem verwalteten Gerät verknüpft. Bearbeiten Sie den Standort auf <deviceLink>{{name}}</deviceLink>.",
+    "remove": "Aufstellort entfernen",
+    "loadFailed": "Aufstellort konnte nicht geladen werden.",
+    "linkedNotice": "Dieses Asset ist mit einem verwalteten Gerät verknüpft. Bearbeiten Sie den Aufstellort auf <deviceLink>{{name}}</deviceLink>.",
     "openDevice": "dem Gerät",
     "removeConfirm": {
-      "title": "Physischen Standort entfernen?",
+      "title": "Aufstellort entfernen?",
       "message": "Dadurch werden Raum, Rack, Höheneinheit und Höhe für dieses Asset gelöscht."
     },
     "validation": {
@@ -5309,12 +5309,12 @@
       "unitRange": "Geben Sie eine ganze Zahl von 1 bis 100 ein."
     },
     "toasts": {
-      "saved": "Physischer Standort gespeichert",
-      "removed": "Physischer Standort entfernt",
-      "saveFailed": "Physischer Standort konnte nicht gespeichert werden",
-      "concurrent": "Der Standort wurde anderweitig geändert. Die aktuellen Werte wurden neu geladen; versuchen Sie es erneut.",
-      "authorityDevice": "Dieses Asset ist jetzt mit einem verwalteten Gerät verknüpft. Bearbeiten Sie den Standort auf dem Gerät.",
-      "mfaRequired": "Zum Ändern des physischen Standorts ist eine Multi-Faktor-Authentifizierung erforderlich."
+      "saved": "Aufstellort gespeichert",
+      "removed": "Aufstellort entfernt",
+      "saveFailed": "Aufstellort konnte nicht gespeichert werden",
+      "concurrent": "Der Aufstellort wurde anderweitig geändert. Die aktuellen Werte wurden neu geladen; versuchen Sie es erneut.",
+      "authorityDevice": "Dieses Asset ist jetzt mit einem verwalteten Gerät verknüpft. Bearbeiten Sie den Aufstellort auf dem Gerät.",
+      "mfaRequired": "Zum Ändern des Aufstellorts ist eine Multi-Faktor-Authentifizierung erforderlich."
     }
   },
   "assetCircuitCard": {
@@ -5390,7 +5390,7 @@
     "saving": "Wird gespeichert…",
     "submitAdd": "Geräte hinzufügen",
     "submitRemove": "Geräte entfernen",
-    "failedToLoadGroups": "Gruppen konnten nicht geladen werden",
+    "failedToLoadGroups": "Die Gruppen dieser Organisation konnten nicht geladen werden. Schließen Sie das Dialogfeld und versuchen Sie es erneut.",
     "failedToUpdate": "Gruppenmitgliedschaft konnte nicht aktualisiert werden",
     "addResult": "{{group}}: {{added}} hinzugefügt, {{skipped}} bereits in der Gruppe",
     "removeResult": "{{group}}: {{removed}} entfernt, {{notMember}} waren nicht in der Gruppe",
@@ -5489,7 +5489,7 @@
       "device_offline": "Das Gerät ist offline. Aktualisieren Sie den Status, bevor Sie die Isolierung starten.",
       "device_decommissioned": "Ein außer Betrieb genommenes Gerät kann keine neue Isolierung starten.",
       "device_pending_assignment": "Weisen Sie dieses Gerät vor der Isolierung einer Organisation zu.",
-      "backup_helper_update_required": "Aktualisieren Sie den Backup-Helfer, bevor Sie die Isolierung starten."
+      "backup_helper_update_required": "Aktualisieren Sie das Sicherungsprogramm, bevor Sie die Isolierung starten."
     }
   },
   "runVendorUpdatesDialog": {
@@ -5625,8 +5625,8 @@
       "skipped": "übersprungen"
     },
     "history": {
-      "heading": "Lauf-Verlauf",
-      "loadError": "Der Lauf-Verlauf konnte nicht geladen werden.",
+      "heading": "Ausführungsverlauf",
+      "loadError": "Der Ausführungsverlauf konnte nicht geladen werden.",
       "noResult": "Kein lesbares Ergebnis",
       "bySchedule": "Zeitplan",
       "byUnknown": "Unbekannt",
@@ -5669,7 +5669,7 @@
     "evidence": {
       "systemUuid": "System-UUID",
       "serial": "Seriennummer und Hersteller",
-      "hostname": "nur Rechnername",
+      "hostname": "nur Hostname",
       "other": "gemeldete Kennungen",
       "tpmEk": "TPM-Endorsement-Key"
     },
@@ -5755,7 +5755,7 @@
   },
   "deviceAssetRecord": {
     "title": "Asset-Datensatz",
-    "description": "Ansprechpartner, Gerätegruppen, Standort und wer dafür bezahlt."
+    "description": "Ansprechpartner, Gerätegruppen, Aufstellort und wer dafür bezahlt."
   },
   "deviceGroupsCard": {
     "title": "Gerätegruppen",
@@ -5766,14 +5766,14 @@
     "loadError": "Die Gerätegruppen konnten nicht geladen werden",
     "selectAllOrgs": "Öffnen Sie die Gruppe und wählen Sie dann „Alle Organisationen“ aus, um sie zu prüfen",
     "line": {
-      "run": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
-      "proposed": "Wartet auf die Prüfung durch eine Person. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
-      "removalProposed": "Die Regel trifft nicht mehr zu. Jobs dieser Gruppe werden weiterhin auf diesem Gerät ausgeführt, bis eine Person es entfernt.",
-      "dismissed": "Eine Person hat es abgelehnt. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
-      "pinnedUnmatched": "An die Gruppe angeheftet, aber die Regel trifft nicht zu. Jobs dieser Gruppe werden auf diesem Gerät erst ausgeführt, wenn eine Person es aufnimmt.",
-      "notAdmitted": "Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
-      "refused": "Für diese Gruppe werden wegen ihrer Einrichtung keine Jobs ausgeführt.",
-      "managedByPartner": "Von Ihrem Dienstleister verwaltet, der entscheidet, ob die Jobs der Gruppe auf diesem Gerät ausgeführt werden."
+      "run": "Aufträge dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "proposed": "Wartet auf die Prüfung durch eine Person. Aufträge dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "removalProposed": "Die Regel trifft nicht mehr zu. Aufträge dieser Gruppe werden weiterhin auf diesem Gerät ausgeführt, bis eine Person es entfernt.",
+      "dismissed": "Eine Person hat es verworfen. Aufträge dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "pinnedUnmatched": "An die Gruppe angeheftet, aber die Regel trifft nicht zu. Aufträge dieser Gruppe werden auf diesem Gerät erst ausgeführt, wenn eine Person es freigibt.",
+      "notAdmitted": "Aufträge dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "refused": "Für diese Gruppe werden wegen ihrer Einrichtung keine Aufträge ausgeführt.",
+      "managedByPartner": "Von Ihrem Dienstleister verwaltet, der entscheidet, ob die Aufträge der Gruppe auf diesem Gerät ausgeführt werden."
     }
   },
   "tpmKeyPanel": {
@@ -5783,9 +5783,9 @@
     "attested": "Referenzschlüssel gespeichert. Zuletzt nachgewiesen: {{time}}.",
     "noTpm": "Das Gerät meldet kein TPM.",
     "notAttested": "Noch kein TPM-Referenzschlüssel gespeichert.",
-    "explainer": "Der erste TPM-Endorsement-Key, den das Gerät nachweist, wird seine Referenz. Eine Neuinstallation, die denselben Schlüssel nachweist, kann ohne Eingabe des Namens neu zugeordnet werden. Das zeigt die Kontinuität des Schlüssels, kein echtes TPM.",
+    "explainer": "Der erste TPM-Endorsement-Key, den das Gerät nachweist, wird seine Referenz. Eine Neuinstallation, die denselben Schlüssel nachweist, kann ohne Eingabe des Namens neu verknüpft werden. Das zeigt die Kontinuität des Schlüssels, kein echtes TPM.",
     "mismatch": "Das Gerät hat am {{time}} einen anderen TPM-Schlüssel nachgewiesen. Er wartet auf Prüfung.",
-    "mismatchHelp": "Bis Sie entscheiden, zählt der TPM-Schlüssel dieses Geräts nicht als Nachweis für eine Neuzuordnung. Akzeptieren Sie ihn, wenn das TPM absichtlich ersetzt oder zurückgesetzt wurde; andernfalls behalten Sie den aktuellen Schlüssel.",
+    "mismatchHelp": "Bis Sie entscheiden, zählt der TPM-Schlüssel dieses Geräts nicht als Nachweis für eine Neuverknüpfung. Akzeptieren Sie ihn, wenn das TPM absichtlich ersetzt oder zurückgesetzt wurde; andernfalls behalten Sie den aktuellen Schlüssel.",
     "accept": "Neuen Schlüssel akzeptieren",
     "acceptStepUp": "Bestätigen und akzeptieren",
     "dismiss": "Aktuellen Schlüssel behalten",
@@ -5799,7 +5799,7 @@
     "dismissedToast": "TPM-Schlüsselwechsel verworfen",
     "refusals": {
       "mismatch_changed": "Der Status des TPM-Schlüssels hat sich seit der Anzeige geändert. Er wurde neu geladen.",
-      "reattach_in_progress": "Für dieses Gerät läuft eine Neuzuordnung. Schließen Sie sie zuerst ab oder brechen Sie sie ab.",
+      "reattach_in_progress": "Für dieses Gerät läuft eine Neuverknüpfung. Schließen Sie sie zuerst ab oder brechen Sie sie ab.",
       "org_draining": "Die Organisation des Geräts ist nicht aktiv.",
       "permission_denied": "Zum Prüfen eines TPM-Schlüsselwechsels brauchen Sie die Berechtigung, Geräte zu bearbeiten und zu löschen.",
       "org_access_denied": "Sie haben keinen Zugriff auf die Organisation dieses Geräts.",
@@ -5850,15 +5850,15 @@
       "kind": {
         "policy_assignment": "Richtlinie",
         "automation": "Automatisierung",
-        "flow": "Flow"
+        "flow": "Ablauf"
       },
       "hidden": {
         "policy_assignment_one": "und {{count}} Richtlinie, die Sie nicht sehen können",
         "policy_assignment_other": "und {{count}} Richtlinien, die Sie nicht sehen können",
         "automation_one": "und {{count}} Automatisierung, die Sie nicht sehen können",
         "automation_other": "und {{count}} Automatisierungen, die Sie nicht sehen können",
-        "flow_one": "und {{count}} Flow, den Sie nicht sehen können",
-        "flow_other": "und {{count}} Flows, die Sie nicht sehen können"
+        "flow_one": "und {{count}} Ablauf, den Sie nicht sehen können",
+        "flow_other": "und {{count}} Abläufe, die Sie nicht sehen können"
       },
       "more_one": "und {{count}} weiterer",
       "more_other": "und {{count}} weitere",
@@ -5944,7 +5944,7 @@
     "waitForList": "Warten Sie, bis die Liste diesen Filter anzeigt, und speichern Sie ihn dann in einer Gruppe.",
     "notSaved": {
       "maintenance": "Wartung: Die Gruppe kann auch Geräte enthalten, die diese Liste als in Wartung anzeigt",
-      "acknowledgedAlerts": "Anerkannte kritische Warnungen: Die Gruppe zählt nur aktive",
+      "acknowledgedAlerts": "Bestätigte kritische Warnungen: Die Gruppe zählt nur aktive",
       "vpn": "VPN-Filter",
       "sort": "Sortierreihenfolge",
       "columns": "Spaltenauswahl",
@@ -6041,7 +6041,7 @@
         "lockMacos": "Sperren wird unter macOS nicht unterstützt: {{formatted}}",
         "lockOsNotSupported": "Sperren wird auf diesem Gerät nicht unterstützt: {{formatted}}",
         "lockAgentUpgrade": "Agent älter als {{version}}: {{formatted}}",
-        "noApprovedPatches": "Keine freigegebenen Patches zu installieren: {{formatted}}"
+        "noApprovedPatches": "Keine genehmigten Patches zu installieren: {{formatted}}"
       },
       "devices": "Geräte, für die diese Entscheidung gilt",
       "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",
@@ -6110,25 +6110,25 @@
   "admissions": {
     "bulk": {
       "groupLabel": "Prüfentscheidungen für {{group}}",
-      "admit": "Zulassen",
+      "admit": "Freigeben",
       "dismiss": "Verwerfen",
       "remove": "Entfernen",
-      "keep": "Zugelassen lassen",
+      "keep": "Freigegeben lassen",
       "undismiss": "Verwerfen rückgängig machen",
       "notInState": "Diese Entscheidung passt nicht zum Prüfstatus des Geräts.",
-      "confirmAdmitTitle_one": "{{count}} Gerät zu {{group}} zulassen?",
-      "confirmAdmitTitle_other": "{{count}} Geräte zu {{group}} zulassen?",
-      "confirmAdmitMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
-      "confirmAdmitMessage_other": "Jobs dieser Gruppe werden auf diesen Geräten ausgeführt.",
+      "confirmAdmitTitle_one": "{{count}} Gerät für {{group}} freigeben?",
+      "confirmAdmitTitle_other": "{{count}} Geräte für {{group}} freigeben?",
+      "confirmAdmitMessage_one": "Aufträge dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "confirmAdmitMessage_other": "Aufträge dieser Gruppe werden auf diesen Geräten ausgeführt.",
       "confirmRemoveTitle_one": "{{count}} Gerät aus {{group}} entfernen?",
       "confirmRemoveTitle_other": "{{count}} Geräte aus {{group}} entfernen?",
-      "confirmRemoveMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät nicht mehr ausgeführt.",
-      "confirmRemoveMessage_other": "Jobs dieser Gruppe werden auf diesen Geräten nicht mehr ausgeführt.",
+      "confirmRemoveMessage_one": "Aufträge dieser Gruppe werden auf diesem Gerät nicht mehr ausgeführt.",
+      "confirmRemoveMessage_other": "Aufträge dieser Gruppe werden auf diesen Geräten nicht mehr ausgeführt.",
       "errorFallback": "Die Prüfentscheidung konnte nicht gespeichert werden.",
       "noneDecided": "Kein Gerät wurde geändert.",
       "outcome": {
-        "admit_one": "{{count}} zugelassen",
-        "admit_other": "{{count}} zugelassen",
+        "admit_one": "{{count}} freigegeben",
+        "admit_other": "{{count}} freigegeben",
         "dismiss_one": "{{count}} verworfen",
         "dismiss_other": "{{count}} verworfen",
         "remove_one": "{{count}} entfernt",
@@ -6141,28 +6141,28 @@
         "notMember_other": "{{count}} keine Mitglieder",
         "noAccess_one": "{{count}} außerhalb Ihres Zugriffs",
         "noAccess_other": "{{count}} außerhalb Ihres Zugriffs",
-        "notAdmitted_one": "{{count}} nicht zugelassen",
-        "notAdmitted_other": "{{count}} nicht zugelassen",
+        "notAdmitted_one": "{{count}} nicht freigegeben",
+        "notAdmitted_other": "{{count}} nicht freigegeben",
         "notDismissed_one": "{{count}} nicht verworfen",
         "notDismissed_other": "{{count}} nicht verworfen"
       },
       "partial": "Einige Geräte wurden vor dem Fehler entschieden: {{summary}}."
     },
     "review": {
-      "column": "Aufnahme",
+      "column": "Freigabe",
       "filterLabel": "Prüfliste von {{group}}",
       "all": "Alle Mitglieder",
       "state": {
-        "admitted": "Aufgenommen",
+        "admitted": "Freigegeben",
         "proposed": "Vorgeschlagen",
         "removalProposed": "Zur Entfernung vorgeschlagen",
-        "dismissed": "Abgelehnt",
+        "dismissed": "Verworfen",
         "pinnedUnmatched": "Angeheftet, nicht zutreffend"
       },
       "decidedBy": "{{name}}, {{when}}",
       "enrolled": "Registriert {{date}}",
-      "reportedNote_one": "{{fields}} wird vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
-      "reportedNote_other": "{{fields}} werden vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "reportedNote_one": "{{fields}} wird vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn freigeben.",
+      "reportedNote_other": "{{fields}} werden vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn freigeben.",
       "truncated": "Hier sind nur die ersten Geräte der Prüfliste aufgeführt. Die Zahlen oben umfassen alle.",
       "loading": "Prüfliste wird geladen…",
       "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
@@ -6177,7 +6177,7 @@
   },
   "siteDevicesTab": {
     "presetLabel": "Standort: {{name}}",
-    "empty": "Noch keine Geräte an {{name}}",
+    "empty": "Noch keine Geräte am Standort {{name}}",
     "addDevice": "Gerät hinzufügen"
   },
   "deviceRecord": {
@@ -6188,8 +6188,8 @@
     "forbidden": "Sie haben keinen Zugriff auf dieses Gerät.",
     "errorTitle": "Dieses Gerät konnte nicht geladen werden",
     "notFoundDetail": "Gerät nicht gefunden. Möglicherweise wurde es gelöscht, oder der Link ist veraltet.",
-    "remoteToolsPolicy": "Remote-Tools durch Richtlinie deaktiviert",
-    "remoteToolsPolicyNamed": "Remote-Tools durch Richtlinie „{{name}}“ deaktiviert",
+    "remoteToolsPolicy": "Remotetools durch Richtlinie deaktiviert",
+    "remoteToolsPolicyNamed": "Remotetools durch Richtlinie „{{name}}“ deaktiviert",
     "checkingState": "Der aktuelle Zustand des Geräts wird gelesen…",
     "notPossibleNow": "Der aktuelle Zustand des Geräts lässt das nicht mehr zu.",
     "notStarted": "{{action}} wurde für {{hostname}} nicht gestartet, weil Sie inzwischen zu etwas anderem gewechselt sind.",
@@ -6220,7 +6220,7 @@
       "NO_SUBNET": "Kein IPv4-Eintrag mit Subnetzmaske im Verlauf.",
       "IPV6_ONLY": "Das Gerät hat nur IPv6-Einträge. Wake-on-LAN benötigt IPv4.",
       "NO_RELAY": "Kein anderer Agent am selben Standort und im selben Subnetz ist online, um das Paket weiterzuleiten.",
-      "RELAY_OVERRIDE_INVALID": "Das gewählte Relais ist nicht geeignet (es muss online sein und am Standort und im Subnetz des Ziels stehen).",
+      "RELAY_OVERRIDE_INVALID": "Das gewählte Relay ist nicht geeignet (es muss online sein und am Standort und im Subnetz des Ziels stehen).",
       "WS_SEND_FAILED": "Der weiterleitende Agent hat während des Sendens die Verbindung verloren. Versuchen Sie es erneut.",
       "TARGET_NOT_FOUND": "Gerät nicht gefunden.",
       "WAKE_NOT_READY": "Die Wake-on-LAN-Richtlinie dieses Geräts erlaubt das Aufwecken nur für bereite Geräte. Prüfen Sie den Wake-on-LAN-Status der Richtlinie.",
@@ -6321,7 +6321,7 @@
       "non_compliant": "Nicht konform",
       "pending": "Ausstehend",
       "error": "Fehler",
-      "rule": "Konformitätsregel"
+      "rule": "Compliance-Regel"
     },
     "battery": {
       "charging": "Wird geladen",
@@ -6449,7 +6449,7 @@
       "vmHostHint": "Für einen Virtualisierungshost und seine Gast-VMs wählen Sie stattdessen „{{action}}“: Die Gäste stehen in der Geräteliste unter der Zeile des Hostservers und bleiben vollständig verwaltete Endpunkte."
     },
     "waitsWhileOffline": "Das Gerät ist offline. Der Vorgang wird nur ausgeführt, wenn das Gerät rechtzeitig wieder online ist; danach verfällt er und wird nie ausgeführt.",
-    "alertReported": "Alarm gemeldet",
+    "alertReported": "Warnung gemeldet",
     "onedrive": {
       "signedIn": "Angemeldet",
       "notSignedIn": "Nicht angemeldet",

@@ -40,7 +40,7 @@
       },
       "lastUpdated": "Aktualisiert {{time}}",
       "subtitle": "Einblicke in Ihre Flotte und Dienstleistungen",
-      "tilesAsOfNow": "Nur die Remote-Sitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
+      "tilesAsOfNow": "Nur die Remotesitzungen richten sich nach dem Zeitraum. Die anderen Zahlen zeigen den aktuellen Stand.",
       "title": "Analysen",
       "trend": {
         "operationalHealth": "Betriebszustand",
@@ -49,14 +49,14 @@
       },
       "widgets": {
         "alertTable": {
-          "asOfNow": "Derzeit offene Alarme. Der Zeitraum ändert diese Zahlen nicht.",
+          "asOfNow": "Derzeit offene Warnungen. Der Zeitraum ändert diese Zahlen nicht.",
           "count": "Anzahl",
           "severity": "Schweregrad",
           "title": "Warnungsstatistiken"
         },
         "complianceGauge": {
-          "policiesEvaluated": "{{count}} Policen ausgewertet",
-          "title": "Einhaltung von Richtlinien"
+          "policiesEvaluated": "{{count}} Richtlinien ausgewertet",
+          "title": "Richtlinien-Compliance"
         },
         "osBreakdown": {
           "subtitle": "Anteil der verwalteten Geräte",
@@ -95,7 +95,7 @@
     "executiveSummary": {
       "alertSummary": "Warnungszusammenfassung",
       "critical": "Kritisch",
-      "criticalAndWarningAlerts": "Kritische und Warnmeldungen",
+      "criticalAndWarningAlerts": "Warnungen mit Schweregrad „Kritisch“ und „Warnung“",
       "deviceOverview": "Geräteübersicht",
       "fleetAvailabilitySummary": "Zusammenfassung der Flottenverfügbarkeit",
       "last12Weeks": "Letzte 12 Wochen",
@@ -118,7 +118,7 @@
       "aggregations": {
         "average": "Durchschnittlich",
         "maximum": "Maximal",
-        "minimum": "Mindestens",
+        "minimum": "Minimum",
         "p95": "P95",
         "sum": "Summe"
       },
@@ -141,8 +141,8 @@
         "timeRange": "Zeitraum"
       },
       "metricNames": {
-        "cpuUtilization": "CPU Auslastung",
-        "diskUsage": "Festplattennutzung",
+        "cpuUtilization": "CPU-Auslastung",
+        "diskUsage": "Datenträgernutzung",
         "memoryUtilization": "Arbeitsspeicherauslastung",
         "networkThroughput": "Netzwerkdurchsatz, nur eingehend"
       },
@@ -153,7 +153,7 @@
       "running": "Wird ausgeführt...",
       "timeRanges": {
         "customRange": "Benutzerdefinierter Zeitraum",
-        "last1Hour": "Letzte 1 Stunde",
+        "last1Hour": "Letzte Stunde",
         "last24Hours": "Letzte 24 Stunden",
         "last30Days": "Letzte 30 Tage",
         "last7Days": "Letzte 7 Tage"
@@ -184,7 +184,7 @@
         "breach": "Verstoß",
         "compliant": "Konform"
       },
-      "targetUptime": "Ziel ist eine Betriebszeit von {{target}} %",
+      "targetUptime": "Ziel: {{target}} % Verfügbarkeit",
       "title": "SLA-Einhaltung"
     },
     "slaEmptyState": {
@@ -261,7 +261,7 @@
       "complianceScore": "Compliance-Score",
       "cpu": "CPU",
       "criticalCount": "{{count}} kritisch",
-      "disk": "Festplatte",
+      "disk": "Datenträger",
       "errors": {
         "loadDashboardData": "Das Laden der Dashboard-Daten ist fehlgeschlagen"
       },
@@ -274,13 +274,13 @@
       "refresh": "Aktualisieren",
       "retry": "Erneut versuchen",
       "topCpuUsage": "Höchste CPU-Auslastung",
-      "topDiskUsage": "Höchste Festplattenauslastung",
+      "topDiskUsage": "Höchste Datenträgerauslastung",
       "topMemoryUsage": "Höchste Arbeitsspeicherauslastung",
       "totalDevices": "Gesamtzahl der Geräte"
     },
     "postureOptions": {
-      "requireBackupCoverage": "Backup-Abdeckung voraussetzen",
-      "requireBackupCoverageHelp": "Wenn Backups optional sind, bleiben sie als neutrale Nachweise sichtbar und erzeugen keine Empfehlung.",
+      "requireBackupCoverage": "Sicherungsabdeckung voraussetzen",
+      "requireBackupCoverageHelp": "Wenn Sicherungen optional sind, bleiben sie als neutrale Nachweise sichtbar und erzeugen keine Empfehlung.",
       "cancel": "Abbrechen",
       "createReport": "Bericht erstellen"
     },
@@ -304,7 +304,7 @@
       "sources": "Sicherungsquellen",
       "sourcesHelp": "Wählen Sie, welche Sicherungsquellen im Bericht enthalten sein sollen.",
       "sourceBreeze": "Breeze-Sicherung",
-      "sourceProvider": "Verbundene Backup-Anbieter"
+      "sourceProvider": "Verbundene Sicherungsanbieter"
     },
     "vulnerabilityManagementOptions": {
       "cancel": "Abbrechen",
@@ -335,7 +335,7 @@
     "reportEditPage": {
       "backToReports": "Zurück zu Berichten",
       "backupPreview": {
-        "description": "Erstellt den aktuellen Backup-Snapshot mit den oben gewählten Optionen. Er läuft nur auf Ihre Anforderung.",
+        "description": "Erstellt die aktuelle Momentaufnahme des Sicherungsstatus mit den oben gewählten Optionen. Die Erstellung läuft nur auf Ihre Anforderung.",
         "error": "Die Vorschau konnte nicht erstellt werden.",
         "run": "Vorschau erstellen",
         "title": "Vorschau"
@@ -370,7 +370,7 @@
       "locked": {
         "aiSchedule": "Der KI-Zeitplan verwaltet diesen Bericht.",
         "portal": "Kunden sehen ihn im Kundenportal. Er lässt sich nicht ändern, solange „Berichte“ in den Portaleinstellungen der Organisation eingeschaltet ist.",
-        "series": "Diese Ausgabe gehört zu einem Bericht für mehrere Organisationen. Schließen Sie stattdessen dort die Organisation aus.",
+        "series": "Diese Kopie gehört zu einem Bericht für mehrere Organisationen. Schließen Sie stattdessen dort die Organisation aus.",
         "permission": "Ihre Rolle hat dafür keine Berechtigung.",
         "allOrganizations": "Nur Benutzer mit Zugriff auf alle Organisationen können das ändern."
       }
@@ -384,14 +384,14 @@
       "charts": {
         "alertsBySeverity": "Warnungen nach Schweregrad",
         "avgCpu": "Durchschnittliche CPU-Auslastung",
-        "avgDisk": "Durchschnittliche Festplattenauslastung",
+        "avgDisk": "Durchschnittliche Datenträgerauslastung",
         "avgMemory": "Durchschnittliche Arbeitsspeicherauslastung",
         "complianceIssues": "Compliance-Probleme",
         "complianceScore": "Compliance-Score",
         "offline": "Offline",
         "online": "Online",
-        "topAlertingRules": "Top-Benachrichtigungsregeln",
-        "topCpuConsumers": "Prozesse mit höchster CPU-Auslastung",
+        "topAlertingRules": "Häufigste Warnungsregeln",
+        "topCpuConsumers": "Geräte mit höchster CPU-Auslastung",
         "totalDevices": "Gesamtzahl der Geräte"
       },
       "emptyDescription": "Konfigurieren Sie Ihre Berichtseinstellungen und klicken Sie auf Vorschau, um die Daten anzuzeigen.",
@@ -402,7 +402,7 @@
         "pdf": "PDF"
       },
       "generated": "Erzeugt {{date}}",
-      "generatedWithRecords": "Generierte {{date}} – {{count}} Datensätze",
+      "generatedWithRecords": "Erzeugt {{date}} – {{count}} Datensätze",
       "generating": "Berichtsvorschau wird erstellt...",
       "noDataMatches": "Keine Daten entsprechen den aktuellen Filtern.",
       "pagination": {
@@ -433,7 +433,7 @@
           "within180": "Voraussichtlich voll in 91 bis 180 Tagen",
           "within90": "Voraussichtlich voll innerhalb von 90 Tagen"
         },
-        "unknownAge": "Alter unbekannt"
+        "unknownAge": "Kaufdatum unbekannt"
       },
       "backupStatus": {
         "healthy": "Fehlerfrei",
@@ -443,9 +443,9 @@
         "truncated": "Die Geräteliste hat ihr Zeilenlimit erreicht und ist unvollständig."
       },
       "vulnerabilityManagement": {
-        "critical": "Offen kritisch",
+        "critical": "Offen (kritisch)",
         "expiringExceptions": "Ausnahmen mit Ablauf im nächsten Zeitraum",
-        "high": "Offen hoch",
+        "high": "Offen (hoch)",
         "highEpss": "Ausnutzung wahrscheinlich",
         "knownExploited": "Aktiv ausgenutzt (KEV)",
         "notMeasured": "k. A."
@@ -517,7 +517,7 @@
         "breaches": "Verstöße",
         "breachCount_one": "{{count}} Verstoß",
         "breachCount_other": "{{count}} Verstöße",
-        "unavailable": "Die SLA-Zusammenfassung dieses Laufs konnte nicht gelesen werden und kann hier nicht angezeigt werden. Erstellen Sie den Bericht erneut.",
+        "unavailable": "Die SLA-Zusammenfassung dieser Ausführung konnte nicht gelesen werden und kann hier nicht angezeigt werden. Erstellen Sie den Bericht erneut.",
         "notes": "Was hier gemessen wird",
         "priorities": {
           "urgent": "Dringend",
@@ -560,7 +560,7 @@
       "emptyReportsDescription": "Erstellen Sie Ihren ersten Bericht, um loszulegen.",
       "emptyReportsTitle": "Noch keine Berichte",
       "emptyRunsDescription": "Erstellen Sie einen Bericht, um ihn hier anzuzeigen.",
-      "emptyRunsTitle": "Keine aktuellen Läufe",
+      "emptyRunsTitle": "Keine aktuellen Ausführungen",
       "errors": {
         "deleteReport": "Der Bericht konnte nicht gelöscht werden",
         "downloadFailed": "Der Download ist fehlgeschlagen",
@@ -647,7 +647,7 @@
         "covers": "Umfasst"
       },
       "tabs": {
-        "recentRuns": "Letzte Läufe",
+        "recentRuns": "Letzte Ausführungen",
         "savedReports": "Gespeicherte Berichte"
       },
       "templates": "Vorlagen",
@@ -664,13 +664,13 @@
       },
       "delivery": {
         "noRecipients": "Keine Empfänger",
-        "noRecipientsHint": "Der letzte geplante Lauf hatte keine Empfänger. Fügen Sie Empfänger hinzu, um diesen Bericht zuzustellen.",
+        "noRecipientsHint": "Die letzte geplante Ausführung hatte keine Empfänger. Fügen Sie Empfänger hinzu, um diesen Bericht zuzustellen.",
         "partial": "Teilweise zugestellt",
         "failed": "E-Mail nicht gesendet",
         "partialHint": "Die E-Mail der letzten geplanten Ausführung hat nur einen Teil der Empfänger erreicht.",
         "failedHint": "Die E-Mail der letzten geplanten Ausführung wurde nicht gesendet."
       },
-      "nextZoneUnknown": "Die nächste Ausführung wird nicht angezeigt: deren Zeitzone ist für Sie nicht verfügbar.",
+      "nextZoneUnknown": "Die nächste Ausführung wird nicht angezeigt: Die Zeitzone dafür ist für Sie nicht verfügbar.",
       "shownOfTotal": "{{shown}} von {{total}} werden angezeigt.",
       "loadMore": "Mehr laden",
       "filterOnShown": "Die Suche, die Sortierung und der Filter „Anzeigen“ berücksichtigen nur die angezeigten Berichte.",
@@ -736,15 +736,15 @@
           "user": "Benutzer"
         },
         "alerts": {
-          "alert_id": "Alarm-ID",
+          "alert_id": "Warnungs-ID",
           "device": "Gerät",
           "duration_minutes": "Dauer (Min.)",
-          "resolved_at": "Gelöst bei",
+          "resolved_at": "Gelöst am",
           "rule": "Regel",
           "severity": "Schweregrad",
           "source": "Quelle",
           "status": "Status",
-          "triggered_at": "Ausgelöst bei"
+          "triggered_at": "Ausgelöst am"
         },
         "compliance": {
           "control_family": "Kontrollfamilie",
@@ -757,7 +757,7 @@
         },
         "devices": {
           "cpu": "CPU-Auslastung",
-          "disk_usage": "Festplattennutzung",
+          "disk_usage": "Datenträgernutzung",
           "hostname": "Hostname",
           "last_seen": "Zuletzt gesehen",
           "memory": "Arbeitsspeicherauslastung",
@@ -770,7 +770,7 @@
           "status": "Status"
         },
         "patches": {
-          "approved_at": "Genehmigt bei",
+          "approved_at": "Genehmigt am",
           "device_count": "Geräte",
           "missing_count": "Fehlt",
           "patch_id": "Patch-ID",
@@ -778,7 +778,7 @@
           "severity": "Schweregrad",
           "status": "Status",
           "title": "Titel",
-          "vendor": "Anbieter"
+          "vendor": "Hersteller"
         }
       },
       "fieldsShared": {
@@ -840,7 +840,7 @@
           "description": "Durchschnittliche und höchste CPU-, Speicher- und Datenträgerauslastung pro Gerät im Zeitraum"
         }
       },
-      "runTime": "Laufzeit",
+      "runTime": "Uhrzeit der Ausführung",
       "runTimeZone": {
         "org": "Die Uhrzeit gilt in der Zeitzone der Organisation. Hat sie keine, gilt die Ihres Unternehmens, und ohne diese UTC.",
         "series": "Die Uhrzeit gilt jeweils in der Zeitzone der einzelnen Organisation. Hat sie keine, gilt die Ihres Unternehmens, und ohne diese UTC.",
@@ -869,7 +869,7 @@
       "sections": {
         "delivery": {
           "description": "Legen Sie Rhythmus, Format und Empfänger fest.",
-          "title": "Zeitplan und Lieferung"
+          "title": "Zeitplan und Zustellung"
         },
         "reportDetails": {
           "description": "Benennen Sie den Bericht.",
@@ -895,7 +895,7 @@
         "wednesday": "Mittwoch"
       },
       "deviceScope": {
-        "description": "Beschränken Sie diesen Bericht auf die Mitglieder einer oder mehrerer Gerätegruppen. Er wird mit allen anderen Filtern dieses Berichts kombiniert.",
+        "description": "Beschränken Sie diesen Bericht auf die Mitglieder einer oder mehrerer Gerätegruppen. Die Beschränkung wird mit allen anderen Filtern dieses Berichts kombiniert.",
         "seriesDescription": "Nur partnerweite Gerätegruppen. Der Bericht jeder Organisation umfasst die Mitglieder der Gruppe in dieser Organisation.",
         "title": "Gerätegruppe"
       },
@@ -977,7 +977,7 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "previewAlt": "{{name}} Vorschau",
+      "previewAlt": "Vorschau von {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Flottendesign",
         "ai_org_narrative": "Wöchentlicher KI-Betriebsbericht",
@@ -1011,7 +1011,7 @@
       },
       "spec": {
         "cadence": "Berichtsintervall",
-        "defaultRange": "Standardbereich",
+        "defaultRange": "Standardzeitraum",
         "lastFullMonth": "Letzter voller Monat",
         "asOfRunDate": "Zum Zeitpunkt der Ausführung",
         "format": "Format"
@@ -1024,14 +1024,14 @@
       "templates": {
         "alert_summary": {
           "description": "Eine Zeile pro kritischer oder hoher Warnung im Zeitraum, mit Anzahl je Schweregrad.",
-          "name": "Alarmzusammenfassungsbericht"
+          "name": "Bericht zur Warnungszusammenfassung"
         },
         "device_health": {
           "description": "Durchschnittliche und höchste CPU-, Speicher- und Datenträgerauslastung pro Gerät im Zeitraum.",
           "name": "Gerätezustandsbericht"
         },
         "executive_summary": {
-          "description": "KPIs auf hoher Ebene, Risikolage und strategische Trends für Führungskräfte.",
+          "description": "Zentrale KPIs, Risikolage und strategische Trends für Führungskräfte.",
           "name": "Zusammenfassung"
         },
         "hardware_lifecycle": {
@@ -1044,10 +1044,10 @@
         },
         "identity_access_review": {
           "name": "Überprüfung von Identität und Zugriff",
-          "description": "Interaktive Anmeldungen bei Microsoft 365 in einem Zeitraum, mit Identitätsbestand, ruhenden Konten, Status des bedingten Zugriffs und vorhandenen Fernzugriffs-Clients — samt tatsächlich abgedecktem Zeitfenster direkt auf dem Bericht."
+          "description": "Interaktive Anmeldungen bei Microsoft 365 in einem Zeitraum, mit Identitätsbestand, ruhenden Konten, Status des bedingten Zugriffs und vorhandenen Remotezugriffs-Clients — samt tatsächlich abgedecktem Zeitfenster direkt auf dem Bericht."
         },
         "security_compliance_posture": {
-          "description": "Versicherungs-/prüfbereite Beweise: EDR-Abdeckung, Verschlüsselung, Firewall, Patching, Schwachstellen, privilegierter Zugriff und Sicherheitsintegrationen mit prozentual implementierten Rollups.",
+          "description": "Nachweise für Versicherungen und Prüfungen: EDR-Abdeckung, Verschlüsselung, Firewall, Patching, Schwachstellen, privilegierter Zugriff und Sicherheitsintegrationen, zusammengefasst mit Umsetzungsgrad in Prozent.",
           "name": "Sicherheits- und Compliance-Status (Versicherung)"
         },
         "threat_detection_review": {
@@ -1060,11 +1060,11 @@
         },
         "ticket_sla_attainment": {
           "name": "Ticket-SLA-Erfüllung",
-          "description": "Antwort- und Lösungserfüllung für den Zeitraum, neu berechnet aus den Ticket-Zeitstempeln statt aus den Verletzungsmarkierungen abgelesen — ein spät, aber letztlich beantwortetes Ticket zählt also weiterhin als verfehlt. Gruppiert nach Organisation, Priorität, Techniker oder Kategorie."
+          "description": "SLA-Erfüllung bei Reaktion und Lösung für den Zeitraum, neu berechnet aus den Ticket-Zeitstempeln statt aus den Verletzungsmarkierungen abgelesen — ein spät, aber letztlich beantwortetes Ticket zählt also weiterhin als verfehlt. Gruppiert nach Organisation, Priorität, Techniker oder Kategorie."
         },
         "technician_time_billability": {
           "name": "Techniker-Zeit & Abrechenbarkeit",
-          "description": "Erfasste Zeit gegen eine angenommene wöchentliche Kapazität, die Aufteilung abrechenbar / inklusive / nicht abrechenbar sowie der Anteil der abrechenbaren Zeit, der tatsächlich freigegeben und abgerechnet wurde. Techniker ohne Zeiterfassung im Zeitraum werden mit null aufgeführt statt weggelassen."
+          "description": "Erfasste Zeit gegen eine angenommene wöchentliche Kapazität, die Aufteilung abrechenbar / inklusive / nicht abrechenbar sowie der Anteil der abrechenbaren Zeit, der tatsächlich genehmigt und abgerechnet wurde. Techniker ohne Zeiterfassung im Zeitraum werden mit null aufgeführt statt weggelassen."
         },
         "ar_aging": {
           "name": "Offene Forderungen (Fälligkeitsanalyse)",
@@ -1092,7 +1092,7 @@
         },
         "backup_status": {
           "name": "Sicherungsstatusbericht",
-          "description": "Sicherungsstatus jedes Geräts über Breeze und verbundene Backup-Anbieter hinweg in einer Momentaufnahme: Abdeckungsgruppen, letzte erfolgreiche Sicherung und eine 28-Tage-Historie pro Gerät."
+          "description": "Sicherungsstatus jedes Geräts über Breeze und verbundene Sicherungsanbieter hinweg in einer Momentaufnahme: Abdeckungsgruppen, letzte erfolgreiche Sicherung und eine 28-Tage-Historie pro Gerät."
         }
       },
       "title": "Berichtsvorlagen",
@@ -1143,7 +1143,7 @@
       "homeCountries": "Erwartete Anmeldeländer (ISO-Codes)",
       "homeCountriesHelp": "Zweibuchstabige Ländercodes, durch Komma getrennt — zum Beispiel US, CA. Anmeldungen außerhalb der Liste werden gezählt. Bleibt das Feld leer, lautet der Abschnitt „nicht konfiguriert“ und nie „keine Anmeldungen aus dem Ausland“.",
       "adminDetail": "Detaillierte Administrator-Anmeldungen einbeziehen",
-      "adminDetailHelp": "Listet jede interaktive Anmeldung eines Kontos mit Administratorrolle auf, einschließlich der Herkunftsadresse. Diesen Abschnitt liest eine Prüferin zuerst.",
+      "adminDetailHelp": "Listet jede interaktive Anmeldung eines Kontos mit Administratorrolle auf, einschließlich der Herkunftsadresse. Diesen Abschnitt lesen Prüfer zuerst.",
       "coverageNote": "Der Bericht erfasst ausschließlich interaktive Anmeldungen und nennt das tatsächlich abgedeckte Zeitfenster. Microsoft bewahrt Anmeldeprotokolle rund 30 Tage auf und gibt sie nur mit einer Lizenz vom Typ Entra ID P1 oder P2 heraus; der erste Bericht nach Aktivierung der Erfassung ist daher unvollständig und weist das aus."
     },
     "reportPeriod": {
@@ -1152,7 +1152,7 @@
         "last_full_month": "Letzter voller Monat",
         "last_30_days": "Letzte 30 Tage",
         "last_quarter": "Letztes volles Quartal",
-        "custom": "Benutzerdefinierte Daten"
+        "custom": "Benutzerdefinierter Zeitraum"
       },
       "start": "Startdatum",
       "end": "Enddatum (einschließlich)",
@@ -1164,7 +1164,7 @@
       }
     },
     "ticketSlaOptions": {
-      "approximationNote": "Die Einhaltung wird aus den Ticket-Zeitstempeln neu berechnet statt aus den Verletzungsmarkierungen gelesen, daher zählt ein verspätet beantwortetes Ticket weiterhin als Verfehlung. Pausenzeiten werden als Gesamtsumme gespeichert, daher schönen Pausen nach der ersten Antwort die Antwortquote leicht.",
+      "approximationNote": "Die Einhaltung wird aus den Ticket-Zeitstempeln neu berechnet statt aus den Verletzungsmarkierungen gelesen, daher zählt ein verspätet beantwortetes Ticket weiterhin als Verfehlung. Pausenzeiten werden als Gesamtsumme gespeichert, daher lassen Pausen nach der ersten Reaktion die Einhaltung der Reaktionszeit etwas besser aussehen.",
       "groupBy": "Gruppieren nach",
       "groupByAutomatic": "Automatisch: nach Organisation für alle Organisationen, nach Priorität für eine Organisation",
       "groupByValues": {
@@ -1193,8 +1193,8 @@
       "createReport": "Bericht erstellen"
     },
     "arAgingOptions": {
-      "asOf": "Salden altern zum Stichtag",
-      "asOfHelp": "Leer lassen, um zum Ausführungstag des Berichts zu altern. Ein Datum verschiebt nur den Stichtag der Altersberechnung: Die Salden sind die aktuellen, frühere Salden werden nicht rekonstruiert und danach erfasste Zahlungen nicht rückgängig gemacht.",
+      "asOf": "Altersstruktur der Salden zum Stichtag",
+      "asOfHelp": "Leer lassen, um das Alter zum Ausführungstag des Berichts zu berechnen. Ein Datum verschiebt nur den Stichtag der Altersberechnung: Die Salden sind die aktuellen, frühere Salden werden nicht rekonstruiert und danach erfasste Zahlungen nicht rückgängig gemacht.",
       "asOfInvalid": "Geben Sie ein gültiges Kalenderdatum ein oder lassen Sie das Feld leer.",
       "groupBy": "Gruppieren nach",
       "groupByValues": {
@@ -1268,7 +1268,7 @@
     "ownerScope": {
       "legend": "Bericht umfasst",
       "allOrganizations": "Alle Organisationen",
-      "allOrganizationsHint": "Umfasst alle aktiven Organisationen und Organisationen in der Testphase, bei jedem Lauf neu ermittelt. Ausgeschlossene Organisationen werden in den Hinweisen des Berichts aufgeführt. Erfordert Zugriff auf alle Organisationen.",
+      "allOrganizationsHint": "Umfasst alle aktiven Organisationen und Organisationen in der Testphase, bei jeder Ausführung neu ermittelt. Ausgeschlossene Organisationen werden in den Hinweisen des Berichts aufgeführt. Erfordert Zugriff auf alle Organisationen.",
       "singleOrganization": "Eine Organisation",
       "singleOrganizationHint": "Die im Organisationswechsler ausgewählte Organisation.",
       "singleOrganizationDisabledHint": "Wählen Sie eine Organisation im Organisationswechsler aus, um einen organisationsbezogenen Bericht zu erstellen.",
@@ -1328,7 +1328,7 @@
         "previewMissing_one": "{{count}} Organisation hat keinen Kundenempfänger: {{names}}",
         "previewMissing_other": "{{count}} Organisationen haben keinen Kundenempfänger: {{names}}",
         "previewMore": "und {{count}} weitere",
-        "previewFailed": "Die Empfänger konnten nicht geprüft werden. Sie werden weiterhin für jede Organisation ermittelt, wenn deren Bericht läuft.",
+        "previewFailed": "Die Empfänger konnten nicht geprüft werden. Sie werden trotzdem für jede Organisation ermittelt, wenn deren Bericht läuft.",
         "previewNoTargets": "Wählen Sie Organisationen aus, um zu sehen, wer den Bericht erhält."
       },
       "builder": {
@@ -1365,7 +1365,7 @@
           "resume": "Fortsetzen"
         },
         "pausedBadge": "Pausiert",
-        "pausedTitle": "Pausiert: Keine Organisationskopie läuft, bis Sie fortsetzen.",
+        "pausedTitle": "Pausiert: Keine Organisationskopie läuft, bis Sie den Bericht fortsetzen.",
         "paused": "„{{name}}“ pausiert",
         "resumed": "„{{name}}“ fortgesetzt",
         "pauseFailed": "Der Multi-Organisations-Bericht konnte nicht pausiert oder fortgesetzt werden.",
@@ -1463,9 +1463,9 @@
       },
       "editPage": {
         "title": "Multi-Organisations-Bericht bearbeiten",
-        "description": "Änderungen gelten für die Kopie jeder Organisation von „{{name}}“.",
+        "description": "Änderungen an „{{name}}“ gelten für die Kopie jeder Organisation.",
         "orgsTitle": "Organisationen",
-        "orgsDescription": "Der Stand der Ausgabe jeder Organisation. „Jetzt ausführen“ verwendet die zuletzt gespeicherte Fassung, nicht die Änderungen unten.",
+        "orgsDescription": "Der Stand der Kopie jeder Organisation. „Jetzt ausführen“ verwendet die zuletzt gespeicherte Fassung, nicht die Änderungen unten.",
         "breadcrumb": "Berichte",
         "back": "Zurück zu den Berichten",
         "loading": "Multi-Organisations-Bericht wird geladen…",
@@ -1482,7 +1482,7 @@
         "seriesOwnerIneligibleInactive": "Das Konto dieses Benutzers ist nicht aktiv, daher kann er keinen Multi-Organisations-Bericht besitzen.",
         "seriesOwnerIneligibleMembership": "Dieser Benutzer ist kein Mitglied Ihres Partners mehr und kann daher keinen Multi-Organisations-Bericht besitzen.",
         "seriesOwnerIneligibleNotPartner": "Dieser Benutzer gehört nicht zu Ihrem Partner und kann daher keinen Multi-Organisations-Bericht besitzen.",
-        "seriesOwnerIneligibleTenantInactive": "Ihr Partnerkonto ist nicht aktiv, daher kann ein Multi-Organisations-Bericht keinen neuen Besitzer erhalten.",
+        "seriesOwnerIneligibleTenantInactive": "Ihr Partnerkonto ist nicht aktiv, daher kann ein Multi-Organisations-Bericht keinen neuen Eigentümer erhalten.",
         "seriesNotFound": "Dieser Multi-Organisations-Bericht existiert nicht mehr.",
         "seriesWriteDenied": "Nur Partnerbenutzer mit Zugriff auf jede Organisation können Multi-Organisations-Berichte ändern.",
         "seriesTargetOrgInaccessible": "Eine der ausgewählten Organisationen steht Ihnen nicht zur Verfügung.",
@@ -1507,7 +1507,7 @@
       "adopt": "Wird übernommen und umgewandelt",
       "archive": "Duplikat, wird archiviert",
       "deliverableLinked": "Dient als Nachweis für eine Serviceleistung",
-      "lastRun": "Letzter Lauf {{date}}",
+      "lastRun": "Letzte Ausführung {{date}}",
       "neverRun": "Noch nie ausgeführt",
       "contacts": "Kundenempfänger: {{list}}",
       "noContacts": "Keine Kundenempfänger",
@@ -1522,7 +1522,7 @@
       "success": "Zusammengeführt zu „{{name}}“",
       "failed": "Diese Berichte konnten nicht zusammengeführt werden.",
       "groupChanged": "Diese Berichte haben sich seit dem Öffnen des Dialogs geändert. Die Liste wurde aktualisiert.",
-      "stalled": "Wird derzeit nicht versendet (der Besitzer hat keinen Zugriff mehr). Durch das Zusammenführen wird der Versand fortgesetzt.",
+      "stalled": "Wird derzeit nicht versendet (der Eigentümer hat keinen Zugriff mehr). Durch das Zusammenführen wird der Versand fortgesetzt.",
       "ccHeldBy": "Derzeit in CC bei: {{list}}",
       "ownerIneligible": "Sie können keinen Bericht für diese Organisationen besitzen: {{list}}",
       "ccTooMany": "Zu viele interne CC-Adressen (maximal {{max}}).",

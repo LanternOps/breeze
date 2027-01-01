@@ -41,22 +41,22 @@
       "delete": "Monitor konnte nicht gelöscht werden",
       "toggle": "Monitor konnte nicht aktualisiert werden"
     },
-    "deleteConfirm": "Monitor {{name}} löschen? Die zugehörige Alarmregel und die Reaktionsautomatisierung werden ebenfalls entfernt.",
+    "deleteConfirm": "Monitor {{name}} löschen? Die zugehörige Warnungsregel und die Reaktionsautomatisierung werden ebenfalls entfernt.",
     "bulk": {
       "codeNotFound": "Nicht mehr vorhanden oder nicht zugänglich",
       "codeOwnershipForbidden": "Mit Ihren Zugriffsrechten nicht erlaubt",
       "codeHasDependents": "Wird noch verwendet",
       "codeValidationFailed": "Die gespeicherten Einstellungen sind nicht mehr gültig",
-      "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
-      "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
-      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Warnungsregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Warnungsregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
+      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Warnungsregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
       "disableTitle_one": "Diesen Monitor deaktivieren?",
       "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
-      "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
-      "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
-      "attached_other": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien.",
+      "disableMessage": "Ein deaktivierter Monitor löst keine Warnungen aus, bis er wieder aktiviert wird.",
+      "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Warnungen enden auf den Geräten dieser Richtlinien.",
+      "attached_other": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Warnungen enden auf den Geräten dieser Richtlinien.",
       "disableTitle": "{{formatted}} Monitore deaktivieren?",
-      "attached": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien."
+      "attached": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Warnungen enden auf den Geräten dieser Richtlinien."
     },
     "builtIn": "Integriert",
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
@@ -64,10 +64,10 @@
       "title": "Empfohlen",
       "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen."
     },
-    "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
-    "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Warnungen enden auf den Geräten dieser Richtlinie.",
+    "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Warnungen enden auf den Geräten dieser Richtlinien.",
     "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
-    "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
+    "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Warnungen enden auf den Geräten dieser Richtlinien."
   },
   "monitorFilters": {
     "searchScope": "Monitore nach Name, Art, Schweregrad, Bereitstellung oder Verantwortlichen durchsuchen",
@@ -88,12 +88,12 @@
     "autoResolveOn": "Ein",
     "autoResolveOff": "Aus",
     "rearmLabel": "Wiederaktivierung",
-    "rearmNewEvidence": "Neue Hinweise",
+    "rearmNewEvidence": "Neue Nachweise",
     "rearmAfterDelay": "Nach N Minuten",
     "rearmAfterMinutes_one": "Nach {{count}} Minute",
     "rearmAfterMinutes_other": "Nach {{count}} Minuten",
     "rearmDelayLabel": "Wiederaktivieren nach (Minuten)",
-    "rearmHelp": "Neue Hinweise: Nur ein Ereignis, das der geschlossene Alarm noch nicht gesehen hat, öffnet ihn erneut. Nach N Minuten: Auch ältere Ereignisse können ihn erneut öffnen, sobald seit dem Schließen N Minuten vergangen sind.",
+    "rearmHelp": "Neue Nachweise: Nur ein Ereignis, das die geschlossene Warnung noch nicht gesehen hat, öffnet sie erneut. Nach N Minuten: Auch ältere Ereignisse können sie erneut öffnen, sobald seit dem Schließen N Minuten vergangen sind.",
     "inheritOption": "Erben ({{value}}, {{source}})",
     "inheritOptionPlain": "Erben",
     "sources": {
@@ -132,7 +132,7 @@
     },
     "sections": {
       "watch": "Was überwacht werden soll",
-      "lifecycle": "Alarm-Lebenszyklus",
+      "lifecycle": "Lebenszyklus der Warnung",
       "respond": "Reagieren",
       "notify": "Benachrichtigen",
       "escalate": "An eine Person eskalieren",
@@ -147,7 +147,7 @@
       },
       "partnerWideHint": "Eine Organisation mit eigenem Standard verwendet diesen statt des hier angezeigten geerbten Werts.",
       "inheritedUnavailable": "Die geerbten Werte konnten nicht geladen werden. Sie können trotzdem speichern.",
-      "windowWarning": "Das Ereignisfenster ({{window}} Min.) ist kürzer als die Abklingzeit ({{cooldown}} Min.). Ein neues Ereignis während der Abklingzeit kann aus dem Fenster herausfallen, bevor der Alarm erneut geöffnet wird."
+      "windowWarning": "Das Ereignisfenster ({{window}} Min.) ist kürzer als die Abklingzeit ({{cooldown}} Min.). Ein neues Ereignis während der Abklingzeit kann aus dem Fenster herausfallen, bevor die Warnung erneut geöffnet wird."
     },
     "tabs": {
       "settings": "Einstellungen",
@@ -161,23 +161,23 @@
       "kind": "Art",
       "severity": "Schweregrad",
       "cooldownMinutes": "Abklingzeit (Minuten)",
-      "autoResolve": "Automatisch auflösen, wenn die Bedingung nicht mehr zutrifft",
+      "autoResolve": "Automatisch lösen, wenn die Bedingung nicht mehr zutrifft",
       "deliveryMode": "Zustellung",
       "channels": "Kanäle",
       "escalationPolicy": "Eskalationsrichtlinie",
       "recurrenceThreshold": "Eskalieren nach",
-      "recurrenceWindowDays": "Vorfällen innerhalb (Tagen)",
+      "recurrenceWindowDays": "Episoden innerhalb (Tagen)",
       "pauseResponses": "Automatische Reaktionen anhalten, bis eine Person sie zurücksetzt",
       "aiAgent": "KI-Agent (aktiviert KI-Triage-Reaktionen)",
-      "psaBoard": "PSA-Board für Alarm-Tickets"
+      "psaBoard": "PSA-Board für Warnungstickets"
     },
     "deliveryModes": {
-      "inherit": "Routing-Regeln verwenden",
-      "channels": "Routing-Regeln plus diese Kanäle",
+      "inherit": "Routingregeln verwenden",
+      "channels": "Routingregeln plus diese Kanäle",
       "none": "Nicht benachrichtigen"
     },
     "responsesHint": "Reaktionen laufen der Reihe nach auf dem Gerät, auf dem die Verletzung aufgetreten ist.",
-    "recurrenceHint": "Wird in Verletzungsvorfällen gezählt: Ein neuer Vorfall beginnt erst, nachdem sich die Bedingung wieder normalisiert hat.",
+    "recurrenceHint": "Wird in Verletzungsepisoden gezählt: Eine neue Episode beginnt erst, nachdem sich die Bedingung wieder normalisiert hat.",
     "ownerScope": {
       "legend": "Eigentümer",
       "partner": "Alle Organisationen (partnerweit)",
@@ -259,20 +259,20 @@
       "cooldownSeconds": "Neustartwartezeit (Sekunden)"
     },
     "networkCheckAsset": {
-      "label": "Gerät",
+      "label": "Asset",
       "unbound": "Keine Asset-Bindung",
       "failed": "Assets konnten nicht geladen werden",
       "orgRequired": "Wählen Sie eine Organisation als Eigentümer, um ein Asset zu binden.",
       "pingName": "Ping für {{label}}"
     },
     "psaBoardDefault": "Standard-Board der Verbindung verwenden",
-    "psaBoardHelp": "Alarm-Tickets für diesen Monitor werden in diesem Board statt im Standard-Board der Verbindung erstellt.",
-    "psaBoardReadOnly": "Alarm-Tickets gehen an PSA-Board #{{id}}",
+    "psaBoardHelp": "Warnungstickets für diesen Monitor werden in diesem Board statt im Standard-Board der Verbindung erstellt.",
+    "psaBoardReadOnly": "Warnungstickets gehen an PSA-Board #{{id}}",
     "psaBoardUnavailable": "PSA-Boards konnten nicht geladen werden, daher ist die Board-Überschreibung derzeit nicht verfügbar.",
     "clearsWhen": {
       "title": "Wird aufgehoben, wenn",
-      "hint": "Wird nur durch ein Ereignis aufgehoben, das nach dem auslösenden Ereignis des Alarms protokolliert wurde.",
-      "noneHint": "Es ist keine Wiederherstellungsbedingung festgelegt. Der Alarm wird aufgehoben, sobald der Auslöser nicht mehr zutrifft.",
+      "hint": "Wird nur durch ein Ereignis aufgehoben, das nach dem auslösenden Ereignis der Warnung protokolliert wurde.",
+      "noneHint": "Es ist keine Wiederherstellungsbedingung festgelegt. Die Warnung wird aufgehoben, sobald der Auslöser nicht mehr zutrifft.",
       "add": "Wiederherstellungsbedingung hinzufügen",
       "removeCondition": "Entfernen",
       "keepCustom": "Benutzerdefinierte Bedingung behalten",
@@ -280,7 +280,7 @@
       "customHint": "Diese Bedingung wurde über die API festgelegt und kann hier nicht bearbeitet werden. Beim Speichern bleibt sie unverändert.",
       "replaceCustom": "Ersetzen",
       "invalid": "Einer der Werte der Wiederherstellungsbedingung ist ungültig.",
-      "customUnusable": "Diese Bedingung kann nicht ausgewertet werden, daher werden die Alarme dieses Monitors nicht automatisch aufgehoben. Ersetzen Sie sie, um das zu beheben."
+      "customUnusable": "Diese Bedingung kann nicht ausgewertet werden, daher werden die Warnungen dieses Monitors nicht automatisch gelöst. Ersetzen Sie sie, um das zu beheben."
     },
     "load": {
       "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
@@ -300,20 +300,20 @@
     "composite": "Kombiniert (alle oder eine von mehreren)",
     "cpu": "CPU-Auslastung",
     "memory": "Arbeitsspeicherauslastung",
-    "disk": "Festplattennutzung",
+    "disk": "Datenträgernutzung",
     "offline": "Gerät offline",
     "event_log": "Ereignisprotokoll",
     "patch_compliance": "Patch-Compliance",
     "service": "Dienst gestoppt",
     "process": "Prozess gestoppt",
     "process_resource": "Prozessressource",
-    "cert_expiry": "Zertifikatsablauf",
+    "cert_expiry": "Ablauf des mTLS-Zertifikats des Agents",
     "bandwidth": "Bandbreite",
-    "disk_io": "Festplatten-E/A",
+    "disk_io": "Datenträger-E/A",
     "network_errors": "Netzwerkfehler",
     "antivirus": "Virenschutz",
     "software_presence": "Softwarevorhandensein",
-    "backup_continuity": "Backup-Kontinuität",
+    "backup_continuity": "Sicherungskontinuität",
     "script": "Skriptprüfung",
     "network_check": "Netzwerkprüfung",
     "hardware_health": "Hardwarezustand",
@@ -358,7 +358,7 @@
     "intervalMinutes": "Ausführen alle (Minuten)",
     "timeoutSeconds": "Zeitlimit (Sekunden)",
     "breachOnNonZeroExit": "Verstoß bei Exit-Code ungleich null",
-    "scriptDurationHint": "Optional. Alarmiert erst, wenn das Skript so lange durchgehend fehlschlägt, gemessen vom ersten bis zum letzten fehlgeschlagenen Lauf. Eine Dauer unter dem Ausführungsintervall bedeutet zwei Fehlschläge in Folge.",
+    "scriptDurationHint": "Optional. Löst erst eine Warnung aus, wenn das Skript so lange durchgehend fehlschlägt, gemessen von der ersten bis zur letzten fehlgeschlagenen Ausführung. Eine Dauer unter dem Ausführungsintervall bedeutet zwei Fehlschläge in Folge.",
     "checkType": "Prüfungstyp",
     "target": "Ziel",
     "port": "Portnummer",
@@ -433,7 +433,7 @@
     "version_below": "Version unter"
   },
   "backupChecks": {
-    "no_successful_backup": "Kein erfolgreiches Backup",
+    "no_successful_backup": "Keine erfolgreiche Sicherung",
     "consecutive_failures": "Aufeinanderfolgende Fehlschläge",
     "completed_with_errors": "Mit Dateifehlern abgeschlossen"
   },
@@ -448,7 +448,7 @@
     "monitor": "Anzuhängender Monitor",
     "monitorCount_one": "{{formatted}} Monitor",
     "monitorCount_other": "{{formatted}} Monitore",
-    "selectMonitor": "Wählen Sie einen Monitor aus",
+    "selectMonitor": "Monitor auswählen",
     "noMonitorsForPartnerGroup": "Kein Monitor kann diese Gruppe überwachen. Eine partnerweite Gruppe nimmt nur partnerweite Monitore an, und es gibt keine.",
     "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
     "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Um sie anzuhängen, ist vollständiger Partnerzugriff erforderlich.",
@@ -489,7 +489,7 @@
     "detachConfirm": "Von {{policy}} lösen?",
     "detach": "Lösen",
     "detachFrom": "Von {{policy}} lösen",
-    "detachMessage": "Der Monitor „{{name}}“ überwacht die Geräte nicht mehr, die ihn über „{{policy}}“ erhalten: Seine Alarme enden dort, sofern ihn keine andere Konfigurationsrichtlinie mehr zuweist.",
+    "detachMessage": "Der Monitor „{{name}}“ überwacht die Geräte nicht mehr, die ihn über „{{policy}}“ erhalten: Seine Warnungen enden dort, sofern ihn keine andere Konfigurationsrichtlinie mehr zuweist.",
     "errors": {
       "loadGroups": "Gerätegruppen konnten nicht geladen werden.",
       "loadSites": "Standorte konnten nicht geladen werden.",
@@ -529,11 +529,11 @@
     }
   },
   "legacy": {
-    "title": "Ältere Alarmregeln",
-    "description": "Eigenständige Alarmregeln, die nicht von einem Monitor verwaltet werden. Konvertieren Sie sie, um Reaktionen, Zustellung und Eskalation an einem Ort zu erhalten.",
-    "empty": "Keine eigenständigen Alarmregeln müssen konvertiert werden.",
-    "object": "ältere Alarmregeln",
-    "searchScope": "Alarmregeln nach Name, Vorlage oder Organisation durchsuchen",
+    "title": "Ältere Warnungsregeln",
+    "description": "Eigenständige Warnungsregeln, die nicht von einem Monitor verwaltet werden. Konvertieren Sie sie, um Reaktionen, Zustellung und Eskalation an einem Ort zu erhalten.",
+    "empty": "Keine eigenständigen Warnungsregeln müssen konvertiert werden.",
+    "object": "ältere Warnungsregeln",
+    "searchScope": "Warnungsregeln nach Name, Vorlage oder Organisation durchsuchen",
     "columns": {
       "name": "Name",
       "template": "Vorlage",
@@ -552,24 +552,24 @@
     "partnerWideLocked": "Diese Regel gilt für jede Organisation. Nur eine Person mit Zugriff auf alle kann sie umwandeln.",
     "converted": "Umgewandelt",
     "notConvertible": "Die Bedingungen dieser Regel können nicht als einzelner Monitor ausgedrückt werden.",
-    "systemManaged": "Systemverwaltete Regel. Breeze löst diesen Alarm selbst aus, daher gibt es nichts zu konvertieren.",
+    "systemManaged": "Systemverwaltete Regel. Breeze löst diese Warnung selbst aus, daher gibt es nichts zu konvertieren.",
     "errors": {
-      "fetch": "Alarmregeln konnten nicht geladen werden",
+      "fetch": "Warnungsregeln konnten nicht geladen werden",
       "convert": "Regel konnte nicht umgewandelt werden"
     },
     "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
   },
   "ruleLists": {
     "filterNotHere": "Diese Liste lässt sich nur nach jeweils einem Schweregrad und einem Status filtern.",
-    "cut": "Nicht alle integrierten Alarme werden aufgeführt. Wählen Sie eine Organisation, um alle ihre Alarme zu sehen.",
+    "cut": "Nicht alle integrierten Warnungen werden aufgeführt. Wählen Sie eine Organisation, um alle ihre Warnungen zu sehen.",
     "noneInPart": "Keine der gelesenen Regeln passt. Es wurden nicht alle Regeln gelesen.",
     "sortCut": "Es wurde nur ein Teil der Regeln gelesen, deshalb lassen sie sich nicht sortieren."
   },
   "builtInRules": {
-    "title": "Integrierte Alarme",
-    "description": "Alarme, die Breeze selbst auslöst. Schalten Sie eine Regel aus, um diesen Alarm für ihre Organisation zu beenden; bereits offene Alarme bleiben offen, bis Sie sie auflösen.",
-    "object": "integrierte Alarme",
-    "searchScope": "Integrierte Alarme nach Name oder Organisation durchsuchen",
+    "title": "Integrierte Warnungen",
+    "description": "Warnungen, die Breeze selbst auslöst. Schalten Sie eine Regel aus, um diese Warnung für ihre Organisation zu beenden; bereits offene Warnungen bleiben offen, bis Sie sie lösen.",
+    "object": "integrierte Warnungen",
+    "searchScope": "Integrierte Warnungen nach Name oder Organisation durchsuchen",
     "columns": {
       "name": "Bezeichnung",
       "organization": "Organisation",
@@ -577,14 +577,14 @@
     },
     "kinds": {
       "policyViolation": "Richtlinienverstöße: {{subject}}",
-      "configCompliance": "Konfigurationskonformität: {{subject}}"
+      "configCompliance": "Konfigurations-Compliance: {{subject}}"
     },
     "toggle": "{{name}} ein- oder ausschalten",
     "switchedOn": "{{name}} eingeschaltet",
     "switchedOff": "{{name}} ausgeschaltet",
     "errors": {
-      "fetch": "Integrierte Alarme konnten nicht geladen werden",
-      "toggle": "Integrierter Alarm konnte nicht aktualisiert werden"
+      "fetch": "Integrierte Warnungen konnten nicht geladen werden",
+      "toggle": "Integrierte Warnung konnte nicht aktualisiert werden"
     }
   },
   "devices": {
@@ -628,7 +628,7 @@
     },
     "reset": {
       "button": "Eskalation zurücksetzen",
-      "confirm": "Eskalation für {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und der Alarm nicht aufgelöst.",
+      "confirm": "Eskalation für {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und die Warnung nicht gelöst.",
       "success": "Eskalation zurückgesetzt",
       "error": "Eskalation konnte nicht zurückgesetzt werden"
     },
@@ -646,10 +646,10 @@
       "show": "Episoden anzeigen",
       "empty": "Noch keine Episoden auf diesem Gerät.",
       "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
-      "openAlert": "Alarm öffnen",
-      "noAlert": "Kein Alarm",
+      "openAlert": "Warnung öffnen",
+      "noAlert": "Keine Warnung",
       "endReason": {
-        "recovered": "Erholt",
+        "recovered": "Normalisiert",
         "monitorDetached": "Monitor getrennt"
       },
       "outcome": {
@@ -670,7 +670,7 @@
       "text": "{{rows}} in {{policies}} wurden noch nicht in Monitore konvertiert.",
       "review": "Prüfen",
       "convertEverything": "Alles konvertieren…",
-      "confirmTitle": "Alle Altregeln, Überwachungen und alarmausgelösten Automatisierungen in allen Ihren Konfigurationsrichtlinien konvertieren?",
+      "confirmTitle": "Alle Altregeln, Überwachungen und durch Warnungen ausgelösten Automatisierungen in allen Ihren Konfigurationsrichtlinien konvertieren?",
       "confirmBody": "{{rows}} in {{policies}} des gesamten Partners. Konvertierte Zeilen werden stillgelegt. Nicht konvertierbare Zeilen bleiben jetzt zur Prüfung oder manuellen Stilllegung; eine künftige Version konvertiert Reste und legt nicht konvertierbare still.",
       "confirmRun": "Alles konvertieren",
       "convertedAll": "{{rows}} in {{policies}} konvertiert; {{unconvertible}} nicht konvertierbar.",
@@ -681,11 +681,11 @@
     "pendingPolicies": {
       "title": "Richtlinien mit Altregeln",
       "loading": "Richtlinien werden geladen…",
-      "empty": "Keine Richtlinie enthält Inline-Alarmregeln, Überwachungen oder alarmausgelöste Automatisierungen.",
-      "error": "Die Richtlinien mit Legacy-Regeln konnten nicht geladen werden."
+      "empty": "Keine Richtlinie enthält Inline-Warnungsregeln, Überwachungen oder durch Warnungen ausgelöste Automatisierungen.",
+      "error": "Die Richtlinien mit Altregeln konnten nicht geladen werden."
     },
     "title": "Konvertierung erforderlich",
-    "description": "Inline-Alarmregeln, Dienst-/Prozessüberwachungen und alarmausgelöste Automatisierungen dieser Richtlinie wurden noch nicht in Monitore konvertiert. Beim Konvertieren wird die Quellzeile an Ort und Stelle stillgelegt; nichts wird gelöscht.",
+    "description": "Inline-Warnungsregeln, Dienst-/Prozessüberwachungen und durch Warnungen ausgelöste Automatisierungen dieser Richtlinie wurden noch nicht in Monitore konvertiert. Beim Konvertieren wird die Quellzeile an Ort und Stelle stillgelegt; nichts wird gelöscht.",
     "checking": "Geräte werden geprüft…",
     "devicesChecked_one": "{{count}} Gerät auf identisches Verhalten geprüft.",
     "devicesChecked_other": "{{count}} Geräte auf identisches Verhalten geprüft.",
@@ -703,13 +703,13 @@
     "retired": "{{name}} stillgelegt.",
     "undone_one": "{{count}} Konvertierung rückgängig gemacht.",
     "undone_other": "{{count}} Konvertierungen rückgängig gemacht.",
-    "openAlerts_one": "{{count}} offener Alarm wechselt zum Monitor",
-    "openAlerts_other": "{{count}} offene Alarme wechseln zum Monitor",
+    "openAlerts_one": "{{count}} offene Warnung wechselt zum Monitor",
+    "openAlerts_other": "{{count}} offene Warnungen wechseln zum Monitor",
     "sourceTables": {
-      "config_policy_alert_rules": "Inline-Alarmregel",
+      "config_policy_alert_rules": "Inline-Warnungsregel",
       "config_policy_monitoring_watches": "Dienst-/Prozessüberwachung",
-      "alert_templates": "Alarmvorlage",
-      "automations": "Alarmausgelöste Automatisierung",
+      "alert_templates": "Warnungsvorlage",
+      "automations": "Durch Warnung ausgelöste Automatisierung",
       "config_policy_automations": "Richtlinienautomatisierung",
       "network_monitors": "Netzwerkprüfung"
     },
@@ -720,7 +720,7 @@
     "roles": {
       "primary": "Überwachungsmonitor",
       "resource_cpu": "CPU-Monitor",
-      "resource_memory": "Speicher-Monitor",
+      "resource_memory": "Arbeitsspeicher-Monitor",
       "response": "Reaktion"
     },
     "reasons": {
@@ -746,29 +746,29 @@
       "system": "Automatisches System",
       "unknownUser": "Unbekannter Benutzer",
       "reverted": "Rückgängig gemacht",
-      "deadline": "Rückgängig ist nach Entfernung der Quelllaufzeit durch die Stilllegung der Legacy-Benachrichtigungen nicht verfügbar."
+      "deadline": "Rückgängig ist nicht mehr verfügbar, sobald die Stilllegung der alten Warnungsregeln die Quelllaufzeit entfernt hat."
     },
     "errorCodes": {
       "preview_stale": "Die Richtlinie wurde seit dieser Vorschau geändert. Erstellen Sie vor der Konvertierung erneut eine Vorschau.",
       "conversion_contended": "Gleichzeitige Änderungen haben die Konvertierung unterbrochen. Es wurde nichts geändert. Versuchen Sie es erneut.",
       "preview_failed": "Die Vorschau konnte nicht erstellt werden. Versuchen Sie es später erneut.",
-      "equivalence_delta": "Die konvertierten Monitore würden sich nicht auf jedem Gerät wie die Legacy-Regeln verhalten. Prüfen Sie die Vorschau vor der Konvertierung.",
+      "equivalence_delta": "Die konvertierten Monitore würden sich nicht auf jedem Gerät wie die Altregeln verhalten. Prüfen Sie die Vorschau vor der Konvertierung.",
       "CONVERSION_PREREQUISITE_MISSING": "Ein erforderliches Plattform-Update wurde noch nicht bereitgestellt, daher ist keine Konvertierung möglich.",
       "blocked": "Diese Konvertierung ist blockiert. Konvertieren Sie zuerst die übergeordnete Richtlinie und versuchen Sie es dann erneut.",
       "already_converted": "Diese Regeln wurden bereits konvertiert. Aktualisieren Sie, um den aktuellen Stand zu sehen.",
       "partner_wide_denied": "Zum Konvertieren partnerweiter Richtlinien ist voller Partnerzugriff erforderlich.",
       "policy_not_found": "Die Richtlinie wurde nicht gefunden. Möglicherweise wurde sie gelöscht.",
-      "source_not_found": "Die Legacy-Regel wurde nicht gefunden. Möglicherweise wurde sie bereits konvertiert oder gelöscht.",
+      "source_not_found": "Die Altregel wurde nicht gefunden. Möglicherweise wurde sie bereits konvertiert oder gelöscht.",
       "conversion_not_found": "Diese Konvertierung wurde nicht gefunden.",
       "conversion_revert_unavailable": "Diese Konvertierung kann nicht mehr rückgängig gemacht werden.",
       "invalid_reason": "Dieser Stilllegungsgrund ist ungültig.",
       "unknown": "Die Konvertierung ist fehlgeschlagen. Versuchen Sie es erneut."
     },
     "retirement": {
-      "summary_one": "{{count}} alte Regel konnte nicht in einen Monitor umgewandelt werden – bitte prüfen.",
-      "summary_other": "{{count}} alte Regeln konnten nicht in Monitore umgewandelt werden – bitte prüfen.",
+      "summary_one": "{{count}} Altregel konnte nicht in einen Monitor umgewandelt werden – bitte prüfen.",
+      "summary_other": "{{count}} Altregeln konnten nicht in Monitore umgewandelt werden – bitte prüfen.",
       "review": "Prüfen",
-      "dismiss": "Ausblenden",
+      "dismiss": "Schließen",
       "openAlertsNote": "Diese Regeln lösen nicht mehr aus. Ihre offenen Warnungen bleiben offen, bis jemand sie löst; legen Sie die Bedingung bei Bedarf als Monitor neu an.",
       "reasons": {
         "custom_condition": "benutzerdefinierte Bedingung",
@@ -779,28 +779,28 @@
         "parent_unconverted": "übergeordnete Richtlinie wurde nicht umgewandelt",
         "policy_inactive": "Richtlinie ist inaktiv oder archiviert",
         "prerequisite_missing": "auf diesem Server fehlt eine vorausgesetzte Korrektur",
-        "metric_without_kind": "für die Metrik gibt es keinen Monitortyp",
+        "metric_without_kind": "für die Metrik gibt es keine Monitorart",
         "child_kind_not_composable": "Bedingung ist nicht für zusammengesetzte Monitore geeignet",
         "too_many_conditions": "zu viele Bedingungen",
         "too_many_responses": "mehr als zehn Reaktionen wären erforderlich",
-        "auto_resolve_conditions": "benutzerdefinierte Auflösungsbedingungen können nicht beibehalten werden",
+        "auto_resolve_conditions": "benutzerdefinierte Lösungsbedingungen können nicht beibehalten werden",
         "target_unconvertible": "das Reaktionsziel kann nicht konvertiert werden",
         "already_managed": "wird bereits von einem Monitor verwaltet",
         "no_org": "Prüfung gehört zu keiner Organisation",
         "asset_missing": "das verknüpfte erkannte Asset existiert nicht mehr",
         "condition_invalid": "Prüfungseinstellungen ergeben keine gültige Monitorbedingung",
-        "no_active_rules": "Prüfung hat keine aktive Alarmregel",
-        "multiple_network_rules": "Prüfung hat mehr als eine aktive Alarmregel",
-        "network_predicate_unsupported": "Alarmbedingung hat keine Entsprechung bei Monitoren",
+        "no_active_rules": "Prüfung hat keine aktive Warnungsregel",
+        "multiple_network_rules": "Prüfung hat mehr als eine aktive Warnungsregel",
+        "network_predicate_unsupported": "Warnungsbedingung hat keine Entsprechung bei Monitoren",
         "network_threshold_out_of_range": "Fehlerschwelle liegt außerhalb des zulässigen Bereichs (höchstens 100 aufeinanderfolgende Fehler)",
         "site_binding_unrepresentable": "standortgebundene Prüfung ist mit keinem erkannten Asset verknüpft",
         "config_override_unrepresentable": "benutzerdefiniertes Ziel oder Zeitlimit kann nicht übernommen werden",
-        "built_in": "integrierte Systemregel; sie alarmiert weiterhin selbstständig",
+        "built_in": "integrierte Systemregel; sie löst weiterhin selbstständig Warnungen aus",
         "no_rules": "Vorlage hat keine zu konvertierenden Regeln",
         "target_or_owner": "Ziel oder Besitzer einer Regel weicht von ihrer Vorlage ab",
         "blocked": "Konvertierung ist blockiert",
         "disabled_response_automation": "Reaktionsautomatisierung ist deaktiviert",
-        "alert_workflow_kept": "Alarm-Workflow bleibt unverändert",
+        "alert_workflow_kept": "Warnungsablauf bleibt unverändert",
         "unknown": "Konvertierung abgelehnt; Quelle prüfen"
       }
     }
@@ -809,7 +809,7 @@
     "title": "Wirksame Monitore",
     "empty": "Für dieses Gerät gelten keine Monitore.",
     "error": "Wirksame Monitore konnten nicht geladen werden.",
-    "resetConfirm": "Eskalation des Monitors „{{monitor}}“ auf {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und der Alarm nicht aufgelöst.",
+    "resetConfirm": "Eskalation des Monitors „{{monitor}}“ auf {{device}} zurücksetzen? Dies setzt den Wiederholungszähler zurück und nimmt automatische Reaktionen wieder auf. Die offene Episode wird dadurch nicht geschlossen und die Warnung nicht gelöst.",
     "monitor": "Monitorname",
     "kind": "Art",
     "policy": "Quellrichtlinie",
@@ -823,7 +823,7 @@
         "componentTypes": "Komponenten",
         "minHealth": "Mindestzustand",
         "includePredictiveFailure": "Vorhergesagte Ausfälle einbeziehen",
-        "consecutiveSnapshots": "Aufeinanderfolgende Momentaufnahmen",
+        "consecutiveSnapshots": "Aufeinanderfolgende Snapshots",
         "componentTypeOptions": {
           "controller": "Controller",
           "virtual_disk": "Virtuelle Datenträger",
@@ -839,7 +839,7 @@
       },
       "time_sync": {
         "findings": "Befunde",
-        "consecutiveSnapshots": "Aufeinanderfolgende Momentaufnahmen",
+        "consecutiveSnapshots": "Aufeinanderfolgende Snapshots",
         "findingOptions": {
           "pdc_no_external_source": "Der PDC der Gesamtstruktur-Stammdomäne hat keine externe Quelle",
           "source_local_clock": "Lokale Uhr wird verwendet",
@@ -862,7 +862,7 @@
       },
       "disk_runway": {
         "withinDays": "Voraussichtlich voll innerhalb von (Tagen)",
-        "withinDaysHint": "Wird einmal täglich nach der nächtlichen Speicherprognose geprüft. Nur Volumes mit etwa drei Wochen aufgezeichnetem Verlauf und einem stetigen Trend können einen Alarm auslösen."
+        "withinDaysHint": "Wird einmal täglich nach der nächtlichen Speicherprognose geprüft. Nur Volumes mit etwa drei Wochen aufgezeichnetem Verlauf und einem stetigen Trend können eine Warnung auslösen."
       }
     }
   },
@@ -1018,7 +1018,7 @@
       "model": "Modell",
       "serial": "Seriennummer",
       "state": "Zustand",
-      "lowestSupply": "Niedrigstes Material",
+      "lowestSupply": "Knappstes Verbrauchsmaterial",
       "lowestPercent": "Niedrigster Prozentwert",
       "runsOutDays": "Leer in Tagen",
       "pages30d": "Seiten, 30 Tage",

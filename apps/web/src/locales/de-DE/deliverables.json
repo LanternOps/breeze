@@ -75,7 +75,7 @@
     },
     "autoEvidenceReport": "Berichtsläufe als Nachweis anhängen",
     "autoEvidenceNone": "Keine",
-    "autoEvidenceHelp": "Der Nachweis wird am Fälligkeitstag erstellt und für den Kunden sichtbar, sobald der Vorgang als geliefert markiert wird.",
+    "autoEvidenceHelp": "Der Nachweis wird am Fälligkeitstag erstellt und für den Kunden sichtbar, sobald das Vorkommen als geliefert markiert wird.",
     "autoEvidenceEmpty": "Es sind noch keine verwalteten Nachweisberichtstypen verfügbar.",
     "autoEvidenceTypes": "Berichtstypen",
     "autoEvidenceOwnReports": "Berichte dieser Organisation",
@@ -83,7 +83,7 @@
     "autoEvidenceTargetNew": "Diese Organisation hat noch keinen Bericht dieses Typs. Er wird beim Speichern erstellt.",
     "autoEvidenceLoadFailed": "Die Berichte dieser Organisation konnten nicht geladen werden. Sie können trotzdem einen Berichtstyp auswählen.",
     "owner": "Verantwortlich",
-    "ticketCategory": "Ticket-Kategorie",
+    "ticketCategory": "Ticketkategorie",
     "portalVisible": "Im Kundenportal anzeigen",
     "sortOrder": "Sortierreihenfolge",
     "instructions": "Interne Anweisungen",
@@ -223,7 +223,7 @@
     },
     "removeItem": {
       "title": "„{{name}}“ entfernen?",
-      "message": "Es wird mit seinen Einstellungen und Anweisungen aus dem Vorlagenset „{{set}}“ entfernt. Leistungen, die Organisationen bereits haben, bleiben unverändert.",
+      "message": "Sie wird mit ihren Einstellungen und Anweisungen aus dem Vorlagenset „{{set}}“ entfernt. Leistungen, die Organisationen bereits haben, bleiben unverändert.",
       "confirm": "Leistung entfernen"
     },
     "form": {

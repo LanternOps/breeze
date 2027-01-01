@@ -46,7 +46,7 @@
       },
       "source": {
         "networkCheck": "Netzwerkprüfung",
-        "probe": "Jetzt prüfen",
+        "probe": "Sofortprüfung",
         "scan": "Scan",
         "unifi": "UniFi",
         "snmp": "SNMP"
@@ -63,7 +63,7 @@
       "assets": "Assets",
       "cancelJob": "Auftrag abbrechen",
       "cancelScanOf": "Scan von {{name}} abbrechen",
-      "viewDiscoveredAssets": "Entdecken Sie entdeckte Assets"
+      "viewDiscoveredAssets": "Erkannte Assets anzeigen"
     },
     "columns": {
       "duration": "Dauer",
@@ -82,15 +82,15 @@
       "keep": "Weiter scannen"
     },
     "description": "Verfolgen Sie laufende und geplante Scans.",
-    "object": "Discovery-Jobs",
+    "object": "Erkennungsaufträge",
     "search": "Nach Profilname suchen",
-    "empty": "Noch keine Discovery-Jobs.",
-    "emptyForProfile": "Für dieses Profil gibt es noch keine Jobs.",
-    "subnetUnknown": "Die Profile konnten nicht geladen werden, daher sind die Jobs dieses Subnetzes nicht bekannt.",
-    "filterNotHere": "Die Discovery-Jobs können hiernach nicht gefiltert werden",
+    "empty": "Noch keine Erkennungsaufträge.",
+    "emptyForProfile": "Für dieses Profil gibt es noch keine Aufträge.",
+    "subnetUnknown": "Die Profile konnten nicht geladen werden, daher sind die Aufträge dieses Subnetzes nicht bekannt.",
+    "filterNotHere": "Die Erkennungsaufträge können hiernach nicht gefiltert werden",
     "errors": {
       "cancelNamed": "Der Scan von „{{name}}“ konnte nicht abgebrochen werden",
-      "fetch": "Ermittlungsjobs konnten nicht abgerufen werden",
+      "fetch": "Erkennungsaufträge konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
     },
     "filters": {
@@ -107,7 +107,7 @@
       "cancelled": "Abgebrochen",
       "pending": "Ausstehend"
     },
-    "title": "Discovery-Jobs",
+    "title": "Erkennungsaufträge",
     "unknownProfile": "Unbekanntes Profil",
     "profileNameUnavailable": "Profilname nicht verfügbar"
   },
@@ -116,7 +116,7 @@
       "newProfile": "Neues Profil"
     },
     "allOrgs": {
-      "description": "Die Netzwerkerkennung ist auf eine einzelne Organisation, einen einzelnen Standort und einen einzelnen Agenten beschränkt. Wählen Sie im Bereichsumschalter eine Organisation aus, um deren erkannte Assets, Profile, Scan-Jobs und Topologie anzuzeigen."
+      "description": "Die Netzwerkerkennung ist auf eine einzelne Organisation, einen einzelnen Standort und einen einzelnen Agenten beschränkt. Wählen Sie im Bereichsumschalter eine Organisation aus, um deren erkannte Assets, Profile, Scanaufträge und Topologie anzuzeigen."
     },
     "confirmDeleteProfile": "Profil „{{name}}“ löschen? Dadurch werden auch alle zugehörigen Scanaufträge entfernt.",
     "description": "Konfigurieren Sie Erkennungsprofile, überwachen Sie Scans und verwalten Sie Netzwerk-Assets.",
@@ -129,26 +129,26 @@
       "profileDeletedRefresh": "Dieses Profil wurde möglicherweise gelöscht. Bitte aktualisieren Sie die Seite.",
       "runProfile": "Das Erkennungsprofil „{{name}}“ konnte nicht ausgeführt werden.",
       "saveProfile": "Profil konnte nicht gespeichert werden",
-      "selectSite": "Bitte wählen Sie eine Standort für dieses Discovery-Profil aus.",
+      "selectSite": "Bitte wählen Sie einen Standort für dieses Erkennungsprofil aus.",
       "snmpAuthPassphrase": "SNMPv3-Authentifizierungspassphrase ist erforderlich.",
       "snmpUsername": "SNMPv3-Benutzername ist erforderlich.",
       "profileChanged": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Formular zeigt jetzt den gespeicherten Stand: Nehmen Sie Ihre Änderungen erneut vor.",
       "profileChangedUnread": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Profil konnte nicht erneut gelesen werden: Schließen Sie dieses Formular und öffnen Sie es erneut."
     },
     "modal": {
-      "closeAria": "Profileinstellungen modal schließen",
+      "closeAria": "Dialog mit Profileinstellungen schließen",
       "createProfile": "Profil erstellen",
       "creating": "Wird erstellt...",
       "description": "Konfigurieren Sie den Netzwerkbereich, Scanmethoden und Planungseinstellungen.",
-      "editTitle": "Discovery-Profil bearbeiten",
-      "newTitle": "Neues Discovery-Profil",
+      "editTitle": "Erkennungsprofil bearbeiten",
+      "newTitle": "Neues Erkennungsprofil",
       "unsaved": {
         "title": "Nicht gespeicherte Änderungen verwerfen?",
-        "message": "Die Änderungen am Discovery-Profil „{{name}}“ sind nicht gespeichert. Beim Schließen des Formulars werden sie verworfen.",
-        "messageNew": "Das neue Discovery-Profil ist nicht gespeichert. Beim Schließen des Formulars wird es verworfen.",
+        "message": "Die Änderungen am Erkennungsprofil „{{name}}“ sind nicht gespeichert. Beim Schließen des Formulars werden sie verworfen.",
+        "messageNew": "Das neue Erkennungsprofil ist nicht gespeichert. Beim Schließen des Formulars wird es verworfen.",
         "discard": "Änderungen verwerfen",
         "keep": "Weiter bearbeiten",
-        "leave": "Die Änderungen am Discovery-Profil sind nicht gespeichert. Seite verlassen?"
+        "leave": "Die Änderungen am Erkennungsprofil sind nicht gespeichert. Seite verlassen?"
       },
       "updateProfile": "Profil aktualisieren",
       "updating": "Wird aktualisiert..."
@@ -161,14 +161,14 @@
       "everyMinutes": "Alle {{count}} Min",
       "interval": "Intervallplan",
       "manual": "Manuell",
-      "monthly": "Monatlich auf {{day}} um {{time}}",
+      "monthly": "Monatlich am {{day}}. um {{time}}",
       "weekly": "Wöchentlich am {{day}} um {{time}}"
     },
     "tabs": {
       "assets": "Assets",
       "baselines": "Baselines",
       "changes": "Netzwerkänderungen",
-      "jobs": "Jobs",
+      "jobs": "Aufträge",
       "profiles": "Profile",
       "topology": "Topologie"
     },
@@ -207,9 +207,9 @@
       "alertOnChanged": "Geänderte Assets",
       "alertOnDisappeared": "Verschwundene Assets",
       "alertOnNew": "Neue Assets",
-      "description": "Alarmierung, wenn in diesem Subnetz neue oder geänderte Assets erkannt werden.",
-      "enable": "Aktivieren Sie Netzwerkwarnungen",
-      "title": "Netzwerkwarnung"
+      "description": "Warnt, wenn in diesem Subnetz neue oder geänderte Assets erkannt werden.",
+      "enable": "Netzwerkwarnungen aktivieren",
+      "title": "Netzwerkwarnungen"
     },
     "cadence": {
       "daily": "Täglich",
@@ -235,13 +235,13 @@
       "community": "Community-String",
       "dayOfMonth": "Tag des Monats",
       "dayOfWeek": "Wochentag",
-      "methods": "Entdeckungsmethoden",
+      "methods": "Erkennungsmethoden",
       "port": "Port",
-      "privacyPassphrase": "Datenschutz-Passphrase",
+      "privacyPassphrase": "Verschlüsselungspassphrase",
       "privacyProtocol": "Verschlüsselungsprotokoll",
       "profileName": "Profilname",
-      "repeatEvery": "Wiederholen Sie alle",
-      "repeatEveryMinutes": "Alle (Minuten) wiederholen",
+      "repeatEvery": "Wiederholen alle",
+      "repeatEveryMinutes": "Wiederholen alle (Minuten)",
       "retainChangeLog": "Änderungsprotokoll aufbewahren (Tage)",
       "retries": "Wiederholungen",
       "scheduleCadence": "Ausführungsintervall",
@@ -261,7 +261,7 @@
       "pinnedAgentUnlisted": "Fest zugewiesener Agent (nicht an diesem Standort)"
     },
     "placeholders": {
-      "profileName": "Scan des Hauptquartiers",
+      "profileName": "Scan der Zentrale",
       "subnets": "10.0.0.0/24\\n10.0.1.0/24"
     },
     "profileDetails": {
@@ -269,18 +269,18 @@
       "title": "Profildetails"
     },
     "schedule": {
-      "description": "Legen Sie fest, wann Erkennungsjobs ausgeführt werden sollen.",
+      "description": "Legen Sie fest, wann Erkennungsaufträge ausgeführt werden sollen.",
       "title": "Zeitplan",
       "manualHelp": "Dieses Profil hat keinen Zeitplan. Es scannt nur, wenn jemand es startet.",
       "storedHelp": "Der gespeicherte Zeitplan ist {{schedule}}. Dieses Formular hat keine Felder dafür. Er bleibt unverändert, solange Sie kein anderes Intervall wählen."
     },
     "snmp": {
-      "description": "Anmeldeinformationen, die für SNMP Discovery-Probes verwendet werden.",
-      "title": "SNMP Einstellungen",
+      "description": "Anmeldedaten für SNMP-Erkennungsabfragen.",
+      "title": "SNMP-Einstellungen",
       "reentry": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Geben Sie die gespeicherten SNMP-Geheimnisse vor dem Speichern erneut ein oder entfernen Sie sie.",
       "reentryElsewhere": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Daher müssen die gespeicherten SNMP-Geheimnisse erneut eingegeben werden. Für einige davon hat dieses Formular kein Feld: Ändern Sie die Subnetze oder den Standort zusammen mit den Geheimnissen über die API."
     },
-    "subnetsHelp": "Geben Sie CIDR Bereiche ein, getrennt durch Kommas oder Zeilenumbrüche.",
+    "subnetsHelp": "Geben Sie CIDR-Bereiche ein, getrennt durch Kommas oder Zeilenumbrüche.",
     "validation": {
       "invalidCidr": "„{{value}}“: kein gültiger CIDR-Bereich oder keine gültige IP-Adresse",
       "nameRequired": "Geben Sie einen Profilnamen ein.",
@@ -298,8 +298,8 @@
     "methods": {
       "ping": "ICMP-Ping",
       "arp": "ARP-Suche",
-      "snmp": "SNMP Sonde",
-      "portScan": "TCP Port-Scan"
+      "snmp": "SNMP-Abfrage",
+      "portScan": "TCP-Portscan"
     },
     "siteMove": {
       "notice": "Dieses Profil scannt ab jetzt vom neuen Standort aus. Bereits erkannte Netzwerk-Assets bleiben am aktuellen Standort, sofern Sie sie nicht verschieben.",
@@ -349,10 +349,10 @@
       "deleteProfile": "Profil löschen",
       "editProfile": "Profil bearbeiten",
       "runNow": "Jetzt ausführen",
-      "runProfile": "Führen Sie {{name}} aus",
+      "runProfile": "{{name}} ausführen",
       "running": "Wird ausgeführt...",
       "runningProfile": "{{name}} wird ausgeführt",
-      "viewJobs": "Jobs ansehen"
+      "viewJobs": "Aufträge ansehen"
     },
     "columns": {
       "methods": "Methoden",
@@ -363,11 +363,11 @@
     "configuredCount": "{{count}} Profile konfiguriert",
     "configuredCount_one": "{{count}} Profil konfiguriert",
     "configuredCount_other": "{{count}} Profile konfiguriert",
-    "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
-    "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
-    "filterNotHere": "Die Discovery-Profile können hiernach nicht gefiltert werden",
+    "empty": "Noch keine Erkennungsprofile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
+    "emptySite": "Dieser Standort hat kein Erkennungsprofil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
+    "filterNotHere": "Die Erkennungsprofile können hiernach nicht gefiltert werden",
     "lastRun": "Letzter Lauf {{time}}",
-    "nextRun": "Weiter: {{time}}",
+    "nextRun": "Nächster Lauf: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
     "object": "Erkennungsprofile",
     "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
@@ -384,10 +384,10 @@
   "networkBaselinesPanel": {
     "actions": {
       "changes": "Änderungen",
-      "create": "Basislinie erstellen",
+      "create": "Baseline erstellen",
       "creating": "Wird erstellt...",
       "runNow": "Jetzt ausführen",
-      "saveSettings": "Grundeinstellungen speichern",
+      "saveSettings": "Baseline-Einstellungen speichern",
       "viewChanges": "Änderungen anzeigen"
     },
     "alertLabels": {
@@ -400,7 +400,7 @@
       "changed": "geändert",
       "gone": "weg",
       "new": "neu",
-      "rogue": "Schurke"
+      "rogue": "nicht autorisiert"
     },
     "alertsSummary": "Warnungen: {{alerts}}",
     "columns": {
@@ -411,7 +411,7 @@
     },
     "deleteDialog": {
       "confirm": "Baseline löschen",
-      "message": "Sind Sie sicher, dass Sie die Basislinie {{subnet}} löschen möchten? Zugehörige Änderungsereignisse werden ebenfalls gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "message": "Sind Sie sicher, dass Sie die Baseline {{subnet}} löschen möchten? Zugehörige Änderungsereignisse werden ebenfalls gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
       "title": "Netzwerk-Baseline löschen"
     },
     "empty": "Noch keine Netzwerk-Baselines. Erstellen Sie eine, um eine kontinuierliche Änderungserkennung zu ermöglichen.",
@@ -420,21 +420,21 @@
       "delete": "Baseline konnte nicht gelöscht werden",
       "load": "Netzwerk-Baselines konnten nicht geladen werden",
       "loadMore": "Die nächsten Baselines konnten nicht geladen werden",
-      "run": "Der Basisscan konnte nicht ausgelöst werden",
+      "run": "Der Baseline-Scan konnte nicht ausgelöst werden",
       "save": "Baseline konnte nicht gespeichert werden",
       "update": "Die Baseline konnte nicht aktualisiert werden"
     },
     "everyHoursShort": "Alle {{count}}h",
     "filterNotHere": "Die Netzwerk-Baselines können hiernach nicht gefiltert werden",
     "fields": {
-      "alertSettings": "Alarmeinstellungen",
-      "enableScheduledScans": "Aktivieren Sie geplante Scans",
+      "alertSettings": "Warnungseinstellungen",
+      "enableScheduledScans": "Geplante Scans aktivieren",
       "scanInterval": "Scanintervall (Stunden)",
       "subnetCidr": "Subnetz (CIDR)"
     },
     "form": {
       "createDescription": "Erstellen Sie eine Subnetz-Baseline für geplante Erkennungsvergleiche.",
-      "createTitle": "Basislinie erstellen",
+      "createTitle": "Baseline erstellen",
       "editDescription": "Aktualisieren Sie den Scanrhythmus und das Warnverhalten.",
       "editTitle": "Baseline bearbeiten",
       "immutableHint": "Standort und Subnetz sind nach der Erstellung unveränderlich."
@@ -444,9 +444,9 @@
       "deleted": "Baseline {{subnet}} gelöscht.",
       "scanQueued": "Scan in der Warteschlange.",
       "scanQueuedWithId": "Scan in der Warteschlange ({{id}}).",
-      "updated": "Grundeinstellungen aktualisiert."
+      "updated": "Baseline-Einstellungen aktualisiert."
     },
-    "next": "Weiter: {{time}}",
+    "next": "Nächster Lauf: {{time}}",
     "object": "Netzwerk-Baselines",
     "shownOf": "{{shown}} von {{total}} Baselines angezeigt",
     "shownMore": "{{shown}} Baselines angezeigt, es gibt weitere",
@@ -469,7 +469,7 @@
     "validation": {
       "cidr": "Das Subnetz muss im CIDR-Format vorliegen (Beispiel: 192.168.1.0/24).",
       "interval": "Das Scanintervall muss zwischen 1 und 168 Stunden liegen.",
-      "selectSite": "Wählen Sie vor dem Speichern eine Standort aus."
+      "selectSite": "Wählen Sie vor dem Speichern einen Standort aus."
     },
     "configuredCount": "{{count}} Baselines konfiguriert",
     "configuredCount_one": "{{count}} Baseline konfiguriert",
@@ -485,8 +485,8 @@
       "linking": "Wird verknüpft..."
     },
     "alreadyAcknowledged": "Dieses Ereignis wurde bereits bestätigt.",
-    "alertRaised": "Ein Alarm wurde ausgelöst",
-    "currentState": "Aktueller Stand",
+    "alertRaised": "Eine Warnung wurde ausgelöst",
+    "currentState": "Aktueller Zustand",
     "errors": {
       "acknowledge": "Ereignis konnte nicht bestätigt werden",
       "linkDevice": "Gerät konnte nicht verknüpft werden",
@@ -494,7 +494,7 @@
     },
     "eventDetailsTitle": "Ereignisdetails",
     "fields": {
-      "acknowledgedAt": "Bestätigt bei",
+      "acknowledgedAt": "Bestätigt am",
       "alert": "Warnung",
       "assetType": "Asset-Typ",
       "linkedDevice": "Verknüpftes Gerät",
@@ -508,7 +508,7 @@
     "options": {
       "selectDevice": "Gerät auswählen"
     },
-    "openAlert": "Alarm öffnen",
+    "openAlert": "Warnung öffnen",
     "openDevice": "Gerät öffnen",
     "placeholders": {
       "ackNotes": "Optionale Bestätigungsnotizen"
@@ -539,7 +539,7 @@
     "actions": {
       "acknowledging": "Wird bestätigt...",
       "details": "Details",
-      "goToProfiles": "Gehen Sie zu Profile",
+      "goToProfiles": "Zu den Profilen",
       "link": "Verknüpfen",
       "clearFilters": "Filter zurücksetzen",
       "loadMore": "Mehr laden",
@@ -556,17 +556,17 @@
       "event": "Ereignis",
       "linkedDevice": "Verknüpftes Gerät"
     },
-    "description": "Überprüfen und selektieren Sie Netzwerkänderungsereignisse über alle Erkennungsprofile hinweg.",
+    "description": "Prüfen und sichten Sie Netzwerkänderungsereignisse aller Erkennungsprofile.",
     "object": "Netzwerkänderungen",
     "filterNotHere": "Die Netzwerkänderungen können hiernach nicht gefiltert werden",
     "empty": {
-      "alertingDisabled": "Erkennungsscans zeichnen Änderungen erst auf, wenn die Benachrichtigung für ein Erkennungsprofil aktiviert ist.",
-      "enableAlerting": "Aktivieren Sie die Benachrichtigung",
+      "alertingDisabled": "Erkennungsscans zeichnen Änderungen erst auf, wenn Netzwerkwarnungen für ein Erkennungsprofil aktiviert sind.",
+      "enableAlerting": "Aktivieren Sie Netzwerkwarnungen",
       "filtered": "Keine Änderungsereignisse entsprechen den ausgewählten Filtern.",
       "noEventsTitle": "Es wurden noch keine Änderungsereignisse erfasst.",
-      "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie die Benachrichtigung, um neue, geänderte oder verschwundene Assets aufzuzeichnen.",
+      "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie Netzwerkwarnungen, um neue, geänderte oder verschwundene Assets aufzuzeichnen.",
       "noProfilesTitle": "Richten Sie ein Netzwerkerkennungsprofil ein, um mit der Verfolgung von Änderungen zu beginnen.",
-      "profileAlertingDisabled": "Discovery-Scans auf „{{profile}}“ zeichnen Änderungen erst auf, wenn die Benachrichtigung für dieses Profil aktiviert ist.",
+      "profileAlertingDisabled": "Erkennungsscans mit „{{profile}}“ zeichnen Änderungen erst auf, wenn Netzwerkwarnungen für dieses Profil aktiviert sind.",
       "enableAlertingSuffix": "in den Profileinstellungen (Registerkarte „Profile“), um mit der Verfolgung von Netzwerkänderungen zu beginnen.",
       "noneUnacknowledged": "Keine unbestätigten Änderungsereignisse."
     },
@@ -590,7 +590,7 @@
     "oneBaseline": "Änderungen einer einzelnen Baseline",
     "beingRead": "Die Ereignisse zu diesem Filter werden noch geladen",
     "messages": {
-      "acknowledgedCount": "Bestätigte {{count}} Ereignisse.",
+      "acknowledgedCount": "{{count}} Ereignis(se) bestätigt.",
       "deviceLinked": "Gerät verknüpft.",
       "eventAcknowledged": "Ereignis bestätigt."
     },
@@ -599,7 +599,7 @@
     "options": {
       "allSites": "Alle Standorte"
     },
-    "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
+    "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Warnungen bestätigen.",
     "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "status": {
       "acknowledged": "Bestätigt",
@@ -615,18 +615,18 @@
       "device_changed": "Geändert",
       "device_disappeared": "Verschwunden",
       "new_device": "Neues Asset",
-      "rogue_device": "Schurke"
+      "rogue_device": "Nicht autorisiert"
     }
   },
   "networkTopologyMap": {
     "actions": {
-      "addPlaceholderTitle": "Fügen Sie einen {{role}}-Platzhalter hinzu",
+      "addPlaceholderTitle": "{{role}}-Platzhalter hinzufügen",
       "autoArrange": "Automatisch anordnen",
       "clearSelection": "Auswahl aufheben",
       "collapse": "Einklappen",
       "confirmDelete": "Löschen bestätigen?",
-      "confirmDeleteConnection": "Bestätigen Sie das Löschen der Verbindung",
-      "confirmDeleteNode": "Bestätigen Sie das Löschen des Knotens",
+      "confirmDeleteConnection": "Löschen der Verbindung bestätigen",
+      "confirmDeleteNode": "Löschen des Knotens bestätigen",
       "deleteConnection": "Verbindung löschen",
       "deleteNode": "Knoten löschen",
       "doneEditing": "Bearbeitung abgeschlossen",
@@ -634,22 +634,22 @@
       "exitFullScreenTitle": "Vollbild verlassen (Esc)",
       "expand": "Erweitern",
       "expandTitle": "Karte auf Vollbild erweitern",
-      "fit": "Passt",
-      "fitTitle": "Passen Sie die gesamte Karte an, um sie anzuzeigen",
+      "fit": "Einpassen",
+      "fitTitle": "Gesamte Karte in die Ansicht einpassen",
       "selectSingleSiteTitle": "Wählen Sie einen einzelnen Standort aus, um manuelle Knoten hinzuzufügen",
       "viewDetails": "Details anzeigen"
     },
     "addNodeAria": "Knoten hinzufügen:",
     "addNodeLabel": "Knoten hinzufügen",
-    "adjacencyNote": "Verbindungslinien erscheinen nur dort, wo echte Nachbarschaft gemessen wird (LLDP/CDP/SNMP). Da noch keine erfasst wurden, werden die Assets ohne abgeleitete Links nach Subnetz gruppiert.",
+    "adjacencyNote": "Verbindungslinien erscheinen nur dort, wo echte Nachbarschaft gemessen wird (LLDP/CDP/SNMP). Da noch keine erfasst wurde, werden die Assets ohne abgeleitete Verbindungen nach Subnetz gruppiert.",
     "allDevices": "Alle Geräte ({{count}})",
-    "canvasAriaEmpty": "Karte der Netzwerktopologie: Noch keine Geräte entdeckt.",
-    "canvasAriaWithDevices": "Karte der Netzwerktopologie: {{count}} Gerät{{suffix}}. Verwenden Sie die Geräteliste unten, um jedes Gerät mit der Tastatur zu überprüfen.",
-    "confidence": "{{confidence}} Vertrauen",
+    "canvasAriaEmpty": "Karte der Netzwerktopologie: Noch keine Geräte erkannt.",
+    "canvasAriaWithDevices": "Karte der Netzwerktopologie: {{count}} Asset{{suffix}}. Verwenden Sie die Geräteliste unten, um jedes Gerät mit der Tastatur zu überprüfen.",
+    "confidence": "Konfidenz: {{confidence}}",
     "connectHint": "Tippen Sie auf einen anderen Knoten, um eine Verbindung herzustellen",
     "connection": "Verbindung",
     "edgeMethods": {
-      "fdb": "Brücke FDB",
+      "fdb": "Bridge-FDB",
       "manual": "Manuell",
       "lldp": "LLDP",
       "cdp": "CDP"
@@ -657,7 +657,7 @@
     "editHint": "Zum Anordnen ziehen · Tippen Sie auf zwei Knoten, um sie zu verknüpfen",
     "empty": {
       "description": "Führen Sie einen Netzwerkerkennungsscan durch, um die Topologiekarte zu füllen.",
-      "title": "Noch keine Assets entdeckt"
+      "title": "Noch keine Assets erkannt"
     },
     "errors": {
       "addNode": "Knoten konnte nicht hinzugefügt werden",
@@ -701,7 +701,7 @@
     "throughAgent": "Über Agent",
     "connect": "Verbinden",
     "allowSelfSigned": "Selbstsigniertes Zertifikat zulassen (üblich für Drucker, iLO/IPMI, Switches)",
-    "discoveredThisAsset": "hat dieses Asset entdeckt",
+    "discoveredThisAsset": "hat dieses Asset erkannt",
     "pickAgentHint": "Wählen Sie einen Agenten im selben Netzwerk wie {{ip}}.",
     "scheme": "Protokoll",
     "allowSelfSignedHint": "Überspringt die Zertifikatsprüfung nur für diese Sitzung.",

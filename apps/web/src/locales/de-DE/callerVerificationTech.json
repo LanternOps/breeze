@@ -20,15 +20,15 @@
     "sms": "Link per SMS",
     "email": "E-Mail-Link",
     "callback_attestation": "Rückruf unter der hinterlegten Nummer",
-    "administrative_stepup": "Administrative Freigabe"
+    "administrative_stepup": "Administrative Genehmigung"
   },
   "methodUnavailable": {
     "method_disabled": "Per Richtlinie deaktiviert oder nicht eingerichtet",
     "no_destination": "Keine bestätigten Kontaktdaten hinterlegt",
     "helper_outdated": "Arbeitsplatz-Helfer nicht verfügbar",
     "no_binding": "Kontakt ist keinem Verzeichniskonto zugeordnet",
-    "administrative_disabled": "Administrative Freigabe ist deaktiviert",
-    "feature_disabled": "Die Anruferüberprüfung ist deaktiviert"
+    "administrative_disabled": "Administrative Genehmigung ist deaktiviert",
+    "feature_disabled": "Die Anruferverifizierung ist deaktiviert"
   },
   "tierReasons": {
     "bound_principal": "Angemeldetes Konto ist diesem Kontakt zugeordnet",
@@ -36,11 +36,11 @@
     "destination_established": "Kontaktdaten seit ausreichend langer Zeit hinterlegt",
     "destination_recent": "Kontaktdaten wurden kürzlich geändert",
     "attestation": "Rückruf durch Techniker",
-    "administrative": "Administrative Freigabe",
+    "administrative": "Administrative Genehmigung",
     "method_disabled": "Methode per Richtlinie deaktiviert"
   },
   "status": {
-    "pending": "Warte auf den Anrufer",
+    "pending": "Wartet auf den Anrufer",
     "verified": "Überprüft",
     "rejected_by_user": "Anrufer hat angegeben, dass er es nicht war",
     "wrong_choice": "Anrufer hat die falsche Zahl gewählt",
@@ -104,7 +104,7 @@
     "startAnother": "Weitere Überprüfung starten"
   },
   "badge": {
-    "label": "Anruferüberprüfung",
+    "label": "Anruferverifizierung",
     "fresh": "Überprüft · Stufe {{tier}}",
     "consumed": "Überprüfung verbraucht",
     "stale": "Überprüfung abgelaufen",
@@ -114,7 +114,7 @@
     "loadFailed": "Status nicht verfügbar"
   },
   "drawer": {
-    "title": "Anruferüberprüfung",
+    "title": "Anruferverifizierung",
     "history": "Letzte Überprüfungen",
     "noHistory": "Noch keine Überprüfungen.",
     "byYou": "durch Sie",
@@ -138,7 +138,7 @@
     "searchPlaceholder": "Name oder E-Mail",
     "search": "Suchen",
     "directoryUnavailable": "Für diese Organisation ist kein Verzeichnis verfügbar.",
-    "directorySearchFailed": "Verzeichnissuche fehlgeschlagen. Erneut versuchen.",
+    "directorySearchFailed": "Verzeichnissuche fehlgeschlagen. Versuchen Sie es erneut.",
     "directoryTruncated": "Es werden nur die ersten Treffer angezeigt. Verfeinern Sie die Suche.",
     "noDirectoryResults": "Keine passenden Konten.",
     "linkUser": "Zuordnen",
@@ -159,7 +159,7 @@
     "loadFailed": "Überprüfungsdetails konnten nicht geladen werden."
   },
   "policy": {
-    "title": "Richtlinie zur Anruferüberprüfung",
+    "title": "Richtlinie zur Anruferverifizierung",
     "partnerHelp": "Basis für alle Organisationen. Organisationen können sie nur verschärfen.",
     "orgHelp": "Überschreibung für diese Organisation. Sie können die Partner-Basis nur verschärfen.",
     "allOrgs": "Alle Organisationen",
@@ -204,7 +204,7 @@
     }
   },
   "refusal": {
-    "title": "Anruferüberprüfung erforderlich",
+    "title": "Anruferverifizierung erforderlich",
     "tier": "Diese Aktion erfordert eine Überprüfung der Stufe {{tier}}.",
     "verify": "Anrufer überprüfen",
     "verifiedRetry": "Anrufer verifiziert. Bitten Sie Breeze AI, es erneut zu versuchen.",
@@ -219,20 +219,20 @@
       "requester_not_authorized": "Der Anrufer darf diese Aktion nicht anfordern.",
       "technician_mismatch": "Die Überprüfung wurde von einem anderen Techniker gestartet.",
       "target_rebound": "Die Zuordnung des Kontos hat sich nach der Überprüfung geändert.",
-      "stepup_invalidated": "Die administrative Freigabe ist nicht mehr gültig.",
-      "administrative_disabled": "Die administrative Freigabe ist deaktiviert.",
-      "feature_disabled": "Die Anruferüberprüfung ist deaktiviert.",
+      "stepup_invalidated": "Die administrative Genehmigung ist nicht mehr gültig.",
+      "administrative_disabled": "Die administrative Genehmigung ist deaktiviert.",
+      "feature_disabled": "Die Anruferverifizierung ist deaktiviert.",
       "unknown": "Der Anrufer muss vor dieser Aktion überprüft werden."
     }
   },
   "errors": {
-    "loadFailed": "Die Anruferüberprüfung konnte nicht geladen werden.",
+    "loadFailed": "Die Anruferverifizierung konnte nicht geladen werden.",
     "saveFailed": "Speichern nicht möglich. Bitte versuchen Sie es erneut.",
     "rateLimited": "Zu viele Überprüfungsversuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
     "mfaRequired": "Für diese Aktion ist eine Multi-Faktor-Authentifizierung erforderlich.",
     "attempt_cap": "Dieser Kontakt hat das stündliche Überprüfungslimit erreicht.",
     "contact_fenced": "Die Überprüfung ist gesperrt, nachdem der Kontakt eine Anfrage abgelehnt hat.",
-    "feature_disabled": "Die Anruferüberprüfung ist deaktiviert.",
+    "feature_disabled": "Die Anruferverifizierung ist deaktiviert.",
     "not_found": "Nicht gefunden oder nicht zugänglich.",
     "invalid_note": "Die Rückrufnotiz muss mindestens 20 Zeichen lang sein.",
     "invalid_method": "Auf diese Weise können nur Rückrufüberprüfungen erfasst werden.",
@@ -242,11 +242,11 @@
     "requester_not_authorized": "Dieser Kontakt darf diese Aktion nicht anfordern.",
     "directory_unavailable": "Das Verzeichnis ist derzeit nicht verfügbar.",
     "directory_changed": "Die Verzeichnisverbindung hat sich geändert. Versuchen Sie es erneut.",
-    "administrative_disabled": "Die administrative Freigabe ist deaktiviert.",
+    "administrative_disabled": "Die administrative Genehmigung ist deaktiviert.",
     "destination_changed": "Die Kontaktdaten haben sich geändert. Prüfen Sie sie und versuchen Sie es erneut.",
     "device_required": "Wählen Sie zuerst einen Arbeitsplatz und einen Benutzer aus.",
     "invalid_reason": "Die Begründung muss mindestens 20 Zeichen lang sein.",
-    "stepup_invalidated": "Die Freigabe ist nicht mehr gültig. Beginnen Sie von vorn.",
+    "stepup_invalidated": "Die Genehmigung ist nicht mehr gültig. Beginnen Sie von vorn.",
     "subject_unmatched": "Das Konto ist keinem bekannten Kontakt zugeordnet.",
     "target_rebound": "Die Zuordnung des Kontos hat sich geändert. Beginnen Sie von vorn.",
     "ticket_required": "Die Richtlinie verlangt für diese Überprüfung ein Ticket."

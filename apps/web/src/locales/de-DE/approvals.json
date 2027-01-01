@@ -92,7 +92,7 @@
   "expired": "Abgelaufen",
   "unknownOrganization": "Unbekannte Organisation",
   "intentNoLongerPending": "Diese Genehmigung ist nicht mehr ausstehend.",
-  "dismiss": "Ausblenden",
+  "dismiss": "Schließen",
   "charCount": "{{count}}/{{max}}",
   "approveToast": "{{action}} für {{org}} genehmigt",
   "pagination": {
@@ -102,7 +102,7 @@
     "loadMoreError": "Weitere Elemente konnten nicht geladen werden. Versuchen Sie es erneut."
   },
   "errors": {
-    "noApproverDevice": "Registrieren Sie in Ihrem Profil ein Genehmigungsgerät und versuchen Sie es erneut.",
+    "noApproverDevice": "Registrieren Sie in Ihrem Profil ein Genehmigergerät und versuchen Sie es erneut.",
     "notSoleApprover": "Eine andere berechtigte Person muss diese Anfrage genehmigen.",
     "siteCeiling": "Diese Genehmigung gewährt organisationsweite Berechtigungen. Ihr Zugriff ist auf bestimmte Standorte beschränkt, daher muss eine andere Person diese Anfrage entscheiden.",
     "siteAccessDenied": "Ihr Zugriff umfasst den Standort dieser Anfrage nicht, daher muss eine andere Person darüber entscheiden.",
@@ -120,7 +120,7 @@
     "passwordUnavailable": "Ihr Passwort kann derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
     "batchMfaRequired": "Für die gemeinsame Genehmigung dieser Anfragen ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Genehmigen Sie jede Anfrage einzeln mit einem Code aus Ihrer Authenticator-App, oder melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
     "partnerApproverRequired": "Diese Aktion ist Sache des Partners. Sie muss daher von einer Person beim Partner genehmigt werden, nicht von der betroffenen Organisation.",
-    "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
+    "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einem Genehmiger auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "verificationFailed": "Die Überprüfung wurde abgebrochen oder ist fehlgeschlagen. Versuchen Sie es erneut.",
     "alreadyDecided": "Über diese Anfrage wurde bereits entschieden, oder sie ist abgelaufen.",
     "expired": "Diese Anfrage ist abgelaufen, bevor eine Entscheidung getroffen wurde.",
@@ -129,7 +129,7 @@
     "batchStepUp": "Für diesen Stapel ist eine stärkere Anmeldung erforderlich. Genehmigen Sie die Anfragen einzeln.",
     "batchNotHomogeneous": "Über diese Anfragen kann nicht mehr gemeinsam entschieden werden.",
     "batchTooLarge": "Dieser Stapel enthält zu viele Anfragen, um sie gemeinsam zu entscheiden. Genehmigen Sie sie in kleineren Gruppen.",
-    "batchScopeNotPermitted": "Nur eine genehmigende Person auf Partnerebene kann Anfragen aus mehreren Organisationen gemeinsam entscheiden. Entscheiden Sie die Anfragen jeder Organisation einzeln.",
+    "batchScopeNotPermitted": "Nur ein Genehmiger auf Partnerebene kann Anfragen aus mehreren Organisationen gemeinsam entscheiden. Entscheiden Sie die Anfragen jeder Organisation einzeln.",
     "driftedFromBatch": "Diese Anfrage hat sich geändert und muss einzeln entschieden werden.",
     "notWaiting": "Diese Anfrage wartet nicht mehr auf Ihre Entscheidung."
   },
@@ -152,11 +152,11 @@
     "button": "Genehmigen und immer zulassen",
     "confirm": {
       "title": "Genehmigen und Vorautorisierung anfordern",
-      "message": "Damit wird die gerade angezeigte Anfrage genehmigt. Außerdem wird eine zweite genehmigende Person gebeten, {{opKey}} für den Agenten dieser Organisation vorzuautorisieren – das gilt nur für zukünftige Ausführungen und autorisiert weder diese Anfrage noch andere bereits wartende Entscheidungen rückwirkend.",
+      "message": "Damit wird die gerade angezeigte Anfrage genehmigt. Außerdem wird ein zweiter Genehmiger gebeten, {{opKey}} für den Agenten dieser Organisation vorzuautorisieren – das gilt nur für zukünftige Läufe und autorisiert weder diese Anfrage noch andere bereits wartende Entscheidungen rückwirkend.",
       "action": "Genehmigen und anfordern"
     },
     "toasts": {
-      "requested": "Genehmigt. Eine zweite genehmigende Person muss die Vorautorisierung noch bestätigen, bevor dieser Vorgang unbeaufsichtigt ausgeführt wird; sie gilt nur für zukünftige Ausführungen."
+      "requested": "Genehmigt. Ein zweiter Genehmiger muss die Vorautorisierung noch genehmigen, bevor dieser Vorgang unbeaufsichtigt ausgeführt wird; sie gilt nur für zukünftige Läufe."
     },
     "errors": {
       "approvedPromoteFailed": "Genehmigt, aber die Anfrage zur Vorautorisierung konnte nicht gesendet werden. Versuchen Sie es erneut in den Agenteneinstellungen.",
@@ -211,12 +211,12 @@
     "recursive": "Gesamter Unterbaum",
     "thisFolderOnly": "Dieser Ordner und die direkt darin liegenden Dateien",
     "sensitiveHeading": "Ausdrücklich angeforderte sensible Speicher",
-    "noSensitive": "Bekannte Speicherorte von Browserpasswörtern und Cookies, Anmeldeinformationsspeichern, privaten Schlüsseln und gespeicherten Token werden zurückgehalten, auch innerhalb dieser Pfade. Dies ist eine feste Liste; alles andere in diesen Pfaden ist lesbar.",
+    "noSensitive": "Bekannte Speicherorte von Browserpasswörtern und Cookies, Anmeldedatenspeichern, privaten Schlüsseln und gespeicherten Token werden zurückgehalten, auch innerhalb dieser Pfade. Dies ist eine feste Liste; alles andere in diesen Pfaden ist lesbar.",
     "opList": "auflisten",
     "opRead": "lesen",
     "classes": {
       "browser_secrets": "Browserpasswörter, Cookies und deren Schlüssel",
-      "credential_store": "Anmeldeinformationsspeicher des Betriebssystems",
+      "credential_store": "Anmeldedatenspeicher des Betriebssystems",
       "private_keys": "Private Schlüssel (SSH, GnuPG, TLS)",
       "session_tokens": "Gespeicherte Sitzungstoken und Cloud-Anmeldedaten"
     }

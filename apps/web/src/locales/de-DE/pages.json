@@ -1,6 +1,6 @@
 {
   "titles": {
-    "adminMonitorConversion": "Konvertierung alter Alarmregeln",
+    "adminMonitorConversion": "Konvertierung alter Warnungsregeln",
     "notFound": "Seite nicht gefunden",
     "serverError": "Etwas ist schiefgelaufen",
     "acceptInvite": "Einladung annehmen",
@@ -9,8 +9,8 @@
     "accountDevices": "Vertrauenswürdige Geräte",
     "accountInactive": "Loslegen",
     "accountTestApproval": "Genehmigung testen",
-    "adminAccountDeletionRequestsDetail": "Kontolöschungsanfrage",
-    "adminAccountDeletionRequests": "Kontolöschungsanfragen",
+    "adminAccountDeletionRequestsDetail": "Kontolöschantrag",
+    "adminAccountDeletionRequests": "Kontolöschanträge",
     "adminAiKillSwitch": "KI-Notausschalter",
     "adminPreviewFeatures": "Vorschaufunktionen",
     "adminConnectedApps": "Verbundene Apps (Admin)",
@@ -27,13 +27,13 @@
     "flows": "Abläufe",
     "flowDetail": "Ablauf",
     "flowRun": "Ablaufausführung",
-    "aiAgentsRunsDetail": "Lauf-Details",
-    "aiAgentsRuns": "Agenten-Läufe",
+    "aiAgentsRunsDetail": "Laufdetails",
+    "aiAgentsRuns": "Agentenläufe",
     "aiForOffice": "Breeze AI for Office",
     "aiRisk": "KI-Governance",
     "alertsDelivery": "Warnungen – Zustellung",
-    "alertsCorrelations": "Warnmeldungskorrelationen",
-    "alertsDetail": "Warnmeldungsdetails",
+    "alertsCorrelations": "Warnungskorrelationen",
+    "alertsDetail": "Warnungsdetails",
     "alertsMonitors": "Warnungen – Monitore",
     "alertsMonitorDetail": "Warnungen – Monitor",
     "alerts": "Warnungen",
@@ -54,7 +54,7 @@
     "billingInvoicesDetail": "Rechnung",
     "billingQuotes": "Angebote",
     "billingQuotesDetail": "Angebot",
-    "c2c": "Cloud-Backup",
+    "c2c": "Cloud-Sicherung",
     "cisHardening": "CIS Benchmarks",
     "configurationPoliciesDefaults": "Breeze-Standardwerte",
     "configurationPoliciesDetail": "Konfigurationsrichtlinie",
@@ -74,7 +74,7 @@
     "dnsSecurity": "DNS-Sicherheit",
     "dr": "Notfallwiederherstellung",
     "extensionsNamePath": "Erweiterung",
-    "fleet": "Erkenntnisse",
+    "fleet": "Befunde",
     "forgotPassword": "Passwort vergessen",
     "incidentsDetail": "Vorfalldetails",
     "incidents": "Sicherheitsreaktion",
@@ -92,21 +92,21 @@
     "pam": "Privilegierter Zugriff",
     "partner": "Partnerübersicht",
     "patches": "Patches",
-    "peripherals": "Peripheriegeräte-Steuerung",
+    "peripherals": "Peripheriesteuerung",
     "quick": "Schnellsupport",
     "verify": "Supportanfrage prüfen",
-    "registerPartner": "Registrieren Sie Ihr Unternehmen",
-    "remoteFilesDevice": "Remote-Dateimanager",
+    "registerPartner": "Unternehmen registrieren",
+    "remoteFilesDevice": "Remotedateimanager",
     "remoteFiles": "Dateiübertragung starten",
-    "remote": "Fernzugriff",
+    "remote": "Remotezugriff",
     "remoteProxyTunnel": "Netzwerk-Proxy",
     "remoteQuickSupport": "Schnellsupport",
     "remoteSessions": "Sitzungsverlauf",
     "remoteDesktopDevice": "Remotedesktop",
-    "remoteTerminalDevice": "Remote-Terminal",
+    "remoteTerminalDevice": "Remoteterminal",
     "remoteTerminal": "Terminalsitzung starten",
-    "remoteTools": "Remote-Tools",
-    "remoteVncTunnel": "VNC-Remote-Desktop",
+    "remoteTools": "Remotetools",
+    "remoteVncTunnel": "VNC-Remotedesktop",
     "reportsAdhoc": "Ad-hoc-Bericht",
     "reportsDetailEdit": "Bericht bearbeiten",
     "reports": "Berichte",
@@ -119,7 +119,7 @@
     "scriptsDetailExecutions": "Ausführungsverlauf",
     "scripts": "Skripte",
     "scriptsNew": "Neues Skript",
-    "securityAdminAudit": "Admin-Kontoaudit",
+    "securityAdminAudit": "Prüfung der Administratorkonten",
     "securityAntivirus": "Antiviren-Abdeckung",
     "securityEdr": "EDR",
     "securityEncryption": "Verschlüsselungsstatus",
@@ -127,7 +127,7 @@
     "security": "Sicherheit",
     "securityPasswordPolicy": "Passwortrichtlinie",
     "securityRecommendations": "Sicherheitsempfehlungen",
-    "securityScore": "Sicherheitswert",
+    "securityScore": "Sicherheitsbewertung",
     "securityTrends": "Sicherheitstrends",
     "securityUserRisk": "Benutzerrisiko",
     "securityVulnerabilities": "Bedrohungen",
@@ -166,7 +166,7 @@
     "ticketsDetail": "Ticket",
     "tickets": "Tickets",
     "ticketsNew": "Ticket erstellen",
-    "timesheet": "Zeiterfassung",
+    "timesheet": "Stundenzettel",
     "vulnerabilities": "Schwachstellen",
     "aiAgentsFleetDesign": "Flottendesign",
     "agreementTemplates": "Vereinbarungsvorlagen",
@@ -194,7 +194,7 @@
     "adminPatchAdvisories": "Patch-Hinweise"
   },
   "layout": {
-    "metaDescription": "Breeze RMM - Remote-Überwachung und -Verwaltung",
+    "metaDescription": "Breeze RMM - Remoteüberwachung und -verwaltung",
     "metaDescriptionSetup": "Breeze RMM - Ersteinrichtung"
   },
   "authShell": {
@@ -248,7 +248,7 @@
       },
       "catalog": {
         "title": "Produktkatalog",
-        "description": "Verwalten Sie Hardware-, Software- und Dienstleistungsartikel, Preise und Pakete."
+        "description": "Verwalten Sie Hardware-, Software- und Dienstleistungsartikel, Preise und Bundles."
       },
       "billing": {
         "title": "Abrechnung",
@@ -281,7 +281,7 @@
         "description": "KI-Clients prüfen und widerrufen, die auf Ihren Mandanten zugreifen dürfen."
       },
       "integrations": {
-        "description": "Verbinden Sie Microsoft 365, Buchhaltung, Sicherheit, Backup und weitere Dienste."
+        "description": "Verbinden Sie Microsoft 365, Buchhaltung, Sicherheit, Sicherung und weitere Dienste."
       },
       "officeAddinBindings": {
         "title": "Outlook-Add-In-Bindungen",
@@ -326,7 +326,7 @@
       },
       "wispMemory": {
         "title": "Wisp-Gedächtnis",
-        "description": "Prüfen, bestätigen und widerrufen, was Wisp sich merkt."
+        "description": "Prüfen, bestätigen und widerrufen Sie, was Wisp sich merkt."
       },
       "aiAgents": {
         "description": "Schalten Sie KI-Agenten ein oder aus und legen Sie fest, was sie selbstständig tun dürfen."
@@ -341,7 +341,7 @@
         "description": "Was KI beim Schreiben und Ausführen von Skripten tun darf."
       },
       "toolSources": {
-        "description": "Verbinden Sie externe Werkzeuge, die KI-Agenten und Abläufe nutzen können."
+        "description": "Verbinden Sie externe Tools, die KI-Agenten und Abläufe nutzen können."
       },
       "knowledgeSources": {
         "description": "Dokumente und Webseiten, die KI zum Beantworten von Fragen liest."
@@ -381,11 +381,11 @@
     "description": "Steuerliche Identität und Rechnungsadresse für die Rechnungen dieser Organisation."
   },
   "alertsCorrelationsPage": {
-    "description": "Prüfen Sie gruppierte Warnmeldungsvorfälle, gemeinsame Nachweise und RCA auf Abruf."
+    "description": "Prüfen Sie gruppierte Warnungsvorfälle, gemeinsame Nachweise und Ursachenanalysen (RCA) auf Abruf."
   },
   "reportsAdhocPage": {
     "breadcrumbReports": "Berichte",
-    "breadcrumbAdhoc": "Einmalig"
+    "breadcrumbAdhoc": "Ad-hoc"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Berichte",
@@ -394,18 +394,18 @@
     "description": "Konfigurieren Sie einen neuen Bericht, um Ihre Infrastruktur zu verfolgen und zu analysieren."
   },
   "remoteToolsPage": {
-    "loading": "Remote-Tools werden geladen...",
-    "loadingHint": "Wählen Sie ein Gerät aus, um auf Remote-Verwaltungstools zuzugreifen"
+    "loading": "Remotetools werden geladen...",
+    "loadingHint": "Wählen Sie ein Gerät aus, um auf Remoteverwaltungstools zuzugreifen"
   },
   "remoteDesktopPage": {
     "loading": "Remotedesktop wird geladen..."
   },
   "remoteTerminalPage": {
-    "loading": "Remote-Terminal wird geladen...",
+    "loading": "Remoteterminal wird geladen...",
     "loadingDeviceName": "Gerät wird geladen..."
   },
   "authLayout": {
-    "tagline": "Remote-Überwachung und -Verwaltung"
+    "tagline": "Remoteüberwachung und -verwaltung"
   },
   "authPage": {
     "description": "Breeze RMM - Anmelden oder Konto erstellen",

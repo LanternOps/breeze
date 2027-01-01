@@ -1,14 +1,14 @@
 {
   "remoteAccessPage": {
-    "title": "Fernzugriff",
-    "subtitle": "Starten Sie Remote-Tools für Online-Geräte.",
+    "title": "Remotezugriff",
+    "subtitle": "Starten Sie Remotetools für Online-Geräte.",
     "terminal": {
-      "title": "Starten Sie das Terminal",
-      "description": "Wählen Sie ein Gerät zum Verbinden aus"
+      "title": "Terminal starten",
+      "description": "Gerät zum Verbinden auswählen"
     },
     "files": {
       "title": "Dateiübertragung",
-      "description": "Übertragen Sie Dateien zu/von Geräten"
+      "description": "Dateien zu/von Geräten übertragen"
     },
     "sessions": {
       "title": "Sitzungsverlauf",
@@ -22,7 +22,7 @@
   "connectDesktopButton": {
     "connectDesktop": "Desktop verbinden",
     "connecting": "Verbindung wird hergestellt...",
-    "creatingSession": "Sitzung erstellen...",
+    "creatingSession": "Sitzung wird erstellt...",
     "denied": {
       "description": "Der Benutzer hat die Remoteverbindung verweigert.",
       "title": "Verbindung verweigert"
@@ -35,26 +35,26 @@
       "title": "Sitzung wird noch beendet"
     },
     "errors": {
-      "agentUpgradeRequired": "Remote-Desktop erfordert auf diesem Gerät ein Agent-Update (Unterstützung für Sitzungs-Widerrufsleases und Start-Fence). Der Agent aktualisiert sich automatisch – das ist in der Regel innerhalb einer Minute erledigt. Terminal und Dateiübertragung sind nicht betroffen.",
+      "agentUpgradeRequired": "Der Remotedesktop erfordert auf diesem Gerät ein Agent-Update (Unterstützung für Sitzungs-Widerrufsleases und Start-Fence). Der Agent aktualisiert sich automatisch – das ist in der Regel innerhalb einer Minute erledigt. Terminal und Dateiübertragung sind nicht betroffen.",
       "deviceNotFoundOrAccessDenied": "Gerät nicht gefunden oder Zugriff verweigert",
       "siteAccessDenied": "Zugriff auf diesen Standort verweigert",
       "connectionFailed": "Verbindung fehlgeschlagen",
       "createDesktopCode": "Desktop-Verbindungscode konnte nicht erstellt werden",
       "createDesktopSession": "Die Desktop-Sitzung konnte nicht erstellt werden",
       "createVncTunnel": "VNC-Tunnel konnte nicht erstellt werden",
-      "deviceChanged": "Remote-Start fehlgeschlagen: Gerätedatensatz hat sich geändert. Bitte aktualisieren und erneut versuchen.",
-      "http": "Fernstart fehlgeschlagen (HTTP {{status}})",
+      "deviceChanged": "Remotestart fehlgeschlagen: Der Gerätedatensatz hat sich geändert. Bitte aktualisieren Sie die Seite und versuchen Sie es erneut.",
+      "http": "Remotestart fehlgeschlagen (HTTP {{status}})",
       "invalidDesktopCode": "Ungültige Antwort für den Desktop-Verbindungscode",
       "issueVncCode": "VNC-Verbindungscode konnte nicht ausgestellt werden",
-      "securityCheckToast": "Remote-Start nicht verfügbar: Sicherheitsprüfung fehlgeschlagen. Bitte wenden Sie sich an Ihren Administrator.",
-      "securityPolicy": "Remote-Start durch Sicherheitsrichtlinie blockiert",
-      "server": "Remote-Start fehlgeschlagen: Serverfehler. Bitte wenden Sie sich an Ihren Administrator.",
+      "securityCheckToast": "Remotestart nicht verfügbar: Sicherheitsprüfung fehlgeschlagen. Bitte wenden Sie sich an Ihren Administrator.",
+      "securityPolicy": "Remotestart durch Sicherheitsrichtlinie blockiert",
+      "server": "Remotestart fehlgeschlagen: Serverfehler. Bitte wenden Sie sich an Ihren Administrator.",
       "vncTunnelFailed": "VNC-Tunnel konnte nicht geöffnet werden",
-      "providerUnavailable": "Dieses Fernwartungstool ist für dieses Gerät nicht mehr verfügbar. Aktualisieren Sie die Seite und versuchen Sie es erneut."
+      "providerUnavailable": "Dieses Remotetool ist für dieses Gerät nicht mehr verfügbar. Aktualisieren Sie die Seite und versuchen Sie es erneut."
     },
     "fallback": {
       "openInBrowser": "Im Browser öffnen",
-      "linuxLimitation": "Der Linux-Viewer kann noch keinen Remote-Desktop auf einem Gerät öffnen, dessen Agent als Dienst läuft, und das gilt für jedes Windows-Gerät.",
+      "linuxLimitation": "Der Linux-Viewer kann noch keinen Remotedesktop auf einem Gerät öffnen, dessen Agent als Dienst läuft, und das gilt für jedes Windows-Gerät.",
       "linuxFirstRun": "Machen Sie die heruntergeladene Datei unter Linux ausführbar (chmod +x) und starten Sie sie einmal. Damit wird der Viewer registriert und Sitzungen öffnen sich danach automatisch.",
       "linuxFuse": "Wenn sie sich ohne Fenster beendet, fehlt FUSE 2: Installieren Sie libfuse2t64 (Debian 13 / Ubuntu 24.04+) bzw. libfuse2 auf älteren Versionen, oder starten Sie sie mit --appimage-extract-and-run.",
       "title": "Viewer nicht geöffnet?",
@@ -62,23 +62,23 @@
       "vncDescription": "Öffnen Sie die VNC-Sitzung stattdessen im Browser."
     },
     "launcherSkip": {
-      "configError": "Das vom Partner konfigurierte Remote-Tool konnte nicht aufgelöst werden (Konfigurationsfehler). Es wird auf den integrierten Remote-Desktop zurückgegriffen.",
-      "emptyUrlTemplate": "Für das vom Partner konfigurierte Remote-Tool ist keine URL-Vorlage festgelegt. Es wird auf den integrierten Remote-Desktop zurückgegriffen.",
-      "missingIdentifier": "Diesem Gerät fehlt die gerätespezifische Kennung, die das vom Partner konfigurierte Remote-Tool benötigt (z. B. die RustDesk-Peer-ID). Zurückgreifen auf den integrierten Remote-Desktop. Legen Sie die Kennung unter im Tab „Details“ des Geräts → Benutzerdefinierte Felder fest.",
-      "providerDisabled": "Das vom Partner konfigurierte Remote-Tool für dieses Gerät ist derzeit deaktiviert. Zurückgreifen auf den integrierten Remote-Desktop."
+      "configError": "Das vom Partner konfigurierte Remotetool konnte nicht aufgelöst werden (Konfigurationsfehler). Es wird auf den integrierten Remotedesktop zurückgegriffen.",
+      "emptyUrlTemplate": "Für das vom Partner konfigurierte Remotetool ist keine URL-Vorlage festgelegt. Es wird auf den integrierten Remotedesktop zurückgegriffen.",
+      "missingIdentifier": "Diesem Gerät fehlt die gerätespezifische Kennung, die das vom Partner konfigurierte Remotetool benötigt (z. B. die RustDesk-Peer-ID). Es wird auf den integrierten Remotedesktop zurückgegriffen. Legen Sie die Kennung im Tab „Details“ des Geräts → Benutzerdefinierte Felder fest.",
+      "providerDisabled": "Das vom Partner konfigurierte Remotetool für dieses Gerät ist derzeit deaktiviert. Es wird auf den integrierten Remotedesktop zurückgegriffen."
     },
-    "launching": "Start...",
+    "launching": "Wird gestartet...",
     "launchingViewer": "Viewer wird gestartet...",
     "loginWindow": {
       "connectVnc": "Mit VNC Relay verbinden",
-      "description": "macOS blockiert im Anmeldefenster entfernte Tastatur- und Mauseingaben, daher wurde Remote Desktop nicht gestartet.",
+      "description": "macOS blockiert im Anmeldefenster Tastatur- und Mauseingaben aus der Ferne, daher wurde der Remotedesktop nicht gestartet.",
       "enableVncRelay": "Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um sich am Anmeldebildschirm anzumelden, oder verbinden Sie sich erneut, nachdem sich ein Benutzer angemeldet hat.",
       "title": "Dieser Mac befindet sich im Anmeldefenster",
-      "unavailableTitle": "Remote Desktop nicht verfügbar",
+      "unavailableTitle": "Remotedesktop nicht verfügbar",
       "useVncRelay": "Verwenden Sie VNC Relay, um sich am Anmeldebildschirm anzumelden."
     },
     "openInBrowser": "Im Browser öffnen",
-    "policyDisabled": "Remote-Desktop ist durch Richtlinie deaktiviert",
+    "policyDisabled": "Der Remotedesktop ist durch eine Richtlinie deaktiviert",
     "policyDisabledNamed": "Der Remotedesktop ist durch die Richtlinie „{{name}}“ deaktiviert.",
     "revoked": {
       "title": "Sitzung widerrufen",
@@ -90,27 +90,27 @@
         "permissions_changed": "Ihre Berechtigungen haben sich geändert, nachdem diese Sitzung begonnen hat. Stellen Sie die Verbindung erneut her, um mit Ihrem aktuellen Zugriff fortzufahren.",
         "membership_removed": "Sie haben keinen Zugriff mehr auf diese Organisation oder dieses Gerät.",
         "site_scope_lost": "Dieses Gerät liegt außerhalb Ihres zugewiesenen Standortbereichs.",
-        "mfa_required": "Für den Remote-Desktop-Zugriff ist jetzt eine Multi-Faktor-Authentifizierung erforderlich.",
+        "mfa_required": "Für den Remotedesktopzugriff ist jetzt eine Multi-Faktor-Authentifizierung erforderlich.",
         "hard_deadline": "Diese Sitzung hat die maximal zulässige Dauer erreicht.",
-        "default": "Die Sitzung wurde durch eine Sicherheitsrichtlinie beendet. Versuchen Sie es erneut."
+        "default": "Die Sitzung wurde durch eine Sicherheitsrichtlinie beendet. Stellen Sie die Verbindung erneut her, um es noch einmal zu versuchen."
       }
     },
     "startFailed": {
       "description": "Der Agent konnte die Sitzung nicht starten. Versuchen Sie es erneut oder prüfen Sie die Diagnoseprotokolle des Geräts.",
-      "title": "Remote Desktop konnte nicht gestartet werden"
+      "title": "Remotedesktop konnte nicht gestartet werden"
     },
     "unavailable": {
       "default": "Desktop ist auf diesem Gerät nicht verfügbar",
-      "headless": "Dieses Gerät verfügt über keine Anzeige – der Remote-Desktop ist nicht verfügbar",
-      "helperNotConnected": "Der macOS-Desktop-Helfer ist noch nicht verbunden. Aktivieren Sie VNC Relay, um eine Verbindung über macOS Screen Sharing herzustellen.",
+      "headless": "Dieses Gerät verfügt über keine Anzeige – der Remotedesktop ist nicht verfügbar",
+      "helperNotConnected": "Der macOS-Desktop-Helfer ist noch nicht verbunden. Aktivieren Sie VNC Relay, um eine Verbindung über die macOS-Bildschirmfreigabe herzustellen.",
       "manualInstall": "Der Anmeldefenster-Desktop wird nur für verwaltete Installationen unterstützt",
       "missingEntitlement": "Der Desktop im Anmeldefenster ist blockiert, bis die erforderliche Apple-Berechtigung genehmigt wurde",
       "missingPermission": "Es fehlen noch die für den unbeaufsichtigten Desktop-Zugriff erforderlichen macOS-Berechtigungen",
       "noDisplaySession": "Keine aktive grafische Sitzung — melden Sie sich zuerst an der Konsole des Geräts bei einer Desktop-Sitzung an",
       "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
-      "unsupportedOs": "macOS blockiert im Anmeldefenster entfernte Tastatur- und Mauseingaben, daher kann Remote Desktop diesen Mac dort nicht steuern. Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um eine Verbindung auf dem Anmeldebildschirm herzustellen.",
-      "virtualDisplay": "Für diesen Mac ist keine erfassbare Anzeige verfügbar. Aktivieren Sie VNC Relay, um eine Verbindung über macOS Screen Sharing herzustellen.",
-      "waylandUnsupported": "Remote-Desktop wird in Wayland-Sitzungen noch nicht unterstützt",
+      "unsupportedOs": "macOS blockiert im Anmeldefenster Tastatur- und Mauseingaben aus der Ferne, daher kann der Remotedesktop diesen Mac dort nicht steuern. Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um eine Verbindung auf dem Anmeldebildschirm herzustellen.",
+      "virtualDisplay": "Für diesen Mac ist keine erfassbare Anzeige verfügbar. Aktivieren Sie VNC Relay, um eine Verbindung über die macOS-Bildschirmfreigabe herzustellen.",
+      "waylandUnsupported": "Der Remotedesktop wird in Wayland-Sitzungen noch nicht unterstützt",
       "x11AuthFailed": "Authentifizierung am Anzeigeserver (X-Authority) nicht möglich",
       "x11ConnectFailed": "Verbindung zum Anzeigeserver auf diesem Gerät nicht möglich"
     },
@@ -127,7 +127,7 @@
     }
   },
   "connectVncButton": {
-    "creatingTunnel": "Tunnel erstellen...",
+    "creatingTunnel": "Tunnel wird erstellt...",
     "errors": {
       "connectionFailed": "Verbindung fehlgeschlagen",
       "createTunnel": "Tunnel konnte nicht erstellt werden",
@@ -139,7 +139,7 @@
       "description": "Öffnen Sie die VNC-Sitzung stattdessen im Browser.",
       "title": "Viewer nicht geöffnet?"
     },
-    "launching": "Start...",
+    "launching": "Wird gestartet...",
     "openInBrowser": "Im Browser öffnen",
     "policyDisabled": "VNC-Relay ist durch Richtlinie deaktiviert",
     "policyDisabledNamed": "VNC-Relay ist durch Richtlinie „{{name}}“ deaktiviert",
@@ -162,7 +162,7 @@
     "allSources": "Alle Quellen",
     "auto": "Automatisch",
     "categories": "Kategorien",
-    "clearAll": "Alles löschen",
+    "clearAll": "Filter zurücksetzen",
     "copyMessage": "Nachricht kopieren",
     "dateRange": "Zeitraum",
     "detailsTitle": "Ereignisdetails",
@@ -195,8 +195,8 @@
       "verbose": "Ausführlich",
       "warning": "Warnung"
     },
-    "logTitle": "{{name}} Protokoll",
-    "lookupEventId": "Suchereignis-ID",
+    "logTitle": "Protokoll {{name}}",
+    "lookupEventId": "Ereignis-ID nachschlagen",
     "noEvents": "Keine Ereignisprotokolle verfügbar.",
     "noHandler": "Keine Ereignisprotokolle verfügbar. Verbinden Sie einen Abfrage-Handler, um Ereignisse von diesem Gerät abzurufen.",
     "noMatches": "Keine Ereignisse gefunden. Passen Sie Ihre Filter an.",
@@ -264,7 +264,7 @@
       "minutesAgo": "Vor {{count}}m"
     },
     "title": "Dateiaktivität",
-    "unverifiedHint": "Das Gerät hat nicht rechtzeitig geantwortet – aktualisieren Sie zur Überprüfung"
+    "unverifiedHint": "Das Gerät hat nicht rechtzeitig geantwortet – aktualisieren Sie die Ansicht zur Überprüfung"
   },
   "fileManager": {
     "absolutePathHint": "Absoluten Ordnerpfad eingeben",
@@ -298,7 +298,7 @@
       "targetTooLarge": "Der Zielordner enthält mehr Elemente, als das Gerät auflisten kann. Deshalb ist nicht bekannt, welche Namen es dort schon gibt. Es wurde nichts kopiert, verschoben oder hochgeladen.",
       "upload": "Hochladen fehlgeschlagen",
       "uploadNotNow": "Dieser Ordner ist nicht bereit. Es wurde nichts hochgeladen. Versuchen Sie es erneut, sobald sein Inhalt angezeigt wird.",
-      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung.",
+      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie die Ansicht zur Überprüfung.",
       "uploadUnknown": "Es ist nicht bekannt, ob die Datei geschrieben wurde; sie kann noch geschrieben werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
     },
     "folderPath": "Ordnerpfad",
@@ -332,7 +332,7 @@
       "linksLeftOut": "Verknüpfungen werden nicht kopiert. Ausgelassen: {{links}}."
     },
     "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
-    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
+    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in keiner bestimmten Reihenfolge. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
     "selectAll": "Alle auswählen",
     "selectItem": "{{name}} auswählen"
   },
@@ -354,7 +354,7 @@
     },
     "details": {
       "commandLine": "Befehlszeile",
-      "parentPid": "Übergeordnete Pid",
+      "parentPid": "Übergeordnete PID",
       "priority": "Priorität",
       "startTime": "Startzeit",
       "threads": "Threads"
@@ -374,7 +374,7 @@
     "searchPlaceholder": "Nach Name oder PID suchen...",
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
     "title": "Prozessmanager",
-    "totalCpu": "Insgesamt CPU",
+    "totalCpu": "CPU gesamt",
     "pid": "PID",
     "cpu": "CPU",
     "monitorThis": "Überwachen",
@@ -474,13 +474,13 @@
     "deleteValueConfirm": "Sind Sie sicher, dass Sie den Wert „{{name}}“ löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden.",
     "device": "Gerät: {{id}}",
     "editValue": "Wert bearbeiten",
-    "enterDecimalValue": "Geben Sie den Dezimalwert ein",
-    "enterHexBytes": "Geben Sie Hex-Bytes durch Leerzeichen getrennt ein (z. B. 00 01 02 03)",
-    "enterHexValue": "Geben Sie den Hex-Wert ein",
-    "enterKeyName": "Geben Sie den Schlüsselnamen ein",
-    "enterStringValue": "Geben Sie den Zeichenfolgenwert ein",
-    "enterStrings": "Geben Sie jede Zeichenfolge in einer neuen Zeile ein",
-    "enterValueName": "Geben Sie den Wertnamen ein",
+    "enterDecimalValue": "Dezimalwert eingeben",
+    "enterHexBytes": "Hex-Bytes durch Leerzeichen getrennt eingeben (z. B. 00 01 02 03)",
+    "enterHexValue": "Hex-Wert eingeben",
+    "enterKeyName": "Schlüsselnamen eingeben",
+    "enterStringValue": "Zeichenfolgenwert eingeben",
+    "enterStrings": "Jede Zeichenfolge in einer neuen Zeile eingeben",
+    "enterValueName": "Wertnamen eingeben",
     "errors": {
       "createKey": "Registrierungsschlüssel konnte nicht erstellt werden",
       "createKeyDetail": "Registrierungsschlüssel konnte nicht erstellt werden: {{message}}",
@@ -534,7 +534,7 @@
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
-    "backToRemoteAccess": "Zurück zum Fernzugriff",
+    "backToRemoteAccess": "Zurück zum Remotezugriff",
     "errors": {
       "loadDevices": "Geräte konnten nicht geladen werden"
     },
@@ -542,18 +542,18 @@
     "modes": {
       "files": {
         "action": "Dateien öffnen",
-        "description": "Wählen Sie ein Online-Gerät aus, um den Remote-Dateimanager zu öffnen.",
+        "description": "Wählen Sie ein Online-Gerät aus, um den Remotedateimanager zu öffnen.",
         "title": "Dateiübertragung starten"
       },
       "terminal": {
         "action": "Terminal öffnen",
-        "description": "Wählen Sie ein Online-Gerät aus, um ein Remote-Terminal zu öffnen.",
+        "description": "Wählen Sie ein Online-Gerät aus, um ein Remoteterminal zu öffnen.",
         "title": "Terminalsitzung starten"
       }
     },
     "noOnlineDevices": "Es sind keine Geräte online verfügbar.",
     "noSearchMatches": "Keine Geräte entsprechen Ihrer Suche.",
-    "openDeviceList": "Öffnen Sie die Geräteliste",
+    "openDeviceList": "Geräteliste öffnen",
     "os": "OS",
     "searchPlaceholder": "Online-Geräte suchen..."
   },
@@ -564,7 +564,7 @@
     },
     "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
     "deviceNotFoundTitle": "Gerät nicht gefunden",
-    "deviceOfflineDescription": "Das Gerät ist derzeit {{status}}. Der Fernzugriff auf Dateien ist nur verfügbar, wenn das Gerät online ist.",
+    "deviceOfflineDescription": "Das Gerät ist derzeit {{status}}. Der Remotezugriff auf Dateien ist nur verfügbar, wenn das Gerät online ist.",
     "deviceOfflineTitle": "Gerät ist offline",
     "errorTitle": "Der Dateimanager konnte nicht geöffnet werden",
     "errors": {
@@ -578,7 +578,7 @@
   "remoteTerminal": {
     "agentMoved": "Die Verbindung zum Gerät wurde unterbrochen. Eine neue Sitzung wird gestartet.",
     "connectedBang": "Verbunden!",
-    "connectingTo": "Verbinden mit {{hostname}}...",
+    "connectingTo": "Verbindung mit {{hostname}} wird hergestellt...",
     "copySelection": "Auswahl kopieren",
     "disconnect": "Trennen",
     "errorMessage": "Fehler: {{message}}",
@@ -593,7 +593,7 @@
       "invalidTicket": "Ungültige Antwort für Verbindungsticket",
       "webSocket": "WebSocket-Verbindungsfehler"
     },
-    "exitFullscreen": "Beenden Sie den Vollbildmodus",
+    "exitFullscreen": "Vollbildmodus beenden",
     "fullscreen": "Vollbild",
     "reconnect": "Neu verbinden",
     "sessionEnded": "Sitzung beendet",
@@ -661,19 +661,19 @@
       "taskDetails": "Aufgabendetails konnten nicht geladen werden",
       "taskHistory": "Aufgabenverlauf konnte nicht geladen werden"
     },
-    "policyDisabled": "Eine Konfigurationsrichtlinie hat Remote-Systemtools deaktiviert.",
-    "policyDisabledNamed": "Die Konfigurationsrichtlinie „{{name}}“ hat Remote-Systemtools deaktiviert.",
-    "policyDisabledTitle": "Remote-Tools sind für dieses Gerät deaktiviert",
+    "policyDisabled": "Eine Konfigurationsrichtlinie hat die Remotesystemtools deaktiviert.",
+    "policyDisabledNamed": "Die Konfigurationsrichtlinie „{{name}}“ hat die Remotesystemtools deaktiviert.",
+    "policyDisabledTitle": "Remotetools sind für dieses Gerät deaktiviert",
     "tabs": {
       "eventlog": "Ereignisprotokoll",
       "files": "Dateibrowser",
       "processes": "Prozesse",
       "registry": "Registrierung",
-      "services": "Dienstleistungen",
+      "services": "Dienste",
       "tasks": "Geplante Aufgaben",
       "terminal": "Terminal"
     },
-    "title": "Remote-Tools",
+    "title": "Remotetools",
     "restartGaveUp": {
       "title": "Die Seite wartet nicht mehr auf den Agenten",
       "body": "Der Breeze-Agent hat sich innerhalb einer Minute nach dem Neustart nicht zurückgemeldet. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist und der Dienst des Breeze-Agenten darauf läuft, und aktualisieren Sie dann die Liste.",
@@ -690,14 +690,14 @@
     "arguments": "Argumente",
     "author": "Autor",
     "deviceId": "Geräte-ID: {{id}}",
-    "inFolder": "in {{folder}}",
+    "inFolder": " im Ordner {{folder}}",
     "lastResult": "Letztes Ergebnis",
     "lastRun": "Letzte Ausführung",
-    "matching": "passend zu „{{query}}“",
+    "matching": " mit „{{query}}“",
     "nextRun": "Nächste Ausführung",
     "noActions": "Keine Aktionen konfiguriert",
     "noDescription": "Keine Beschreibung",
-    "noHistory": "Keine Historie verfügbar",
+    "noHistory": "Kein Verlauf verfügbar",
     "noTasksAvailable": "Keine geplanten Aufgaben verfügbar",
     "noTriggers": "Keine Trigger konfiguriert",
     "noneInFolder": "In diesem Ordner sind keine geplanten Aufgaben vorhanden",
@@ -763,16 +763,16 @@
     "actionBlocked": "Aktion blockiert",
     "adjustHint": "Passen Sie Ihre Suche oder Filter an.",
     "agentRestartConfirm": "Beim Neustart des Breeze-Agenten wird dieses Gerät kurz von Breeze getrennt. Fortfahren?",
-    "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Fernverwaltung dieses Geräts unterbrechen.",
+    "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Remoteverwaltung dieses Geräts unterbrechen.",
     "allStatus": "Alle Status",
     "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
     "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Dienst neu starten“.",
-    "changeStartupType": "Ändern Sie den Starttyp",
+    "changeStartupType": "Starttyp ändern",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
     "displayName": "Anzeigename",
-    "executablePath": "Ausführbarer Pfad",
+    "executablePath": "Pfad der ausführbaren Datei",
     "loading": "Wird geladen",
     "noDescription": "Keine Beschreibung verfügbar",
     "noServicesAvailable": "Keine Dienste verfügbar",
@@ -782,21 +782,21 @@
     "refreshHint": "Aktualisieren, um nach Diensten zu suchen.",
     "restartService": "Dienst neu starten",
     "searchPlaceholder": "Dienste suchen...",
-    "serviceConfirm": "Möchten Sie den Dienst {{service}} wirklich {{action}}?",
+    "serviceConfirm": "Aktion „{{action}}“ für den Dienst {{service}} wirklich ausführen?",
     "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
     "startService": "Dienst starten",
-    "startup": "Startup",
+    "startup": "Starttyp",
     "status": {
       "running": "Wird ausgeführt",
-      "stopped": "Angehalten",
-      "paused": "Angehalten",
+      "stopped": "Beendet",
+      "paused": "Pausiert",
       "starting": "Wird gestartet",
       "stopping": "Wird beendet",
       "failed": "Fehlgeschlagen",
       "unknown": "Unbekannt"
     },
-    "stopService": "Stoppen Sie den Dienst",
-    "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
+    "stopService": "Dienst stoppen",
+    "summary": "{{shown}} von {{total}} Diensten auf {{device}}",
     "title": "Dienste",
     "monitorThis": "Überwachen",
     "startupTypes": {
@@ -832,7 +832,7 @@
     "searchPlaceholder": "Nach Gerätename suchen...",
     "stats": {
       "averageDuration": "Durchschnittliche Dauer",
-      "dataTransferred": "Daten übertragen",
+      "dataTransferred": "Übertragene Daten",
       "totalDuration": "Gesamtdauer",
       "totalSessions": "Gesamtzahl der Sitzungen"
     },
@@ -894,7 +894,7 @@
       "exportFetch": "Sitzungen für den Export konnten nicht abgerufen werden"
     },
     "fields": {
-      "dataTransferred": "Daten übertragen",
+      "dataTransferred": "Übertragene Daten",
       "deviceId": "Geräte-ID",
       "duration": "Dauer",
       "ended": "Beendet",
@@ -907,7 +907,7 @@
       "error": "Fehler"
     },
     "sections": {
-      "recording": "Aufnahme",
+      "recording": "Aufzeichnung",
       "sessionInformation": "Sitzungsinformationen",
       "timeline": "Zeitleiste"
     },
@@ -920,12 +920,12 @@
   },
   "trashView": {
     "columns": {
-      "deletedAt": "Gelöscht um",
+      "deletedAt": "Gelöscht am",
       "deletedBy": "Gelöscht von",
       "originalPath": "Ursprünglicher Pfad",
       "size": "Größe"
     },
-    "deleteConfirm": "{{count}} Elemente dauerhaft löschen? Dies kann nicht rückgängig gemacht werden.",
+    "deleteConfirm": "{{count}} Element(e) dauerhaft löschen? Dies kann nicht rückgängig gemacht werden.",
     "deletePermanently": "Endgültig löschen",
     "deleteSelected": "Endgültig löschen ({{count}})",
     "empty": "Leer",
@@ -967,7 +967,7 @@
       "macUsername": "macOS-Benutzername",
       "password": "Passwort",
       "passwordRequired": "Passwort erforderlich",
-      "vncDescription": "Geben Sie das Passwort ein, das unter System Settings > General > Sharing > Screen Sharing > Computer Settings festgelegt wurde."
+      "vncDescription": "Geben Sie das Passwort ein, das unter „Systemeinstellungen > Allgemein > Teilen > Bildschirmfreigabe > Computereinstellungen“ festgelegt wurde."
     },
     "disconnect": "Trennen",
     "errors": {
@@ -978,9 +978,9 @@
       "securityFailure": "Sicherheitsfehler: {{reason}}",
       "securityType": "Sicherheitstyp wird nicht unterstützt: {{reason}}"
     },
-    "exitFullscreen": "Beenden Sie den Vollbildmodus",
+    "exitFullscreen": "Vollbildmodus beenden",
     "fullscreen": "Vollbild",
-    "scalingFit": "Skalierungsanpassung",
+    "scalingFit": "An Fenster angepasst",
     "scalingNative": "Native Skalierung",
     "status": {
       "connected": "Verbunden",
@@ -989,10 +989,10 @@
       "error": "Fehler",
       "passwordRequired": "Passwort erforderlich"
     },
-    "syncClipboard": "Zwischenablage mit Remote-Gerät synchronisieren",
+    "syncClipboard": "Zwischenablage mit Remotegerät synchronisieren",
     "tunnel": "Tunnel {{id}}",
     "clipboard": {
-      "sent": "Der Text der Zwischenablage wurde an das entfernte Gerät gesendet",
+      "sent": "Der Text der Zwischenablage wurde an das Remotegerät gesendet",
       "empty": "Die Zwischenablage enthält keinen Text zum Senden",
       "failed": "Der Text der Zwischenablage konnte nicht gesendet werden. Prüfen Sie, ob dieser Browser die Zwischenablage lesen darf, und versuchen Sie es erneut.",
       "partlySent": "Der Text der Zwischenablage wurde gesendet, aber diese Verbindung kann einige seiner Zeichen nicht übertragen. Jedes davon kommt als „?“ an."
@@ -1009,10 +1009,10 @@
     },
     "sessionTitle": "VNC-Sitzung",
     "ended": {
-      "password": "Das Gerät hat das Kennwort abgelehnt",
+      "password": "Das Gerät hat das Passwort abgelehnt",
       "refused": "Das Gerät hat die Verbindung abgelehnt",
       "lost": "Die Verbindung zum Gerät ist abgebrochen",
-      "passwordHint": "„Erneut versuchen“ öffnet eine neue Sitzung, in der Sie das Kennwort erneut eingeben können.",
+      "passwordHint": "„Erneut versuchen“ öffnet eine neue Sitzung, in der Sie das Passwort erneut eingeben können.",
       "hint": "„Erneut versuchen“ öffnet eine neue Sitzung."
     }
   },
@@ -1083,7 +1083,7 @@
     "errors": {
       "create": "Supportsitzung konnte nicht erstellt werden",
       "detail": "Diese Supportsitzung konnte nicht geladen werden",
-      "list": "Aktuelle Supportsitzungen konnten nicht geladen werden",
+      "list": "Die letzten Supportsitzungen konnten nicht geladen werden",
       "notFound": "Diese Supportsitzung ist nicht mehr verfügbar."
     },
     "list": {
@@ -1107,7 +1107,7 @@
     "title_other": "{{count}} andere Personen haben Sitzungen auf diesem Gerät",
     "session": "{{name}} – {{type}}, seit {{duration}}",
     "unknownUser": "Unbekannter Benutzer",
-    "sessionConnecting": "{{name}} – {{type}}, verbindet…",
+    "sessionConnecting": "{{name}} – {{type}}, wird verbunden…",
     "duration": {
       "minutes_one": "{{count}} Minute",
       "minutes_other": "{{count}} Minuten",
@@ -1170,7 +1170,7 @@
       "title": "Verbindung nicht möglich",
       "deviceStatus": "Dieses Gerät kann im Moment keine Sitzung starten. Möglicherweise ist es offline, wird aktualisiert oder befindet sich in Wartung. Prüfen Sie seinen Status auf der Geräteseite.",
       "permission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
-      "policy": "Der Fernzugriff auf dieses Gerät ist im Moment nicht erlaubt. Versuchen Sie es gleich noch einmal. Wenn es so bleibt, bitten Sie einen Administrator, die Fernzugriffsrichtlinie zu prüfen.",
+      "policy": "Der Remotezugriff auf dieses Gerät ist im Moment nicht erlaubt. Versuchen Sie es gleich noch einmal. Wenn es so bleibt, bitten Sie einen Administrator, die Remotezugriffsrichtlinie zu prüfen.",
       "noAccess": "Dieses Gerät existiert nicht, oder Sie haben keinen Zugriff darauf. Bitten Sie einen Administrator um Zugriff.",
       "refused": "Breeze hat diese Sitzung aus Sicherheitsgründen abgelehnt. Bitten Sie einen Administrator, Ihr Konto und Ihren Zugriff zu prüfen.",
       "unassigned": "Dieses Gerät ist noch keiner Organisation zugewiesen. Weisen Sie es zu, und verbinden Sie sich dann erneut.",

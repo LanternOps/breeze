@@ -21,7 +21,7 @@
     "profile": "Profil",
     "tags": "Tags",
     "supplies": "Verbrauchsmaterial",
-    "lowest": "Niedrigstes Material",
+    "lowest": "Knappstes Verbrauchsmaterial",
     "runsOut": "Leer in",
     "pages": "Seiten in 30 Tagen",
     "lastReading": "Letzte Messung"
@@ -44,7 +44,7 @@
     "unverified": "Nicht überprüft",
     "sources": {
       "network_check": "Netzwerkprüfung",
-      "probe": "Jetzt prüfen",
+      "probe": "Sofortprüfung",
       "scan": "Scan",
       "unifi": "UniFi-Steuerung",
       "snmp": "SNMP-Abfrage"
@@ -123,7 +123,7 @@
     "chooseOrgForUse": "Wählen Sie eine Organisation aus, um dies zu sehen",
     "useUnknown": "Wählen Sie eine Organisation aus, um vor dem Löschen zu sehen, wer diese Vorlage verwendet",
     "monitored": "Überwacht",
-    "allDiscovered": "Alle entdeckten",
+    "allDiscovered": "Alle erkannten",
     "emptyDiscovery": "Noch keine Netzwerk-Assets",
     "emptyMonitoring": "Keine überwachten Netzwerk-Assets"
   }

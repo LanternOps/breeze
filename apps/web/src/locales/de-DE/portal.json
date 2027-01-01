@@ -73,7 +73,7 @@
     },
     "email": "E-Mail-Adresse",
     "emailPlaceholder": "you@company.com",
-    "rememberedPassword": "Kennen Sie Ihr Passwort noch?",
+    "rememberedPassword": "Passwort wieder eingefallen?",
     "request": {
       "sending": "E-Mail wird gesendet...",
       "submit": "Link zum Zurücksetzen senden"

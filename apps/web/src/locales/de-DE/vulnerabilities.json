@@ -1,7 +1,7 @@
 {
   "vulnerabilityLandingPage": {
     "title": "Schwachstellen",
-    "subtitle": "Flotte CVE Gefährdung, gruppiert für Triage – beheben, Risiko akzeptieren oder Ticket erstellen."
+    "subtitle": "CVE-Gefährdung der Flotte, gruppiert für die Triage – beheben, Risiko akzeptieren oder Ticket erstellen."
   },
   "createVulnTicketModal": {
     "title": "Ticket erstellen",
@@ -9,12 +9,12 @@
     "heading_one": "Ticket erstellen – {{count}} Befund",
     "heading_other": "Ticket erstellen – {{count}} Befunde",
     "crossOrgNote": "Die Auswahl umfasst {{count}} Organisationen – es wird ein Ticket pro Organisation erstellt.",
-    "crossOrgNote_one": "Die Auswahl umfasst {{count}} Organisationen – es wird ein Ticket pro Organisation erstellt.",
+    "crossOrgNote_one": "Die Auswahl umfasst {{count}} Organisation – es wird ein Ticket pro Organisation erstellt.",
     "crossOrgNote_other": "Die Auswahl umfasst {{count}} Organisationen – es wird ein Ticket pro Organisation erstellt.",
     "autoDetailNote": "Geräte- und CVE-Details werden pro Organisation automatisch hinzugefügt.",
     "fields": {
       "note": "Hinweis (optional)",
-      "notePlaceholder": "Fügen Sie einen beliebigen Kontext für den Techniker hinzu (optional)"
+      "notePlaceholder": "Kontext für den Techniker hinzufügen (optional)"
     },
     "actions": {
       "create": "Ticket erstellen"
@@ -25,8 +25,8 @@
       "load": "CVE konnte nicht geladen werden",
       "reopen": "Das erneute Öffnen des Befundes ist fehlgeschlagen",
       "scheduleRemediation": "Fehler beim Planen der Behebung",
-      "acceptRisk": "Risiko nicht akzeptiert",
-      "mitigate": "Es konnte nichts gemildert werden",
+      "acceptRisk": "Das Risiko konnte nicht akzeptiert werden",
+      "mitigate": "Der Befund konnte nicht entschärft werden",
       "createTicket": "Ticket konnte nicht erstellt werden"
     },
     "meta": {
@@ -52,7 +52,7 @@
       "selected_other": "{{count}} ausgewählt"
     },
     "empty": {
-      "noFindings": "Derzeit sind keine Geräte in Ihrer Flotte von dieser CVE betroffen – es gibt keinen Grund, dagegen etwas zu unternehmen."
+      "noFindings": "Derzeit sind keine Geräte in Ihrer Flotte von dieser CVE betroffen – es besteht kein Handlungsbedarf."
     },
     "findings": {
       "patch": "Patch",
@@ -62,11 +62,11 @@
       "reopen": "Wieder öffnen",
       "remediate": "Beheben",
       "acceptRisk": "Risiko akzeptieren",
-      "mitigate": "Abmildern",
+      "mitigate": "Entschärfen",
       "createTicket": "Ticket erstellen"
     },
     "ticket": {
-      "defaultTitle": "Beheben Sie {{cveId}}"
+      "defaultTitle": "{{cveId}} beheben"
     }
   },
   "findingStatus": {
@@ -90,11 +90,11 @@
     "openInstalls": "Installationen dieses Geräts öffnen",
     "partialRemediate": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{scheduled}} wurden geplant, möglicherweise auch einige aus dem fehlgeschlagenen Teil. Ein erneuter Versuch stellt keine zweite Installation ein, wenn schon eine in der Warteschlange steht.",
     "partialAccepted": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{succeeded}} wurden akzeptiert, die übrigen nicht versucht. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
-    "partialMitigated": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{succeeded}} wurden als gemindert markiert, die übrigen nicht versucht. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
+    "partialMitigated": "Nach {{done}} von {{total}} Befunden abgebrochen. Mindestens {{succeeded}} wurden als entschärft markiert, die übrigen nicht versucht. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
     "accepted": "{{count}} akzeptiert",
-    "mitigated": "{{count}} als gemindert markiert",
+    "mitigated": "{{count}} als entschärft markiert",
     "riskAccepted": "Risiko akzeptiert",
-    "markedMitigated": "Als gemindert markiert",
+    "markedMitigated": "Als entschärft markiert",
     "reopened": "Befund wieder geöffnet",
     "tooManyForTicket": "Wählen Sie höchstens {{limit}} Befunde pro Ticket aus ({{count}} ausgewählt). Pro Organisation entsteht ein Ticket, eine Aufteilung würde Duplikate erzeugen.",
     "ticketsCreated_one": "Ticket erstellt",
@@ -117,7 +117,7 @@
   },
   "kevBadge": {
     "label": "KEV",
-    "title": "Bekannte ausgenutzte Sicherheitslücke (Katalog CISA KEV)"
+    "title": "Bekannte ausgenutzte Schwachstelle (CISA-KEV-Katalog)"
   },
   "severityBadge": {
     "critical": "Kritisch",
@@ -134,8 +134,8 @@
       "load": "Die Softwaregruppe konnte nicht geladen werden",
       "reopen": "Das erneute Öffnen des Befundes ist fehlgeschlagen",
       "scheduleRemediation": "Fehler beim Planen der Behebung",
-      "acceptRisk": "Risiko nicht akzeptiert",
-      "mitigate": "Es konnte nichts gemildert werden",
+      "acceptRisk": "Das Risiko konnte nicht akzeptiert werden",
+      "mitigate": "Der Befund konnte nicht entschärft werden",
       "createTicket": "Ticket konnte nicht erstellt werden"
     },
     "summary": {
@@ -175,11 +175,11 @@
       "reopen": "Wieder öffnen",
       "remediate": "Beheben",
       "acceptRisk": "Risiko akzeptieren",
-      "mitigate": "Abmildern",
+      "mitigate": "Entschärfen",
       "createTicket": "Ticket erstellen"
     },
     "ticket": {
-      "defaultTitle": "Beheben Sie {{name}}"
+      "defaultTitle": "{{name}} beheben"
     },
     "headline": {
       "needUpdating_one": "{{count}} Gerät muss aktualisiert werden",
@@ -198,7 +198,7 @@
       "openOf_one": "{{open}} von {{count}} CVE offen",
       "openOf_other": "{{open}} von {{count}} CVEs offen",
       "accepted": "{{count}} akzeptiert",
-      "mitigated": "{{count}} gemildert",
+      "mitigated": "{{count}} entschärft",
       "patched": "{{count}} gepatcht",
       "patchReady": "{{count}} patchbereit",
       "show": "Befunde",
@@ -225,7 +225,7 @@
       "patchAria": "Über die Spalte „Patch“"
     },
     "actions": {
-      "openDetailsAria": "Öffnen Sie {{name}} Schwachstellendetails"
+      "openDetailsAria": "Schwachstellendetails zu {{name}} öffnen"
     },
     "patch": {
       "ready": "Bereit · {{ready}}/{{total}} Geräte",
@@ -260,20 +260,20 @@
       "findings_other": "{{count}} Befunde"
     },
     "selection": {
-      "more": "und {{count}} mehr"
+      "more": "und {{count}} weitere"
     },
     "consequence": {
-      "remediate": "Installiert den genehmigten Patch für jeden CVE auf {{deviceText}} ({{findingText}}). Befunde ohne genehmigten, anwendbaren Patch werden übersprungen.",
-      "accept": "Versteckt {{findingText}} auf {{deviceText}} aus der offenen Warteschlange bis zu dem von Ihnen festgelegten Datum. Sie werden nicht automatisch wieder geöffnet – ablaufende Annahmen werden auf der Karte „Akzeptiert, läuft bald ab“ angezeigt.",
-      "mitigate": "Markiert {{findingText}} auf {{deviceText}} gemildert, wobei Ihre Notiz als kompensierende Kontrolle aufgezeichnet wird. Breeze verändert die Geräte nicht."
+      "remediate": "Installiert den genehmigten Patch für jede CVE auf {{deviceText}} ({{findingText}}). Befunde ohne genehmigten, anwendbaren Patch werden übersprungen.",
+      "accept": "Blendet {{findingText}} auf {{deviceText}} bis zu dem von Ihnen festgelegten Datum aus der offenen Warteschlange aus. Sie werden nicht automatisch wieder geöffnet – ablaufende Akzeptanzen werden auf der Karte „Akzeptiert, läuft bald ab“ angezeigt.",
+      "mitigate": "Markiert {{findingText}} auf {{deviceText}} als entschärft. Ihre Notiz wird als Ausgleichsmaßnahme festgehalten. Breeze verändert die Geräte nicht."
     },
     "fields": {
       "reason": "Grund",
-      "mitigationNote": "Schadensbegrenzungshinweis",
+      "mitigationNote": "Notiz zur Entschärfung",
       "acceptedUntil": "Akzeptiert bis"
     },
     "actions": {
-      "working": "Arbeiten…",
+      "working": "Wird bearbeitet…",
       "remediate": "Beheben",
       "accept": "Risiko akzeptieren",
       "mitigate": "Als entschärft markieren"
@@ -291,12 +291,12 @@
     },
     "unscanned": {
       "title": "Noch keine Schwachstellenbefunde",
-      "description": "Breeze vergleicht den Software- und Betriebssystembestand jedes Geräts mit bekannten CVEs und stellt hier alles in die Warteschlange, was Patches, Abhilfemaßnahmen oder Risikoakzeptanz erfordert.",
+      "description": "Breeze vergleicht den Software- und Betriebssystembestand jedes Geräts mit bekannten CVEs und stellt hier alles in die Warteschlange, was gepatcht, entschärft oder als Risiko akzeptiert werden muss.",
       "setupHint": "Das Scannen ist standardmäßig deaktiviert – aktivieren Sie es auf der Registerkarte „Schwachstelle“ einer Konfigurationsrichtlinie.",
-      "setupAction": "Richten Sie das Scannen auf Schwachstellen ein"
+      "setupAction": "Schwachstellenscan einrichten"
     },
     "unknown": {
-      "message": "Es sind keine Schwachstellen erkennbar."
+      "message": "Keine Schwachstellen zum Anzeigen vorhanden."
     }
   },
   "vulnFilterBar": {
@@ -323,7 +323,7 @@
       "clearAria_one": "Filter „Ablauf innerhalb von {{count}} Tag“ zurücksetzen",
       "clearAria_other": "Filter „Ablauf innerhalb von {{count}} Tagen“ zurücksetzen",
       "label": "Läuft innerhalb von {{count}} Tagen ab",
-      "label_one": "Läuft innerhalb von {{count}} Tagen ab",
+      "label_one": "Läuft innerhalb von {{count}} Tag ab",
       "label_other": "Läuft innerhalb von {{count}} Tagen ab"
     }
   },
@@ -338,9 +338,9 @@
       "label": "Schwachstellen-Gesamtzahlen",
       "loadFailed": "Die Schwachstellen-Gesamtzahlen konnten nicht geladen werden.",
       "kev": {
-        "label": "KEV Belichtung",
+        "label": "KEV-Gefährdung",
         "detail": "{{count}} bekanntermaßen ausgenutzte CVEs · {{deviceText}}",
-        "detail_one": "{{count}} bekannt-ausgenutzt CVE · {{deviceText}}",
+        "detail_one": "{{count}} bekanntermaßen ausgenutzte CVE · {{deviceText}}",
         "detail_other": "{{count}} bekanntermaßen ausgenutzte CVEs · {{deviceText}}",
         "devices": "{{count}} Geräte",
         "devices_one": "{{count}} Gerät",
@@ -348,9 +348,9 @@
       },
       "patchReady": {
         "label": "Patch bereit",
-        "detail": "{{count}} offene Befunde mit einem freigegebenen, installationsbereiten Patch",
-        "detail_one": "{{count}} offener Befund mit einem freigegebenen, installationsbereiten Patch",
-        "detail_other": "{{count}} offene Befunde mit einem freigegebenen, installationsbereiten Patch"
+        "detail": "{{count}} offene Befunde mit einem genehmigten, installationsbereiten Patch",
+        "detail_one": "{{count}} offener Befund mit einem genehmigten, installationsbereiten Patch",
+        "detail_other": "{{count}} offene Befunde mit einem genehmigten, installationsbereiten Patch"
       },
       "acceptedExpiring": {
         "label": "Akzeptiert, läuft bald ab",
@@ -360,9 +360,9 @@
       }
     },
     "tabs": {
-      "ariaLabel": "Ansichten zu Sicherheitslücken",
-      "software": "Per Software",
-      "cves": "Bis CVE"
+      "ariaLabel": "Schwachstellenansichten",
+      "software": "Nach Software",
+      "cves": "Nach CVE"
     }
   },
   "vulnerabilityTable": {
@@ -384,11 +384,11 @@
       "cvssAria": "Über den CVSS-Score",
       "riskAria": "Über den Risikoscore",
       "epssAria": "Über den EPSS-Score",
-      "kevAria": "Über die KEV-Flagge",
+      "kevAria": "Über die KEV-Kennzeichnung",
       "patchAria": "Über die Spalte „Patch“"
     },
     "actions": {
-      "openDetailsAria": "{{cveId}} Details öffnen"
+      "openDetailsAria": "Details zu {{cveId}} öffnen"
     },
     "patch": {
       "ready": "Bereit",

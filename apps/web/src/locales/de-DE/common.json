@@ -29,7 +29,7 @@
     "myOpenTickets_other": "{{shown}} offene Tickets, die Ihnen zugewiesen sind",
     "tickets": "Tickets",
     "incidents": "Sicherheitsreaktion",
-    "remoteAccess": "Fernzugriff",
+    "remoteAccess": "Remotezugriff",
     "scripts": "Skripte",
     "patches": "Patches",
     "vulnerabilities": "Schwachstellen",
@@ -56,14 +56,14 @@
     "invoices": "Rechnungen",
     "contracts": "Verträge",
     "agreements": "Vereinbarungen",
-    "timesheets": "Zeiterfassungen",
+    "timesheets": "Stundenzettel",
     "productCatalog": "Produktkatalog",
     "deviceGroups": "Gerätegruppen",
     "sites": "Standorte",
     "unassignedDevices": "Nicht zugewiesene Geräte",
     "configPolicies": "Konfigurationsrichtlinien",
     "integrations": "Integrationen",
-    "cloudBackup": "Cloud-Backup",
+    "cloudBackup": "Cloud-Sicherung",
     "disasterRecovery": "Notfallwiederherstellung",
     "reports": "Berichte",
     "analytics": "Analysen",
@@ -88,7 +88,7 @@
     "thirdPartyCatalog": "Drittanbieterkatalog",
     "connectedAppsAdmin": "Verbundene Apps",
     "sectionSecurity": "Sicherheit",
-    "sectionBackup": "Datensicherung",
+    "sectionBackup": "Sicherung",
     "sectionReporting": "Berichte",
     "sectionSettings": "Einstellungen",
     "sectionExtensions": "Erweiterungen",
@@ -108,7 +108,7 @@
     "deviceBackup": "Gerätesicherung",
     "serviceManagement": "Service-Management",
     "ticketing": "Ticketing",
-    "deliverableTemplates": "Liefervorlagen",
+    "deliverableTemplates": "Leistungsvorlagen",
     "securityScans": "IOC-Scans",
     "system": "System",
     "monitorConversion": "Monitor-Konvertierung",
@@ -125,7 +125,7 @@
     "agents": "Agenten",
     "runs": "Läufe",
     "aiTasks": "KI-Aufgaben",
-    "findings": "Erkenntnisse",
+    "findings": "Befunde",
     "impact": "Wirkung",
     "aiKnowledgeSources": "Wissensquellen",
     "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar.",
@@ -212,7 +212,7 @@
     "missingFields": "Noch erforderlich: {{fields}}",
     "processing": "Wird verarbeitet…",
     "copied": "Kopiert",
-    "resolving": "Wird behoben…"
+    "resolving": "Wird ermittelt…"
   },
   "labels": {
     "name": "Name",
@@ -272,7 +272,7 @@
     "more": "Mehr",
     "mcp": {
       "connecting": "Möchten Sie einen KI-Agenten verbinden?",
-      "title": "KI-Agenten hierher weiterleiten",
+      "title": "KI-Agenten hier verbinden",
       "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write."
     },
     "progress": {
@@ -310,8 +310,8 @@
     "siteLimitNotice": {
       "peripheralPolicies": "Ihr Zugriff ist auf einige Standorte beschränkt. Peripherierichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
       "ruleSets": "Ihr Zugriff ist auf einige Standorte beschränkt. Regelsätze gelten für die ganze Organisation, daher können Sie sie ansehen und testen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
-      "dnsSecurity": "Ihr Zugriff ist auf einige Standorte beschränkt. DNS-Integrationen, Richtlinien und Domänenregeln gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
-      "alertDelivery": "Ihr Zugriff ist auf einige Standorte beschränkt. Kanäle und Eskalationsrichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Die Weiterleitungsregeln Ihrer Standorte können Sie weiterhin ändern. Personen ohne Beschränkung auf Standorte können das Übrige ändern.",
+      "dnsSecurity": "Ihr Zugriff ist auf einige Standorte beschränkt. DNS-Integrationen, Richtlinien und Domainregeln gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "alertDelivery": "Ihr Zugriff ist auf einige Standorte beschränkt. Kanäle und Eskalationsrichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Die Routingregeln Ihrer Standorte können Sie weiterhin ändern. Personen ohne Beschränkung auf Standorte können das Übrige ändern.",
       "customFields": "Ihr Zugriff ist auf einige Standorte beschränkt. Benutzerdefinierte Felder gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
       "aiForOffice": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen von AI for Office gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
       "promptTemplates": "Ihr Zugriff ist auf einige Standorte beschränkt. Prompt-Vorlagen gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
@@ -370,14 +370,14 @@
     },
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
-      "description": "Registrieren Sie Ihr erstes Gerät, um mit der Überwachung Ihres Gerätebestands zu beginnen.",
+      "description": "Registrieren Sie Ihr erstes Gerät, um mit der Überwachung Ihrer Flotte zu beginnen.",
       "add": "Gerät hinzufügen"
     },
     "fleetStatus": {
-      "title": "Status des Gerätebestands",
+      "title": "Flottenstatus",
       "onlineCount": "{{online}}/{{total}} online",
       "allOnline": "Alle Geräte sind online",
-      "healthy": "Der Gerätebestand ist fehlerfrei",
+      "healthy": "Ihre Flotte ist fehlerfrei",
       "viewOffline": "Alle {{count}} Offline-Geräte anzeigen",
       "lastSeenAt": "Zuletzt gesehen: {{time}}",
       "neverSeen": "Nie gesehen",
@@ -398,7 +398,7 @@
       "kind": {
         "device": "Gerät",
         "org": "Organisation",
-        "ticket": "Vorgang",
+        "ticket": "Ticket",
         "alert": "Warnung",
         "site": "Standort",
         "page": "Seite"
@@ -416,10 +416,10 @@
       "saveFailed": "Ihr Dashboard konnte nicht aktualisiert werden."
     },
     "alerts": {
-      "title": "Letzte Warnmeldungen",
+      "title": "Letzte Warnungen",
       "viewAll": "Alle anzeigen",
       "allClear": "Alles in Ordnung",
-      "empty": "Keine aktiven Warnmeldungen im Gerätebestand",
+      "empty": "Keine aktiven Warnungen in Ihrer Flotte",
       "fallbackTitle": "Warnung",
       "noDevicesTitle": "Noch keine Geräte melden Daten",
       "noDevicesHint": "Warnungen erscheinen, sobald ein Gerät registriert ist.",
@@ -462,7 +462,7 @@
       "preview": {
         "devices": "{{count}} Geräte",
         "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} aktive Warnmeldungen",
+        "activeAlerts": "{{count}} aktive Warnungen",
         "filter": "Filter: {{filter}}",
         "lastRefresh": "Zuletzt vor {{minutes}} Min. aktualisiert"
       },
@@ -534,9 +534,9 @@
       "viewCritical": "Kritische CVEs anzeigen",
       "viewPatchReady": "CVEs mit verfügbarem Patch anzeigen",
       "viewOpen": "Offene CVEs anzeigen",
-      "totalOpen": "{{count}} offene Funde",
-      "totalOpen_one": "{{count}} offener Fund",
-      "totalOpen_other": "{{count}} offene Funde",
+      "totalOpen": "{{count}} offene Befunde",
+      "totalOpen_one": "{{count}} offener Befund",
+      "totalOpen_other": "{{count}} offene Befunde",
       "allClear": "Keine offenen Schwachstellen",
       "kevCves": "{{count}} CVEs",
       "kevCves_one": "{{count}} CVE",
@@ -546,7 +546,7 @@
       "kevDevices_other": "{{count}} Geräte",
       "noDevicesTitle": "Noch keine Geräte melden Daten",
       "noDevicesHint": "Registrieren Sie ein Gerät, um mit der Suche nach Schwachstellen zu beginnen.",
-      "noneReported": "Keine offenen Funde gemeldet",
+      "noneReported": "Keine offenen Befunde gemeldet",
       "coverageUnknown": "Gerätestatus nicht verfügbar — Scan-Abdeckung kann nicht bestätigt werden."
     },
     "refreshFailed": "Aktualisierung fehlgeschlagen — ältere Daten werden angezeigt"
@@ -556,7 +556,7 @@
     "computed": "Berechnet",
     "match": "Übereinstimmung",
     "allConditions": "Alle Bedingungen (UND)",
-    "anyCondition": "Eine Bedingung (ODER)",
+    "anyCondition": "Mindestens eine Bedingung (ODER)",
     "condition": "Bedingung",
     "addCondition": "Bedingung hinzufügen",
     "removeCondition": "Bedingung entfernen",
@@ -681,9 +681,9 @@
       "units": {
         "minutes": "Minuten",
         "hours": "Stunden",
-        "days": "Tagen",
+        "days": "Tage",
         "weeks": "Wochen",
-        "months": "Monaten"
+        "months": "Monate"
       },
       "enumOverrides": {
         "decommissioned": "Entfernt"
@@ -692,7 +692,7 @@
       "softwareVersion": "Softwareversion",
       "watchdogStatus": {
         "connected": "Verbunden",
-        "failover": "Ausfallmodus"
+        "failover": "Failover"
       }
     },
     "groupExecution": {
@@ -719,15 +719,15 @@
         "applies_other": "{{features}} gelten weiterhin."
       },
       "admissions": {
-        "runsOn_one": "Läuft auf {{count}} zugelassenem Gerät.",
-        "runsOn_other": "Läuft auf {{count}} zugelassenen Geräten.",
-        "runsOnNone": "Läuft auf 0 Geräten, bis Mitglieder zugelassen werden.",
-        "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
-        "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
-        "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",
-        "policyPeripheral": "Die Peripheriesteuerung aus dieser Richtlinie gilt vollständig, sobald ein Gerät zugelassen ist. Bis dahin gilt sie nur für die Geräteklassen, in denen sie strenger ist.",
-        "proposed_one": "{{count}} Vorschlag ist nicht zugelassen.",
-        "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
+        "runsOn_one": "Läuft auf {{count}} freigegebenem Gerät.",
+        "runsOn_other": "Läuft auf {{count}} freigegebenen Geräten.",
+        "runsOnNone": "Läuft auf 0 Geräten, bis Mitglieder freigegeben werden.",
+        "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} freigegebenem Gerät.",
+        "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} freigegebenen Geräten.",
+        "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder freigegeben werden.",
+        "policyPeripheral": "Die Peripheriesteuerung aus dieser Richtlinie gilt vollständig, sobald ein Gerät freigegeben ist. Bis dahin gilt sie nur für die Geräteklassen, in denen sie strenger ist.",
+        "proposed_one": "{{count}} Vorschlag ist nicht freigegeben.",
+        "proposed_other": "{{count}} Vorschläge sind nicht freigegeben.",
         "review": "Prüfen"
       }
     }
@@ -770,9 +770,9 @@
     },
     "deletion": {
       "title": "Konto löschen",
-      "description": "Beim Einreichen einer Löschanfrage wird die Administration Ihrer Organisation benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet und gelöscht. Bis dahin können Sie die Anfrage jederzeit stornieren.",
+      "description": "Beim Einreichen einer Löschanfrage wird die Administration Ihrer Organisation benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet und gelöscht. Bis dahin können Sie die Anfrage jederzeit abbrechen.",
       "warningTitle": "Dies ist eine Anfrage und keine sofortige Löschung.",
-      "warningDescription": "Nach dem Einreichen wird die Administration Ihrer Organisation per E-Mail benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet. Bis dahin können Sie sich anmelden und die Anfrage jederzeit stornieren.",
+      "warningDescription": "Nach dem Einreichen wird die Administration Ihrer Organisation per E-Mail benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet. Bis dahin können Sie sich anmelden und die Anfrage jederzeit abbrechen.",
       "noPassword": "Ihr Konto hat kein Passwort, weil Sie sich über Single Sign-on anmelden. Diese Seite kann die Anfrage daher nicht bestätigen. Bitten Sie eine Administratorin oder einen Administrator, Ihr Konto zu löschen.",
       "confirmPassword": "Passwort bestätigen",
       "typePrefix": "Geben Sie",
@@ -783,18 +783,18 @@
       "submit": "Kontolöschung anfordern",
       "received": "Löschanfrage eingegangen",
       "approved": "Löschanfrage genehmigt",
-      "approvedDescription": "Ihre Anfrage wurde von der Administration genehmigt. Sie kann nicht mehr storniert werden, und Ihr Konto wird gelöscht.",
+      "approvedDescription": "Ihre Anfrage wurde von der Administration genehmigt. Sie kann nicht mehr abgebrochen werden, und Ihr Konto wird gelöscht.",
       "processedByPrefix": "Die Administration Ihrer Organisation wurde benachrichtigt. Ihr Konto wird bearbeitet bis zum",
       "reference": "Referenz",
       "submitted": "Eingereicht",
       "processesBy": "Bearbeitung bis",
       "cancelling": "Wird abgebrochen…",
-      "cancelRequest": "Löschanfrage stornieren",
-      "cancelled": "Ihre Löschanfrage wurde storniert.",
+      "cancelRequest": "Löschanfrage abbrechen",
+      "cancelled": "Ihre Löschanfrage wurde abgebrochen.",
       "errors": {
         "load": "Ihr Kontostatus konnte nicht geladen werden.",
         "submit": "Ihre Anfrage konnte nicht eingereicht werden. Bitte versuchen Sie es erneut.",
-        "cancel": "Ihre Anfrage konnte nicht storniert werden. Bitte versuchen Sie es erneut."
+        "cancel": "Ihre Anfrage konnte nicht abgebrochen werden. Bitte versuchen Sie es erneut."
       }
     },
     "devices": {
@@ -805,7 +805,7 @@
       "loadFailed": "Ihre vertrauenswürdigen Geräte konnten nicht geladen werden",
       "thisDevice": "Dieses Gerät",
       "unknownDevice": "Unbekanntes Gerät",
-      "blocked": "Gesperrt",
+      "blocked": "Blockiert",
       "platform": "Plattform",
       "appVersion": "App-Version {{version}}",
       "lastActive": "Zuletzt aktiv",
@@ -873,12 +873,12 @@
         "destinations": {
           "overview": "Übersicht",
           "devices": "Geräte",
-          "tickets": "Support-Tickets",
+          "tickets": "Tickets",
           "alerts": "Warnungen",
           "sites": "Standorte",
           "billing": "Abrechnung"
         },
-        "offlineCount": "{{count}} nicht erreichbar",
+        "offlineCount": "{{count}} offline",
         "noneOnline": "keines online",
         "openCount": "{{count}} offen",
         "criticalCount": "{{count}} kritisch",
@@ -934,9 +934,9 @@
     },
     "search": {
       "prompt": "Breeze durchsuchen",
-      "placeholder": "Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen durchsuchen…",
+      "placeholder": "Geräte, Tickets, Skripte, Warnungen und Einstellungen durchsuchen…",
       "searching": "Suche läuft…",
-      "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Tickets, Skripte, Warnmeldungen und Einstellungen zu durchsuchen.",
+      "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Tickets, Skripte, Warnungen und Einstellungen zu durchsuchen.",
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
       "searchingIdentifiers": "Seriennummern und Adressen werden durchsucht…",
       "identifiersFailed": "Seriennummern und Adressen konnten nicht durchsucht werden.",
@@ -966,8 +966,8 @@
         "newDeviceDescription": "Gerät zur Flotte hinzufügen",
         "runScript": "Skript ausführen",
         "runScriptDescription": "Ein Skript auf Geräten ausführen",
-        "alertRules": "Alarmregeln",
-        "alertRulesDescription": "Alarmierung in Konfigurationsrichtlinien verwalten",
+        "alertRules": "Warnungsregeln",
+        "alertRulesDescription": "Warnungen in Konfigurationsrichtlinien verwalten",
         "keyboardShortcuts": "Tastenkürzel",
         "keyboardShortcutsDescription": "Alle Tasten und Tastenfolgen auf einer Karte",
         "askBreezeAi": "Breeze AI fragen",
@@ -1024,7 +1024,7 @@
         "system": "Systemmeldung",
         "user": "Benutzer",
         "security": "Sicherheit",
-        "ticket": "Vorgang",
+        "ticket": "Ticket",
         "approval": "Genehmigung",
         "ai": "KI",
         "unknown": "Benachrichtigung"
@@ -1076,7 +1076,7 @@
       "close": "Dialog oder Menü schließen",
       "typingNote": "Einzeltasten-Kürzel pausieren, während Sie in ein Feld tippen.",
       "create": "Erstellen",
-      "createHint": "Drücke c, lass los, dann die Taste.",
+      "createHint": "c drücken, loslassen, dann die Taste.",
       "paletteNumber": "Suchergebnis über seine Nummer öffnen",
       "newItems": {
         "ticket": "Neues Ticket",
@@ -1097,7 +1097,7 @@
         "toggleBulk": "Zur Mehrfachauswahl hinzufügen oder daraus entfernen",
         "assignMe": "Mir zuweisen",
         "reply": "Antwort schreiben",
-        "internal": "Internen Hinweis schreiben",
+        "internal": "Interne Notiz schreiben",
         "resolve": "Mit Notiz lösen",
         "back": "Zurück zur Liste"
       }
@@ -1122,7 +1122,7 @@
         "searching": "Das Web wird durchsucht…"
       },
       "CatalogItemPicker": {
-        "bundle": "Bündel",
+        "bundle": "Bundle",
         "itemTypes": {
           "hardware": "Hardware",
           "software": "Software",
@@ -1175,7 +1175,7 @@
           "loadDetails": "Monitordetails konnten nicht geladen werden",
           "triggerCheck": "Prüfung konnte nicht ausgelöst werden"
         },
-        "fallbackTitle": "Überwachen",
+        "fallbackTitle": "Monitor",
         "labels": {
           "lastChecked": "Zuletzt geprüft: {{time}}",
           "response": "Antwort: {{response}}",
@@ -1285,43 +1285,43 @@
     },
     "psa": {
       "PsaAlertTicketingCard": {
-        "title": "Alarm-Tickets",
+        "title": "Warnungstickets",
         "scopeNote": "Partnerweit; keine Überschreibung pro Organisation.",
-        "pausedBanner": "Pausiert: Das PSA hat die Zugangsdaten abgelehnt. Führen Sie „Verbindung testen“ aus, um fortzufahren.",
+        "pausedBanner": "Pausiert: Das PSA hat die Anmeldedaten abgelehnt. Führen Sie „Verbindung testen“ aus, um fortzufahren.",
         "yes": "An",
         "no": "Aus",
         "selectPlaceholder": "Auswählen …",
         "priorityDefault": "PSA-Standard",
         "closedSuffix": "{{name}} (geschlossen)",
-        "saved": "Einstellungen für Alarm-Tickets gespeichert",
+        "saved": "Einstellungen für Warnungstickets gespeichert",
         "saving": "Wird gespeichert …",
         "save": "Speichern",
         "conflict": "Diese Einstellungen wurden an anderer Stelle geändert. Die aktuellen Werte wurden geladen; prüfen Sie sie und speichern Sie erneut.",
         "errors": {
-          "save": "Einstellungen für Alarm-Tickets konnten nicht gespeichert werden"
+          "save": "Einstellungen für Warnungstickets konnten nicht gespeichert werden"
         },
         "status": {
-          "active": "Alarm-Tickets sind für diese Verbindung aktiviert.",
-          "notExternal": "Binden Sie diese Verbindung als Service-Management-PSA (externer Modus), um Alarm-Tickets zu verwenden.",
-          "disabled": "Alarm-Tickets sind deaktiviert.",
-          "paused": "Alarm-Tickets sind pausiert, bis die PSA-Verbindung wieder funktioniert.",
-          "companyLinksUnverified": "Bestätigen Sie die Firmenzuordnungen für diese PSA-Instanz.",
-          "invalidConfig": "Die gespeicherten Einstellungen für Alarm-Tickets sind ungültig. Prüfen Sie sie und speichern Sie erneut.",
-          "unsupportedProvider": "Alarm-Tickets sind für diesen PSA-Anbieter nicht verfügbar.",
-          "credentialsUnusable": "Die Zugangsdaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein.",
-          "connectionPaused": "Diese Verbindung ist pausiert, daher werden keine neuen Alarmtickets erstellt. Setzen Sie die Verbindung fort, um wieder Tickets zu erstellen."
+          "active": "Warnungstickets sind für diese Verbindung aktiviert.",
+          "notExternal": "Binden Sie diese Verbindung als Service-Management-PSA (externer Modus), um Warnungstickets zu verwenden.",
+          "disabled": "Warnungstickets sind deaktiviert.",
+          "paused": "Warnungstickets sind pausiert, bis die PSA-Verbindung wieder funktioniert.",
+          "companyLinksUnverified": "Bestätigen Sie die Unternehmenszuordnungen für diese PSA-Instanz.",
+          "invalidConfig": "Die gespeicherten Einstellungen für Warnungstickets sind ungültig. Prüfen Sie sie und speichern Sie erneut.",
+          "unsupportedProvider": "Warnungstickets sind für diesen PSA-Anbieter nicht verfügbar.",
+          "credentialsUnusable": "Die Anmeldedaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein.",
+          "connectionPaused": "Diese Verbindung ist pausiert, daher werden keine neuen Warnungstickets erstellt. Setzen Sie die Verbindung fort, um wieder Tickets zu erstellen."
         },
         "fields": {
-          "enabled": "Alarm-Tickets aktivieren",
+          "enabled": "Warnungstickets aktivieren",
           "board": "Service-Board",
           "openStatus": "Status neuer Tickets",
           "closedStatus": "Status „Geschlossen“",
-          "priorityHeading": "PSA-Priorität nach Alarm-Schweregrad",
+          "priorityHeading": "PSA-Priorität nach Schweregrad der Warnung",
           "minSeverity": "Minimaler Schweregrad",
           "minSeverityHelp": "„Niedrig“ umfasst Monitore auf Warnstufe",
-          "closeOnResolve": "Ticket schließen, wenn der Alarm behoben ist",
-          "noteOnAcknowledge": "Notiz hinzufügen, wenn der Alarm bestätigt wird",
-          "confirmCompanyLinks": "Die Firmenzuordnungen der Organisationen stimmen mit dieser PSA-Instanz überein"
+          "closeOnResolve": "Ticket schließen, wenn die Warnung gelöst ist",
+          "noteOnAcknowledge": "Notiz hinzufügen, wenn die Warnung bestätigt wird",
+          "confirmCompanyLinks": "Die Unternehmenszuordnungen der Organisationen stimmen mit dieser PSA-Instanz überein"
         },
         "severity": {
           "critical": "Kritisch",
@@ -1336,43 +1336,43 @@
           "truncated": "Es werden nur die ersten Ergebnisse aus dem PSA angezeigt."
         },
         "readOnly": {
-          "enabled": "Alarm-Tickets"
+          "enabled": "Warnungstickets"
         },
         "loadError": {
-          "message": "Einstellungen für Alarm-Tickets konnten nicht geladen werden",
+          "message": "Einstellungen für Warnungstickets konnten nicht geladen werden",
           "retry": "Erneut versuchen"
         },
         "configInvalid": {
-          "warning": "Die gespeicherten Einstellungen für Alarm-Tickets konnten nicht gelesen werden. Beim Speichern werden sie ersetzt.",
+          "warning": "Die gespeicherten Einstellungen für Warnungstickets konnten nicht gelesen werden. Beim Speichern werden sie ersetzt.",
           "confirm": "Die unlesbaren Einstellungen ersetzen"
         }
       },
       "PsaCompanyImport": {
-        "title": "Firmen importieren",
-        "subtitle": "Erstellen Sie Organisationen aus den Firmen in {{name}}.",
-        "intro": "Firmen werden zuerst mit Ihren vorhandenen Organisationen abgeglichen. Es wird nichts angelegt, bevor Sie die Liste unten geprüft und bestätigt haben.",
-        "capHint": "Pro Import werden bis zu {{cap}} Firmen abgerufen.",
-        "empty": "Diese Verbindung hat keine Firmen zurückgegeben.",
-        "alreadyLinked_one": "{{count}} Firma wurde übersprungen, weil sie bereits aus dieser Verbindung importiert wurde.",
-        "alreadyLinked_other": "{{count}} Firmen wurden übersprungen, weil sie bereits aus dieser Verbindung importiert wurden.",
+        "title": "Unternehmen importieren",
+        "subtitle": "Erstellen Sie Organisationen aus den Unternehmen in {{name}}.",
+        "intro": "Unternehmen werden zuerst mit Ihren vorhandenen Organisationen abgeglichen. Es wird nichts angelegt, bevor Sie die Liste unten geprüft und bestätigt haben.",
+        "capHint": "Pro Import werden bis zu {{cap}} Unternehmen abgerufen.",
+        "empty": "Diese Verbindung hat keine Unternehmen zurückgegeben.",
+        "alreadyLinked_one": "{{count}} Unternehmen wurde übersprungen, weil es bereits aus dieser Verbindung importiert wurde.",
+        "alreadyLinked_other": "{{count}} Unternehmen wurden übersprungen, weil sie bereits aus dieser Verbindung importiert wurden.",
         "malformed_one": "{{count}} Datensatz konnte nicht gelesen werden (keine verwendbare ID und kein Name) und wurde übersprungen.",
         "malformed_other": "{{count}} Datensätze konnten nicht gelesen werden (keine verwendbare ID und kein Name) und wurden übersprungen.",
         "actions": {
-          "fetch": "Firmen abrufen",
-          "fetching": "Firmen werden abgerufen…",
+          "fetch": "Unternehmen abrufen",
+          "fetching": "Unternehmen werden abgerufen…",
           "import": "{{count}} ausgewählte importieren",
           "importing": "Wird importiert…"
         },
         "truncated": {
-          "title": "Unvollständige Firmenliste",
-          "body": "Die Firmenliste wurde nach {{fetched}} von bis zu {{cap}} Firmen abgebrochen, daher ist dieser Import unvollständig. Firmen, die nie gelesen wurden, werden nicht verknüpft.",
-          "cap": "Das Limit von {{cap}} Firmen pro Import wurde nach {{fetched}} abgerufenen Firmen erreicht, daher ist dieser Import unvollständig. Alle Firmen darüber hinaus wurden nie gelesen und werden nicht verknüpft.",
-          "timeBudget": "Diese Verbindung hat zu langsam geantwortet, daher wurde die Firmenliste nach {{fetched}} Firmen abgebrochen. Dieser Import ist unvollständig – die nicht gelesenen Firmen werden nicht verknüpft.",
-          "pageGuard": "Die Firmenliste umfasste zu viele Seiten und wurde nach {{fetched}} Firmen gestoppt. Dieser Import ist unvollständig – die nicht gelesenen Firmen werden nicht verknüpft."
+          "title": "Unvollständige Unternehmensliste",
+          "body": "Die Unternehmensliste wurde nach {{fetched}} von bis zu {{cap}} Unternehmen abgebrochen, daher ist dieser Import unvollständig. Unternehmen, die nie gelesen wurden, werden nicht verknüpft.",
+          "cap": "Das Limit von {{cap}} Unternehmen pro Import wurde nach {{fetched}} abgerufenen Unternehmen erreicht, daher ist dieser Import unvollständig. Alle Unternehmen darüber hinaus wurden nie gelesen und werden nicht verknüpft.",
+          "timeBudget": "Diese Verbindung hat zu langsam geantwortet, daher wurde die Unternehmensliste nach {{fetched}} Unternehmen abgebrochen. Dieser Import ist unvollständig – die nicht gelesenen Unternehmen werden nicht verknüpft.",
+          "pageGuard": "Die Unternehmensliste umfasste zu viele Seiten und wurde nach {{fetched}} Unternehmen gestoppt. Dieser Import ist unvollständig – die nicht gelesenen Unternehmen werden nicht verknüpft."
         },
         "errors": {
-          "previewFailed": "Die Firmen dieser Verbindung konnten nicht geladen werden.",
-          "importFailed": "Die Firmen konnten nicht importiert werden."
+          "previewFailed": "Die Unternehmen dieser Verbindung konnten nicht geladen werden.",
+          "importFailed": "Die Unternehmen konnten nicht importiert werden."
         }
       },
       "PsaConnectionForm": {
@@ -1388,13 +1388,13 @@
         "fields": {
           "apiKey": "API-Schlüssel",
           "apiToken": "API-Token oder -Schlüssel",
-          "clientId": "Kunden-ID",
+          "clientId": "Client-ID",
           "clientSecret": "Client-Geheimnis",
-          "companyId": "Firmen-ID",
+          "companyId": "Unternehmens-ID",
           "connectionName": "Verbindungsname",
           "defaultQueue": "Standardprojekt oder -warteschlange",
           "email": "E-Mail-Adresse",
-          "instanceUrl": "Instanz URL",
+          "instanceUrl": "Instanz-URL",
           "integrationCode": "Integrationscode",
           "password": "Passwort",
           "personalAccessToken": "Persönliches Zugriffstoken",
@@ -1430,26 +1430,26 @@
           "username": "admin@example.com"
         },
         "providerHints": {
-          "autotask": "Verwenden Sie die Zugangsdaten Ihres Autotask-API-Benutzers.",
-          "connectwise": "Verwenden Sie Ihre ConnectWise Manage-Zugangsdaten oder API-Schlüssel.",
-          "freshservice": "Verwenden Sie Ihren Freshservice-API-Schlüssel oder Ihre OAuth-Zugangsdaten.",
+          "autotask": "Verwenden Sie die Anmeldedaten Ihres Autotask-API-Benutzers.",
+          "connectwise": "Verwenden Sie Ihre ConnectWise Manage-Anmeldedaten oder API-Schlüssel.",
+          "freshservice": "Verwenden Sie Ihren Freshservice-API-Schlüssel oder Ihre OAuth-Anmeldedaten.",
           "jira": "Verwenden Sie zur Authentifizierung ein Atlassian-API-Token und die E-Mail-Adresse Ihres Jira-Kontos.",
           "servicenow": "Verwenden Sie einen ServiceNow-Benutzer mit REST-API-Berechtigungen.",
-          "zendesk": "Verwenden Sie ein API-Token oder OAuth-Client-Zugangsdaten."
+          "zendesk": "Verwenden Sie ein API-Token oder OAuth-Client-Anmeldedaten."
         },
         "sections": {
           "basicInformation": "Grundlegende Informationen",
           "connectionDetails": "Verbindungsdetails",
           "credentials": "Anmeldedaten"
         },
-        "testDirtyHint": "Zuerst speichern – der Test prüft die gespeicherten Zugangsdaten, nicht Ihre ungespeicherten Änderungen.",
+        "testDirtyHint": "Zuerst speichern – der Test prüft die gespeicherten Anmeldedaten, nicht Ihre ungespeicherten Änderungen.",
         "testAfterSave": "Sie können die Verbindung nach dem Speichern unter „Bearbeiten“ testen.",
         "validation": {
           "nameRequired": "Der Verbindungsname ist erforderlich",
           "validUrl": "Es muss eine gültige URL angegeben werden"
         },
         "ownerScope": {
-          "legend": "Eigentum",
+          "legend": "Zugehörigkeit",
           "allOrganizations": "Alle Organisationen",
           "partnerWideHint": "(partnerweit — das eigene PSA Ihres MSP)",
           "thisOrganizationOnly": "Nur diese Organisation",
@@ -1460,7 +1460,7 @@
         "actions": {
           "pause": "Pausieren",
           "resume": "Fortsetzen",
-          "importCompanies": "Firmen importieren"
+          "importCompanies": "Unternehmen importieren"
         },
         "empty": {
           "noConnections": "Verbinden Sie einen PSA-Anbieter, um ihn zu testen und seine Unternehmen zu importieren.",
@@ -1481,9 +1481,9 @@
         "title": "PSA-Verbindungen",
         "allOrgs": "Alle Orgs",
         "partnerWideTitle": "Partnerweite Verbindung — von jeder Organisation genutzt",
-        "partnerWideLocked": "Partnerweite Verbindung — Änderung erfordert vollen Partner-Organisationszugriff",
-        "pauseHelp": "Pausieren stoppt neue Alarmtickets. Bereits vorhandene Tickets werden weiterhin aktualisiert und geschlossen; Test und Firmenimport funktionieren weiter. Nach dem Fortsetzen erhalten Alarme aus der Pause ihre Tickets, wenn sie noch offen sind und nicht älter als der Rückblickzeitraum der Alarmticket-Einstellungen.",
-        "pauseHelpNoTickets": "Diese Verbindungen erstellen keine Alarmtickets, daher stoppt Pausieren nichts. Test und Firmenimport funktionieren weiter."
+        "partnerWideLocked": "Partnerweite Verbindung — Änderungen erfordern Zugriff auf alle Organisationen des Partners",
+        "pauseHelp": "Pausieren stoppt neue Warnungstickets. Bereits vorhandene Tickets werden weiterhin aktualisiert und geschlossen; Test und Unternehmensimport funktionieren weiter. Nach dem Fortsetzen erhalten Warnungen aus der Pause ihre Tickets, wenn sie noch offen sind und nicht älter als der Rückblickzeitraum der Warnungsticket-Einstellungen.",
+        "pauseHelpNoTickets": "Diese Verbindungen erstellen keine Warnungstickets, daher stoppt Pausieren nichts. Test und Unternehmensimport funktionieren weiter."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1529,21 +1529,21 @@
         "test": {
           "failedMessage": "Verbindung mit dem PSA-Anbieter nicht möglich.",
           "failedTitle": "Verbindung fehlgeschlagen",
-          "successMessage": "Die PSA-Zugangsdaten sind gültig.",
+          "successMessage": "Die PSA-Anmeldedaten sind gültig.",
           "successTitle": "Verbindung erfolgreich",
-          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung.",
-          "ticketsNotResumed": "Die Zugangsdaten funktionieren, aber Alarmtickets sind weiterhin pausiert. Testen Sie die Verbindung erneut, um sie fortzusetzen."
+          "verifyHelp": "Prüfen Sie die Serveradresse, die Anmeldedaten und die API-Berechtigungen dieser Verbindung.",
+          "ticketsNotResumed": "Die Anmeldedaten funktionieren, aber Warnungstickets sind weiterhin pausiert. Testen Sie die Verbindung erneut, um sie fortzusetzen."
         },
         "title": "PSA-Integrationen"
       },
       "PsaTicketList": {
         "empty": {
           "noMatchesOnPage": "Kein Ticket auf dieser Seite entspricht Ihrer Suche. Tickets auf anderen Seiten werden nicht durchsucht.",
-          "noTickets": "Noch keine Alarmtickets. Aktivieren Sie Alarmtickets für die zugeordnete ConnectWise-Manage-Verbindung.",
+          "noTickets": "Noch keine Warnungstickets. Aktivieren Sie Warnungstickets für die zugeordnete ConnectWise-Manage-Verbindung.",
           "title": "Keine PSA-Tickets"
         },
         "headers": {
-          "linkedAlert": "Verknüpfte Warnmeldung",
+          "linkedAlert": "Verknüpfte Warnung",
           "ticket": "Ticket",
           "updated": "Aktualisiert"
         },
@@ -1553,12 +1553,12 @@
         "searchPagePlaceholder": "Diese Seite durchsuchen",
         "ticketCount": "{{filtered}} von {{total}} Tickets",
         "ticketCountOnPage": "{{filtered}} von {{shown}} Tickets auf dieser Seite",
-        "title": "Alarmtickets",
+        "title": "Warnungstickets",
         "unlinked": "Nicht verknüpft",
         "notCreated": "Nicht erstellt",
         "notCreatedYet": "Noch nicht erstellt",
         "noTicketNumber": "Keine Ticketnummer",
-        "loadFailed": "Die Alarmtickets konnten nicht geladen werden"
+        "loadFailed": "Die Warnungstickets konnten nicht geladen werden"
       },
       "PsaAlertTicketingActivity": {
         "title": "Ticketaktivität",
@@ -1568,10 +1568,10 @@
         "loadFailed": "Ticketaktivität konnte nicht geladen werden. Bitte aktualisieren.",
         "actionFailed": "Ticketaktivität konnte nicht aktualisiert werden.",
         "actionSucceeded": "Ticketaktivität aktualisiert.",
-        "help": "Erneutes Anstoßen wiederholt fehlgeschlagene Erstellungen und Alarme ohne Firmenverknüpfung. Als erledigt markieren beendet die Verarbeitung, ohne das PSA-Ticket zu ändern.",
-        "helpListedOnly": "Abgelehnte Tickets und mehrdeutige Firmenverknüpfungen werden aufgeführt, können hier aber weder erneut angestoßen noch als erledigt markiert werden.",
+        "help": "Erneutes Anstoßen wiederholt fehlgeschlagene Erstellungen und Warnungen ohne Unternehmensverknüpfung. Als erledigt markieren beendet die Verarbeitung, ohne das PSA-Ticket zu ändern.",
+        "helpListedOnly": "Abgelehnte Tickets und mehrdeutige Unternehmensverknüpfungen werden aufgeführt, können hier aber weder erneut angestoßen noch als erledigt markiert werden.",
         "empty": "Keine Tickets erfordern Aufmerksamkeit.",
-        "viewAlert": "Alarm anzeigen",
+        "viewAlert": "Warnung anzeigen",
         "createAnyway": "Trotzdem erstellen",
         "markHandled": "Als erledigt markieren",
         "duplicateWarning": "Möglicherweise existiert bereits ein Ticket im PSA. Prüfen Sie dies zuerst: Dieser einmalige Wiederholungsversuch kann ein Duplikat erstellen.",
@@ -1589,15 +1589,15 @@
           "failed": "Fehlgeschlagen",
           "needs_attention": "Erfordert Aufmerksamkeit",
           "handled": "Erledigt",
-          "skipped_no_company": "Keine Firmenverknüpfung",
-          "skipped_ambiguous_company": "Mehrdeutige Firmenverknüpfung",
-          "skipped_resolved_before_create": "Vor Erstellung behoben"
+          "skipped_no_company": "Keine Unternehmensverknüpfung",
+          "skipped_ambiguous_company": "Mehrdeutige Unternehmensverknüpfung",
+          "skipped_resolved_before_create": "Vor Erstellung gelöst"
         }
       }
     },
     "webhooks": {
       "ownership": {
-        "label": "Zuständigkeit",
+        "label": "Zugehörigkeit",
         "allOrganizations": "Alle Organisationen",
         "thisOrganizationOnly": "Nur diese Organisation",
         "all": "Alle",
@@ -1618,7 +1618,7 @@
         "attempts_other": "{{count}} Versuche",
         "nextTry": "Nächster Versuch: {{time}}",
         "organizationNotListed": "Organisation nicht in Ihrer Liste",
-        "organizationNameUnavailable": "Name der Organisation nicht verfügbar",
+        "organizationNameUnavailable": "Organisationsname nicht verfügbar",
         "status": {
           "failed": "Fehlgeschlagen",
           "pending": "Ausstehend",
@@ -1647,12 +1647,12 @@
         "defaultSubmitLabel": "Webhook speichern",
         "events": {
           "alertCreated": {
-            "description": "Wird ausgelöst, wenn eine Warnmeldung erstellt wird.",
-            "label": "Warnmeldung erstellt"
+            "description": "Wird ausgelöst, wenn eine Warnung erstellt wird.",
+            "label": "Warnung erstellt"
           },
           "alertResolved": {
-            "description": "Wird ausgelöst, wenn eine Warnmeldung behoben wird.",
-            "label": "Warnmeldung behoben"
+            "description": "Wird ausgelöst, wenn eine Warnung gelöst wird.",
+            "label": "Warnung gelöst"
           },
           "deviceOffline": {
             "description": "Wird ausgelöst, wenn die Verbindung zu einem Gerät getrennt wird.",
@@ -1703,24 +1703,24 @@
             "label": "Migrationsfenster geschlossen"
           },
           "integrationHealthOpened": {
-            "description": "Wird ausgelöst, wenn für die Verbindung einer Organisation ein Integritätsvorfall eröffnet wird.",
-            "label": "Integritätsvorfall bei Verbindung eröffnet"
+            "description": "Wird ausgelöst, wenn für die Verbindung einer Organisation ein Verbindungsvorfall eröffnet wird.",
+            "label": "Verbindungsvorfall eröffnet"
           },
           "integrationHealthResolved": {
-            "description": "Wird ausgelöst, wenn ein Integritätsvorfall einer Verbindung behoben wird.",
-            "label": "Integritätsvorfall bei Verbindung behoben"
+            "description": "Wird ausgelöst, wenn ein Verbindungsvorfall behoben wird.",
+            "label": "Verbindungsvorfall behoben"
           },
           "alertAcknowledged": {
-            "label": "Alarm bestätigt",
-            "description": "Wird ausgelöst, wenn ein Alarm bestätigt wird."
+            "label": "Warnung bestätigt",
+            "description": "Wird ausgelöst, wenn eine Warnung bestätigt wird."
           },
           "alertSuppressed": {
-            "label": "Alarm unterdrückt",
-            "description": "Wird ausgelöst, wenn ein Alarm unterdrückt wird."
+            "label": "Warnung unterdrückt",
+            "description": "Wird ausgelöst, wenn eine Warnung unterdrückt wird."
           },
           "alertEscalated": {
-            "label": "Alarm eskaliert",
-            "description": "Wird ausgelöst, wenn ein Schritt einer Eskalationsrichtlinie für einen noch aktiven Alarm ausgeführt wird."
+            "label": "Warnung eskaliert",
+            "description": "Wird ausgelöst, wenn ein Schritt einer Eskalationsrichtlinie für eine noch aktive Warnung ausgeführt wird."
           }
         },
         "fields": {
@@ -1782,11 +1782,11 @@
           "title": "Version der Nutzdaten",
           "v2": {
             "label": "v2 (empfohlen)",
-            "description": "Alarmereignisse enthalten Hostname, Standort, Organisation, Status und einen Link zum Alarm."
+            "description": "Warnungsereignisse enthalten Hostname, Standort, Organisation, Status und einen Link zur Warnung."
           },
           "v1": {
             "label": "v1 (Original)",
-            "description": "Die ursprünglichen Alarmdaten für bestehende Integrationen."
+            "description": "Die ursprünglichen Warnungsdaten für bestehende Integrationen."
           }
         }
       },
@@ -1807,26 +1807,26 @@
           "lastTriggered": "Zuletzt ausgelöst",
           "url": "URL"
         },
-        "moreEvents": "+{{count}} mehr",
+        "moreEvents": "+{{count}} weitere",
         "notAvailable": "k. A.",
         "searchPlaceholder": "Nach Name oder URL suchen",
-        "successCount": "{{count}} Erfolg",
+        "successCount": "{{count}} erfolgreich",
         "title": "Webhooks",
         "webhookCount": "{{filtered}} von {{total}} Webhooks"
       },
       "WebhooksPage": {
         "actions": {
-          "createWebhook": "Erstellen Sie einen Webhook",
+          "createWebhook": "Webhook erstellen",
           "deleting": "Wird gelöscht...",
           "editWebhook": "Webhook bearbeiten",
           "newWebhook": "Neuer Webhook",
           "saveChanges": "Änderungen speichern",
-          "testWebhook": "Testen Sie den Webhook",
+          "testWebhook": "Webhook testen",
           "tryAgain": "Erneut versuchen"
         },
         "auth": {
           "bearerToken": "Bearer-Token",
-          "header": "Kopfzeile: {{header}}",
+          "header": "Header: {{header}}",
           "hmacSignature": "HMAC-Signatur"
         },
         "delete": {
@@ -1836,30 +1836,30 @@
         "details": {
           "authentication": "Authentifizierung",
           "endpoint": "Endpunkt",
-          "noPayloadTemplate": "Noch keine Payload-Vorlage gespeichert.",
-          "payloadPreview": "Vorschau der Nutzlastvorlage",
+          "noPayloadTemplate": "Noch keine Nutzdatenvorlage gespeichert.",
+          "payloadPreview": "Vorschau der Nutzdatenvorlage",
           "testEvent": "Testereignis",
           "testEventHelp": "Sendet für jedes Ereignis dieselbe feste Testnachricht unter dem Namen des ausgewählten Ereignisses. Ihre Daten enthalten nur message, timestamp und webhookId, nicht die Daten eines echten Ereignisses.",
           "inactiveNote": "Dieser Webhook ist deaktiviert. Aktivieren Sie ihn, um einen Test zu senden oder eine Zustellung zu wiederholen.",
           "title": "Webhook-Details"
         },
-        "emptySelection": "Wählen Sie einen Webhook aus, um den Übermittlungsverlauf und die Testtools anzuzeigen.",
+        "emptySelection": "Wählen Sie einen Webhook aus, um den Zustellverlauf und die Testtools anzuzeigen.",
         "errors": {
           "deleteWebhook": "Webhook konnte nicht gelöscht werden",
           "disableWebhook": "Webhook konnte nicht deaktiviert werden",
           "enableWebhook": "Webhook konnte nicht aktiviert werden",
           "fetchWebhooks": "Webhooks konnten nicht abgerufen werden",
           "generic": "Es ist ein Fehler aufgetreten",
-          "invalidPayloadTemplate": "Payload-Vorlage ist ungültig JSON.",
-          "loadDeliveries": "Der Lieferverlauf konnte nicht geladen werden",
+          "invalidPayloadTemplate": "Die Nutzdatenvorlage ist kein gültiges JSON.",
+          "loadDeliveries": "Der Zustellverlauf konnte nicht geladen werden",
           "retryDelivery": "Der erneute Zustellungsversuch ist fehlgeschlagen",
           "saveWebhook": "Webhook konnte nicht gespeichert werden",
           "testFailed": "Test fehlgeschlagen"
         },
         "loading": "Webhooks werden geladen...",
-        "loadingDeliveryHistory": "Lieferhistorie wird geladen...",
+        "loadingDeliveryHistory": "Zustellverlauf wird geladen...",
         "modal": {
-          "createTitle": "Erstellen Sie einen Webhook",
+          "createTitle": "Webhook erstellen",
           "editTitle": "Webhook bearbeiten"
         },
         "subtitle": "Übermitteln Sie Ereignisse an externe Systeme.",
@@ -1885,36 +1885,36 @@
           "error": "Fehler",
           "revoked": "widerrufen",
           "running": "wird ausgeführt",
-          "syncing": "Wird synchronisiert",
+          "syncing": "wird synchronisiert",
           "pending": "ausstehend"
         },
         "consentSuccess": "Microsoft 365-Verbindung erfolgreich erstellt",
         "errors": {
           "loadConnections": "Die Verbindungen konnten nicht geladen werden",
           "loadConfigs": "Konfigurationen konnten nicht geladen werden",
-          "loadJobs": "Jobs konnten nicht geladen werden",
+          "loadJobs": "Aufträge konnten nicht geladen werden",
           "loadItems": "Elemente konnten nicht geladen werden"
         },
         "tabs": {
           "connections": "Verbindungen",
           "configs": "Konfigurationen",
-          "jobs": "Jobs",
+          "jobs": "Aufträge",
           "items": "Elemente"
         },
         "objects": {
           "connections": "Verbindungen",
           "configs": "Konfigurationen",
-          "jobs": "Jobs",
+          "jobs": "Aufträge",
           "items": "Elemente"
         },
         "providers": {
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "alphaDisclaimer": "Cloud-to-Cloud-Backup befindet sich in der frühen Phase des Zugriffs. Der Verbindungsaufbau steht zur Evaluierung zur Verfügung, Synchronisierungs- und Wiederherstellungsjobs sind jedoch noch nicht implementiert.",
-        "consentFailed": "M365 Einwilligung fehlgeschlagen: {{error}}",
-        "title": "Cloud-to-Cloud-Backup",
-        "description": "Jetzt Cloud-Verbindungen einrichten; Die Ausführung der Synchronisierung und Wiederherstellung ist noch im Gange.",
+        "alphaDisclaimer": "Die Cloud-to-Cloud-Sicherung ist im Early Access. Das Einrichten von Verbindungen kann bereits ausprobiert werden, Synchronisierungs- und Wiederherstellungsaufträge sind jedoch noch nicht implementiert.",
+        "consentFailed": "M365-Einwilligung fehlgeschlagen: {{error}}",
+        "title": "Cloud-to-Cloud-Sicherung",
+        "description": "Richten Sie jetzt Cloud-Verbindungen ein; die Ausführung von Synchronisierung und Wiederherstellung ist noch in Arbeit.",
         "addConnection": "Verbindung hinzufügen",
         "table": {
           "provider": "Anbieter",
@@ -1922,7 +1922,7 @@
           "lastSync": "Letzte Synchronisierung",
           "scope": "Umfang",
           "targetUsers": "Zielbenutzer",
-          "jobId": "Job-ID",
+          "jobId": "Auftrags-ID",
           "started": "Gestartet",
           "completed": "Abgeschlossen",
           "transferred": "Übertragen",
@@ -1933,11 +1933,11 @@
         },
         "empty": {
           "connections": "Noch keine Verbindungen konfiguriert. Klicken Sie auf „Verbindung hinzufügen“, um zu beginnen.",
-          "configs": "Noch keine Backup-Konfigurationen. Fügen Sie zuerst eine Verbindung hinzu und konfigurieren Sie dann Backups.",
-          "jobs": "Es wurden noch keine Synchronisierungsjobs ausgeführt.",
-          "items": "Keine Elemente gefunden. Elemente erscheinen hier, sobald ein Cloud-Backup gelaufen ist."
+          "configs": "Noch keine Sicherungskonfigurationen. Fügen Sie zuerst eine Verbindung hinzu und konfigurieren Sie dann Sicherungen.",
+          "jobs": "Es wurden noch keine Synchronisierungsaufträge ausgeführt.",
+          "items": "Keine Elemente gefunden. Elemente erscheinen hier, sobald eine Cloud-Sicherung gelaufen ist."
         },
-        "jobsLimit": "Diese Liste zeigt höchstens die neuesten {{limit}} Jobs. Es kann ältere geben.",
+        "jobsLimit": "Diese Liste zeigt höchstens die neuesten {{limit}} Aufträge. Es kann ältere geben.",
         "jobNames": {
           "connection": "Verbindung: {{name}}",
           "connectionUnread": "Verbindung {{id}}: Der Name ist nicht bekannt",
@@ -1949,7 +1949,7 @@
           "syncNotImplemented": "Die Synchronisierung ist noch nicht verfügbar, daher wurde nichts gesichert.",
           "restoreNotImplemented": "Die Wiederherstellung ist noch nicht verfügbar, daher wurde nichts wiederhergestellt."
         },
-        "syncNotImplemented": "Synchronisierungsjobs sind noch nicht implementiert",
+        "syncNotImplemented": "Synchronisierungsaufträge sind noch nicht implementiert",
         "inOrganization": "In {{organization}}: {{message}}",
         "inAnotherOrganization": "Andere Organisation: {{message}}",
         "connectionActions": {
@@ -1962,7 +1962,7 @@
           "testNoMessage": "Der Server hat keine Meldung gesendet.",
           "resultFailed": "Der Test ist fehlgeschlagen: {{message}}",
           "triedToken": "Breeze hat geprüft, ob ein gültiges Zugriffstoken von Microsoft vorliegt oder ein neues geholt werden kann. Es wurden kein Postfach und keine Datei gelesen.",
-          "triedStatus": "Breeze hat nur den gespeicherten Status angesehen. Der Anbieter wurde nicht kontaktiert und die Zugangsdaten wurden nicht ausprobiert.",
+          "triedStatus": "Breeze hat nur den gespeicherten Status angesehen. Der Anbieter wurde nicht kontaktiert und die Anmeldedaten wurden nicht ausprobiert.",
           "checkedAt": "Geprüft: {{time}}",
           "removeTitle": "Verbindung „{{name}}“ entfernen?",
           "removeMessage": "Breeze markiert die Verbindung als widerrufen. Sie bleibt in dieser Liste. Breeze entzieht den Zugriff beim Anbieter nicht. Das Entfernen kann nicht rückgängig gemacht werden: Um sie wieder zu nutzen, müssen Sie die Verbindung neu hinzufügen.",
@@ -1986,7 +1986,7 @@
           "connectionRemoved": "Ihre Verbindung „{{name}}“ wurde entfernt.",
           "switchOffRemoved": "Schalten Sie die Konfiguration aus oder löschen Sie sie.",
           "deleteTitle": "Konfiguration „{{name}}“ löschen?",
-          "deleteMessage": "Die Konfiguration wird gelöscht und kann nicht wiederhergestellt werden. Hat sie bereits Jobs oder gesicherte Elemente, lehnt der Server ab und es wird nichts gelöscht.",
+          "deleteMessage": "Die Konfiguration wird gelöscht und kann nicht wiederhergestellt werden. Hat sie bereits Aufträge oder gesicherte Elemente, lehnt der Server ab und es wird nichts gelöscht.",
           "deleted": "Die Konfiguration „{{name}}“ wurde gelöscht",
           "deleteFailed": "Die Konfiguration „{{name}}“ konnte nicht gelöscht werden",
           "deleteUnknown": "Für „{{name}}“ kam keine Antwort. Ob die Konfiguration gelöscht wurde, ist nicht bekannt; die Liste wird neu gelesen."
@@ -2075,9 +2075,9 @@
       },
       "C2CConnectionWizard": {
         "errors": {
-          "generateConsentUrl": "Einwilligung konnte nicht generiert werden URL",
-          "noConsentUrl": "Keine Einwilligung URL zurückgegeben",
-          "initiateConsentFlow": "Der Zustimmungsfluss konnte nicht gestartet werden",
+          "generateConsentUrl": "Einwilligungs-URL konnte nicht generiert werden",
+          "noConsentUrl": "Keine Einwilligungs-URL zurückgegeben",
+          "initiateConsentFlow": "Der Einwilligungsvorgang konnte nicht gestartet werden",
           "saveConnection": "Die Verbindung konnte nicht gespeichert werden",
           "saveUnknown": "Es kam keine Antwort. Ob die Verbindung gespeichert wurde, ist nicht bekannt. Sehen Sie in die Liste, bevor Sie erneut speichern."
         },
@@ -2098,11 +2098,11 @@
           "googleCloud": "Google Cloud"
         },
         "oneClickTitle": "Microsoft 365-Integration mit einem Klick",
-        "oneClickDescription": "Ihre Breeze-Instanz verfügt über eine vorkonfigurierte Microsoft 365-App. Klicken Sie auf „Zugriff gewähren“, um den Backup-Zugriff auf Ihren M365-Mandanten zu autorisieren. Ein globaler Administrator muss die Einwilligungsaufforderung genehmigen.",
+        "oneClickDescription": "Ihre Breeze-Instanz verfügt über eine vorkonfigurierte Microsoft 365-App. Klicken Sie auf „Zugriff gewähren“, um den Sicherungszugriff auf Ihren M365-Mandanten zu autorisieren. Ein globaler Administrator muss die Einwilligungsaufforderung genehmigen.",
         "displayName": "Anzeigename",
         "displayNamePlaceholder": "Microsoft 365",
         "manualDisplayNamePlaceholder": "Meine M365-Verbindung",
-        "selectBackupScope": "Wählen Sie aus, was gesichert werden soll",
+        "selectBackupScope": "Umfang der Sicherung auswählen",
         "scopes": {
           "mailbox": "Exchange-Postfach",
           "onedrive": "OneDrive",
@@ -2113,12 +2113,12 @@
           "calendar": "Kalender"
         },
         "useOwnAppRegistration": "Oder nutzen Sie Ihre eigene App-Registrierung",
-        "switchToManual": "Wechseln Sie zur manuellen Zugangsdateneingabe",
-        "switchToGrantAccess": "Wechseln Sie zu One-Click Grant Access (empfohlen)",
+        "switchToManual": "Zur manuellen Eingabe der Anmeldedaten wechseln",
+        "switchToGrantAccess": "Zu „Zugriff gewähren“ mit einem Klick wechseln (empfohlen)",
         "platformCheckFailed": "Es konnte nicht geprüft werden, ob der Ein-Klick-Zugriff auf Microsoft 365 verfügbar ist.",
         "enterCredentials": "Geben Sie Ihre App-Anmeldedaten für {{provider}} ein.",
         "tenantId": "Mandanten-ID",
-        "clientId": "Kunden-ID",
+        "clientId": "Client-ID",
         "clientIdPlaceholder": "Anwendungs-(Client-)ID",
         "clientSecret": "Client-Geheimnis",
         "clientSecretPlaceholder": "Wert des Client-Geheimnisses",
@@ -2127,20 +2127,20 @@
         "summary": {
           "provider": "Anbieter:",
           "displayName": "Anzeigename:",
-          "scopes": "Geltungsbereiche:",
+          "scopes": "Umfang:",
           "auth": "Authentifizierung:",
           "tenantId": "Mandanten-ID:"
         },
         "platformAppConsent": "Plattform-App (Ein-Klick-Einwilligung)",
         "redirectingToMicrosoft": "Weiterleitung an Microsoft...",
-        "grantAccessWithMicrosoft": "Gewähren Sie Zugriff mit Microsoft",
+        "grantAccessWithMicrosoft": "Zugriff mit Microsoft gewähren",
         "validationUnavailable": "Die Verbindungsvalidierung ist noch nicht verfügbar. Speichern Sie die Verbindung, um die Einrichtung abzuschließen.",
         "saveConnection": "Verbindung speichern",
         "saved": "Die Verbindung „{{name}}“ wurde gespeichert"
       },
       "C2CRestoreDialog": {
         "errors": {
-          "loadBackupItems": "Backup-Elemente konnten nicht geladen werden"
+          "loadBackupItems": "Gesicherte Elemente konnten nicht geladen werden"
         },
         "title": "Cloud-Elemente durchsuchen",
         "description": "Die Wiederherstellung ist noch nicht verfügbar. Sie können die gesicherten Elemente suchen und ansehen.",
@@ -2161,7 +2161,7 @@
           "stopFailed": "Timer konnte nicht gestoppt werden."
         },
         "ticketFallback": "Ticket",
-        "stopTimer": "Stoppen Sie den Timer",
+        "stopTimer": "Timer stoppen",
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
         "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
@@ -2181,17 +2181,17 @@
           "entryNotFound": "Dieser Eintrag existiert nicht mehr."
         },
         "errors": {
-          "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",
-          "approvalCheckFailed": "Die gewählten Einträge konnten nicht erneut gelesen werden, daher wurde nichts genehmigt. Wiederholen.",
-          "saveEntryFailed": "Eintrag konnte nicht gespeichert werden. Wiederholen.",
+          "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Versuchen Sie es erneut.",
+          "approvalCheckFailed": "Die gewählten Einträge konnten nicht erneut gelesen werden, daher wurde nichts genehmigt. Versuchen Sie es erneut.",
+          "saveEntryFailed": "Eintrag konnte nicht gespeichert werden. Versuchen Sie es erneut.",
           "loadTimesheetFailed": "Der Stundenzettel konnte nicht geladen werden.",
           "refreshTimesheetFailed": "Der Stundenzettel konnte nicht aktualisiert werden. Die Einträge unten sind möglicherweise veraltet.",
-          "deleteEntryFailed": "Eintrag konnte nicht gelöscht werden. Wiederholen."
+          "deleteEntryFailed": "Eintrag konnte nicht gelöscht werden. Versuchen Sie es erneut."
         },
         "toasts": {
           "bulkSkipped": "{{updated}} aktualisiert, {{skipped}} übersprungen ({{reasons}})",
           "bulkApproved": "{{count}} genehmigt",
-          "bulkUnapproved": "{{count}} nicht genehmigt",
+          "bulkUnapproved": "Genehmigung für {{count}} aufgehoben",
           "leftOut_one": "{{count}} Eintrag wurde ausgelassen, weil er inzwischen geändert, genehmigt oder gelöscht wurde: {{entries}}",
           "leftOut_other": "{{count}} Einträge wurden ausgelassen, weil sie inzwischen geändert, genehmigt oder gelöscht wurden: {{entries}}",
           "andMore": "{{entries}} und {{count}} weitere",
@@ -2212,7 +2212,7 @@
         },
         "title": "Stundenzettel",
         "views": {
-          "label": "Ansichten der Zeiterfassung",
+          "label": "Stundenzettel-Ansichten",
           "week": "Woche",
           "unapproved": "Nicht genehmigt"
         },
@@ -2233,17 +2233,17 @@
         "techniciansFailed": "Die Techniker konnten nicht geladen werden.",
         "myTimesheet": "Mein Stundenzettel",
         "previousWeek": "Vorherige Woche",
-        "weekOf": "Woche von {{week}}",
+        "weekOf": "Woche vom {{week}}",
         "nextWeek": "Nächste Woche",
         "thisWeek": "Diese Woche",
-        "adminNotice": "Um die Stundenzettel anderer Techniker einzusehen, ist eine Administratorrolle erforderlich – und zwar zum Anzeigen Ihrer eigenen.",
+        "adminNotice": "Um die Stundenzettel anderer Techniker einzusehen, ist eine Administratorrolle erforderlich – Ihr eigener wird angezeigt.",
         "selectedCount": "{{count}} ausgewählt",
         "approveSelected": "Ausgewählte genehmigen",
-        "unapprove": "Nicht genehmigen",
-        "billableDuration": "· {{duration}} abrechenbar",
+        "unapprove": "Genehmigung aufheben",
+        "billableDuration": " · {{duration}} abrechenbar",
         "noEntries": "Keine Einträge",
         "billable": "Abrechenbar",
-        "rate": "Bewerten",
+        "rate": "Stundensatz",
         "selectDay": "Alle vom {{day}} auswählen",
         "selectWeek": "Alle Einträge der Woche auswählen, die genehmigt werden können",
         "selectRunning": "Dieser Timer läuft noch. Stoppen Sie ihn, um den Eintrag zu genehmigen.",
@@ -2267,7 +2267,7 @@
           "endNotAfterStart": "Das Ende muss nach dem Beginn liegen."
         },
         "total": "Gesamt: {{duration}}",
-        "billableTotal": "Abrechnungsfähig: {{duration}}",
+        "billableTotal": "Abrechenbar: {{duration}}",
         "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",
         "deleteEntry": "Eintrag {{entry}} löschen",
         "deleteConfirmTitle": "Zeiteintrag löschen?",
@@ -2278,56 +2278,56 @@
       "sourceBadge": {
         "timer": "Timer",
         "location": "Aus Standort",
-        "remote_session": "Aus Remote-Sitzung",
+        "remote_session": "Aus Remotesitzung",
         "support_session": "Aus Quick Support"
       }
     },
     "snmp": {
       "SNMPTemplateEditor": {
         "errors": {
-          "copyOid": "Fehler beim Kopieren von OID in die Zwischenablage",
+          "copyOid": "OID konnte nicht in die Zwischenablage kopiert werden",
           "templateNameRequired": "Der Name der Vorlage ist erforderlich",
-          "oidRequired": "Es ist mindestens ein OID erforderlich",
+          "oidRequired": "Es ist mindestens eine OID erforderlich",
           "validateOids": "OIDs konnten nicht validiert werden",
           "oidValidationFailedFor": "OID-Validierung für {{oid}} fehlgeschlagen",
           "saveTemplate": "Vorlage konnte nicht gespeichert werden",
-          "fetchTemplates": "Es konnten SNMP Vorlagen nicht abgerufen werden",
+          "fetchTemplates": "SNMP-Vorlagen konnten nicht abgerufen werden",
           "loadTemplates": "Vorlagen konnten nicht geladen werden",
-          "loadOidBrowser": "Das Laden von OID Browser-Ergebnissen ist fehlgeschlagen"
+          "loadOidBrowser": "Die Ergebnisse des OID-Browsers konnten nicht geladen werden"
         },
         "loading": "SNMP-Vorlagen werden geladen...",
-        "title": "SNMP Vorlageneditor",
+        "title": "SNMP-Vorlageneditor",
         "description": "Definieren Sie, welche OIDs für einen Gerätetyp erfasst werden.",
         "selectTemplate": "Vorlage auswählen...",
         "newTemplate": "Neue Vorlage",
         "templateDetails": "Details zur Vorlage",
-        "vendor": "Anbieter",
+        "vendor": "Hersteller",
         "deviceType": "Gerätetyp",
         "placeholders": {
           "name": "Cisco Core",
           "vendor": "Cisco",
           "deviceType": "Core-Switch",
           "description": "Switches mit hohem Durchsatz und mehreren Uplinks",
-          "oidName": "Systemverfügbarkeit",
-          "oidDescription": "Was dieser OID misst",
+          "oidName": "Systemlaufzeit",
+          "oidDescription": "Was diese OID misst",
           "oidSearch": "Zum Beispiel 1.3.6.1.2.1.1.3.0 oder sysUpTime"
         },
         "oidList": "OID-Liste",
-        "oidListDescription": "Konfigurieren Sie die OIDs, die Metriken und Schwellenwerte unterstützen.",
-        "addOid": "Fügen Sie OID hinzu",
+        "oidListDescription": "Konfigurieren Sie die OIDs, auf denen Metriken und Schwellenwerte beruhen.",
+        "addOid": "OID hinzufügen",
         "emptyOids": "Keine OIDs konfiguriert. Klicken Sie auf „OID hinzufügen“, um zu beginnen.",
         "oid": "OID",
         "oidTypes": {
-          "gauge": "Messgerät",
+          "gauge": "Gauge",
           "counter64": "Counter64",
           "timeTicks": "TimeTicks",
           "integer": "Ganzzahl",
           "octetString": "OctetString"
         },
         "validated": "Validiert",
-        "oidValidationFailed": "OID Validierung fehlgeschlagen",
+        "oidValidationFailed": "OID-Validierung fehlgeschlagen",
         "notValidatedYet": "Noch nicht validiert",
-        "oidBrowser": "OID Browser",
+        "oidBrowser": "OID-Browser",
         "oidBrowserDescription": "Suchen Sie nach verfügbaren OIDs und fügen Sie sie dieser Vorlage hinzu.",
         "searchByOidOrName": "Nach OID oder Namen suchen",
         "loadingOidBrowser": "OID-Browser wird geladen...",
@@ -2354,7 +2354,7 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "loadTemplates": "Das Laden von SNMP Vorlagen ist fehlgeschlagen",
+          "loadTemplates": "SNMP-Vorlagen konnten nicht geladen werden",
           "deleteTemplate": "Vorlage konnte nicht gelöscht werden",
           "loadUsage": "Die Verwendung der Vorlagen konnte nicht gelesen werden",
           "templateInUse": "„{{name}}“ wurde nicht gelöscht: SNMP-Geräte verwenden die Vorlage noch. Wählen Sie zuerst eine andere Vorlage für diese Geräte."
@@ -2367,18 +2367,18 @@
         "source": "Herkunft",
         "builtInNote": "Integrierte Vorlagen können nicht geändert oder gelöscht werden. Öffnen Sie eine, um zu sehen, was sie ausliest.",
         "object": "SNMP-Vorlagen",
-        "searchPlaceholder": "Nach Name, Anbieter oder Gerätetyp suchen",
+        "searchPlaceholder": "Nach Name, Hersteller oder Gerätetyp suchen",
         "filterNotHere": "Diese Liste lässt sich nur nach jeweils einer Herkunft filtern.",
         "title": "SNMP-Vorlagen",
         "templatesAvailable": "{{count}} Vorlagen verfügbar",
         "addTemplate": "Vorlage hinzufügen",
-        "vendor": "Anbieter",
+        "vendor": "Hersteller",
         "deviceType": "Gerätetyp",
-        "oidCount": "OID zählen",
+        "oidCount": "Anzahl OIDs",
         "usage": "Nutzung",
-        "empty": "Keine SNMP Vorlagen gefunden.",
+        "empty": "Keine SNMP-Vorlagen gefunden.",
         "deleteDialog": {
-          "title": "SNMP Vorlage löschen",
+          "title": "SNMP-Vorlage löschen",
           "message": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten? Alle Geräte, die diese Vorlage verwenden, müssen neu zugewiesen werden.",
           "confirmLabel": "Vorlage löschen"
         },
@@ -2390,10 +2390,10 @@
       "MonitoringAssetsDashboard": {
         "needsOrgSelection": "Netzwerküberwachungs-Assets sind auf eine einzelne Organisation beschränkt.",
         "loadingAssets": "Überwachungs-Assets werden geladen...",
-        "manageNetworkChecks": "Verwalten Sie Netzwerkprüfungen",
+        "manageNetworkChecks": "Netzwerkprüfungen verwalten",
         "emptySite": {
           "allTitle": "Keine Netzwerk-Assets an diesem Standort",
-          "monitoredHint": "An diesem Standort gefundene, aber nicht überwachte Assets sind nicht aufgeführt. Zeigen Sie alle entdeckten Assets an, um sie zu sehen.",
+          "monitoredHint": "An diesem Standort gefundene, aber nicht überwachte Assets sind nicht aufgeführt. Zeigen Sie alle erkannten Assets an, um sie zu sehen.",
           "monitoredTitle": "Keine überwachten Assets an diesem Standort"
         }
       },
@@ -2413,7 +2413,7 @@
         "errors": {
           "loadFailed": "Die Flottenstatistiken konnten nicht geladen werden"
         },
-        "title": "Erkenntnisse",
+        "title": "Befunde",
         "description": "Geräteübergreifende Muster, die die Worker gefunden haben – eine Aktion statt vieler",
         "partialWarning": "Einige Daten sind möglicherweise unvollständig. Fehler beim Laden: {{endpoints}}",
         "cards": {
@@ -2433,7 +2433,7 @@
           "checkCompliance": "Compliance prüfen",
           "activeDeployments": "Aktive Bereitstellungen",
           "criticalPatches": "Kritische Patches",
-          "alertOverview": "Alarmübersicht",
+          "alertOverview": "Warnungsübersicht",
           "maintenanceWindows": "Wartungsfenster",
           "runAutomations": "Automatisierungen ausführen",
           "deviceGroups": "Gerätegruppen",
@@ -2442,7 +2442,7 @@
         "deploymentStatus": "Bereitstellungsstatus",
         "alertBreakdown": "Aufschlüsselung der Warnungen",
         "patchPosture": "Patch-Status",
-        "policyCompliance": "Einhaltung von Richtlinien",
+        "policyCompliance": "Richtlinien-Compliance",
         "installed": "Installiert",
         "nonCompliant": "Nicht konform",
         "status": {
@@ -2457,12 +2457,12 @@
         }
       },
       "FindingsFeed": {
-        "title": "Flotten-Befunde",
+        "title": "Flottenbefunde",
         "description": "Geräteübergreifende Muster, die eine einzige Maßnahme statt vieler verdienen",
         "kinds": {
-          "metricAnomalyPattern": "Metrik-Anomalie",
-          "logCorrelation": "Log-Korrelation",
-          "reliabilityOffenders": "Zuverlässigkeits-Wiederholungstäter"
+          "metricAnomalyPattern": "Metrikanomalie",
+          "logCorrelation": "Protokollkorrelation",
+          "reliabilityOffenders": "Unzuverlässige Geräte"
         },
         "severities": {
           "critical": "Kritisch",
@@ -2492,8 +2492,8 @@
           "bodyClean": "Derzeit keine offenen oder bestätigten Befunde."
         },
         "errors": {
-          "loadFailed": "Flotten-Befunde konnten nicht geladen werden",
-          "banner": "Die Flotten-Befunde konnten nicht geladen werden"
+          "loadFailed": "Flottenbefunde konnten nicht geladen werden",
+          "banner": "Die Flottenbefunde konnten nicht geladen werden"
         }
       },
       "FindingDrawer": {
@@ -2577,15 +2577,15 @@
           "restartService": "Dienst neu starten",
           "restartServiceHint": "Startet einen einzelnen benannten Dienst auf jedem ausgewählten Gerät neu.",
           "reboot": "Geräte neu starten",
-          "rebootHint": "Startet die ausgewählten Geräte neu, sobald der Lauf versendet wird."
+          "rebootHint": "Startet die ausgewählten Geräte neu, sobald der Lauf gestartet wird."
         },
         "chooseScript": "Skript auswählen…",
         "changeScript": "Skript wechseln",
         "selectedScript": "Skript: {{name}}",
         "serviceNameLabel": "Dienstname",
         "serviceNamePlaceholder": "z. B. Spooler",
-        "rebootWarning": "Die ausgewählten Geräte starten sofort neu, sobald dieser Lauf versendet wird. Aktive Sitzungen enden und nicht gespeicherte Arbeit geht verloren.",
-        "targetsHeading": "Zu behebende Geräte",
+        "rebootWarning": "Die ausgewählten Geräte starten sofort neu, sobald dieser Lauf gestartet wird. Aktive Sitzungen enden und nicht gespeicherte Arbeit geht verloren.",
+        "targetsHeading": "Geräte für die Behebung",
         "selectedCount": "{{selected}} von {{total}} Geräten ausgewählt",
         "noTargets": "Wählen Sie mindestens ein Gerät aus, um fortzufahren.",
         "osIncompatibleNotice": "{{count}} Geräte können dieses Skript nicht ausführen und wurden ausgeschlossen. Es unterstützt nur {{os}}.",
@@ -2667,12 +2667,12 @@
         },
         "status": {
           "detected": "erkannt",
-          "analyzing": "analysieren",
-          "contained": "enthalten",
-          "recovering": "sich erholen",
+          "analyzing": "in Analyse",
+          "contained": "eingedämmt",
+          "recovering": "in Wiederherstellung",
           "closed": "geschlossen"
         },
-        "viewInSource": "Ansicht in {{source}}",
+        "viewInSource": "In {{source}} anzeigen",
         "disconnectedIntegration": "Getrennte Integration",
         "disconnectedIntegrationTooltip": "Von einer Integration synchronisiert, die nicht mehr verbunden ist",
         "promoteFromEdr": "Aus EDR-Ansicht übernehmen",
@@ -2695,10 +2695,10 @@
           "s1_threat": "SentinelOne-Bedrohung",
           "huntress_incident": "Huntress-Vorfall",
           "edr_detection": "EDR-Erkennung",
-          "elsewhere": "Der Fund gehört zu einer anderen Organisation als der ausgewählten. Wählen Sie diese oben auf der Seite, um ihn zu öffnen.",
-          "unsure": "Es ist nicht sicher, welcher Fund das ist: Keiner oder mehr als einer passt zu dem, was der Vorfall festhält.",
-          "showList": "Funde mit diesem Namen anzeigen",
-          "failed": "Der Fund konnte nicht nachgeschlagen werden"
+          "elsewhere": "Der Befund gehört zu einer anderen Organisation als der ausgewählten. Wählen Sie diese oben auf der Seite, um ihn zu öffnen.",
+          "unsure": "Es ist nicht sicher, welcher Befund das ist: Keiner oder mehr als einer passt zu dem, was der Vorfall festhält.",
+          "showList": "Befunde mit diesem Namen anzeigen",
+          "failed": "Der Befund konnte nicht nachgeschlagen werden"
         },
         "dates": {
           "detected": "Erkannt",
@@ -2720,7 +2720,7 @@
         },
         "classification": {
           "malware": "Schadsoftware",
-          "ransomware": "Erpressungssoftware",
+          "ransomware": "Ransomware",
           "phishing": "Phishing-Angriff",
           "data_breach": "Datenpanne",
           "unauthorized_access": "Unbefugter Zugriff",
@@ -2768,7 +2768,7 @@
         "summary": "Zusammenfassung",
         "lessonsLearned": "Was daraus gelernt wurde",
         "timeline": {
-          "empty": "Noch keine Timeline-Einträge.",
+          "empty": "Noch keine Einträge in der Zeitleiste.",
           "statusChanged": "Status geändert von {{from}} in {{to}}"
         },
         "actions": {
@@ -2783,7 +2783,7 @@
           "process_kill": "Prozess beenden",
           "network_isolation": "Netzwerkisolierung",
           "account_disable": "Konto deaktivieren",
-          "usb_block": "USB-Geräte sperren"
+          "usb_block": "USB-Geräte blockieren"
         },
         "actionStatus": {
           "pending": "Ausstehend",
@@ -2793,7 +2793,7 @@
           "cancelled": "Abgebrochen"
         },
         "evidence": {
-          "empty": "Keine Beweise gesammelt.",
+          "empty": "Keine Nachweise gesammelt.",
           "collectedBy": "Gesammelt von",
           "hash": "Hash",
           "hashNotCopied": "Der Hash konnte nicht kopiert werden"
@@ -2828,8 +2828,8 @@
         "description": "Suchen und analysieren Sie Protokolle Ihrer Flotte.",
         "searchPlaceholder": "Fehlercode, Quelle, Stack-Trace ...",
         "source": "Quelle",
-        "sourcePlaceholder": "z.B. Kernel",
-        "start": "Starten",
+        "sourcePlaceholder": "z. B. kernel",
+        "start": "Beginn",
         "end": "Ende",
         "rows": "Zeilen",
         "levels": {
@@ -2938,15 +2938,15 @@
         "signInDescription": "Sie müssen sich bei Ihrem Breeze-Konto anmelden, bevor Sie diese Verbindung autorisieren.",
         "signInAction": "Anmelden",
         "redirectLoopTitle": "Wir können Sie nicht anmelden",
-        "redirectLoopDescription": "Ihr Browser hat Sie ohne Anmelde-Cookie hierher zurückgeschickt. Cookies oder Standort-Speicher von Drittanbietern können blockiert werden. Lassen Sie Cookies für diese Standort zu und versuchen Sie es erneut, oder kehren Sie zu Ihrem MCP-Client zurück und beginnen Sie von vorne.",
+        "redirectLoopDescription": "Ihr Browser hat Sie ohne Anmelde-Cookie hierher zurückgeschickt. Möglicherweise sind Cookies von Drittanbietern oder der Websitespeicher blockiert. Lassen Sie Cookies für diese Website zu und versuchen Sie es erneut, oder kehren Sie zu Ihrem MCP-Client zurück und beginnen Sie von vorne.",
         "expiredTitle": "Autorisierungsanfrage abgelaufen",
         "expiredDescription": "Dieser Autorisierungslink ist nicht mehr gültig. Kehren Sie zu Ihrem MCP-Client zurück und starten Sie die Verbindung erneut.",
-        "noTenantsTitle": "Kein Mieter verfügbar",
+        "noTenantsTitle": "Kein Mandant verfügbar",
         "noTenantsDescription": "Ihr Konto ist kein Mitglied eines Partnermandanten und kann daher keine MCP-Verbindung autorisieren. Bitten Sie einen Administrator, Sie zu einem Partner hinzuzufügen, bevor Sie fortfahren.",
         "consentTitle": "{{displayName}} möchte auf Ihren Breeze-Mandanten zugreifen",
-        "clientId": "Kunden-ID: {{clientId}}",
+        "clientId": "Client-ID: {{clientId}}",
         "unverifiedLabel": "Nicht verifizierte Integration",
-        "unverifiedDescription": "Breeze hat diese Integration nicht überprüft. Sein Name ist selbst gemeldet und könnte eine vertrauenswürdige App imitieren. Genehmigen Sie nur, wenn Sie diese Verbindung gestartet haben und das unten stehende Rückrufziel kennen.",
+        "unverifiedDescription": "Breeze hat diese Integration nicht verifiziert. Ihr Name ist selbst angegeben und könnte eine vertrauenswürdige App imitieren. Genehmigen Sie nur, wenn Sie diese Verbindung gestartet haben und das unten stehende Rückrufziel kennen.",
         "metadataHostedAt": "App-Details veröffentlicht von {{host}}",
         "localhostRedirectWarning": "Diese App erhält den Zugriff auf diesem Computer. Fahren Sie nur fort, wenn Sie diese Verbindung selbst gestartet haben.",
         "callbackLabel": "Der Autorisierungscode wird gesendet an:",
@@ -2960,20 +2960,20 @@
         "revokeHint": "Sie können diesen Zugriff jederzeit unter <appsLink>Konto → Verbundene Apps</appsLink> widerrufen.",
         "scopeIntro": "Dadurch kann die App:",
         "scopes": {
-          "mcpRead": "Lesen Sie Ihre Flottendaten (Geräte, Warnungen, Skripte, Automatisierungen)",
-          "mcpWrite": "Nehmen Sie zerstörungsfreie Änderungen an Ihrer Flotte vor (Tags, Warnungen, Konfiguration).",
-          "mcpExecute": "Führen Sie risikoreiche Aktionen auf Geräten aus (Befehle, Skripte, Remote-Vorgänge).",
-          "openid": "Bestätigen Sie Ihre Identität",
-          "offlineAccess": "Bleiben Sie in Verbindung, ohne sich erneut anzumelden (Aktualisierungstoken)"
+          "mcpRead": "Ihre Flottendaten lesen (Geräte, Warnungen, Skripte, Automatisierungen)",
+          "mcpWrite": "Nicht destruktive Änderungen an Ihrer Flotte vornehmen (Tags, Warnungen, Konfiguration)",
+          "mcpExecute": "Aktionen mit hohem Risiko auf Geräten ausführen (Befehle, Skripte, Remotevorgänge)",
+          "openid": "Ihre Identität bestätigen",
+          "offlineAccess": "Ohne erneute Anmeldung verbunden bleiben (Refresh-Token)"
         },
-        "tenantPickerLabel": "Mit welchem Mieter verbinden?"
+        "tenantPickerLabel": "Mit welchem Mandanten verbinden?"
       }
     },
     "onboarding": {
       "OnboardingTour": {
         "steps": {
           "navigate": {
-            "title": "Navigieren Sie durch Ihre Tools",
+            "title": "Durch Ihre Tools navigieren",
             "description": "Ihre täglichen Seiten stehen immer oben. Heften Sie weitere häufig genutzte Seiten an oder öffnen Sie einen Bereich wie Flotte oder Sicherheit, um mehr zu finden."
           },
           "search": {
@@ -2981,7 +2981,7 @@
             "description": "Drücken Sie Cmd+K, um Geräte, Tickets, Skripte, Warnungen oder Einstellungen sofort zu finden."
           },
           "switchOrgs": {
-            "title": "Wechseln Sie die Organisation",
+            "title": "Organisation wechseln",
             "description": "Mehrere Kunden verwalten? Wechseln Sie hier zwischen Organisationen."
           },
           "aiHelp": {
@@ -3041,7 +3041,7 @@
         "targets": {
           "script": "Skript",
           "template": "Vorlage",
-          "playbook": "Spielbuch",
+          "playbook": "Playbook",
           "diagnostic": "Diagnose",
           "builtin": "Integrierte Aktion",
           "manualSteps": "Manuelle Schritte",
@@ -3052,7 +3052,7 @@
           "scriptMissing": "Skript ohne Skript-ID",
           "template": "Vorlage {{id}}",
           "templateMissing": "Vorlage ohne Vorlagen-ID",
-          "playbook": "Spielbuch {{id}}",
+          "playbook": "Playbook {{id}}",
           "playbookMissing": "Playbook ohne Playbook-ID",
           "diagnostic": "diagnostische Maßnahme",
           "builtin": "integrierte Aktion {{action}}"
@@ -3065,29 +3065,29 @@
         "errors": {
           "loadFailed": "Die vorgeschlagenen Korrekturen konnten nicht geladen werden",
           "generateFailed": "Vorgeschlagene Korrekturen konnten nicht generiert werden",
-          "updateFailed": "Der vorgeschlagene Fix konnte nicht aktualisiert werden",
-          "executeFailed": "Der vorgeschlagene Fix konnte nicht ausgeführt werden",
+          "updateFailed": "Die vorgeschlagene Korrektur konnte nicht aktualisiert werden",
+          "executeFailed": "Die vorgeschlagene Korrektur konnte nicht ausgeführt werden",
           "approvalFailed": "Die Genehmigung konnte nicht angefordert werden",
           "researchFailed": "Recherche konnte nicht gestartet werden",
           "draftFailed": "Der Skriptentwurf konnte nicht geöffnet werden."
         },
         "messages": {
-          "draftCopied": "Speicher ist blockiert — der Auftrag wurde kopiert; füge ihn im Skript-Builder ein.",
+          "draftCopied": "Der Speicher ist blockiert — die Kurzbeschreibung wurde kopiert; fügen Sie sie im Skript-Builder ein.",
           "disabled": "Vorgeschlagene Korrekturen sind deaktiviert",
           "generated": "Vorgeschlagene Korrekturen generiert",
-          "accepted": "Vorgeschlagener Fix akzeptiert",
-          "markedEdited": "Vorgeschlagener Fix als bearbeitet markiert",
-          "rejected": "Vorgeschlagener Fix abgelehnt",
-          "updated": "Vorgeschlagener Fix aktualisiert",
-          "scriptQueued": "Das Skript wurde in die Warteschlange gestellt und der Lösungsvorschlag aktualisiert",
+          "accepted": "Vorgeschlagene Korrektur akzeptiert",
+          "markedEdited": "Vorgeschlagene Korrektur als bearbeitet markiert",
+          "rejected": "Vorgeschlagene Korrektur abgelehnt",
+          "updated": "Vorgeschlagene Korrektur aktualisiert",
+          "scriptQueued": "Das Skript wurde in die Warteschlange gestellt und die vorgeschlagene Korrektur aktualisiert",
           "approvalRequested": "Genehmigung beantragt"
         },
         "title": "Vorgeschlagene Korrekturen",
-        "refresh": "Aktualisieren Sie die vorgeschlagenen Korrekturen",
+        "refresh": "Vorgeschlagene Korrekturen aktualisieren",
         "disabledTitle": "Vorgeschlagene Korrekturen sind für diese Organisation deaktiviert. Aktivieren Sie sie unter Einstellungen → Partner → KI-Funktionen oder für eine einzelne Organisation auf ihrer KI-Registerkarte.",
         "suggestionsDisabled": "Vorschläge deaktiviert",
         "generate": "Generieren",
-        "empty": "Noch keine Lösungsvorschläge.",
+        "empty": "Noch keine vorgeschlagenen Korrekturen.",
         "fields": {
           "title": "Titel",
           "risk": "Risiko",
@@ -3112,7 +3112,7 @@
         "statusLine": "Status: {{status}}",
         "executionPreview": "Ausführungsvorschau",
         "preview": {
-          "willRun": "Wird laufen",
+          "willRun": "Ausgeführt wird",
           "where": "Wo",
           "source": "Quelle",
           "risk": "Risiko",
@@ -3120,12 +3120,12 @@
           "expectedAction": "Erwartete Aktion",
           "parameters": "Parameter"
         },
-        "accept": "Akzeptiere",
+        "accept": "Akzeptieren",
         "reject": "Ablehnen",
         "execute": "Ausführen",
-        "requestApprovalTitle": "Fordern Sie vor der Ausführung eine Genehmigung im Wert von PAM an",
+        "requestApprovalTitle": "Vor der Ausführung PAM-Genehmigung anfordern",
         "requesting": "Wird angefordert...",
-        "requestApproval": "Bitte um Genehmigung",
+        "requestApproval": "Genehmigung anfordern",
         "waitingApprovalTitle": "Warten auf PAM-Genehmigung",
         "approvalPending": "Genehmigung steht aus",
         "proven": {
@@ -3218,7 +3218,7 @@
           "invalidBody": "Bitte geben Sie Betreff und Nachricht ein.",
           "sendFailed": "Supportanfrage konnte nicht gesendet werden. Bitte versuchen Sie es erneut."
         },
-        "title": "Kontaktieren Sie den Support",
+        "title": "Support kontaktieren",
         "sendingAs": "Senden als",
         "subject": "Betreff",
         "subjectPlaceholder": "Kurze Beschreibung",
@@ -3229,15 +3229,15 @@
       }
     },
     "mcpDomains": {
-      "legend": "Werkzeugzugriff",
-      "allLabel": "Alle Werkzeuge (einschließlich später hinzugefügter Bereiche)",
+      "legend": "Toolzugriff",
+      "allLabel": "Alle Tools (einschließlich später hinzugefügter Bereiche)",
       "selectedLabel": "Nur diese Bereiche",
       "coreLabel": "Kern (immer enthalten)",
-      "error": "Wählen Sie mindestens einen Bereich oder „Alle Werkzeuge“.",
-      "allEquivalentNote": "Alle Bereiche sind ausgewählt. Das entspricht „Alle Werkzeuge“, einschließlich später hinzugefügter Bereiche.",
+      "error": "Wählen Sie mindestens einen Bereich oder „Alle Tools“.",
+      "allEquivalentNote": "Alle Bereiche sind ausgewählt. Das entspricht „Alle Tools“, einschließlich später hinzugefügter Bereiche.",
       "reconnectNote": "Gilt für diese Verbindung. Um eine bestehende Verbindung einzuschränken, widerrufen Sie sie unter „Verbundene Apps“ und verbinden Sie sich erneut.",
-      "apiKeyHint": "Legen Sie fest, welche Werkzeugbereiche dieser Schlüssel über die KI-/MCP-Schnittstelle nutzen darf.",
-      "allTools": "Alle Werkzeuge",
+      "apiKeyHint": "Legen Sie fest, welche Toolbereiche dieser Schlüssel über die KI-/MCP-Schnittstelle nutzen darf.",
+      "allTools": "Alle Tools",
       "areaCount_one": "{{count}} Bereich",
       "areaCount_other": "{{count}} Bereiche",
       "labels": {
@@ -3247,7 +3247,7 @@
         "monitoring": "Überwachung & Warnungen",
         "network": "Netzwerk",
         "security": "Sicherheit & Compliance",
-        "backup": "Backup & Wiederherstellung",
+        "backup": "Sicherung & Wiederherstellung",
         "tickets": "Tickets & Zeiterfassung",
         "billing": "Abrechnung",
         "accounts": "Konten",
@@ -3257,7 +3257,7 @@
       }
     },
     "mcpToolListMode": {
-      "label": "MCP-Werkzeugliste",
+      "label": "MCP-Toolliste",
       "inherit": "Übernehmen (Standard der Bereitstellung: {{mode}})",
       "full": "Vollständig",
       "progressive": "Progressiv",
@@ -3267,15 +3267,15 @@
       "sourceKey": "für diesen Schlüssel festgelegt",
       "sourceConnection": "für diese Verbindung festgelegt",
       "sourceDeploymentDefault": "Standard der Bereitstellung",
-      "hint": "„Vollständig“ listet jedes Werkzeug auf. „Progressiv“ listet einen kleinen Kern plus die Werkzeugsuche auf, für Clients ohne eigene Werkzeugsuche. Das ändert, was aufgelistet wird, nie, was erlaubt ist.",
+      "hint": "„Vollständig“ listet jedes Tool auf. „Progressiv“ listet einen kleinen Kern plus die Toolsuche auf, für Clients ohne eigene Toolsuche. Das ändert, was aufgelistet wird, nie, was erlaubt ist.",
       "perKey": "Wird pro Schlüssel festgelegt. Organisationen können es nicht überschreiben.",
       "perConnection": "Wird pro Verbindung festgelegt. Organisationen können es nicht überschreiben.",
       "allConnections": "Gilt für alle Ihre aktiven Verbindungen zu dieser App, über alle Partner hinweg.",
       "mixedHelp": "Ihre Verbindungen zu dieser App haben unterschiedliche Werte. Wählen Sie einen Wert, der für alle gelten soll.",
-      "save": "Werkzeugliste speichern",
+      "save": "Toolliste speichern",
       "saving": "Wird gespeichert …",
-      "saved": "MCP-Werkzeugliste gespeichert",
-      "saveFailed": "Die MCP-Werkzeugliste konnte nicht gespeichert werden"
+      "saved": "MCP-Toolliste gespeichert",
+      "saveFailed": "Die MCP-Toolliste konnte nicht gespeichert werden"
     },
     "onedrive": {
       "presetLabel": "Meldet OneDrive-Status",
@@ -3376,15 +3376,15 @@
       "anyOs": "Beliebiges Betriebssystem",
       "status": "Status",
       "anyStatus": "Beliebiger Status",
-      "scope": "Geltungsbereich",
-      "anyScope": "Beliebiger Geltungsbereich",
+      "scope": "Bereich",
+      "anyScope": "Beliebiger Bereich",
       "condition": "Nach Bedingung suchen"
     },
     "columns": {
       "fix": "Fix",
       "record": "Erfolgsbilanz",
       "rate": "Erfolgsquote",
-      "scope": "Geltungsbereich",
+      "scope": "Bereich",
       "os": "OS",
       "condition": "Bedingung",
       "lastVerified": "Zuletzt verifiziert",
@@ -3394,7 +3394,7 @@
     "status": {
       "active": "Aktiv",
       "demoted": "Herabgestuft",
-      "retired": "Zurückgezogen",
+      "retired": "Stillgelegt",
       "stale": "Veraltet"
     },
     "scope": {
@@ -3403,22 +3403,22 @@
     },
     "signature": "Signatur {{prefix}}",
     "retire": {
-      "action": "Zurückziehen",
-      "confirmTitle": "Diesen Fix zurückziehen?",
-      "confirmBody": "Zurückgezogene Fixes werden nicht mehr vorgeschlagen. Ihr Verlauf bleibt erhalten.",
-      "confirm": "Fix zurückziehen",
-      "success": "Fix zurückgezogen.",
-      "failed": "Der Fix konnte nicht zurückgezogen werden."
+      "action": "Stilllegen",
+      "confirmTitle": "Diesen Fix stilllegen?",
+      "confirmBody": "Stillgelegte Fixes werden nicht mehr vorgeschlagen. Ihr Verlauf bleibt erhalten.",
+      "confirm": "Fix stilllegen",
+      "success": "Fix stillgelegt.",
+      "failed": "Der Fix konnte nicht stillgelegt werden."
     },
     "steps": {
       "heading": "Schritte",
-      "retire": "Schritte zurückziehen",
-      "success": "Schritte zurückgezogen.",
-      "failed": "Die Schritte konnten nicht zurückgezogen werden.",
+      "retire": "Schritte stilllegen",
+      "success": "Schritte stillgelegt.",
+      "failed": "Die Schritte konnten nicht stillgelegt werden.",
       "empty": "Noch keine geprüften Schritte. Speichern Sie Schritte aus einem Vorschlag, damit sie hier erscheinen.",
       "newestOnly": "Nur die neuesten {{count}} geprüften Schritte werden angezeigt.",
-      "confirmTitle": "Diese Schritte zurückziehen?",
-      "confirmBody": "Zurückgezogene Schritte werden nicht mehr vorgeschlagen und verschwinden aus dieser Liste."
+      "confirmTitle": "Diese Schritte stilllegen?",
+      "confirmBody": "Stillgelegte Schritte werden nicht mehr vorgeschlagen und verschwinden aus dieser Liste."
     },
     "empty": "Noch keine Fixes gespeichert. Fixes erscheinen hier, nachdem sie ausgeführt und ihr Ergebnis beobachtet wurde.",
     "sort": {
@@ -3438,7 +3438,7 @@
   },
   "islandError": {
     "title": "Dieser Bereich ist abgestürzt",
-    "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuche es erneut und gib bei wiederholtem Auftreten die folgende Meldung in deiner Fehlermeldung an.",
+    "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuchen Sie es erneut und geben Sie bei wiederholtem Auftreten die folgende Meldung in Ihrer Fehlermeldung an.",
     "retry": "Erneut versuchen"
   },
   "featureLock": {
@@ -3514,7 +3514,7 @@
       "emptyTitle": "Noch nichts vorhanden",
       "clearFilters": "Filter zurücksetzen",
       "errorTitle": "Die Liste konnte nicht geladen werden",
-      "timeoutTitle": "Das Laden der Liste dauert zu lange",
+      "timeoutTitle": "Das Laden der Liste hat zu lange gedauert",
       "timeoutDescription": "Engen Sie den Filter ein oder versuchen Sie es erneut."
     },
     "sort": {
@@ -3621,12 +3621,12 @@
       "updateRings": "Update-Ringe",
       "installs": "Installationen",
       "baselines": "Baselines",
-      "remediations": "Abhilfemaßnahmen",
-      "elevationRequests": "Rechteanfragen",
+      "remediations": "Behebungen",
+      "elevationRequests": "Rechteerhöhungsanfragen",
       "findings": "Befunde",
       "documents": "Dokumente",
       "scripts": "Skripte",
-      "backupJobs": "Backup-Jobs",
+      "backupJobs": "Sicherungsaufträge",
       "monitors": "Monitore",
       "flows": "Abläufe",
       "fixes": "Fixes",

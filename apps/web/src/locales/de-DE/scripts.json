@@ -27,7 +27,7 @@
     "actions": {
       "create": "Auftrag erstellen",
       "saveChanges": "Änderungen speichern",
-      "backToAutomations": "Zurück zu Jobs"
+      "backToAutomations": "Zurück zu Aufträgen"
     },
     "saved": "Auftrag „{{name}}“ gespeichert"
   },
@@ -84,7 +84,7 @@
       },
       "webhook": {
         "label": "Webhook",
-        "description": "Ausführung über HTTP Webhook"
+        "description": "Ausführung über HTTP-Webhook"
       },
       "manual": {
         "label": "Manuell",
@@ -95,14 +95,14 @@
       "deviceOnline": "Gerät online",
       "deviceOffline": "Gerät offline",
       "deviceEnrolled": "Gerät registriert",
-      "alertTriggered": "Alarm ausgelöst",
-      "alertResolved": "Warnung behoben",
+      "alertTriggered": "Warnung ausgelöst",
+      "alertResolved": "Warnung gelöst",
       "scriptCompleted": "Skript abgeschlossen",
       "scriptFailed": "Skript fehlgeschlagen",
       "policyViolation": "Richtlinienverstoß",
-      "huntressIncidentCreated": "Vorfall „Huntress“ erstellt",
+      "huntressIncidentCreated": "Huntress-Vorfall erstellt",
       "huntressIncidentUpdated": "Huntress-Vorfall aktualisiert",
-      "huntressAgentOffline": "Huntress Agent offline",
+      "huntressAgentOffline": "Huntress-Agent offline",
       "sentinelOneThreatDetected": "SentinelOne-Bedrohung erkannt",
       "sentinelOneDeviceIsolated": "SentinelOne-Gerät isoliert",
       "sentinelOneThreatActionCompleted": "SentinelOne-Bedrohungsaktion abgeschlossen"
@@ -110,7 +110,7 @@
     "conditionTypes": {
       "group": "Gruppe",
       "operatingSystem": "Betriebssystem",
-      "tag": "Etikett"
+      "tag": "Tag"
     },
     "operators": {
       "is": "Ist",
@@ -121,7 +121,7 @@
     "actionTypes": {
       "runScript": "Skript ausführen",
       "sendNotification": "Benachrichtigung senden",
-      "createAlert": "Benachrichtigung erstellen",
+      "createAlert": "Warnung erstellen",
       "executeCommand": "Befehl ausführen",
       "deploySoftware": "Software bereitstellen",
       "aiTriage": "KI-Triage"
@@ -198,21 +198,21 @@
       "webhookSecret": "Für die automatische Generierung leer lassen",
       "value": "Wert",
       "selectScript": "Skript auswählen...",
-      "selectChannel": "Wählen Sie einen Kanal...",
-      "alertMessage": "Warnmeldung",
+      "selectChannel": "Kanal auswählen...",
+      "alertMessage": "Text der Warnung...",
       "selectSoftware": "Software auswählen..."
     },
     "sections": {
       "trigger": "Auslöser",
-      "deviceTargeting": "Geräte-Targeting (optional)",
+      "deviceTargeting": "Zielgeräte (optional)",
       "deviceTargetingDescription": "Filtern Sie, für welche Geräte diese Automatisierung gilt",
       "actions": "Aktionen",
       "actionsDescription": "Definieren Sie, was passiert, wenn diese Automatisierung ausgeführt wird",
-      "onFailure": "Zum Fehlerverhalten"
+      "onFailure": "Verhalten bei Fehlern"
     },
     "webhook": {
-      "generatedAfterSaving": "Nach dem Speichern wird ein Webhook URL generiert.",
-      "postHint": "Senden Sie eine POST-Anfrage an diesen URL, um die Automatisierung auszulösen"
+      "generatedAfterSaving": "Nach dem Speichern wird eine Webhook-URL generiert.",
+      "postHint": "Senden Sie eine POST-Anfrage an diese URL, um die Automatisierung auszulösen"
     },
     "manual": {
       "hint": "Diese Automatisierung wird nur ausgeführt, wenn sie manuell über die Benutzeroberfläche oder API ausgelöst wird."
@@ -283,8 +283,8 @@
       "emptySoFar": "Kein Treffer in den bisher gelesenen {{read}} Aufträgen. Der Rest wird noch gelesen.",
       "emptyPart": "Kein Treffer in den {{read}} gelesenen Aufträgen. In den übrigen kann es einen geben."
     },
-    "partnerWideTitle": "Partnerweiter Auftrag: gilt für jedes Unternehmen",
-    "partnerWideLocked": "Dieser Auftrag gilt für jedes Unternehmen. Nur eine Person mit Zugriff auf alle kann ihn ändern oder ausführen.",
+    "partnerWideTitle": "Partnerweiter Auftrag: gilt für jede Organisation",
+    "partnerWideLocked": "Dieser Auftrag gilt für jede Organisation. Nur eine Person mit Zugriff auf alle kann ihn ändern oder ausführen.",
     "allOrgs": "Partnerweit",
     "managedByAgent": "Von KI-Agent verwaltet",
     "managedByAgentHint": "Dieser Auftrag wird von seinem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
@@ -349,7 +349,7 @@
       "allStatus": "Alle Status",
       "allTriggers": "Alle Auslöser",
       "trigger": "Auslöser",
-      "triggerLoadedOnly": "Der Trigger-Filter gilt für die bisher geladenen Ausführungen. Lade mehr, um ältere Ausführungen zu durchsuchen."
+      "triggerLoadedOnly": "Der Auslöser-Filter gilt für die bisher geladenen Ausführungen. Laden Sie weitere, um ältere Ausführungen zu durchsuchen."
     },
     "status": {
       "success": "Erfolgreich",
@@ -419,7 +419,7 @@
         "wentOffline": "Ging offline",
         "enrolled": "Registriert",
         "alertTriggered": "Warnung ausgelöst",
-        "alertResolved": "Warnung behoben"
+        "alertResolved": "Warnung gelöst"
       }
     },
     "counters": "{{covered}} Ereignisse abgedeckt, {{dropped}} verworfen in den letzten 7 Tagen",
@@ -460,14 +460,14 @@
       "scheduled": "Geplant",
       "on-demand": "Manuell",
       "webhooks": "Webhooks",
-      "event-rules": "Alarmabläufe"
+      "event-rules": "Warnungsabläufe"
     },
     "run": {
-      "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "started": "Ausführung von „{{name}}“ wurde gestartet.",
       "noDevices": "„{{name}}“ lief auf keinem Gerät: Das Ziel enthält derzeit keines.",
       "starting": "Wird gestartet…",
-      "view": "Lauf anzeigen",
-      "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
+      "view": "Ausführung anzeigen",
+      "noAnswer": "Zur Ausführung von „{{name}}“ kam keine Antwort. Sie wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie den Auftrag erneut ausführen.",
       "viewHistory": "Ausführungsverlauf anzeigen"
     },
     "toast": {
@@ -496,8 +496,8 @@
       "rejected": "Abgelehnt",
       "none": "Keine",
       "reasons": {
-        "unknown_field": "Keine passende Felddefinition",
-        "not_script_writable": "Feld ist nicht per Skript beschreibbar",
+        "unknown_field": "Kein benutzerdefiniertes Feld mit diesem Schlüssel – gleichen Sie die Schreibweise mit dem Feldschlüssel unter Einstellungen → Benutzerdefinierte Felder ab",
+        "not_script_writable": "Feld ist nicht per Skript beschreibbar – aktivieren Sie „Skripte dürfen dieses Feld schreiben“ unter Einstellungen → Benutzerdefinierte Felder",
         "not_applicable_to_device": "Feld gilt nicht für diesen Gerätetyp",
         "device_not_found": "Gerät nicht gefunden",
         "invalid_type": "Wert hat den falschen Typ",
@@ -506,7 +506,7 @@
         "too_long": "Wert ist zu lang",
         "invalid_date": "Wert ist kein gültiges Datum",
         "marker_unparseable": "Marker konnte nicht als JSON geparst werden",
-        "too_many_lines": "Zu viele Marker-Zeilen in diesem Lauf",
+        "too_many_lines": "Zu viele Marker-Zeilen in dieser Ausführung",
         "too_many_keys": "Zu viele Schlüssel im Marker",
         "marker_too_large": "Marker hat das Größenlimit überschritten",
         "forbidden_key": "Schlüssel ist nicht zulässig",
@@ -538,7 +538,7 @@
       "cancelledBeforeDelivery": "Abgebrochen, bevor es das Gerät erreicht hat – es wurde nichts ausgeführt"
     },
     "fields": {
-      "startedAt": "Begonnen um",
+      "startedAt": "Gestartet am",
       "requestedAt": "Angefordert am",
       "duration": "Dauer",
       "durationNotRun": "Nicht ausgeführt",
@@ -656,15 +656,15 @@
       "opening": "Breeze AI wird geöffnet..."
     },
     "actions": {
-      "stopGenerating": "Hören Sie auf zu generieren",
+      "stopGenerating": "Generierung stoppen",
       "sendMessage": "Nachricht senden"
     }
   },
   "scriptAiMessages": {
     "tool": {
-      "applyFailed": "Konnte nicht auf den Editor angewendet werden",
-      "applied": "Auf den Herausgeber angewendet",
-      "call": "Werkzeugaufruf"
+      "applyFailed": "Konnte nicht in den Editor übernommen werden",
+      "applied": "In den Editor übernommen",
+      "call": "Tool-Aufruf"
     },
     "approval": {
       "title": "Genehmigung erforderlich",
@@ -708,7 +708,7 @@
       "categories": "Keine Kategorien gefunden. Erstellen Sie zunächst eine Kategorie.",
       "scripts": "Keine Skripte gefunden."
     },
-    "highlightDescription": "Skripte, die unter {{category}} und seinen Unterkategorien getaggt sind",
+    "highlightDescription": "Skripte, die mit {{category}} oder einer Unterkategorie davon getaggt sind",
     "selectDescription": "Wählen Sie eine Kategorie aus, um deren Skripte hervorzuheben.",
     "idLabel": "ID: {{id}}",
     "renameDialog": {
@@ -792,14 +792,14 @@
       "selectDevices": "Geräte auswählen"
     },
     "actions": {
-      "selectAllOnline": "Wählen Sie alles online aus",
-      "clear": "Löschen ({{count}})",
+      "selectAllOnline": "Alle Online-Geräte auswählen",
+      "clear": "Auswahl aufheben ({{count}})",
       "advancedFilters": "Erweiterte Filter",
       "executing": "Wird ausgeführt...",
-      "started": "Begonnen!",
+      "started": "Gestartet!",
       "queued": "In Warteschlange",
       "reviewResult": "Ergebnis prüfen",
-      "confirmExecute": "Bestätigen Sie Ausführen",
+      "confirmExecute": "Ausführung bestätigen",
       "execute": "Ausführen"
     },
     "searchPlaceholder": "Nach Hostname suchen...",
@@ -822,11 +822,11 @@
       "removedOutside_other": "{{count}} ausgewählte Geräte außerhalb der Filter wurden aus der Auswahl entfernt.",
       "tooManyConditions": "„Erweiterte Filter“ kann hier höchstens {{left}} Bedingungen enthalten. Ein Filter hat höchstens {{max}}, und Suche, Status und Betriebssystem belegen die übrigen. Entfernen Sie einige Bedingungen."
     },
-    "matchCount": "{{count}} Übereinstimmung",
+    "matchCount": "{{count}} Treffer",
     "empty": {
       "noCompatibleDevices": "Keine kompatiblen Geräte gefunden. Dieses Skript erfordert {{os}}.",
-      "offlineFiltered_one": "Keine {{status}}-Geräte gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
-      "offlineFiltered_other": "Keine {{status}}-Geräte gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
+      "offlineFiltered_one": "Keine Geräte mit dem Status „{{status}}“ gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
+      "offlineFiltered_other": "Keine Geräte mit dem Status „{{status}}“ gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
       "showAllDevices": "Alle Geräte anzeigen"
     },
     "leftOut": {
@@ -834,7 +834,7 @@
       "counted_one": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weiteres Gerät kann dieses Skript ausführen.",
       "counted_other": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weitere Geräte können dieses Skript ausführen."
     },
-    "orSeparator": "oder",
+    "orSeparator": " oder ",
     "progress": {
       "submitting": "Übermittlung an {{count}} Geräte...",
       "submitted": "An {{count}} Geräte übermittelt",
@@ -852,7 +852,7 @@
         "denied": "Abgelehnt"
       },
       "judged": {
-        "excluded": "Der Server hat dieses Gerät vom Lauf ausgenommen",
+        "excluded": "Der Server hat dieses Gerät von der Ausführung ausgenommen",
         "suppressed": "Der Server hat dieses Gerät übersprungen"
       },
       "reasons": {
@@ -879,8 +879,8 @@
       }
     },
     "confirm": {
-      "title": "Bestätigen Sie die Ausführung",
-      "description": "Führen Sie „{{name}}“ auf {{count}} Geräten als {{runAs}} aus. Skripte werden in die Warteschlange gestellt und beginnen sofort mit der Ausführung.",
+      "title": "Ausführung bestätigen",
+      "description": "„{{name}}“ auf {{count}} Gerät(en) als {{runAs}} ausführen. Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
       "descriptionOffline": "„{{name}}“ auf {{count}} Gerät(en) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{offline}} Offline-Gerät(e) laufen, sobald sie wieder online sind."
     },
     "selectedCount": "{{count}} Gerät(e) ausgewählt",
@@ -919,15 +919,15 @@
       "loadFailed": "Gerätegruppen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "empty": "Keine Gerätegruppen gefunden.",
-      "tooManyGroups": "Ein Lauf kann höchstens {{max}} Gruppen als Ziel haben.",
+      "tooManyGroups": "Eine Ausführung kann höchstens {{max}} Gruppen als Ziel haben.",
       "countingMembers": "Mitglieder werden gezählt...",
       "countFailed": "Die Mitglieder der ausgewählten Gruppen konnten nicht gezählt werden. Der Server prüft das Limit beim Ausführen.",
       "detailsFailed": "Es konnte nicht gelesen werden, welche dieser Geräte zum Betriebssystem des Skripts passen und welche offline sind.",
       "summaryUnique": "{{count}} eindeutige(s) Gerät(e) in den ausgewählten Gruppen",
       "summaryCompatible": "{{count}} können dieses Skript ausführen (passendes Betriebssystem)",
       "summaryOffline": "{{count}} davon sind offline und laufen, sobald das Gerät online ist",
-      "membershipNote": "Die Mitgliedschaft dynamischer Gruppen entspricht der letzten Auswertung und wird beim Start des Laufs erneut gelesen.",
-      "overCap": "Diese Gruppen enthalten {{count}} eindeutige Geräte und überschreiten das Limit von {{max}} pro Lauf. Entfernen Sie eine Gruppe oder teilen Sie den Lauf auf.",
+      "membershipNote": "Die Mitgliedschaft dynamischer Gruppen entspricht der letzten Auswertung und wird beim Start der Ausführung erneut gelesen.",
+      "overCap": "Diese Gruppen enthalten {{count}} eindeutige Geräte und überschreiten das Limit von {{max}} pro Ausführung. Entfernen Sie eine Gruppe oder teilen Sie die Ausführung auf.",
       "submitting": "Wird an {{count}} Gruppe(n) gesendet...",
       "warningsTitle": "Hinweise vom Server",
       "confirmDescription": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
@@ -937,15 +937,15 @@
       "confirmMembersUnknown": "Die Anzahl der Geräte ist noch nicht bekannt; die Mitgliedschaft wird beim Bestätigen gelesen.",
       "errors": {
         "selectGroup": "Bitte wählen Sie mindestens eine Gerätegruppe aus",
-        "tooManyTargets": "Diese Gruppen ergeben {{count}} Geräte und überschreiten das Limit von {{max}} pro Lauf. Entfernen Sie eine Gruppe oder teilen Sie den Lauf auf.",
+        "tooManyTargets": "Diese Gruppen ergeben {{count}} Geräte und überschreiten das Limit von {{max}} pro Ausführung. Entfernen Sie eine Gruppe oder teilen Sie die Ausführung auf.",
         "perGroup": "Geräte pro Gruppe: {{groups}}.",
         "groupNotFound": "{{count}} ausgewählte Gruppe(n) existieren nicht mehr oder sind nicht zugänglich. Laden Sie die Liste neu und versuchen Sie es erneut.",
-        "noTargets": "Die ausgewählten Gruppen enthalten keine Geräte, auf die dieser Lauf zielen kann; es wurde nichts ausgeführt.",
+        "noTargets": "Die ausgewählten Gruppen enthalten keine Geräte, auf die diese Ausführung zielen kann; es wurde nichts ausgeführt.",
         "partnerGroupNeedsAllOrgs": "Um ein Skript auf einer partnerweiten Gerätegruppe auszuführen, benötigen Sie Zugriff auf alle Organisationen des Partners.",
-        "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diesen Lauf nicht verwendet werden."
+        "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diese Ausführung nicht verwendet werden."
       }
     },
-    "overDeviceCap": "{{count}} Geräte sind ausgewählt und überschreiten das Limit von {{max}} pro Lauf. Heben Sie die Auswahl einiger Geräte auf oder teilen Sie den Lauf auf."
+    "overDeviceCap": "{{count}} Geräte sind ausgewählt und überschreiten das Limit von {{max}} pro Ausführung. Heben Sie die Auswahl einiger Geräte auf oder teilen Sie die Ausführung auf."
   },
   "secretParameters": {
     "requiresSystemContext": "Dieses Skript verwendet geheime Variablen, die nur an Ausführungen im Systemkontext ohne Sitzungsziel übergeben werden. Unter „Angemeldeter Benutzer“ oder bei einer bestimmten Zielsitzung schlagen die Geräte mit „nicht ausgeführt“ fehl."
@@ -1008,8 +1008,8 @@
       "partner": "Alle meine Organisationen",
       "organization": "Eine bestimmte Organisation",
       "selectOrganization": "Organisation auswählen",
-      "requiresFullPartnerAccess": "Erfordert vollen Partner-Organisationszugriff. Wenden Sie sich an einen Partner-Administrator mit Zugriff auf alle Organisationen.",
-      "partnerWideReadOnly": "Dieses Skript gilt für alle Ihre Organisationen. Zum Bearbeiten ist voller Partner-Organisationszugriff erforderlich."
+      "requiresFullPartnerAccess": "Erfordert vollen Zugriff auf alle Organisationen des Partners. Wenden Sie sich an einen Partneradministrator mit Zugriff auf alle Organisationen.",
+      "partnerWideReadOnly": "Dieses Skript gilt für alle Ihre Organisationen. Zum Bearbeiten ist voller Zugriff auf alle Organisationen des Partners erforderlich."
     },
     "fields": {
       "name": "Skriptname",
@@ -1018,7 +1018,7 @@
       "targetOs": "Zielbetriebssystem",
       "defaultValue": "Standardwert",
       "options": "Optionen",
-      "timeoutSeconds": "Timeout (Sekunden)",
+      "timeoutSeconds": "Zeitlimit (Sekunden)",
       "runAs": "Ausführen als",
       "exitCode": "Exit-Code",
       "severity": "Schweregrad",
@@ -1044,7 +1044,7 @@
       "parameterName": "paramName",
       "defaultValue": "Standard",
       "options": "Option1, Option2, Option3",
-      "exitCode": "z.B. 1"
+      "exitCode": "z. B. 1"
     },
     "sections": {
       "content": "Skriptinhalt",
@@ -1053,11 +1053,11 @@
       "exitCodeSeverity": "Schweregrad des Exit-Codes"
     },
     "ai": {
-      "toggleTitle": "Breeze AI umschalten (⌘⇧I)",
+      "toggleTitle": "Breeze AI ein-/ausblenden (⌘⇧I)",
       "button": "Breeze AI"
     },
     "parameters": {
-      "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – verweisen Sie sie in Ihrem Skript als",
+      "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – referenzieren Sie sie in Ihrem Skript als",
       "emptyMiddle": "(PowerShell/Bash) oder",
       "emptySuffix": "(Python).",
       "sourceAriaLabel": "Quelle für Parameter {{index}}"
@@ -1067,8 +1067,8 @@
       "elevatedHint": "Verwendet sudo unter macOS/Linux, runas unter Windows."
     },
     "exitCodeSeverity": {
-      "emptyPrefix": "Ordnen Sie spezifische Exit-Codes den Schweregraden von Warnungen zu. Wenn ein unbeaufsichtigter Lauf (geplant, Automatisierung, Richtlinie oder durch eine Warnung ausgelöst) einen dieser Codes zurückgibt, wird eine Warnung mit dem konfigurierten Schweregrad ausgelöst; manuelle Läufe lösen nie eine aus. Ein späterer Lauf, der sauber endet, löst sie auf. Wählen Sie",
-      "suppressAlert": "Alarm unterdrücken",
+      "emptyPrefix": "Ordnen Sie spezifische Exit-Codes den Schweregraden von Warnungen zu. Wenn eine unbeaufsichtigte Ausführung (geplant, Automatisierung, Richtlinie oder durch eine Warnung ausgelöst) einen dieser Codes zurückgibt, wird eine Warnung mit dem konfigurierten Schweregrad ausgelöst; manuelle Ausführungen lösen nie eine aus. Eine spätere Ausführung, die sauber endet, setzt die Warnung auf „Gelöst“. Wählen Sie",
+      "suppressAlert": "Warnung unterdrücken",
       "emptySuffix": "um einen Code als informativ zu markieren (keine Warnung). Ein nicht aufgeführter Exit-Code ungleich null verwendet den nächstniedrigeren aufgeführten Schweregrad oder „Mittel“.",
       "suppressHint": "Warnung unterdrücken – Der Exit-Code wird als Information behandelt, es wird kein Vorfall ausgelöst."
     },
@@ -1106,7 +1106,7 @@
       "medium": "Mittel",
       "low": "Niedrig",
       "info": "Info",
-      "__suppress__": "Alarm unterdrücken"
+      "__suppress__": "Warnung unterdrücken"
     },
     "os": {
       "windows": "Windows",
@@ -1131,9 +1131,9 @@
     },
     "parameterBinding": {
       "variableLabel": "Variablenschlüssel",
-      "variablePlaceholder": "z.B. vendor_token",
+      "variablePlaceholder": "z. B. vendor_token",
       "fieldLabel": "Schlüssel des benutzerdefinierten Felds",
-      "fieldPlaceholder": "z.B. asset_tag",
+      "fieldPlaceholder": "z. B. asset_tag",
       "fieldHelp": "Geben Sie den Feldschlüssel ein, der unter Einstellungen → Benutzerdefinierte Felder angezeigt wird (Groß-/Kleinschreibung beachten). Lesen: Der aufgelöste Wert wird dem Skript als Umgebungsvariable BREEZE_PARAM_<KEY> (Parametername in Großbuchstaben mit Unterstrichen) und als Platzhalter {{paramName}} übergeben — es erscheint keine Eingabeaufforderung. Schreiben: Geben Sie ::breeze:custom-fields:: {\"key\": \"value\"} auf stdout aus, für ein Feld mit aktivierter Option „Skripte dürfen dieses Feld schreiben“. Ein Beispiel finden Sie unter „Benutzerdefinierte Felder lesen und schreiben“ unterhalb des Editors.",
       "fieldHelpAriaLabel": "Über die Bindung des benutzerdefinierten Gerätefelds",
       "builtinLabel": "Eigenschaft",
@@ -1156,10 +1156,10 @@
     "customFieldHelp": {
       "title": "Benutzerdefinierte Felder lesen und schreiben",
       "readLabel": "Lesen:",
-      "read": "Binden Sie einen Parameter an ein benutzerdefiniertes Feld (Quelle „Aus einem Gerätefeld“). Der Wert kommt als Umgebungsvariable an",
+      "read": "Binden Sie einen Parameter an ein benutzerdefiniertes Feld (Quelle „Aus einem benutzerdefinierten Gerätefeld“). Der Wert kommt an als Umgebungsvariable",
       "readPlaceholders": "und als Platzhalter",
       "writeLabel": "Schreiben:",
-      "write": "Geben Sie eine Zeile auf stdout in der Form aus",
+      "write": "Geben Sie auf stdout eine Zeile aus in der Form",
       "writeGate": "Für das Feld muss unter Einstellungen → Benutzerdefinierte Felder „Skripte dürfen dieses Feld schreiben“ aktiviert sein. Werte werden gegen den Feldtyp geprüft; abgelehnte Schlüssel erscheinen in den Ausführungsdetails.",
       "secretCaveat": "Der geschriebene Wert erscheint auch in der gespeicherten Skriptausgabe — schreiben Sie so niemals ein Geheimnis. Verwenden Sie stattdessen eine geheime Variable.",
       "insertExample": "Beispiel einfügen",
@@ -1255,20 +1255,20 @@
     "loading": "Tags werden geladen...",
     "title": "Skript-Tags",
     "summary": "{{tagCount}} Tags in {{scriptCount}} Skripten",
-    "description": "Verwalten Sie wiederverwendbare Etiketten",
+    "description": "Wiederverwendbare Tags verwalten",
     "sections": {
       "allTags": "Alle Tags",
       "addNew": "Neues Tag hinzufügen",
-      "bulkAssign": "Massenweise Zuweisung von Tags"
+      "bulkAssign": "Tags gesammelt zuweisen"
     },
     "empty": {
       "tags": "Keine Tags gefunden. Erstellen Sie unten eines.",
       "scripts": "Keine Skripte gefunden."
     },
-    "usedOn": "Wird für {{count}}-Skripte verwendet",
+    "usedOn": "In {{count}} Skripten verwendet",
     "actions": {
       "deleteTag": "Tag löschen",
-      "applyTags": "Wenden Sie Tags auf ausgewählte Skripte an"
+      "applyTags": "Tags auf ausgewählte Skripte anwenden"
     },
     "placeholders": {
       "tagName": "Tag-Name"
@@ -1313,8 +1313,8 @@
     "openProposal": "Vorschlag öffnen",
     "nameUnavailable": "Name nicht verfügbar",
     "approvalMethod": {
-      "supervised_self": "freigegeben von der Person, die es angefordert hat",
-      "four_eyes": "von einer zweiten Person freigegeben",
+      "supervised_self": "genehmigt von der Person, die es angefordert hat",
+      "four_eyes": "von einer zweiten Person genehmigt",
       "unattended_reviewer_gated": "unbeaufsichtigt nach einer KI-Prüfung ausgeführt",
       "direct_ui": "in der Konsole gespeichert",
       "automation": "von einer Automatisierung ausgeführt",
@@ -1354,7 +1354,7 @@
     },
     "deleteDialog": {
       "title": "Skript löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
+      "confirmPrefix": "Möchten Sie Folgendes wirklich löschen:",
       "confirmSuffix": "Diese Aktion kann nicht rückgängig gemacht werden."
     },
     "library": {
@@ -1428,7 +1428,7 @@
     "noDevices": "Keine kompatiblen Geräte",
     "devicesLoadFailed": "Geräte konnten nicht geladen werden",
     "deviceStatus": {
-      "offline": "nicht verbunden",
+      "offline": "offline",
       "maintenance": "Wartung"
     },
     "run": "Testlauf starten",
@@ -1469,10 +1469,10 @@
     "reviewed": "Geprüft",
     "editedSinceReview": "Seit der Prüfung bearbeitet",
     "notReviewed": "Nicht geprüft",
-    "notReviewedDetail": "KI-erstellt und von einer Person freigegeben, aber für diese Version wurde keine Modellprüfung durchgeführt.",
-    "provenanceTitle": "Nachweis",
+    "notReviewedDetail": "KI-erstellt und von einer Person genehmigt, aber für diese Version wurde keine Modellprüfung durchgeführt.",
+    "provenanceTitle": "Herkunft",
     "reviewSummary": "Zusammenfassung der Prüfung",
-    "approvedBy": "Freigegeben von",
+    "approvedBy": "Genehmigt von",
     "evidenceErased": "Prüfnachweis gelöscht"
   },
   "scriptProposalDetail": {

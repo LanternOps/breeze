@@ -26,12 +26,12 @@
       "applied": "Angewendet"
     },
     "startSkipped": {
-      "modeOff": "Der Design-Agent ist für diese Organisation deaktiviert.",
+      "modeOff": "Der Designer-Agent ist für diese Organisation deaktiviert.",
       "killSwitchOff": "KI-Agenten sind derzeit plattformweit deaktiviert.",
-      "agentDisabled": "Der Design-Agent ist für diese Organisation deaktiviert.",
-      "noEffectiveAgent": "Für diese Organisation ist kein Design-Agent konfiguriert.",
+      "agentDisabled": "Der Designer-Agent ist für diese Organisation deaktiviert.",
+      "noEffectiveAgent": "Für diese Organisation ist kein Designer-Agent konfiguriert.",
       "orgBudgetExceeded": "Das KI-Budget dieser Organisation ist für diesen Zeitraum aufgebraucht.",
-      "agentDailyBudgetExceeded": "Das Tagesbudget des Design-Agenten ist aufgebraucht.",
+      "agentDailyBudgetExceeded": "Das Tagesbudget des Designer-Agenten ist aufgebraucht.",
       "maxConcurrentDesignRuns": "Für diese Organisation läuft bereits ein Flottendesign-Lauf.",
       "designRate": "Diese Organisation hat ihr aktuelles Limit für Flottendesign-Läufe erreicht.",
       "duplicate": "Ein passender Flottendesign-Lauf wurde bereits angefordert.",
@@ -77,7 +77,7 @@
     "retired": "Was nicht übernommen wird",
     "automation": "Automatisierung",
     "legacy": "Bestand an Altskripten",
-    "baseline": "Ausgangswerte und Vorboten",
+    "baseline": "Baseline und Vorboten",
     "unsure": "Wo sich der Designer unsicher ist"
   },
   "items": {
@@ -116,13 +116,13 @@
     "nothingSelected": "Wählen Sie mindestens ein Element zum Anwenden aus.",
     "creates": "Erstellt",
     "createsScripts": "Erstellt Skripte",
-    "scriptRenamed": "ein Skript mit diesem Namen existiert bereits — das neue erhält eine nummerierte Erweiterung",
-    "scriptsNote": "Wird in der Skriptbibliothek dieser Organisation erstellt und mit „fleet-design\" markiert. Nichts wird ausgeführt, bis es jemand startet; ein Rollback entfernt die Markierung und behält das Skript.",
+    "scriptRenamed": "ein Skript mit diesem Namen existiert bereits — das neue erhält eine angehängte Nummer",
+    "scriptsNote": "Wird in der Skriptbibliothek dieser Organisation erstellt und mit dem Tag „fleet-design“ versehen. Nichts wird ausgeführt, bis es jemand startet; ein Rollback entfernt das Tag und behält das Skript.",
     "watchCount_one": "{{count}} Überwachung",
     "watchCount_other": "{{count}} Überwachungen",
     "ruleCount_one": "{{count}} Regel",
     "ruleCount_other": "{{count}} Regeln",
-    "retires": "Entfernt",
+    "retires": "Legt still",
     "displaces": "Verdrängt",
     "displacesCount": "{{count}} Geräte",
     "acceptDisplacement": "Verdrängung akzeptieren",
@@ -159,7 +159,7 @@
     "genericRollback": "Dieses Flottendesign konnte nicht zurückgesetzt werden.",
     "blocked": "Dieses Design kann noch nicht angewendet werden — beheben Sie die blockierenden Punkte und versuchen Sie es erneut.",
     "site_restricted": "Standortbeschränkte Konten können ein Flottendesign weder anwenden noch zurücksetzen.",
-    "no_designer_agent": "Für diese Organisation ist kein Design-Agent konfiguriert.",
+    "no_designer_agent": "Für diese Organisation ist kein Designer-Agent konfiguriert.",
     "not_found": "Dieses Flottendesign wurde nicht gefunden.",
     "scripts_write_required": "Zum Erstellen von Skripten wird die Schreibberechtigung für Skripte benötigt. Heben Sie die Auswahl der vorgeschlagenen Skripte auf oder wenden Sie sich an einen Administrator."
   },
@@ -227,6 +227,6 @@
     "logs": "Ereignisprotokolle",
     "counts": "Aktivitätszahlen",
     "precursors": "Frühwarnindikatoren",
-    "drift": "Abweichungen vom genehmigten Entwurf"
+    "drift": "Abweichungen vom genehmigten Design"
   }
 }

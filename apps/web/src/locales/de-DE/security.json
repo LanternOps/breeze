@@ -3,15 +3,15 @@
     "tiers": {
       "tier1": {
         "label": "Stufe 1 — Lesen",
-        "description": "Reine Lesevorgänge, die automatisch und ohne Freigabe oder Protokollierung ausgeführt werden."
+        "description": "Reine Lesevorgänge, die automatisch und ohne Genehmigung oder Protokollierung ausgeführt werden."
       },
       "tier2": {
         "label": "Stufe 2 — Handelt und protokolliert",
-        "description": "Änderungen mit geringem Risiko und überwachte Lesevorgänge, die immer im Audit-Protokoll erfasst werden. Reine Lesevorgänge laufen in jedem Freigabemodus automatisch; Änderungen laufen automatisch, außer bei Freigabe pro Schritt, die eine kurze Bestätigung verlangt."
+        "description": "Änderungen mit geringem Risiko und überwachte Lesevorgänge, die immer im Audit-Protokoll erfasst werden. Reine Lesevorgänge laufen in jedem Genehmigungsmodus automatisch; Änderungen laufen automatisch, außer bei Genehmigung pro Schritt, die eine kurze Bestätigung verlangt."
       },
       "tier3": {
         "label": "Stufe 3 — Fragt zuerst",
-        "description": "Zerstörerische oder verändernde Vorgänge, die vor der Ausführung eine ausdrückliche Freigabe durch einen Benutzer erfordern."
+        "description": "Zerstörerische oder verändernde Vorgänge, die vor der Ausführung eine ausdrückliche Genehmigung durch einen Benutzer erfordern."
       },
       "tier4": {
         "label": "Stufe 4 — Blockiert",
@@ -31,7 +31,7 @@
       "fleet": "Flottenbetrieb",
       "backup": "Sicherung und Wiederherstellung",
       "monitoring": "Überwachung und Analyse",
-      "remote": "Fernzugriff und Fernsteuerung",
+      "remote": "Remotezugriff und Remotesteuerung",
       "integrations": "Integrationen",
       "ticketing": "Ticketing",
       "billing": "Abrechnung",
@@ -41,7 +41,7 @@
     "errors": {
       "device_offline": "Das Gerät ist offline.",
       "agent_update_required": "Der Agent auf dem Gerät muss zuerst aktualisiert werden.",
-      "approval_required": "Diese Aktion erfordert eine Freigabe.",
+      "approval_required": "Diese Aktion erfordert eine Genehmigung.",
       "rate_limited": "Das Ratenlimit wurde erreicht.",
       "invalid_input": "Die Eingabe war ungültig.",
       "not_found": "Nicht gefunden.",
@@ -55,17 +55,17 @@
   "aiRiskAiRiskDashboard": {
     "aiRiskEngine": "KI-Governance",
     "analytics": "Analysen",
-    "approvals": "Zulassungen",
+    "approvals": "Genehmigungen",
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
     "failedToLoadToolExecutions": "Tool-Ausführungen konnten nicht geladen werden",
     "guardrails": "Leitplanken",
-    "rateLimits": "Ratenbeschränkungen",
+    "rateLimits": "Ratenlimits",
     "refresh": "Aktualisieren",
     "securityEventsCouldNotBeLoadedDenialData": "Sicherheitsereignisse konnten nicht geladen werden. Die Ablehnungsdaten sind möglicherweise unvollständig.",
     "tabs": "Tabs",
-    "toolExecutionGuardrailsApprovalHistoryAndAnalytics": "Richtlinien zur Toolausführung, Genehmigungsverlauf und Analysen",
+    "toolExecutionGuardrailsApprovalHistoryAndAnalytics": "Leitplanken für Tool-Ausführungen, Genehmigungsverlauf und Analysen",
     "updated": "Aktualisiert {{time}}",
     "value24h": "24h",
     "value30d": "30d",
@@ -97,7 +97,7 @@
     "description": "So findet Breeze AI Tools über die Tool-Suche und wie seine Tool-Aufrufe enden.",
     "turns": "Dialogrunden",
     "searches": "Tool-Suchen",
-    "searchesPerTurn": "Suchen pro Durchlauf",
+    "searchesPerTurn": "Suchen pro Dialogrunde",
     "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
     "emptySearchRate": "Suchen ohne Treffer",
     "perTool": "Aufrufe nach Tool",
@@ -130,7 +130,7 @@
     "all2": "Alle",
     "approved": "Genehmigt",
     "error": "Fehler",
-    "exec": "Geschäftsführer: {{duration}}ms",
+    "exec": "Ausführung: {{duration}}ms",
     "noTier3ToolExecutionsFound": "Keine genehmigungspflichtigen Aktionen in diesem Zeitraum unter den Tool-Aufrufen und Anfragen, die Sie sehen können.",
     "linkedMissing": "Der geöffnete Eintrag steht nicht in dieser Liste. Er ist möglicherweise älter als die gezeigten Einträge oder gehört zu einer anderen Organisation.",
     "pending": "Ausstehend",
@@ -157,26 +157,26 @@
     "tempPasswordShownOnce": "Jetzt speichern — es wird nicht erneut angezeigt. Der Benutzer muss es bei der nächsten Anmeldung ändern.",
     "tempPasswordTitle": "Temporäres Passwort",
     "tier3ApprovalHistory": "Aktionen, die eine Genehmigung brauchen",
-    "toolInput": "Werkzeugeingabe",
-    "wait": "Warten Sie: {{duration}}"
+    "toolInput": "Tool-Eingabe",
+    "wait": "Wartezeit: {{duration}}"
   },
   "aiRiskRateLimitStatus": {
     "defaultLimit": "(Standard {{limit}})",
     "failedToLoad": "Die geltenden Ratenlimits konnten nicht geladen werden. Versuchen Sie es später erneut.",
-    "filterRateLimits": "Filterratengrenzen...",
-    "limit": "Begrenzen",
+    "filterRateLimits": "Ratenlimits filtern...",
+    "limit": "Limit",
     "multiplierApplied": "Die Limits enthalten einen Multiplikator für Tool-Ratenlimits von {{multiplier}}×, festgelegt in den KI-Budgeteinstellungen.",
     "noRateLimitsMatchYourSearch": "Zu Ihrer Suche passen keine Ratenlimits.",
-    "permission": "Erlaubnis",
-    "rateLimitConfiguration": "Ratenbegrenzungskonfiguration",
-    "requestCount": "{{count}} erf",
+    "permission": "Berechtigung",
+    "rateLimitConfiguration": "Ratenlimit-Konfiguration",
+    "requestCount": "{{count}} Anfr.",
     "ruleCount": "{{count}} Regeln",
-    "ruleCount_one": "{{count}}-Regel",
+    "ruleCount_one": "{{count}} Regel",
     "ruleCount_other": "{{count}} Regeln",
     "t": "T{{tier}}",
     "tier": "Stufe",
     "tool": "Tool",
-    "window": "Fenster"
+    "window": "Zeitfenster"
   },
   "aiRiskRejectionDenialLog": {
     "all2": "Alle",
@@ -190,20 +190,20 @@
     "rejected": "Abgelehnt",
     "rejectionsAndDenials": "Abgelehnt und blockiert",
     "stopped": "Gestoppt",
-    "search": "Werkzeug, Fehler oder Unterhaltung suchen",
-    "searchNewest": "Neueste Einträge nach Werkzeug, Fehler oder Unterhaltung durchsuchen",
+    "search": "Tool, Fehler oder Unterhaltung suchen",
+    "searchNewest": "Neueste Einträge nach Tool, Fehler oder Unterhaltung durchsuchen",
     "session": "Sitzung",
     "status": "Status",
     "timestamp": "Zeitstempel",
     "tool": "Tool"
   },
   "aiRiskTierOverviewMatrix": {
-    "filterTools": "Filterwerkzeuge...",
+    "filterTools": "Tools filtern...",
     "guardrailTierMatrix": "Leitplanken-Stufenmatrix",
     "tier": "Stufe {{tier}}",
-    "toolCount": "{{count}} Werkzeuge",
-    "toolCount_one": "{{count}} Werkzeug",
-    "toolCount_other": "{{count}} Werkzeuge"
+    "toolCount": "{{count}} Tools",
+    "toolCount_one": "{{count}} Tool",
+    "toolCount_other": "{{count}} Tools"
   },
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Durchschnittliche Dauer nach Tool (ms)",
@@ -213,16 +213,16 @@
     "noDurationDataAvailable": "Keine Daten zur Dauer verfügbar",
     "noToolExecutionsInThisTimePeriod": "Keine Tool-Ausführungen in diesem Zeitraum.",
     "statusDistribution": "Statusverteilung",
-    "toolExecutionAnalytics": "Analyse der Werkzeugausführung"
+    "toolExecutionAnalytics": "Analyse der Tool-Ausführungen"
   },
   "securityAdminAuditPage": {
-    "adminAccountAudit": "Prüfung des Administratorkontos",
+    "adminAccountAudit": "Prüfung der Administratorkonten",
     "administrators": "Administratoren",
     "allAccounts": "Alle Konten",
     "namesNotSent": "Name nicht gesendet",
     "noAdministrators": "Dieses Gerät hat keine Administratoren",
     "numberUnknown": "Anzahl der Administratoren unbekannt",
-    "leftOut": "Der Audit umfasst dieses Gerät nicht. Geräte, die nicht mehr verwaltet werden, bleiben außen vor.",
+    "leftOut": "Das Audit umfasst dieses Gerät nicht. Geräte, die nicht mehr verwaltet werden, bleiben außen vor.",
     "moreThanTwo": "Mehr als 2 Administratoren",
     "days_one": "{{countLabel}} Tag",
     "days_other": "{{countLabel}} Tage",
@@ -251,8 +251,8 @@
     "totalDevices": "Gesamtzahl der Geräte",
     "type": "Typ",
     "username": "Benutzername",
-    "weakPassword": "Kennwort älter als 180 Tage",
-    "weakPasswords": "Kennwörter älter als 180 Tage",
+    "weakPassword": "Passwort älter als 180 Tage",
+    "weakPasswords": "Passwörter älter als 180 Tage",
     "windows": "Windows",
     "withIssues": "Mit Problemen",
     "yes": "Ja",
@@ -293,10 +293,10 @@
   "securityDeviceSecurityStatus": {
     "agentDefinitions": "Agent/Definitionen",
     "definitionsUpdated": "Definitionen aktualisiert {{time}}",
-    "detectedAV": "AV erkannt",
+    "detectedAV": "Erkannte AV-Software",
     "deviceSecurityStatus": "Gerätesicherheitsstatus",
     "disabled": "Deaktiviert",
-    "diskEncryption": "Festplattenverschlüsselung",
+    "diskEncryption": "Datenträgerverschlüsselung",
     "enabled": "Aktiviert",
     "firewall": "Firewall",
     "guardianGatekeeper": "Schutz (Gatekeeper)",
@@ -307,11 +307,11 @@
     "policyEnforced": "Richtlinie durchgesetzt",
     "quickScan": "Schnellscan",
     "realTimeProtection": "Echtzeitschutz",
-    "reviewThreats": "Überprüfen Sie Bedrohungen",
+    "reviewThreats": "Bedrohungen prüfen",
     "running": "Wird ausgeführt",
     "threatsDetectedCount": "{{count}} Bedrohungen",
     "unknownProvider": "Unbekannter Anbieter",
-    "unknownVendor": "Unbekannter Anbieter",
+    "unknownVendor": "Unbekannter Hersteller",
     "unknown": "Unbekannt"
   },
   "securityDeviceList": {
@@ -321,7 +321,7 @@
     "totalsFailed": "Die Gesamtzahlen konnten nicht geladen werden."
   },
   "securityEdrPage": {
-    "endpointDetectionAndAmpResponse": "Endpunkterkennung und -reaktion",
+    "endpointDetectionAndAmpResponse": "Endpoint-Erkennung und -Reaktion",
     "connectProvider": "{{provider}} verbinden",
     "notConnectedTitle": "{{provider}} ist nicht verbunden",
     "notConnectedDescription": "Verbinden Sie {{provider}} unter Integrationen, um die Erkennungen hier zu sehen.",
@@ -393,7 +393,7 @@
   },
   "edrFindings": {
     "title": "Titel",
-    "finding": "Fund",
+    "finding": "Befund",
     "detections": "Erkennungen",
     "classification": "Klassifizierung",
     "process": "Prozess",
@@ -402,13 +402,13 @@
     "providerId": "ID beim Anbieter",
     "description": "Beschreibung",
     "recommendation": "Empfehlung",
-    "gone": "Dieser Fund ist nicht mehr in der Liste. Unten steht, was zuletzt darüber gelesen wurde.",
-    "loadFailed": "Der Fund konnte nicht geladen werden",
+    "gone": "Dieser Befund ist nicht mehr in der Liste. Unten steht, was zuletzt darüber gelesen wurde.",
+    "loadFailed": "Der Befund konnte nicht geladen werden",
     "threatsLoadFailed": "Die Bedrohungen konnten nicht geladen werden",
     "incidentsLoadFailed": "Die Vorfälle konnten nicht geladen werden",
-    "notFoundTitle": "Dieser Fund ist nicht in der Liste",
+    "notFoundTitle": "Dieser Befund ist nicht in der Liste",
     "notFoundDescription": "Der Filter schließt ihn aus, der Anbieter meldet ihn nicht mehr, oder die Liste ist zu lang, um sie zu durchsuchen.",
-    "incidentUnsure": "Ein Vorfall nennt diese Anbieter-ID, kann aber einen anderen Fund betreffen",
+    "incidentUnsure": "Ein Vorfall nennt diese Anbieter-ID, kann aber einen anderen Befund betreffen",
     "openOnly": "Geschlossene Erkennungen werden ausgelassen. Wählen Sie einen Status, um sie zu sehen.",
     "noneOpen": "Keine offenen Erkennungen.",
     "detectionCount_one": "{{count}} Erkennung",
@@ -423,7 +423,7 @@
     "quarantineRequested_other": "Quarantäne für {{count}} Bedrohungen bei SentinelOne angefordert",
     "quarantineRequestedSome": "Quarantäne für {{done}} von {{total}} Bedrohungen angefordert",
     "refused": {
-      "nested": "Bedingungen für Funde können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+      "nested": "Bedingungen für Befunde können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "notHere": "Diese Liste kann danach nicht gefiltert werden"
     }
   },
@@ -433,9 +433,9 @@
     "providerDenied": "Sie haben keinen Zugriff auf den Status von {{provider}}.",
     "coverageFailed": "Die Abdeckung der Sicherheitsagenten konnte nicht geladen werden.",
     "coverageDenied": "Sie haben keinen Zugriff auf die Abdeckung der Sicherheitsagenten.",
-    "endpointDetectionAndAmpResponse": "Endpunkterkennung und -reaktion",
-    "huntressAgents": "Huntress-Agents",
-    "huntressOpenIncidents": "Offene Zwischenfälle bei Huntress",
+    "endpointDetectionAndAmpResponse": "Endpoint-Erkennung und -Reaktion",
+    "huntressAgents": "Huntress-Agenten",
+    "huntressOpenIncidents": "Offene Vorfälle bei Huntress",
     "loadingEDRPosture": "EDR-Sicherheitsstatus wird geladen...",
     "sentineloneActiveThreats": "Aktive SentinelOne-Bedrohungen",
     "sentineloneAgents": "SentinelOne-Agenten",
@@ -451,7 +451,7 @@
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
-    "diskEncryptionAcrossAllDevices": "Festplattenverschlüsselung auf allen Geräten",
+    "diskEncryptionAcrossAllDevices": "Datenträgerverschlüsselung auf allen Geräten",
     "encrypted": "Verschlüsselt",
     "encryptionStatus": "Verschlüsselungsstatus",
     "escrowed": "Hinterlegt",
@@ -460,10 +460,10 @@
     "fullyDecrypted": "Vollständig entschlüsselt",
     "encryptionInProgress": "Wird verschlüsselt",
     "decryptionInProgress": "Wird entschlüsselt",
-    "encryptionPaused": "Verschlüsselung angehalten",
-    "decryptionPaused": "Entschlüsselung angehalten",
+    "encryptionPaused": "Verschlüsselung pausiert",
+    "decryptionPaused": "Entschlüsselung pausiert",
     "wipeInProgress": "Vollständig verschlüsselt, freier Speicher wird gelöscht",
-    "wipePaused": "Vollständig verschlüsselt, Löschen des freien Speichers angehalten",
+    "wipePaused": "Vollständig verschlüsselt, Löschen des freien Speichers pausiert",
     "keyEscrowed": "Schlüssel hinterlegt",
     "keyMissing": "Schlüssel fehlt",
     "linux": "Linux",
@@ -519,7 +519,7 @@
     "compliance": "Compliance",
     "compliant": "Konform",
     "current": "Aktuell",
-    "fail": "Scheitern",
+    "fail": "Nicht bestanden",
     "failingDevices_one": "{{countLabel}} Gerät",
     "failingDevices_other": "{{countLabel}} Geräte",
     "linux": "Linux",
@@ -527,7 +527,7 @@
     "macos": "macOS",
     "noDevicesFound": "Keine Geräte gefunden.",
     "nonCompliant": "Nicht konform",
-    "pass": "Pass",
+    "pass": "Bestanden",
     "passwordComplianceAcrossAllDevices": "Passwort-Compliance auf allen Geräten",
     "passwordPolicy": "Passwortrichtlinie",
     "required": "Erforderlich",
@@ -537,7 +537,7 @@
     "ruleComplexity": "Komplexität erforderlich",
     "ruleMaxAge": "Höchstalter (90 Tage)",
     "ruleLockout": "Kontosperrung (5 Versuche)",
-    "ruleHistory": "Kennwortverlauf (5)",
+    "ruleHistory": "Passwortverlauf (5)",
     "valueEnabled": "Ein",
     "valueDisabled": "Aus",
     "valueNeverExpires": "Läuft nie ab",
@@ -571,7 +571,7 @@
     "firewall": "Firewall",
     "hideSteps": "Schritte ausblenden",
     "impact": "Auswirkungen: {{value}}",
-    "markComplete": "Als abgeschlossen markieren",
+    "markComplete": "Als erledigt markieren",
     "reopen": "Wieder öffnen",
     "reopenDone": "„{{title}}“ ist für {{org}} wieder offen.",
     "reopensOnReading": "Eine erledigte Empfehlung wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt. Eine verworfene bleibt verworfen, bis Sie sie wieder öffnen.",
@@ -593,7 +593,7 @@
       "firewallOff": "Geräte mit derzeit ausgeschalteter Firewall",
       "unencrypted": "Derzeit unverschlüsselte Geräte",
       "partlyEncrypted": "Derzeit teilweise verschlüsselte Geräte",
-      "passwordsNonCompliant": "Geräte, die die Kennwortrichtlinie derzeit nicht erfüllen",
+      "passwordsNonCompliant": "Geräte, die die Passwortrichtlinie derzeit nicht erfüllen",
       "manyAdmins": "Geräte mit derzeit mehr als 2 Administratoren",
       "adminAccounts": "Administratorkonten",
       "defaultAccounts": "Standard-Administratorkonten",
@@ -606,18 +606,18 @@
     "prioritizedRemediationGuidance": "Priorisierte Anleitung zur Behebung",
     "securityRecommendations": "Sicherheitsempfehlungen",
     "total": "Insgesamt",
-    "vulnMgmt": "Vuln. Mgmt",
+    "vulnMgmt": "Schwachstellen",
     "priorityFilterLabel": "Priorität",
     "categoryFilterLabel": "Kategorie",
     "statusFilterLabel": "Bearbeitungsstatus",
-    "remediationSteps_one": "{{count}} Abhilfeschritt",
-    "remediationSteps_other": "{{count}} Abhilfeschritte",
+    "remediationSteps_one": "{{count}} Behebungsschritt",
+    "remediationSteps_other": "{{count}} Behebungsschritte",
     "noData": "Keine Daten: {{value}}",
     "noDataByCategory": "Geräte ohne Daten nach Kategorie: {{list}}",
     "noDataDevices": "Geräte ohne Daten"
   },
   "securityRecoveryKeysPanel": {
-    "aNewBitLockerRecoveryPasswordWillBe": "Es wird ein neues BitLocker-Wiederherstellungskennwort generiert und hinterlegt; Der alte wird entfernt, nachdem der neue Schlüssel angebracht wurde.",
+    "aNewBitLockerRecoveryPasswordWillBe": "Es wird ein neues BitLocker-Wiederherstellungskennwort generiert und hinterlegt; das alte wird entfernt, sobald der neue Schlüssel eingerichtet ist.",
     "accessRevealed": "hat den Schlüssel angezeigt",
     "bitlocker": "BitLocker",
     "cancel": "Abbrechen",
@@ -629,29 +629,29 @@
     "failedToQueueKeyRotation": "Schlüsselrotation konnte nicht in die Warteschlange gestellt werden",
     "failedToRevealRecoveryKey": "Der Wiederherstellungsschlüssel konnte nicht angezeigt werden",
     "filevault": "FileVault",
-    "filevaultKeysCanOnlyBeCapturedBy": "FileVault-Schlüssel können nur durch Schlüsselrotation erfasst werden – verwenden Sie „Schlüssel rotieren“ mit den Anmeldeinformationen eines FileVault-Benutzers.",
+    "filevaultKeysCanOnlyBeCapturedBy": " FileVault-Schlüssel können nur durch Schlüsselrotation erfasst werden – verwenden Sie „Schlüssel rotieren“ mit den Anmeldedaten eines FileVault-Benutzers.",
     "filevaultUsername": "FileVault-Benutzername",
     "keyCollectionQueued": "Schlüsselerfassung in die Warteschlange gestellt",
     "keyRotationQueuedTheNewKeyWill": "Schlüsselrotation in Warteschlange – der neue Schlüssel wird hinterlegt, wenn der Agent ihn abschließt",
-    "macosOnlyRevealsTheFileVaultPersonalRecovery": "macOS gibt den persönlichen FileVault-Wiederherstellungsschlüssel nur dann preis, wenn er rotiert wird, und die Rotation muss von einem FileVault-aktivierten Benutzer (oder dem aktuellen Wiederherstellungsschlüssel) autorisiert werden. Anmeldeinformationen werden nur einmal verwendet und nicht gespeichert.",
+    "macosOnlyRevealsTheFileVaultPersonalRecovery": "macOS gibt den persönlichen FileVault-Wiederherstellungsschlüssel nur dann preis, wenn er rotiert wird, und die Rotation muss von einem für FileVault aktivierten Benutzer (oder mit dem aktuellen Wiederherstellungsschlüssel) autorisiert werden. Anmeldedaten werden nur einmal verwendet und nicht gespeichert.",
     "noRecoveryKeysEscrowed": "Keine hinterlegten Wiederherstellungsschlüssel.",
     "loadFailed": "Die Wiederherstellungsschlüssel konnten nicht geladen werden",
     "refreshFailed": "Die Wiederherstellungsschlüssel konnten nicht erneut gelesen werden. Die Liste und die letzten Zugriffe unten sind möglicherweise veraltet.",
     "or": "– oder –",
     "password": "Passwort",
-    "recentAccess": "Aktueller Zugriff",
-    "recoveryKeyEscrowIsNotSupportedOn": "Die Hinterlegung von Wiederherstellungsschlüsseln wird unter Linux nicht unterstützt.",
+    "recentAccess": "Letzte Zugriffe",
+    "recoveryKeyEscrowIsNotSupportedOn": " Das Hinterlegen von Wiederherstellungsschlüsseln wird unter Linux nicht unterstützt.",
     "recoveryKeys": "Wiederherstellungsschlüssel",
     "reveal": "Anzeigen",
     "rotate": "Rotieren",
     "rotateKey": "Schlüssel rotieren",
     "rotateNeedsEscrowedKey": "Rotieren geht erst, wenn hier ein aktiver Wiederherstellungsschlüssel dieses Geräts hinterlegt ist. Nutzen Sie zuerst „Jetzt erfassen“.",
-    "rotateNeedsCredentials": "Geben Sie den FileVault-Benutzernamen und das Kennwort oder den aktuellen Wiederherstellungsschlüssel ein.",
+    "rotateNeedsCredentials": "Geben Sie den FileVault-Benutzernamen und das Passwort oder den aktuellen Wiederherstellungsschlüssel ein.",
     "rotateRecoveryKey": "Wiederherstellungsschlüssel rotieren",
-    "rotateVolume": "Laufwerk",
+    "rotateVolume": "Volume",
     "statusActive": "Aktiv",
     "statusSuperseded": "Ersetzt",
-    "thisAccessHasBeenRecordedInThe": "Dieser Zugriff wurde im Audit Trail aufgezeichnet."
+    "thisAccessHasBeenRecordedInThe": "Dieser Zugriff wurde im Audit-Protokoll aufgezeichnet."
   },
   "securityS1ThreatList": {
     "disconnectedIntegration": "Getrennte Integration",
@@ -681,15 +681,15 @@
     "category": "Kategorie",
     "devicesAudited": "Geprüfte Geräte",
     "grade": "Note",
-    "overallScore": "Gesamtpunktzahl",
+    "overallScore": "Gesamtbewertung",
     "score": "Punktzahl",
-    "scoreBreakdownByCategory": "Aufschlüsselung der Punktzahl nach Kategorie",
+    "scoreBreakdownByCategory": "Aufschlüsselung der Bewertung nach Kategorie",
     "securityScore": "Sicherheitsbewertung",
     "status": "Status",
-    "unableToLoadScoreData": "Punktedaten können nicht geladen werden.",
+    "unableToLoadScoreData": "Bewertungsdaten können nicht geladen werden.",
     "notMeasuredTitle": "Noch kein Gerät wurde gemessen",
     "notMeasuredDescription": "Die Bewertung erscheint, sobald ein Gerät seine Sicherheitsdaten gesendet hat.",
-    "weight": "Gewicht",
+    "weight": "Gewichtung",
     "weighted": "Gewichtet",
     "noData_one": "{{countLabel}} Gerät hat keine Daten gesendet",
     "noData_other": "{{countLabel}} Geräte haben keine Daten gesendet"
@@ -698,7 +698,7 @@
     "acrossAllAssets": "Über alle Assets hinweg",
     "actionsPrioritized_one": "{{countLabel}} Aktion priorisiert",
     "actionsPrioritized_other": "{{countLabel}} Aktionen priorisiert",
-    "adminAccountAudit": "Prüfung des Administratorkontos",
+    "adminAccountAudit": "Prüfung der Administratorkonten",
     "antivirusCoverage": "Antiviren-Abdeckung",
     "critical": "Kritisch",
     "dataUnavailable": "Daten nicht verfügbar",
@@ -708,20 +708,20 @@
     "devicesReviewed_other": "{{countLabel}} Geräte überprüft",
     "devicesTracked": "{{count}} Geräte verfolgt",
     "disabled": "Deaktiviert",
-    "diskProtection": "Festplattenschutz",
+    "diskProtection": "Datenträgerschutz",
     "elevated": "Erhöht",
     "enabled": "Aktiviert",
     "encryptionStatus": "Verschlüsselungsstatus",
     "encryptedShare": "{{percent}} % verschlüsselt",
     "firewallStatus": "Firewall-Status",
-    "goToDevices": "Gehen Sie zu Geräte",
+    "goToDevices": "Zu den Geräten",
     "high": "Hoch",
     "highRisk": "Hohes Risiko",
     "low": "Niedrig",
     "medium": "Mittel",
-    "moreDevices": "+{{count}} mehr",
+    "moreDevices": "+{{count}} weitere",
     "networkDefense": "Netzwerkverteidigung",
-    "noDevicesReportingYet": "Es wurden noch keine Geräte gemeldet",
+    "noDevicesReportingYet": "Noch kein Gerät meldet Daten",
     "noRecommendationsRightNowKeepMonitoringFor": "Im Moment keine Empfehlungen. Halten Sie Ausschau nach neuen Leitlinien.",
     "noWeakAdminAccountsDetected": "Es wurden keine schwachen Administratorkonten erkannt.",
     "openItems_one": "{{countLabel}} offener Punkt",
@@ -736,13 +736,13 @@
     "refresh": "Aktualisieren",
     "remediationGuidance": "Anleitung zur Behebung",
     "retry": "Erneut versuchen",
-    "scoreMovementOverTime": "Score-Bewegung im Laufe der Zeit",
+    "scoreMovementOverTime": "Entwicklung der Bewertung im Zeitverlauf",
     "security": "Sicherheit",
     "securityDataCouldNotBeLoaded": "Sicherheitsdaten konnten nicht geladen werden. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
-    "securityPostureAppearsOnceDevicesReport": "Der Sicherheitsstatus wird hier angezeigt, sobald Geräte registriert sind und mit der Berichterstellung beginnen.",
+    "securityPostureAppearsOnceDevicesReport": "Der Sicherheitsstatus wird hier angezeigt, sobald Geräte registriert sind und Daten melden.",
     "securityRecommendations": "Sicherheitsempfehlungen",
     "securityScore": "Sicherheitsbewertung",
-    "securityScoreTrend": "Trend zur Sicherheitsbewertung",
+    "securityScoreTrend": "Trend der Sicherheitsbewertung",
     "someSecurityDataCouldNotBeLoaded": "Einige Sicherheitsdaten konnten nicht geladen werden. Die angezeigten Werte sind möglicherweise unvollständig.",
     "strong": "Stark",
     "trackProtectionCoverageVulnerabilitiesAndPolicyCompliance": "Verfolgen Sie Schutzabdeckung, Schwachstellen und Richtlinieneinhaltung.",
@@ -751,7 +751,7 @@
     "updated": "Aktualisiert {{time}}",
     "viewDetails": "Details anzeigen",
     "vulnerabilities": "Schwachstellen",
-    "weakAdmins": "Kennwörter älter als 180 Tage",
+    "weakAdmins": "Passwörter älter als 180 Tage",
     "accessDeniedMessage": "Sie haben keine Berechtigung, die Sicherheitsdaten dieser Organisation anzuzeigen.",
     "someSecurityDataPermissionDenied": "Einige Sicherheitsdaten sind für Sie nicht sichtbar. Wenden Sie sich an einen Administrator, wenn Sie Zugriff benötigen.",
     "unknown": "Unbekannt",
@@ -784,13 +784,13 @@
     "allOrganizations": "Alle Organisationen",
     "autoQuarantine": "Automatische Quarantäne",
     "behavioralMonitoring": "Verhaltensüberwachung",
-    "blockUntrustedUSBDevices": "Blockieren Sie nicht vertrauenswürdige USB Geräte",
-    "cloudThreatLookup": "Suche nach Cloud-Bedrohungen",
+    "blockUntrustedUSBDevices": "Nicht vertrauenswürdige USB-Geräte blockieren",
+    "cloudThreatLookup": "Bedrohungsabgleich in der Cloud",
     "cron": "Cron:",
     "dayOfMonth": "Tag des Monats",
     "dayOfWeek": "Wochentag",
     "description": "Beschreibung",
-    "detectSuspiciousProcessBehaviorAndScripts": "Erkennen Sie verdächtiges Prozessverhalten und verdächtige Skripte.",
+    "detectSuspiciousProcessBehaviorAndScripts": "Verdächtiges Prozessverhalten und verdächtige Skripte erkennen.",
     "disabled": "Deaktiviert",
     "enabled": "Aktiviert",
     "exclusions": "Ausschlüsse",
@@ -800,28 +800,28 @@
     "hour": "Stunde",
     "minute": "Minute",
     "mon": "Mo",
-    "moveThreatsToQuarantineImmediately": "Verschieben Sie Bedrohungen sofort in die Quarantäne.",
+    "moveThreatsToQuarantineImmediately": "Bedrohungen sofort in die Quarantäne verschieben.",
     "notifyUserOnDetection": "Benutzer bei Erkennung benachrichtigen",
     "partnerWideTemplate": "(partnerweite Vorlage)",
     "policyName": "Richtlinienname",
-    "preventUnknownRemovableMedia": "Verhindern Sie unbekannte Wechselmedien.",
+    "preventUnknownRemovableMedia": "Unbekannte Wechselmedien verhindern.",
     "realTimeFileMonitoring": "Dateiüberwachung in Echtzeit",
     "realTimeProtection": "Echtzeitschutz",
     "sat": "Sa",
     "savePolicy": "Richtlinie speichern",
     "saving": "Wird gespeichert...",
-    "scanNewAndModifiedFilesContinuously": "Scannen Sie kontinuierlich neue und geänderte Dateien.",
+    "scanNewAndModifiedFilesContinuously": "Neue und geänderte Dateien kontinuierlich scannen.",
     "scheduledScans": "Geplante Scans",
     "scope": "Umfang",
     "securityPolicyEditor": "Sicherheitsrichtlinien-Editor",
-    "sendDeviceNotificationsWhenThreatsAreFound": "Senden Sie Gerätebenachrichtigungen, wenn Bedrohungen gefunden werden.",
-    "skipTrustedLocationsDuringScans": "Überspringen Sie vertrauenswürdige Speicherorte bei Scans.",
+    "sendDeviceNotificationsWhenThreatsAreFound": "Gerätebenachrichtigungen senden, wenn Bedrohungen gefunden werden.",
+    "skipTrustedLocationsDuringScans": "Vertrauenswürdige Speicherorte bei Scans überspringen.",
     "sun": "So",
     "thisOrganizationOnly": "Nur diese Organisation",
     "thu": "Do",
     "tue": "Di",
     "tuneProtectionSettingsForDeviceGroups": "Passen Sie die Schutzeinstellungen für Gerätegruppen an.",
-    "useCloudReputationForNewIndicators": "Nutzen Sie die Cloud-Reputation für neue Indikatoren.",
+    "useCloudReputationForNewIndicators": "Cloud-Reputation für neue Indikatoren verwenden.",
     "wed": "Mi"
   },
   "securitySecurityScanManager": {
@@ -862,7 +862,7 @@
     "scanTimedOut": "Zeitüberschreitung",
     "scanTimedOutWithCount": "Zeitüberschreitung ({{count}} gefunden)",
     "scanType": "Scantyp",
-    "scanTypeLabel": "{{type}} scannen",
+    "scanTypeLabel": "Scan: {{type}}",
     "scansAreQueuedImmediatelyOnSelectedDevices": "Scans werden sofort auf ausgewählten Geräten in die Warteschlange gestellt.",
     "scansQueuedCount": "{{count}} Scan in Warteschlange",
     "scansQueuedCount_one": "{{count}} Scan in Warteschlange",
@@ -870,10 +870,10 @@
     "securityScanManager": "Sicherheitsscan-Manager",
     "singleSelect": "Einzelauswahl",
     "someScanRequestsFailed": "{{failed}} von {{total}} Scan-Anfragen sind fehlgeschlagen",
-    "startAScan": "Starten Sie einen Scan",
+    "startAScan": "Scan starten",
     "startScan": "Scan starten",
     "startScansWatchProgressAndReviewScan": "Starten Sie Scans, beobachten Sie den Fortschritt und überprüfen Sie den Scanverlauf auf allen Geräten.",
-    "started": "Begonnen {{time}}",
+    "started": "Gestartet {{time}}",
     "startedColumn": "Gestartet",
     "status": "Status: {{status}}",
     "status2": "Status",
@@ -965,7 +965,7 @@
     "device": "Gerät",
     "deviceInfo": "Geräteinformationen",
     "filePath": "Dateipfad",
-    "investigateContainAndResolveThisDetection": "Untersuchen, eindämmen und beheben Sie diese Entdeckung.",
+    "investigateContainAndResolveThisDetection": "Untersuchen, eindämmen und beheben Sie diese Erkennung.",
     "loadingThreatDetails": "Details zur Bedrohung werden geladen...",
     "noRelatedThreats": "Keine damit verbundenen Bedrohungen.",
     "noThreatSelected": "Keine Bedrohung ausgewählt.",
@@ -984,7 +984,7 @@
     "status": "Status",
     "threatDetail": "Bedrohungsdetails",
     "threatDetected": "Bedrohung erkannt",
-    "threatFileWasRemovedFromEndpointStorage": "Die Bedrohungsdatei wurde aus dem Endpunktspeicher entfernt.",
+    "threatFileWasRemovedFromEndpointStorage": "Die Bedrohungsdatei wurde aus dem Speicher des Endpoints entfernt.",
     "fileRestored": "Datei wiederhergestellt",
     "fileWasPutBack": "Die Datei wurde dorthin zurückgelegt, wo die Bedrohung gefunden wurde.",
     "threatID": "Bedrohungs-ID",
@@ -1050,14 +1050,14 @@
     "adminAccounts": "Admin-Konten",
     "antivirus": "Antivirus",
     "change": "Veränderung",
-    "currentScore": "Aktueller Punktestand",
+    "currentScore": "Aktuelle Bewertung",
     "encryption": "Verschlüsselung",
     "firewall": "Firewall",
     "overall": "Insgesamt",
     "passwordPolicy": "Passwortrichtlinie",
     "patchCompliance": "Patch-Compliance",
-    "previousScore": "Vorheriger Punktestand",
-    "scoreMovementOverTime": "Score-Bewegung im Laufe der Zeit",
+    "previousScore": "Vorherige Bewertung",
+    "scoreMovementOverTime": "Entwicklung der Bewertung im Zeitverlauf",
     "compare": {
       "label": "Vergleichen mit",
       "nobody": "Keine Organisation",
@@ -1073,7 +1073,7 @@
     "value30Days": "30 Tage",
     "value7Days": "7 Tage",
     "value90Days": "90 Tage",
-    "vulnMgmt": "Vuln. Mgmt"
+    "vulnMgmt": "Schwachstellen"
   },
   "securityUserRiskPage": {
     "atRiskUsers": "Gefährdete Benutzer",
@@ -1083,21 +1083,21 @@
     "failedToLoadUserRiskEvaluation": "Die Risikobewertung des Benutzers konnte nicht geladen werden",
     "failedToLoadUserRiskScores": "Benutzerrisikobewertungen konnten nicht geladen werden",
     "falsePositive": "Fehlalarm",
-    "falsePositiveLabelSaved": "Label „Falsch positiv“ für {{name}} gespeichert",
-    "labels": "Etiketten",
-    "loadingEvidence": "Beweise werden geladen",
-    "noRecentEvidenceFoundForThisScore": "Für diese Bewertung wurden keine neueren Beweise gefunden.",
+    "falsePositiveLabelSaved": "Bezeichnung „Falsch positiv“ für {{name}} gespeichert",
+    "labels": "Bezeichnungen",
+    "loadingEvidence": "Nachweise werden geladen",
+    "noRecentEvidenceFoundForThisScore": "Für diese Bewertung wurden keine neueren Nachweise gefunden.",
     "noUsersAreAboveTheCurrentRisk": "Kein Benutzer liegt über der aktuellen Risikoschwelle.",
     "noUsersMatch": "Keine Benutzer passen zur Suche und zum gewählten Wert.",
     "clearFilters": "Suche und Wert zurücksetzen",
     "precision": "Präzision",
-    "recentEvidence": "Aktuelle Beweise",
+    "recentEvidence": "Aktuelle Nachweise",
     "eventsShown": "{{shown}} von {{total}} Ereignissen angezeigt.",
     "eventsShownOfLatest": "{{shown}} der letzten {{total}} Ereignisse angezeigt. Ältere sind nicht aufgeführt.",
     "showAllEvents": "Alle anzeigen",
     "events": {
       "failedSignIns": "Viele fehlgeschlagene Anmeldungen",
-      "remoteSessions": "Viele Fernsitzungen",
+      "remoteSessions": "Viele Remotesitzungen",
       "elevations": "Viele Anfragen auf erhöhte Rechte",
       "offHoursScripts": "Skript auf vielen Geräten außerhalb der Arbeitszeit",
       "newCountry": "Anmeldung aus einem neuen Land",
@@ -1106,21 +1106,21 @@
     },
     "refresh": "Aktualisieren",
     "refreshing": "Wird aktualisiert",
-    "repeatSignalUsers": "Wiederholen Sie Signalbenutzer",
+    "repeatSignalUsers": "Benutzer mit wiederholten Signalen",
     "retry": "Erneut versuchen",
     "reviewUserRiskScoresEvidenceAnd": "Überprüfen Sie die Risikobewertungen der Benutzer, die zugrunde liegenden Nachweise und Ihre Bewertungsbezeichnungen.",
-    "scoreImpact": "{{value}} Schlag",
+    "scoreImpact": "Auswirkung {{value}}",
     "scoreBand": "Wert {{from}} bis {{to}}",
     "scoreFilterLabel": "Wert",
     "searchUsers": "Benutzer suchen",
     "scoringQuality_one": "Güte der Bewertung, letzter {{count}} Tag",
     "scoringQuality_other": "Güte der Bewertung, letzte {{count}} Tage",
-    "scoresEvidenceAndLabelsWillAppearHere": "Bewertungen, Beweise und Beschriftungen werden hier angezeigt, wenn der User-Risk-v0-Produzent aktiviert ist.",
+    "scoresEvidenceAndLabelsWillAppearHere": "Bewertungen, Nachweise und Bezeichnungen werden hier angezeigt, wenn der User-Risk-v0-Producer aktiviert ist.",
     "selectAUserToInspectRiskEvidence": "Wählen Sie einen Benutzer aus, um Risikonachweise zu prüfen.",
-    "topDrivers": "Top-Fahrer",
-    "trainingCompletion": "Abschluss der Ausbildung",
-    "truePositive": "Wirklich positiv",
-    "truePositiveLabelSaved": "Label „Wirklich positiv“ für {{name}} gespeichert",
+    "topDrivers": "Wichtigste Faktoren",
+    "trainingCompletion": "Schulungsabschluss",
+    "truePositive": "Richtig positiv",
+    "truePositiveLabelSaved": "Bezeichnung „Richtig positiv“ für {{name}} gespeichert",
     "auditLink": "Aktionen dieser Person im Audit-Protokoll",
     "training": {
       "assign": "Schulung zuweisen",
@@ -1128,7 +1128,7 @@
       "assigned": "Sicherheitsschulung für {{name}} zugewiesen. Breeze hat keine Nachricht gesendet.",
       "already": "{{name}} wurde diese Schulung vor Kurzem zugewiesen. Es wurde nichts Neues festgehalten.",
       "failed": "Die Schulung konnte nicht zugewiesen werden",
-      "refused": "{{name}} kann das Training nicht zugewiesen werden: Das Konto ist abgeschaltet oder gehört nicht mehr zu dieser Organisation."
+      "refused": "{{name}} kann die Schulung nicht zugewiesen werden: Das Konto ist abgeschaltet oder gehört nicht mehr zu dieser Organisation."
     },
     "otherOrganization": "Diese Person gehört zu {{organization}}, nicht zu {{chosen}}, das oben ausgewählt ist.",
     "userRisk": "Benutzerrisiko",
@@ -1190,7 +1190,7 @@
     "ransomware": "Ransomware",
     "refreshFailed": "Die Bedrohungen konnten nicht aktualisiert werden. Die Liste zeigt die letzte Antwort.",
     "selectAllThreats": "Alle Bedrohungen auswählen",
-    "selectThreat": "Wählen Sie Bedrohung {{name}}",
+    "selectThreat": "Bedrohung {{name}} auswählen",
     "selectedCount": "{{count}} ausgewählt",
     "severity": "Schweregrad",
     "spyware": "Spyware",
@@ -1232,7 +1232,7 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "load": "Der Prüfverlauf konnte nicht geladen werden",
+      "load": "Der Audit-Verlauf konnte nicht geladen werden",
       "exportWithStatus": "Export fehlgeschlagen (HTTP {{status}})",
       "export": "Der Export ist fehlgeschlagen"
     },
@@ -1242,7 +1242,7 @@
       "flow": "Ablauf",
       "allFlows": "Alle Abläufe",
       "from": "Von",
-      "to": "Zu"
+      "to": "Bis"
     },
     "actions": {
       "exporting": "Wird exportiert…",
@@ -1273,21 +1273,21 @@
     },
     "loading": "Übersicht wird geladen…",
     "setup": {
-      "title": "Erste Schritte mit Privileged Access",
-      "step1BeforeLink": "UAC Die Eingabeaufforderungserfassung ist standardmäßig aktiviert. Umfang pro Gerät mit a",
+      "title": "Erste Schritte mit privilegiertem Zugriff",
+      "step1BeforeLink": "Die Erfassung von UAC-Eingabeaufforderungen ist standardmäßig aktiviert. Sie lässt sich pro Gerät über",
       "configurationPolicyLink": "Konfigurationsrichtlinie → Privilegierter Zugriff",
-      "step1AfterLink": "Feature-Link.",
+      "step1AfterLink": "einschränken.",
       "step2": "Aufforderungen zur Rechteerhöhung, JIT-Administratoranfragen und KI-Tool-Aktionen werden auf der Registerkarte „Anfragen“ eingereiht.",
       "step3": "Genehmigen oder lehnen Sie jede Anfrage ab – oder erstellen Sie daraus eine Regel, damit die Entscheidung beim nächsten Mal automatisch getroffen wird."
     },
     "stats": {
-      "activeElevations": "Aktive Erhebungen",
+      "activeElevations": "Aktive Rechteerhöhungen",
       "pendingRequests": "Ausstehende Anfragen",
       "recentDecisions": "Aktuelle Entscheidungen"
     },
     "active": {
-      "title": "Aktive Erhebungen",
-      "emptyTitle": "Keine aktiven Erhebungen",
+      "title": "Aktive Rechteerhöhungen",
+      "emptyTitle": "Keine aktiven Rechteerhöhungen",
       "emptyDescription": "Genehmigte Zeitfenster für Rechteerhöhungen werden hier angezeigt, bis sie ablaufen oder widerrufen werden."
     },
     "table": {
@@ -1300,7 +1300,7 @@
     },
     "recent": {
       "title": "Aktuelle Entscheidungen",
-      "empty": "Noch keine entschiedenen Anträge.",
+      "empty": "Noch keine entschiedenen Anfragen.",
       "newest": "{{count}} aktuelle Entscheidungen, die letzte zuerst",
       "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen.",
       "oldSince": "{{status}}: Stand {{time}}",
@@ -1312,7 +1312,7 @@
   },
   "pamPamPage": {
     "heading": "Privilegierter Zugriff",
-    "description": "Rechteerhöhungsanfragen, Genehmigungsregeln und Auditverlauf für die gesamte Geräteflotte.",
+    "description": "Rechteerhöhungsanfragen, Genehmigungsregeln und Audit-Verlauf für die gesamte Flotte.",
     "liveStatus": {
       "live": "Live",
       "offline": "Offline",
@@ -1325,7 +1325,7 @@
       "requests": "Anfragen",
       "rules": "Regeln",
       "signerGroups": "Unterzeichnergruppen",
-      "audit": "Prüfung"
+      "audit": "Audit"
     }
   },
   "pamPamRequestsTab": {
@@ -1379,7 +1379,7 @@
     "actions": {
       "respond": "Antworten",
       "revoke": "Widerrufen",
-      "ruleTitle": "Erstellen Sie eine PAM-Regel, die aus dieser Anfrage vorab ausgefüllt ist",
+      "ruleTitle": "PAM-Regel mit Daten aus dieser Anfrage erstellen",
       "rule": "Regel…"
     },
     "pagination": {
@@ -1390,7 +1390,7 @@
   "pamPamRespondModal": {
     "errors": {
       "windowsHello": "Die Windows Hello-Überprüfung ist fehlgeschlagen",
-      "actionFailed": "{{decision}}-Anfrage fehlgeschlagen",
+      "actionFailed": "Anfrage konnte nicht bearbeitet werden ({{decision}})",
       "network": "Netzwerkfehler",
       "notApproved": "Der Server hat diese Rechteerhöhung nicht als genehmigt bestätigt. Schließen Sie diesen Dialog, um den aktuellen Status zu sehen.",
       "notApprovedReason": "Rechteerhöhung nicht genehmigt: {{reason}}"
@@ -1414,7 +1414,7 @@
       "reasonOptional": "Grund (optional)",
       "reasonShownToUser": "Grund (wird dem Benutzer angezeigt)",
       "reasonShownToUserHint": "Die Endbenutzerin bzw. der Endbenutzer sieht dies in der Benachrichtigung (erste 500 Zeichen).",
-      "reasonPlaceholder": "Im Audit Trail aufgezeichnet"
+      "reasonPlaceholder": "Wird im Audit-Protokoll aufgezeichnet"
     },
     "actions": {
       "createRule": "Regel aus dieser Anfrage erstellen…",
@@ -1425,18 +1425,18 @@
     "reauth": {
       "title": "Kritische Anfrage: Bestätigen Sie, dass Sie es sind",
       "why": "Die Genehmigung einer Rechteerhöhung der Kritikalitätsstufe „Kritisch“ erfordert zusätzlich zu Ihrem Genehmigergerät eine erneute Authentifizierung. Sie wird einmalig geprüft und nie gespeichert.",
-      "unavailable": "Ihr Konto meldet sich ohne Passwort an und hat keine Authentifizierungs-App, daher kann es sich für kritische Genehmigungen nicht erneut authentifizieren. Passkeys werden für diesen Schritt noch nicht akzeptiert. Richten Sie unter Profil → Sicherheit eine Authentifizierungs-App ein, oder bitten Sie einen Genehmiger mit Passwort.",
-      "codeLabel": "Code der Authentifizierungs-App",
+      "unavailable": "Ihr Konto meldet sich ohne Passwort an und hat keine Authenticator-App, daher kann es sich für kritische Genehmigungen nicht erneut authentifizieren. Passkeys werden für diesen Schritt noch nicht akzeptiert. Richten Sie unter Profil → Sicherheit eine Authenticator-App ein, oder bitten Sie einen Genehmiger mit Passwort.",
+      "codeLabel": "Code der Authenticator-App",
       "passwordLabel": "Kontopasswort",
-      "codeHelp": "Der 6-stellige Code aus der Authentifizierungs-App, mit der Sie sich anmelden. Passkeys und SMS-Codes werden für diesen Schritt noch nicht akzeptiert.",
+      "codeHelp": "Der 6-stellige Code aus der Authenticator-App, mit der Sie sich anmelden. Passkeys und SMS-Codes werden für diesen Schritt noch nicht akzeptiert.",
       "passwordHelp": "Das Passwort, mit dem Sie sich bei Breeze anmelden.",
-      "useCode": "Stattdessen einen Code der Authentifizierungs-App verwenden",
+      "useCode": "Stattdessen einen Code der Authenticator-App verwenden",
       "usePassword": "Stattdessen mein Passwort verwenden",
       "errors": {
-        "codeRequired": "Geben Sie den Code aus Ihrer Authentifizierungs-App ein, um diese kritische Anfrage zu genehmigen.",
+        "codeRequired": "Geben Sie den Code aus Ihrer Authenticator-App ein, um diese kritische Anfrage zu genehmigen.",
         "passwordRequired": "Geben Sie Ihr Kontopasswort ein, um diese kritische Anfrage zu genehmigen.",
         "invalid": "Dieses Passwort oder dieser Code wurde nicht akzeptiert. Überprüfen Sie es und versuchen Sie es erneut.",
-        "required": "Dies ist eine kritische Anfrage. Geben Sie Ihr Passwort (oder den Authentifizierungscode) erneut ein und genehmigen Sie noch einmal.",
+        "required": "Dies ist eine kritische Anfrage. Geben Sie Ihr Passwort (oder den Authenticator-Code) erneut ein und genehmigen Sie noch einmal.",
         "assertionFailed": "Die Überprüfung Ihres Genehmigergeräts wurde nicht akzeptiert. Versuchen Sie es erneut."
       }
     }
@@ -1453,10 +1453,10 @@
     "description": "Widerruft die Rechteerhöhung für <target>{{target}}</target> auf <device>{{device}}</device>. Der Zugriff endet, sobald das Gerät es bestätigt.",
     "form": {
       "reasonRequired": "Grund (erforderlich)",
-      "reasonPlaceholder": "Im Audit Trail aufgezeichnet"
+      "reasonPlaceholder": "Wird im Audit-Protokoll aufgezeichnet"
     },
     "actions": {
-      "revoking": "Widerrufen…",
+      "revoking": "Wird widerrufen…",
       "revokeElevation": "Rechteerhöhung widerrufen"
     }
   },
@@ -1471,14 +1471,14 @@
       "sat": "Sa"
     },
     "notices": {
-      "siteScopeReset": "Die Standort aus der ursprünglichen Anfrage ist in der ausgewählten Organisation nicht verfügbar – der Bereich wurde auf organisationsweit zurückgesetzt."
+      "siteScopeReset": "Der Standort aus der ursprünglichen Anfrage ist in der ausgewählten Organisation nicht verfügbar – der Bereich wurde auf organisationsweit zurückgesetzt."
     },
     "errors": {
       "matchCriterionRequired": "Es ist mindestens ein Übereinstimmungskriterium erforderlich.",
       "timeWindowPairRequired": "Start und Ende des Zeitfensters müssen beide festgelegt sein (oder beide leer bleiben).",
       "previewWithStatus": "Vorschau fehlgeschlagen (HTTP {{status}})",
       "preview": "Vorschau fehlgeschlagen",
-      "toolIgnoreVerdict": "Tool-Aktionsregeln können das Ignorieren-Urteil nicht verwenden.",
+      "toolIgnoreVerdict": "Tool-Aktionsregeln können die Entscheidung „Ignorieren“ nicht verwenden.",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "createRule": "Regel konnte nicht erstellt werden",
       "organizationsFailed": "Die Organisationen konnten nicht geladen werden.",
@@ -1501,7 +1501,7 @@
       "created": "erstellt"
     },
     "title": {
-      "edit": "Bearbeiten Sie die PAM-Regel",
+      "edit": "PAM-Regel bearbeiten",
       "new": "Neue PAM-Regel"
     },
     "form": {
@@ -1511,9 +1511,9 @@
       "organization": "Organisation",
       "scope": "Umfang",
       "orgWideAllSites": "Organisationsweit (alle Standorte)",
-      "verdict": "Urteil",
-      "ruleShape": "Regelform",
-      "executable": "Ausführbar",
+      "verdict": "Entscheidung",
+      "ruleShape": "Art der Regel",
+      "executable": "Ausführbare Datei",
       "aiToolAction": "KI-Tool-Aktion",
       "negate": "Negieren (stimmt nicht überein)",
       "none": "– keine –",
@@ -1526,10 +1526,10 @@
       "signer": "Unterzeichner",
       "signerGroup": "Unterzeichnergruppe",
       "sha256Hash": "SHA-256-Hash",
-      "pathGlob": "Pfadglobus",
-      "parentImage": "Elternbild",
+      "pathGlob": "Pfadmuster (Glob)",
+      "parentImage": "Übergeordneter Prozess",
       "commandLine": "Befehlszeile",
-      "toolName": "Werkzeugname",
+      "toolName": "Tool-Name",
       "riskTier": "Risikostufe (0-4)",
       "userOptional": "Benutzer (optional)",
       "adGroupOptional": "AD-Gruppe (optional)",
@@ -1538,7 +1538,7 @@
       "approvalMinsOptional": "Genehmigungsminuten (optional)"
     },
     "placeholders": {
-      "microsoftCorporation": "z.B. Microsoft Corporation",
+      "microsoftCorporation": "z. B. Microsoft Corporation",
       "hexChars": "64 Hexadezimalzeichen",
       "programFilesGlob": "C:\\Program Files\\**",
       "explorer": "explorer.exe",
@@ -1553,12 +1553,12 @@
       "utc": "UTC"
     },
     "preview": {
-      "title": "Vorschau auf aktuelle Anfragen",
+      "title": "Vorschau anhand aktueller Anfragen",
       "previewing": "Vorschau wird geladen...",
-      "action": "Vorschau der Spiele",
-      "matchedPrefix": "Hätte gepasst",
+      "action": "Treffer anzeigen",
+      "matchedPrefix": "Zugetroffen hätte sie auf",
       "matchedSuffix": "von {{totalScanned}} Anfragen in den letzten {{windowDays}} Tagen",
-      "truncated": "(neueste 5000 gescannte)",
+      "truncated": " (nur die neuesten 5000 geprüft)",
       "adGroupNote": "Hinweis: In historischen Anfragen werden keine AD-Gruppen erfasst. Daher werden für jeden Entwurf, der ein AD-Gruppenkriterium enthält, in der Vorschau 0 Übereinstimmungen angezeigt."
     },
     "actions": {
@@ -1568,15 +1568,15 @@
   },
   "pamPamRulesTab": {
     "errors": {
-      "updateDefaultVerdict": "Das Standardurteil konnte nicht aktualisiert werden",
+      "updateDefaultVerdict": "Die Standardentscheidung konnte nicht aktualisiert werden",
       "load": "Regeln konnten nicht geladen werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
       "reapproveRule": "Regel konnte nicht erneut genehmigt werden",
-      "loadDefaultVerdict": "Das Standardurteil konnte nicht geladen werden"
+      "loadDefaultVerdict": "Die Standardentscheidung konnte nicht geladen werden"
     },
     "toasts": {
-      "defaultVerdictSet": "Standardurteil auf {{verdict}} gesetzt",
+      "defaultVerdictSet": "Standardentscheidung auf {{verdict}} gesetzt",
       "ruleToggled": "Regel „{{name}}“ {{state}}",
       "ruleDeleted": "Regel „{{name}}“ gelöscht",
       "ruleReapproved": "Regel „{{name}}“ erneut genehmigt – automatische Genehmigung wiederhergestellt"
@@ -1585,17 +1585,17 @@
       "disabled": "deaktiviert",
       "enabled": "aktiviert"
     },
-    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "description": "Softwarerichtlinien werden zuerst ausgewertet – ein Treffer in der Zulassungs- oder Sperrliste entscheidet vor diesen Regeln. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); der erste Treffer entscheidet.",
     "actions": {
       "addRule": "Regel hinzufügen",
       "reapprove": "Erneut genehmigen"
     },
     "defaultVerdict": {
-      "label": "Standardurteil",
+      "label": "Standardentscheidung",
       "requireApproval": "Genehmigung erforderlich",
       "autoDeny": "Automatische Ablehnung",
       "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
-      "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
+      "orgRequired": "Die Standardentscheidung wird pro Organisation festgelegt. Wählen Sie eine aus, um sie anzuzeigen und zu ändern."
     },
     "empty": {
       "title": "Noch keine PAM-Regeln",
@@ -1606,7 +1606,7 @@
       "name": "Name",
       "criteria": "Kriterien",
       "scope": "Umfang",
-      "verdict": "Urteil",
+      "verdict": "Entscheidung",
       "enabled": "Aktiviert",
       "orgWide": "Organisationsweit"
     },
@@ -1648,8 +1648,8 @@
         "not": "AD-Gruppen des Benutzers sind bekannt und enthalten nicht {{value}}"
       },
       "tool": {
-        "is": "KI-Werkzeug ist {{value}}",
-        "not": "Ein KI-Werkzeug, aber nicht {{value}}"
+        "is": "KI-Tool ist {{value}}",
+        "not": "Ein KI-Tool, aber nicht {{value}}"
       },
       "riskTier": {
         "is": "Risikostufe ist {{value}}",
@@ -1686,13 +1686,13 @@
     "toasts": {
       "groupDeleted": "Unterzeichnergruppe „{{name}}“ gelöscht"
     },
-    "description": "Eine Unterzeichnergruppe ist eine benannte Liste vertrauenswürdiger Authenticode-Unterzeichner. Verweisen Sie auf einen aus einer Regel, anstatt denselben Herausgeber für viele Regeln zu wiederholen.",
+    "description": "Eine Unterzeichnergruppe ist eine benannte Liste vertrauenswürdiger Authenticode-Unterzeichner. Verweisen Sie in einer Regel auf eine Gruppe, anstatt denselben Herausgeber in vielen Regeln zu wiederholen.",
     "actions": {
       "addSignerGroup": "Unterzeichnergruppe hinzufügen"
     },
     "empty": {
       "title": "Noch keine Unterzeichnergruppen",
-      "description": "Erstellen Sie einen, um eine Liste vertrauenswürdiger Herausgeber über mehrere Regeln hinweg wiederzuverwenden."
+      "description": "Erstellen Sie eine, um eine Liste vertrauenswürdiger Herausgeber in mehreren Regeln wiederzuverwenden."
     },
     "table": {
       "name": "Name",
@@ -1730,7 +1730,7 @@
         "descriptionOptional": "Beschreibung (optional)",
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
-        "signerPlaceholder": "z.B. Microsoft Corporation"
+        "signerPlaceholder": "z. B. Microsoft Corporation"
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",
@@ -1747,7 +1747,7 @@
       "policiesDenied": "Sie haben keinen Zugriff auf die Scan-Richtlinien.",
       "devicesRequired": "Wählen Sie mindestens ein Gerät aus",
       "devicesNotReady": "Die Geräteliste wird noch geladen oder ist unvollständig. Warten Sie, bis sie fertig ist, und versuchen Sie es erneut.",
-      "devicesLoadFailed": "Die Geräteliste konnte nicht geladen werden. Verwenden Sie „Wiederholen“ in der Geräteliste und versuchen Sie es erneut."
+      "devicesLoadFailed": "Die Geräteliste konnte nicht geladen werden. Verwenden Sie „Erneut versuchen“ in der Geräteliste und versuchen Sie es dann noch einmal."
     },
     "started": {
       "scans": "Gestartete Scans: {{scans}}",
@@ -1845,7 +1845,7 @@
     },
     "toasts": {
       "riskAccepted": "Risiko akzeptiert",
-      "markedFalsePositive": "Als Fehlalarm markiert"
+      "markedFalsePositive": "Als falsch positiv markiert"
     }
   },
   "sensitiveDataPoliciesTab": {
@@ -1896,7 +1896,7 @@
       "manual": "Manuell",
       "interval": "Intervall",
       "cron": "Cron",
-      "everyMinutes": "Alle {{minutes}}m",
+      "everyMinutes": "Alle {{minutes}} Min.",
       "paused": "Pausiert",
       "pausedTitle": "Die Zeitplanung ist für diese Richtlinie deaktiviert, sie wird nicht automatisch ausgeführt"
     },
@@ -1913,7 +1913,7 @@
       "allOrgs": "Partnerweit"
     },
     "deleteDialog": {
-      "title": "Scanrichtlinie löschen",
+      "title": "Scan-Richtlinie löschen",
       "message": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden und alle geplanten Scans im Rahmen dieser Richtlinie werden gestoppt.",
       "confirm": "Richtlinie löschen"
     }
@@ -1922,7 +1922,7 @@
     "errors": {
       "remediationFailed": "Die Behebung ist fehlgeschlagen"
     },
-    "title": "Befunde korrigieren",
+    "title": "Befunde beheben",
     "selectedCount": "{{count}} Befunde ausgewählt",
     "selectedCount_one": "{{count}} Befund ausgewählt",
     "selectedCount_other": "{{count}} Befunde ausgewählt",
@@ -1953,7 +1953,7 @@
       "notice": "Sicheres Löschen kann ein zweites Genehmigungstoken erfordern.",
       "source": "Breeze stellt dieses Token nicht aus. Fragen Sie die Person, die Ihren Breeze-Server betreibt: Sie legt es fest und entscheidet, ob es erforderlich ist. Ist es erforderlich, wird bei fehlendem oder falschem Token nichts gelöscht.",
       "approvalToken": "Genehmigungstoken",
-      "placeholder": "Geben Sie das zweite Genehmigungstoken ein"
+      "placeholder": "Zweites Genehmigungstoken eingeben"
     },
     "result": {
       "failedList": "Fehlgeschlagen:",
@@ -2030,19 +2030,19 @@
     "heading": "Sensible Daten"
   },
   "dnsSecurityAddDnsIntegrationModal": {
-    "title": "Fügen Sie DNS Integration hinzu",
+    "title": "DNS-Integration hinzufügen",
     "description": "Verbinden Sie einen DNS-Filteranbieter, um Abfrageprotokolle und Bedrohungsereignisse aufzunehmen.",
     "providers": {
       "umbrella": {
         "label": "Cisco Umbrella",
-        "helpText": "API Schlüssel + Geheimnis aus dem Umbrella Reporting API; OrganizationId aus Ihrem Umbrella-Dashboard URL.",
+        "helpText": "API-Schlüssel und -Geheimnis aus den API-Schlüsseln von Umbrella. Die Organisations-ID ist optional – das Token legt die Organisation selbst fest.",
         "apiKeyPlaceholder": "reporting-api-key",
         "apiSecretPlaceholder": "reporting-api-secret",
         "organizationIdPlaceholder": "1234567"
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "API Token mit Zero Trust → Gateway → Lesebereich.",
+        "helpText": "API-Token mit dem Bereich Zero Trust → Gateway → Read.",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "32-stelliges Hex aus dem Cloudflare-Dashboard"
       },
@@ -2055,16 +2055,16 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Pi-hole API Endpunkt + API Schlüssel. Verwenden Sie den LAN-routbaren Hostnamen.",
+        "helpText": "Pi-hole-API-Endpunkt + API-Schlüssel. Verwenden Sie den im LAN routbaren Hostnamen.",
         "apiKeyPlaceholder": "Pihole-API-Schlüssel von /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
-        "versionHelp": "Wähle die Hauptversion deines Pi-hole. v6 meldet sich mit einem App-Passwort an.",
+        "versionHelp": "Wählen Sie die Hauptversion Ihres Pi-hole. v6 meldet sich mit einem App-Passwort an.",
         "appPasswordPlaceholder": "App-Passwort aus Einstellungen → Weboberfläche / API"
       },
       "adguardHome": {
         "label": "AdGuard Home",
-        "helpText": "API Endpunkt + HTTP Basisauthentifizierungsbenutzername (apiKey) + Passwort (apiSecret).",
-        "usernamePlaceholder": "Administrator",
+        "helpText": "API-Endpunkt + Benutzername (apiKey) und Passwort (apiSecret) für HTTP Basic Auth.",
+        "usernamePlaceholder": "admin",
         "passwordPlaceholder": "Passwort",
         "apiEndpointPlaceholder": "https://adguard.client.local"
       }
@@ -2074,20 +2074,20 @@
       "displayName": "Anzeigename",
       "descriptionOptional": "Beschreibung (optional)",
       "apiKey": "API-Schlüssel",
-      "apiSecret": "API Geheimnis",
+      "apiSecret": "API-Geheimnis",
       "apiToken": "API-Token",
       "organizationId": "Organisations-ID",
       "organizationIdOptional": "Organisations-ID (optional)",
       "policyIdOptional": "Richtlinien-ID (optional)",
       "accountId": "Konto-ID",
-      "apiEndpoint": "API Endpunkt",
-      "httpBasicUsername": "HTTP Einfacher Benutzername",
-      "httpBasicPassword": "HTTP Basispasswort",
+      "apiEndpoint": "API-Endpunkt",
+      "httpBasicUsername": "Benutzername für HTTP Basic",
+      "httpBasicPassword": "Passwort für HTTP Basic",
       "piholeVersion": "Pi-hole-Version",
       "appPassword": "App-Passwort"
     },
     "placeholders": {
-      "displayName": "z.B. Acme-Hauptquartier-Gateway",
+      "displayName": "z. B. Gateway Acme-Zentrale",
       "description": "Was diese Integration abdeckt"
     },
     "actions": {
@@ -2097,7 +2097,7 @@
     },
     "messages": {
       "createFailed": "Die Integration konnte nicht erstellt werden",
-      "createSuccess": "{{provider}} Integration „{{name}}“ hinzugefügt",
+      "createSuccess": "{{provider}}-Integration „{{name}}“ hinzugefügt",
       "networkError": "Netzwerkfehler"
     },
     "piholeVersions": {
@@ -2107,21 +2107,21 @@
   },
   "dnsSecurityAddDnsPolicyModal": {
     "title": "Neue DNS-Richtlinie",
-    "description": "Blocklist- oder Allowlist-Domains werden beim nächsten Synchronisierungszyklus an Ihren DNS-Anbieter übertragen.",
+    "description": "Domains der Sperr- oder Zulassungsliste werden beim nächsten Synchronisierungszyklus an Ihren DNS-Anbieter übertragen.",
     "fields": {
       "integration": "Integration",
       "policyName": "Richtlinienname",
       "type": "Typ",
       "descriptionOptional": "Beschreibung (optional)",
-      "initialDomainsOptional": "Anfangsdomänen (optional)"
+      "initialDomainsOptional": "Anfängliche Domains (optional)"
     },
     "policyTypes": {
       "blocklist": "Sperrliste (ablehnen)",
-      "allowlist": "Zulassungsliste (Genehmigung)"
+      "allowlist": "Zulassungsliste (zulassen)"
     },
     "placeholders": {
-      "policyName": "z.B. Bedrohungsblockierungsliste",
-      "domains": "Malware.example.com\nphish.example.com\nc2.example.org"
+      "policyName": "z. B. Bedrohungs-Sperrliste",
+      "domains": "malware.example.com\nphish.example.com\nc2.example.org"
     },
     "initialDomainsHelp": "(eine pro Zeile, durch Kommas getrennt, oder fügen Sie eine Liste ein – bis zu 500)",
     "loadingIntegrations": "Integrationen werden geladen…",
@@ -2142,7 +2142,7 @@
   },
   "dnsSecurityDnsSecurityPage": {
     "title": "DNS-Sicherheit",
-    "description": "DNS Filterintegrationen, Sperrlisten-/Zulassungslistenrichtlinien und Bedrohungsereignisse in Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole und AdGuard Home.",
+    "description": "DNS-Filterintegrationen, Richtlinien für Sperr- und Zulassungslisten und Bedrohungsereignisse in Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole und AdGuard Home.",
     "tabs": {
       "overview": "Übersicht",
       "integrations": "Integrationen",
@@ -2170,14 +2170,14 @@
       "notStored": "Nicht gespeichert"
     },
     "topBlocked": {
-      "title": "Top blockierte Domains",
+      "title": "Am häufigsten blockierte Domains",
       "search": "Ereignisse, deren Domain {{domain}} enthält, auch längere Namen",
-      "empty": "Im aktuellen Fenster sind keine blockierten Domänen vorhanden."
+      "empty": "Im aktuellen Zeitfenster gibt es keine blockierten Domains."
     },
     "loading": "Wird geladen…",
     "allowedTraffic": {
-      "none": "Zugelassene Anfragen werden für diese Integrationen nicht gespeichert, daher werden nur blockierte und umgeleitete Anfragen gezählt. Um sie zu zählen, aktivieren Sie „Zugelassenen Datenverkehr speichern“ in den Einstellungen für gespeicherte Daten einer Integration.",
-      "some": "Zugelassene Anfragen werden nur für einige Integrationen gespeichert, daher ist die Anzahl der zugelassenen Anfragen unvollständig."
+      "none": "Zugelassene Abfragen werden für diese Integrationen nicht gespeichert, daher werden nur blockierte und umgeleitete Abfragen gezählt. Um sie zu zählen, aktivieren Sie „Zugelassenen Datenverkehr speichern“ in den Einstellungen für gespeicherte Daten einer Integration.",
+      "some": "Zugelassene Abfragen werden nur für einige Integrationen gespeichert, daher ist die Anzahl der zugelassenen Abfragen unvollständig."
     }
   },
   "dnsSecurityDnsSecurityIntegrationsTab": {
@@ -2208,8 +2208,8 @@
     },
     "loading": "Integrationen werden geladen…",
     "empty": {
-      "title": "Keine DNS Integrationen konfiguriert",
-      "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
+      "title": "Keine DNS-Integrationen konfiguriert",
+      "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS-Abfrageprotokollen zu beginnen."
     },
     "coverage": {
       "with": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}",
@@ -2224,7 +2224,7 @@
       "eventsTotal": "{{total}} insgesamt",
       "actions": "Aktionen"
     },
-    "lastSyncFailedSuffix": "– gescheitert",
+    "lastSyncFailedSuffix": " – fehlgeschlagen",
     "lastSyncPartialSuffix": " – holt auf",
     "lastSyncTruncatedSuffix": " – einige Ereignisse nicht abgerufen",
     "never": "Nie",
@@ -2232,7 +2232,7 @@
   },
   "dnsSecurityEditDnsRetentionModal": {
     "title": "Gespeicherte Daten",
-    "description": "Legen Sie fest, welche DNS-Anfragen Breeze für diese Integration speichert und wie lange sie aufbewahrt werden.",
+    "description": "Legen Sie fest, welche DNS-Abfragen Breeze für diese Integration speichert und wie lange sie aufbewahrt werden.",
     "fieldLabel": "DNS-Ereignisse und Statistiken aufbewahren für (Tage)",
     "fieldHelp": "1–365 Tage. Leer lassen, um den Standardwert der Installation zu verwenden (90 Tage, sofern Ihr Administrator ihn nicht geändert hat).",
     "invalid": "Geben Sie eine ganze Zahl von 1 bis 365 Tagen ein oder lassen Sie das Feld leer.",
@@ -2247,8 +2247,8 @@
     },
     "storeAllowedTraffic": {
       "label": "Zugelassenen Datenverkehr speichern",
-      "helpOff": "Nur blockierte und umgeleitete Anfragen werden gespeichert. Zugelassene Anfragen machen meist fast den gesamten Datenverkehr aus, und Ihr DNS-Anbieter führt sie in seinen eigenen Berichten.",
-      "helpOn": "Zugelassene Anfragen werden ebenfalls gespeichert, meist etwa 100-mal so viele Zeilen. Wenn Sie dies später ausschalten, werden bereits gespeicherte zugelassene Anfragen nicht gelöscht; die Aufbewahrungsfrist entfernt sie."
+      "helpOff": "Nur blockierte und umgeleitete Abfragen werden gespeichert. Zugelassene Abfragen machen meist fast den gesamten Datenverkehr aus, und Ihr DNS-Anbieter führt sie in seinen eigenen Berichten.",
+      "helpOn": "Zugelassene Abfragen werden ebenfalls gespeichert, meist etwa 100-mal so viele Zeilen. Wenn Sie dies später ausschalten, werden bereits gespeicherte zugelassene Abfragen nicht gelöscht; die Aufbewahrungsfrist entfernt sie."
     },
     "piholeVersion": {
       "label": "Pi-hole-Version",
@@ -2265,19 +2265,19 @@
     }
   },
   "dnsSecurityDnsSecurityPoliciesTab": {
-    "title": "Richtlinien blockieren/zulassen",
+    "title": "Sperr-/Zulassungsrichtlinien",
     "actions": {
       "newPolicy": "Neue Richtlinie",
       "hide": "Ausblenden",
-      "editDomains": "Domänen bearbeiten",
+      "editDomains": "Domains bearbeiten",
       "showDomains": "Domains anzeigen",
-      "removeDomain": "Entfernen Sie {{domain}}",
+      "removeDomain": "{{domain}} entfernen",
       "add": "Hinzufügen"
     },
     "messages": {
       "loadFailed": "Richtlinien konnten nicht geladen werden",
-      "updateDomainsFailed": "Die Aktualisierung der Domänen ist fehlgeschlagen",
-      "domainsUpdated": "Domänen aktualisiert"
+      "updateDomainsFailed": "Die Aktualisierung der Domains ist fehlgeschlagen",
+      "domainsUpdated": "Domains aktualisiert"
     },
     "empty": {
       "title": "Keine DNS-Richtlinien konfiguriert",
@@ -2296,7 +2296,7 @@
       "allowlist": "{{domain}} aus „{{policy}}“ entfernen? {{integration}} kann sie dann wieder blockieren."
     },
     "fields": {
-      "addDomains": "Domänen hinzufügen"
+      "addDomains": "Domains hinzufügen"
     },
     "addDomainsHelp": "(eine pro Zeile, durch Kommas getrennt, oder fügen Sie eine Liste ein)",
     "problems": {
@@ -2306,7 +2306,7 @@
       "allListed": "Diese Domains stehen bereits auf der Liste."
     },
     "placeholders": {
-      "domains": "Malware.example.com\nphish.example.com"
+      "domains": "malware.example.com\nphish.example.com"
     },
     "sync": {
       "synced": "Synchronisiert",
@@ -2320,7 +2320,7 @@
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {
-    "title": "DNS Abfrageereignisse",
+    "title": "DNS-Abfrageereignisse",
     "messages": {
       "loadFailed": "Ereignisse konnten nicht geladen werden",
       "loadMoreFailed": "Weitere Ereignisse konnten nicht geladen werden."
@@ -2380,10 +2380,10 @@
       "explain": "Die Änderung wird an den DNS-Anbieter gesendet und gilt für jedes Gerät, das diese Integration nutzt.",
       "add": {
         "allowlist": "Zur Zulassungsliste „{{policy}}“ hinzufügen",
-        "blocklist": "Zur Blockliste „{{policy}}“ hinzufügen"
+        "blocklist": "Zur Sperrliste „{{policy}}“ hinzufügen"
       },
       "remove": {
-        "blocklist": "Aus der Blockliste „{{policy}}“ entfernen",
+        "blocklist": "Aus der Sperrliste „{{policy}}“ entfernen",
         "allowlist": "Aus der Zulassungsliste „{{policy}}“ entfernen"
       },
       "done": {
@@ -2391,8 +2391,8 @@
         "remove": "{{domain}} aus „{{policy}}“ entfernt"
       },
       "none": {
-        "allow": "Diese Integration hat keine aktive Zulassungsliste für die Domain, und keine ihrer Blocklisten nennt sie.",
-        "block": "Diese Integration hat keine aktive Blockliste für die Domain, und keine ihrer Zulassungslisten nennt sie."
+        "allow": "Diese Integration hat keine aktive Zulassungsliste für die Domain, und keine ihrer Sperrlisten nennt sie.",
+        "block": "Diese Integration hat keine aktive Sperrliste für die Domain, und keine ihrer Zulassungslisten nennt sie."
       },
       "already": "Die Domain steht bereits in „{{policies}}“.",
       "before": "Ereignisse aus der Zeit vor dieser Änderung zeigen weiterhin, was damals geschah.",
@@ -2406,15 +2406,15 @@
       "redirected": "umgeleitet"
     },
     "empty": {
-      "allTitle": "Keine DNS Ereignisse aufgezeichnet",
-      "blockedTitle": "Keine blockierten DNS Ereignisse",
-      "allDescription": "Konfigurieren Sie eine Integration und warten Sie, bis die erste 15-minütige Synchronisierung abgeschlossen ist.",
+      "allTitle": "Keine DNS-Ereignisse aufgezeichnet",
+      "blockedTitle": "Keine blockierten DNS-Ereignisse",
+      "allDescription": "Konfigurieren Sie eine Integration und warten Sie, bis die erste Synchronisierung (alle 15 Minuten) abgeschlossen ist.",
       "blockedDescription": "In diesem Zeitraum wurde nichts blockiert. Wählen Sie „Alle Aktionen“, um andere Abfragen zu sehen."
     },
     "table": {
       "when": "Wann",
       "device": "Gerät",
-      "domain": "Domäne",
+      "domain": "Domain",
       "category": "Kategorie",
       "action": "Aktion"
     },
@@ -2422,7 +2422,7 @@
   },
   "cisHardeningCisHardeningPage": {
     "title": "CIS Benchmarks",
-    "description": "Konfigurationsbaselines, Compliance-Bewertung und Korrekturverfolgung.",
+    "description": "Konfigurations-Baselines, Compliance-Bewertung und Verfolgung von Behebungen.",
     "messages": {
       "loadFailed": "CIS-Daten konnten nicht geladen werden"
     },
@@ -2432,15 +2432,15 @@
     "tabs": {
       "compliance": "Compliance",
       "baselines": "Baselines",
-      "remediations": "Abhilfemaßnahmen"
+      "remediations": "Behebungen"
     }
   },
   "cisHardeningCisSummaryCards": {
     "averageScore": "Durchschnittliche Punktzahl",
     "averageScoreTooltip": "Prozentsatz der bestandenen Prüfungen auf allen Geräten und Baselines. Höher ist besser.",
-    "failingDevices": "Fehlerhafte Geräte",
+    "failingDevices": "Nicht konforme Geräte",
     "activeBaselines": "Aktive Baselines",
-    "pendingRemediations": "Ausstehende Abhilfemaßnahmen",
+    "pendingRemediations": "Ausstehende Behebungen",
     "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken.",
     "notScannedYet": "Noch nichts gescannt",
     "scanFailed_one": "Scan auf {{count}} Gerät fehlgeschlagen",
@@ -2485,7 +2485,7 @@
       "high": "hoch",
       "critical": "kritisch"
     },
-    "noFailedFindings": "Keine fehlgeschlagenen Feststellungen.",
+    "noFailedFindings": "Keine fehlgeschlagenen Prüfungen.",
     "scanFailed": "Scan fehlgeschlagen",
     "nothingEvaluated": "Der Scan hat keine Prüfung ausgewertet.",
     "noReason": "Das Gerät hat keinen Grund genannt."
@@ -2526,11 +2526,11 @@
       "custom": "benutzerdefiniert"
     },
     "schedule": {
-      "everyHours": "Alle {{hours}}h",
+      "everyHours": "Alle {{hours}} Std.",
       "manual": "Manuell",
-      "reapprovalRequired": "Erneute Freigabe erforderlich",
+      "reapprovalRequired": "Erneute Genehmigung erforderlich",
       "reapprovalTitle": "Geplante Scans sind pausiert, bis ein Benutzer mit der Berechtigung devices:execute diese Baseline erneut speichert.",
-      "approverInvalidTitle": "Geplante Scans wurden gestoppt: Der Freigebende {{name}} hat keinen devices:execute-Zugriff mehr. Ein Benutzer mit dieser Berechtigung muss diese Baseline erneut speichern.",
+      "approverInvalidTitle": "Geplante Scans wurden gestoppt: Der Genehmiger {{name}} hat keinen devices:execute-Zugriff mehr. Ein Benutzer mit dieser Berechtigung muss diese Baseline erneut speichern.",
       "unknownApprover": "(unbekannter Benutzer)"
     },
     "status": {
@@ -2562,7 +2562,7 @@
       "osType": "Betriebssystemtyp",
       "level": "Ebene",
       "benchmarkVersion": "Benchmark-Version",
-      "enableScheduledScans": "Aktivieren Sie geplante Scans",
+      "enableScheduledScans": "Geplante Scans aktivieren",
       "active": "Aktiv",
       "intervalHours": "Stunden zwischen den Scans"
     },
@@ -2585,7 +2585,7 @@
       "level": "L1-Prüfungen sind für die meisten Umgebungen praktisch. L2 erhöht die Sicherheitstiefe, kann jedoch Auswirkungen auf die Funktionalität haben."
     },
     "placeholders": {
-      "benchmarkVersion": "z.B. 3.0.0"
+      "benchmarkVersion": "z. B. 3.0.0"
     },
     "hours": "Stunden",
     "actions": {
@@ -2619,7 +2619,7 @@
     "title": "Behebung von {{checkId}} anfordern?",
     "message_one": "Für {{count}} Gerät wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
     "message_other": "Für {{count}} Geräte wird eine Anforderung zur Behebung dieser Prüfung gespeichert:",
-    "approval": "Auf keinem Gerät ändert sich etwas, bis die Anforderung auf der Registerkarte „Abhilfemaßnahmen“ genehmigt wird.",
+    "approval": "Auf keinem Gerät ändert sich etwas, bis die Anforderung auf der Registerkarte „Behebungen“ genehmigt wird.",
     "devices": "Geräte der Anforderung",
     "leftOut": "Nicht in der Anforderung enthalten:",
     "alreadyWaits": "Eine Anforderung zu dieser Prüfung wartet bereits auf Genehmigung.",
@@ -2628,20 +2628,20 @@
     "waitingUnknown": "Es ist nicht bekannt, ob bereits eine Anforderung zu dieser Prüfung auf Genehmigung wartet.",
     "reason": "Grund (optional)",
     "confirm": "Behebung anfordern",
-    "requested_one": "Behebung von {{checkId}} für {{count}} Gerät angefordert. Sie wartet auf der Registerkarte „Abhilfemaßnahmen“ auf Genehmigung.",
-    "requested_other": "Behebung von {{checkId}} für {{count}} Geräte angefordert. Die Anforderungen warten auf der Registerkarte „Abhilfemaßnahmen“ auf Genehmigung.",
+    "requested_one": "Behebung von {{checkId}} für {{count}} Gerät angefordert. Sie wartet auf der Registerkarte „Behebungen“ auf Genehmigung.",
+    "requested_other": "Behebung von {{checkId}} für {{count}} Geräte angefordert. Die Anforderungen warten auf der Registerkarte „Behebungen“ auf Genehmigung.",
     "partial": "Behebung von {{checkId}} für {{requested}} von {{total}} Geräten angefordert.",
     "failed": "Behebung konnte nicht angefordert werden",
     "mfaRequired": "Zum Anfordern einer Behebung ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit MFA erneut an.",
     "refused": "Abgelehnt:",
-    "unsure": "Für {{devices}} kam keine Bestätigung. Die Anforderung ist möglicherweise gespeichert: Prüfen Sie die Registerkarte „Abhilfemaßnahmen“, bevor Sie sie erneut stellen.",
+    "unsure": "Für {{devices}} kam keine Bestätigung. Die Anforderung ist möglicherweise gespeichert: Prüfen Sie die Registerkarte „Behebungen“, bevor Sie sie erneut stellen.",
     "notTried_one": "{{count}} Gerät wurde nicht versucht.",
     "notTried_other": "{{count}} Geräte wurden nicht versucht."
   },
   "cisHardeningCisRemediationsTab": {
-    "title": "Abhilfemaßnahmen",
+    "title": "Behebungen",
     "searchPlaceholder": "Prüfung, Gerät oder Baseline suchen...",
-    "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jedes muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
+    "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jede muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
     "filters": {
       "allStatuses": "Alle Status",
       "statusFilterLabel": "Behebungsstatus"
@@ -2671,18 +2671,18 @@
       "rollback": "Rollback"
     },
     "table": {
-      "checkId": "Ausweis prüfen",
+      "checkId": "Prüfungs-ID",
       "device": "Gerät",
       "baseline": "Baseline",
       "action": "Aktion",
       "status": "Status",
-      "approval": "Zustimmung",
+      "approval": "Genehmigung",
       "requested": "Angefordert",
       "completed": "Abgeschlossen",
       "decision": "Entscheidung"
     },
-    "loading": "Abhilfemaßnahmen werden geladen...",
-    "empty": "Keine Abhilfemaßnahmen gefunden.",
+    "loading": "Behebungen werden geladen...",
+    "empty": "Keine Behebungen gefunden.",
     "decision": {
       "approve": "Genehmigen",
       "reject": "Ablehnen",
@@ -2728,7 +2728,7 @@
       }
     },
     "detail": {
-      "toggle": "Details umschalten",
+      "toggle": "Details ein-/ausblenden",
       "reason": "Grund der Anforderung",
       "approvedBy": "Genehmigt von",
       "approvedAt": "Genehmigt am",
@@ -2736,17 +2736,17 @@
       "beforeState": "Vorher",
       "afterState": "Nachher",
       "rollbackHint": "Rollback-Hinweis",
-      "noEvidence": "Für diese Korrektur wurde noch kein Nachweis erfasst.",
+      "noEvidence": "Für diese Behebung wurde noch kein Nachweis erfasst.",
       "unknownApprover": "Unbekannter Benutzer"
     }
   },
   "auditBaselinesAuditBaselinesPage": {
     "title": "Compliance-Baselines",
-    "description": "Definieren Sie Compliance-Baselines, bewerten Sie Geräteabweichungen und beheben Sie mit genehmigungsgesteuerten Workflows Abhilfe.",
+    "description": "Definieren Sie Compliance-Baselines, bewerten Sie Geräteabweichungen und beheben Sie diese mit genehmigungspflichtigen Workflows.",
     "tabs": {
       "dashboard": "Dashboard",
       "baselines": "Baselines",
-      "approvals": "Zulassungen"
+      "approvals": "Genehmigungen"
     }
   },
   "auditBaselinesBaselineFormModal": {
@@ -2755,7 +2755,7 @@
       "new": "Neue Baseline"
     },
     "messages": {
-      "invalidJson": "Ungültiger JSON in den Einstellungen",
+      "invalidJson": "Ungültiges JSON in den Einstellungen",
       "saveFailed": "Baseline konnte nicht gespeichert werden",
       "saved": "Baseline „{{name}}“ gespeichert.",
       "chooseOrg": "Wählen Sie die Organisation, für die diese Baseline gilt.",
@@ -2779,8 +2779,8 @@
       "custom": "Benutzerdefiniert"
     },
     "placeholders": {
-      "name": "z.B. Windows CIS L1 Baseline",
-      "customSettings": "{\n  „Schlüssel“: „Wert“\n}",
+      "name": "z. B. Windows CIS L1 Baseline",
+      "customSettings": "{\n  \"key\": \"value\"\n}",
       "templateSettings": "Optional – es werden Vorlagenstandards verwendet"
     },
     "activeHelp": "(Es kann nur eine Baseline pro Betriebssystemtyp aktiv sein)",
@@ -2908,7 +2908,7 @@
     "empty": {
       "title": "Keine Compliance-Ergebnisse",
       "description": "Es wurden noch keine Geräte anhand dieser Baseline bewertet.",
-      "inactiveSuffix": "Aktivieren Sie diese Basislinie, um mit der Driftbewertung zu beginnen."
+      "inactiveSuffix": " Aktivieren Sie diese Baseline, um mit der Driftbewertung zu beginnen."
     },
     "cards": {
       "devicesEvaluated": "Bewertete Geräte",
@@ -2952,7 +2952,7 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "compliantRatio": "{{compliant}}/{{total}}-konform"
+    "compliantRatio": "{{compliant}}/{{total}} konform"
   },
   "auditBaselinesBaselineApplyTab": {
     "status": {
@@ -2965,7 +2965,7 @@
     "messages": {
       "fetchApprovalsFailed": "Genehmigungsanfragen konnten nicht abgerufen werden",
       "fetchDevicesFailed": "Geräte konnten nicht abgerufen werden",
-      "dryRunFailed": "Der Trockenlauf ist fehlgeschlagen",
+      "dryRunFailed": "Der Probelauf ist fehlgeschlagen",
       "createApprovalFailed": "Die Genehmigungsanfrage konnte nicht erstellt werden",
       "requested": "Genehmigung angefordert.",
       "processDecisionFailed": "Die Entscheidung konnte nicht verarbeitet werden",
@@ -2978,17 +2978,17 @@
       "executedUnknown": "Der Server hat die Anfrage angenommen, aber seine Antwort nennt nicht, wie viele Geräte beauftragt wurden."
     },
     "steps": {
-      "select": "1. Wählen Sie Geräte aus",
+      "select": "1. Geräte auswählen",
       "preview": "2. Vorschau",
       "requested": "3. Genehmigung"
     },
-    "noDevices": "In dieser Organisation wurden keine {{osType}} Geräte gefunden.",
+    "noDevices": "In dieser Organisation wurden keine {{osType}}-Geräte gefunden.",
     "table": {
       "hostname": "Hostname",
       "os": "Betriebssystem",
       "status": "Status"
     },
-    "windowsOnlyNotice": "Das Anwenden ist nur für Windows-Baselines verfügbar, daher ist „Änderungen anzeigen“ für diese Baseline deaktiviert.",
+    "windowsOnlyNotice": "Das Anwenden ist nur für Windows-Baselines verfügbar, daher ist „Vorschau der Änderungen“ für diese Baseline deaktiviert.",
     "noPermission": "Sie sind nicht berechtigt, eine Baseline auf Geräte anzuwenden.",
     "selectedDevices": "{{selected}} von {{total}} Geräten ausgewählt",
     "actions": {
@@ -3001,7 +3001,7 @@
     },
     "dryRun": {
       "title": "Ergebnisse des Probelaufs",
-      "eligibleDevices": "Berechtigte Geräte",
+      "eligibleDevices": "Geeignete Geräte",
       "skipped": "Übersprungen",
       "skippedDevices": "Übersprungene Geräte"
     },
@@ -3054,13 +3054,13 @@
   "securityScansPage": {
     "sweepsTab": "IOC-Sweeps",
     "iocScans": "IOC-Scans",
-    "subtitle": "Signaturbasierte Malware- und IOC-Sweeps in Ihrer Flotte. Kein Ersatz für umfassenden Endpunktschutz.",
+    "subtitle": "Signaturbasierte Malware- und IOC-Sweeps in Ihrer Flotte. Kein Ersatz für umfassenden Endpoint-Schutz.",
     "scansTab": "Scans",
     "threatsTab": "Bedrohungen",
     "backToThreats": "Zurück zu den Bedrohungen"
   },
   "securityAgentCoverage": {
-    "title": "Abdeckung durch Sicherheits-Agents",
+    "title": "Abdeckung durch Sicherheitsagenten",
     "states": {
       "covered": "Abgedeckt",
       "gap": "Lücke",
@@ -3376,7 +3376,7 @@
       "editDetails": "Bezeichnung und Beschreibung bearbeiten",
       "enabled": "Aktiviert",
       "autoQuarantine": "Automatische Quarantäne",
-      "autoQuarantineHelp": "Treffende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
+      "autoQuarantineHelp": "Übereinstimmende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
       "autoQuarantineOn": "Die automatische Quarantäne ist eingeschaltet.",
       "autoQuarantineOff": "Die automatische Quarantäne ist ausgeschaltet.",
       "deleteSet": "Löschen",
@@ -3441,7 +3441,7 @@
         "sha256": "SHA-256-Hash",
         "filename": "Dateiname",
         "filepath": "Dateipfad",
-        "domain": "Domäne",
+        "domain": "Domain",
         "ip": "IP-Adresse",
         "string": "Textzeichenfolge"
       },
@@ -3453,7 +3453,7 @@
         "too_long": "Zu lang",
         "bad_path": "Kein gültiger Pfad für diese Art",
         "bad_ip": "Keine gültige IP-Adresse",
-        "bad_domain": "Keine gültige Domäne",
+        "bad_domain": "Keine gültige Domain",
         "duplicate": "Duplikat einer früheren Zeile"
       },
       "overCap": "Höchstens {{max}} IOCs pro Import. Teilen Sie die Liste auf mehrere Importe auf.",
@@ -3498,7 +3498,7 @@
   "secondFactorStepUp": {
     "heading": "Zweiten Faktor bestätigen",
     "introRecoveryKeyReveal": "Zum Anzeigen dieses Wiederherstellungsschlüssels ist eine erneute Prüfung des zweiten Faktors erforderlich.",
-    "introRecoveryCredentialMint": "Zum Erstellen dieser Wiederherstellungsberechtigung ist eine erneute Prüfung des zweiten Faktors erforderlich.",
+    "introRecoveryCredentialMint": "Zum Erstellen dieser Anmeldedaten für die Wiederherstellung ist eine erneute Prüfung des zweiten Faktors erforderlich.",
     "ssoNote": "Verwenden Sie einen Faktor Ihres Breeze-Kontos. Eine Anmeldung über Single Sign-On zählt nicht als diese Prüfung.",
     "code": "Authentifizierungscode",
     "smsCode": "SMS-Code",
@@ -3506,15 +3506,15 @@
     "smsSent": "Ein Code wurde an Ihr Telefon gesendet.",
     "smsSendFailed": "Der Code konnte nicht gesendet werden. Versuchen Sie es in einigen Minuten erneut.",
     "passkey": "Sie werden aufgefordert, Ihren Passkey zu verwenden.",
-    "enrollIntro": "Dafür ist ein zweiter Faktor in Ihrem Konto erforderlich, und es ist noch keiner eingerichtet. Richten Sie in Ihrem Profil eine Authentifizierungs-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
-    "noUsableFactor": "Ihr Konto hat keinen zweiten Faktor, den diese Abfrage verwenden kann. Richten Sie in Ihrem Profil eine Authentifizierungs-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
+    "enrollIntro": "Dafür ist ein zweiter Faktor in Ihrem Konto erforderlich, und es ist noch keiner eingerichtet. Richten Sie in Ihrem Profil eine Authenticator-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
+    "noUsableFactor": "Ihr Konto hat keinen zweiten Faktor, den diese Abfrage verwenden kann. Richten Sie in Ihrem Profil eine Authenticator-App oder einen Passkey ein und wählen Sie dann „Erneut versuchen“.",
     "enrollLink": "Zwei-Faktor-Authentifizierung einrichten",
     "enrollStillRequired": "Ihr Konto hat noch keinen zweiten Faktor. Richten Sie einen ein und versuchen Sie es dann erneut.",
     "failed": "Die Überprüfung wurde nicht akzeptiert. Versuchen Sie es erneut.",
     "unavailable": "Die Überprüfung konnte nicht gestartet werden. Versuchen Sie es erneut.",
     "useAnotherMethod": "Andere Methode verwenden",
     "methodPasskey": "Ihren Passkey verwenden",
-    "methodCode": "Code aus der Authentifizierungs-App verwenden",
+    "methodCode": "Code aus der Authenticator-App verwenden",
     "methodSms": "SMS-Code verwenden"
   },
   "pamRemediationApproval": {
@@ -3534,7 +3534,7 @@
     "sourceTenantSecret": "Geheimnis",
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
-    "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
+    "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Auch nach einer Genehmigung wird sie nicht ausgeführt; bitten Sie um eine neue Anfrage."
   },
   "securityLabels": {
     "factor": {
@@ -3566,7 +3566,7 @@
   },
   "securityPromotion": {
     "title": "Sicherheitsvorfall erstellen?",
-    "message": "Breeze erstellt aus diesem Fund einen Sicherheitsvorfall unter „Sicherheitsreaktion“. Auf dem Gerät ändert sich nichts.",
+    "message": "Breeze erstellt aus diesem Befund einen Sicherheitsvorfall unter „Sicherheitsreaktion“. Auf dem Gerät ändert sich nichts.",
     "confirm": "Vorfall erstellen",
     "created": "Der Sicherheitsvorfall wurde erstellt.",
     "open": "Vorfall öffnen"

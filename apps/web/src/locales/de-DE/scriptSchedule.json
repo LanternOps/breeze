@@ -29,7 +29,7 @@
     "groups_one": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{count}} Gerätegruppe.",
     "groups_other": "Aus dem Ausführungsdialog übernommen: {{script}} auf {{count}} Gerätegruppen.",
     "next": "Wählen Sie den Zeitpunkt der Ausführung und dann „Speichern und aktivieren“. Vorher wird nichts ausgeführt.",
-    "approval": "Geben Sie das Skript im letzten Schritt vorab frei, sonst wartet jede Ausführung auf eine Freigabe.",
+    "approval": "Genehmigen Sie das Skript im letzten Schritt vorab, sonst wartet jede Ausführung auf eine Genehmigung.",
     "moved": "Wenn eines dieser Geräte in eine andere Organisation verschoben wird, wird nichts ausgeführt, bis Sie die Liste ändern. Eine Gerätegruppe folgt Änderungen.",
     "gone": "Die Auswahl aus dem Ausführungsdialog ist nicht mehr vorhanden."
   },

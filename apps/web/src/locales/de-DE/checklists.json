@@ -71,7 +71,7 @@
     "save": "Speichern",
     "cancel": "Abbrechen",
     "delete": "Löschen",
-    "deleteTitle": "Checklistenvorlage löschen?",
+    "deleteTitle": "Checklisten-Vorlage löschen?",
     "deleteMessage": "„{{name}}“ und die zugehörigen Schritte werden gelöscht. Checklisten in Tickets bleiben. Das kann nicht rückgängig gemacht werden.",
     "deleteStepMessage": "„{{step}}“ wird aus der Vorlage „{{template}}“ entfernt. Checklisten in Tickets behalten den Schritt. Das kann nicht rückgängig gemacht werden.",
     "apply": "Vorlage anwenden",
@@ -91,7 +91,7 @@
       "operatorStepWaiting": "Eine KI-Aufgabe wartet auf einen nicht erledigten Schritt dieses Tickets – die Vorlage kann die Schritte daher nicht ersetzen. Wählen Sie stattdessen „Diese Schritte zur bestehenden Checkliste hinzufügen“, haken Sie den Schritt ab, wenn die Arbeit erledigt ist, oder stoppen Sie zuerst die Aufgabe.",
       "saveAsFailed": "Die Checkliste konnte nicht als Vorlage gespeichert werden.",
       "noSteps": "Dieses Ticket hat keine wiederverwendbaren Schritte zum Speichern.",
-      "duplicateFailed": "Die Checklistenvorlage konnte nicht dupliziert werden."
+      "duplicateFailed": "Die Checklisten-Vorlage konnte nicht dupliziert werden."
     },
     "duplicate": "Duplizieren",
     "duplicateSuccess": "Als „{{name}}“ dupliziert.",

@@ -218,8 +218,8 @@
       "agentFallback": "der Helpdesk-Agent",
       "allowToolsSuccess": "Tools für {{agent}} zugelassen.",
       "allowToolsFailed": "Die Tools konnten nicht zugelassen werden.",
-      "mfaRequired": "Zum Ändern der Tools eines Agents ist eine Sitzung mit Multi-Faktor-Authentifizierung nötig. Melden Sie sich ab, melden Sie sich erneut mit MFA an und versuchen Sie es noch einmal.",
-      "allowlistFull": "Die Tool-Liste dieses Agents ist voll ({{limit}} Tools). Entfernen Sie nicht mehr benötigte Tools unter Einstellungen → KI-Agenten und versuchen Sie es noch einmal.",
+      "mfaRequired": "Zum Ändern der Tools eines Agents ist eine Sitzung mit Multi-Faktor-Authentifizierung nötig. Melden Sie sich ab, dann mit MFA wieder an, und versuchen Sie es erneut.",
+      "allowlistFull": "Die Tool-Liste dieses Agents ist voll ({{limit}} Tools). Entfernen Sie nicht mehr benötigte Tools unter Einstellungen → KI-Agenten und versuchen Sie es erneut.",
       "allowToolsScopeUnknown": "Breeze konnte den Geltungsbereich dieses Agents nicht lesen. Gehen Sie davon aus, dass die Änderung in jeder Organisation gilt, die er betreut."
     },
     "start": {
@@ -236,7 +236,7 @@
       "serviceRecoveryName": "Einen gestoppten Dienst wiederherstellen",
       "serviceRecoverySummary": "Untersuchen Sie einen gestoppten Windows-Dienst, starten Sie ihn mit Genehmigung neu und prüfen Sie, dass er weiterläuft.",
       "identityOnboardingName": "Onboarding für eine Person",
-      "identityOnboardingSummary": "Erstellen Sie das Microsoft 365-Konto einer neuen Person mit einer Genehmigung und weisen Sie anschließend mit einer zweiten die gewählten Lizenzen und Gruppen zu. Google Workspace-Konten werden von Hand über einen Checklisten-Punkt angelegt. Das temporäre Passwort wird einmalig von der genehmigenden Person angezeigt."
+      "identityOnboardingSummary": "Erstellen Sie das Microsoft 365-Konto einer neuen Person mit einer Genehmigung und weisen Sie anschließend mit einer zweiten die gewählten Lizenzen und Gruppen zu. Google Workspace-Konten werden von Hand über einen Checklisten-Punkt angelegt. Das temporäre Passwort kann nur einmal angezeigt werden, und zwar durch den Genehmiger."
     },
     "refreshFailed": "Die Rezeptbibliothek konnte nicht aktualisiert werden; die Anzeige ist möglicherweise veraltet."
   },
@@ -539,7 +539,7 @@
     "availableTo": "Temporäres Passwort für {{name}} verfügbar bis {{date}}",
     "availableToNoDate": "Temporäres Passwort für {{name}} verfügbar",
     "askTo": "Bitten Sie {{name}}, das temporäre Passwort weiterzugeben — nur diese Person kann es anzeigen",
-    "reveal": "In „KI-Governance, Zulassungen“ anzeigen",
+    "reveal": "In „KI-Governance, Genehmigungen“ anzeigen",
     "revealed": "Temporäres Passwort bereits angezeigt",
     "expired": "Temporäres Passwort ist abgelaufen, ohne angezeigt worden zu sein",
     "expiredRecovery": "Setzen Sie das Passwort zurück. Erstellen Sie kein zweites Konto.",
@@ -549,6 +549,6 @@
     "theApprover": "die Person, die die Kontoerstellung genehmigt hat",
     "whoReveals": "Nur die Person, die die Kontoerstellung genehmigt hat, kann ein temporäres Passwort anzeigen, und zwar einmalig – nicht der Techniker, der diese Aufgabe gestartet hat. Übergeben Sie es persönlich oder telefonisch.",
     "noRevealer": "Breeze hat niemanden gefunden, der dieses temporäre Passwort anzeigen kann.",
-    "revealNeedsFeedAccess": "Nur Sie können es in „KI-Governance, Zulassungen“ anzeigen, aber Ihre Rolle kann diese Seite nicht öffnen. Bitten Sie einen Administrator um Zugriff auf das KI-Sitzungsprotokoll."
+    "revealNeedsFeedAccess": "Nur Sie können es in „KI-Governance, Genehmigungen“ anzeigen, aber Ihre Rolle kann diese Seite nicht öffnen. Bitten Sie einen Administrator um Zugriff auf das KI-Sitzungsprotokoll."
   }
 }

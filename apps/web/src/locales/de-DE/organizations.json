@@ -6,12 +6,12 @@
         "internal": "Intern"
       },
       "primaryContact": "Hauptkontakt",
-      "noPrimaryContact": "Kein Hauptansprechpartner",
-      "noOrgPrimaryContact": "Kein Hauptansprechpartner auf Organisationsebene",
-      "sitePrimaryContact": "Hauptansprechpartner für {{siteName}}:",
+      "noPrimaryContact": "Kein Hauptkontakt",
+      "noOrgPrimaryContact": "Kein Hauptkontakt für die Organisation",
+      "sitePrimaryContact": "Hauptkontakt für {{siteName}}:",
       "moreSitePrimaries": "+{{count}} weitere",
-      "setOrgPrimaryLink": "Hauptansprechpartner der Organisation festlegen",
-      "addContactLink": "Ansprechpartner hinzufügen",
+      "setOrgPrimaryLink": "Hauptkontakt der Organisation festlegen",
+      "addContactLink": "Kontakt hinzufügen",
       "billingAddress": "Rechnungsadresse",
       "noBillingAddress": "Keine Rechnungsadresse",
       "billingSettingsLink": "In den Abrechnungseinstellungen hinzufügen",
@@ -321,7 +321,7 @@
         "requestsHeading": "Anfragen",
         "object": "Zugriffsanfragen",
         "search": "Nach Name, E-Mail-Adresse, Unternehmen oder Zweck suchen",
-        "oneStatus": "Diese Liste nimmt jeweils nur einen Zustand.",
+        "oneStatus": "Diese Liste lässt sich nur nach jeweils einem Status filtern.",
         "purposeMore": "Alle anzeigen",
         "purposeLess": "Weniger anzeigen",
         "empty": "Noch keine Anfragen.",
@@ -409,8 +409,8 @@
           "saveFailed": "Die Standardwerte des Vertrauenszentrums konnten nicht gespeichert werden",
           "mfaRequired": "Zum Ändern dieser Standardwerte ist eine Multi-Faktor-Authentifizierung erforderlich. Aktivieren Sie MFA in den Sicherheitseinstellungen Ihres Profils und versuchen Sie es erneut.",
           "revisionMismatch": "Jemand anderes hat diese Standardwerte geändert. Laden Sie neu, um die Änderungen zu sehen.",
-          "conflictNotice": "Jemand anderes hat diese Standards gespeichert, während Sie bearbeitet haben. Laden Sie deren Version neu, um davon auszugehen, oder bearbeiten Sie weiter: Erneutes Speichern schlägt fehl, bis Sie neu laden.",
-          "reloadTheirs": "Deren Version laden",
+          "conflictNotice": "Jemand anderes hat diese Standardwerte gespeichert, während Sie sie bearbeitet haben. Laden Sie die gespeicherte Version, um auf ihrer Grundlage weiterzuarbeiten, oder bearbeiten Sie weiter: Erneutes Speichern schlägt fehl, bis Sie neu laden.",
+          "reloadTheirs": "Gespeicherte Version laden",
           "keepEditing": "Weiter bearbeiten"
         },
         "title": "Geerbte Einstellungen"
@@ -546,7 +546,7 @@
         "disclosureMessageGated": "„{{title}}“ wird auf der öffentlichen Seite aufgeführt. Nur Anfragende, die Sie genehmigen, können es herunterladen.",
         "disclosureCheckboxGated": "Ich bestätige, dass dieses Dokument für genehmigte Anfragende freigegeben ist",
         "disclosureConfirmChange": "Änderung bestätigen",
-        "description": "Dokumente, die Sie auf der öffentlichen Seite teilen möchten. Nur ausdrücklich freigegebene Dokumente werden angezeigt.",
+        "description": "Dokumente, die Sie auf der öffentlichen Seite teilen möchten. Nur ausdrücklich genehmigte Dokumente werden angezeigt.",
         "upload": "Dokument hochladen",
         "library": "Dokumentenbibliothek",
         "libraryEmpty": "Keine weiteren Dokumente verfügbar.",
@@ -667,7 +667,7 @@
       },
       "category": {
         "baseline": "Baseline",
-        "runbook": "Betriebshandbuch",
+        "runbook": "Runbook",
         "policy": "Richtlinie",
         "evidence": "Nachweis",
         "report": "Bericht",
@@ -723,7 +723,7 @@
       "workHere": "In dieser Organisation arbeiten",
       "settings": "Einstellungen",
       "archive": "Organisation archivieren",
-      "merge": "In eine andere Organisation zusammenführen",
+      "merge": "Mit einer anderen Organisation zusammenführen",
       "restore": "Wiederherstellen",
       "restoring": "Wird wiederhergestellt…"
     },
@@ -739,7 +739,7 @@
     },
     "columns": { "setup": "Einrichtung", "account": "Kontodaten", "tickets": "Offene Tickets", "integrations": "Integrationen", "order": "Reihenfolge", "name": "Organisation", "status": "Status", "devices": "Geräte", "sites": "Standorte", "contact": "Hauptkontakt" },
     "band": {
-      "label": "Bereitschaft der Organisationen",
+      "label": "Einrichtungsstand der Organisationen",
       "all": "Organisationen",
       "allSub": "{{trial}} in Testphase · {{suspended}} gesperrt",
       "setupIncomplete": "Einrichtung unvollständig",
@@ -773,7 +773,7 @@
       "unavailable": "Nicht verfügbar",
       "link": "{{chip}} für {{orgName}}",
       "noActiveContract": "Kein aktiver Vertrag",
-      "noBackup": "Kein Backup konfiguriert"
+      "noBackup": "Keine Sicherung konfiguriert"
     },
     "repair": {
       "sites": "Registerkarte „Standorte“ für {{orgName}} öffnen",
@@ -783,7 +783,7 @@
       "overdueInvoices": "Überfällige Rechnungen von {{orgName}} öffnen",
       "billingSettings": "Abrechnungseinstellungen von {{orgName}} öffnen",
       "billing": "Registerkarte „Abrechnung“ für {{orgName}} öffnen",
-      "backup": "Backup für {{orgName}} öffnen"
+      "backup": "Sicherung für {{orgName}} öffnen"
     },
     "integrations": {
       "system": { "psa": "PSA", "dns_filter": "DNS-Filter" },
@@ -793,7 +793,7 @@
         "sync_error": "Letzte Synchronisierung fehlgeschlagen",
         "consent_pending": "Wartet auf Microsoft-Einwilligung",
         "expired": "Verbindung abgelaufen",
-        "degraded": "Verbindung eingeschränkt",
+        "degraded": "Verbindung beeinträchtigt",
         "suspended": "Verbindung ausgesetzt",
         "error": "Verbindung hat einen Fehler gemeldet",
         "never_synced": "Noch nie synchronisiert",
@@ -883,7 +883,7 @@
       "object": "geprüfte Organisationen"
     },
     "mergeNotice": {
-      "dismiss": "Ausblenden",
+      "dismiss": "Schließen",
       "unknown": "Der Fortschritt der Zusammenführung von {{loser}} mit {{survivor}} konnte nicht gelesen werden. Die Zusammenführung läuft weiter. Prüfen Sie erneut, um zu sehen, wann sie fertig ist.",
       "running": "{{loser}} wird noch mit {{survivor}} zusammengeführt.",
       "done": "{{loser}} wurde mit {{survivor}} zusammengeführt.",

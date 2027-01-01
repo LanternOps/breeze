@@ -16,14 +16,14 @@
       },
       "billingTiming": {
         "advance": "Im Voraus",
-        "arrears": "Im Rückstand"
+        "arrears": "Nachträglich"
       },
       "lineType": {
         "flat": "Pauschalpreis",
         "perDevice": "Pro Gerät",
         "perDeviceRole": "Pro Geräterolle",
         "perDeviceGroup": "Pro Gerätegruppe",
-        "perSeat": "Pro Sitzplatz",
+        "perSeat": "Pro Lizenzplatz",
         "manual": "Manuelle Menge",
         "hourBlock": "Stundenkontingent"
       },
@@ -42,8 +42,8 @@
         "overFlagged": "{{included}} inbegriffen · {{overage}} darüber (markiert)"
       },
       "overage": {
-        "flagged": "{{description}} — {{overage}} über {{included}} inbegriffen, nicht berechnet",
-        "billed": "{{description}} — {{overage}} über {{included}} inbegriffen, zum Überschreitungspreis berechnet"
+        "flagged": "{{description}} — {{overage}} mehr als die {{included}} inbegriffenen, nicht berechnet",
+        "billed": "{{description}} — {{overage}} mehr als die {{included}} inbegriffenen, zum Überschreitungspreis berechnet"
       },
       "transition": {
         "activate": "Aktivieren",
@@ -70,7 +70,7 @@
         "endDate": "Enddatum",
         "nextBilling": "Nächste Abrechnung",
         "autoIssue": "Automatisch ausstellen",
-        "renewal": "Erneuerung",
+        "renewal": "Verlängerung",
         "estimatedPerPeriod": "Geschätzt / Zeitraum",
         "notes": "Interne Notizen",
         "invoiceNote": "Rechnungshinweis"
@@ -104,7 +104,7 @@
         "outcomeNotRecorded": "Nicht erfasst",
         "outcomeToggle": "Periodenergebnis anzeigen",
         "outcomeDevicesEvaluated": "Ausgewertete Geräte: {{count}}",
-        "outcomeBilledOverage": "Abgerechneter Mehrverbrauch: {{count}}",
+        "outcomeBilledOverage": "Abgerechnete Mehrmenge: {{count}}",
         "empty": "Es wurden noch keine Rechnungen erstellt.",
         "viewInvoice": "Rechnung ansehen",
         "outcomeLoadError": "Das Ergebnis dieses Zeitraums konnte nicht geladen werden."
@@ -203,7 +203,7 @@
         "addLine": "Die Position konnte nicht hinzugefügt werden.",
         "removeLine": "Die Position konnte nicht entfernt werden.",
         "activateContract": "Der Vertrag konnte nicht aktiviert werden.",
-        "noPriceForCurrency": "Kein Preis in {{currency}} für dieses Element. Legen Sie einen im Katalog an oder heben Sie die Katalogverknüpfung auf.",
+        "noPriceForCurrency": "Kein Preis in {{currency}} für diesen Artikel. Legen Sie einen im Katalog an oder heben Sie die Katalogverknüpfung auf.",
         "updateLine": "Die Position konnte nicht aktualisiert werden.",
         "lineNotFound": "Diese Position existiert nicht mehr. Aktualisieren Sie den Vertrag.",
         "contractNotEditable": "Positionen können nur bei Verträgen im Entwurf oder aktiven Verträgen bearbeitet werden.",
@@ -223,15 +223,15 @@
       "schedule": {
         "title": "Zeitplan",
         "selectOrganization": "Organisation auswählen…",
-        "namePlaceholder": "z.B. Verwaltete Dienste – Acme Co",
+        "namePlaceholder": "z. B. Managed Services – Acme Co",
         "billingTiming": "Zeitpunkt der Abrechnung",
         "billingCadence": "Abrechnungsrhythmus",
-        "customCadence": "Maßgeschneidert…",
+        "customCadence": "Benutzerdefiniert…",
         "intervalMonths": "Intervall (Monate)",
         "startDate": "Startdatum"
       },
       "renewal": {
-        "title": "Erneuerung",
+        "title": "Verlängerung",
         "endDateOptional": "Enddatum (optional)",
         "autoIssue": "Generierte Rechnungen automatisch ausstellen (ansonsten landen sie als Entwürfe)",
         "autoRenewAtEnd": "Automatische Verlängerung am Ende der Laufzeit",
@@ -243,7 +243,7 @@
         "title": "Inhalt",
         "notesOptional": "Interne Notizen (werden dem Kunden nie angezeigt)",
         "termsOptional": "Rechnungshinweis (optional, wird auf jeder erzeugten Rechnung gedruckt)",
-        "termsPlaceholder": "z.B. Netto 30. Automatische Verlängerung, sofern nicht 30 Tage vorher gekündigt."
+        "termsPlaceholder": "z. B. Zahlbar innerhalb von 30 Tagen. Automatische Verlängerung, sofern nicht 30 Tage vorher gekündigt."
       },
       "lines": {
         "unitPrice": "Stückpreis",
@@ -261,33 +261,33 @@
         "allowanceToggle": "Feste Menge einschließen, Rest separat behandeln",
         "allowanceHint": "Die Position berechnet in jedem Zeitraum die inbegriffene Menge, auch wenn weniger Geräte gezählt werden.",
         "includedQuantity": "Inbegriffene Menge",
-        "overageMode": "Über die inbegriffene Menge hinaus",
-        "overageBill": "Extras berechnen",
-        "overageFlag": "Extras zur Prüfung markieren",
+        "overageMode": "Mehrmenge über die inbegriffene Menge hinaus",
+        "overageBill": "Mehrmenge berechnen",
+        "overageFlag": "Mehrmenge zur Prüfung markieren",
         "overageUnitPrice": "Preis je zusätzlicher Einheit",
-        "allowanceRequired": "Geben Sie eine inbegriffene Menge an – und einen Preis, wenn Extras berechnet werden.",
+        "allowanceRequired": "Geben Sie eine inbegriffene Menge an – und einen Preis, wenn die Mehrmenge berechnet wird.",
         "deviceRoles": "Geräterollen (ein Gerät wird abgerechnet, wenn seine Rolle eine davon ist)",
         "deviceRolesRequired": "Mindestens eine Rolle auswählen.",
         "deviceGroup": "Gerätegruppe (berechnet ihre Mitglieder; dynamische Gruppen werden zur Abrechnung ausgewertet)",
         "selectGroup": "Gruppe auswählen",
         "deviceGroupRequired": "Wählen Sie eine Gruppe.",
         "deviceGroupsLoadFailed": "Die Gerätegruppen dieser Organisation konnten nicht geladen werden.",
-        "descriptionPlaceholder": "z.B. Arbeitsplatzverwaltung",
+        "descriptionPlaceholder": "z. B. Arbeitsplatzverwaltung",
         "unitPrice": "Stückpreis",
         "quantity": "Menge",
         "quantityInvalid": "Geben Sie eine Menge ein (bis zu 2 Dezimalstellen).",
         "quantityTooLarge": "Die Menge ist zu groß (höchstens 10 Stellen vor dem Dezimalkomma).",
-        "siteOptional": "Standort (optional – legt die Geräteanzahl fest)",
+        "siteOptional": "Standort (optional – beschränkt die Gerätezählung)",
         "allSites": "Alle Standorte",
-        "linkCatalogItemOptional": "Katalogelement verlinken (optional)",
+        "linkCatalogItemOptional": "Katalogartikel verknüpfen (optional)",
         "itemFallback": "Artikel",
         "clearCatalogLink": "Katalogverknüpfung aufheben",
         "searchCatalog": "Katalog durchsuchen…",
         "taxable": "Steuerpflichtig",
-        "quantityResolvedAutomatically": "Die Menge wird zum Zeitpunkt der Abrechnung automatisch aufgelöst.",
+        "quantityResolvedAutomatically": "Die Menge wird zum Zeitpunkt der Abrechnung automatisch ermittelt.",
         "lineTotal": "Positionssumme: {{total}}",
         "addLine": "Position hinzufügen",
-        "noPriceInCurrency": "Kein Preis in {{currency}} für dieses Element — legen Sie einen im Katalog an oder heben Sie die Katalogverknüpfung auf und erfassen Sie eine manuelle Position.",
+        "noPriceInCurrency": "Kein Preis in {{currency}} für diesen Artikel — legen Sie einen im Katalog an oder heben Sie die Katalogverknüpfung auf und erfassen Sie eine manuelle Position.",
         "priceFromCatalog": "Stückpreis (aus dem Katalog, in {{currency}})",
         "resolvingPrice": "{{currency}}-Preis wird ermittelt…",
         "priceLookupFailed": "Der {{currency}}-Preis konnte nicht ermittelt werden.",
@@ -308,17 +308,17 @@
         "noChanges": "Noch nichts zu speichern."
       },
       "estimate": {
-        "title": "Geschätzter Zeitraum",
-        "saveFirst": "Speichern Sie den Vertrag und fügen Sie dann Positionen hinzu, um einen Kostenvoranschlag anzuzeigen.",
+        "title": "Schätzung für diesen Zeitraum",
+        "saveFirst": "Speichern Sie den Vertrag und fügen Sie dann Positionen hinzu, um eine Schätzung anzuzeigen.",
         "plusAuto": "+ automatisch",
-        "includesLiveCounts": "Beinhaltet die Anzahl der Live-Geräte/Sitzplätze ab heute.",
-        "loadLiveCountsFailed": "Live-Zählungen konnten nicht geladen werden.",
-        "loadLiveCountsFailedWithAuto": "Live-Zählungen konnten nicht geladen werden – Positionen pro Gerät/Sitzplatz sind in dieser Gesamtzahl nicht enthalten."
+        "includesLiveCounts": "Enthält die aktuellen Geräte- und Lizenzplatzzahlen (Stand heute).",
+        "loadLiveCountsFailed": "Aktuelle Zahlen konnten nicht geladen werden.",
+        "loadLiveCountsFailedWithAuto": "Aktuelle Zahlen konnten nicht geladen werden – Positionen pro Gerät/Lizenzplatz sind in dieser Summe nicht enthalten."
       },
       "actions": {
         "createContract": "Vertrag erstellen",
         "activateContract": "Vertrag aktivieren",
-        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu."
+        "activateHint": "Fügen Sie mindestens eine Position hinzu, um den Vertrag zu aktivieren."
       },
       "removeLineConfirm": {
         "title": "Position entfernen",
@@ -367,8 +367,8 @@
       },
       "empty": {
         "title": "Noch keine Verträge",
-        "description": "Verträge rechnen einer Organisation in einem sich wiederholenden Rhythmus ab und erstellen die Rechnungen automatisch für Sie.",
-        "createFirst": "Erstellen Sie Ihren ersten Vertrag"
+        "description": "Mit Verträgen rechnen Sie eine Organisation in einem wiederkehrenden Rhythmus ab; die Rechnungen werden automatisch für Sie erstellt.",
+        "createFirst": "Ersten Vertrag erstellen"
       },
       "table": {
         "startDate": "Startdatum",
@@ -382,8 +382,8 @@
         "deleteDrafts_other": "Entwürfe löschen"
       },
       "toast": {
-        "bulkLimit": "Wählen Sie bis zu {{limit}} auf einmal.",
-        "bulkFailed": "Bulk {{verb}} ist fehlgeschlagen. Wiederholen.",
+        "bulkLimit": "Wählen Sie höchstens {{limit}} auf einmal aus.",
+        "bulkFailed": "Sammelaktion „{{verb}}“ fehlgeschlagen. Versuchen Sie es erneut.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "failedSuffix": ", {{failed}} fehlgeschlagen",
         "bulkSuccess": "{{succeeded}} {{verb}}",
@@ -392,22 +392,22 @@
       },
       "cancelConfirm": {
         "title": "Verträge kündigen",
-        "message": "{{count}} ausgewählte(n) Vertrag(e) kündigen? Aktive und pausierte Verträge werden gekündigt; Dies kann nicht rückgängig gemacht werden.",
+        "message": "Ausgewählte Verträge ({{count}}) kündigen? Aktive und pausierte Verträge werden gekündigt; dies kann nicht rückgängig gemacht werden.",
         "confirm": "Verträge kündigen"
       },
       "deleteConfirm": {
         "title": "Vertragsentwürfe löschen",
-        "message": "{{count}} Vertragsentwürfe löschen? Es werden nur Entwürfe gelöscht{{untouched}}; Dies kann nicht rückgängig gemacht werden.",
-        "message_one": "{{count}} Vertragsentwurf löschen? Es werden nur Entwürfe gelöscht{{untouched}}; Dies kann nicht rückgängig gemacht werden.",
-        "message_other": "{{count}} Vertragsentwürfe löschen? Es werden nur Entwürfe gelöscht{{untouched}}; Dies kann nicht rückgängig gemacht werden.",
-        "untouchedSuffix": "— Alle aktiven oder pausierten Verträge in Ihrer Auswahl bleiben davon unberührt",
+        "message": "{{count}} Vertragsentwürfe löschen? Es werden nur Entwürfe gelöscht{{untouched}}; dies kann nicht rückgängig gemacht werden.",
+        "message_one": "{{count}} Vertragsentwurf löschen? Es werden nur Entwürfe gelöscht{{untouched}}; dies kann nicht rückgängig gemacht werden.",
+        "message_other": "{{count}} Vertragsentwürfe löschen? Es werden nur Entwürfe gelöscht{{untouched}}; dies kann nicht rückgängig gemacht werden.",
+        "untouchedSuffix": " — aktive oder pausierte Verträge in Ihrer Auswahl bleiben unberührt",
         "confirm": "Entwürfe löschen"
       },
       "fromQuoteReady": "Aus {{number}} · bereit zur Aktivierung",
       "fromQuoteReadyUnnumbered": "Aus einem Angebot · bereit zur Aktivierung"
     },
     "contractPax8Drawer": {
-      "title": "Verknüpfen Sie ein Pax8-Abonnement",
+      "title": "Pax8-Abonnement verknüpfen",
       "subtitlePicked": "Wählen Sie eine Position in diesem Vertrag aus (oder erstellen Sie eine), um sie zu verknüpfen.",
       "subtitleChoose": "Wählen Sie ein synchronisiertes Abonnement aus, das Sie diesem Vertrag hinzufügen möchten.",
       "loadingSubscriptions": "Abonnements werden geladen…",
@@ -415,7 +415,7 @@
       "subscriptionFallback": "Pax8-Abonnement",
       "quantity": "Menge {{quantity}}",
       "priceEach": "{{currency}} {{price}}/Stück",
-      "alreadyLinked": "bereits verlinkt",
+      "alreadyLinked": "bereits verknüpft",
       "relink": "Neu verknüpfen",
       "link": "Verknüpfen",
       "errors": {
@@ -438,7 +438,7 @@
       "shownSoFar": "Bisher angezeigte Verträge: {{shown}}. Es gibt weitere.",
       "emptyTitle": "Keine Währungsabweichungen",
       "emptyBody": "Jeder Vertrag ist in der Abrechnungswährung seiner Organisation erfasst.",
-      "eligible": "Bereit zur Neuerfassung",
+      "eligible": "Bereit zur Umstellung",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} Rechnungsentwürfe",
       "blockingDrafts_one": "{{count}} Rechnungsentwurf",
@@ -450,10 +450,10 @@
         "status": "Status",
         "currencies": "Vertrag → Organisation",
         "nextBilling": "Nächste Abrechnung",
-        "eligibility": "Neuerfassung möglich"
+        "eligibility": "Umstellung möglich"
       },
       "reason": {
-        "STATUS_NOT_ACTIVE": "Nicht aktiv — nur aktive Verträge können neu erfasst werden",
+        "STATUS_NOT_ACTIVE": "Nicht aktiv — nur aktive Verträge können umgestellt werden",
         "ORPHANED_CONTRACT_SOURCE": "Vertragsbezogene Rechnungspositionen können nicht zugeordnet werden",
         "ORPHANED_BILLING_PERIOD": "Ein Abrechnungszeitraum hat keine erreichbare Rechnung",
         "BROKEN_CONTRACT_LINEAGE": "Prüfung der Rechnungsherkunft fehlgeschlagen",
@@ -467,21 +467,21 @@
       },
       "dialog": {
         "title": "Vertragswährung ändern",
-        "description": "Dieser Vertrag wird in {{currency}} abgerechnet. Die Neustempelung betrifft nur künftige Rechnungen — bereits ausgestellte Rechnungen und vergangene Abrechnungszeiträume werden nie geändert.",
+        "description": "Dieser Vertrag wird in {{currency}} abgerechnet. Die Umstellung betrifft nur künftige Rechnungen — bereits ausgestellte Rechnungen und vergangene Abrechnungszeiträume werden nie geändert.",
         "currencyLabel": "Neue Währung",
         "modeLegend": "Was mit den Vertragspositionen geschieht",
         "modeClear": "Alle Vertragspositionen entfernen",
         "modeClearHint": "Die Positionen werden gelöscht und in der neuen Währung von Hand neu erfasst. Erforderlich, sobald eine Position manuell ist.",
         "modeReprice": "Katalogpositionen neu bepreisen",
-        "modeRepriceHint": "Jede Katalogposition wird aus der Preisliste der neuen Währung aufgelöst. Nur möglich, wenn alle Positionen aus dem Katalog stammen.",
-        "confirm": "Mir ist bewusst, dass dies einen aktiven Vertrag neu stempelt und nicht in großem Umfang rückgängig gemacht werden kann.",
+        "modeRepriceHint": "Der Preis jeder Katalogposition wird aus der Preisliste der neuen Währung ermittelt. Nur möglich, wenn alle Positionen aus dem Katalog stammen.",
+        "confirm": "Mir ist bewusst, dass dies einen aktiven Vertrag umstellt und nicht gesammelt rückgängig gemacht werden kann.",
         "submit": "Währung ändern"
       },
       "blockers": {
         "UNBILLED_MONETARY_ROWS": "Stellen Sie diese Rechnungsentwürfe zuerst aus oder löschen Sie sie — sie enthalten noch Beträge aus diesem Vertrag:",
-        "ORPHANED_BILLING_PERIOD": "Diese Abrechnungszeiträume haben keine erreichbare Rechnung. Klären Sie sie vor der Neustempelung:",
-        "ORPHANED_CONTRACT_SOURCE": "Diese aus Verträgen stammenden Rechnungspositionen lassen sich keinem Vertrag zuordnen. Klären Sie sie vor der Neustempelung:",
-        "BROKEN_CONTRACT_LINEAGE": "Die Prüfung der Rechnungsherkunft ist für diese Rechnungen fehlgeschlagen. Klären Sie sie vor der Neustempelung:"
+        "ORPHANED_BILLING_PERIOD": "Diese Abrechnungszeiträume haben keine erreichbare Rechnung. Klären Sie sie vor der Umstellung:",
+        "ORPHANED_CONTRACT_SOURCE": "Diese aus Verträgen stammenden Rechnungspositionen lassen sich keinem Vertrag zuordnen. Klären Sie sie vor der Umstellung:",
+        "BROKEN_CONTRACT_LINEAGE": "Die Prüfung der Rechnungsherkunft ist für diese Rechnungen fehlgeschlagen. Klären Sie sie vor der Umstellung:"
       },
       "blockerRow": {
         "createdOn": "Erstellt am {{date}}",
@@ -534,7 +534,7 @@
         "namePlaceholder": "z. B. Rahmendienstleistungsvertrag",
         "description": "Beschreibung",
         "descriptionPlaceholder": "Optionale Zusammenfassung dieser Vorlage",
-        "scope": "Eigentum",
+        "scope": "Zugehörigkeit",
         "allOrganizations": "Alle Organisationen",
         "partnerWide": "Partnerweite Vorlage",
         "thisOrgOnly": "Nur diese Organisation",
@@ -837,7 +837,7 @@
       "fileWrongType": "Hängen Sie eine PDF-, PNG- oder JPEG-Datei an.",
       "variables": "Angaben zur Vereinbarung",
       "unresolved": "Geben Sie einen Wert an für: {{names}}",
-      "needsSignedCopy": "Breeze kann {{names}} ohne Angebot nicht ausfüllen. Hängen Sie die unterschriebene Kopie an, um diese Vereinbarung zu erfassen.",
+      "needsSignedCopy": "Breeze kann {{names}} ohne Angebot nicht ausfüllen. Hängen Sie die unterzeichnete Kopie an, um diese Vereinbarung zu erfassen.",
       "consequence": "Dies legt eine unterzeichnete Vereinbarung für {{org}} ab. Sie kann danach nicht gelöscht werden.",
       "submit": "Unterzeichnete Vereinbarung erfassen",
       "success": "Unterzeichnete Vereinbarung erfasst.",
@@ -881,7 +881,7 @@
         "label": "Link kopieren",
         "success": "Signaturlink kopiert",
         "error": "Der Signaturlink konnte nicht kopiert werden.",
-        "clipboardError": "Das Kopieren in die Zwischenablage ist fehlgeschlagen. Signierlink: {{link}}"
+        "clipboardError": "Das Kopieren in die Zwischenablage ist fehlgeschlagen. Signaturlink: {{link}}"
       },
       "void": {
         "label": "Annullieren",
@@ -995,7 +995,7 @@
           "per_device": "Pro Gerät",
           "per_device_role": "Pro Geräterolle",
           "per_device_group": "Pro Gerätegruppe",
-          "per_seat": "Pro Benutzerplatz"
+          "per_seat": "Pro Lizenzplatz"
         },
         "rolesLabel": "Geräterollen",
         "groupLabel": "Gerätegruppe",
@@ -1017,7 +1017,7 @@
         "overageFlag": "Zur Prüfung melden",
         "overagePriceLabel": "Preis für Zusatzeinheiten",
         "driftToast": "{{count}} Position(en) entsprechen nicht mehr der aktuellen Geräteanzahl: {{lines}}",
-        "retargetToast": "{{count}} Position(en) benötigen eine neu gewählte Gerätegruppe oder einen Standort für diese Organisation",
+        "retargetToast": "Für {{count}} Position(en) muss in dieser Organisation eine Gerätegruppe oder ein Standort neu gewählt werden",
         "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden.",
         "groupsUnread": "Die Gerätegruppen konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden."
       },
@@ -1032,9 +1032,9 @@
         "dragLineTitle": "Ziehen, um innerhalb dieser Tabelle neu zu ordnen. Tastatur: „Nach oben/unten verschieben“ im Zeilenmenü verwenden.",
         "dragSection": "Ziehen, um den Abschnitt neu zu ordnen",
         "expandSection": "Abschnitt ausklappen",
-        "fetch": "Holen",
+        "fetch": "Abrufen",
         "fetchAddImage": "Bild abrufen und hinzufügen",
-        "fromUrl": "Ab URL",
+        "fromUrl": "Von URL",
         "hideCostMargin": "Kosten und Marge ausblenden",
         "imageFromUrl": "Bild per URL hinzufügen…",
         "lineActions": "Zeilenaktionen",
@@ -1062,7 +1062,7 @@
         "catalogItem": "Katalogartikel",
         "manualLine": "Manuelle Position",
         "moreDetails": "Weitere Details",
-        "searchDistributor": "Händler suchen",
+        "searchDistributor": "Beim Distributor suchen",
         "searchPax8": "Pax8 durchsuchen"
       },
       "addSection": {
@@ -1071,7 +1071,7 @@
         "imageHelp": "PNG oder JPEG, bis zu 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Abschnitt hinzufügen",
-        "richTextPlaceholder": "Vorschlagstext…",
+        "richTextPlaceholder": "Angebotstext…",
         "title": "Abschnitt hinzufügen",
         "uploadFile": "Datei hochladen"
       },
@@ -1081,15 +1081,15 @@
         "filledName": "Namen",
         "filledPriceWithDefaultMarkup": "Preis {{amount}} (Standard {{markup}} % Aufschlag)",
         "filledTaxableOff": "steuerpflichtig: aus",
-        "filledTaxableOn": "steuerpflichtig: am",
+        "filledTaxableOn": "steuerpflichtig: an",
         "help": "Durchsucht das Internet und gibt Namen, Beschreibung, Steuer und geschätzte Kosten ein. Sie legen den Preis fest.",
         "helpWithDefaultMarkup": "Durchsucht das Internet, gibt Namen, Beschreibung und Steuer ein, schätzt Ihre Kosten und bepreist die Position mit Ihrem Standardaufschlag von {{markup}} %.",
         "label": "Automatisch ausgefüllt:",
-        "review": "Überprüfen und passen Sie es an, bevor Sie es hinzufügen."
+        "review": "Prüfen Sie die Angaben und passen Sie sie an, bevor Sie sie hinzufügen."
       },
       "autosaveHint": "Änderungen werden automatisch gespeichert. Ein bernsteinfarbener Rahmen markiert eine ungespeicherte Änderung.",
       "block": {
-        "imageSectionPdf": "Bildausschnitt (gerendert im PDF).",
+        "imageSectionPdf": "Bildabschnitt (wird im PDF dargestellt).",
         "richTextContentAria": "Rich-Text-Inhalt",
         "tableEmpty": "Leere Tabelle.",
         "calloutEmpty": "Leere Hinweisbox.",
@@ -1111,7 +1111,7 @@
         "apply": "Anwenden",
         "barAria": "Ausgewählte Positionen gesammelt bearbeiten",
         "clearSelection": "Auswahl aufheben",
-        "invalidMarkup": "Geben Sie einen gültigen Markup-Prozentsatz ein.",
+        "invalidMarkup": "Geben Sie einen gültigen Aufschlag in Prozent ein.",
         "markupHint": "Gilt für ausgewählte Positionen mit hinterlegten Kosten.",
         "partialFailure": "{{failed}} von {{total}} Positionen konnten nicht aktualisiert werden.",
         "selectAllAria": "Alle Positionen in {{label}} auswählen",
@@ -1119,7 +1119,7 @@
         "selectedCount_one": "{{count}} Position ausgewählt",
         "selectedCount_other": "{{count}} Positionen ausgewählt",
         "setCost": "Kosten festlegen",
-        "setMarkup": "Markup % festlegen",
+        "setMarkup": "Aufschlag in % festlegen",
         "skippedNoCost_one": "{{count}} Position ohne Kosten übersprungen.",
         "skippedNoCost_other": "{{count}} Positionen ohne Kosten übersprungen.",
         "taxableOff": "Steuerpflichtig: nein",
@@ -1128,7 +1128,7 @@
       "catalog": {
         "addSome": "Fügen Sie einige zum Produktkatalog hinzu",
         "empty": "Keine Katalogartikel.",
-        "loadError": "Der Katalog konnte nicht gelesen werden. Ihre vorhandenen Positionen sind nicht betroffen.",
+        "loadError": "Der Katalog konnte nicht gelesen werden. Ihre vorhandenen Artikel sind nicht betroffen.",
         "searchPlaceholder": "Katalog nach Name oder SKU durchsuchen"
       },
       "categories": {
@@ -1142,8 +1142,8 @@
         "removeLineTitle": "Position entfernen",
         "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Dies kann nicht rückgängig gemacht werden.",
         "removeSectionTitle": "Abschnitt entfernen",
-        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}}-Position entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}}-Positionen entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}} Position entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}} Positionen entfernt. Dies kann nicht rückgängig gemacht werden.",
         "thisLine": "diese Position",
         "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Dies kann nicht rückgängig gemacht werden."
       },
@@ -1164,25 +1164,25 @@
         "percent": "Prozent",
         "percentOfDue": "Prozentsatz des fälligen Betrags",
         "selectedLines": "Ausgewählte Positionen",
-        "selectedLinesHelp": "Überprüfen Sie die einzahlungsberechtigten einmaligen Positionen in jeder Preistabelle.",
+        "selectedLinesHelp": "Markieren Sie in jeder Preistabelle die einmaligen Positionen, für die eine Anzahlung möglich ist.",
         "selectedLinesStagedHint": "Markieren Sie unten mindestens eine Einmal-Position als anzahlungsfähig — der Modus wird gespeichert, sobald eine markiert ist.",
         "short": "Anzahlung"
       },
       "emptyBlocks": "Noch kein Inhalt. Fügen Sie unten eine Überschrift, Rich-Text oder eine Preistabelle hinzu.",
       "errors": {
-        "addCatalogItem": "Das Katalogelement konnte nicht hinzugefügt werden.",
+        "addCatalogItem": "Der Katalogartikel konnte nicht hinzugefügt werden.",
         "addContractSection": "Der Vereinbarungsabschnitt konnte nicht hinzugefügt werden",
-        "addDistributorItem": "Der Händlerartikel konnte nicht hinzugefügt werden.",
+        "addDistributorItem": "Der Distributorartikel konnte nicht hinzugefügt werden.",
         "addImageSection": "Der Bildabschnitt konnte nicht hinzugefügt werden.",
         "addLine": "Die Position konnte nicht hinzugefügt werden.",
         "addPax8Product": "Das Pax8-Produkt konnte nicht hinzugefügt werden.",
         "addSection": "Der Abschnitt konnte nicht hinzugefügt werden.",
-        "costZeroOrMore": "Geben Sie einen Preis von 0 oder mehr ein.",
+        "costZeroOrMore": "Geben Sie Kosten von 0 oder mehr ein.",
         "depositPercentRange": "Geben Sie einen Prozentsatz zwischen 0.01 und 99.99 ein.",
-        "fetchImageFromUrl": "Das Bild von diesem URL konnte nicht abgerufen werden.",
+        "fetchImageFromUrl": "Das Bild konnte von dieser URL nicht abgerufen werden.",
         "imageAddedSectionFailed": "Bild hinzugefügt, aber das Hinzufügen des Abschnitts ist fehlgeschlagen.",
         "imageTooLarge": "Das Bild muss maximal 5 MB groß sein.",
-        "importDistributorItem": "Der Händlerartikel konnte nicht importiert werden.",
+        "importDistributorItem": "Der Distributorartikel konnte nicht importiert werden.",
         "importPax8Product": "Das Pax8-Produkt konnte nicht importiert werden.",
         "lineAddedCatalogSaveFailed": "Position hinzugefügt, aber das Speichern im Katalog ist fehlgeschlagen.",
         "lineNeedsNameOrDescription": "Eine Position benötigt einen Namen oder eine Beschreibung.",
@@ -1205,7 +1205,7 @@
         "updateLine": "Die Position konnte nicht aktualisiert werden.",
         "updateSection": "Der Abschnitt konnte nicht aktualisiert werden.",
         "uploadImage": "Das Bild konnte nicht hochgeladen werden.",
-        "noPriceForCurrency": "Kein Preis in {{currency}} für dieses Element. Legen Sie einen im Katalog an oder erfassen Sie eine manuelle Position.",
+        "noPriceForCurrency": "Kein Preis in {{currency}} für diesen Artikel. Legen Sie einen im Katalog an oder erfassen Sie eine manuelle Position.",
         "sectionAddedListStale": "Abschnitt hinzugefügt, aber die Liste konnte nicht aktualisiert werden. Laden Sie die Seite neu, um ihn zu sehen.",
         "lineAddedListStale": "Position hinzugefügt, aber die Liste konnte nicht aktualisiert werden. Laden Sie die Seite neu, um sie zu sehen.",
         "saveExpiry": "Das Ablaufdatum konnte nicht gespeichert werden.",
@@ -1233,14 +1233,14 @@
         "descriptionAria": "Positionsbeschreibung",
         "descriptionOptional": "Beschreibung (optional)",
         "enterCostFirstMarkup": "Geben Sie zunächst Kosten ein, um den Aufschlag in % festzulegen.",
-        "enterCostFirstMarkupSentence": "Geben Sie zunächst einen Preis ein, um den Aufschlag % festzulegen.",
-        "imageUrlAria": "Bild URL",
-        "markup": "Markup",
+        "enterCostFirstMarkupSentence": "Geben Sie zunächst Kosten ein, um den Aufschlag in % festzulegen.",
+        "imageUrlAria": "Bild-URL",
+        "markup": "Aufschlag",
         "markupPercent": "Aufschlag %",
         "nameAria": "Positionsname",
         "namePlaceholder": "Name",
         "noCost": "Keine Kosten",
-        "noCostHelp": "Diese Position bewusst als kostenlos markieren (z. B. Arbeitszeit oder eine Dienstleistung) – sie wird dann nicht in der Warnung für fehlende Kosten berücksichtigt.",
+        "noCostHelp": "Diese Position bewusst als Position ohne Kosten markieren (z. B. Arbeitszeit oder eine Dienstleistung) – sie wird dann nicht in der Warnung für fehlende Kosten berücksichtigt.",
         "partNumberAbbr": "PN",
         "partNumberHelp": "Die Herstellerteilenummer für diesen Artikel.",
         "partNumberOptional": "Teilenummer (optional)",
@@ -1260,13 +1260,13 @@
       },
       "liveTotals": {
         "annualRecurring": "Jährlich wiederkehrend",
-        "dueOnAcceptance": "Fällig bei Abnahme",
+        "dueOnAcceptance": "Fällig bei Annahme",
         "firstPeriodSubtotal": "Zwischensumme erster Zeitraum",
-        "firstPeriodTotal": "Gesamtsumme der ersten Periode (inkl. wiederkehrende)",
+        "firstPeriodTotal": "Gesamtsumme für den ersten Zeitraum (inkl. wiederkehrender Beträge)",
         "monthlyRecurring": "Monatlich wiederkehrend",
         "oneTime": "Einmalig (vor Steuern)",
-        "srUpdated": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, fällig bei Abnahme {{due}}.",
-        "srUpdatedWithTax": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, Steuer {{tax}}, fällig bei Abnahme {{due}}.",
+        "srUpdated": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, fällig bei Annahme {{due}}.",
+        "srUpdatedWithTax": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, Steuer {{tax}}, fällig bei Annahme {{due}}.",
         "subtotal": "Zwischensumme",
         "tax": "Steuer",
         "taxRate": "Steuersatz",
@@ -1311,7 +1311,7 @@
         "emptyLines": "Noch keine Positionen. Fügen Sie unten einen Katalogartikel oder eine manuelle Position hinzu.",
         "fallbackName": "Preistabelle {{number}}",
         "item": "Artikel",
-        "labelAria": "Preistabellenetikett",
+        "labelAria": "Beschriftung der Preistabelle",
         "labelPlaceholder": "Tabellenbeschriftung (optional, z. B. Monatliche Leistungen)",
         "notTaxable": "Nicht steuerpflichtig",
         "qty": "Menge",
@@ -1320,7 +1320,7 @@
         "showSubtotal": "Zwischensummenzeile anzeigen",
         "tax": "Steuer",
         "taxSuffix": "+ {{amount}} Steuer",
-        "taxTitle": "Steuer pro Position. Maßgeblich ist die Überschrift „Steuersumme“, die um einen Rundungscent abweichen kann.",
+        "taxTitle": "Steuer pro Position. Maßgeblich ist die Steuersumme im Kopfbereich; sie kann um einen Rundungscent abweichen.",
         "taxable": "Steuerpflichtig",
         "total": "Insgesamt",
         "unitPrice": "Stückpreis",
@@ -1365,7 +1365,7 @@
       },
       "title": {
         "label": "Angebotstitel",
-        "placeholder": "z.B. Aktualisierung des Büronetzwerks"
+        "placeholder": "z. B. Aktualisierung des Büronetzwerks"
       },
       "units": {
         "perMonth": "/Mo",
@@ -1376,10 +1376,10 @@
         "templatePlaceholder": "Vorlage auswählen…",
         "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Verträge → Vereinbarungsvorlagen.",
         "noPublishedVersion": "Diese Vorlage hat noch keine veröffentlichte Version. Veröffentlichen Sie sie, bevor Sie sie einem Angebot hinzufügen.",
-        "pinnedVersion": "Angeheftet an v{{version}}",
+        "pinnedVersion": "Festgelegt auf v{{version}}",
         "autoVariablesTitle": "Automatisch aus dem Angebot ausgefüllt",
         "autoValueBlank": "Leer",
-        "autoHint": "Diese Werte werden beim Senden des Angebots aus dem Angebot aufgelöst.",
+        "autoHint": "Diese Werte werden beim Senden aus dem Angebot übernommen.",
         "manualVariablesTitle": "Für dieses Angebot ausfüllen",
         "labelFieldLabel": "Abschnittsbezeichnung",
         "labelPlaceholder": "Optionale Bezeichnung (z. B. Rahmenvertrag)",
@@ -1410,10 +1410,10 @@
       },
       "ghost": {
         "add": "Hinzufügen",
-        "nameAria": "Name der neuen Zeile",
+        "nameAria": "Name der neuen Position",
         "placeholder": "Artikelnamen eingeben…",
-        "quantityAria": "Menge der neuen Zeile",
-        "unitPriceAria": "Stückpreis der neuen Zeile"
+        "quantityAria": "Menge der neuen Position",
+        "unitPriceAria": "Stückpreis der neuen Position"
       },
       "unassigned": {
         "explainer": "Diese Positionen gehören zu keinem Preisabschnitt, erscheinen aber trotzdem im Angebot des Kunden und zählen zu dessen Summen. Verschieben Sie jede Position in einen Preisabschnitt, um zu bestimmen, wo sie erscheint.",
@@ -1477,8 +1477,8 @@
       "downloadPdf": "PDF herunterladen",
       "emptyHint": "Fügen Sie vor dem Senden mindestens einen Artikel hinzu.",
       "moreActions": "Weitere Aktionen",
-      "savingHint": "Änderungen speichern… Entsperrungen senden, wenn alles gespeichert ist.",
-      "savingTitle": "Speichern Ihrer Änderungen – Entsperrungen senden, wenn alles gespeichert ist.",
+      "savingHint": "Änderungen werden gespeichert… „Senden“ wird freigegeben, sobald alles gespeichert ist.",
+      "savingTitle": "Ihre Änderungen werden gespeichert – „Senden“ wird freigegeben, sobald alles gespeichert ist.",
       "sendConfirm": {
         "ccLabel": "Cc",
         "ccToggle": "Cc",
@@ -1486,7 +1486,7 @@
         "invalidEmail": "Ungültige E-Mail-Adresse: {{addresses}}",
         "message": "Wir senden dieses Angebot per E-Mail an {{orgName}} und markieren es als „Gesendet“ – {{amount}} fällig bei Annahme. Nach dem Bestätigen haben Sie 30 Sekunden Zeit, um den Versand rückgängig zu machen.",
         "messageLabel": "Persönliche Nachricht hinzufügen (optional)",
-        "messagePlaceholder": "Fügen Sie eine kurze Notiz hinzu – sie erscheint in der E-Mail über dem Zusage-Link.",
+        "messagePlaceholder": "Fügen Sie eine kurze Nachricht hinzu – sie erscheint in der E-Mail über dem Annahme-Link.",
         "paymentEnabled": "Online-Zahlung ist aktiviert – der Kunde kann nach der Annahme per Karte zahlen.",
         "paymentNoteNoStripe": "Bei Annahme hat der Kunde keine Online-Zahlungsoption. Verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, um eine anzubieten.",
         "paymentWarningDeposit": "Für dieses Angebot ist eine Anzahlung konfiguriert, aber Kunden können noch nicht online zahlen – verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, damit die Anzahlung bei Annahme eingezogen werden kann.",
@@ -1502,7 +1502,7 @@
         "toLabel": "An",
         "toPlaceholder": "Empfänger hinzufügen…",
         "tooManyRecipients": "Verwenden Sie höchstens {{max}} Adressen.",
-        "zeroTotalWarning": "Dieses Angebot beträgt {{zero}} — prüfen Sie vor dem Senden, ob die Positionen bepreist sind.",
+        "zeroTotalWarning": "Die Summe dieses Angebots beträgt {{zero}} — prüfen Sie vor dem Senden, ob die Positionen bepreist sind.",
         "noBillingContactHint": "Für diese Organisation ist kein Rechnungskontakt hinterlegt – geben Sie eine E-Mail-Adresse ein oder ergänzen Sie eine in den <orgLink>Organisationseinstellungen</orgLink>.",
         "revisionWarning": "Durch das Senden wird {{number}} ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
         "noPartNumberWarning_one": "{{count}} Produktposition hat keine Teilenummer und wird nicht in die Teilebestellung aufgenommen.",
@@ -1510,19 +1510,19 @@
         "sendAnyway": "Trotzdem senden"
       },
       "sendEmailWarning": {
-        "noBillingContact": "Vorschlag als Gesendet markiert, aber es wurde keine E-Mail zugestellt — {{orgName}} hat keine Rechnungskontakt-E-Mail. Fügen Sie eine in den Organisationseinstellungen hinzu und senden Sie dann erneut.",
-        "noEmailService": "Vorschlag als Gesendet markiert, aber es wurde keine E-Mail zugestellt — E-Mail ist auf diesem Server nicht konfiguriert.",
-        "pdfRenderFailed": "Vorschlag als Gesendet markiert, aber das PDF konnte nicht erstellt werden, daher wurde keine E-Mail zugestellt. Prüfen Sie die angehängten Vertragsdateien und senden Sie erneut.",
-        "sendFailed": "Vorschlag als Gesendet markiert, aber die E-Mail konnte nicht zugestellt werden. Prüfen Sie die Adresse und senden Sie dann erneut.",
-        "sendUnconfirmed": "Vorschlag als Gesendet markiert, aber Breeze konnte nicht bestätigen, dass die E-Mail verschickt wurde. Fragen Sie den Kunden, ob sie angekommen ist, oder senden Sie erneut.",
-        "shareLinkHint": "Verwenden Sie „{{action}}“ bei diesem Vorschlag, um den Link zu kopieren und selbst zu versenden."
+        "noBillingContact": "Angebot als „Gesendet“ markiert, aber es wurde keine E-Mail zugestellt — {{orgName}} hat keine Rechnungskontakt-E-Mail. Fügen Sie eine in den Organisationseinstellungen hinzu und senden Sie dann erneut.",
+        "noEmailService": "Angebot als „Gesendet“ markiert, aber es wurde keine E-Mail zugestellt — E-Mail ist auf diesem Server nicht konfiguriert.",
+        "pdfRenderFailed": "Angebot als „Gesendet“ markiert, aber das PDF konnte nicht erstellt werden, daher wurde keine E-Mail zugestellt. Prüfen Sie die angehängten Vertragsdateien und senden Sie erneut.",
+        "sendFailed": "Angebot als „Gesendet“ markiert, aber die E-Mail konnte nicht zugestellt werden. Prüfen Sie die Adresse und senden Sie dann erneut.",
+        "sendUnconfirmed": "Angebot als „Gesendet“ markiert, aber Breeze konnte nicht bestätigen, dass die E-Mail verschickt wurde. Fragen Sie den Kunden, ob sie angekommen ist, oder senden Sie erneut.",
+        "shareLinkHint": "Verwenden Sie „{{action}}“ bei diesem Angebot, um den Link zu kopieren und selbst zu versenden."
       },
-      "sendError": "Der Vorschlag konnte nicht gesendet werden.",
-      "sendProposal": "Vorschlag senden",
-      "sendScheduled": "Senden an {{orgName}} in 30 Sekunden — Sie können noch rückgängig machen.",
-      "sendSuccess": "Angebot gesendet – wir markieren es als „Gesehen“ und „Angenommen“, da {{orgName}} geöffnet und unterzeichnet wird.",
+      "sendError": "Das Angebot konnte nicht gesendet werden.",
+      "sendProposal": "Angebot senden",
+      "sendScheduled": "Wird in 30 Sekunden an {{orgName}} gesendet — Sie können das Senden noch rückgängig machen.",
+      "sendSuccess": "Angebot gesendet – wir markieren es als „Gesehen“ und „Angenommen“, sobald {{orgName}} es öffnet und unterzeichnet.",
       "sending": "Wird gesendet…",
-      "sendingIn": "Senden in {{seconds}}s…",
+      "sendingIn": "Wird in {{seconds}} s gesendet…",
       "undoError": "Das Senden konnte nicht abgebrochen werden.",
       "undoSend": "Senden rückgängig",
       "undoSuccess": "Senden abgebrochen — das Angebot bleibt ein Entwurf.",
@@ -1574,18 +1574,18 @@
         "referenceHelp": "Wo ein Prüfer die Zustimmung des Kunden findet — eine Bestellnummer, eine E-Mail mit Datum oder ein Ticket.",
         "signerNameLabel": "Wer zugestimmt hat",
         "signerEmailLabel": "E-Mail-Adresse (optional)",
-        "consequenceInvoice": "Eine Rechnung über {{amount}} wird jetzt erstellt und nummeriert.",
+        "consequenceInvoice": "Eine Rechnung über {{amount}} wird jetzt ausgestellt und nummeriert.",
         "consequenceInvoiceDraft": "Es wird eine Rechnung als Entwurf erstellt. Sie wird noch nicht ausgestellt oder nummeriert.",
         "consequenceContracts": "Wiederkehrende Positionen werden zu Vertragsentwürfen, die Sie später aktivieren.",
         "consequenceEmail": "Die Rechnung wird per E-Mail an {{recipients}} gesendet.",
         "consequenceEmailNotConfigured": "Es ist kein E-Mail-Dienst konfiguriert; die Rechnung wird nicht per E-Mail gesendet. Teilen Sie sie über die Rechnungsseite.",
         "consequenceDraft": "Dieses Angebot wurde nie versendet. Der Kunde sieht es zum ersten Mal als Rechnung.",
         "submit": "Annehmen und Rechnung stellen",
-        "success": "Angebot angenommen. Rechnung {{number}} erstellt.",
+        "success": "Angebot angenommen. Rechnung {{number}} ausgestellt.",
         "error": "Die Annahme konnte nicht erfasst werden.",
         "successDraftInvoice": "Angebot angenommen. Rechnung als Entwurf erstellt.",
         "errorContractVariablesUnresolved": "Für diesen Vertrag fehlen noch Werte für: {{names}}. Schließen Sie diesen Dialog, tragen Sie sie unten ein und versuchen Sie es erneut.",
-        "errorContractVariablesUnresolvedGeneric": "Für diesen Vertrag sind noch Variablen ungelöst. Schließen Sie diesen Dialog, tragen Sie sie unten ein und versuchen Sie es erneut.",
+        "errorContractVariablesUnresolvedGeneric": "Im Vertrag dieses Angebots sind noch Variablen ohne Wert. Schließen Sie diesen Dialog, tragen Sie sie unten ein und versuchen Sie es erneut.",
         "errorDepositInvalid": "Die Anzahlung kann mit der aktuellen Konfiguration nicht erhoben werden. Schließen Sie diesen Dialog, korrigieren Sie die Anzahlungseinstellungen unten und versuchen Sie es erneut.",
         "evidenceLabel": "Nachweisdatei (optional)",
         "evidenceHelp": "PDF, PNG oder JPEG, bis zu 10 MB — z. B. die unterschriebene Bestellung oder das Dokument.",
@@ -1604,7 +1604,7 @@
         }
       },
       "declineOnBehalf": {
-        "button": "Im Auftrag ablehnen",
+        "button": "Im Namen des Kunden ablehnen",
         "title": "Ablehnung des Kunden erfassen",
         "methodLabel": "Wie hat der Kunde abgelehnt?",
         "referenceLabel": "Referenz",
@@ -1623,7 +1623,7 @@
       "created": "Erstellt",
       "customer": "Kunde",
       "empty": "Dieses Angebot hat noch keinen Inhalt.",
-      "expires": "Läuft {{date}} ab",
+      "expires": "Läuft am {{date}} ab",
       "from": "Von",
       "imageUnavailable": "Bild nicht verfügbar",
       "issued": "Ausgestellt",
@@ -1698,7 +1698,7 @@
         "table": {
           "extCost": "Kosten gesamt",
           "item": "Artikel",
-          "markup": "Markup",
+          "markup": "Aufschlag",
           "partNumber": "Teilenr.",
           "qty": "Menge",
           "sku": "SKU",
@@ -1711,8 +1711,8 @@
         "untitledLine": "Unbenannte Position"
       },
       "pax8Order": {
-        "message_one": "Dieses Angebot hat einen Pax8-Auftrag ({{count}} Position) bereitgestellt, für den noch Bereitstellungsdetails fehlen",
-        "message_other": "Dieses Angebot hat einen Pax8-Auftrag ({{count}} Positionen) bereitgestellt, für den noch Bereitstellungsdetails fehlen",
+        "message_one": "Dieses Angebot hat einen Pax8-Auftrag ({{count}} Position) vorgemerkt, für den noch Bereitstellungsdetails fehlen",
+        "message_other": "Dieses Angebot hat einen Pax8-Auftrag ({{count}} Positionen) vorgemerkt, für den noch Bereitstellungsdetails fehlen",
         "open": "Pax8-Auftrag öffnen"
       },
       "pricing": "Preise",
@@ -1731,8 +1731,8 @@
       "terms": "Bedingungen",
       "totals": {
         "annualRecurring": "Jährlich wiederkehrend",
-        "dueOnAcceptance": "Fällig bei Abnahme",
-        "firstPeriod": "Gesamtsumme der ersten Periode (inkl. wiederkehrende)",
+        "dueOnAcceptance": "Fällig bei Annahme",
+        "firstPeriod": "Gesamtsumme für den ersten Zeitraum (inkl. wiederkehrender Beträge)",
         "monthlyRecurring": "Monatlich wiederkehrend",
         "oneTime": "Einmalig",
         "tax": "Steuer",
@@ -1783,10 +1783,10 @@
         "currencyLabel": "Neue Währung",
         "modeLegend": "Was mit den Positionen des Angebots geschieht",
         "modeClear": "Alle Positionen entfernen",
-        "modeClearHint": "Positionen werden gelöscht. Erforderlich, wenn eine Position manuell oder ein Bündel ist.",
+        "modeClearHint": "Positionen werden gelöscht. Erforderlich, wenn eine Position manuell oder ein Bundle ist.",
         "modeReprice": "Katalogpositionen neu bepreisen",
-        "modeRepriceHint": "Jede Katalogposition wird aus der Preisliste der neuen Währung aufgelöst. Nur möglich, wenn alle Positionen aus dem Katalog stammen.",
-        "modeRepriceUnavailable": "Nicht verfügbar — mindestens eine Position ist manuell oder ein Bündel und kann nicht aus der Preisliste neu bepreist werden. Positionen stattdessen löschen.",
+        "modeRepriceHint": "Der Preis jeder Katalogposition wird aus der Preisliste der neuen Währung ermittelt. Nur möglich, wenn alle Positionen aus dem Katalog stammen.",
+        "modeRepriceUnavailable": "Nicht verfügbar — mindestens eine Position ist manuell oder ein Bundle und kann nicht aus der Preisliste neu bepreist werden. Entfernen Sie stattdessen alle Positionen.",
         "confirm": "Mir ist bewusst, dass dies die Währung des Angebots ändert.",
         "submit": "Währung ändern"
       },
@@ -1801,18 +1801,18 @@
       "feedPriceCurrencyUnknown": "Währung des Feed-Preises unbekannt — bitte einen Preis in {{currency}} eingeben",
       "feedPriceIn": "Feed-Preis in {{feedCurrency}} — bitte einen Preis in {{currency}} eingeben",
       "available": "{{count}} verfügbar",
-      "cost": "kostet {{currency}} {{amount}}",
+      "cost": "Kosten {{currency}} {{amount}}",
       "endOfLife": "Auslaufmodell",
       "importAndAdd": "Importieren und hinzufügen",
       "inStockOnly": "Nur auf Lager",
       "lookupFailed": "Die Suche ist fehlgeschlagen.",
       "mfgPart": "Hersteller-Teilenr. {{part}}",
-      "msrp": "MSRP {{amount}}",
-      "nightlyHint": "Geben Sie mindestens {{count}} Zeichen ein, um den nächtlichen Katalog zu durchsuchen.",
+      "msrp": "UVP {{amount}}",
+      "nightlyHint": "Geben Sie mindestens {{count}} Zeichen ein, um den nächtlich aktualisierten Katalog zu durchsuchen.",
       "nightlyPlaceholder": "Suche nach Name, SKU, Hersteller-Teilenummer oder Hersteller",
       "noResults": "Keine passenden Produkte.",
       "outOfStock": "Nicht auf Lager",
-      "placeholder": "SYNNEX SKU oder Hersteller-Teilenummer",
+      "placeholder": "SYNNEX-SKU oder Hersteller-Teilenummer",
       "searching": "Suche läuft...",
       "sellPrice": "Verkaufspreis",
       "sku": "SKU {{sku}}",
@@ -1831,7 +1831,7 @@
     "document": {
       "deviceSet": {
         "setDevices": "Geräte",
-        "setSeats": "Benutzerplätze",
+        "setSeats": "Lizenzplätze",
         "setGroup": "Geräte in „{{name}}“"
       },
       "additionalItems": "Zusätzliche Artikel",
@@ -1855,8 +1855,8 @@
       "bulk": {
         "deleteDrafts": "Entwürfe löschen",
         "deletedVerb": "gelöscht",
-        "failed": "Bulk {{verb}} ist fehlgeschlagen. Wiederholen.",
-        "limit": "Wählen Sie bis zu {{limit}} auf einmal.",
+        "failed": "Sammelaktion „{{verb}}“ fehlgeschlagen. Versuchen Sie es erneut.",
+        "limit": "Wählen Sie höchstens {{limit}} auf einmal aus.",
         "partial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "send": "Senden",
         "sentVerb": "gesendet",
@@ -1873,14 +1873,14 @@
         "message_one": "Das ausgewählte Angebot per E-Mail an den Kunden senden? Dies kann nicht rückgängig gemacht werden.",
         "message_other": "{{count}} ausgewählte Angebote per E-Mail an die Kunden senden? Dies kann nicht rückgängig gemacht werden.",
         "recipients": "Jedes Angebot wird per E-Mail an den Rechnungskontakt der Organisation gesendet und als Gesendet markiert.",
-        "title": "Senden Sie Angebote",
+        "title": "Angebote senden",
         "unnumbered": "Entwurf"
       },
       "create": {
-        "description": "Wählen Sie den Kunden aus, für den dieses Angebot bestimmt ist. Als nächstes können Sie Blöcke und Preise hinzufügen.",
+        "description": "Wählen Sie den Kunden aus, für den dieses Angebot bestimmt ist. Als Nächstes können Sie Blöcke und Preise hinzufügen.",
         "error": "Es konnte kein Angebotsentwurf erstellt werden.",
         "genericError": "Das Angebot konnte nicht erstellt werden.",
-        "noSpecificSite": "Keine bestimmte Standort",
+        "noSpecificSite": "Kein bestimmter Standort",
         "selectOrganization": "Organisation auswählen…",
         "siteClearedOnClone": "Der Standort wird beim Start von einem bestehenden Angebot zurückgesetzt.",
         "siteOptional": "Standort (optional)",
@@ -1890,8 +1890,8 @@
         "success": "Angebotsentwurf erstellt",
         "title": "Neues Angebot",
         "titleOptional": "Titel (optional)",
-        "titlePlaceholder": "z.B. Aktualisierung des Büronetzwerks",
-        "working": "Arbeiten…",
+        "titlePlaceholder": "z. B. Aktualisierung des Büronetzwerks",
+        "working": "Wird bearbeitet…",
         "sourceSearch": "Nummer, Titel oder Kunde suchen…",
         "sourceSearching": "Suche läuft…",
         "sourceNoMatch": "Keine passenden Angebote.",
@@ -1921,7 +1921,7 @@
         "awaiting": "{{count}} warten",
         "drafts": "Entwürfe",
         "notYetSent": "noch nicht verschickt",
-        "outForSignature": "Zur Unterschrift bereit"
+        "outForSignature": "Wartet auf Unterschrift"
       },
       "subtitle": "Erstellen Sie Angebote mit umfangreichen Blöcken und wiederkehrenden Preisen und senden Sie sie dann an Kunden.",
       "table": {
@@ -1936,14 +1936,14 @@
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Währung des Feed-Preises unbekannt — bitte einen Preis in {{currency}} eingeben",
       "feedPriceIn": "Feed-Preis in {{feedCurrency}} — bitte einen Preis in {{currency}} eingeben",
-      "cost": "kostet {{currency}} {{amount}}",
+      "cost": "Kosten {{currency}} {{amount}}",
       "importAndAdd": "Importieren und hinzufügen",
       "option": "Option {{number}}",
       "placeholder": "Produkt, Anbieter oder SKU",
       "searchFailed": "Die Suche ist fehlgeschlagen.",
       "searching": "Suche läuft...",
       "sellPrice": "Verkaufspreis",
-      "term": "Begriff",
+      "term": "Laufzeit",
       "noResults": "Keine passenden Produkte.",
       "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden.",
       "noPrices": "Pax8 führt für dieses Produkt keine Preise."
@@ -1974,7 +1974,7 @@
       },
       "object": "Angebot",
       "tabs": {
-        "editor": "Herausgeber",
+        "editor": "Editor",
         "preview": "Vorschau",
         "detail": "Detailansicht"
       },
@@ -2052,7 +2052,7 @@
     "addLine": {
       "add": "Hinzufügen",
       "addInCatalog": "Fügen Sie einige zum Produktkatalog hinzu",
-      "bundle": "Bündel",
+      "bundle": "Bundle",
       "catalogItem": "Katalogartikel",
       "clearSelection": "Auswahl aufheben",
       "manualLine": "Manuelle Position",
@@ -2065,7 +2065,7 @@
     "billTo": {
       "addInSettings": "Fügen Sie eine in den Organisationseinstellungen hinzu",
       "noContact": "Kein Rechnungskontakt festgelegt.",
-      "title": "Bill zu"
+      "title": "Rechnungsempfänger"
     },
     "errors": {
       "addLine": "Position konnte nicht hinzugefügt werden.",
@@ -2077,7 +2077,7 @@
       "saveNotes": "Notizen konnten nicht gespeichert werden.",
       "saveTerms": "Die Bedingungen konnten nicht gespeichert werden.",
       "updateLine": "Position konnte nicht aktualisiert werden.",
-      "noPriceForCurrency": "Kein Preis in {{currency}} für dieses Element. Legen Sie einen im Katalog an oder erfassen Sie eine manuelle Position.",
+      "noPriceForCurrency": "Kein Preis in {{currency}} für diesen Artikel. Legen Sie einen im Katalog an oder erfassen Sie eine manuelle Position.",
       "saveLineDetail": "Die Darstellung der Zeiteinträge konnte nicht aktualisiert werden",
       "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen."
     },
@@ -2088,14 +2088,14 @@
       "name": "Name",
       "quantity": "Menge",
       "quantityFor": "Menge für {{item}}",
-      "quantityNewLine": "Menge der neuen Zeile",
+      "quantityNewLine": "Menge der neuen Position",
       "unitPriceFor": "Stückpreis für {{item}}",
-      "unitPriceNewLine": "Stückpreis der neuen Zeile",
+      "unitPriceNewLine": "Stückpreis der neuen Position",
       "taxable": "Steuerpflichtig",
       "untitledLine": "diese Position",
       "unitPrice": "Stückpreis"
     },
-    "hiddenSuffix": "(versteckt)",
+    "hiddenSuffix": " (versteckt)",
     "notes": {
       "placeholder": "Interne oder Kundennotizen…",
       "title": "Notizen"
@@ -2105,12 +2105,12 @@
     "success": {
       "lineAdded": "Position hinzugefügt",
       "notesSaved": "Notizen gespeichert",
-      "termsSaved": "Begriffe gespeichert"
+      "termsSaved": "Bedingungen gespeichert"
     },
     "summary": {
       "noTaxRate": "Positionen sind als steuerpflichtig gekennzeichnet, es ist jedoch kein Steuersatz festgelegt.",
       "inheritedTaxRate": "Die Steuer ist noch nicht in diesem Entwurf enthalten — beim Ausstellen gilt der übernommene Satz von {{rate}}, was {{tax}} hinzufügt und {{total}} ergibt.",
-      "setTaxRate": "Legen Sie eine in den Abrechnungseinstellungen fest",
+      "setTaxRate": "Legen Sie einen in den Abrechnungseinstellungen fest",
       "subtotal": "Zwischensumme",
       "tax": "Steuer",
       "title": "Zusammenfassung",
@@ -2159,22 +2159,22 @@
       "showDate": "Arbeitsdatum",
       "showNote": "Notiz des Technikers",
       "showWorkedTime": "Geleistete vs. abgerechnete Zeit",
-      "title": "Zeiteintragszeilen"
+      "title": "Positionen aus Zeiteinträgen"
     },
     "refreshTimeLines": {
-      "billedElsewhere": "{{count}} Zeilen blockieren die Ausstellung: Ihre Zeiteinträge wurden auf einer anderen Rechnung abgerechnet. Vor dem Ausstellen entfernen:",
-      "billedElsewhere_one": "{{count}} Zeile blockiert die Ausstellung: Ihr Zeiteintrag wurde auf einer anderen Rechnung abgerechnet. Vor dem Ausstellen entfernen:",
-      "billedElsewhere_other": "{{count}} Zeilen blockieren die Ausstellung: Ihre Zeiteinträge wurden auf einer anderen Rechnung abgerechnet. Vor dem Ausstellen entfernen:",
+      "billedElsewhere": "{{count}} Positionen blockieren die Ausstellung: Ihre Zeiteinträge wurden auf einer anderen Rechnung abgerechnet. Vor dem Ausstellen entfernen:",
+      "billedElsewhere_one": "{{count}} Position blockiert die Ausstellung: Ihr Zeiteintrag wurde auf einer anderen Rechnung abgerechnet. Vor dem Ausstellen entfernen:",
+      "billedElsewhere_other": "{{count}} Positionen blockieren die Ausstellung: Ihre Zeiteinträge wurden auf einer anderen Rechnung abgerechnet. Vor dem Ausstellen entfernen:",
       "button": "Aus Zeiteinträgen aktualisieren",
-      "drifted": "{{count}} Zeilen unverändert: Die abgerechnete Zeit der Zeiteinträge passt nicht mehr zur Menge. Menge anpassen oder neuen Entwurf erstellen.",
-      "drifted_one": "{{count}} Zeile unverändert: Die abgerechnete Zeit des Zeiteintrags passt nicht mehr zur Menge. Menge anpassen oder neuen Entwurf erstellen.",
-      "drifted_other": "{{count}} Zeilen unverändert: Die abgerechnete Zeit der Zeiteinträge passt nicht mehr zur Menge. Menge anpassen oder neuen Entwurf erstellen.",
+      "drifted": "{{count}} Positionen unverändert: Die abgerechnete Zeit der Zeiteinträge passt nicht mehr zur Menge. Menge anpassen oder neuen Entwurf erstellen.",
+      "drifted_one": "{{count}} Position unverändert: Die abgerechnete Zeit des Zeiteintrags passt nicht mehr zur Menge. Menge anpassen oder neuen Entwurf erstellen.",
+      "drifted_other": "{{count}} Positionen unverändert: Die abgerechnete Zeit der Zeiteinträge passt nicht mehr zur Menge. Menge anpassen oder neuen Entwurf erstellen.",
       "error": "Aktualisierung aus Zeiteinträgen fehlgeschlagen",
-      "help": "Übernimmt Notizen, Arbeitsdatum und Freigabe aus den Zeiteinträgen. Mengen, Preise und von Hand bearbeitete Beschreibungen ändern sich nie.",
+      "help": "Übernimmt Notizen, Arbeitsdatum und Genehmigung aus den Zeiteinträgen. Mengen, Preise und von Hand bearbeitete Beschreibungen ändern sich nie.",
       "running": "Wird aktualisiert…",
-      "skipped": "{{count}} Zeilen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
-      "skipped_one": "{{count}} Zeile übersprungen: Der Zeiteintrag wurde anderweitig abgerechnet, entfernt oder ist für diesen Entwurf nicht mehr abrechenbar.",
-      "skipped_other": "{{count}} Zeilen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
+      "skipped": "{{count}} Positionen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
+      "skipped_one": "{{count}} Position übersprungen: Der Zeiteintrag wurde anderweitig abgerechnet, entfernt oder ist für diesen Entwurf nicht mehr abrechenbar.",
+      "skipped_other": "{{count}} Positionen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
       "summary": "Aktualisiert: {{refreshed}} · Bereits aktuell: {{unchanged}}"
     }
   },
@@ -2210,7 +2210,7 @@
     "deleteError": "Der Entwurf konnte nicht gelöscht werden.",
     "deleteSuccess": "Entwurf gelöscht",
     "downloadPdf": "PDF herunterladen",
-    "downloadPdfError": "Die Rechnung PDF konnte nicht heruntergeladen werden.",
+    "downloadPdfError": "Das Rechnungs-PDF konnte nicht heruntergeladen werden.",
     "issue": "Ausstellen",
     "issueAndSend": "Ausstellen und senden",
     "issueBlockedUnsaved": "„{{field}}“ enthält eine nicht gespeicherte Änderung. Korrigieren Sie sie dort und stellen Sie dann aus.",
@@ -2219,8 +2219,8 @@
     "issueError": "Rechnung konnte nicht ausgestellt werden.",
     "issueNoEmailWarning": "Rechnung ausgestellt – aber keine E-Mail gesendet (kein Rechnungskontakt/E-Mail nicht konfiguriert)",
     "issueSendConfirm": {
-      "customerFallback": "der Kunde",
-      "message": "Dieser stellt die Rechnung aus und sendet sie per E-Mail an {{customer}} für {{amount}}. Dies kann nicht rückgängig gemacht werden.",
+      "customerFallback": "den Kunden",
+      "message": "Dadurch wird die Rechnung über {{amount}} ausgestellt und per E-Mail an {{customer}} gesendet. Dies kann nicht rückgängig gemacht werden.",
       "title": "Diese Rechnung ausstellen und versenden?"
     },
     "issueConfirm": {
@@ -2257,15 +2257,15 @@
     "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet.",
     "timeChanges": {
       "title": "Zeiteinträge wurden seit der Erstellung dieses Entwurfs geändert",
-      "intro": "Diese Zeilen berechnen andere Stunden, als die Zeiterfassung jetzt zeigt. Die Zeiterfassung wurde korrigiert oder die Menge hier geändert. Haken Sie die Zeilen an, die die Stunden der Zeiterfassung übernehmen.",
-      "line": "Zeile",
+      "intro": "Diese Positionen berechnen andere Stunden, als die Zeiterfassung jetzt zeigt. Die Zeiterfassung wurde korrigiert oder die Menge hier geändert. Haken Sie die Positionen an, die die Stunden der Zeiterfassung übernehmen.",
+      "line": "Position",
       "onInvoice": "Auf der Rechnung",
       "onTimesheet": "In der Zeiterfassung",
       "hours": "{{hours}} Std. ({{amount}})",
       "takeOver": "Stunden der Zeiterfassung übernehmen",
       "keep": "Stunden der Rechnung behalten",
-      "takenOver_one": "{{count}} Zeile berechnet jetzt die Stunden der Zeiterfassung",
-      "takenOver": "{{count}} Zeilen berechnen jetzt die Stunden der Zeiterfassung",
+      "takenOver_one": "{{count}} Position berechnet jetzt die Stunden der Zeiterfassung",
+      "takenOver": "{{count}} Positionen berechnen jetzt die Stunden der Zeiterfassung",
       "error": "Die Stunden konnten nicht übernommen werden",
       "changedAgain": "Ein Zeiteintrag wurde erneut geändert. Das sind die Stunden jetzt.",
       "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieses Entwurfs geändert wurden."
@@ -2282,9 +2282,9 @@
         "currencyLabel": "Neue Währung",
         "modeLegend": "Was mit den Positionen der Rechnung geschieht",
         "modeClear": "Alle Positionen entfernen",
-        "modeClearHint": "Positionen werden gelöscht. Erforderlich, wenn eine Position manuell oder ein Bündel ist.",
+        "modeClearHint": "Positionen werden gelöscht. Erforderlich, wenn eine Position manuell oder ein Bundle ist.",
         "modeReprice": "Katalogpositionen neu bepreisen",
-        "modeRepriceHint": "Jede Katalogposition wird aus der Preisliste der neuen Währung aufgelöst. Nur möglich, wenn alle Positionen aus dem Katalog stammen.",
+        "modeRepriceHint": "Der Preis jeder Katalogposition wird aus der Preisliste der neuen Währung ermittelt. Nur möglich, wenn alle Positionen aus dem Katalog stammen.",
         "confirm": "Mir ist bewusst, dass dies die Währung der Rechnung ändert.",
         "submit": "Währung ändern"
       },
@@ -2302,7 +2302,7 @@
     },
     "dueDate": {
       "aria": "Fälligkeitsdatum",
-      "display": "Fällig {{date}}",
+      "display": "Fällig am {{date}}",
       "updateError": "Das Fälligkeitsdatum konnte nicht aktualisiert werden.",
       "updateSuccess": "Fälligkeitsdatum aktualisiert"
     },
@@ -2310,7 +2310,7 @@
     "lines": {
       "cost": "Kosten",
       "description": "Beschreibung",
-      "hiddenMarker": "(versteckt)",
+      "hiddenMarker": " (versteckt)",
       "margin": "Marge",
       "price": "Preis",
       "qty": "Menge",
@@ -2326,7 +2326,7 @@
       "role": "Rolle",
       "countedAs": "Gezählt als",
       "included": "Enthalten",
-      "overage": "Mehrverbrauch",
+      "overage": "Mehrmenge",
       "removed": "Gerät entfernt",
       "showing": "{{shown}} von {{total}} werden angezeigt",
       "flaggedHeading": "Markiert, nicht abgerechnet",
@@ -2336,7 +2336,7 @@
     },
     "paymentMethods": {
       "cash": "Bargeld",
-      "check": "Überprüfen",
+      "check": "Scheck",
       "bank_transfer": "Banküberweisung",
       "card": "Karte",
       "other": "Andere",
@@ -2344,7 +2344,7 @@
     },
     "payments": {
       "amount": "Betrag",
-      "amountRequired": "Geben Sie einen Zahlungsbetrag ein, um ihn zu erfassen",
+      "amountRequired": "Geben Sie einen Betrag ein, um die Zahlung zu erfassen",
       "connectStripe": "Verbinden Sie Stripe, um Online-Zahlungen zu akzeptieren.",
       "currencyMismatch": "Diese Rechnung lautet auf {{documentCurrency}}, Ihr Stripe-Konto rechnet jedoch in {{accountCurrency}} ab. Stripe zeigt dem Kunden {{documentCurrency}} an und rechnet bei der Auszahlung um – Wechselkursspanne und etwaige Umrechnungsgebühren tragen Sie.",
       "date": "Zahlungsdatum",
@@ -2356,23 +2356,23 @@
       "method": "Zahlungsart",
       "noLinkReturned": "Es wurde kein Zahlungslink zurückgegeben. Versuchen Sie es erneut.",
       "online": "Online",
-      "record": "Zahlung aufzeichnen",
+      "record": "Zahlung erfassen",
       "recordConfirm": {
         "message": "Eine Zahlung von {{amount}} ({{method}}) mit Datum {{date}} erfassen?",
-        "title": "Zahlung aufzeichnen"
+        "title": "Zahlung erfassen"
       },
       "recordError": "Die Zahlung konnte nicht erfasst werden.",
-      "recordSuccess": "Zahlung vermerkt",
+      "recordSuccess": "Zahlung erfasst",
       "reference": "Referenz",
       "referencePlaceholder": "Referenz (optional)",
       "reverse": "Stornieren",
       "reverseAria": "Zahlung über {{amount}} stornieren",
       "reverseConfirm": {
         "label": "Zahlung stornieren",
-        "message": "Dadurch wird die Zahlung von {{amount}} {{method}} storniert und aus dem Rechnungssaldo entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "message": "Dadurch wird die Zahlung von {{amount}} ({{method}}) storniert und aus dem Rechnungssaldo entfernt. Dies kann nicht rückgängig gemacht werden.",
         "title": "Diese Zahlung stornieren?"
       },
-      "reverseError": "Die Zahlung konnte nicht rückgängig gemacht werden.",
+      "reverseError": "Die Zahlung konnte nicht storniert werden.",
       "reverseSuccess": "Zahlung storniert",
       "sendLink": "Zahlungslink senden",
       "setUp": "Einrichten",
@@ -2384,7 +2384,7 @@
       "inProvider": "In {{provider}} vorhanden",
       "syncingToProvider": "Wird synchronisiert…",
       "providerSyncFailed": "{{provider}}-Synchronisierung fehlgeschlagen",
-      "reverseInProviderToo": "Stornieren Sie diese Zahlung auch in {{provider}}",
+      "reverseInProviderToo": "Diese Zahlung auch in {{provider}} stornieren",
       "overpayment": "Der Betrag übersteigt den offenen Saldo ({{balance}}).",
       "fillLabel": "Betrag übernehmen",
       "fillDeposit": "Anzahlung ({{amount}})",
@@ -2416,8 +2416,8 @@
       "description": "Durch das Stornieren werden abgerechnete Leistungen wieder freigegeben, sodass sie erneut in Rechnung gestellt werden können. Dies kann nicht rückgängig gemacht werden.",
       "error": "Die Rechnung konnte nicht storniert werden.",
       "reason": "Grund",
-      "reissue": "Als neuen Entwurf neu ausstellen",
-      "reissuedSuccess": "Rechnung storniert und als Entwurf neu ausgestellt",
+      "reissue": "Als neuen Entwurf anlegen",
+      "reissuedSuccess": "Rechnung storniert und als neuer Entwurf angelegt",
       "success": "Rechnung storniert",
       "title": "Rechnung stornieren"
     },
@@ -2427,7 +2427,7 @@
     "resetLink": {
       "button": "Kundenlink zurücksetzen",
       "title": "Kundenlink zurücksetzen?",
-      "description": "Alle bisherigen Links verlieren den Zugriff — auch der Link in bereits gesendeten E-Mails. Beim nächsten Senden oder Kopieren wird ein neuer Link erstellt.",
+      "description": "Wer den aktuellen Link hat, verliert den Zugriff — auch über den Link in bereits gesendeten E-Mails. Beim nächsten Senden oder Kopieren wird ein neuer Link erstellt.",
       "confirm": "Link zurücksetzen",
       "success": "Link zurückgesetzt — alte Links funktionieren nicht mehr",
       "error": "Link konnte nicht zurückgesetzt werden"
@@ -2482,7 +2482,7 @@
   "invoiceDocument": {
     "preview": {
       "description": "Das sieht Ihr Kunde auf seiner Rechnung.",
-      "downloadError": "Die Rechnung PDF konnte nicht heruntergeladen werden.",
+      "downloadError": "Das Rechnungs-PDF konnte nicht heruntergeladen werden.",
       "downloadPdf": "PDF herunterladen",
       "loadError": "Die Kundenansicht dieser Rechnung konnte nicht geladen werden.",
       "loading": "Kundenansicht wird geladen …",
@@ -2502,9 +2502,9 @@
     },
     "object": "Rechnung",
     "tabs": {
-      "editor": "Herausgeber",
+      "editor": "Editor",
       "preview": "Vorschau",
-      "detail": "Detailliert"
+      "detail": "Details"
     },
     "stale": {
       "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
@@ -2517,10 +2517,10 @@
     "bulk": {
       "deleteDrafts": "Entwürfe löschen",
       "deletedVerb": "gelöscht",
-      "failed": "Bulk {{verb}} ist fehlgeschlagen. Wiederholen.",
+      "failed": "Sammelaktion „{{verb}}“ fehlgeschlagen. Versuchen Sie es erneut.",
       "issue": "Ausstellen",
       "issuedVerb": "ausgestellt",
-      "limit": "Wählen Sie bis zu {{limit}} auf einmal.",
+      "limit": "Wählen Sie höchstens {{limit}} auf einmal aus.",
       "partial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
       "success": "{{succeeded}} {{verb}}",
       "void": "Stornieren",
@@ -2533,7 +2533,7 @@
       "failedSuffix": ", {{failed}} fehlgeschlagen"
     },
     "bulkDelete": {
-      "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
+      "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur ENTWÜRFE gelöscht; dies kann nicht rückgängig gemacht werden.",
       "title": "Rechnungsentwürfe löschen"
     },
     "bulkIssue": {
@@ -2556,9 +2556,9 @@
     "dialog": {
       "allBlockedByCurrency": "Alle nicht abgerechneten Arbeiten in diesem Zeitraum sind in einer anderen Währung bepreist, daher konnte nichts zusammengestellt werden. Erstellen Sie stattdessen einen Entwurf in dieser Währung:",
       "allSites": "Alle Standorte",
-      "assemble": "Zusammenbauen",
-      "assembleError": "Für diesen Bereich konnte keine Rechnung erstellt werden.",
-      "assembleFromWork": "Von der Arbeit zusammenbauen",
+      "assemble": "Zusammenstellen",
+      "assembleError": "Für diesen Zeitraum konnte keine Rechnung erstellt werden.",
+      "assembleFromWork": "Aus Arbeiten zusammenstellen",
       "assembleIn": "In {{code}} zusammenstellen ({{count}} Positionen, {{amount}})",
       "assembleSuccess": "Rechnungsentwurf zusammengestellt",
       "blankInvoice": "Leere Rechnung",
@@ -2575,8 +2575,8 @@
       "siteOptional": "Standort (optional)",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
-      "to": "Zu",
-      "working": "Arbeiten…",
+      "to": "Bis",
+      "working": "Wird bearbeitet…",
       "heldForHourBlock_one": "{{count}} Zeiteintrag ({{hours}} Stunden) wird für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist.",
       "heldForHourBlock_other": "{{count}} Zeiteinträge ({{hours}} Stunden) werden für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist."
     },
@@ -2596,7 +2596,7 @@
       "drafts": "Entwürfe",
       "needsFollowUp": "muss weiterverfolgt werden",
       "notYetIssued": "noch nicht ausgestellt",
-      "open": "{{count}} geöffnet",
+      "open": "{{count}} offen",
       "outstanding": "Offen",
       "overdue": "Überfällig"
     },
@@ -2633,14 +2633,14 @@
     },
     "currency": {
       "title": "Währung",
-      "description": "Neue Angebote, Rechnungen, Verträge, Zeiteinträge und Teile dieser Organisation werden mit dieser Währung gestempelt. Bereits Vorhandenes wird nicht geändert.",
+      "description": "Neue Angebote, Rechnungen, Verträge, Zeiteinträge und Teile dieser Organisation werden in dieser Währung erfasst. Bereits Vorhandenes wird nicht geändert.",
       "label": "Abrechnungswährung",
       "partnerDefault": "Nicht geerbt: Jede Organisation behält ihre eigene Abrechnungswährung. Der Partnerstandard ({{currency}}) gilt nur für Organisationen, die ab jetzt angelegt werden.",
       "loading": "Auswirkungen einer Änderung auf {{currency}} werden geprüft…",
       "error": "Die Auswirkung dieser Änderung konnte nicht gelesen werden. Versuchen Sie es erneut oder ändern Sie die Währung, ohne sie zu sehen.",
       "panelTitle": "Abrechnungswährung auf {{currency}} ändern?",
-      "none": "In dieser Organisation ist nichts in einer anderen Währung gestempelt.",
-      "groupTitle": "Gestempelt in {{currency}}",
+      "none": "In dieser Organisation ist nichts in einer anderen Währung erfasst.",
+      "groupTitle": "Erfasst in {{currency}}",
       "counts": {
         "draftInvoices": "Rechnungsentwürfe",
         "draftQuotes": "Angebotsentwürfe",
@@ -2657,11 +2657,11 @@
       "amounts": "Arbeit {{labor}} · Teile {{parts}}",
       "warningsTitle": "Konfiguration, die nicht mehr greift",
       "warningRate": "Der Standard-Stundensatz der Organisation ist in {{currency}} hinterlegt und gilt für neue Zeiteinträge nicht mehr.",
-      "warningCategories": "{{count}} Ticket-Kategoriensätze in einer anderen Währung werden übersprungen.",
+      "warningCategories": "{{count}} Ticketkategoriesätze in einer anderen Währung werden übersprungen.",
       "warningOverrides": "{{count}} Katalog-Preisüberschreibungen der Organisation in einer anderen Währung werden übersprungen.",
       "recovery": "Um die oben genannten {{currency}}-Positionen abzurechnen, erstellen Sie einen Entwurf in {{currency}}.",
       "rateLess": "{{count}} nicht abgerechnete Zeiteinträge haben Stunden, aber keinen Stundensatz. Legen Sie einen Satz fest – eine Währungsänderung wirkt sich nicht auf sie aus.",
-      "retention": "Nur zukünftige Dokumente, Zeiteinträge und Teile ändern sich. Kein Betrag wird jemals umgerechnet, und bestehende Entwürfe, Verträge und nicht abgerechnete Positionen behalten ihre gestempelte Währung.",
+      "retention": "Nur zukünftige Dokumente, Zeiteinträge und Teile ändern sich. Kein Betrag wird jemals umgerechnet, und bestehende Entwürfe, Verträge und nicht abgerechnete Positionen behalten die Währung, in der sie erfasst wurden.",
       "advisory": "Diese Zahlen sind eine Vorschau, keine Zusage — alles, was danach entsteht, ist nicht enthalten.",
       "stale": "Die Abrechnungswährung wurde während der Prüfung auf {{currency}} geändert. Prüfen Sie die aktualisierte Zusammenfassung und bestätigen Sie erneut.",
       "confirm": "Währung ändern",
@@ -2687,7 +2687,7 @@
       "description": "Tage ab Rechnungsstellung, bis die Rechnungen dieser Organisation fällig sind. Leer lassen, um den Partnerstandard zu verwenden. Änderungen gelten für ab jetzt ausgestellte Rechnungen; ausgestellte Rechnungen behalten ihr Fälligkeitsdatum.",
       "invalid": "Geben Sie eine ganze Zahl von 0 bis 365 Tagen ein.",
       "partnerDefault": "Partnerstandard",
-      "paymentTermsDays": "Zahlungsbedingungen (Tage)",
+      "paymentTermsDays": "Zahlungsziel (Tage)",
       "title": "Zahlungsbedingungen"
     }
   },
@@ -2718,24 +2718,24 @@
       "defaultTermsPlaceholder": "Zahlungsbedingungen, Haftungsausschlüsse, Garantiebedingungen usw.",
       "description": "Wird in Angeboten und Rechnungen als Verkäufer angezeigt.",
       "inheritedFromCompanyDetails": "Unternehmensdetails",
-      "name": "Firmenname",
+      "name": "Unternehmensname",
       "phone": "Telefon",
       "postal": "Postleitzahl",
       "region": "Bundesland/Region",
-      "title": "Firmenkontakt",
+      "title": "Unternehmenskontakt",
       "useCompanyAddress": "Unternehmensadresse verwenden",
       "website": "Website"
     },
     "defaults": {
-      "aiStyle": "AI-Produktkopierstil",
+      "aiStyle": "KI-Stil für Produkttexte",
       "aiStyleHelp": "Bestimmt, wie „Automatisch aus dem Web ausfüllen“ und „Mit KI optimieren“ Produktnamen und Beschreibungen in Angeboten, Rechnungen und Katalogartikeln formulieren. Für das Standardformat leer lassen.",
-      "aiStylePlaceholder": "Standard: Der Artikelname ist ein kurzer, allgemeiner, kundenfreundlicher Name („Wireless Access Point“); Die Beschreibung beginnt mit dem vollständigen Produktnamen, gefolgt von stichpunktartigen Spezifikationen, die präzise genug sind, um eine Bestellung anhand dieser zu überprüfen. Beschreiben Sie hier Ihren eigenen Stil, um ihn zu überschreiben.",
+      "aiStylePlaceholder": "Standard: Der Artikelname ist ein kurzer, allgemeiner, kundenfreundlicher Name („Wireless Access Point“); die Beschreibung beginnt mit dem vollständigen Produktnamen, gefolgt von stichpunktartigen Spezifikationen, die präzise genug sind, um eine Bestellung damit abzugleichen. Beschreiben Sie hier Ihren eigenen Stil, um dies zu überschreiben.",
       "autoTaxHardware": "Hardware-Artikel automatisch besteuern",
       "autoTaxHardwareHelp": "Neu importierte Hardware ist standardmäßig steuerpflichtig.",
       "autoEmailInvoice": "Rechnung bei Angebotsannahme automatisch per E-Mail senden",
-      "autoEmailInvoiceHelp": "Wenn ein Kunde ein Angebot annimmt, wird die erstellte Rechnung sofort mit einem sicheren Ansichts- und Zahlungslink per E-Mail versendet — ohne Anmeldung.",
+      "autoEmailInvoiceHelp": "Wenn ein Kunde ein Angebot annimmt, wird die ausgestellte Rechnung sofort mit einem sicheren Ansichts- und Zahlungslink per E-Mail versendet — ohne Anmeldung.",
       "notifyOnBehalfAcceptance": "Kunden per E-Mail benachrichtigen, wenn Sie eine Annahme in seinem Namen erfassen",
-      "notifyOnBehalfAcceptanceHelp": "Wenn jemand aus Ihrem Team ein Angebot für einen Kunden annimmt, erhält der Kunde eine kurze Nachricht, wer die Annahme wann erfasst hat — mit der Rechnungsnummer, falls eine erstellt wurde. Ist etwas falsch, kann er darauf antworten. Standardmäßig deaktiviert.",
+      "notifyOnBehalfAcceptanceHelp": "Wenn jemand aus Ihrem Team ein Angebot für einen Kunden annimmt, erhält der Kunde eine kurze Nachricht, wer die Annahme wann erfasst hat — mit der Rechnungsnummer, falls eine Rechnung ausgestellt wurde. Ist etwas falsch, kann er darauf antworten. Standardmäßig deaktiviert.",
       "currencyCode": "Standardwährung für neue Organisationen",
       "currencyHelp": "Neue Organisationen starten in dieser Währung. Bestehende Organisationen behalten ihre eigene – ändern Sie sie im Tab „Abrechnung“ der jeweiligen Organisation.",
       "defaultMarkup": "Standardaufschlag (%)",
@@ -2757,13 +2757,13 @@
       "invoiceFooterHelp": "Wird unten auf jeder Seite Ihrer Angebote und Rechnungen gedruckt. Der eigene Fußzeilentext einer Organisation (in ihren Portaleinstellungen) ersetzt sie für diese Organisation, und die eigene Fußzeile eines Angebots ersetzt beide.",
       "invoiceFooterPlaceholder": "Zahlungsanweisungen, Dankesschreiben usw.",
       "invoiceNumberPrefix": "Präfix der Rechnungsnummer",
-      "markupHelp": "Standardaufschlag auf die Vertriebskosten, der zum Vorabfüllen des Verkaufspreises beim Importieren von Katalogartikeln verwendet wird. Die resultierende Bruttomarge wird beim Import angezeigt.",
-      "paymentTermsDays": "Zahlungsbedingungen (Tage)",
+      "markupHelp": "Standardaufschlag auf die Distributorkosten, der zum Vorabfüllen des Verkaufspreises beim Importieren von Katalogartikeln verwendet wird. Die resultierende Bruttomarge wird beim Import angezeigt.",
+      "paymentTermsDays": "Zahlungsziel (Tage)",
       "prefixInvalid": "Geben Sie ein Präfix mit 1 bis 12 Zeichen ein.",
       "taxRateInvalid": "Geben Sie einen Steuersatz von 0 bis 100 ein.",
       "termsDaysInvalid": "Geben Sie eine ganze Zahl von 0 bis 365 Tagen ein.",
       "title": "Abrechnungsvorgaben",
-      "lineDetailTitle": "Zeiteintragszeilen auf Rechnungen",
+      "lineDetailTitle": "Positionen aus Zeiteinträgen auf Rechnungen",
       "lineDetailHelp": "Legen Sie fest, was Kunden bei Zeiteinträgen sehen. Ein Rechnungsentwurf kann dies überschreiben; die Auswahl wird bei der Ausstellung der Rechnung festgeschrieben.",
       "lineShowDate": "Arbeitsdatum anzeigen",
       "lineShowNote": "Notiz des Technikers anzeigen",
@@ -2777,8 +2777,8 @@
     "saveButton": "Abrechnungseinstellungen speichern",
     "saveError": "Die Abrechnungseinstellungen konnten nicht gespeichert werden.",
     "saveSuccess": "Abrechnungseinstellungen gespeichert",
-    "readOnlyNotice": "Sie haben nur Lesezugriff auf die Rechnungseinstellungen. Bitten Sie eine Administratorin oder einen Administrator, sie zu ändern.",
-    "readOnlyNoPartnerWideNotice": "Die Rechnungseinstellungen gelten für alle Organisationen; zum Ändern ist voller Zugriff auf die Partnerorganisationen nötig. Sie haben nur Lesezugriff."
+    "readOnlyNotice": "Sie haben nur Lesezugriff auf die Abrechnungseinstellungen. Bitten Sie eine Administratorin oder einen Administrator, sie zu ändern.",
+    "readOnlyNoPartnerWideNotice": "Die Abrechnungseinstellungen gelten für alle Organisationen; zum Ändern ist voller Zugriff auf die Partnerorganisationen nötig. Sie haben nur Lesezugriff."
   },
   "shared": {
     "sortableTh": {
@@ -2818,7 +2818,7 @@
     "noProfile": "Kein Abrechnungsprofil",
     "unavailable": "Zugewiesenes Profil nicht verfügbar",
     "resolved": "Tarife aus {{name}}",
-    "allOtherWork": "Alle anderen Arbeiten",
+    "allOtherWork": "Alle sonstigen Arbeiten",
     "billable": "Abrechenbar zu {{rate}}/Std.",
     "included": "Enthalten",
     "nonBillable": "Nicht abrechenbar",
@@ -2873,7 +2873,7 @@
     "billableAt": "Abrechenbar zu {{rate}}/Std.",
     "minimumSummary": "Mindestens {{minutes}} Min.",
     "roundingSummary": "Auf {{minutes}} Min. runden",
-    "inherits": "Verwendet Alle sonstigen Arbeiten",
+    "inherits": "Verwendet „Alle sonstigen Arbeiten“",
     "currencyHelp": "Die Währung eines Standardprofils oder eines Profils mit Tarifen kann nicht geändert werden. Leere Rundung bedeutet keine Rundung.",
     "ai": {
       "column": "KI-Nutzung",
@@ -2904,13 +2904,13 @@
       "summaryBillableMarkup": "Abrechenbar · Kosten +{{percent}} %",
       "summaryBillablePriceList_one": "Abrechenbar · Preisliste ({{count}} Modell)",
       "summaryBillablePriceList_other": "Abrechenbar · Preisliste ({{count}} Modelle)",
-      "summaryBillablePriceListMarkup_one": "Abrechenbar · Preisliste ({{count}} Modell), übrige Kosten +{{percent}} %",
-      "summaryBillablePriceListMarkup_other": "Abrechenbar · Preisliste ({{count}} Modelle), übrige Kosten +{{percent}} %",
+      "summaryBillablePriceListMarkup_one": "Abrechenbar · Preisliste ({{count}} Modell), übrige: Kosten +{{percent}} %",
+      "summaryBillablePriceListMarkup_other": "Abrechenbar · Preisliste ({{count}} Modelle), übrige: Kosten +{{percent}} %",
       "summaryBillableUnpriced": "Abrechenbar · ohne Preis",
       "summaryIncluded": "Enthalten",
       "summaryNotBilled": "Nicht abgerechnet"
     },
-    "workTypesMissing": "Die Arbeitstypen konnten nicht geladen werden, daher fehlen ihre Spalten in dieser Tabelle.",
+    "workTypesMissing": "Die Arbeitsarten konnten nicht geladen werden, daher fehlen ihre Spalten in dieser Tabelle.",
     "archiveTitle": "Abrechnungsprofil archivieren?",
     "archiveConfirm": "„{{name}}“ wird aus der Liste entfernt und kann nicht mehr ausgewählt werden.",
     "archiveUnused": "Keine Organisation verwendet es.",
@@ -2984,11 +2984,11 @@
     "resume": "Fortsetzen",
     "turnOff": "Ausschalten",
     "cancel": "Abbrechen",
-    "processingWarning": "Künftige automatische Zahlungen werden gestoppt. Eine bereits verarbeitete Bankzahlung kann nicht zurückgerufen werden.",
+    "processingWarning": "Künftige automatische Zahlungen werden gestoppt. Eine Bankzahlung, die bereits verarbeitet wird, kann nicht zurückgerufen werden.",
     "unasked_one": "{{count}} Organisation noch nicht angefragt",
     "unasked_other": "{{count}} Organisationen noch nicht angefragt",
     "sendNow": "Jetzt senden",
-    "dismiss": "Ausblenden",
+    "dismiss": "Schließen",
     "select": "Auswählen",
     "client": "Organisation",
     "statusLabel": "Zustand",
@@ -3106,7 +3106,7 @@
       "lowerAuthorizationOrg": "Diese Organisation hat die eingestellten Bedingungen nicht autorisiert. Eine bestehende Autorisierung gilt weiter, bis sie aktualisierte Bedingungen akzeptiert.",
       "blankPartner": "Leer verwendet den Breeze-Standard (keine Gebühr). Um eine einzelne Organisation auszunehmen, setzen Sie ihre Gebühr auf deren Abrechnungsseite auf 0.",
       "blankOrg": "Leer übernimmt den Partnerstandard. Geben Sie 0 ein, um diese Organisation auszunehmen.",
-      "inactiveOrg": "Kartengebühren sind erst aktiv, wenn ein Partneradministrator beide Gebührenerklärungen auf der Registerkarte „Payments“ der Partner-Abrechnungseinstellungen bestätigt.",
+      "inactiveOrg": "Kartengebühren sind erst aktiv, wenn ein Partneradministrator beide Gebührenerklärungen auf der Registerkarte „Zahlungen“ der Partner-Abrechnungseinstellungen bestätigt.",
       "missingAuthorization": "Keine Autorisierung hinterlegt: {{count}}. Automatische Zahlungen können diese Organisationen erst belasten, wenn sie ihre gespeicherte Zahlungsmethode autorisieren.",
       "missingAuthorizationOrg": "Für die gespeicherte Zahlungsmethode dieser Organisation ist keine Autorisierung hinterlegt. Automatische Zahlungen können sie erst belasten, wenn sie sie autorisiert.",
       "requestMissingAuthorization": "Autorisierung anfordern"
@@ -3132,7 +3132,7 @@
       "cardDeclined": "Die Karte wurde abgelehnt.",
       "expiredCard": "Die Karte ist abgelaufen. Bitten Sie den Kunden, seine Zahlungsmethode zu aktualisieren.",
       "insufficientFunds": "Die Zahlung wurde wegen unzureichender Deckung abgelehnt.",
-      "canceled": "Die Zahlung wurde vor dem Abschluss storniert.",
+      "canceled": "Die Zahlung wurde vor dem Abschluss abgebrochen.",
       "unapplied": "Die Zahlung wurde eingezogen, muss aber abgeglichen werden. Prüfen Sie sie, bevor Sie erneut abbuchen."
     },
     "chargeRefused": {
@@ -3173,10 +3173,10 @@
     },
     "invalidOffsetDays": "Geben Sie eine ganze Zahl von 0 bis 60 Tagen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidCapAmount": "Geben Sie einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
-    "invalidCapCurrency": "Geben Sie einen dreistelligen Währungscode ein.",
+    "invalidCapCurrency": "Geben Sie einen Währungscode aus drei Buchstaben ein.",
     "invalidCardFee": "Geben Sie einen Prozentsatz von 0 bis 3 mit höchstens zwei Nachkommastellen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidAchFee": "Geben Sie einen Betrag von 0.00 bis 25.00 mit zwei Dezimalstellen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
-    "invalidAttestation": "Bestätigen Sie beide Aussagen oder keine.",
+    "invalidAttestation": "Bestätigen Sie beide Erklärungen oder keine.",
     "listUnread": "Die Liste konnte nicht gelesen werden.",
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
     "sendNowConfirm": {

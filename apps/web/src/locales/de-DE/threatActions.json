@@ -1,13 +1,13 @@
 {
-  "notForSource": "Breeze kann das bei Funden von {{source}} nicht tun",
-  "notForBreeze": "Das ist bei Funden aus Breeze-Scans nicht möglich",
+  "notForSource": "Breeze kann das bei Befunden von {{source}} nicht tun",
+  "notForBreeze": "Das ist bei Befunden aus Breeze-Scans nicht möglich",
   "openInVendor": "In {{source}} öffnen",
   "noneLeft": "Für keine dieser Bedrohungen ist diese Aktion noch möglich",
   "send": {
     "failed": "Die Anforderung ist fehlgeschlagen",
     "noAnswer": "Es kam keine Antwort",
     "unclear": "{{reason}} – die Anforderung wurde möglicherweise gesendet",
-    "notStarted": "Die Anforderung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
+    "notStarted": "Die Anforderung konnte nicht gesendet werden. Versuchen Sie es gleich erneut.",
     "unmatched": "Breeze hat diese Bedrohung im verbundenen SentinelOne-Konto nicht gefunden",
     "changed": "Sie hat sich nach der Rückfrage geändert. Sehen Sie sie sich noch einmal an."
   },

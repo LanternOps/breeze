@@ -1,6 +1,6 @@
 {
   "peripheralPage": {
-    "title": "Peripheriegerätesteuerung",
+    "title": "Peripheriesteuerung",
     "tabs": {
       "policies": "Richtlinien",
       "activity": "Aktivitätsprotokoll"
@@ -15,7 +15,7 @@
       "disconnected": "Getrennt",
       "blocked": "Blockiert",
       "mounted_read_only": "Schreibgeschützt eingebunden",
-      "policy_override": "Richtlinienübersteuerung"
+      "policy_override": "Richtlinienüberschreibung"
     },
     "peripheralType": "Peripheriegerätetyp",
     "types": {
@@ -92,7 +92,7 @@
     "viewOnly": "Nur Ansicht. Mit Ihrer Rolle können Sie diese Richtlinie ansehen, aber nicht ändern.",
     "partnerWideOnly": "„{{policy}}“ gilt für alle Organisationen. Nur Personen, die Richtlinien für alle Organisationen verwalten, können sie ändern.",
     "openFailed": "Die Richtlinie konnte nicht geöffnet werden",
-    "empty": "Keine Peripheriegeräterichtlinien gefunden. Zunächst eine Richtlinie erstellen.",
+    "empty": "Keine Peripherierichtlinien gefunden. Zunächst eine Richtlinie erstellen.",
     "columns": {
       "exceptions": "Ausnahmen",
       "created": "Erstellt"
@@ -108,9 +108,9 @@
       "save": "Richtlinie konnte nicht gespeichert werden",
       "generic": "Es ist ein Fehler aufgetreten"
     },
-    "editTitle": "Peripheriegeräterichtlinie bearbeiten",
-    "createTitle": "Peripheriegeräterichtlinie erstellen",
-    "scope": "Geltungsbereich",
+    "editTitle": "Peripherierichtlinie bearbeiten",
+    "createTitle": "Peripherierichtlinie erstellen",
+    "scope": "Bereich",
     "allOrganizations": "Alle Organisationen",
     "partnerWide": "(partnerweite Richtlinie)",
     "thisOrganization": "Nur diese Organisation",
