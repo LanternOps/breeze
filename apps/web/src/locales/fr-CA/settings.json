@@ -7727,7 +7727,9 @@
       "updated": "{{count}} mises à jour",
       "skipped": "{{count}} ignorées",
       "failed": "{{count}} en échec",
-      "allFailed": "Échec de l’import — {{summary}}."
+      "allFailed": "Échec de l’import — {{summary}}.",
+      "nothingImported": "Rien n’a été importé : {{summary}}.",
+      "nothingImportedEmpty": "Rien n’a été importé."
     },
     "failures": {
       "title_one": "{{count}} ligne en échec",
@@ -8947,7 +8949,6 @@
     "errors": {
       "previewFailed": "Impossible de comparer le fichier aux contacts déjà présents.",
       "importFailed": "Impossible d’importer les contacts sélectionnés.",
-      "fileRead": "Impossible de lire ce fichier. Sélectionnez-le de nouveau.",
       "noColumns": "Ce fichier n’a pas de ligne d’en-tête : il n’y a donc rien à associer."
     }
   },

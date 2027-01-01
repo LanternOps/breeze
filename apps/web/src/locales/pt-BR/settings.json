@@ -7737,7 +7737,9 @@
       "updated": "{{count}} atualizadas",
       "skipped": "{{count}} ignoradas",
       "failed": "{{count}} com falha",
-      "allFailed": "Falha na importação — {{summary}}."
+      "allFailed": "Falha na importação — {{summary}}.",
+      "nothingImported": "Nada foi importado: {{summary}}.",
+      "nothingImportedEmpty": "Nada foi importado."
     },
     "failures": {
       "title_one": "{{count}} linha falhou",
@@ -8947,7 +8949,6 @@
     "errors": {
       "previewFailed": "Não foi possível comparar o arquivo com os contatos existentes.",
       "importFailed": "Não foi possível importar os contatos selecionados.",
-      "fileRead": "Não foi possível ler esse arquivo. Selecione-o novamente.",
       "noColumns": "Esse arquivo não tem linha de cabeçalho, então não há nada a mapear."
     }
   },

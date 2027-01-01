@@ -3350,6 +3350,12 @@
     "overriding": "Sovrascrive {{source}}",
     "overridingWithValue": "Sovrascrive {{source}} ({{value}})"
   },
+  "fileField": {
+    "chosen": "File scelto:",
+    "tooLarge": "{{name}} supera {{max}}. Scegli un file più piccolo.",
+    "unreadable": "Impossibile leggere {{name}}. Sceglilo di nuovo.",
+    "wrongType": "{{name}} non può essere usato qui. Scegli un file di questo tipo: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "Il salvataggio avviene per {{organization}}, anche se l’intestazione mostra altro. Per cambiare, scegli qui un’altra organizzazione.",
     "listsFailed": "Non è stato possibile leggere tutto ciò che questo modulo offre per {{organization}}, quindi ora non si può salvare."

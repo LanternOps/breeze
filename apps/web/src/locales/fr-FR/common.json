@@ -3350,6 +3350,12 @@
     "overriding": "Remplace {{source}}",
     "overridingWithValue": "Remplace {{source}} ({{value}})"
   },
+  "fileField": {
+    "chosen": "Fichier choisi :",
+    "tooLarge": "{{name}} dépasse {{max}}. Choisissez un fichier plus petit.",
+    "unreadable": "Impossible de lire {{name}}. Choisissez-le à nouveau.",
+    "wrongType": "{{name}} ne peut pas être utilisé ici. Choisissez un fichier de ce type : {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "Ceci est enregistré pour {{organization}}, même si l’en-tête affiche autre chose. Pour changer cela, choisissez ici une autre organisation.",
     "listsFailed": "Tout ce que propose ce formulaire n’a pas pu être lu pour {{organization}}. L’enregistrement n’est donc pas possible pour le moment."

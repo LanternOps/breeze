@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import BulkContactImport from './BulkContactImport';
+import { chooseFileByKeyboard, csvFile, loadHiddenClass } from '../shared/form/fileFieldTestKit';
 import type { AnnotatedContactRow } from './ContactImportPreviewTable';
 
 const fetchWithAuthMock = vi.fn();
@@ -273,7 +274,7 @@ describe('BulkContactImport', () => {
     expect(onImported).toHaveBeenCalled();
   });
 
-  it('reports an all-failed commit as an error rather than a success', async () => {
+  it('warns that nothing was imported when every row was refused', async () => {
     const onImported = vi.fn();
     render(<BulkContactImport orgId={ORG_ID} onImported={onImported} />);
     await uploadAndPreview();
@@ -291,7 +292,7 @@ describe('BulkContactImport', () => {
     );
     fireEvent.click(screen.getByTestId('bulk-contact-import-submit'));
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
-    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'warning', message: 'Nothing was imported — 0 added, 2 refused.' });
     expect(onImported).not.toHaveBeenCalled();
   });
 
@@ -392,13 +393,11 @@ describe('BulkContactImport dropped rows', () => {
 });
 
 describe('BulkContactImport file failures', () => {
-  it('toasts a file that cannot be read instead of going silent', async () => {
+  it('says beside the field that a file cannot be read', async () => {
     render(<BulkContactImport orgId={ORG_ID} />);
     uploadUnreadableFile();
-    await waitFor(() =>
-      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })),
-    );
-    // The panel resets rather than keeping a half-loaded file on screen.
+    expect(await screen.findByRole('alert')).toHaveTextContent('contacts.csv could not be read. Choose it again.');
+    // No half-loaded file on screen.
     expect(screen.queryByTestId('bulk-contact-import-map-name')).not.toBeInTheDocument();
   });
 
@@ -566,6 +565,65 @@ describe('BulkContactImport preview lifecycle', () => {
     await waitFor(() =>
       expect(screen.getByTestId('bulk-contact-import-summary')).toBeInTheDocument(),
     );
+    expect(screen.queryByTestId('bulk-contact-import-table')).not.toBeInTheDocument();
+  });
+});
+
+describe('BulkContactImport without a mouse', () => {
+  let unload: () => void;
+  beforeEach(() => { unload = loadHiddenClass(); });
+  afterEach(() => unload());
+
+  it('a file is chosen with the keyboard, and its name is read out', async () => {
+    render(<BulkContactImport orgId={ORG_ID} />);
+    await chooseFileByKeyboard('bulk-contact-import-file-input', csvFile(CSV, 'contacts.csv'));
+    expect(await screen.findByTestId('bulk-contact-import-map-name')).toHaveValue('Full Name');
+    expect(screen.getByRole('status')).toHaveTextContent('Chosen file: contacts.csv');
+  });
+});
+
+describe('BulkContactImport partly done', () => {
+  it('warns with both numbers when some were added and others left alone', async () => {
+    render(<BulkContactImport orgId={ORG_ID} />);
+    await uploadAndPreview();
+    fetchWithAuthMock.mockReturnValueOnce(jsonResponse({
+      imported: [{ index: 0, organizationId: ORG_ID, contactId: 'c-ada' }],
+      updated: [],
+      skipped: [{ index: 1, organizationId: ORG_ID, contactId: 'c-grace', reason: 'already_linked' }],
+      errors: [],
+    }));
+    fireEvent.click(screen.getByTestId('bulk-contact-import-submit'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type: 'warning', message: '1 added, 1 left alone.' }));
+  });
+});
+
+describe('BulkContactImport while a preview is under way', () => {
+  it('drops the answer when another column was chosen meanwhile', async () => {
+    render(<BulkContactImport orgId={ORG_ID} />);
+    await uploadCsv();
+    let answer!: (res: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('bulk-contact-import-preview'));
+    fireEvent.change(screen.getByTestId('bulk-contact-import-map-phone'), { target: { value: '' } });
+    answer(await jsonResponse({ rows: PREVIEW_ROWS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-contact-import-preview')).toBeEnabled());
+    expect(screen.queryByTestId('bulk-contact-import-table')).not.toBeInTheDocument();
+  });
+
+  it('drops the answer when a file that was still being read arrives meanwhile', async () => {
+    render(<BulkContactImport orgId={ORG_ID} />);
+    await uploadCsv();
+    let read!: (text: string) => void;
+    const slow = new File(['x'], 'slow.csv');
+    Object.defineProperty(slow, 'text', { value: () => new Promise<string>((resolve) => { read = resolve; }) });
+    fireEvent.drop(screen.getByTestId('bulk-contact-import-dropzone'), { dataTransfer: { files: [slow] } });
+    let answer!: (res: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId('bulk-contact-import-preview'));
+    read(CSV);
+    expect(await screen.findByText('slow.csv')).toBeInTheDocument();
+    answer(await jsonResponse({ rows: PREVIEW_ROWS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-contact-import-preview')).toBeEnabled());
     expect(screen.queryByTestId('bulk-contact-import-table')).not.toBeInTheDocument();
   });
 });

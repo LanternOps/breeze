@@ -3350,6 +3350,12 @@
     "overriding": "Substitui {{source}}",
     "overridingWithValue": "Substitui {{source}} ({{value}})"
   },
+  "fileField": {
+    "chosen": "Arquivo escolhido:",
+    "tooLarge": "{{name}} é maior que {{max}}. Escolha um arquivo menor.",
+    "unreadable": "Não foi possível ler {{name}}. Escolha-o novamente.",
+    "wrongType": "{{name}} não pode ser usado aqui. Escolha um arquivo deste tipo: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "Isto é salvo para {{organization}}, mesmo que o cabeçalho mostre outra coisa. Para mudar, escolha outra organização aqui.",
     "listsFailed": "Nem tudo o que este formulário oferece pôde ser lido para {{organization}}, por isso não é possível salvar agora."

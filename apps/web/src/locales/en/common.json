@@ -3353,6 +3353,12 @@
   "inheritChoice": {
     "inherit": "Inherit — {{value}} ({{source}})"
   },
+  "fileField": {
+    "chosen": "Chosen file:",
+    "tooLarge": "{{name}} is larger than {{max}}. Choose a smaller file.",
+    "unreadable": "{{name}} could not be read. Choose it again.",
+    "wrongType": "{{name}} cannot be used here. Choose a file of this type: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
     "listsFailed": "Not everything this form offers could be read for {{organization}}, so it cannot be saved now."
