@@ -905,6 +905,41 @@ describe('OrgPortalUsersEditor: the invitation with the keyboard', () => {
     expect(fetchWithAuth.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
+  it('tells the page about typed text, and that there is none any more', async () => {
+    const user = userEvent.setup();
+    const onDirty = vi.fn();
+    render(<OrgPortalUsersEditor orgId={ORG_ID} onDirty={onDirty} />);
+    await open(user);
+    expect(onDirty).not.toHaveBeenCalled();
+    await user.keyboard('a');
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    await user.keyboard('{Backspace}');
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each([
+    ['nobody is left to invite', async () => ok({ data: [] })],
+    ['the list could not be read again', async () => ({ ok: false, status: 500, json: async () => ({}) })],
+  ])('"Invite pending" keeps the focus, and gives it to "Invite user" when %s', async (_case, reread) => {
+    const user = userEvent.setup();
+    fetchWithAuth.mockResolvedValue(ok({ data: [
+      { id: 'p', email: 'p@acme.example', name: null, status: 'active', effectiveStatus: 'pending_setup', lastLoginAt: null, invitedAt: null },
+    ] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    const bulk = await screen.findByTestId('portal-users-bulk-invite');
+    let answer!: (value: unknown) => void;
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+      (init?.method === 'POST' ? new Promise((resolve) => { answer = resolve; }) : reread()));
+    bulk.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    expect(bulk).toHaveFocus();
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    answer(ok({ data: [{ emailSent: true }] }));
+    await waitFor(() => expect(screen.queryByTestId('portal-users-bulk-invite')).toBeNull());
+    expect(await inviteButton()).toHaveFocus();
+  });
+
   it('a failed invitation keeps the window, the text and the focus; a sent one gives the focus back', async () => {
     const user = userEvent.setup();
     render(<OrgPortalUsersEditor orgId={ORG_ID} />);

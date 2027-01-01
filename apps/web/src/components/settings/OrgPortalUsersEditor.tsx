@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -19,6 +19,7 @@ import { LoadingState } from '../shared/states/LoadingState';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { STATUS_CHIP } from './statusChip';
 import { useDiscardGuard } from './useDiscardGuard';
+import { useReportDirty } from './useReportDirty';
 import { PortalAccessRequestsList } from './portalAccess/PortalAccessRequestsList';
 import {
   AccountDisabledBy,
@@ -79,11 +80,17 @@ function matchesPortalUser(u: PortalUser, { search }: ListQueryState): boolean {
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
 
 /** Nothing of one organization, not even an open question, stays for the next. */
-export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
-  return <PortalUsersOfOrg key={orgId} orgId={orgId} />;
+export default function OrgPortalUsersEditor(props: PortalUsersProps) {
+  return <PortalUsersOfOrg key={props.orgId} {...props} />;
 }
 
-function PortalUsersOfOrg({ orgId }: { orgId: string }) {
+type PortalUsersProps = {
+  orgId: string;
+  /** Hears when an invitation holds typed text, so that the page asks before its tab is left. */
+  onDirty?: (dirty?: boolean) => void;
+};
+
+function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const { t } = useTranslation('settings');
   // What every change here asks for; the list itself asks for read only.
   const canWrite = usePermissions().can('organizations', 'write');
@@ -113,6 +120,18 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   const inviteTyped = inviteOpen && [email, name, message].some((text) => text.trim() !== '');
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: inviteTyped, busy: inviting, onClose: closeInvite });
   useUnsavedGuard(inviteTyped, t('partnerSettingsPage.unsavedConfirm'));
+  useReportDirty(inviteTyped, onDirty);
+
+  const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
+  const offersPending = canAct && pendingCount > 0;
+  const inviteRef = useRef<HTMLButtonElement>(null);
+  const invitePressed = useRef(false);
+  // "Invite pending" can go once it was pressed; the button beside it takes its focus.
+  useLayoutEffect(() => {
+    if (!offersPending && invitePressed.current && document.activeElement === document.body) inviteRef.current?.focus();
+  }, [offersPending]);
+  // After the one above: both can come with the same answer.
+  useEffect(() => { if (!invitingPending) invitePressed.current = false; }, [invitingPending]);
 
   // `silent` reloads (after a change) keep the section mounted, so that the
   // request list with its ticks and the page on screen stay. A failed silent reload
@@ -299,6 +318,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
 
   const invitePending = async () => {
     if (invitingPending) return;
+    invitePressed.current = true;
     setInvitingPending(true);
     try {
       const result = await runAction<{ data?: Array<{ emailSent: boolean; skipped?: string }> }>({
@@ -429,8 +449,6 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
     action('delete', t('common:actions.remove'), (u) => ask(setPendingRemove, u), { confirm: 'destructive' }),
   ];
 
-  const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
-
   const restoreIdentity = ({ user, identity }: IdentityTarget, choice: RestoreChoice) =>
     answerQuestion(user.id, `/${user.id}/identities/${identity.id}/restore`, {
       method: 'POST',
@@ -462,7 +480,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
           <p className="mt-1 text-sm text-muted-foreground">{t('orgPortalUsersEditor.description')}</p>
         </div>
         {canWrite && <div className="flex flex-wrap gap-2">
-          {canAct && pendingCount > 0 && (
+          {offersPending && (
             <button
               type="button"
               data-testid="portal-users-bulk-invite"
@@ -474,6 +492,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
             </button>
           )}
           <button
+            ref={inviteRef}
             type="button"
             data-testid="portal-users-invite-open"
             onClick={() => setInviteOpen(true)}
