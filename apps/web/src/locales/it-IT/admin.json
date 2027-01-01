@@ -6,7 +6,9 @@
       "toast": {
         "actionFailed": "Azione non riuscita",
         "approved": "Richiesta approvata e accodata per l'elaborazione.",
-        "rejected": "Richiesta rifiutata. L'utente è stato avvisato."
+        "rejected": "Richiesta rifiutata. L'utente è stato avvisato.",
+        "notWaiting": "La tua decisione non è stata salvata: questa richiesta non è più in attesa di una decisione. Stato: {{status}}.",
+        "gone": "La tua decisione non è stata salvata: questa richiesta non esiste più."
       },
       "unauthorized": {
         "description": "Non hai l'autorizzazione per esaminare questa richiesta."
@@ -489,7 +491,8 @@
         "cancel": "Annulla",
         "running": "In esecuzione…",
         "passed": "Superata",
-        "failed": "Non superata"
+        "failed": "Non superata",
+        "revision": "Revisione"
       }
     },
     "aiKillSwitch": {

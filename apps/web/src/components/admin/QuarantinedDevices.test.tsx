@@ -215,12 +215,20 @@ describe('QuarantinedDevices on the shared device list', () => {
   );
 
   it('without devices:write, Approve and Deny are not offered', async () => {
-    grant(false);
     serve();
+    const { unmount } = render(<QuarantinedDevices />);
+    // With it, the opened menu is where Deny is.
+    fireEvent.click((await screen.findAllByTestId(`${LIST}-menu-${rowId}`))[0]!);
+    expect((await screen.findAllByTestId(`${LIST}-action-deny-${rowId}`)).length).toBeGreaterThan(0);
+    unmount();
+
+    grant(false);
     render(<QuarantinedDevices />);
     await screen.findAllByText('ROGUE-LAPTOP');
-
+    // No action is left, so the row has no menu to open.
+    expect(screen.queryAllByTestId(`${LIST}-menu-${rowId}`)).toHaveLength(0);
     expect(screen.queryAllByTestId(`${LIST}-inline-approve-${rowId}`)).toHaveLength(0);
+    expect(screen.queryAllByTestId(`${LIST}-action-approve-${rowId}`)).toHaveLength(0);
     expect(screen.queryAllByTestId(`${LIST}-action-deny-${rowId}`)).toHaveLength(0);
   });
 

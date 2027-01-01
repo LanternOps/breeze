@@ -58,12 +58,16 @@ export default function AiKillSwitch() {
   // The card is taken away while the state is read again, and the button with it.
   const keepFocus = useFocusAfterAction(rootRef);
   const { busy, error: flipError, run, clearError } = useDialogAction();
+  const latestRead = useRef(0);
 
   const fetchState = useCallback(async () => {
+    const read = ++latestRead.current;
+    const isLatest = () => read === latestRead.current;
     setLoading(true);
     setError(undefined);
     try {
       const response = await fetchWithAuth('/admin/ai-kill-state');
+      if (!isLatest()) return;
       if (!response.ok) {
         if (response.status === 403) {
           setRequiresPlatformAdmin(true);
@@ -72,13 +76,14 @@ export default function AiKillSwitch() {
         }
         throw new Error(stableT('admin.aiKillSwitch.errors.load'));
       }
-      setRequiresPlatformAdmin(false);
       const body = await response.json();
+      if (!isLatest()) return;
+      setRequiresPlatformAdmin(false);
       setRow(body.data as AiKillStateRow);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('admin.aiKillSwitch.errors.generic'));
+      if (isLatest()) setError(err instanceof Error ? err.message : stableT('admin.aiKillSwitch.errors.generic'));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [stableT]);
 

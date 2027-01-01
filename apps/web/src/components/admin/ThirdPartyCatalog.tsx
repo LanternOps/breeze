@@ -70,13 +70,14 @@ const TEST_IDS: Record<string, string> = { search: 'catalog-search', 'quick-test
 export default function ThirdPartyCatalog() {
   usePageHistory();
   const { t } = useTranslation('admin');
-  const [items, setItems] = useState<CatalogEntry[]>([]);
-  const [total, setTotal] = useState(0);
+  const [{ items, total }, setCatalog] = useState<{ items: CatalogEntry[]; total: number }>({ items: [], total: 0 });
   /** The query that `items` and `total` answer; null until a read succeeds. */
   const [readQuery, setReadQuery] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const latestRead = useRef(0);
   const reading = useRef(false);
+  /** Counts up for each `readAgain`. */
+  const [changes, setChanges] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
@@ -131,8 +132,7 @@ export default function ThirdPartyCatalog() {
         // silently break the UI without test coverage). (#721 Case 1)
         if (response.status === 403) {
           setRequiresPlatformAdmin(true);
-          setItems([]);
-          setTotal(0);
+          setCatalog({ items: [], total: 0 });
           setReadQuery(null);
           return;
         }
@@ -144,8 +144,7 @@ export default function ThirdPartyCatalog() {
       const data = await response.json();
       if (!isLatest()) return;
       if (!Array.isArray(data?.items)) throw new Error('The catalog answer has no list of entries');
-      setItems(data.items);
-      setTotal(data.total ?? data.items.length);
+      setCatalog({ items: data.items, total: data.total ?? data.items.length });
       setReadQuery(query);
     } catch (err) {
       if (isLatest()) setLoadError(loadErrorFromThrown(err));
@@ -160,7 +159,17 @@ export default function ThirdPartyCatalog() {
   useEffect(() => {
     // Nothing is read for a filter that cannot be asked for: its entries would be others.
     if (ready && !held) void fetchCatalog();
-  }, [fetchCatalog, ready, held]);
+  }, [fetchCatalog, ready, held, changes]);
+
+  /**
+   * After a change, which can end long after it began: the effect above reads with
+   * the search and filter as they are by then, not as they were when it began.
+   */
+  const readAgain = () => {
+    // What is on its way may be from before the change.
+    latestRead.current += 1;
+    setChanges((n) => n + 1);
+  };
 
   // Poll after re-test trigger so admin sees result without a manual refresh.
   useEffect(() => {
@@ -250,7 +259,12 @@ export default function ThirdPartyCatalog() {
     setDeleting(null);
     // Its test has no entry left to report to.
     setPendingTests((prev) => prev.filter((p) => p.entryId !== entry.id));
-    await fetchCatalog();
+    // Gone for certain, also when the read after it fails.
+    setCatalog((prev) => {
+      const rest = prev.items.filter((item) => item.id !== entry.id);
+      return { items: rest, total: prev.total - (prev.items.length - rest.length) };
+    });
+    readAgain();
   };
 
   const openEditor = (next: EditorState) => {
@@ -386,7 +400,7 @@ export default function ThirdPartyCatalog() {
       )}
       {loading || (!itemsAreCurrent && !loadError) ? (
         <div className="text-center py-12 text-muted-foreground">{t('admin.thirdPartyCatalog.loading')}</div>
-      ) : !itemsAreCurrent ? null : items.length === 0 ? (
+      ) : !itemsAreCurrent || (loadError && items.length === 0) ? null : items.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground" data-testid="catalog-empty">
           {t('admin.thirdPartyCatalog.empty')}
         </div>
@@ -534,6 +548,7 @@ export default function ThirdPartyCatalog() {
         <ConfirmDialog
           open
           startOnCancel
+          scrollBody
           onClose={() => {
             if (!deleteBusy) setDeleting(null);
           }}
@@ -556,7 +571,7 @@ export default function ThirdPartyCatalog() {
           onSaved={() => {
             setEditor({ kind: 'closed' });
             setError(undefined);
-            if (!held) void fetchCatalog();
+            readAgain();
           }}
         />
       )}

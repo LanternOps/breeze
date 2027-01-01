@@ -5,6 +5,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -33,7 +35,8 @@ type LoadState =
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; clients: OrgClient[] };
+  /** `stale`: the last read failed, and these are the apps of the one before. */
+  | { kind: 'ready'; clients: OrgClient[]; stale?: boolean };
 
 type Question = { action: 'block' | 'unblock'; client: OrgClient };
 
@@ -64,10 +67,14 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
     };
   }, []);
 
-  /** `quiet` keeps the apps on screen meanwhile. */
+  /** `quiet` keeps the apps on screen meanwhile, and when the read gets no answer. */
   const load = useCallback(async ({ quiet = false } = {}) => {
     const read = ++latestRead.current;
     const isLatest = () => read === latestRead.current;
+    const failed = (message: string, status?: number) => {
+      // A 404 is an answer: there is nothing to keep.
+      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', message }));
+    };
     if (!orgId) {
       setState({ kind: 'no-org' });
       return;
@@ -82,13 +89,13 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        if (isLatest()) setState({ kind: 'error', message: body.error ?? stableT('admin.orgConnectedAppsPage.errors.requestFailed', { status: res.status }) });
+        if (isLatest()) failed(body.error ?? stableT('admin.orgConnectedAppsPage.errors.requestFailed', { status: res.status }), res.status);
         return;
       }
       const body = (await res.json()) as { clients: OrgClient[] };
       if (isLatest()) setState({ kind: 'ready', clients: body.clients ?? [] });
     } catch (err) {
-      if (isLatest()) setState({ kind: 'error', message: err instanceof Error ? err.message : stableT('admin.orgConnectedAppsPage.errors.network') });
+      if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.orgConnectedAppsPage.errors.network'));
     }
   }, [orgId, stableT]);
 
@@ -106,14 +113,16 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
   const toastText = (message: string) => (shown.current || !orgName ? message : `${orgName}: ${message}`);
 
   const block = async (client: OrgClient, reason: string) => {
-    const result = await run(t('admin.orgConnectedAppsPage.toast.blockFailed'), (options) => runAction({
+    const result = await run(t('admin.orgConnectedAppsPage.toast.blockFailed'), (options) => runAction<{ blockedAt?: string; blockedUntil?: string | null } | null>({
       ...options,
       toastText,
       request: () => fetchWithAuth(`${urlOf(client)}/block-globally`, { method: 'POST', body: JSON.stringify({ reason }) }),
       errorFallback: t('admin.orgConnectedAppsPage.toast.blockFailed'),
       successMessage: t('admin.orgConnectedAppsPage.toast.blocked', { name: client.displayName }),
     }));
-    if (result.ok) await done();
+    if (!result.ok) return;
+    const { blockedAt = new Date().toISOString(), blockedUntil = null } = result.data ?? {};
+    await done(client, { blockedAt, blockedUntil, blockedReason: reason });
   };
 
   const unblock = async (client: OrgClient) => {
@@ -124,12 +133,16 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
       errorFallback: t('admin.orgConnectedAppsPage.toast.unblockFailed'),
       successMessage: t('admin.orgConnectedAppsPage.toast.unblocked', { name: client.displayName }),
     }));
-    if (result.ok) await done();
+    if (result.ok) await done(client, null);
   };
 
-  const done = async () => {
+  /** `block` is what the success has proven about the app. */
+  const done = async (client: OrgClient, block: OrgClient['block']) => {
     if (!shown.current) return;
     setQuestion(null);
+    setState((prev) => (prev.kind === 'ready'
+      ? { ...prev, clients: prev.clients.map((c) => (c.clientId === client.clientId ? { ...c, block } : c)) }
+      : prev));
     await load({ quiet: true });
   };
 
@@ -155,6 +168,15 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
         </button>
       </div>
 
+      <StateRegion label={t('admin.orgConnectedAppsPage.title')} className="space-y-4">
+      {state.kind === 'ready' && state.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={() => load({ quiet: true })}
+          testId="connected-apps-stale"
+        />
+      )}
       {state.kind === 'no-org' && (
         <div className="rounded-lg border border-dashed bg-muted/30 p-8 text-center text-sm text-muted-foreground">
           {t('admin.orgConnectedAppsPage.noOrg')}
@@ -289,6 +311,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
           </table>
         </div>
       )}
+      </StateRegion>
 
       {question?.action === 'block' && (
         <ReasonDialog

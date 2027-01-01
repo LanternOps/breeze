@@ -6,7 +6,9 @@
       "toast": {
         "actionFailed": "Action failed",
         "approved": "Request approved and queued for processing.",
-        "rejected": "Request rejected. The user has been notified."
+        "rejected": "Request rejected. The user has been notified.",
+        "notWaiting": "Your decision was not saved: this request no longer waits for one. Status: {{status}}.",
+        "gone": "Your decision was not saved: this request no longer exists."
       },
       "unauthorized": {
         "description": "You don't have permission to review this request."
@@ -489,7 +491,8 @@
         "cancel": "Cancel",
         "running": "Running…",
         "passed": "Passed",
-        "failed": "Failed"
+        "failed": "Failed",
+        "revision": "Revision"
       }
     },
     "aiKillSwitch": {

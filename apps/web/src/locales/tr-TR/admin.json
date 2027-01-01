@@ -6,7 +6,9 @@
       "toast": {
         "actionFailed": "İşlem başarısız oldu",
         "approved": "İstek onaylandı ve işlenmek üzere sıraya alındı.",
-        "rejected": "İstek reddedildi. Kullanıcıya bilgi verildi."
+        "rejected": "İstek reddedildi. Kullanıcıya bilgi verildi.",
+        "notWaiting": "Kararınız kaydedilmedi: bu talep artık bir karar beklemiyor. Durum: {{status}}.",
+        "gone": "Kararınız kaydedilmedi: bu talep artık mevcut değil."
       },
       "unauthorized": {
         "description": "Bu isteği inceleme izniniz yok."
@@ -489,7 +491,8 @@
         "cancel": "Vazgeç",
         "running": "Çalışıyor…",
         "passed": "Geçti",
-        "failed": "Başarısız"
+        "failed": "Başarısız",
+        "revision": "Revizyon"
       }
     },
     "aiKillSwitch": {

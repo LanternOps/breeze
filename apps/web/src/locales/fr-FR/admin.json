@@ -6,7 +6,9 @@
       "toast": {
         "actionFailed": "Action échouée",
         "approved": "Demande approuvée et mise en file d’attente pour traitement.",
-        "rejected": "Demande rejetée. L’utilisateur a été informé."
+        "rejected": "Demande rejetée. L’utilisateur a été informé.",
+        "notWaiting": "Votre décision n'a pas été enregistrée : cette demande n'attend plus de décision. Statut : {{status}}.",
+        "gone": "Votre décision n'a pas été enregistrée : cette demande n'existe plus."
       },
       "unauthorized": {
         "description": "Vous n’avez pas la permission de consulter cette demande."
@@ -489,7 +491,8 @@
         "cancel": "Annuler",
         "running": "En cours…",
         "passed": "Réussie",
-        "failed": "Échouée"
+        "failed": "Échouée",
+        "revision": "Révision"
       }
     },
     "aiKillSwitch": {

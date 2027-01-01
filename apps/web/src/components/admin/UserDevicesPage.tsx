@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Smartphone, Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction } from '../../lib/runAction';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -38,7 +40,8 @@ type LoadState =
   | { kind: 'loading' }
   | { kind: 'unauthorized' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; user: TargetUser; devices: MobileDevice[] };
+  /** `stale`: the last read failed, and these are the phones of the one before. */
+  | { kind: 'ready'; user: TargetUser; devices: MobileDevice[]; stale?: boolean };
 
 interface UserDevicesPageProps {
   userId: string;
@@ -69,8 +72,16 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
   // Block leaves the row with the phone's access.
   const keepFocus = useFocusAfterAction(rootRef);
 
-  /** `quiet` keeps the phones on screen meanwhile. */
+  const latestRead = useRef(0);
+
+  /** `quiet` keeps the phones on screen meanwhile, and when the read gets no answer. */
   const load = useCallback(async ({ quiet = false } = {}) => {
+    const read = ++latestRead.current;
+    const isLatest = () => read === latestRead.current;
+    const failed = (message: string, status?: number) => {
+      // A 404 is an answer: there is nothing to keep.
+      setState((prev) => (quiet && status !== 404 && prev.kind === 'ready' ? { ...prev, stale: true } : { kind: 'error', message }));
+    };
     if (!userId) {
       setState({ kind: 'error', message: stableT('admin.userDevicesPage.errors.missingUserId') });
       return;
@@ -82,6 +93,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         fetchWithAuth(`/users/${encodeURIComponent(userId)}`),
       ]);
 
+      if (!isLatest()) return;
       if (devicesRes.status === 403) {
         setState({ kind: 'unauthorized' });
         return;
@@ -89,7 +101,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
 
       if (!devicesRes.ok) {
         const body = (await devicesRes.json().catch(() => ({}))) as { error?: string };
-        setState({ kind: 'error', message: body.error ?? stableT('admin.userDevicesPage.errors.requestFailed', { status: devicesRes.status }) });
+        if (isLatest()) failed(body.error ?? stableT('admin.userDevicesPage.errors.requestFailed', { status: devicesRes.status }), devicesRes.status);
         return;
       }
 
@@ -105,9 +117,9 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         };
       }
 
-      setState({ kind: 'ready', user, devices: devicesBody.devices ?? [] });
+      if (isLatest()) setState({ kind: 'ready', user, devices: devicesBody.devices ?? [] });
     } catch (err) {
-      setState({ kind: 'error', message: err instanceof Error ? err.message : stableT('admin.userDevicesPage.errors.network') });
+      if (isLatest()) failed(err instanceof Error ? err.message : stableT('admin.userDevicesPage.errors.network'));
     }
   }, [userId, stableT]);
 
@@ -127,6 +139,11 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
     }));
     if (!result.ok) return;
     setBlocking(null);
+    // The server answers with nothing, so the time is this browser's until the read brings the server's.
+    const block = { status: 'blocked' as const, blockedAt: new Date().toISOString(), blockedReason: reason };
+    setState((prev) => (prev.kind === 'ready'
+      ? { ...prev, devices: prev.devices.map((d) => (d.id === device.id ? { ...d, ...block } : d)) }
+      : prev));
     await load({ quiet: true });
   };
 
@@ -209,6 +226,15 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
         </div>
       )}
 
+      <StateRegion label={t('admin.userDevicesPage.title')} className="space-y-4">
+      {state.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={() => load({ quiet: true })}
+          testId="user-devices-stale"
+        />
+      )}
       {devices.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-muted/30 p-8 text-center">
           <Smartphone className="mx-auto h-10 w-10 text-muted-foreground/40" aria-hidden />
@@ -284,6 +310,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
           </ul>
         </div>
       )}
+      </StateRegion>
 
       <p className="text-xs text-muted-foreground">
         <a className="underline" href="/audit">

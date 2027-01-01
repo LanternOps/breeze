@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction } from '../../lib/runAction';
+import { ActionError, runAction } from '../../lib/runAction';
 import { formatAbsolute, formatRelative } from '../account/relativeTime';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -11,6 +12,7 @@ import '../../lib/i18n';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { RecordFacts, RecordPage, useRecordSource, type RecordAction } from '../shared/record';
 import { readBody } from '../shared/states';
+import { showToast } from '../shared/Toast';
 import { AccountDeletionDecisionDialog, type DeletionDecision } from './AccountDeletionDecisionDialog';
 import { useDialogAction } from './useDialogAction';
 
@@ -50,6 +52,13 @@ const urlOf = (requestId: string) => `/admin/account-deletion-requests/${encodeU
 const loadRequest = async (requestId: string, signal: AbortSignal) =>
   readBody<AdminDeletionRequest>(await fetchWithAuth(urlOf(requestId), { signal }));
 
+const statusLabel = (t: TFunction<'admin'>, status: AdminDeletionRequest['status']): string => ({
+  pending: t('admin:admin.accountDeletionRequestDetail.status.pending'),
+  processing: t('admin:admin.accountDeletionRequestDetail.status.processing'),
+  completed: t('admin:admin.accountDeletionRequestDetail.status.completed'),
+  cancelled: t('admin:admin.accountDeletionRequestDetail.status.cancelled'),
+}[status]);
+
 /** One account deletion request on the shared record layout. */
 export default function AccountDeletionRequestDetail({ requestId }: Props) {
   // Keyed: a question about one request never passes to the next.
@@ -59,9 +68,21 @@ export default function AccountDeletionRequestDetail({ requestId }: Props) {
 function DeletionRequestRecord({ requestId }: Props) {
   const { t } = useTranslation('admin');
   const source = useRecordSource(requestId, loadRequest);
-  const { record, setRecord } = source;
+  const { record, status, setRecord, reload } = source;
   const [deciding, setDeciding] = useState<DeletionDecision | null>(null);
   const { busy, error, run, clearError } = useDialogAction();
+
+  // The request no longer waits for the decision the window is about: its page has the rest.
+  const overtaken = !deciding || status === 'loading' ? null
+    : status !== 'ready' ? (status.kind === 'notFound' ? t('admin.accountDeletionRequestDetail.toast.gone') : null)
+      : record && record.status !== 'pending' ? t('admin.accountDeletionRequestDetail.toast.notWaiting', { status: statusLabel(t, record.status) })
+        : record && !record.user ? t('admin.accountDeletionRequestDetail.actions.noUser')
+          : null;
+  useEffect(() => {
+    if (!overtaken) return;
+    setDeciding(null);
+    showToast({ type: 'warning', message: overtaken });
+  }, [overtaken]);
 
   const decide = async (action: DeletionDecision, adminNote: string) => {
     const result = await run(t('admin.accountDeletionRequestDetail.toast.actionFailed'), (options) => runAction<AdminDeletionRequest>({
@@ -74,6 +95,10 @@ function DeletionRequestRecord({ requestId }: Props) {
       successMessage: action === 'approve'
         ? t('admin.accountDeletionRequestDetail.toast.approved')
         : t('admin.accountDeletionRequestDetail.toast.rejected'),
+    }).catch(async (err: unknown) => {
+      // Perhaps somebody else decided. The window stays busy until that is known.
+      if (err instanceof ActionError && (err.status === 409 || err.status === 404)) await reload({ silent: true });
+      throw err;
     }));
     if (!result.ok) return;
     setRecord(result.data);
@@ -131,12 +156,7 @@ function DeletionRequestRecord({ requestId }: Props) {
           title: nameOf(request),
           identity: [{ label: t('admin.accountDeletionRequestDetail.header.reference'), value: request.requestId, mono: true }],
           status: {
-            label: {
-              pending: t('admin.accountDeletionRequestDetail.status.pending'),
-              processing: t('admin.accountDeletionRequestDetail.status.processing'),
-              completed: t('admin.accountDeletionRequestDetail.status.completed'),
-              cancelled: t('admin.accountDeletionRequestDetail.status.cancelled'),
-            }[request.status],
+            label: statusLabel(t, request.status),
             role: STATUS_ROLE[request.status],
           },
           scope: { orgId: request.orgId },

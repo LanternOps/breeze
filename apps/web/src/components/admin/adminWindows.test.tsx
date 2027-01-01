@@ -33,7 +33,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
-import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, killState, phone, serve, writesOf } from './adminPagesTestServer';
+import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, hold, killState, phone, serve, writesOf } from './adminPagesTestServer';
 
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const button = (name: string) => screen.findByRole('button', { name });
@@ -144,7 +144,8 @@ async function open(w: AdminWindow, written?: () => Response | Promise<Response>
   fireEvent.click(opener);
   return { opener, box: await dialog(w.name) };
 }
-const refusal = () => answer({ error: 'Refused by the server' }, 409);
+// Not 409 or 404: a deletion request is then read again (adminReads.test.tsx).
+const refusal = () => answer({ error: 'Refused by the server' }, 422);
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
@@ -237,12 +238,21 @@ describe('after the action', () => {
   it('a blocked phone stays on the page as blocked while the list is read, and focus stays on the page', async () => {
     const w = WINDOWS.find((x) => x.title === "block a user's phone")!;
     const { box } = await open(w);
-    serve(fetchWithAuth, { '/admin/users/user%2F1/mobile-devices': { devices: [{ ...phone, status: 'blocked' }] } });
+    const reads = hold(fetchWithAuth, '/admin/users/user%2F1/mobile-devices');
     w.fill!(box);
     confirmIn(box, 'Block device');
-    expect(await screen.findByText('Blocked', { selector: 'span' })).toBeInTheDocument();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The read has not answered yet.
+    expect(screen.getByText('Example Phone')).toBeInTheDocument();
+    expect(screen.getByText('Blocked', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Block this device' })).toBeNull();
     expect(showToast).toHaveBeenCalledWith({ type: 'success', message: expect.stringContaining('Device blocked. Example Person') });
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+
+    await act(async () => reads[0]!.answer({ devices: [{ ...phone, status: 'blocked' }] }));
+    expect(screen.getByText('Blocked', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 });
 
@@ -254,16 +264,24 @@ it('an override the server does not allow is told in the window, with the queue 
 });
 
 describe('after a yes', () => {
-  it('the kill switch shows its new state, and focus stays on the page', async () => {
+  it('the kill switch takes its card away while the state is read, then shows the new state, and focus stays on the page', async () => {
     const w = WINDOWS.find((x) => x.title === 'stop AI for everyone')!;
     const { box } = await open(w, () => answer({ data: { killed: true, epoch: 5 } }));
     w.fill!(box);
-    // The card is away for as long as the state is read again.
-    const before = fetchWithAuth.getMockImplementation()!;
-    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (init?.method ? before(url, init) : new Promise(() => {})));
+    const reads = hold(fetchWithAuth, '/admin/ai-kill-state');
     confirmIn(box, 'Kill AI actions');
+    await waitFor(() => expect(reads).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The read has not answered yet: no state is shown, and not the old one.
+    expect(screen.queryByTestId('ai-kill-switch-status-badge')).toBeNull();
+    expect(screen.queryByTestId('ai-kill-switch-toggle')).toBeNull();
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+
+    // Were the read to fail, what the switch itself answered stays.
+    await act(async () => reads[0]!.fail());
+    expect(screen.getByTestId('ai-kill-switch-status-badge')).toHaveTextContent('Unattended AI actions killed');
+    expect(screen.getByTestId('ai-kill-switch-epoch')).toHaveTextContent('5');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
   it('a finished verification can be closed while the list is still being read', async () => {
@@ -312,6 +330,17 @@ it.each(WINDOWS.filter((w) => w.fill && !w.title.includes('revision')).map((w) =
   await waitFor(() => expect(box).toContainElement(document.activeElement as HTMLElement));
   expect(document.activeElement?.matches('input, textarea, select, button')).toBe(true);
 });
+
+it.each(WINDOWS.filter((w) => ['approve with an override', 'restore a partner', 'delete a catalog entry'].includes(w.title)).map((w) => [w.title, w] as const))(
+  '%s: on a low screen the text scrolls and the buttons stay, and it opens on Cancel',
+  async (_title, w) => {
+    const { box } = await open(w);
+    const text = within(box).getByRole('group', { name: w.name });
+    expect(text).toHaveClass('overflow-y-auto');
+    expect(text).not.toContainElement(within(box).getByRole('button', { name: w.confirm }));
+    await waitFor(() => expect(within(box).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  },
+);
 
 describe('another organization is selected', () => {
   const urlOf = (id: string) => `/admin/orgs/${id}/oauth-clients`;

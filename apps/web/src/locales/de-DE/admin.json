@@ -6,7 +6,9 @@
       "toast": {
         "actionFailed": "Aktion fehlgeschlagen",
         "approved": "Antrag genehmigt und zur Verarbeitung eingereiht.",
-        "rejected": "Antrag abgelehnt. Der Benutzer wurde benachrichtigt."
+        "rejected": "Antrag abgelehnt. Der Benutzer wurde benachrichtigt.",
+        "notWaiting": "Ihre Entscheidung wurde nicht gespeichert: Dieser Antrag wartet nicht mehr auf eine Entscheidung. Status: {{status}}.",
+        "gone": "Ihre Entscheidung wurde nicht gespeichert: Dieser Antrag existiert nicht mehr."
       },
       "unauthorized": {
         "description": "Sie sind nicht berechtigt, diesen Antrag zu prüfen."
@@ -489,7 +491,8 @@
         "cancel": "Abbrechen",
         "running": "Wird ausgeführt…",
         "passed": "Bestanden",
-        "failed": "Fehlgeschlagen"
+        "failed": "Fehlgeschlagen",
+        "revision": "Revision"
       }
     },
     "aiKillSwitch": {

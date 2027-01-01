@@ -73,3 +73,18 @@ export function serve(fetchMock: Mock, over: Record<string, unknown> = {}, writt
 }
 
 export const writesOf = (fetchMock: Mock) => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method);
+
+export interface HeldRead { url: string; answer: (body: unknown, status?: number) => void; fail: () => void }
+
+/** From here on every read whose address starts with `address` waits in the list this returns, until the test answers it. */
+export function hold(fetchMock: Mock, address: string): HeldRead[] {
+  const before = fetchMock.getMockImplementation()!;
+  const held: HeldRead[] = [];
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if ((init?.method && init.method !== 'GET') || !url.startsWith(address)) return before(url, init);
+    return new Promise<Response>((resolve, reject) => {
+      held.push({ url, answer: (body, status) => resolve(answer(body, status)), fail: () => reject(new TypeError('Failed to fetch')) });
+    });
+  });
+  return held;
+}

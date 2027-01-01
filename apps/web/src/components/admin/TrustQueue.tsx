@@ -532,6 +532,7 @@ export default function TrustQueue() {
         <ConfirmDialog
           open
           startOnCancel
+          scrollBody
           onClose={() => {
             if (!busy) setQuestion(null);
           }}

@@ -18,6 +18,7 @@ import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFr
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { RecordFacts } from '../shared/record/RecordFacts';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
@@ -164,7 +165,11 @@ export default function LlmProviderCatalog() {
   const [pricesChecked, setPricesChecked] = useState(false);
   const revisionFormRef = useRef<HTMLDivElement>(null);
 
-  const [verifyTarget, setVerifyTarget] = useState<{ revisionId: string; modelId: string } | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{
+    entryName: string;
+    revision: Pick<CatalogRevision, 'revisionId' | 'revision' | 'baseUrl'>;
+    modelId: string;
+  } | null>(null);
   const [verifyApiKey, setVerifyApiKey] = useState('');
   const { busy: verifyRunning, error: verifyError, run: runVerify, clearError: clearVerifyError } = useDialogAction();
   const [verifyResult, setVerifyResult] = useState<{
@@ -184,15 +189,20 @@ export default function LlmProviderCatalog() {
   // Mappable logical ids come from the platform model registry (W01 #7599,
   // spec §6/§11): any model it holds that is not retired. The API checks
   // the same rule on save.
+  const latestModelsRead = useRef(0);
   const fetchMappableModels = useCallback(async () => {
+    const read = ++latestModelsRead.current;
+    const isLatest = () => read === latestModelsRead.current;
     setModelsError(null);
     try {
       const response = await fetchWithAuth('/admin/ai-models');
       if (!response.ok) {
-        setModelsError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        const failure = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        if (isLatest()) setModelsError(failure);
         return;
       }
       const data = (await response.json()) as { models?: Array<{ modelId: string; lifecycle: string }> };
+      if (!isLatest()) return;
       if (!Array.isArray(data.models)) throw new Error('The answer has no list of models');
       setMappableModelIds(
         data.models
@@ -201,15 +211,19 @@ export default function LlmProviderCatalog() {
           .sort(),
       );
     } catch (err) {
-      setModelsError(loadErrorFromThrown(err));
+      if (isLatest()) setModelsError(loadErrorFromThrown(err));
     }
   }, []);
 
+  const latestRead = useRef(0);
   const fetchCatalog = useCallback(async () => {
+    const read = ++latestRead.current;
+    const isLatest = () => read === latestRead.current;
     setLoading(true);
     setLoadError(null);
     try {
       const response = await fetchWithAuth('/admin/llm-provider-catalog');
+      if (!isLatest()) return;
       if (!response.ok) {
         if (response.status === 403) {
           setRequiresPlatformAdmin(true);
@@ -217,19 +231,21 @@ export default function LlmProviderCatalog() {
           setEntriesRead(false);
           return;
         }
-        setLoadError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        const failure = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        if (isLatest()) setLoadError(failure);
         return;
       }
-      setRequiresPlatformAdmin(false);
       const data = await response.json();
+      if (!isLatest()) return;
+      setRequiresPlatformAdmin(false);
       if (!Array.isArray(data)) throw new Error('The catalog answer is not a list');
       setEntries(data);
       setEntriesRead(true);
       await fetchMappableModels();
     } catch (err) {
-      setLoadError(loadErrorFromThrown(err));
+      if (isLatest()) setLoadError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [fetchMappableModels]);
 
@@ -411,9 +427,9 @@ export default function LlmProviderCatalog() {
     }
   };
 
-  const openVerifyForm = (revisionId: string, modelId: string) => {
+  const openVerifyForm = (entry: CatalogEntry, revision: CatalogRevision, modelId: string) => {
     keepFocus();
-    setVerifyTarget({ revisionId, modelId });
+    setVerifyTarget({ entryName: entry.name, revision, modelId });
     setVerifyApiKey('');
     setVerifyResult(null);
   };
@@ -434,7 +450,7 @@ export default function LlmProviderCatalog() {
       steps: Array<{ name: string; ok: boolean; detail?: string }>;
     }>({
       ...options,
-      request: () => fetchWithAuth(`/admin/llm-provider-catalog/revisions/${verifyTarget.revisionId}/verify`, {
+      request: () => fetchWithAuth(`/admin/llm-provider-catalog/revisions/${verifyTarget.revision.revisionId}/verify`, {
         method: 'POST',
         body: JSON.stringify({ modelId: verifyTarget.modelId, apiKey: verifyApiKey.trim() }),
       }),
@@ -744,7 +760,7 @@ export default function LlmProviderCatalog() {
                                               <td className="py-1 text-right">
                                                 <button
                                                   data-testid={`llm-catalog-revision-${revision.revisionId}-${modelId}-verify`}
-                                                  onClick={() => openVerifyForm(revision.revisionId, modelId)}
+                                                  onClick={() => openVerifyForm(entry, revision, modelId)}
                                                   className="p-1 rounded hover:bg-muted"
                                                   aria-label={t('admin.llmProviderCatalog.actions.verify')}
                                                 >
@@ -947,6 +963,15 @@ export default function LlmProviderCatalog() {
               </h2>
             </div>
             <div className="px-6 py-4 space-y-3">
+              {/* Two revisions can map the same model. */}
+              <RecordFacts
+                layout="side"
+                facts={[
+                  { id: 'name', label: t('admin.llmProviderCatalog.table.name'), value: verifyTarget.entryName },
+                  { id: 'revision', label: t('admin.llmProviderCatalog.verifyForm.revision'), value: verifyTarget.revision.revision },
+                  { id: 'baseUrl', label: t('admin.llmProviderCatalog.revision.baseUrl'), value: <span className="font-mono text-xs [overflow-wrap:anywhere]">{verifyTarget.revision.baseUrl}</span> },
+                ]}
+              />
               <p className="text-xs text-muted-foreground">{t('admin.llmProviderCatalog.verifyForm.description')}</p>
               <div>
                 <label htmlFor="llm-catalog-verify-key" className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.verifyForm.apiKeyLabel')}</label>
