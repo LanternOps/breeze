@@ -28,25 +28,24 @@ Refs #14905
 
 ## What changes
 
-- **Script authoring:** saving one card no longer throws away the edits in another. Edited fields stay; fields nobody edited take the newest stored values, so a later save does not put old values back. The edits of the partner card also stay when its settings cannot be read again.
+- **Script authoring:** saving one card no longer throws away the edits in another. Edited fields stay. When the page reads a card again, the fields nobody edited take the stored values, so a later save does not put old values back. The MCP card works the same way: a newer stored ceiling is shown, unless a choice is waiting to be saved. The edits of the partner card also stay when its settings cannot be read again.
 - **AI agents, last run:** the findings badge and "Last run …" open that run. The list answer of `GET /ai/agents` has two new optional fields, `lastRunId` and `lastRunOrgId`: the newest run that the caller may open, under the same conditions as the list of runs. The run's organization is named when neither the row nor the header names it. With a server that does not send the id, the badge opens the runs of the agent as before. A blocked run reads "Blocked".
 - **AI agents, budgets:** the daily budget and the three research budgets are typed and shown in dollars, with two decimals, and sent in cents as before. A budget nobody touched is sent unchanged.
-- **AI agents, skipped triggers:** the banner says each reason in words (64 reasons, 8 languages). A reason the page does not know is shown as readable text.
+- **AI agents, skipped triggers:** the banner says in words why triggers were skipped (64 reasons, 8 languages). Where the server gives one reason for several causes, the text holds for all of them. A reason the page does not know is shown as readable text.
 - **Uploads:** the logo uploads can be reached with Tab, show the focus and say which image they are for. The file field of an organization's document has a label and reads its hint.
 
 No migration, no new setting, no change of a permission.
 
 ## Evidence
 
-All on the last commit, except the integration tests: they ran on the commit that changed the API, and nothing under `apps/api` or `packages` changed after it.
+The web checks ran on the last commit. The API checks ran on the earlier commits of this branch; nothing under `apps/api` or `packages` changed after them.
 
 - `npx vitest run contract` (API): 296 files, 9716 passed, 3 skipped
 - `npx vitest run src/routes/aiAgents` (API): 3 files, 380 passed
 - integration tests of the same routes, with the test database: 6 files, 55 passed
-- `npx tsc --build tsconfig.src.json`, then `tsconfig.tests.json` (API): no errors
-- web, 693 files of 693 chosen: 13242 passed, 1 todo. Chosen: `components/settings`, `components/aiAgents`, `components/organizations/record`, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales`, and every test that reads the source from disk
-- `astro check`: 6927 files, 0 errors, 0 warnings
-- `eslint src` (web) and the changed API files: no findings
+- web, 529 files: 10601 passed, 1 todo. Chosen: `components/settings`, `components/aiAgents`, `locales`, `lib/i18n`, and every test that reads the source from disk
+- `astro check`: 6928 files, 0 errors, 0 warnings
+- `eslint` on the changed web files: no findings
 - `pnpm pre-pr`, complete: 68 passed, 0 failed, 0 skipped
 
 ## Not verified
@@ -59,8 +58,6 @@ All on the last commit, except the integration tests: they ran on the commit tha
 Review run: in-session reviewer subagent
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-https://claude.ai/code/session_013fj5Mm7PPYkucSEnfEhCD5
 ```
 
 ## Review summary
@@ -171,3 +168,64 @@ AI agent budgets are now entered in dollars instead of cents, and an agent's las
 - **Y21: closed**
 - **K4: closed**
 - **K5: closed**
+
+## Round 2
+
+One more commit on the work branch, `fb25e3dbef`. No pull request, no other branch merged. The pull request text above is already corrected.
+
+### 1. Reasons that said something that is not so
+
+All in `aiAgentsPage.subsystemDisabled.reasons`, in 8 languages. Every place where the server gives a reason was read again (`runService.ts`, `analysisFrame.ts`, `alertVerdictSubscriber.ts`, `checkBudget`, `checkComputeCredits`). 19 of 64 texts changed: the three named ones and 16 more.
+
+| Code | Now | Why the former text was too much |
+|---|---|---|
+| `org_budget_exceeded` | AI is off for this organization, or its budget or credits are used up | named by you |
+| `workspace_capability_missing` | the agent may not use the analysis tools | named by you |
+| `analysis_region_unavailable` | this server has no valid region set for analysis | named by you |
+| `compute_credits_exhausted` | AI is not part of the organization's plan, or its credits are used up | the same check as the credits of `checkBudget`, with the plan in it |
+| `compute_budget_exceeded` | not enough of the daily compute budget is left | some may be left, but less than this run would reserve |
+| `analysis_chain_budget_exceeded` | not enough budget is left to continue the analysis | the same |
+| `workspace_unavailable` | the analysis workspace is not available right now | a pause after failures; nobody asks the workspace itself |
+| `analysis_not_available` | this analysis is not available | also given when one analysis was asked for without what it needs |
+| `no_effective_agent` | there is no active partner-wide agent of this kind | an organization's own agent alone gives this reason too |
+| `circuit_open` | the agent was paused after repeated runs that failed or needed attention | a finished run that needs attention counts as well |
+| `device_not_in_org` | a device was not found in this organization | also one of several devices, or one that is gone |
+| `site_not_in_scope` | the site is missing or outside what the analysis may cover | also given without a site |
+| `frame_empty` | there is no device to analyze | also given when nothing was chosen |
+| `analysis_continuation_not_found` | the earlier analysis cannot be continued | also when it was found, but is not finished or has another grant |
+| `analysis_chain_too_long` | the analysis reached its limit of continuations, or its first run is gone | the second cause was not named |
+| `ticket_work_requires_ticket_device` | the run did not start from a ticket with a device | also when the start was not a ticket |
+| `ticket_work_run_active` | another run for the ticket is already waiting or running | a waiting run does not work on the ticket yet |
+| `ticket_work_device_changed` | the ticket is gone or no longer linked to the device | also when the ticket was deleted or the link removed |
+| `grant_inactive` | the Wisp grant cannot be used | also when Wisp is off on the server or the grant cannot be read |
+
+**Not changed: Spanish "Apagado" and Italian "Disattivo" in `mode_off`.** The premise does not hold. The selector on the page, and the mode badge in the list, take their words from `aiAgentsPage.modeChoice.off`: "Apagado" and "Disattivo", the same words as the reason. "Desactivado" and "Disattivato" stand in `aiAgentsPage.modes.off`, a key no component reads. With them the reason would name a mode that the selector does not show. A new test holds the reason and the selector together in all 8 languages. If you prefer the other words, change them together: `modeChoice.off`, `subsystemDisabled.reasons.mode_off` and `fields.enabledHint` in both languages, and in Spanish also `catalog.summary.off_one`, `off_other` and `catalog.modeLine.off`. The unused `aiAgentsPage.modes` can go in a clean-up.
+
+### 2. The MCP card and an old ceiling
+
+- `ScriptAuthoringPage.tsx`: `loadPartner` always sets the ceiling that was read.
+- `McpProposalCeilingCard.tsx`: a new stored value is taken over only when the shown choice equals the former stored value, which is read before the update.
+- This replaces three things above: the section "Lines for other files" (done), the deviation "after a partner save the MCP card keeps the value it showed" (no longer so), and the remark in line 3 of the table.
+
+### Seen red before the change
+
+- `locales/agentSkipReasonCopy.test.ts` (new, 34 tests): 26 red, 19 for the English texts and 7 for the three named codes in the other languages. The 8 for the word of the mode were green before; they guard what was right.
+- `AiAgentsPage.test.tsx`: 1 new test, red.
+- `ScriptAuthoringPage.test.tsx`: "shows the MCP ceiling that somebody else stored when nobody chose one …" red before the change of the page. "keeps the chosen MCP ceiling when somebody else stored another one …", now with the save of the choice, was green before, red with only the page changed, and green again with the card.
+
+### Corrected sentences of the pull request text
+
+- "Edited fields stay; fields nobody edited take the newest stored values, so a later save does not put old values back." is now: "Edited fields stay. When the page reads a card again, the fields nobody edited take the stored values, so a later save does not put old values back. The MCP card works the same way: a newer stored ceiling is shown, unless a choice is waiting to be saved." The old sentence said too much: a save of the organization card does not read the partner card.
+- "the banner says each reason in words (64 reasons, 8 languages). A reason the page does not know is shown as readable text." is now: "the banner says in words why triggers were skipped (64 reasons, 8 languages). Where the server gives one reason for several causes, the text holds for all of them. A reason the page does not know is shown as readable text."
+- The line with the link to the session is gone.
+- "Evidence" has the counts below, and says which checks are from the earlier commits.
+
+### Counts
+
+- web tests (`components/settings`, `components/aiAgents`, `src/locales`, `src/lib/i18n`, every test that reads the source from disk): 529 files of 529, 10601 passed, 1 todo
+- `npx astro check`: 6928 files, 0 errors, 0 warnings
+- `eslint` on the changed files: no findings
+- `pnpm pre-pr`, complete: 68 passed, 0 failed, 0 skipped
+- API tests: not run again, nothing under `apps/api` or `packages` changed
+
+Not verified: nothing was looked at in a browser, the new translations were not read by native speakers, and round 2 had no separate review.
