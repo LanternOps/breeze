@@ -29,7 +29,7 @@
 import { warningsForRefusedExecutionGroups } from './executionTargetGating';
 import { judgePartnerGroupTargets, readOwnPartnerGroupIds, readPartnerGroupMembers } from './partnerGroupTargets';
 
-const NO_MEMBERS_WARNING = 'The target device group(s) currently have no members; nothing to run';
+export const NO_MEMBERS_WARNING = 'The target device group(s) currently have no members; nothing to run';
 
 export interface PartnerGroupTargetResolution {
   deviceIds: string[];

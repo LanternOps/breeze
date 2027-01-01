@@ -8,6 +8,7 @@ import { captureException } from '../sentry';
 import { createNotification } from '../userNotifications';
 import { resolvePartnerUsersWithPermission } from '../usersWithPermission';
 import type { StoredOutcome } from '../patchOutcomes/ingest';
+import { schedulePatchComplianceMarks } from '../patchCompliance/marks';
 import { providerKeyString, type ProviderKey } from '../patchOutcomes/providerKey';
 import { publishVersionHoldEvent } from './events';
 
@@ -309,7 +310,7 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
         priority: 'high',
         title,
         message,
-        link: '/patches',
+        link: '/patches#held-versions',
         metadata: {
           event: 'patch.version_held',
           partnerId,
@@ -345,6 +346,7 @@ export async function applyOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFl
   const now = input.now ?? new Date();
   const { result, hold } = await evaluateAndWrite(input, now);
   if ((result !== 'held' && result !== 'opened') || !hold) return result;
+  schedulePatchComplianceMarks({ kind: 'version-hold', partnerId: input.partnerId, key: input.key });
 
   await publishVersionHoldEvent('held', {
     partnerId: input.partnerId,

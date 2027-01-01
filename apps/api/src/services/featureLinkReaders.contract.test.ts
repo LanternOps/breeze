@@ -180,6 +180,9 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'routes/backup/profiles.ts',
   // W12 (#6782): moved verbatim from routes/softwareInventory.ts (shared with the manage_software_inventory AI tool).
   'services/softwareInventoryPolicy.ts',
+  // #15430: locks the AUTHORED link rows of the organization's policies, so that an edit of one waits for the Deny that
+  // judged it. The judgement itself reads configPolicyEffectiveFeatureLinks.
+  'services/softwareInventoryDenial.ts',
   // Arming gate for executable rules: reads a policy's OWN software_policy link
   // and, when it has none, its parent's OWN link, so an unreadable parent fails
   // closed (the view would read it as "no link"). Same reading as the arming

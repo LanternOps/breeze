@@ -1319,6 +1319,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         if (isStale()) return;
         enterSessionEndedRef.current(strings.endedAgentMoved);
       },
+      onClickLate: () => saySmall('clickTooLate'),
       onInputRefused: () => {
         if (!isStale() && expectsInput()) sayLost('inputRefused', INPUT_REFUSED_TTL_MS);
       },

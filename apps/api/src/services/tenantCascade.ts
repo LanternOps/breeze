@@ -663,6 +663,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // delete) first. Epochs carry no FK to devices (spec §4.4).
   'device_ownership_epoch_closures',
   'device_ownership_epochs',
+  // Patch compliance against the ring (#15191): composite FK onto devices, leaf table.
+  'device_patch_compliance',
   'device_patches',
   'device_process_samples',
   'device_recovery_keys',

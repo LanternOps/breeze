@@ -1,3 +1,5 @@
+import { formatDateTime } from '../../lib/dateTimeFormat';
+
 /**
  * Display helpers for M3 measurements. A measured zero is a value ("0 bps");
  * only `null` means "not measured" — callers render the localized
@@ -26,7 +28,7 @@ export function formatCapacity(capacityBps: string | null): string | null {
 }
 
 export function formatTime(iso: string | null | undefined): string {
-  return iso ? new Date(iso).toLocaleString() : '';
+  return iso ? formatDateTime(iso) : '';
 }
 
 export type ChartPoint = { at: string; value: number | null };

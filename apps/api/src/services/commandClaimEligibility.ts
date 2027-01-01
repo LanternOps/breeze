@@ -6,6 +6,7 @@ import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
 import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
+import type { RemovalRule } from './softwarePolicyService';
 import { DR_COMMAND_TOO_LATE, DR_COMMAND_TOO_LATE_MESSAGE, type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
@@ -28,12 +29,14 @@ import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { ALL_PATCHES_LEFT_OUT_BY_DECISION } from './patchDecisionLeftOut';
+import { claimOrder } from './commandOlderInFlight';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
 import type { UserPermissions } from './permissions';
 import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 import { threatRestoreDeliveryCancel, THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON } from './threatActions';
+import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
 import {
   AUTHORIZATION_REVOKED_REASON,
   loadSubjectAuthorities,
@@ -183,7 +186,13 @@ export type ClaimHoldReason =
    * #15086: an older command of its group may still be on its way to the agent
    * (services/commandOlderInFlight.ts). Only a claim asks for it, never a reconcile re-send.
    */
-  | 'behind_older_command';
+  | 'behind_older_command'
+  /**
+   * An install the claim would cancel, whose deployment result row another
+   * transaction holds. The claim holds the command, so it may not wait for the
+   * row ({@link holdInstallsWithBusyRow}). Judged again at the next claim.
+   */
+  | 'install_row_busy';
 
 /**
  * The device facts claim-time eligibility needs. Deliberately NOT carrying a
@@ -416,8 +425,24 @@ export type CommandRevalidationRow = {
   /** What each software policy removes from the device, by policy id, shared the same way (softwareUninstallRevalidation.ts). */
   policyRemovalsOnDevice?: Map<string, Promise<PolicyRemovals | null>>;
 };
-/** The titles (trimmed, lower case) a policy removes from a device now, and whether a rule limits a title to some versions. */
-export type PolicyRemovals = { titles: ReadonlyArray<{ name: string; version: string }>; versionLimited: (name: string) => boolean };
+/**
+ * What a policy removes from a device now. `rule` is the rule that made the
+ * finding behind the uninstall, null when no rule names the title, undefined
+ * for a command from before commands named one. `vendor` and `catalogId` say
+ * which copy the uninstall is for, and count with `rule`. All texts are trimmed
+ * and folded (the name with `foldRuleName`), except those of the rule.
+ */
+export type PolicyRemovals = {
+  stillRemoves: (uninstall: {
+    name: string;
+    version: string;
+    vendor: string;
+    catalogId: string;
+    rule: RemovalRule | null | undefined;
+  }) => boolean;
+  /** Whether a title that is still removed has to wait first, as the policy, its rules and the finding are now. */
+  mustWait: PolicyRemovals['stillRemoves'];
+};
 /** `permissions` null: no membership to judge the requester on. */
 export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 
@@ -541,6 +566,7 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // (services/deviceActionCommandRevalidation.ts). A lost registration cancels
   // rather than delivering on stale authority.
   'reboot',
+  'cancel_reboot',
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
@@ -727,7 +753,7 @@ export async function prepareCommandRevalidations(
         inArray(deviceCommands.type, types),
       ),
     )
-    .orderBy(deviceCommands.createdAt)
+    .orderBy(...claimOrder()) // as the claim, so that both take the same rows first
     .limit(PREPARE_ROW_LIMIT));
   if (rows.length === 0) return NO_PREPARATION;
 
@@ -855,6 +881,28 @@ export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId
     )) as unknown as Array<{ active: boolean | null }>;
     return rows[0]?.active === true;
   });
+}
+
+/**
+ * A cancel of an install also ends its deployment result row. The order is row,
+ * then command, and the claim already holds the command, so it takes the rows
+ * without waiting, before it writes anything. An install whose row is busy moves
+ * from `cancelled` to `held` and stays `pending`, untouched. The locks last
+ * until the claim's transaction ends, so the cancel below never waits either.
+ */
+async function holdInstallsWithBusyRow(
+  tx: Tx,
+  rows: readonly ClaimCandidate[],
+  cancelled: ClaimCancellation[],
+  held: ClaimPartition['held'],
+): Promise<void> {
+  const refused = new Set(cancelled.map(({ id }) => id));
+  const installs = rows.filter((row) => refused.has(row.id) && deploymentIdOfInstall(row) !== null);
+  if (installs.length === 0) return;
+  const locks = await lockInstallRowsOfCommands(tx, installs.map(({ id }) => id), { skipLocked: true });
+  const isBusy = ({ id }: { id: string }) => locks.get(id)?.kind === 'busy';
+  held.push(...cancelled.filter(isBusy).map(({ id }) => ({ id, reason: 'install_row_busy' as const })));
+  cancelled.splice(0, cancelled.length, ...cancelled.filter((c) => !isBusy(c)));
 }
 
 /**
@@ -1265,6 +1313,9 @@ export async function partitionClaimable(
 
     claimable.push(row);
   }
+
+  // Before the order rule, which must know what really ends here.
+  await holdInstallsWithBusyRow(tx, rows, cancelled, held);
 
   // Before the barrier: a command that waits does not go out, so it must not
   // keep a restart waiting.

@@ -208,6 +208,7 @@ describe('automation webhook route under breeze_app (#7363)', () => {
   it('marks the run failed under the owner context when the enqueue throws', async () => {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner!.id });
+    await seedDevice(org!.id); // Without a device the run is over before it is queued.
     const automation = await seedWebhookAutomation({ orgId: org!.id });
     enqueueAutomationRun.mockRejectedValueOnce(new Error('redis down'));
 

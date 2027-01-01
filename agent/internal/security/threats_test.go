@@ -74,7 +74,7 @@ func expectedThreatSignatures() []threatSignature {
 			Name:             c2SigName(),
 			Type:             "malware",
 			Severity:         ThreatSeverityCritical,
-			FilenamePatterns: []string{c2Token(), "beacon"},
+			FilenamePatterns: []string{c2Token()},
 		},
 		{
 			Name:             trojanSigName(),
@@ -203,6 +203,44 @@ func TestDetectThreatsFilenamePattern(t *testing.T) {
 			}
 			if threats[0].Severity != tc.wantSeverity {
 				t.Errorf("threat severity = %q, want %q", threats[0].Severity, tc.wantSeverity)
+			}
+		})
+	}
+}
+
+// Issue #15663: "beacon" is a word in street, place and product names. A file or
+// folder with it is no detection; the tool's own name still is, in both places.
+func TestDetectThreatsBeaconWordAlone(t *testing.T) {
+	cases := []struct {
+		name     string
+		path     string
+		wantName string
+	}{
+		{"word in a file name", filepath.Join("Textures", "BenMoore-HC-2- Beacon Hill Damask.bmp"), ""},
+		{"word in a folder name", filepath.Join("Beacon Hill Office", "notes.txt"), ""},
+		{"tool name in a file name", filepath.Join("Downloads", c2Token()+"_beacon.bin"), c2SigName()},
+		{"tool name in a folder name", filepath.Join(c2Token()+" 4.9", "beacon.bin"), c2SigName()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.path)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			if err := os.WriteFile(path, []byte("benign content"), 0o600); err != nil {
+				t.Fatalf("write fixture: %v", err)
+			}
+			threats, err := detectThreats([]string{dir}, scanOptionsForTest())
+			if err != nil {
+				t.Fatalf("detectThreats: %v", err)
+			}
+			got := ""
+			if len(threats) > 0 {
+				got = threats[0].Name
+			}
+			if got != tc.wantName || len(threats) > 1 {
+				t.Fatalf("threats = %+v, want name %q", threats, tc.wantName)
 			}
 		})
 	}

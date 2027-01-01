@@ -60,8 +60,11 @@ function safeStatus(env: EnvSnapshot, entry: ConnectionEntry): StatusResult {
   }
 }
 
-function reportEntry(env: EnvSnapshot, entry: ConnectionEntry): ConnectionsReportEntry {
-  const { status, reason } = safeStatus(env, entry);
+function reportEntry(env: EnvSnapshot, entry: ConnectionEntry, fault: string | undefined): ConnectionsReportEntry {
+  const fromEnv = safeStatus(env, entry);
+  // A fault seen at run time only says something about an entry that is on.
+  const { status, reason }: StatusResult =
+    fault && fromEnv.status === 'enabled' ? { status: 'misconfigured', reason: fault } : fromEnv;
   return {
     id: entry.id,
     label: entry.label,
@@ -79,12 +82,14 @@ function reportEntry(env: EnvSnapshot, entry: ConnectionEntry): ConnectionsRepor
 export function buildConnectionsReport(
   env: EnvSnapshot,
   registry: readonly ConnectionEntry[] = CONNECTION_REGISTRY,
+  /** Entry id to what a running connection reported: text of ours, never a value. */
+  faults: Readonly<Record<string, string>> = {},
 ): ConnectionsReport {
   const summary = Object.fromEntries(CONNECTION_STATUSES.map((s) => [s, 0])) as Record<ConnectionStatus, number>;
   const groups: ConnectionsReport['groups'] = [];
 
   for (const group of CONNECTION_GROUPS) {
-    const entries = registry.filter((e) => e.group === group).map((e) => reportEntry(env, e));
+    const entries = registry.filter((e) => e.group === group).map((e) => reportEntry(env, e, faults[e.id]));
     if (entries.length === 0) continue;
     for (const entry of entries) summary[entry.status] += 1;
     groups.push({ group, entries });

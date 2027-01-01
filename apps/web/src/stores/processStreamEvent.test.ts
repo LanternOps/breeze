@@ -50,6 +50,15 @@ describe('W05 events', () => {
     processStreamEvent({ type: 'model_refusal', category: 'cyber', alternatives: [{ offeringId: 'x', displayName: 'X' }], docsUrl: 'https://docs' }, h.set, h.get, null);
     expect(h.state.refusalAlternatives).toEqual(['x']);
   });
+  it('#15863: a turn that no model answered takes the model of the turn before it away', () => {
+    const h = harness();
+    const turnModel = { requestedModel: 'a', requestedDisplayName: 'A', servedModel: 'a', servedDisplayName: 'A', fallbackUsed: false, appliedOptions: {}, fastDowngraded: false };
+    processStreamEvent({ type: 'turn_model', turnModel }, h.set, h.get, null);
+    expect(h.state.turnModel).toEqual(turnModel);
+    processStreamEvent({ type: 'turn_model', turnModel: null }, h.set, h.get, null);
+    expect(h.state.turnModel).toBeNull();
+  });
+
   it('#7785: a provider-failure error survives the turn_model and done that follow it', () => {
     const h = harness();
     const turnModel = { requestedModel: 'a', requestedDisplayName: 'A', servedModel: 'a', servedDisplayName: 'A', fallbackUsed: false, appliedOptions: {}, fastDowngraded: false };

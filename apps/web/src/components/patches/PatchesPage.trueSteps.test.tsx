@@ -8,6 +8,7 @@ const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import PatchesPage from './PatchesPage';
+import { deleteItem } from './ringListTestKit';
 import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { PatchBulkDeclineDialog } from './PatchBulkDeclineDialog';
 import { fetchWithAuth } from '../../stores/auth';
@@ -291,9 +292,9 @@ describe('Decline for ticked patches', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
     await waitFor(() => expect(listsRead(fetchMock)).toContain('/update-rings/ring-1/patches?view=catalog'));
     fireEvent.click(screen.getByTestId('patch-tab-rings'));
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
     fireEvent.click(await screen.findByTestId('confirm-delete-ring'));
-    await waitFor(() => expect(screen.queryByLabelText('Delete Pilot')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('update-rings-table-row-ring-1')).toBeNull());
     fireEvent.click(screen.getByTestId('patch-tab-patches'));
     await screen.findAllByText('Gamma Update');
     tick('Gamma Update');

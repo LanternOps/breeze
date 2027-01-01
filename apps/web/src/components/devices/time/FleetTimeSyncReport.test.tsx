@@ -70,6 +70,10 @@ function row(
     },
   };
 }
+const signIn = (scope: 'partner' | 'organization') => useAuthStore.setState({
+  user: { id: 'u1', email: 'u@example.test', name: 'U' },
+  tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` },
+} as never);
 const result = (data: FleetTimeRow[] = []): FleetTimeResult => ({
   data,
   total: data.length,
@@ -93,7 +97,7 @@ beforeEach(() => {
   m.toast.mockReset();
   m.sites.mockReset().mockResolvedValue([]);
   window.localStorage.clear();
-  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U' } } as never);
+  signIn('partner');
 });
 it('keeps filters and view in the hash and sends scoped transport filters', async () => {
   render(<FleetTimeSyncReport />);
@@ -416,7 +420,18 @@ describe('the list of devices', () => {
     const line = within(await screen.findByTestId('time-row-Member'));
     expect(line.getByRole('link', { name: 'Member' })).toHaveAttribute('href', '/devices/Member');
     expect(line.getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
-    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/settings/sites/${site}`);
+    expect(line.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', `/sites/${site}`);
+  });
+
+  it('names the organization and the site as text for a reader who may not open them', async () => {
+    signIn('organization');
+    m.can.mockImplementation((resource) => resource !== 'sites');
+    m.fetch.mockResolvedValue(page([{ ...row('Member'), siteId: site, siteName: 'Main office' }]));
+    render(<FleetTimeSyncReport />);
+    const line = within(await screen.findByTestId('time-row-Member'));
+    expect(line.getByText('Customer')).toBeInTheDocument();
+    expect(line.getByText('Main office')).toBeInTheDocument();
+    expect(line.getAllByRole('link').map((link) => link.textContent)).toEqual(['Member']);
   });
 
   it('ticks devices in their own rows, over more than one page, and sends the command to all of them', async () => {

@@ -140,6 +140,8 @@ async function run(f: Fixture, who: Who, tool: string, input: Record<string, unk
 const commandsFor = (deviceId: string) => getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, deviceId));
 const defaultAllowlist = (orgId: string) => getTestDb().select().from(softwarePolicies)
   .where(and(eq(softwarePolicies.orgId, orgId), eq(softwarePolicies.name, 'Default Allowlist')));
+const defaultBlocklist = (orgId: string) => getTestDb().select().from(softwarePolicies)
+  .where(and(eq(softwarePolicies.orgId, orgId), eq(softwarePolicies.name, 'Default Blocklist')));
 const configPolicyNamed = (orgId: string, name: string) => getTestDb().select().from(configurationPolicies)
   .where(and(eq(configurationPolicies.orgId, orgId), eq(configurationPolicies.name, name)));
 const cfRow = async (id: string) => (await getTestDb().select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, id)))[0];
@@ -204,33 +206,59 @@ describe('manage_device_software and bootstrap_homebrew (site axis against devic
 });
 
 describe('manage_software_inventory:approve', () => {
-  runDb('creates the org Default Allowlist, its config policy and org assignment stamped with a verified users id', async () => {
+  const seedAllowlist = async (orgId: string) => (await getTestDb().insert(softwarePolicies)
+    .values({ orgId, name: 'Default Allowlist', mode: 'allowlist', rules: { software: [] } }).returning({ id: softwarePolicies.id }))[0]!.id;
+
+  runDb('records the answer on the org Default Allowlist and creates no list, config policy or assignment', async () => {
+    const none = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox', vendor: 'Mozilla' });
+    expect(none.body.code, none.raw).toBe('SOFTWARE_ANSWER_NOT_STORABLE');
+    expect(await defaultAllowlist(f.orgA)).toHaveLength(0);
+
+    const listId = await seedAllowlist(f.orgA);
     const out = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox', vendor: 'Mozilla' });
     expect(out.body.success, out.raw).toBe(true);
+    expect(out.body.policyId).toBe(listId);
     const [policy] = await defaultAllowlist(f.orgA);
-    expect(policy).toMatchObject({ id: out.body.policyId, orgId: f.orgA, mode: 'allowlist', enforceMode: false, createdBy: f.userId });
     // #7947: an approved title is permitted, not required.
     expect((policy!.rules as { software: unknown[] }).software).toEqual([{ name: 'Firefox', vendor: 'Mozilla', permittedOnly: true }]);
-    const [config] = await configPolicyNamed(f.orgA, 'Default Allowlist Config');
-    expect(config).toMatchObject({ createdBy: f.userId, status: 'active' });
-    const [assignment] = await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id));
-    expect(assignment).toMatchObject({ level: 'organization', targetId: f.orgA, assignedBy: f.userId });
+    expect(await configPolicyNamed(f.orgA, 'Default Allowlist Config')).toHaveLength(0);
     // A second approve appends to the same row.
     const again = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: '7-Zip' });
-    expect(again.body.policyId, again.raw).toBe(policy!.id);
+    expect(again.body.policyId, again.raw).toBe(listId);
     expect(((await defaultAllowlist(f.orgA))[0]!.rules as { software: { name: string }[] }).software.map((s) => s.name)).toEqual(['Firefox', '7-Zip']);
   });
 
-  runDb('a caller whose id is not a users row (agent-like principal) writes NULL created_by / assigned_by, never a 23503', async () => {
+  runDb('a switched-off Default Allowlist takes no answer, and the refusal names it', async () => {
+    const listId = await seedAllowlist(f.orgA);
+    await getTestDb().update(softwarePolicies).set({ isActive: false }).where(eq(softwarePolicies.id, listId));
+    const out = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox' });
+    expect(out.body, out.raw).toMatchObject({ code: 'SOFTWARE_DEFAULT_LIST_OFF', lists: ['Default Allowlist'] });
+    expect((await defaultAllowlist(f.orgA))[0]!.rules).toEqual({ software: [] });
+  });
+});
+
+describe('manage_software_inventory:deny and the default lists', () => {
+  runDb('deny: a caller whose id is not a users row (agent-like principal) writes NULL created_by / assigned_by, never a 23503', async () => {
     const synthetic = makeAuth({ userId: randomUUID(), partnerId: f.partnerId, orgIds: [f.orgA] });
-    const out = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox' }, synthetic);
+    const out = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'deny', softwareName: 'Firefox' }, synthetic);
     expect(out.body.success, out.raw).toBe(true);
-    const [policy] = await defaultAllowlist(f.orgA);
+    const [policy] = await defaultBlocklist(f.orgA);
     expect(policy!.createdBy).toBeNull();
-    const [config] = await configPolicyNamed(f.orgA, 'Default Allowlist Config');
+    const [config] = await configPolicyNamed(f.orgA, 'Default Blocklist Config');
     expect(config!.createdBy).toBeNull();
     const [assignment] = await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id));
     expect(assignment!.assignedBy).toBeNull();
+  });
+
+  runDb('deny creates the org Default Blocklist, its config policy and org assignment stamped with a verified users id', async () => {
+    const out = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'deny', softwareName: 'Firefox', vendor: 'Mozilla' });
+    expect(out.body.success, out.raw).toBe(true);
+    const [policy] = await defaultBlocklist(f.orgA);
+    expect(policy).toMatchObject({ id: out.body.policyId, orgId: f.orgA, mode: 'blocklist', enforceMode: false, createdBy: f.userId });
+    const [config] = await configPolicyNamed(f.orgA, 'Default Blocklist Config');
+    expect(config).toMatchObject({ createdBy: f.userId, status: 'active' });
+    const [assignment] = await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id));
+    expect(assignment).toMatchObject({ level: 'organization', targetId: f.orgA, assignedBy: f.userId });
   });
 
   runDb('a site-restricted or device-bound caller is refused and writes nothing; a foreign orgId is refused', async () => {
@@ -246,20 +274,20 @@ describe('manage_software_inventory:approve', () => {
     expect(await configPolicyNamed(f.orgA, 'Default Allowlist Config')).toHaveLength(0);
   });
 
-  runDb('refuses (409) when "Default Allowlist Config" carries another feature link, writing nothing (CONTROL: without it, approve lands)', async () => {
-    const [config] = await getTestDb().insert(configurationPolicies).values({ orgId: f.orgA, name: 'Default Allowlist Config', status: 'active' })
+  runDb('refuses (409) when "Default Blocklist Config" carries another feature link, writing nothing (CONTROL: without it, deny lands)', async () => {
+    const [config] = await getTestDb().insert(configurationPolicies).values({ orgId: f.orgA, name: 'Default Blocklist Config', status: 'active' })
       .returning({ id: configurationPolicies.id });
     const [link] = await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: config!.id, featureType: 'patch', inlineSettings: {} })
       .returning({ id: configPolicyFeatureLinks.id });
-    const refused = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox' });
+    const refused = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'deny', softwareName: 'Firefox' });
     expect(refused.body.code, refused.raw).toBe('CONFLICT');
-    expect(await defaultAllowlist(f.orgA)).toHaveLength(0);
+    expect(await defaultBlocklist(f.orgA)).toHaveLength(0);
     const links = await getTestDb().select().from(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.configPolicyId, config!.id));
     expect(links.map((l) => l.featureType)).toEqual(['patch']);
     expect(await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id))).toHaveLength(0);
 
     await getTestDb().delete(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.id, link!.id));
-    const ok = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'approve', softwareName: 'Firefox' });
+    const ok = await run(f, 'orgAdmin', 'manage_software_inventory', { action: 'deny', softwareName: 'Firefox' });
     expect(ok.body.success, ok.raw).toBe(true);
     const after = await getTestDb().select().from(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.configPolicyId, config!.id));
     expect(after).toEqual([expect.objectContaining({ featureType: 'software_policy', featurePolicyId: ok.body.policyId })]);

@@ -1,23 +1,49 @@
 // apps/web/src/components/backup/BackupHealthOverview.tsx
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { BackupHealth, BackupHealthRow, BackupHealthSummary } from '@breeze/shared';
+import { BACKUP_HEALTH_CURSOR_MISMATCH, type BackupHealthOrder, type BackupHealthRow, type BackupHealthSummary } from '@breeze/shared';
 
+import { formatNumber } from '@/lib/i18n/format';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { ErrorState } from '../shared/states/ErrorState';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
+import { HEALTH_STATES, healthFiltersOfHash, healthOrderOfHash, healthRowsNeeded, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
 import { recencyBuckets, statusBuckets } from './backupHealthBuckets';
 import '../../lib/i18n';
 
-type Filters = {
-  health: BackupHealth | 'all';
-  source: 'all' | 'breeze' | 'provider';
-  search: string;
-  withBackup: boolean;
-};
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-const EMPTY_FILTERS: Filters = { health: 'all', source: 'all', search: '', withBackup: true };
+/** The most rows that the server gives at once. */
+const PAGE_ROWS = 200;
+/** The most pages read at once to reach the page that the address names. */
+const MAX_READS = 10;
+const NO_ROWS: BackupHealthRow[] = [];
+
+/** Rows can move between two reads, so a page may bring one that is there already: it keeps its place and takes the newer values. */
+function mergeRows(shown: BackupHealthRow[], read: BackupHealthRow[]): BackupHealthRow[] {
+  return [...new Map([...shown, ...read].map((row) => [row.key, row])).values()];
+}
+
+const sameOrder = (a: BackupHealthOrder, b: BackupHealthOrder) => a.sort === b.sort && a.order === b.order;
+
+/** Holds the place of the counts while a list is read, so that the filters below them do not jump. */
+function SummaryPlaceholder() {
+  const card = 'h-72 rounded-lg border bg-card shadow-xs';
+  return (
+    <div aria-hidden="true" className="space-y-6">
+      <div className="h-9" />
+      <div className="h-4" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className={card} />
+        <div className={card} />
+      </div>
+    </div>
+  );
+}
 
 function BarGroup({
   title,
@@ -67,53 +93,110 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [unmappedDevices, setUnmappedDevices] = useState(0);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useHashState<HealthFilters>(NO_HEALTH_FILTERS, healthFiltersOfHash);
+  // The address is taken up after the first render: the first read waits for its filters.
+  const [ready, setReady] = useState(false);
+  useIsomorphicLayoutEffect(() => setReady(true), []);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The page whose read failed (null: the first), for Retry to ask for again.
+  const [failed, setFailed] = useState<{ cursor: string | null } | null>(null);
+  // Which list is asked for: the person, the organization and its filters. A blank typed after the search asks for the same one.
+  const { health, source, withBackup } = filters;
+  const search = filters.search.trim();
+  const view = JSON.stringify([orgId, health, source, search, withBackup]);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const list = JSON.stringify([userId, view]);
+  // The list the answer on screen is of. Another one's is never shown.
+  const [answerOf, setAnswerOf] = useState<string | null>(null);
 
-  // Which list the rows on screen are of, and how many pages of it were asked
+  // The order is the server's when its answer names one. An older server says nothing about it, nor
+  // does one whose list is too long to be ordered: the list then sorts in the browser, once all rows are loaded. Null before the first answer.
+  const [serverOrder, setServerOrder] = useState<boolean | null>(null);
+  const sorts = useRef<boolean | null>(null);
+  const { order } = useHealthAddress();
+  // Goes up when the server took no cursor of ours: the list starts at its first page again.
+  const [restarts, setRestarts] = useState(0);
+
+  // Which list in which order the rows on screen are of, and how many pages of it were asked
   // for; only the newest read is shown.
   const shown = useRef<{ of: string; pages: number }>({ of: '', pages: 0 });
   const latest = useRef(0);
   const load = useCallback(
-    async (cursor: string | null) => {
+    /** False when a newer read took its place. */
+    async (cursor: string | null, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean> => {
       const mine = ++latest.current;
-      const list = JSON.stringify([orgId, filters]);
-      const same = shown.current.of === list;
+      const by = healthOrderOfHash(window.location.hash);
+      // Where the browser sorts, the rows are the same ones in every order.
+      const wanted = () => (sorts.current === false ? list : `${list}:${by.sort}.${by.order}`);
+      const same = shown.current.of === wanted();
       if (cursor) shown.current.pages += 1;
       // Read again behind the rows: as many pages as there are on screen.
-      let pages = cursor || !same ? 1 : shown.current.pages;
-      setLoading(true);
-      setError(null);
+      // A list opened on a later page needs the pages before it as well.
+      let pages = cursor ? 1 : same ? shown.current.pages
+        : Math.min(MAX_READS, Math.ceil(healthRowsNeeded(window.location.hash) / PAGE_ROWS));
+      if (!quiet) setLoading(true);
       const params = new URLSearchParams();
       if (orgId) params.set('orgId', orgId);
-      if (filters.health !== 'all') params.set('health', filters.health);
-      if (filters.source !== 'all') params.set('source', filters.source);
-      if (filters.search.trim()) params.set('search', filters.search.trim());
-      params.set('withBackup', String(filters.withBackup));
+      if (health !== 'all') params.set('health', health);
+      if (source !== 'all') params.set('source', source);
+      if (search) params.set('search', search);
+      params.set('withBackup', String(withBackup));
+      params.set('limit', String(PAGE_ROWS));
+      params.set('sort', by.sort);
+      params.set('order', by.order);
       if (cursor) params.set('cursor', cursor);
       try {
-        const read: BackupHealthRow[] = [];
+        let read: BackupHealthRow[] = [];
         let data;
+        let restarted = false;
+        let reads = 0;
+        let anyStale = false;
         do {
           const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
+          if (response.status === 400 && params.has('cursor')) {
+            const refused = await response.json().catch(() => null);
+            if (mine !== latest.current) return false;
+            if (refused?.code !== BACKUP_HEALTH_CURSOR_MISMATCH) throw new Error(`${response.status}`);
+            // The cursor is of another order (the server was updated meanwhile): the first page again.
+            params.delete('cursor');
+            read = [];
+            anyStale = false;
+            pages = 1;
+            reads = 0;
+            restarted = true;
+            data = { nextCursor: true };
+            continue;
+          }
           if (!response.ok) throw new Error(`${response.status}`);
           const payload = await response.json();
-          if (mine !== latest.current) return;
+          if (mine !== latest.current) return false;
           data = payload?.data ?? {};
           read.push(...(data.rows ?? []));
           if (data.nextCursor) params.set('cursor', data.nextCursor);
-          pages -= 1;
-        } while (pages > 0 && data.nextCursor);
-        if (!same) shown.current = { of: list, pages: 1 };
-        setRows((current) => (cursor ? [...current, ...read] : read));
+          anyStale ||= Boolean(data.stale);
+          reads += 1;
+        } while (reads < pages && data.nextCursor);
+        // The person chose another order meanwhile. Nothing else asks for it when the server did not sort before.
+        const now = healthOrderOfHash(window.location.hash);
+        if (data.orderedBy && !sameOrder(data.orderedBy, now) && !sameOrder(by, now)) return load(null, { quiet });
+        sorts.current = Boolean(data.orderedBy);
+        setServerOrder(sorts.current);
+        const added = cursor !== null && !restarted;
+        shown.current = { of: wanted(), pages: same && !restarted ? shown.current.pages : reads };
+        if (restarted) setRestarts((n) => n + 1);
+        setFailed(null);
+        setAnswerOf(list);
+        setRows((current) => mergeRows(added ? current : [], read));
         setSummary(data.summary ?? null);
         setNextCursor(data.nextCursor ?? null);
-        setStale(Boolean(data.stale));
+        // One page of old data is enough for the notice.
+        setStale((before) => anyStale || (added && before));
         setUnmappedDevices(Number(data.unmappedDevices ?? 0));
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
-        if (mine !== latest.current) return;
+        if (mine !== latest.current) return false;
+        // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
+        if (quiet && same) return true;
         if (cursor) shown.current.pages -= 1;
         // What is on screen is of another organization or of other filters.
         if (!same) {
@@ -126,22 +209,55 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         }
         // An empty table under a failed fetch reads as "nothing needs
         // attention". Say what actually happened instead.
-        setError(t('backupHealth.error'));
+        setAnswerOf(list);
+        setFailed({ cursor });
       } finally {
         if (mine === latest.current) setLoading(false);
       }
+      return true;
     },
-    [filters, orgId, t],
+    [orgId, health, source, search, withBackup, list],
   );
 
+  // What was asked for last. The saved order comes into the address while the list is set up, before this
+  // runs: it is read here and not from the render, so that the list is read once.
+  const askedFor = useRef<{ load: typeof load; readAgain: number | undefined; order: string; userId: string | null } | null>(null);
   useEffect(() => {
+    if (!ready) return;
+    const by = healthOrderOfHash(window.location.hash);
+    const now = { load, readAgain, order: `${by.sort}.${by.order}`, userId };
+    const was = askedFor.current;
+    // Signed out on this page: the rows are gone, and the next person's are read when they are here.
+    if (was && was.userId !== null && userId === null) return;
+    askedFor.current = now;
+    if (was && was.load === load && was.readAgain === readAgain && (was.order === now.order || sorts.current === false)) return;
     void load(null);
-  }, [load, readAgain]);
+  }, [ready, load, readAgain, order, userId]);
 
-  const providerLabels = [...new Set(rows.flatMap((row) => row.providerKey ? [row.providerKey] : []))]
+  const current = answerOf === list;
+
+  // After a backup started the list is read once more, behind the rows, when no other read is under way.
+  // One that "Load more" or a filter overtook is made up for after that read.
+  const [started, setStarted] = useState(0);
+  const onStarted = useCallback(() => setStarted((n) => n + 1), []);
+  const readFor = useRef(0);
+  useEffect(() => {
+    if (started === readFor.current || loading) return;
+    void load(null, { quiet: true }).then((done) => { if (done) readFor.current = started; });
+  }, [started, loading, load]);
+  const shownRows = current ? rows : NO_ROWS;
+  const shownSummary = current ? summary : null;
+  const shownFailed = current ? failed : null;
+  const retry = () => void load(shownFailed?.cursor ?? null);
+
+  const providerLabels = [...new Set(shownRows.flatMap((row) => row.providerKey ? [row.providerKey] : []))]
     .map((provider) => t(/* i18n-dynamic */ `integrations:backupProviders.${provider}`, { defaultValue: provider }));
 
-  const patchFilters = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
+  const patchFilters = (patch: Partial<HealthFilters>) => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    replaceUrl(window.location.pathname + window.location.search + writeHealthFilters(window.location.hash, next));
+  };
 
   return (
     <div className="space-y-6">
@@ -150,36 +266,36 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         <p className="text-sm text-muted-foreground">{t('backupHealth.subtitle')}</p>
       </div>
 
-      {stale && (
+      {current && stale && (
         <div data-testid="backup-health-stale" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/15 p-3 text-sm text-warning-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{t('backupHealth.staleBanner')}</span>
         </div>
       )}
 
-      {unmappedDevices > 0 && (
+      {current && unmappedDevices > 0 && (
         <div data-testid="backup-health-unmapped" className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
           {t('backupHealth.unmappedNotice', { value: unmappedDevices })}
         </div>
       )}
 
-      {error && (
-        <div data-testid="backup-health-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
-          {error}
-        </div>
+      {/* Without a row the list says it in the place of the rows. */}
+      {shownFailed && shownRows.length > 0 && (
+        <ErrorState title={t('backupHealth.error')} onRetry={retry} busy={loading} testId="backup-health-error" />
       )}
 
-      {summary && (
+      {!current && <SummaryPlaceholder />}
+      {shownSummary && (
         <>
           <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
             <span data-testid="backup-health-coverage">
-              {t('backupHealth.coverage', { covered: summary.endpoints.covered, total: summary.endpoints.total })}
+              {t('backupHealth.coverage', { covered: shownSummary.endpoints.covered, total: shownSummary.endpoints.total })}
             </span>
             <span data-testid="backup-health-provider-only">
-              {t('backupHealth.providerOnly', { value: summary.providerOnly })}
+              {t('backupHealth.providerOnly', { value: shownSummary.providerOnly })}
             </span>
             <span data-testid="backup-health-m365">
-              {t('backupHealth.saasAccounts', { value: summary.m365Accounts })}
+              {t('backupHealth.saasAccounts', { value: shownSummary.m365Accounts })}
               <span data-testid="backup-health-saas-subtitle" className="block text-xs">
                 {t('backupHealth.saasAccountsSubtitle')}
               </span>
@@ -193,13 +309,13 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
             <BarGroup
               title={t('backupHealth.statusTitle')}
               testIdPrefix="backup-health-status"
-              buckets={statusBuckets(summary.byStatus, summary.byStatusBucket)}
+              buckets={statusBuckets(shownSummary.byStatus, shownSummary.byStatusBucket)}
               label={(id) => t(/* i18n-dynamic */ `backupHealth.status.${id}`)}
             />
             <BarGroup
               title={t('backupHealth.recencyTitle')}
               testIdPrefix="backup-health-recency"
-              buckets={recencyBuckets(summary.byRecency)}
+              buckets={recencyBuckets(shownSummary.byRecency)}
               label={(id) => t(/* i18n-dynamic */ `backupHealth.recency.${id}`)}
             />
           </div>
@@ -209,12 +325,13 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       <div className="flex flex-wrap items-center gap-3">
         <select
           data-testid="backup-health-filter-health"
+          aria-label={t('backupHealth.title')}
           value={filters.health}
-          onChange={(e) => patchFilters({ health: e.target.value as Filters['health'] })}
+          onChange={(e) => patchFilters({ health: e.target.value as HealthFilters['health'] })}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
           <option value="all">{t('backupHealth.healthAll')}</option>
-          {(['critical', 'warning', 'healthy', 'unknown'] as const).map((value) => (
+          {HEALTH_STATES.map((value) => (
             <option key={value} value={value}>
               {t(/* i18n-dynamic */ `backupHealth.health.${value}`)}
             </option>
@@ -222,8 +339,9 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         </select>
         <select
           data-testid="backup-health-filter-source"
+          aria-label={t('backupHealth.table.source')}
           value={filters.source}
-          onChange={(e) => patchFilters({ source: e.target.value as Filters['source'] })}
+          onChange={(e) => patchFilters({ source: e.target.value as HealthFilters['source'] })}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
           <option value="all">{t('backupHealth.sourceAll')}</option>
@@ -234,6 +352,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           data-testid="backup-health-filter-search"
           value={filters.search}
           placeholder={t('backupHealth.searchPlaceholder')}
+          aria-label={t('backupHealth.searchPlaceholder')}
           onChange={(e) => patchFilters({ search: e.target.value })}
           className="h-9 min-w-[220px] rounded-md border bg-background px-2 text-sm"
         />
@@ -249,21 +368,37 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>
 
-      {(!error || rows.length > 0) && <BackupHealthDeviceTable rows={rows} />}
-
-      {nextCursor && (
-        <div className="flex justify-center">
+      {current && nextCursor && (
+        <div data-testid="backup-health-cut" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <p>
+            {serverOrder
+              ? t('backupHealth.loadedSoFar', { shown: formatNumber(shownRows.length) })
+              : t('backupHealth.notAllLoaded', { shown: formatNumber(shownRows.length) })}
+          </p>
           <button
             type="button"
             data-testid="backup-health-load-more"
             disabled={loading}
             onClick={() => void load(nextCursor)}
-            className="rounded-md border bg-card px-4 py-2 text-sm font-medium disabled:opacity-50"
+            className="rounded-md border bg-card px-3 py-1.5 font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
             {t('backupHealth.loadMore')}
           </button>
         </div>
       )}
+
+      <BackupHealthDeviceTable
+        // Taking up the filters of the address narrows nothing: the page it names stays.
+        key={ready ? 'list' : 'first'}
+        rows={shownRows}
+        complete={!(current && nextCursor)}
+        loading={loading || !current}
+        failed={shownFailed !== null && shownRows.length === 0}
+        onRetry={retry}
+        serverOrder={serverOrder === true}
+        narrowKey={restarts > 0 ? `${view}:${restarts}` : view}
+        onStarted={onStarted}
+      />
     </div>
   );
 }

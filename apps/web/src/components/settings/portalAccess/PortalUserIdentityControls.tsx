@@ -83,8 +83,9 @@ export function DisabledIdentityBadge({
 }: {
   identity: PortalUserIdentityState;
   busy: boolean;
-  onRestore: () => void;
-  onRemove: () => void;
+  /** An action without its handler is not offered. */
+  onRestore?: () => void;
+  onRemove?: () => void;
 }) {
   const { t } = useTranslation('settings');
   const blockers = useBlockerList(identity.disabledBlockers);
@@ -97,7 +98,7 @@ export function DisabledIdentityBadge({
       >
         {t(/* i18n-dynamic */ PROVIDER_DISABLED_KEYS[identity.provider], { blockers })}
       </span>
-      <button
+      {onRestore && <button
         type="button"
         data-testid={`portal-user-identity-restore-${identity.id}`}
         disabled={busy}
@@ -105,8 +106,8 @@ export function DisabledIdentityBadge({
         className="rounded-md border px-2 py-0.5 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
       >
         {t('portalDirectory.users.restore')}
-      </button>
-      {isDirectoryDisabled(identity) && (
+      </button>}
+      {onRemove && isDirectoryDisabled(identity) && (
         <button
           type="button"
           data-testid={`portal-user-identity-remove-${identity.id}`}
@@ -121,6 +122,11 @@ export function DisabledIdentityBadge({
   );
 }
 
+/** Why a question that is still open was not carried out. */
+export function QuestionError({ message }: { message: string }) {
+  return <p role="alert" className="text-sm text-destructive [&:not(:first-child)]:mt-3">{message}</p>;
+}
+
 /**
  * Restore (D9): clears every blocker. With "Also re-enable the account" the
  * account is reactivated too. Checked by default only when the directory
@@ -130,11 +136,14 @@ export function DisabledIdentityBadge({
 export function RestoreIdentityDialog({
   target,
   busy,
+  error,
   onCancel,
   onConfirm,
 }: {
   target: IdentityTarget | null;
   busy: boolean;
+  /** Why the last try failed. */
+  error: string | null;
   onCancel: () => void;
   onConfirm: (choice: RestoreChoice) => void;
 }) {
@@ -199,6 +208,7 @@ export function RestoreIdentityDialog({
           <span>{t('portalDirectory.restore.confirmMsp')}</span>
         </label>
       )}
+      {error === null ? null : <QuestionError message={error} />}
     </ConfirmDialog>
   );
 }
@@ -207,11 +217,14 @@ export function RestoreIdentityDialog({
 export function RemoveIdentityDialog({
   target,
   busy,
+  error,
   onCancel,
   onConfirm,
 }: {
   target: IdentityTarget | null;
   busy: boolean;
+  /** Why the last try failed. */
+  error: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -233,6 +246,8 @@ export function RemoveIdentityDialog({
       isLoading={busy}
       confirmTestId="portal-user-identity-remove-confirm"
       dialogTestId="portal-user-identity-remove-dialog"
-    />
+    >
+      {error === null ? null : <QuestionError message={error} />}
+    </ConfirmDialog>
   );
 }

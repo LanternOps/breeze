@@ -369,6 +369,7 @@ describe('auditBaselines routes', () => {
               id: APPROVAL_ID,
               orgId: ORG_ID,
               baselineId: BASELINE_ID,
+              requestedBy: 'user-2',
               status: 'approved',
               approvedBy: 'user-1',
               approvedAt: NOW,
@@ -390,24 +391,44 @@ describe('auditBaselines routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approval.status).toBe('approved');
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: { baselineId: BASELINE_ID, decision: 'approved', requestedBy: 'user-2', ownRequest: false },
+      }));
     });
 
-    it('rejects self-approval', async () => {
+    it('lets the requester approve their own request, and the audit entry says so (#15922)', async () => {
       vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
       const futureDate = new Date('2099-01-01T00:00:00Z');
+      const own = {
+        id: APPROVAL_ID,
+        orgId: ORG_ID,
+        baselineId: BASELINE_ID,
+        requestedBy: 'user-1', // same as current user
+        requestPayload: { baselineId: BASELINE_ID, deviceIds: [DEVICE_ID], eligibleDeviceIds: [DEVICE_ID], ...BASELINE_RECORD },
+        expiresAt: futureDate,
+        consumedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: APPROVAL_ID,
-              orgId: ORG_ID,
-              requestedBy: 'user-1', // same as current user
-              status: 'pending',
-              expiresAt: futureDate,
-            }]),
+            limit: vi.fn().mockResolvedValue([{ ...own, status: 'pending', approvedBy: null, approvedAt: null }]),
           }),
         }),
       } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID, siteId: null }]),
+        }),
+      } as any);
+      mockBaselineLookup();
+      const set = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...own, status: 'approved', approvedBy: 'user-1', approvedAt: NOW }]),
+        }),
+      });
+      vi.mocked(db.update).mockReturnValueOnce({ set } as any);
 
       const res = await app.request(`/baselines/apply-requests/${APPROVAL_ID}/decision`, {
         method: 'POST',
@@ -415,9 +436,13 @@ describe('auditBaselines routes', () => {
         body: JSON.stringify({ decision: 'approved' }),
       });
 
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain('cannot approve their own');
+      expect(res.status).toBe(200);
+      expect((await res.json()).approval.status).toBe('approved');
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved', approvedBy: 'user-1' }));
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'audit.baseline.apply.approval',
+        details: { baselineId: BASELINE_ID, decision: 'approved', requestedBy: 'user-1', ownRequest: true },
+      }));
     });
 
     it('returns 409 for non-pending request', async () => {

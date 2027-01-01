@@ -24,7 +24,7 @@ The tab has two sub-tabs:
 ---
 
 <Tabs>
-  <TabItem label="QuickBooks Online">
+<TabItem label="QuickBooks Online">
 
 QuickBooks Online connects through Intuit's standard OAuth consent flow. Once connected, Breeze can push your issued invoices to your books and pull your existing QuickBooks customers into Breeze.
 
@@ -323,7 +323,12 @@ on a row:
 - **Confirm match** accepts the proposed record, or one you pick from the search box.
 - **Create new** creates a matching customer or item in QuickBooks.
 - **Unlink** breaks an existing mapping.
-- **Sync now** pushes the mapped record's details to QuickBooks.
+- **Sync now** pushes the mapped record's details to QuickBooks. It is available once you have confirmed a match or chosen **Create new**.
+
+**Confirm match** stands on the row; the other actions are in the row's menu. Use
+the search and **Still needs a decision** to find the rows that are left. A
+record you chose but have not confirmed stays chosen while you search or change
+pages.
 
 <Aside>
   Set a default **Income account** before creating or syncing items — QuickBooks
@@ -342,7 +347,7 @@ Once QuickBooks is connected, an **Import customers** section appears so you can
 <Steps>
 
 1. In the **Import customers** section, click **Load customers** to pull your QuickBooks customer list.
-2. Tick the customers you want. Customers you've already imported show an **Already imported** badge, are disabled, and are excluded from select-all.
+2. Tick the customers you want. Customers you've already imported show an **Already imported** badge, are disabled, and are excluded from select-all. Customers you ticked stay ticked while you search, sort or change pages.
 3. Click **Import selected**. Breeze reports how many were **imported**, **skipped**, and **failed**, and lists any failures inline so you can see exactly which customer and why.
 
 </Steps>
@@ -357,8 +362,8 @@ Once QuickBooks is connected, an **Import customers** section appears so you can
 - **Refresh** re-checks the current connection status.
 - **Disconnect** removes the QuickBooks connection from Breeze (MFA-gated).
 
-  </TabItem>
-  <TabItem label="Stripe Payments">
+</TabItem>
+<TabItem label="Stripe Payments">
 
 The **Payments** sub-tab connects your Stripe account so your customers can pay invoices by card online. This is the one-time, partner-level connection step — the collecting, payment links, and refunds are covered under [Online Payments](/features/online-payments/).
 
@@ -399,7 +404,7 @@ Connecting Stripe here is what makes online payments possible everywhere else in
 
 Refunds are reflect-only — you issue them from your own Stripe dashboard and Breeze stays in sync. The full collect-and-refund workflow lives in [Online Payments](/features/online-payments/).
 
-  </TabItem>
+</TabItem>
 </Tabs>
 
 ---

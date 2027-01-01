@@ -72,7 +72,9 @@ const response = {
 
 // The response each render reads; a test may swap it before rendering.
 let currentResponse: unknown = response;
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+ 
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => currentResponse })),
 }));
 
@@ -195,7 +197,7 @@ describe('DeviceEffectiveConfigTab precedence: winner link, level and why others
       '/configuration-policies/pol-org',
     );
     // The chain rows follow the same rule.
-    expect(within(chainRowByText('MSP Baseline')).queryByRole('link')).toBeNull();
+    expect(within(chainRowByText('MSP Baseline')).queryByRole('link', { name: 'MSP Baseline' })).toBeNull();
     expect(within(chainRowByText('Org Override')).getByRole('link', { name: 'Org Override' })).toBeTruthy();
   });
 

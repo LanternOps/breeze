@@ -44,8 +44,8 @@ export interface LocalAgentSockets {
   ): AgentWsDisconnectResult;
   /** The presence epoch of the socket held here, or null (none, or not yet fixed). */
   getAgentPresenceEpoch(agentId: string): number | null;
-  /** One batched credential, lifecycle and tenant re-check of every socket held here. Bounded; never rejects. */
-  revalidateLocalAgentSockets(): Promise<AgentSocketRevalidation>;
+  /** One batched credential, lifecycle and tenant re-check of every socket held here. Bounded; never rejects. `stopped` ends it before its next batch. */
+  revalidateLocalAgentSockets(stopped?: () => boolean): Promise<AgentSocketRevalidation>;
 }
 
 let registered: LocalAgentSockets | null = null;

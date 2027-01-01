@@ -275,8 +275,9 @@ start_new() {
 
 # Slot $1 was stopped, or its replacement was: start it. Before the volume has
 # moved, that is the container it had; after that, only the new release starts.
-# No --force-recreate here: the replacement may have gone through, and a booting
-# process does not hear SIGTERM, so replacing it again takes the whole stop grace.
+# No --force-recreate here: the replacement may have gone through, and replacing it
+# again would only start the boot over. (A release from before #15349 does not hear
+# SIGTERM while it boots, so there it would also take the whole stop grace.)
 # shellcheck disable=SC2317,SC2329  # runs from the trap
 bring_back() {
   local v; v=$(svc "$1")

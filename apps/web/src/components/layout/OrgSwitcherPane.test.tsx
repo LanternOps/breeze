@@ -109,7 +109,8 @@ describe('OrgSwitcherPane', () => {
     expect(devices.textContent).toBe('42 · 0 offline');
     expect(devices.querySelector('.text-warning-strong')).toBeNull();
     const alerts = screen.getByTestId('org-switcher-count-alerts');
-    expect(alerts.textContent).toBe('none');
+    // The line counts critical alerts only: "none" read as no alerts at all (#15861).
+    expect(alerts.textContent).toBe('no critical');
     expect(alerts.className).not.toContain('text-destructive');
   });
 

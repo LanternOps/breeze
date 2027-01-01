@@ -45,7 +45,6 @@ type ModalMode =
 
 type ScriptWithDetails = Script & {
   parameters?: ScriptParameter[];
-  content?: string;
 };
 
 type SystemScript = {

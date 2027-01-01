@@ -331,9 +331,9 @@
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",
-        "loadContract": "Der Vertrag konnte nicht geladen werden",
-        "unavailable": "Vertrag nicht verfügbar."
+        "loadContract": "Der Vertrag konnte nicht geladen werden"
       },
+      "object": "Vertrag",
       "backToContracts": "← Verträge",
       "backToContractsText": "Zurück zu den Verträgen",
       "newContract": "Neuer Vertrag",
@@ -354,13 +354,10 @@
       "newContract": "Neuer Vertrag",
       "accessDenied": "Sie sind nicht berechtigt, Verträge anzuzeigen.",
       "errors": {
-        "loadOrganizations": "Die Organisationen konnten nicht geladen werden.",
-        "loadContracts": "Verträge konnten nicht geladen werden"
+        "loadOrganizations": "Die Organisationen konnten nicht geladen werden."
       },
       "filters": {
-        "allStatuses": "Alle Status",
-        "searchPlaceholder": "Nach Name oder Organisation suchen",
-        "searchAria": "Verträge suchen"
+        "searchPlaceholder": "Nach Name oder Organisation suchen"
       },
       "stats": {
         "estimatedMonthlyRecurring": "Schätzung: monatlich wiederkehrend",
@@ -368,23 +365,16 @@
         "activeContractCount_one": "{{count}} aktiver Vertrag",
         "activeContractCount_other": "{{count}} aktive Verträge"
       },
-      "actions": {
-        "tryAgain": "Versuchen Sie es erneut",
-        "clearFilters": "Filter zurücksetzen"
-      },
       "empty": {
-        "noMatches": "Keine Verträge entsprechen diesen Filtern.",
         "title": "Noch keine Verträge",
         "description": "Verträge rechnen einer Organisation in einem sich wiederholenden Rhythmus ab und erstellen die Rechnungen automatisch für Sie.",
         "createFirst": "Erstellen Sie Ihren ersten Vertrag"
       },
       "table": {
-        "selectAllAria": "Wählen Sie alle Verträge aus",
         "startDate": "Startdatum",
         "cadence": "Abrechnungsintervall",
         "nextBill": "Nächste Rechnung",
-        "estimatedPerPeriod": "Geschätzt / Zeitraum",
-        "selectContractAria": "Wählen Sie Vertrag {{name}}"
+        "estimatedPerPeriod": "Geschätzt / Zeitraum"
       },
       "bulk": {
         "deleteDrafts": "Entwürfe löschen",
@@ -445,12 +435,15 @@
       "loading": "Wird geladen…",
       "loadError": "Der Bericht zu Währungsabweichungen konnte nicht geladen werden.",
       "loadMore": "Mehr laden",
+      "shownSoFar": "Bisher angezeigte Verträge: {{shown}}. Es gibt weitere.",
       "emptyTitle": "Keine Währungsabweichungen",
       "emptyBody": "Jeder Vertrag ist in der Abrechnungswährung seiner Organisation erfasst.",
       "eligible": "Bereit zur Neuerfassung",
       "currencyPair": "{{contractCurrency}} → {{orgCurrency}}",
       "blockingDrafts": "{{count}} Rechnungsentwürfe",
       "blockingDrafts_one": "{{count}} Rechnungsentwurf",
+      "blockingDraftsMore_one": "und {{count}} weiterer",
+      "blockingDraftsMore_other": "und {{count}} weitere",
       "columns": {
         "contract": "Vertrag",
         "organization": "Organisation",
@@ -506,12 +499,13 @@
       "description": "Ihr Rahmenvertrag und Ihre Standardbedingungen. Fügen Sie eine Vorlage einem Angebot hinzu, und der Kunde unterzeichnet sie zusammen mit dem Angebot; die unterzeichnete Kopie wird beim Vertrag abgelegt, den dieses Angebot erzeugt.",
       "newTemplate": "Neue Vereinbarungsvorlage",
       "includeArchived": "Archivierte anzeigen",
+      "object": "Vereinbarungsvorlagen",
+      "search": "Vorlagen nach Name, Beschreibung oder Eigentümer suchen",
       "allOrgs": "Alle Orgs",
       "ownerOrg": "Organisation",
       "noVersions": "Noch keine Versionen",
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivieren",
-      "loadError": "Vereinbarungsvorlagen konnten nicht geladen werden",
       "createError": "Vorlage konnte nicht erstellt werden",
       "created": "Vorlage erstellt",
       "archiveError": "Vorlage konnte nicht archiviert werden",
@@ -555,13 +549,6 @@
       }
     },
     "documentsTab": {
-      "title": "Unterzeichnete Vereinbarungen",
-      "description": "Unterzeichnete Vereinbarungen, die noch keinem Vertrag zugeordnet sind. Ordnen Sie jede zu, damit sie beim zugehörigen Vertrag erscheint.",
-      "empty": {
-        "title": "Keine nicht zugeordneten unterzeichneten Vereinbarungen",
-        "description": "Unterzeichnete Vereinbarungen erscheinen hier, bis sie einem Vertrag zugeordnet werden."
-      },
-      "loadError": "Unterzeichnete Vereinbarungen konnten nicht geladen werden.",
       "columns": {
         "template": "Vorlage",
         "signer": "Unterzeichner",
@@ -740,6 +727,8 @@
       "title": "Unterzeichnete Vereinbarungen",
       "description": "Alle Vereinbarungen, die Ihre Kunden unterzeichnet haben. Ordnen Sie eine einem Vertrag zu, damit sie bei dem Vertrag erscheint, den sie regelt.",
       "unlinkedOnly": "Nur nicht zugeordnete",
+      "object": "unterzeichnete Vereinbarungen",
+      "search": "Nach Vorlage, Organisation, Angebot oder Vertrag suchen",
       "empty": {
         "title": "Noch keine unterzeichneten Vereinbarungen",
         "description": "Eine Vereinbarung gilt als unterzeichnet, sobald ein Kunde ein Angebot annimmt, das sie enthält."
@@ -863,6 +852,8 @@
         "expires": "Läuft ab",
         "status": "Bearbeitungsstand"
       },
+      "object": "Vereinbarungsanfragen",
+      "search": "Anfragen nach Vorlage, Bezeichnung oder Organisation suchen",
       "status": {
         "draft": "Entwurf",
         "sent": "Wartet auf Unterschrift",
@@ -882,7 +873,6 @@
           "description": "Anfragen, die abgelehnt oder annulliert wurden oder abgelaufen sind, erscheinen hier."
         }
       },
-      "loadError": "Vereinbarungsanfragen konnten nicht geladen werden.",
       "recipientsMore": "+{{count}} weitere",
       "notSent": "Nicht gesendet",
       "declinedReason": "Abgelehnt: {{reason}}",
@@ -1434,6 +1424,7 @@
         "title": "Nicht zugeordnete Positionen"
       },
       "unsavedField": {
+        "line": "Position {{line}}: {{field}}",
         "lines": "Positionen"
       },
       "callout": {
@@ -1565,6 +1556,8 @@
       "currencyUnknown": "Die Abrechnungswährung Ihres Stripe-Kontos ist noch nicht zwischengespeichert, daher konnte sie nicht mit diesem Angebot in {{documentCurrency}} abgeglichen werden. Aktualisieren Sie die Stripe-Kontodaten unter Einstellungen → Integrationen, um die Prüfung zu aktivieren.",
       "acceptOnBehalf": {
         "button": "Im Namen des Kunden annehmen",
+        "savingHint": "Änderungen werden gespeichert… „Im Namen des Kunden annehmen“ wird freigegeben, sobald alles gespeichert ist.",
+        "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — „Im Namen des Kunden annehmen“ wird freigegeben, sobald sie gespeichert ist.",
         "emptyDraftTitle": "Fügen Sie vor dem Annehmen mindestens einen Artikel hinzu.",
         "emptySentTitle": "Dieses Angebot enthält keine Artikel. Nutzen Sie „Angebot überarbeiten“, um eine Version mit Artikeln auszustellen.",
         "errorQuoteEmpty": "Dieses Angebot enthält keine Artikel. Schließen Sie diesen Dialog und fügen Sie einen Artikel hinzu, oder nutzen Sie „Angebot überarbeiten“, falls es bereits gesendet wurde.",
@@ -1913,21 +1906,15 @@
       "duplicateAria": "Angebot {{quote}} duplizieren",
       "duplicateError": "Das Angebot konnte nicht dupliziert werden.",
       "empty": {
-        "clearFilters": "Filter zurücksetzen",
         "description": "Entwerfen Sie ein Angebot mit Überschriften, Rich-Text und einer Preistabelle und senden Sie es dann zur Annahme.",
-        "filtered": "Keine Angebote entsprechen diesen Filtern.",
         "title": "Noch keine Angebote"
       },
       "errors": {
         "loadOrganizations": "Die Organisationen konnten nicht geladen werden.",
-        "loadQuotes": "Angebote konnten nicht geladen werden",
         "loadSites": "Die Standorte konnten nicht geladen werden."
       },
       "filters": {
-        "allStatuses": "Alle Status",
-        "searchAria": "Angebote suchen",
-        "searchPlaceholder": "Nach Nummer oder Organisation suchen",
-        "statusAria": "Nach Status filtern"
+        "searchPlaceholder": "Nach Nummer oder Organisation suchen"
       },
       "newQuote": "Neues Angebot",
       "stats": {
@@ -1942,12 +1929,9 @@
         "draftQuote": "Angebotsentwurf",
         "firstPeriodSuffix": "erster Zeitraum",
         "number": "Nummer",
-        "selectAll": "Wählen Sie alle Angebote aus",
-        "selectQuote": "Angebot {{quote}} auswählen",
         "total": "Gesamt"
       },
-      "title": "Angebote",
-      "tryAgain": "Versuchen Sie es erneut"
+      "title": "Angebote"
     },
     "pax8ProductLookup": {
       "feedPriceCurrencyUnknown": "Währung des Feed-Preises unbekannt — bitte einen Preis in {{currency}} eingeben",
@@ -1983,18 +1967,17 @@
       "backLabel": "Angebote",
       "backToQuotes": "Zurück zu Angeboten",
       "draftTitle": "Angebotsentwurf",
+      "unsavedConfirm": "Dieses Angebot enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "loadFailed": "Das Angebot konnte nicht geladen werden",
-        "missingId": "Fehlende Angebots-ID",
-        "notFound": "Angebot nicht gefunden.",
-        "unavailable": "Angebot nicht verfügbar."
+        "missingId": "Fehlende Angebots-ID"
       },
+      "object": "Angebot",
       "tabs": {
         "editor": "Herausgeber",
         "preview": "Vorschau",
         "detail": "Detailansicht"
       },
-      "loading": "Angebot wird geladen…",
       "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
       "stale": {
         "done": "Ihre Änderung wurde ausgeführt, aber dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
@@ -2026,6 +2009,16 @@
       "noResults": "Keine passenden Organisationen.",
       "capNote": "Es werden die ersten {{count}} Treffer angezeigt – tippen Sie weiter, um einzugrenzen."
     },
+    "listFilter": {
+      "statusAndDates": "Diese Liste nimmt einen Status sowie ein erstes und ein letztes Ausstellungsdatum an.",
+      "oneStatus": "Diese Liste kann nur nach einem Status gleichzeitig gefiltert werden."
+    },
+    "listObject": {
+      "invoices": "Rechnungen",
+      "quotes": "Angebote",
+      "contracts": "Verträge"
+    },
+    "askedRecords": "Ausgewählte Einträge",
     "listFooter": {
       "shown": "{{shown}} von {{total}} werden angezeigt",
       "shownOnly": "{{shown}} werden angezeigt",
@@ -2152,6 +2145,7 @@
     },
     "linesScrollAria": "Rechnungspositionen – scrollen Sie seitwärts für weitere Spalten",
     "unsavedField": {
+      "line": "Position {{line}}: {{field}}",
       "lines": "Positionen"
     },
     "lineDetail": {
@@ -2260,7 +2254,22 @@
     "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
     "unsavedTitle": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
     "staleHint": "Angehalten, bis diese Rechnung erneut gelesen werden kann: Sie wurde möglicherweise bereits ausgestellt, gesendet oder geändert.",
-    "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
+    "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet.",
+    "timeChanges": {
+      "title": "Zeiteinträge wurden seit der Erstellung dieses Entwurfs geändert",
+      "intro": "Diese Zeilen berechnen andere Stunden, als die Zeiterfassung jetzt zeigt. Die Zeiterfassung wurde korrigiert oder die Menge hier geändert. Haken Sie die Zeilen an, die die Stunden der Zeiterfassung übernehmen.",
+      "line": "Zeile",
+      "onInvoice": "Auf der Rechnung",
+      "onTimesheet": "In der Zeiterfassung",
+      "hours": "{{hours}} Std. ({{amount}})",
+      "takeOver": "Stunden der Zeiterfassung übernehmen",
+      "keep": "Stunden der Rechnung behalten",
+      "takenOver_one": "{{count}} Zeile berechnet jetzt die Stunden der Zeiterfassung",
+      "takenOver": "{{count}} Zeilen berechnen jetzt die Stunden der Zeiterfassung",
+      "error": "Die Stunden konnten nicht übernommen werden",
+      "changedAgain": "Ein Zeiteintrag wurde erneut geändert. Das sind die Stunden jetzt.",
+      "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieses Entwurfs geändert wurden."
+    }
   },
   "invoiceDetail": {
     "currency": {
@@ -2486,12 +2495,12 @@
     "backLabel": "Rechnungen",
     "backToInvoices": "Zurück zu Rechnungen",
     "draftTitle": "Rechnungsentwurf",
+    "unsavedConfirm": "Diese Rechnung enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
     "errors": {
       "loadFailed": "Rechnung konnte nicht geladen werden",
-      "missingId": "Fehlende Rechnungs-ID",
-      "notFound": "Rechnung nicht gefunden.",
-      "unavailable": "Rechnung nicht verfügbar."
+      "missingId": "Fehlende Rechnungs-ID"
     },
+    "object": "Rechnung",
     "tabs": {
       "editor": "Herausgeber",
       "preview": "Vorschau",
@@ -2573,21 +2582,14 @@
     },
     "empty": {
       "description": "Fassen Sie nicht abgerechnete Zeit und Teile in einem Entwurf zusammen oder erstellen Sie eine leere Rechnung.",
-      "filtered": "Keine Rechnungen entsprechen diesen Filtern.",
       "title": "Noch keine Rechnungen"
     },
     "errors": {
-      "loadInvoices": "Rechnungen konnten nicht geladen werden",
       "loadOrganizations": "Die Organisationen konnten nicht geladen werden.",
       "loadSites": "Die Standorte konnten nicht geladen werden."
     },
     "filters": {
-      "allStatuses": "Alle Status",
-      "issuedFrom": "Ausgestellt von",
-      "issuedTo": "Ausgestellt an",
-      "searchAria": "Rechnungen suchen",
-      "searchPlaceholder": "Nach Nummer oder Organisation suchen",
-      "statusAria": "Nach Status filtern"
+      "searchPlaceholder": "Nach Nummer oder Organisation suchen"
     },
     "newInvoice": "Neue Rechnung",
     "stats": {
@@ -2605,12 +2607,9 @@
       "due": "Fällig",
       "issued": "Ausgestellt",
       "number": "Nummer",
-      "selectAll": "Wählen Sie alle Rechnungen aus",
-      "selectInvoice": "Wählen Sie Rechnung {{invoice}}",
       "total": "Insgesamt"
     },
     "title": "Rechnungen",
-    "tryAgain": "Versuchen Sie es erneut",
     "exportBillables": "Abrechenbare Leistungen exportieren",
     "exportBillablesDialogTitle": "Abrechenbare Leistungen exportieren"
   },
@@ -2782,9 +2781,6 @@
     "readOnlyNoPartnerWideNotice": "Die Rechnungseinstellungen gelten für alle Organisationen; zum Ändern ist voller Zugriff auf die Partnerorganisationen nötig. Sie haben nur Lesezugriff."
   },
   "shared": {
-    "documentWorkspace": {
-      "backAria": "Zurück zu {{label}}"
-    },
     "sortableTh": {
       "ascending": "Aufsteigend",
       "descending": "Absteigend",
