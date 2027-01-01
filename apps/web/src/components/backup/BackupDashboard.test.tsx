@@ -777,14 +777,20 @@ describe('BackupDashboard usage history chart', () => {
   });
 
   it('opens the snapshots that the tile counts, for a person who may read them', async () => {
-    fetchWithAuthMock.mockImplementation(async (input) => makeJsonResponse({
-      data: String(input) === '/backup/dashboard' ? { totals: { jobs: 3, snapshots: 2 }, attentionItems: [] } : [],
+    const snapshots = ['s-1', 's-2'].map((id) => ({
+      id, label: `Backup ${id}`, sizeBytes: 1024, fileCount: 3, deviceId: 'd-1', deviceName: 'PC-1', createdAt: '2026-02-01T00:00:00.000Z',
     }));
+    const answers: Record<string, unknown> = {
+      '/backup/dashboard': { totals: { jobs: 3, snapshots: snapshots.length }, attentionItems: [] }, '/backup/snapshots': snapshots,
+    };
+    fetchWithAuthMock.mockImplementation(async (input) => makeJsonResponse({ data: answers[String(input)] ?? [] }));
     const { unmount } = render(<BackupDashboard />);
     const link = within(await screen.findByTestId('backup-stat-snapshots')).getByRole('link', { name: '2 snapshots: open the list' });
     fireEvent.click(link);
     await waitFor(() => expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url))).toContain('/backup/snapshots'));
     expect(window.location.hash).toBe('#snapshots');
+    const list = within(await screen.findByRole('combobox', { name: 'Snapshot' }));
+    await waitFor(() => expect(list.getAllByRole('option').map((row) => row.textContent)).toEqual([expect.stringContaining('Backup s-1'), expect.stringContaining('Backup s-2')]));
     unmount();
 
     // The number stays; the list would be refused.
