@@ -51,7 +51,7 @@ describe('ServiceScorecard', () => {
     held.groups[0]!.deliverables[0]!.lastDelivered!.evidence = [];
     render(<ServiceScorecard overview={held} />);
     expect(screen.getByTestId('portal-service-row-d1'))
-      .toHaveTextContent('Delivered. Your IT team keeps the proof of delivery.');
+      .toHaveTextContent('Your IT team keeps the proof of delivery.');
   });
 
   it('shows an honest empty state, not a blank page', () => {
@@ -91,7 +91,7 @@ describe('ServiceScorecard history', () => {
     expect(portalApi.getServiceOccurrences).toHaveBeenCalledWith('d1');
     const row = screen.getByTestId('portal-service-occurrence-row-o1');
     expect(row).toHaveTextContent('Rescheduled');
-    expect(row).toHaveTextContent('Delivered. Your IT team keeps the proof of delivery.');
+    expect(row).toHaveTextContent('Your IT team keeps the proof of delivery.');
     expect(row.textContent).not.toMatch(/ticket/i);
   });
 

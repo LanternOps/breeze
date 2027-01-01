@@ -60,7 +60,7 @@ const ARTIFACT_COPY: Record<PortalArtifactState, string | null> = {
   attached: null,
   report: null,
   none: null,
-  held_by_msp: 'Delivered. Your IT team keeps the proof of delivery.',
+  held_by_msp: 'Your IT team keeps the proof of delivery.',
 };
 
 /**

@@ -128,7 +128,7 @@ describe('ApprovalDecisionPanel — the second look', () => {
     render(<ApprovalDecisionPanel approval={make()} onChanged={vi.fn()} />);
     typeName();
     press('Decline');
-    expect(screen.getByTestId('approval-confirm').textContent).toContain('Decline this request?');
+    expect(screen.getByTestId('approval-confirm').textContent).toContain('Decline this request?The request was: Approve up to');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Go back' }));
     press('Go back');
     expect(screen.queryByTestId('approval-confirm')).toBeNull();
@@ -162,6 +162,8 @@ describe('ApprovalDecisionPanel — the second look', () => {
     press('Yes, approve');
     const outcome = await screen.findByTestId('approval-outcome');
     expect(outcome.textContent).toBe(sentence);
+    // Also when the list could not reload and still holds the pending request.
+    expect(screen.queryByTestId('approval-deadline')).toBeNull();
     // The pressed button is gone; the focus goes to the answer, not to the page top.
     await waitFor(() => expect(document.activeElement?.contains(outcome)).toBe(true));
     expect(document.activeElement).not.toBe(document.body);
@@ -187,6 +189,7 @@ describe('ApprovalDecisionPanel — the second look', () => {
     press('Approve');
     press('Yes, approve');
     expect((await screen.findByRole('alert')).textContent).toBe('Network error');
+    expect(document.activeElement).not.toBe(document.body);
     press('Yes, approve');
     expect(await screen.findByText(/The work is approved/)).toBeTruthy();
   });

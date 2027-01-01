@@ -49,7 +49,7 @@ export function NetworkOverview({ overview }: { overview: NetworkOverviewDto }) 
       <section data-testid="portal-network-overview">
         <PageHeader
           title="Network"
-          lede="Reachability and monitoring status for your network assets."
+          lede="Which devices are on your network, and whether they can be reached."
         />
         <p className="border-y border-border/70 py-4 text-sm text-muted-foreground" data-testid="portal-network-overview-empty">
           No network assets have been discovered yet.
@@ -62,7 +62,7 @@ export function NetworkOverview({ overview }: { overview: NetworkOverviewDto }) 
     <section data-testid="portal-network-overview">
       <PageHeader
         title="Network"
-        lede="Reachability and monitoring status for your network assets."
+        lede="Which devices are on your network, and whether they can be reached."
       />
 
       <dl

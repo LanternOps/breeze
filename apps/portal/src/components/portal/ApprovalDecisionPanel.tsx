@@ -100,13 +100,14 @@ export function ApprovalDecisionPanel({ approval, onChanged }: ApprovalDecisionP
   const [backFrom, setBackFrom] = useState<Decision | null>(null);
   const confirming = asked?.revision === approval.revision ? asked.kind : null;
 
-  // The pressed button leaves with the form, and the reload can move this row
-  // in the list. Either would drop the focus to the top of the page.
+  // The pressed button is disabled while sending and leaves with the form, and
+  // the reload can move this row in the list. Each can drop the focus to the
+  // top of the page; the answer takes it then.
   const outcomeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const active = document.activeElement;
-    if (decided && (!active || active === document.body)) outcomeRef.current?.focus();
-  }, [decided, approval.status]);
+    if (message && (!active || active === document.body)) outcomeRef.current?.focus();
+  }, [message, approval.status]);
 
   const deadline = deadlineText(approval);
   const snapshot = approvalSnapshotLine(approval.snapshot, approval.ask.currencyCode);
@@ -185,7 +186,7 @@ export function ApprovalDecisionPanel({ approval, onChanged }: ApprovalDecisionP
     >
       <h3 className="text-sm font-semibold text-foreground">{approvalAskSentence(approval)}</h3>
       <p className="mt-1 text-xs text-muted-foreground">{approval.ticketSubject}</p>
-      {deadline && (
+      {deadline && !decided && (
         <p className="mt-3 text-sm font-medium text-foreground" data-testid="approval-deadline">
           {deadline}
         </p>
@@ -264,7 +265,7 @@ export function ApprovalDecisionPanel({ approval, onChanged }: ApprovalDecisionP
                 {confirming === 'approve' ? 'Approve this work?' : 'Decline this request?'}
               </h4>
               <div id="approval-confirm-text" className="mt-1 space-y-1 text-sm leading-relaxed text-foreground">
-                <p>{approvalAskSentence(approval)}.</p>
+                <p>{confirming === 'deny' && 'The request was: '}{approvalAskSentence(approval)}.</p>
                 <p className="text-muted-foreground">
                   {confirming === 'approve' ? 'You approve this as ' : 'You decline this as '}
                   <span className="font-medium text-foreground [overflow-wrap:anywhere]">{trimmedName}</span>.

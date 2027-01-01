@@ -33,7 +33,7 @@ describe('service scorecard publication rules', () => {
   });
   it('states plainly when the MSP holds the artifact', () => {
     expect(componentSource).toContain('held_by_msp');
-    expect(componentSource).toContain('Delivered. Your IT team keeps the proof of delivery.');
+    expect(componentSource).toContain('Your IT team keeps the proof of delivery.');
   });
   it('gives every list, row and download a testid', () => {
     for (const id of [
