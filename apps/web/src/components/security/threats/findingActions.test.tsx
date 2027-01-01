@@ -290,6 +290,65 @@ describe('the question', () => {
     drawer.unmount();
   });
 
+  it.each(['remove', 'quarantine', 'restore'] as const)('%s: two threats with one name on one device are told apart by their paths', async (action) => {
+    const over = { title: 'Same-Name', device: device(1), actions: [{ name: action }] };
+    const rows = [breeze(1, { ...over, filePath: '/srv/one/file.bin' }), breeze(2, { ...over, filePath: '/srv/two/file.bin' })];
+    show(rows);
+    await ask(action, rows.map(({ key }) => key));
+    expect(within(dialog()).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '“Same-Name” on pc-01/srv/one/file.bin', '“Same-Name” on pc-01/srv/two/file.bin',
+    ]);
+  });
+
+  it('a threat without a path is named without one', async () => {
+    const row = breeze(1, { filePath: null });
+    show([row]);
+    await ask('remove', [row.key]);
+    expect(within(dialog()).getByRole('listitem')).toHaveTextContent(/^“Threat 1” on pc-01$/);
+  });
+
+  const standOn = (orgId: string | null) => act(() => useOrgStore.setState({ currentOrgId: orgId, allOrgs: orgId === null } as never));
+  it.each([['another one', 'org-a', 'org-b'], ['all', 'org-a', null], ['one of all', null, 'org-a']])(
+    'does not outlive the organization it was asked in: %s', async (_name, from, to) => {
+      standOn(from);
+      const row = breeze(1);
+      show([row]);
+      await ask('remove', [row.key]);
+      expect(dialog()).toBeInTheDocument();
+      standOn(to);
+      expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+      // Nor does it come back with the organization.
+      standOn(from);
+      expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+    });
+
+  it('stays when the organization becomes known only after it was asked', async () => {
+    act(() => useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizationsLoaded: false } as never));
+    const row = breeze(1);
+    show([row]);
+    await ask('remove', [row.key]);
+    act(() => useOrgStore.setState({ currentOrgId: 'org-a', organizationsLoaded: true } as never));
+    expect(dialog()).toBeInTheDocument();
+  });
+
+  it('stays when the answer of another action comes', async () => {
+    let answer = () => {};
+    send.mockImplementation(async (action: FindingActionName, sent: FindingRow[]) => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return allSent(action, sent);
+    });
+    const rows = [breeze(1), breeze(2)];
+    show(rows);
+    await ask('quarantine', [rows[0]!.key]);
+    await confirm();
+    await ask('remove', [rows[1]!.key]);
+    await act(async () => { answer(); });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    act(() => readAgain([...rows]));
+    expect(dialog()).toHaveTextContent('“Threat 2” on pc-02');
+  });
+
   it('a double click on Confirm sends once', async () => {
     const row = breeze(1);
     show([row]);

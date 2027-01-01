@@ -1,4 +1,4 @@
-/** The result of an action that the drawer sent: it can be read whole after the drawer closed. The real list and drawer. */
+/** The question and the result of an action, with the real list and drawer: how long each of them stays. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FindingRow } from '@breeze/shared';
@@ -8,18 +8,20 @@ import ToastContainer, { _resetToastQueueForTests, type showToast } from '../../
 import { EXAMPLE_ORG, exampleAnswer, exampleDetail, exampleRow } from './threatsTestKit';
 
 const ROW = exampleRow('s1');
-const server = vi.hoisted(() => ({ answerAction: () => {} }));
+const SECOND = { id: '0a000000-0000-4000-8000-000000000002', name: 'Second Org' };
+const server = vi.hoisted(() => ({ answerAction: () => {}, asked: [] as string[] }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: async (path: string, init: { beforeSend?(): void; onAnswer?(status: number): void } = {}) => {
     const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+    server.asked.push(path);
     if (path === '/s1/threat-action') {
       init.beforeSend?.();
       await new Promise<void>((resolve) => { server.answerAction = resolve; });
       init.onAnswer?.(403);
       return reply(403, { error: 'Not yours' });
     }
-    return path.startsWith('/security/findings/') ? reply(200, { data: exampleDetail(ROW) }) : reply(200, exampleAnswer([ROW]));
+    return path.startsWith('/security/findings/') ? reply(200, { data: exampleDetail(ROW) }) : reply(200, exampleAnswer([ROW], { pagination: { page: 1, limit: 50, total: 120 } }));
   },
 }));
 const toastsSeen = vi.hoisted(() => [] as Array<Parameters<typeof showToast>[0]>);
@@ -38,7 +40,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/security/threats');
   localStorage.clear();
   useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
-  useOrgStore.setState({ currentOrgId: EXAMPLE_ORG.id, allOrgs: false, error: null, organizationsLoaded: true, organizations: [EXAMPLE_ORG] } as never);
+  useOrgStore.setState({ currentOrgId: EXAMPLE_ORG.id, allOrgs: false, error: null, organizationsLoaded: true, organizations: [EXAMPLE_ORG, SECOND] } as never);
+  server.asked.length = 0;
 });
 afterEach(() => {
   cleanup();
@@ -50,10 +53,14 @@ afterEach(() => {
 const press = async (element: HTMLElement) => {
   await act(async () => { element.focus(); fireEvent.click(element); });
 };
-/** Quarantine from the menu of the open drawer, up to the request. */
-const sendFromDrawer = async () => {
+/** Quarantine from the menu of the open drawer, up to the question. */
+const askFromDrawer = async () => {
   await press(await screen.findByTestId(`finding-drawer-menu-${ROW.key}`));
   await press(screen.getByTestId(`finding-drawer-action-quarantine-${ROW.key}`));
+};
+/** The same, up to the request. */
+const sendFromDrawer = async () => {
+  await askFromDrawer();
   await press(screen.getByTestId('threat-action-confirm'));
 };
 const answerCame = () => act(async () => { server.answerAction(); });
@@ -134,4 +141,39 @@ it.each(['before the answer', 'after the answer', 'while the result is open'])('
   page.unmount();
   render(<Page open={false} rowOf={rowOf} />);
   expect(report()).toBeNull();
+});
+
+const question = () => screen.queryByTestId('threat-action-dialog');
+const askFromList = async () => {
+  const view = render(<FindingList listId="security-threats" testId="findings" />);
+  await press(await within(await screen.findByTestId('findings-table')).findByTestId(`findings-menu-${ROW.key}`));
+  await press(screen.getByRole('menuitem', { name: 'Quarantine' }));
+  return view;
+};
+
+it.each([
+  ['the list', askFromList],
+  ['the drawer', async () => { await showList(); await askFromDrawer(); }],
+])('a question of %s does not outlive the organization it was asked in', async (_name, ask) => {
+  await ask();
+  expect(question()).toBeInTheDocument();
+  act(() => useOrgStore.setState({ currentOrgId: SECOND.id }));
+  expect(question()).toBeNull();
+  // The list of the other organization is there.
+  await waitFor(() => expect(server.asked.some((path) => path.includes(SECOND.id))).toBe(true));
+  await screen.findByTestId('findings-table');
+  expect(question()).toBeNull();
+  expect(server.asked).not.toContain('/s1/threat-action');
+});
+
+it('a question of the list stays while the rows are read again in place, and over another page', async () => {
+  const view = await askFromList();
+  const reads = () => server.asked.filter((path) => path.startsWith('/security/findings?'));
+  const first = reads().length;
+  await act(async () => view.rerender(<FindingList listId="security-threats" testId="findings" refreshToken={1} />));
+  await waitFor(() => expect(reads().length).toBeGreaterThan(first));
+  expect(question()).toBeInTheDocument();
+  await press(screen.getByTestId('findings-pager-next'));
+  await waitFor(() => expect(reads().at(-1)).toContain('page=2'));
+  expect(question()).toBeInTheDocument();
 });
