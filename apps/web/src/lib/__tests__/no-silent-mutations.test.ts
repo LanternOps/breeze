@@ -35,6 +35,8 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Network asset list (#15691): approve and dismiss for the ticked assets.
+  'src/components/networkAssets/networkAssetBulkActions.ts',
   // Saved reports: generate and delete.
   'src/components/reports/ReportsList.tsx',
   // Reviewed group membership A3b (#13833): admission decisions go through runAction.
@@ -361,6 +363,8 @@ const TARGET_GLOBS = [
   'src/components/settings/PartnerServicePrincipalsPage.tsx',
   'src/components/settings/TdSynnexSftpPanel.tsx',
   'src/lib/edr.ts',
+  // Combined threat list (#15683): commands to devices for many findings, told once by the caller.
+  'src/components/security/threats/sendFindingActions.ts',
   'src/lib/incidents.ts',
   'src/lib/intentApprovals.ts',
   'src/components/approvals/ApprovalsInbox.tsx',
@@ -428,8 +432,7 @@ const TARGET_GLOBS = [
   'src/components/auditBaselines/BaselineList.tsx',
   'src/components/remote/RemoteToolsPage.tsx',
   'src/components/discovery/NetworkBaselinesPanel.tsx',
-  // Bulk approve/dismiss and cancelling a scan reported nothing.
-  'src/components/discovery/DiscoveredAssetList.tsx',
+  // Cancelling a scan reported nothing.
   'src/components/discovery/DiscoveryJobList.tsx',
   'src/components/sensitiveData/PoliciesTab.tsx',
   'src/components/sensitiveData/CreateScanModal.tsx',

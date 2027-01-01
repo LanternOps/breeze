@@ -130,6 +130,9 @@ func (s *journalSpool) Close() error {
 	return err
 }
 
+// The taint bitmap has a bit for every entry.
+func (s *journalSpool) hasEntries() bool { return s != nil && len(s.tainted) > 0 }
+
 func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 	var ordinal uint64
 	return s.sorted.Drain(func(b []byte) error {

@@ -97,6 +97,7 @@
       "conditional_access_blocked": "A Microsoft bloqueou este login: a política de Acesso Condicional do locatário o interrompeu (por exemplo, uma verificação do dispositivo). Tente novamente em um navegador confiável para o locatário ou fale com o administrador do locatário.",
       "consent_provider_error": "A Microsoft retornou um erro durante o login. Tente novamente; se o erro se repetir, verifique os logs de entrada do locatário.",
       "user_consent_blocked": "Sua organização exige que um administrador aprove o login neste aplicativo. Entre com um Administrador Global ou aprove-o no Entra → Aplicativos empresariais → Solicitações de consentimento do administrador.",
+      "admin_roles_claim_missing": "O token de login da Microsoft não informou as funções de diretório do administrador (a declaração wids). Configure o registro do aplicativo no Entra para enviá-las e conecte novamente.",
       "admin_role_required": "Um Administrador Global ou Administrador de Função com Privilégios deve conceder o consentimento.",
       "tenant_mismatch": "O administrador com que você entrou pertence a um locatário da Microsoft diferente do desta conexão. Entre com um administrador do locatário conectado.",
       "tenant_already_bound": "Este locatário da Microsoft já está conectado a outra organização.",
@@ -187,6 +188,7 @@
       "conditional_access_blocked": "A Microsoft bloqueou este login: a política de Acesso Condicional do locatário o interrompeu (por exemplo, uma verificação do dispositivo). Tente novamente em um navegador confiável para o locatário ou fale com o administrador do locatário.",
       "consent_provider_error": "A Microsoft retornou um erro durante o login. Tente novamente; se o erro se repetir, verifique os logs de entrada do locatário.",
       "user_consent_blocked": "Sua organização exige que um administrador aprove o login neste aplicativo. Entre com um Administrador Global ou aprove-o no Entra → Aplicativos empresariais → Solicitações de consentimento do administrador.",
+      "admin_roles_claim_missing": "O token de login da Microsoft não informou as funções de diretório do administrador (a declaração wids). Configure o registro do aplicativo no Entra para enviá-las e conecte novamente.",
       "admin_role_required": "Um Administrador Global ou Administrador de Função com Privilégios deve conceder o consentimento.",
       "tenant_mismatch": "O administrador com que você entrou pertence a um locatário da Microsoft diferente do desta conexão. Entre com um administrador do locatário conectado.",
       "tenant_already_bound": "Este locatário da Microsoft já está conectado a outra organização.",
@@ -326,6 +328,7 @@
       "verification_failed": "Falha na verificação",
       "destination_access_denied": "O destino recusou o acesso",
       "destination_not_found": "Destino não encontrado",
+      "destination_refusing": "O destino recusou o acesso ou não foi encontrado",
       "destination_failing": "O destino está falhando",
       "unknown": "Requer atenção"
     }

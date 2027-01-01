@@ -83,6 +83,23 @@ export function stripComments(src: string): string {
   return out;
 }
 
+/** Whether the comment-stripped source draws rows by hand: a table, or a card for each entry. */
+export function drawsRows(src: string): boolean {
+  return /<table\b|<tbody\b/.test(src) || /\.map\s*\([\s\S]{0,2000}?<DataCard\b/.test(src);
+}
+
+/** The names a source imports in braces, without `type` and by their own name. */
+export function importedNames(src: string): string[] {
+  const names: string[] = [];
+  for (const m of src.matchAll(/\bimport\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from/g)) {
+    for (const part of m[1].split(',')) {
+      const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0].trim();
+      if (name) names.push(name);
+    }
+  }
+  return names;
+}
+
 export function readBaseline(name: string): string[] {
   const raw = readFileSync(join(HERE, 'baselines', `${name}.txt`), 'utf8');
   return raw.split('\n').map((l) => l.trim()).filter(Boolean);

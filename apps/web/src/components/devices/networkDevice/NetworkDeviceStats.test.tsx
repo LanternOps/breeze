@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { NetworkDeviceStats } from './NetworkDeviceStats';
 import type { Collection, Reachability } from './types';
-import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '../../networkAssets/assetTypes';
 
 const asset = {
   id: 'a1', ip: '10.0.0.9', mac: 'aa:bb:cc:dd:ee:ff', hostname: 'prn-01', type: 'printer',

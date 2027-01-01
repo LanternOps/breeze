@@ -46,7 +46,7 @@ import type {
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { cn } from '@/lib/utils';
-import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
+import { ObjectList, type ListSelectionStore, type ListToolbarApi } from '../../shared/list/ObjectList';
 import { TICKED_CARD_CLASS, type BodyRowSelection } from '../../shared/list/parts';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
@@ -73,7 +73,8 @@ import { DeviceClassSegment } from '../DeviceClassSegment';
 import { ListOptionsOrgContext, listOptionsOrgId } from '../listOptionsOrg';
 import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
-import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
+import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type PageRule, type QuickFilter } from '../DeviceFilterToolbar';
+import { V2_FILTER_FIELDS } from '../filterFields';
 import { PageFilterFieldsContext } from '../pageFilterFields';
 import RestartBitLockerChoiceBox from '../RestartBitLockerChoiceBox';
 import { isRestartAction, restartBitLockerAnswer, restartReachesWindows } from '../restartBitLockerChoice';
@@ -174,9 +175,10 @@ export interface DeviceListViewProps {
     /**
      * The filter "Open in Devices" carries when the preset's own field exists only
      * with a projection the Devices page does not read (a catalog equivalent).
-     * Null when the catalog has no equivalent: the list then offers no link.
+     * Null when the catalog has no equivalent: the list then offers no link. A
+     * function decides by the user's own filter, which the link carries as well.
      */
-    openInDevicesFilter?: FilterConditionGroup | null;
+    openInDevicesFilter?: FilterConditionGroup | null | ((userFilter: FilterConditionGroup | null) => FilterConditionGroup | null);
     /** Set by a page that can drop the filter: its chip then has a remove button. */
     onRemove?(): void;
   };
@@ -281,12 +283,14 @@ export interface DeviceListViewProps {
    * page (#14585); elsewhere a fixed filter leaves most guests out.
    */
   multibootGroups?: boolean;
-  /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
+  /** Each page of rows as it arrives, and rows ticked again from pages not read (`selectionStore`), so the page's handlers know the rows they act on. */
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
   defaultColumns?: readonly string[];
   /** The list is, or stops being, a permission denial (the page drops its own actions meanwhile). */
   onAccessDenied?: (denied: boolean) => void;
+  /** Ticks devices again when the person comes back to the list (the Devices page, #15675). */
+  selectionStore?: ListSelectionStore<DeviceRow, DeviceListQuery>;
   testId?: string;
 }
 
@@ -314,13 +318,31 @@ export function presetPinnedFields(preset: FilterConditionGroup | null): string[
   return fields;
 }
 
+const CATALOG_KEYS: ReadonlySet<string> = new Set(V2_FILTER_FIELDS.map((field) => field.key));
+
+/**
+ * Whether a page's own filter can be part of a group's rule: every field in it, at
+ * any depth, is the device catalog's or a custom field. Not asked of the fields the
+ * page offers: a page can lock its list by a field that it does not offer.
+ */
+function canBeGroupRule(filter: FilterConditionGroup): boolean {
+  return filter.conditions.every((condition) =>
+    'conditions' in condition
+      ? canBeGroupRule(condition as FilterConditionGroup)
+      : CATALOG_KEYS.has(condition.field) || condition.field.startsWith('custom.'),
+  );
+}
+
 const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
 /** The class the list shows: the URL's, else the host's default (the page opens on Agent, #5874). */
 export function listClassFromHash(hash: string, hashPrefix?: string, defaultClass: DeviceListClass = 'agent'): DeviceListClass {
-  const cls = parseListHash(hash, { hashPrefix }).cls;
+  return knownClass(parseListHash(hash, { hashPrefix }).cls, defaultClass);
+}
+
+function knownClass(cls: string | null, defaultClass: DeviceListClass): DeviceListClass {
   return cls && (LIST_CLASSES as readonly string[]).includes(cls) ? (cls as DeviceListClass) : defaultClass;
 }
 
@@ -442,6 +464,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     onAccessDenied,
+    selectionStore,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -572,6 +595,18 @@ export function DeviceListView(props: DeviceListViewProps) {
   // Stable across renders while the ids are the same, so the source is not rebuilt.
   const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
   const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
+
+  // Ticks that come back can be of pages not read now: an action finds their rows here, and the page
+  // is told of them as of any row. A row that was read meanwhile is newer and stays.
+  const listSelectionStore = useMemo<typeof selectionStore>(() => selectionStore && {
+    ...selectionStore,
+    onRestored: (snapshot) => {
+      const unread = snapshot.mode === 'ids' ? snapshot.rows.map(({ row }) => row).filter((row) => !seenRows.current.has(row.rowId)) : [];
+      for (const row of unread) seenRows.current.set(row.rowId, row);
+      if (unread.length > 0) onRowsLoadedRef.current?.(unread);
+      selectionStore.onRestored?.(snapshot);
+    },
+  }, [selectionStore]);
 
   // Static rows are every row the list holds: the page's handlers and actions read them as loaded.
   useEffect(() => {
@@ -1047,6 +1082,27 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     !agentOnly && classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
+  /** What "Open in Devices" opens on, beside the user's own filter; null: there is no link. */
+  const devicesFilterFor = (own: FilterConditionGroup | null): FilterConditionGroup | null => {
+    if (!preset || preset.openInDevicesFilter === null) return null;
+    const { openInDevicesFilter = preset.filter } = preset;
+    return typeof openInDevicesFilter === 'function' ? openInDevicesFilter(own) : openInDevicesFilter;
+  };
+
+  // What narrows the list beside the person's filter, as part of the rule Save as
+  // group makes. Groups the list is fixed to, or that the address names, narrow it
+  // outside every filter, so such a list has no rule.
+  const pageRuleOf = (named: readonly string[]): PageRule | null => {
+    const own = preset && preset.filter.conditions.length > 0 ? preset : null;
+    if (own && !canBeGroupRule(own.filter)) return { label: own.label, filter: null };
+    const groupIds = fixedGroupIds ?? named;
+    if (groupIds.length > 0) {
+      const names = groupIds.map((id) => toolbarOptions?.groups?.find((group) => group.id === id)?.name ?? t('filterAddDropdown.fields.groupId'));
+      return { label: [...new Set(names)].join(', '), filter: null };
+    }
+    return own && { label: own.label, filter: own.filter };
+  };
+
   const toolbar = (api: ListToolbarApi) => {
     selectionNow.current = api.selection;
     return staticRows ? toolbarEnd : filterToolbar(api);
@@ -1078,6 +1134,8 @@ export function DeviceListView(props: DeviceListViewProps) {
           unreadable={api.unreadable}
           unreadableFilter={api.unreadableFilter}
           listKey={contextKey}
+          deviceClass={agentOnly ? 'agent' : knownClass(api.cls, defaultClass)}
+          pageRule={pageRuleOf(api.groupIds)}
           supports={supports}
           rowsCurrent={api.rowsCurrent && !api.held}
           presetChip={preset ? { label: preset.label, testId: `${testId}-preset`, onRemove: preset.onRemove } : undefined}
@@ -1085,9 +1143,9 @@ export function DeviceListView(props: DeviceListViewProps) {
         />
       </div>
       {/* While held, the link would open the preset without the user's filter. */}
-      {preset && preset.openInDevicesFilter !== null && !api.held && (
+      {!api.held && devicesFilterFor(api.filter) && (
         <a
-          href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search, includeDecommissioned)}
+          href={openInDevicesHref(devicesFilterFor(api.filter)!, api.filter, api.search, includeDecommissioned)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
           data-testid={`${testId}-open-in-devices`}
         >
@@ -1177,6 +1235,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       sourceKey={sourceKey}
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}
+      selectionStore={listSelectionStore}
       liveRow={liveRow}
       // Enter on a row opens the device, as clicking its name does (#13863), on every class (#14531).
       openRowOnEnter

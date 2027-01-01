@@ -12,8 +12,8 @@ import { ExternalLink, Globe, Settings } from 'lucide-react';
 import { normalizeOsFingerprint } from './osFingerprint';
 import { useTranslation } from 'react-i18next';
 
-import type { DiscoveredAsset, OpenPortEntry } from './DiscoveredAssetList';
-import { typeConfig, approvalStatusConfig } from './DiscoveredAssetList';
+import type { DiscoveredAsset, OpenPortEntry } from '../networkAssets/assetTypes';
+import { typeConfig, approvalStatusConfig } from '../networkAssets/assetTypes';
 import { Dialog } from '../shared/Dialog';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatLastSeen } from '@/lib/formatTime';

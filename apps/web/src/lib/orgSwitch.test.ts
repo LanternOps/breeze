@@ -266,6 +266,15 @@ describe('applyOrgSwitch — a page can keep its tab hash across the switch (#99
     expect(replaceStateSpy).toHaveBeenCalledWith(window.history.state, '', '/integrations?x=1#psa');
   });
 
+  it('keeps the hash of a component that leaves the page as soon as the scope changes (#14154)', async () => {
+    softNavigation();
+    stubLocation('/devices', '', '#admission=proposed');
+    release = keepHashAcrossOrgSwitch(() => 'admission=proposed');
+    selectAllOrgsMock.mockImplementationOnce(() => release?.());
+    await applyOrgSwitch(null, 'x');
+    expect(replaceStateSpy).toHaveBeenCalledWith(window.history.state, '', '/devices#admission=proposed');
+  });
+
   it('keeps nothing when no page asked, or the page has no hash to keep', async () => {
     softNavigation();
     stubLocation('/devices', '', '#dev-1');

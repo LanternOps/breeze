@@ -16,7 +16,9 @@ export type ScheduleBlock =
   | 'partner_forbidden'
   | 'partner_script'
   | 'script_other_owner'
-  | 'elevated';
+  | 'elevated'
+  /** Another identity than the script's own is chosen, and the person may no longer choose one. */
+  | 'identity';
 
 /** `orgId` and `siteId` are absent for a device that no page showed. */
 export type ScheduleDevice = { id: string; name: string; orgId?: string; siteId?: string | null };
@@ -64,9 +66,15 @@ export function ownerOf(target: ScheduleTarget): OwnerVerdict {
 
 /**
  * The first reason why this cannot be scheduled, or null. Null also while an
- * organization is not known: it is read when the button is pressed.
+ * organization is not known: it is read when the button is pressed. `runAs` is
+ * the identity of a press; without it nothing is said about the identity.
  */
-export function scheduleBlock(script: ScheduleScript, target: ScheduleTarget, rights: ScheduleRights): ScheduleBlock | null {
+export function scheduleBlock(
+  script: ScheduleScript,
+  target: ScheduleTarget,
+  rights: ScheduleRights,
+  runAs?: ScheduleRequest['runAs'],
+): ScheduleBlock | null {
   if (!rights.mayWrite) return 'no_permission';
   const owner = ownerOf(target);
   if (owner === 'several') return 'several_owners';
@@ -78,6 +86,8 @@ export function scheduleBlock(script: ScheduleScript, target: ScheduleTarget, ri
   if (owner !== 'unknown' && owner.scope === 'organization' && script.orgId && script.orgId !== owner.orgId) return 'script_other_owner';
   // Who may choose an identity schedules it as the system or the user, whichever the dialog shows.
   if (script.runAs === 'elevated' && !rights.mayChooseIdentity) return 'elevated';
+  // Such an identity goes into the flow (`prefillFor`), and enabling it asks for the right to choose one.
+  if (runAs && runAs !== script.runAs && !rights.mayChooseIdentity) return 'identity';
   return null;
 }
 

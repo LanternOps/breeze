@@ -461,9 +461,9 @@ Rollback is the reverse: stop, `mv data/postgres data/postgres-18-failed`, `mv d
 
 #### Download a fresh Compose file
 
-`guided-setup.sh --download` replaces the local-storage `docker-compose.yml` with the one of the release, which uses Docker volumes. So does a `yes` to its question about fresh files. Choose local storage again in the same run. With `-y` there is no question, and the script takes Docker volumes unless you set `BREEZE_SETUP_STORAGE_MODE=local` for that run.
+`guided-setup.sh --download` replaces the local-storage `docker-compose.yml` with the one of the release, which uses Docker volumes. So does a `yes` to its question about fresh files. Choose local storage again in the same run. With `-y` there is no question, and the script keeps the storage that the install has.
 
-If you forget this and `.env` sets `COMPOSE_FILE`, the script stops before it starts anything, and puts the old files back. Without `COMPOSE_FILE` it does not notice: Postgres starts on the Docker volume, and Breeze does not show your data. The data is still in `./data/postgres`. Run the script again and choose local storage.
+If you choose Docker volumes by mistake, the script stops before it starts anything and puts the old files back, as long as the container `breeze-postgres` still exists: it compares where that container has its data. Scripts of Breeze 0.134 and older do not do this without `COMPOSE_FILE` in `.env`, and take Docker volumes with `-y`. Postgres then starts on an empty volume, and Breeze does not show your data. The data is still in `./data/postgres`. Run the script again and choose local storage.
 
 ### Managed Postgres
 
@@ -565,6 +565,8 @@ The script changes apply as soon as you fetch the current `guided-setup.sh` from
 | Change | Required action |
 |---|---|
 | The start-up pass over the row-security policies also converts the discovered asset, SNMP device, network monitor, discovery job, discovery profile and site tables, so their policies evaluate the caller's tenant context once per statement (for network monitors, the organization part of the policy). Which rows a caller can read or write does not change. The pass works as before: a brief exclusive lock on one table at a time, a table in use is skipped and retried at the next start, and statements that use the table, including inserts of rows that refer to a site, wait while the pass waits for or holds its lock. `DB_POLICY_STATEMENT_CONTEXT_DISABLED=true` still turns it off. | Nothing. |
+| The pass also converts the alert, ticket and device vulnerability tables, in the same way. Inserts of rows that refer to an alert or a ticket, such as notifications and ticket comments, also wait while the pass waits for or holds that table's lock. | Nothing. |
+| The pass also converts the device hardware, device network address, device group membership, remote session, security status, script execution and device reliability tables, and the organization part of the user notification policy, in the same way. Inserts of rows that refer to a script execution, a remote session or a user notification, such as remediation suggestions, file transfers and Wisp thread posts, also wait while the pass waits for or holds that table's lock. | Nothing. |
 | With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the [`CALL` command](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement) once, also if you ran it for an earlier release. |
 
 ### v0.134.0: several API containers on one host (Beta)

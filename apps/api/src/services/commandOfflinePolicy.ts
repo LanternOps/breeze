@@ -93,6 +93,8 @@ const LIVE: readonly string[] = [
   // Caller verification (#6354 W02): a challenge with its own short deadline;
   // delivering it after the caller hung up would prompt a user out of context.
   C.CALLER_VERIFY,
+  // A cancel that waited for an offline device could stop another restart, booked later.
+  C.CANCEL_REBOOT,
   C.LIST_PROCESSES,
   C.GET_PROCESS,
   C.KILL_PROCESS,

@@ -97,6 +97,7 @@
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
       "user_consent_blocked": "Kuruluşunuz, bu uygulamada oturum açmanın bir yönetici tarafından onaylanmasını gerektiriyor. Bir Genel Yönetici ile oturum açın veya Entra → Kurumsal uygulamalar → Yönetici onayı istekleri bölümünden onaylayın.",
+      "admin_roles_claim_missing": "Microsoft'un oturum açma belirteci, yöneticinin dizin rollerini (wids talebi) içermiyordu. Entra'daki uygulama kaydını bunları gönderecek şekilde ayarlayın, ardından yeniden bağlanın.",
       "admin_role_required": "Bir Genel Yönetici veya Ayrıcalıklı Rol Yöneticisinin onay vermesi gerekir.",
       "tenant_mismatch": "Oturum açtığınız yönetici bu bağlantıdan farklı bir Microsoft kiracısına ait. Bağlı kiracının bir yöneticisiyle oturum açın.",
       "tenant_already_bound": "Bu Microsoft kiracısı zaten başka bir kuruluşa bağlı.",
@@ -187,6 +188,7 @@
       "conditional_access_blocked": "Microsoft bu oturum açmayı engelledi: kiracının Koşullu Erişim ilkesi işlemi kesti (örneğin bir cihaz denetimi). Kiracının güvendiği bir tarayıcıdan yeniden deneyin veya kiracı yöneticisine başvurun.",
       "consent_provider_error": "Microsoft oturum açma sırasında bir hata döndürdü. Yeniden deneyin; tekrarlanırsa kiracının oturum açma günlüklerini kontrol edin.",
       "user_consent_blocked": "Kuruluşunuz, bu uygulamada oturum açmanın bir yönetici tarafından onaylanmasını gerektiriyor. Bir Genel Yönetici ile oturum açın veya Entra → Kurumsal uygulamalar → Yönetici onayı istekleri bölümünden onaylayın.",
+      "admin_roles_claim_missing": "Microsoft'un oturum açma belirteci, yöneticinin dizin rollerini (wids talebi) içermiyordu. Entra'daki uygulama kaydını bunları gönderecek şekilde ayarlayın, ardından yeniden bağlanın.",
       "admin_role_required": "Bir Genel Yönetici veya Ayrıcalıklı Rol Yöneticisinin onay vermesi gerekir.",
       "tenant_mismatch": "Oturum açtığınız yönetici bu bağlantıdan farklı bir Microsoft kiracısına ait. Bağlı kiracının bir yöneticisiyle oturum açın.",
       "tenant_already_bound": "Bu Microsoft kiracısı zaten başka bir kuruluşa bağlı.",
@@ -326,6 +328,7 @@
       "verification_failed": "Doğrulama başarısız",
       "destination_access_denied": "Hedef erişimi reddetti",
       "destination_not_found": "Hedef bulunamadı",
+      "destination_refusing": "Hedef erişimi reddetti veya bulunamadı",
       "destination_failing": "Hedef başarısız oluyor",
       "unknown": "İlgilenilmesi gerekiyor"
     }

@@ -837,6 +837,7 @@
           "sync_disabled": "A sincronização de hora está desabilitada",
           "sync_stale": "Nenhuma sincronização bem-sucedida recente",
           "correction_refused": "A correção de hora foi recusada",
+          "clock_offset": "O relógio do dispositivo está errado",
           "timezone_mismatch": "O fuso horário é diferente do esperado",
           "policy_not_applied": "A política de hora não foi aplicada",
           "policy_conflict_gpo": "A Política de Grupo controla as configurações de hora"
@@ -884,21 +885,12 @@
     },
     "filters": {
       "allSites": "Todos os locais",
-      "allStates": "Todas as impressoras",
-      "search": "Pesquisar impressoras",
       "clear": "Limpar filtros",
-      "site": "Filtrar por local",
-      "state": "Filtrar por estado"
+      "site": "Filtrar por local"
     },
     "columns": {
       "printer": "Impressora",
-      "organization": "Organização",
-      "site": "Local",
-      "supplies": "Suprimentos",
-      "lowest": "Mais baixo",
-      "runsOut": "Acaba em",
-      "pages30d": "Páginas, 30 dias",
-      "lastReading": "Última leitura"
+      "site": "Local"
     },
     "state": {
       "notMonitored": "Não monitorada",

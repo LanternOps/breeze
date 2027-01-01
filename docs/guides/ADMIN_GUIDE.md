@@ -1155,7 +1155,7 @@ Baseline apply is currently Windows-only and approval-gated:
 
 1. Run `POST /api/v1/audit-baselines/apply` with `dryRun: true` to validate scope.
 2. Create an apply request via `POST /api/v1/audit-baselines/apply-requests`.
-3. A different user approves or rejects via `POST /api/v1/audit-baselines/apply-requests/{approvalId}/decision`.
+3. The requester or another user with `devices:write` approves or rejects via `POST /api/v1/audit-baselines/apply-requests/{approvalId}/decision`.
 4. Execute `POST /api/v1/audit-baselines/apply` with `approvalRequestId`.
 
 When a device's agent reports successful completion of the apply command, a follow-up `collect_audit_policy` verification command is queued for that device.

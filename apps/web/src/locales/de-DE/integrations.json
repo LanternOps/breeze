@@ -97,6 +97,7 @@
       "conditional_access_blocked": "Microsoft hat diese Anmeldung blockiert: Die Richtlinie für bedingten Zugriff des Mandanten hat sie unterbrochen (zum Beispiel eine Geräteprüfung). Versuchen Sie es erneut in einem Browser, dem der Mandant vertraut, oder wenden Sie sich an den Mandantenadministrator.",
       "consent_provider_error": "Microsoft hat bei der Anmeldung einen Fehler zurückgegeben. Versuchen Sie es erneut; falls er erneut auftritt, prüfen Sie die Anmeldeprotokolle des Mandanten.",
       "user_consent_blocked": "Ihre Organisation verlangt, dass ein Administrator die Anmeldung bei dieser App genehmigt. Melden Sie sich mit einem globalen Administrator an oder genehmigen Sie sie in Entra → Unternehmensanwendungen → Administratoreinwilligungsanforderungen.",
+      "admin_roles_claim_missing": "Das Anmeldetoken von Microsoft enthielt die Verzeichnisrollen des Administrators nicht (Anspruch „wids“). Stellen Sie die App-Registrierung in Entra so ein, dass sie gesendet werden, und verbinden Sie dann erneut.",
       "admin_role_required": "Ein globaler Administrator oder Administrator für privilegierte Rollen muss die Zustimmung erteilen.",
       "tenant_mismatch": "Der Administrator, mit dem Sie sich angemeldet haben, gehört zu einem anderen Microsoft-Mandanten als diese Verbindung. Melden Sie sich mit einem Administrator des verbundenen Mandanten an.",
       "tenant_already_bound": "Dieser Microsoft-Mandant ist bereits mit einer anderen Organisation verbunden.",
@@ -187,6 +188,7 @@
       "conditional_access_blocked": "Microsoft hat diese Anmeldung blockiert: Die Richtlinie für bedingten Zugriff des Mandanten hat sie unterbrochen (zum Beispiel eine Geräteprüfung). Versuchen Sie es erneut in einem Browser, dem der Mandant vertraut, oder wenden Sie sich an den Mandantenadministrator.",
       "consent_provider_error": "Microsoft hat bei der Anmeldung einen Fehler zurückgegeben. Versuchen Sie es erneut; falls er erneut auftritt, prüfen Sie die Anmeldeprotokolle des Mandanten.",
       "user_consent_blocked": "Ihre Organisation verlangt, dass ein Administrator die Anmeldung bei dieser App genehmigt. Melden Sie sich mit einem globalen Administrator an oder genehmigen Sie sie in Entra → Unternehmensanwendungen → Administratoreinwilligungsanforderungen.",
+      "admin_roles_claim_missing": "Das Anmeldetoken von Microsoft enthielt die Verzeichnisrollen des Administrators nicht (Anspruch „wids“). Stellen Sie die App-Registrierung in Entra so ein, dass sie gesendet werden, und verbinden Sie dann erneut.",
       "admin_role_required": "Ein globaler Administrator oder Administrator für privilegierte Rollen muss die Zustimmung erteilen.",
       "tenant_mismatch": "Der Administrator, mit dem Sie sich angemeldet haben, gehört zu einem anderen Microsoft-Mandanten als diese Verbindung. Melden Sie sich mit einem Administrator des verbundenen Mandanten an.",
       "tenant_already_bound": "Dieser Microsoft-Mandant ist bereits mit einer anderen Organisation verbunden.",
@@ -326,6 +328,7 @@
       "verification_failed": "Überprüfung fehlgeschlagen",
       "destination_access_denied": "Sicherungsziel verweigert den Zugriff",
       "destination_not_found": "Sicherungsziel nicht gefunden",
+      "destination_refusing": "Sicherungsziel verweigert den Zugriff oder wurde nicht gefunden",
       "destination_failing": "Sicherungsziel schlägt fehl",
       "unknown": "Erfordert Aufmerksamkeit"
     }

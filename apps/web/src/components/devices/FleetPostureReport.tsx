@@ -13,6 +13,7 @@ import {
 import { friendlyFetchError } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
+import { useOpensRecords } from "../../hooks/useOpensRecords";
 import { toCsv } from "../../lib/csvExport";
 import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
@@ -134,6 +135,7 @@ export default function FleetPostureReport() {
   const { t } = useTranslation("devices");
   const organizations = useOrgStore((s) => s.organizations);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const opens = useOpensRecords();
 
   // SSR-safe hash-derived tab state (#2421): starts from the default and
   // adopts the hash pre-paint. The category is the hash's tab: the drill-down
@@ -467,7 +469,7 @@ export default function FleetPostureReport() {
                     </span>
                     <span className="font-medium">{p.product}</span>
                     <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                      · <EntityLink kind="org" id={p.orgId} name={orgNames.get(p.orgId) ?? p.orgId} tone="muted" /> ·{" "}
+                      · <EntityLink kind="org" id={opens.org ? p.orgId : ""} name={orgNames.get(p.orgId) ?? p.orgId} tone="muted" /> ·{" "}
                       {t("fleetPosture.deviceCount", { count: p.deviceCount })}
                     </span>
                   </li>
@@ -480,7 +482,7 @@ export default function FleetPostureReport() {
             <div key={org.orgId} className="rounded-md border border-border" data-testid="posture-org-section">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                 <h2 className="min-w-0 font-medium">
-                  <EntityLink kind="org" id={org.orgId} name={orgNames.get(org.orgId) ?? org.orgId} />
+                  <EntityLink kind="org" id={opens.org ? org.orgId : ""} name={orgNames.get(org.orgId) ?? org.orgId} />
                 </h2>
                 {/* Per-org migration progress. The three non-enrolled chips
                     PARTITION the fleet (fresh-detected + fresh-clean +

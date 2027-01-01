@@ -2981,6 +2981,40 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         },
       },
     },
+    '/devices/{id}/cancel-restart': {
+      post: {
+        operationId: 'cancelDeviceRestart',
+        tags: ['Devices'],
+        summary: 'Cancel the restart booked on a device',
+        description: 'Queue a `cancel_reboot` command: the agent drops the restart it has booked, with its reminders. Requires devices:execute and an MFA-assured session. The device must be online now. With nothing booked the command completes with `cancelled: false`. `rebootScheduledAt` on the device clears with its next heartbeat. Breeze can book another restart later, for example after the next patch run.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '201': {
+            description: 'Cancel queued',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    deviceId: { type: 'string', format: 'uuid' },
+                    type: { type: 'string', enum: ['cancel_reboot'] },
+                    status: { type: 'string' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    delivery: { type: 'string' },
+                    deliverBy: { type: 'string', format: 'date-time', nullable: true },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Decommissioned device' },
+          '403': { description: '`MFA_REQUIRED` for a non-assured session, site access denied, or a partner trust denial' },
+          '404': { description: 'Device not found' },
+          '409': { description: '`DEVICE_OFFLINE`: the device is not online now; or the device is pending assignment' },
+        },
+      },
+    },
     '/devices/{id}/reinstall-candidates': {
       get: {
         operationId: 'getDeviceReinstallCandidates',
@@ -4162,7 +4196,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { name: 'osType', in: 'query', schema: { type: 'string', enum: ['windows', 'macos', 'linux'] } },
           { name: 'language', in: 'query', schema: { type: 'string', enum: ['powershell', 'bash', 'python', 'cmd'] } },
           { name: 'search', in: 'query', schema: { type: 'string' } },
-          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } }
+          { name: 'includeSystem', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'includeContent', in: 'query', description: 'Set to false to leave `content` out of each script.', schema: { type: 'string', enum: ['true', 'false'], default: 'true' } }
         ],
         responses: {
           '200': {

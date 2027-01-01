@@ -97,6 +97,7 @@
       "conditional_access_blocked": "Microsoft blocked this sign-in: the tenant's Conditional Access policy interrupted it (for example a device check). Try again from a browser the tenant trusts, or ask the tenant admin.",
       "consent_provider_error": "Microsoft returned an error during sign-in. Try again; if it repeats, check the tenant's sign-in logs.",
       "user_consent_blocked": "Your organization requires an administrator to approve sign-in to this app. Sign in with a Global Administrator, or approve it in Entra → Enterprise applications → Admin consent requests.",
+      "admin_roles_claim_missing": "Microsoft's sign-in token did not name the administrator's directory roles (the wids claim). Set the app registration in Entra to send them, then connect again.",
       "admin_role_required": "A Global Administrator or Privileged Role Administrator must grant consent.",
       "tenant_mismatch": "The administrator you signed in with belongs to a different Microsoft tenant than this connection. Sign in with an administrator of the connected tenant.",
       "tenant_already_bound": "This Microsoft tenant is already connected to another organization.",
@@ -187,6 +188,7 @@
       "conditional_access_blocked": "Microsoft blocked this sign-in: the tenant's Conditional Access policy interrupted it (for example a device check). Try again from a browser the tenant trusts, or ask the tenant admin.",
       "consent_provider_error": "Microsoft returned an error during sign-in. Try again; if it repeats, check the tenant's sign-in logs.",
       "user_consent_blocked": "Your organization requires an administrator to approve sign-in to this app. Sign in with a Global Administrator, or approve it in Entra → Enterprise applications → Admin consent requests.",
+      "admin_roles_claim_missing": "Microsoft's sign-in token did not name the administrator's directory roles (the wids claim). Set the app registration in Entra to send them, then connect again.",
       "admin_role_required": "A Global Administrator or Privileged Role Administrator must grant consent.",
       "tenant_mismatch": "The administrator you signed in with belongs to a different Microsoft tenant than this connection. Sign in with an administrator of the connected tenant.",
       "tenant_already_bound": "This Microsoft tenant is already connected to another organization.",
@@ -326,6 +328,7 @@
       "verification_failed": "Verification failed",
       "destination_access_denied": "Destination refused access",
       "destination_not_found": "Destination not found",
+      "destination_refusing": "Destination refused access or not found",
       "destination_failing": "Destination failing",
       "unknown": "Needs attention"
     }

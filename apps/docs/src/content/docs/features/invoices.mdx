@@ -116,6 +116,12 @@ If a technician corrects a time entry's note or start time after a draft invoice
 - Lines whose entry was deleted, billed on another invoice or is no longer billable on this draft are skipped and listed. A line whose entry was billed on another invoice blocks **Issue** until you remove it.
 - Only drafts can be refreshed; issued and void invoices are refused.
 
+#### Hours corrected after the draft was created
+
+When you click **Issue** or **Issue & send**, Breeze compares the hours of each time-entry line with its time entry. If any differ, it lists them with the hours on the invoice and the hours on the timesheet. Take the timesheet hours over for the lines you tick, or keep the hours on the invoice. A line whose quantity you edited by hand is listed too. The usual question with the invoice total follows.
+
+An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`. Issuing several invoices from the list does not ask.
+
 When you upgrade to v0.123.0, time-entry lines already on draft invoices are treated as hand-edited, so a refresh never overwrites a description that existed before the upgrade.
 
 To remind customers automatically about upcoming and overdue invoices, turn on [payment reminders](/features/online-payments/#payment-reminders). They are off by default and do not need automatic payments.

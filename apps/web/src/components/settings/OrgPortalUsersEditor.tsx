@@ -12,6 +12,7 @@ import { PortalAccessRequestsList } from './portalAccess/PortalAccessRequestsLis
 import {
   AccountDisabledBy,
   DisabledIdentityBadge,
+  QuestionError,
   RemoveIdentityDialog,
   RestoreIdentityDialog,
   type IdentityTarget,
@@ -70,7 +71,8 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
   const [invitingPending, setInvitingPending] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<PortalUser | null>(null);
   const [pendingDisable, setPendingDisable] = useState<PortalUser | null>(null);
-  const [disableError, setDisableError] = useState<string | null>(null);
+  // Of the one question that is open.
+  const [questionError, setQuestionError] = useState<string | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<IdentityTarget | null>(null);
   const [removeIdentityTarget, setRemoveIdentityTarget] = useState<IdentityTarget | null>(null);
 
@@ -164,31 +166,51 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
     }
   };
 
-  // The question stays open on a failure and shows the reason, so no toast repeats it.
-  const disable = async (target: PortalUser) => {
-    setBusyId(target.id);
-    setDisableError(null);
+  // A question stays open on a failure and shows the reason, so no toast repeats it.
+  const answerQuestion = async (
+    userId: string,
+    path: string,
+    { method, body, successMessage, close }: { method: string; body?: unknown; successMessage: string; close: () => void },
+  ) => {
+    setBusyId(userId);
+    setQuestionError(null);
     try {
       await runAction({
-        request: () => fetchWithAuth(`${base(orgId)}/${target.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'disabled' })
+        request: () => fetchWithAuth(`${base(orgId)}${path}`, {
+          method,
+          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          body: body ? JSON.stringify(body) : undefined
         }),
         errorFallback: t('orgPortalUsersEditor.errors.action'),
-        successMessage: t('orgPortalUsersEditor.toasts.disabled'),
+        successMessage,
         suppressErrorToast: () => true,
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      setPendingDisable(null);
+      close();
       await load();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
-      if (err.status !== 401) setDisableError(err.message);
+      if (err.status !== 401) setQuestionError(err.message);
     } finally {
-      release(target.id);
+      release(userId);
     }
   };
+
+  /** Opens a question without the reason of an earlier one. */
+  const ask = <T,>(open: (target: T) => void, target: T) => { setQuestionError(null); open(target); };
+
+  const disable = (target: PortalUser) => answerQuestion(target.id, `/${target.id}`, {
+    method: 'PATCH',
+    body: { status: 'disabled' },
+    successMessage: t('orgPortalUsersEditor.toasts.disabled'),
+    close: () => setPendingDisable(null),
+  });
+
+  const remove = (target: PortalUser) => answerQuestion(target.id, `/${target.id}`, {
+    method: 'DELETE',
+    successMessage: t('orgPortalUsersEditor.toasts.removed'),
+    close: () => setPendingRemove(null),
+  });
 
   // The invitation answers say what was sent: an account can be invited without
   // any e-mail having left (no mail provider, a refused address).
@@ -241,25 +263,20 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
 
   const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
 
-  const restoreIdentity = (target: IdentityTarget, choice: RestoreChoice) => {
-    void mutate(
-      target.user.id,
-      `/${target.user.id}/identities/${target.identity.id}/restore`,
-      'POST',
-      choice,
-      t('portalDirectory.toasts.restored'),
-    ).finally(() => setRestoreTarget(null));
-  };
+  const restoreIdentity = ({ user, identity }: IdentityTarget, choice: RestoreChoice) =>
+    answerQuestion(user.id, `/${user.id}/identities/${identity.id}/restore`, {
+      method: 'POST',
+      body: choice,
+      successMessage: t('portalDirectory.toasts.restored'),
+      close: () => setRestoreTarget(null),
+    });
 
-  const removeIdentity = (target: IdentityTarget) => {
-    void mutate(
-      target.user.id,
-      `/${target.user.id}/identities/${target.identity.id}`,
-      'DELETE',
-      undefined,
-      t('portalDirectory.toasts.removed'),
-    ).finally(() => setRemoveIdentityTarget(null));
-  };
+  const removeIdentity = ({ user, identity }: IdentityTarget) =>
+    answerQuestion(user.id, `/${user.id}/identities/${identity.id}`, {
+      method: 'DELETE',
+      successMessage: t('portalDirectory.toasts.removed'),
+      close: () => setRemoveIdentityTarget(null),
+    });
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgPortalUsersEditor.loading')}</p>;
@@ -349,8 +366,8 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                       key={identity.id}
                       identity={identity}
                       busy={busyId === u.id}
-                      onRestore={() => setRestoreTarget({ user: u, identity })}
-                      onRemove={() => setRemoveIdentityTarget({ user: u, identity })}
+                      onRestore={() => ask(setRestoreTarget, { user: u, identity })}
+                      onRemove={() => ask(setRemoveIdentityTarget, { user: u, identity })}
                     />
                   ))}
                   {u.browserAccess === 'none' && (
@@ -404,7 +421,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                         type="button"
                         data-testid={`portal-user-disable-${u.id}`}
                         disabled={busyId === u.id}
-                        onClick={() => { setDisableError(null); setPendingDisable(u); }}
+                        onClick={() => ask(setPendingDisable, u)}
                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
                       >
                         {t('common:actions.disable')}
@@ -414,7 +431,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                       type="button"
                       data-testid={`portal-user-delete-${u.id}`}
                       disabled={busyId === u.id}
-                      onClick={() => setPendingRemove(u)}
+                      onClick={() => ask(setPendingRemove, u)}
                       className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
                     >
                       {t('common:actions.remove')}
@@ -514,39 +531,38 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
         confirmTestId="portal-user-disable-confirm"
         dialogTestId="portal-user-disable-dialog"
       >
-        {disableError !== null && <p role="alert" className="text-sm text-destructive">{disableError}</p>}
+        {questionError === null ? null : <QuestionError message={questionError} />}
       </ConfirmDialog>
 
       <ConfirmDialog
         open={pendingRemove !== null}
-        onClose={() => setPendingRemove(null)}
-        onConfirm={() => {
-          const target = pendingRemove;
-          if (!target) return;
-          void mutate(target.id, `/${target.id}`, 'DELETE', undefined, t('orgPortalUsersEditor.toasts.removed'))
-            .finally(() => setPendingRemove(null));
-        }}
+        onClose={() => { if (busyId !== pendingRemove?.id) setPendingRemove(null); }}
+        onConfirm={() => { if (pendingRemove) void remove(pendingRemove); }}
         title={t('orgPortalUsersEditor.removeDialog.title')}
         message={pendingRemove
           ? t('orgPortalUsersEditor.removeDialog.message', { email: pendingRemove.email })
           : ''}
         confirmLabel={t('common:actions.remove')}
         variant="destructive"
-        isLoading={busyId === pendingRemove?.id}
+        isLoading={busyId !== null && busyId === pendingRemove?.id}
         confirmTestId="portal-user-delete-confirm"
-      />
+      >
+        {questionError === null ? null : <QuestionError message={questionError} />}
+      </ConfirmDialog>
 
       <RestoreIdentityDialog
         target={restoreTarget}
         busy={busyId !== null && busyId === restoreTarget?.user.id}
+        error={questionError}
         onCancel={() => setRestoreTarget(null)}
-        onConfirm={(choice) => { if (restoreTarget) restoreIdentity(restoreTarget, choice); }}
+        onConfirm={(choice) => { if (restoreTarget) void restoreIdentity(restoreTarget, choice); }}
       />
       <RemoveIdentityDialog
         target={removeIdentityTarget}
         busy={busyId !== null && busyId === removeIdentityTarget?.user.id}
+        error={questionError}
         onCancel={() => setRemoveIdentityTarget(null)}
-        onConfirm={() => { if (removeIdentityTarget) removeIdentity(removeIdentityTarget); }}
+        onConfirm={() => { if (removeIdentityTarget) void removeIdentity(removeIdentityTarget); }}
       />
     </section>
   );

@@ -91,6 +91,7 @@ describe('M365 customer Graph read observability', () => {
       'tenant_confirmed',
       // #9322: the tenant disallows user consent, appended last.
       'user_consent_blocked',
+      'admin_roles_claim_missing',
     ]);
     expect(new Set(M365_CUSTOMER_GRAPH_READ_OUTCOMES).size)
       .toBe(M365_CUSTOMER_GRAPH_READ_OUTCOMES.length);
@@ -146,6 +147,20 @@ describe('M365 customer Graph read observability', () => {
       'consent_url_build_failed',
       'internal_error',
       'initiator_not_authorized',
+      'identity_rejected',
+      'identity_callback_mismatch',
+      'identity_request_invalid',
+      'identity_code_redemption_rejected',
+      'identity_code_redemption_failed',
+      'identity_signing_keys_unavailable',
+      'identity_signature_invalid',
+      'identity_token_expired',
+      'identity_audience_mismatch',
+      'identity_issuer_mismatch',
+      'identity_nonce_mismatch',
+      'identity_roles_claim_missing',
+      'identity_claim_missing',
+      'identity_token_malformed',
     ]);
   });
 
