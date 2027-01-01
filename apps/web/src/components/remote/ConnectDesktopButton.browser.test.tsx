@@ -387,10 +387,15 @@ describe('Open in browser: the viewer did not open', () => {
 
   it('opens the tab also when ending fails', async () => {
     await failHandOff();
-    fetchMock.mockRejectedValue(new Error('offline'));
+    fetchMock.mockImplementation(async (path) => {
+      log.push(String(path));
+      if (String(path).endsWith('/end')) throw new Error('offline');
+      return res({ status: 'pending' });
+    });
     fireEvent.click(card()!);
     expect(openSpy).toHaveBeenCalledTimes(1);
     await act(async () => {});
+    expect(log).toContain('/remote/sessions/sess-1/end');
     expect(showToast).not.toHaveBeenCalled();
   });
 

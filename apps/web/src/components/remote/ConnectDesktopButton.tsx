@@ -861,7 +861,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     // Closed meanwhile, or a new attempt: there is no card to tell it to.
     if (cardSessionIdRef.current !== id) return;
     const sessionStatus = sessionStatusOf(answer);
-    // Not read, so not ended: the card keeps looking, and the next press tries again.
+    // Not read, so not ended: the next press tries again.
     if (!answer || !sessionStatus) sessionIdRef.current = id;
     else if (sessionStatus === 'pending' || sessionStatus === 'disconnected') setEndedSessionId(id);
     else applySessionAnswer(answer, true);
