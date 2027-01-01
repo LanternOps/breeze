@@ -1341,6 +1341,29 @@ describe('ScriptAuthoringPage: a save leaves the other cards alone', () => {
     await savedTimes(1);
     await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
     expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+    expect(asksBeforeLeaving()).toBe(true);
+
+    fireEvent.click(getByTestId('script-mcp-ceiling-save'));
+    await savedTimes(2);
+    expect(stored.partner.mcpUnattendedProposalMaxRisk).toBe('low');
+    await waitFor(() => expect(getByTestId('script-mcp-ceiling-select')).toBeEnabled());
+    expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('shows the MCP ceiling that somebody else stored when nobody chose one and the partner card is saved', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    expect(await findByTestId('script-mcp-ceiling-select')).toHaveValue('none');
+    stored.partner = { ...stored.partner, mcpUnattendedProposalMaxRisk: 'medium' };
+    fireEvent.click(getByTestId('script-partner-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('medium'));
+    expect(asksBeforeLeaving()).toBe(false);
+
+    // The value shown before is a choice now, and can be saved.
+    type(getByTestId('script-mcp-ceiling-select'), 'none');
+    expect(getByTestId('script-mcp-ceiling-save')).toBeEnabled();
   });
 
   it('keeps the chosen MCP ceiling when the partner card was saved and cannot be read again', async () => {

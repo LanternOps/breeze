@@ -2199,6 +2199,27 @@ describe('AiAgentsPage — subsystem disabled (#5380)', () => {
     );
   });
 
+  it('names every cause of a skip reason that the server gives for several', async () => {
+    mockEndpoints([PARTNER_AGENT], {
+      ...SYSTEM_OFF,
+      skips: {
+        retentionHours: 48,
+        total: 6,
+        reasons: [
+          { reason: 'org_budget_exceeded', count: 3, firstAt: null, lastAt: null },
+          { reason: 'workspace_capability_missing', count: 2, firstAt: null, lastAt: null },
+          { reason: 'analysis_region_unavailable', count: 1, firstAt: null, lastAt: null },
+        ],
+      },
+    });
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agents-skip-trace')).toHaveTextContent(
+      '— AI is off for this organization, or its budget or credits are used up (3), '
+      + 'the agent may not use the analysis tools (2), this server has no valid region set for analysis (1)',
+    );
+  });
+
   it('shows a skip reason this page has no words for as readable text', async () => {
     mockEndpoints([PARTNER_AGENT], {
       ...SYSTEM_OFF,

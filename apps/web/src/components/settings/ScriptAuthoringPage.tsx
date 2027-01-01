@@ -273,7 +273,7 @@ export default function ScriptAuthoringPage() {
   const [partnerReading, setPartnerReading] = useState(true);
   const partnerCanManage = partnerAccess === 'manage' && mayChange;
   const [partnerDraft, setPartnerDraft] = useState<PartnerDraft | null>(null);
-  // Of its own, not read from `partnerPolicy`: a save of the partner card leaves the MCP card and its choice alone.
+  // The stored ceiling as last read. The MCP card keeps a choice of its own against it.
   const [mcpCeiling, setMcpCeiling] = useState<McpUnattendedProposalCeiling>('none');
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerId, setPartnerId] = useState<string | null>(null);
@@ -372,7 +372,7 @@ export default function ScriptAuthoringPage() {
       // A person who may not save the card has no edits to keep.
       const form = access === 'manage' ? forms.current.partnerDraft : null;
       setPartnerId(body.partnerId ?? null);
-      if (!form || !saved) setMcpCeiling(body.policy?.mcpUnattendedProposalMaxRisk ?? 'none');
+      setMcpCeiling(body.policy?.mcpUnattendedProposalMaxRisk ?? 'none');
       setPartnerPolicy(body.policy);
       setPartnerDraft(form ? rebased(form, saved ?? was, now) : now);
     } else if (access === 'readOnly') {
