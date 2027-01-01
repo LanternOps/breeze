@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 
@@ -6,6 +6,7 @@ import UsersPage from './UsersPage';
 import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 // #7034: a partner user's organization access must be editable after the
 // invite, from the same Edit modal that changes the role.
@@ -180,6 +181,19 @@ describe('UsersPage — edit organization access (#7034)', () => {
 
     await waitFor(() => expect(screen.queryByLabelText(/^Role$/)).not.toBeInTheDocument());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('asks nothing about an access that was just saved, while the list is read again', async () => {
+    seed([TECH]);
+    await openEdit('Tessa');
+    fireEvent.change(screen.getByLabelText(/^Access level$/), { target: { value: 'all' } });
+    expect(leavingAsks()).toBe(true);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (url === '/users' ? new Promise(() => {}) : answer(url, init)));
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await act(async () => {});
+    expect(leavingAsks()).toBe(false);
   });
 
   it('toasts success after saving an organization-access change', async () => {

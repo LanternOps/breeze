@@ -10,6 +10,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // Deliberately NOT mocking runAction: these tests exercise the real
 // no-silent-mutations wrapper so failure toasts carry the API's `error` text.
 import LlmProviderCatalog from './LlmProviderCatalog';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 function jsonRes(body: unknown, status = 200) {
   return {
@@ -233,8 +234,11 @@ describe('LlmProviderCatalog', () => {
       type(`${MODEL}-output`, '1500');
       type(`${MODEL}-cacheread`, '0');
       type(`${MODEL}-cachewrite`, '0');
+      expect(leavingAsks()).toBe(true);
       fireEvent.click(screen.getByTestId('llm-catalog-revision-submit'));
       await waitFor(() => expect(posted()).toBeDefined());
+      await waitFor(() => expect(screen.queryByTestId('llm-catalog-revision-baseurl')).toBeNull());
+      expect(leavingAsks()).toBe(false);
       expect(JSON.parse(String((posted()![1] as RequestInit).body)).modelMap).toEqual({
         'vendor-new-model': {
           providerModel: 'vendor/new', inputCentsPerM: 300, outputCentsPerM: 1500, cacheReadCentsPerM: 0, cacheWriteCentsPerM: 0,

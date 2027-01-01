@@ -32,12 +32,7 @@ export default function CatalogImportDialog({ title, description, busy, onClose,
   const holdsTypedPrice = () =>
     [...(contentRef.current?.querySelectorAll<HTMLInputElement>('input[type="number"]') ?? [])]
       .some((field) => typedPrices.current.has(field.value));
-  const { requestClose: askToClose, discardDialog } = useDiscardGuard({ dirty: true, busy, onClose });
-  const requestClose = () => {
-    if (busy) return;
-    if (holdsTypedPrice()) askToClose();
-    else onClose();
-  };
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: holdsTypedPrice, busy, onClose });
 
   return (
     <>

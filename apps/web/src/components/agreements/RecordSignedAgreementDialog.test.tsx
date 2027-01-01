@@ -30,6 +30,7 @@ vi.mock('../../lib/api/agreementRequests', async (importOriginal) => {
 });
 
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const resp = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: status < 400 ? 'OK' : 'Error', json: async () => payload }) as unknown as Response;
@@ -166,6 +167,15 @@ describe('RecordSignedAgreementDialog', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('holds the page while it is open only: the text stays in it until it opens again', async () => {
+    const props = { onClose: vi.fn(), lockedOrgId: 'org-1', onRecorded: vi.fn(), onResultUnknown: vi.fn() };
+    const { rerender } = render(<RecordSignedAgreementDialog open {...props} />);
+    fireEvent.change(await screen.findByTestId('agreements-record-reference'), { target: { value: 'PO 4471' } });
+    expect(leavingAsks()).toBe(true);
+    rerender(<RecordSignedAgreementDialog open={false} {...props} />);
+    expect(leavingAsks()).toBe(false);
   });
 
   it('asks before an attached signed copy goes', async () => {

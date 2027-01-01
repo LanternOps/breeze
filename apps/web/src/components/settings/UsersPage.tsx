@@ -256,10 +256,10 @@ export default function UsersPage() {
 
   const currentRoleId = roles.find(r => r.name === selectedUser?.role)?.id;
   const editDirty =
-    modalMode === 'edit' &&
+    !forbidden && modalMode === 'edit' &&
     selectedUser !== null &&
     ((editRoleId !== null && editRoleId !== currentRoleId) || orgAccessChanged(selectedUser));
-  const { requestClose, discardDialog } = useDiscardGuard({
+  const { requestClose, discardDialog, release } = useDiscardGuard({
     dirty: editDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -298,8 +298,8 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchUsers(true);
       handleCloseModal();
+      void fetchUsers(true);
 
       showInviteDelivery(t, 'invite', values.email, body);
     } catch (err) {
@@ -367,6 +367,7 @@ export default function UsersPage() {
         });
       }
 
+      release();
       await fetchUsers(true);
       handleCloseModal();
     } catch (err) {

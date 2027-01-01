@@ -336,9 +336,9 @@ export default function RecordSignedAgreementDialog({
     signerEmail, signedDate, method, reference, onRecorded, onResultUnknown, autoNames, t]);
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '') || method !== FIRST_METHOD
+    dirty: open && (pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '') || method !== FIRST_METHOD
       || reference !== '' || signerName !== '' || signerEmail !== '' || signedDate !== initialDate
-      || file !== null || Object.values(values).some((value) => value !== ''),
+      || file !== null || Object.values(values).some((value) => value !== '')),
     busy: submitting,
     onClose,
   });

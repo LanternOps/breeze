@@ -119,7 +119,6 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const closeInvite = () => { setInviteOpen(false); setEmail(''); setName(''); setMessage(''); setEmailRefused(false); };
   const inviteTyped = inviteOpen && [email, name, message].some((text) => text.trim() !== '');
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: inviteTyped, busy: inviting, onClose: closeInvite });
-  useUnsavedGuard(inviteTyped, t('partnerSettingsPage.unsavedConfirm'));
   useReportDirty(inviteTyped, onDirty);
 
   const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;

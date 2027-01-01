@@ -224,6 +224,16 @@ describe('RolesPage — explicit role scope on create (#8370)', () => {
     expect(applyOrgSwitch).toHaveBeenCalledWith('org-bbbb', 'Switched to Beta Inc', '/settings/roles');
   });
 
+  it('closes the window before the list is read again, so a way off the page asks about nothing', async () => {
+    orgScopeMock.mockReturnValue(focused);
+    await openCreate();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (input === '/roles' && !init?.method ? new Promise(() => {}) : answer(input, init)));
+    await submitAndCaptureBody();
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByPlaceholderText('e.g., Technician')).toBeNull());
+  });
+
   it.each([
     ['a partner role', fleet, false],
     ['a role of the selected organization', focused, true],

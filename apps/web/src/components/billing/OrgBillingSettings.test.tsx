@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OrgBillingSettings from './OrgBillingSettings';
 import { fetchWithAuth } from '../../stores/auth';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -46,6 +47,14 @@ describe('OrgBillingSettings — billing contact', () => {
     expect(screen.queryByTestId('org-billing-contact-email')).not.toBeInTheDocument();
     expect(screen.queryByTestId('org-billing-contact-name')).not.toBeInTheDocument();
     expect(screen.getByTestId('org-billing-contact-manage')).toHaveAttribute('href', '/organizations/org-1#contacts');
+  });
+
+  it('does not hold the page for settings that could not be read', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'no' }, false));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(leavingAsks()).toBe(false);
   });
 
   it('says so when no contact has the billing role', async () => {

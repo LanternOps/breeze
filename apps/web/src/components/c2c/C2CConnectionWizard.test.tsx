@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', () => ({
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import C2CConnectionWizard from './C2CConnectionWizard';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -242,6 +243,8 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     let resolve!: (r: Response) => void;
     consent = () => new Promise((r) => { resolve = r; });
     const { unmount } = await toGrant();
+    // What was entered goes with the person to Microsoft: the wizard's own next step.
+    expect(leavingAsks()).toBe(false);
     if (closed) unmount();
     await act(async () => resolve(reply({ url: '#to-microsoft' })));
     expect(window.location.hash).toBe(hash);

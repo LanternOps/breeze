@@ -352,8 +352,8 @@ export default function LlmProviderCatalog() {
     setRevisionFormError(undefined);
   };
   const revisionGuard = useDiscardGuard({
-    dirty: revisionBaseUrl !== '' || revisionDataNote !== '' || revisionAuthMode !== 'x-api-key'
-      || Object.values(modelMapDraft).some((row) => row.included || row.providerModel !== '' || PRICE_FIELDS.some(({ key }) => row[key] !== '')),
+    dirty: revisionFormEntry !== null && !requiresPlatformAdmin && (revisionBaseUrl !== '' || revisionDataNote !== '' || revisionAuthMode !== 'x-api-key'
+      || Object.values(modelMapDraft).some((row) => row.included || row.providerModel !== '' || PRICE_FIELDS.some(({ key }) => row[key] !== ''))),
     busy: savingRevision,
     onClose: closeRevisionForm,
   });
@@ -488,7 +488,7 @@ export default function LlmProviderCatalog() {
     setVerifyApiKey('');
     setVerifyResult(null);
   };
-  const verifyGuard = useDiscardGuard({ dirty: verifyApiKey !== '', busy: verifyRunning, onClose: closeVerifyForm });
+  const verifyGuard = useDiscardGuard({ dirty: verifyApiKey !== '' && !requiresPlatformAdmin, busy: verifyRunning, onClose: closeVerifyForm });
 
   const handleRunVerification = async () => {
     if (!verifyTarget || !verifyApiKey.trim() || verifyRunning) return;

@@ -151,6 +151,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         successMessage: t('contracts.templatesTab.created'),
         onUnauthorized: UNAUTHORIZED,
       });
+      release();
       setDialogOpen(false);
       // No reload — the page is about to unmount into the new template's editor.
       if (created?.data?.id) void navigateTo(`/agreements/templates/${created.data.id}`);
@@ -287,8 +288,8 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
   }, [ownerLabel]);
 
   const closeCreate = () => setDialogOpen(false);
-  const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: formName !== '' || formDescription !== '' || formOrgId !== '',
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: dialogOpen && (formName !== '' || formDescription !== '' || formOrgId !== ''),
     busy: submitting,
     onClose: closeCreate,
   });

@@ -42,6 +42,7 @@ vi.mock('../../lib/api/agreementRequests', async (importOriginal) => {
 import SendAgreementDialog from './SendAgreementDialog';
 import { AGREEMENT_EMAIL_REASONS } from '../../lib/api/agreementRequests';
 import enBilling from '../../locales/en/billing.json';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const resp = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: status < 400 ? 'OK' : 'Error', json: async () => payload }) as unknown as Response;
@@ -442,6 +443,15 @@ describe('SendAgreementDialog', () => {
     await cancelAndDiscard();
     await waitFor(() => expect(api.deleteAgreementRequest).toHaveBeenCalledWith('r-1'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('holds the page while it is open only: the text stays in it until it opens again', async () => {
+    const props = { onClose: vi.fn(), onSent: vi.fn(), lockedOrgId: 'org-1' };
+    const { rerender } = render(<SendAgreementDialog open {...props} />);
+    fireEvent.change(await screen.findByTestId('agreements-send-cover'), { target: { value: 'Please sign' } });
+    expect(leavingAsks()).toBe(true);
+    rerender(<SendAgreementDialog open={false} {...props} />);
+    expect(leavingAsks()).toBe(false);
   });
 
   it('just closes (no DELETE) when cancelled before a draft exists', async () => {

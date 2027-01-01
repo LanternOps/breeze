@@ -58,6 +58,7 @@ vi.mock('../shared/Toast', () => ({
 
 import { fetchWithAuth } from '../../stores/auth';
 import CustomFieldsPage from './CustomFieldsPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -117,6 +118,19 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })),
     );
+  });
+
+  it('asks nothing about a field that was just saved, while the list is read again', async () => {
+    state.canManagePartnerWide = true;
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
+    fireEvent.change(await screen.findByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Contract Tier' } });
+    expect(leavingAsks()).toBe(true);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, opts) => (url === '/custom-fields' && !opts?.method ? new Promise(() => {}) : answer(url, opts)));
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(leavingAsks()).toBe(false);
   });
 
   it('toasts success when a delete succeeds', async () => {

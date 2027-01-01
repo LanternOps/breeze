@@ -8,7 +8,6 @@ import { changedSsoFields, storedFormValues } from './ssoProviderValues';
 import SsoLockoutDialog, { type EnforcementPreflight } from './SsoLockoutDialog';
 import SsoTestResult, { type SsoConnectionTest, type SsoTestAnswer } from './SsoTestResult';
 import { useDiscardGuard } from './useDiscardGuard';
-import { useUnsavedForms } from './unsavedForms';
 import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -486,8 +485,7 @@ export default function SsoProvidersPage() {
     handleCloseModal();
   };
 
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
-  useUnsavedForms({ dirty: formDirty });
+  const { requestClose, discardDialog, release } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
 
   const handleTestFromForm = () => {
     if (selectedProvider) void testConnection(selectedProvider);
@@ -601,6 +599,7 @@ export default function SsoProvidersPage() {
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      if (seq === openSeq.current) release();
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
       await fetchProviders();
