@@ -1166,6 +1166,11 @@
         "label": "Aktuelle Risikoereignisse",
         "description": "Für diesen Benutzer in den letzten Tagen erfasste Risikoereignisse."
       }
+    },
+    "riskStart": {
+      "own": "Diese Organisation wertet einen Wert ab {{score}} als Risiko.",
+      "standard": "Alle Organisationen werden gezeigt. Als Risiko zählt hier ein Wert ab {{score}}, die Standardschwelle. Eine Organisation kann eine eigene haben.",
+      "unread": "Die Risikoschwelle dieser Organisation konnte nicht gelesen werden. Stattdessen gilt hier die Standardschwelle, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {

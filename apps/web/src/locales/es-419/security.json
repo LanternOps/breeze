@@ -1166,6 +1166,11 @@
         "label": "Eventos de riesgo recientes",
         "description": "Eventos de riesgo registrados para este usuario en los últimos días."
       }
+    },
+    "riskStart": {
+      "own": "Esta organización considera un riesgo una puntuación de {{score}} o más.",
+      "standard": "Se muestran todas las organizaciones. Aquí se considera un riesgo una puntuación de {{score}} o más, el umbral estándar. Una organización puede tener el suyo.",
+      "unread": "No se pudo leer el umbral de riesgo de esta organización. En su lugar se usa el estándar, {{score}}."
     }
   },
   "securityVulnerabilitiesPage": {

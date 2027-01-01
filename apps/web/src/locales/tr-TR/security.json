@@ -1166,6 +1166,11 @@
         "label": "Son risk olayları",
         "description": "Bu kullanıcı için son günlerde kaydedilen risk olayları."
       }
+    },
+    "riskStart": {
+      "own": "Bu kuruluş {{score}} ve üzeri puanı risk sayar.",
+      "standard": "Tüm kuruluşlar gösteriliyor. Burada standart eşik olan {{score}} ve üzeri puan risk sayılır. Bir kuruluşun kendi eşiği olabilir.",
+      "unread": "Bu kuruluşun risk eşiği okunamadı. Bunun yerine standart eşik olan {{score}} kullanılıyor."
     }
   },
   "securityVulnerabilitiesPage": {

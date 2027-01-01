@@ -1166,6 +1166,11 @@
         "label": "Événements de risque récents",
         "description": "Événements de risque enregistrés pour cet utilisateur ces derniers jours."
       }
+    },
+    "riskStart": {
+      "own": "Cette organisation considère un score de {{score}} ou plus comme un risque.",
+      "standard": "Toutes les organisations sont affichées. Un score de {{score}} ou plus compte ici comme un risque, le seuil standard. Une organisation peut avoir le sien.",
+      "unread": "Le seuil de risque de cette organisation n’a pas pu être lu. Le seuil standard, {{score}}, est utilisé à la place."
     }
   },
   "securityVulnerabilitiesPage": {

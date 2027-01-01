@@ -1944,7 +1944,6 @@
   "policies.configurationPolicies.featureTabs.automationTab.unnamedScript",
   "policies.configurationPolicies.featureTabs.automationTab.unnamedSoftware",
   "policies.configurationPolicies.featureTabs.automationTab.untitledAutomation",
-  "policies.configurationPolicies.featureTabs.backupTab.backupPathIsRequired",
   "policies.configurationPolicies.featureTabs.backupTab.backupPaths",
   "policies.configurationPolicies.featureTabs.backupTab.backupSchedule",
   "policies.configurationPolicies.featureTabs.backupTab.backupType",
