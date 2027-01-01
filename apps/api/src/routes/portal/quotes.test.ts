@@ -125,6 +125,44 @@ describe('portal quotes GET /quotes/:id', () => {
     expect((await res.json()).data.quote.supersededByQuoteId).toBe(SUCCESSOR_ID);
   });
 
+  it.each([
+    ['a recipient of the proposal', [{ id: 'recipient-1' }], true],
+    ['a colleague it was not sent to', [], false],
+  ])('canAccept for %s', async (_label, recipientRows, expected) => {
+    queueDetailReads();
+    dbResults.push([]); // successor SELECT
+    dbResults.push([]); // acceptance SELECT
+    dbResults.push(recipientRows); // recipient lookup
+
+    const res = await app(ORG_ID, { email: ' Buyer@Example.com ' }).request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.canAccept).toBe(expected);
+    // Says only yes or no: who the recipients are is not on the page.
+    expect(JSON.stringify(body)).not.toContain('recipient-1');
+  });
+
+  it('the page, accept and decline all ask the recipient question with the same predicate', async () => {
+    const recipientPredicates = () => whereCalls
+      .map(compilePredicate)
+      .filter((p) => p.sql.includes('"quote_recipients"'));
+    queueDetailReads();
+    await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
+    for (const action of ['accept', 'decline']) {
+      dbResults.length = 0;
+      dbResults.push([{ id: QUOTE_ID }], []);
+      const res = await app().request(`/quotes/${QUOTE_ID}/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      expect(res.status).toBe(403);
+    }
+
+    const [page, accept, decline] = recipientPredicates();
+    expect(page!.params).toEqual([QUOTE_ID, ORG_ID, 'c@example.test']);
+    expect(accept).toEqual(page);
+    expect(decline).toEqual(page);
+  });
+
   it('reports no successor when the lookup finds none', async () => {
     queueDetailReads();
     dbResults.push([]); // successor SELECT — nothing
@@ -430,6 +468,25 @@ describe('portal quote mutation security', () => {
 
     expect(res.status).toBe(200);
     expect(acceptQuoteMock).toHaveBeenCalledWith(expect.objectContaining({ quoteId: QUOTE_ID, signerEmail: ' Buyer@Customer.Example ' }));
+  });
+
+  // The page words the outcome (and decides whether to link the invoice) from
+  // this answer: a draft invoice is a 404 to the customer.
+  it.each([
+    ['one-time lines: the invoice went out', true],
+    ['only recurring lines: the invoice stays a draft', false],
+  ])('the accept answer says whether an invoice was issued (%s)', async (_label, invoiceIssued) => {
+    acceptQuoteMock.mockResolvedValue({ invoiceId: 'inv-1', invoiceIssued, quote: { status: 'converted' }, pax8OrderId: null });
+    dbResults.push([{ id: QUOTE_ID }]); // quote ownership lookup
+    dbResults.push([{ id: 'recipient-1' }]); // recipient authorization lookup
+    dbResults.push([]); // quote blocks
+
+    const res = await app().request(`/quotes/${QUOTE_ID}/accept`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signerName: 'Buyer' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ invoiceId: 'inv-1', invoiceIssued, status: 'converted', pax8OrderId: null });
   });
 
   it('fails closed when a same-org contact is not authorized to decline', async () => {

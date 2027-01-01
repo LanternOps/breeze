@@ -28,6 +28,20 @@ const imageParam = z.object({ id: z.string().guid(), imageId: z.string().guid() 
 const lineImageParam = z.object({ id: z.string().guid(), lineId: z.string().guid() });
 const blockFileParam = z.object({ id: z.string().guid(), blockId: z.string().guid() });
 
+/**
+ * May this portal user accept or decline this quote? Only an address the quote
+ * was sent to may. The one rule: the page's `canAccept`, accept and decline all
+ * ask it here. Status and expiry are separate questions, answered by the quote.
+ */
+async function isQuoteRecipient(quoteId: string, user: { orgId: string; email: string }): Promise<boolean> {
+  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(and(
+    eq(quoteRecipients.quoteId, quoteId),
+    eq(quoteRecipients.orgId, user.orgId),
+    eq(quoteRecipients.email, normalizeEmail(user.email)),
+  )).limit(1);
+  return recipient !== undefined;
+}
+
 // GET /quotes — list (drafts filtered; org defense-in-depth atop RLS).
 quoteRoutes.get('/quotes', async (c) => {
   const auth = c.get('portalAuth');
@@ -72,6 +86,8 @@ quoteRoutes.get('/quotes/:id', zValidator('param', idParam), async (c) => {
       .where(and(eq(quoteAcceptances.quoteId, id), eq(quoteAcceptances.orgId, auth.user.orgId)))
       .orderBy(desc(quoteAcceptances.signedAt))
       .limit(1);
+    // Lets the page offer signing only to someone the accept route will let sign.
+    const canAccept = await isQuoteRecipient(id, auth.user);
     // Beside the document: the three fields the logged-in page reads that the
     // public link has no use for. acceptedAt is the one raw column it keeps.
     return c.json({ data: {
@@ -81,6 +97,7 @@ quoteRoutes.get('/quotes/:id', zValidator('param', idParam), async (c) => {
       branding: { ...doc.branding, partnerName: doc.branding.partnerName ?? 'Proposal' },
       presentation: { theme, pageSize },
       documentLocale: doc.documentLocale,
+      canAccept,
     } });
   } catch (err) {
     if (err instanceof ContractTemplateServiceError) return c.json({ error: err.message, code: err.code }, err.status);
@@ -155,12 +172,7 @@ quoteRoutes.post('/quotes/:id/accept', zValidator('param', idParam), zValidator(
   const signerName = c.req.valid('json').signerName?.trim() || auth.user.name || auth.user.email;
   const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
   if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
-  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(and(
-    eq(quoteRecipients.quoteId, id),
-    eq(quoteRecipients.orgId, auth.user.orgId),
-    eq(quoteRecipients.email, normalizeEmail(auth.user.email)),
-  )).limit(1);
-  if (!recipient) return c.json({ error: 'You are not authorized to accept this quote', code: ERROR_CODES.ACCESS_DENIED }, 403);
+  if (!(await isQuoteRecipient(id, auth.user))) return c.json({ error: 'You are not authorized to accept this quote', code: ERROR_CODES.ACCESS_DENIED }, 403);
   try {
     // Pre-fetch the contract-block render data BEFORE the accept transaction:
     // loadContractBlockRenderData resolves the pinned template versions under a
@@ -193,7 +205,9 @@ quoteRoutes.post('/quotes/:id/accept', zValidator('param', idParam), zValidator(
     // and must never delay the accept response; both swallow their own errors.
     void autoEmailAcceptedInvoice(res);
     void notifyQuoteOutcome({ quoteId: id, outcome: 'accepted', source: 'customer', signerName });
-    return c.json({ data: { invoiceId: res.invoiceId, status: res.quote.status, pax8OrderId: res.pax8OrderId } });
+    // invoiceIssued false = only recurring lines: the invoice stays a draft, which
+    // GET /portal/invoices/:id answers 404, so the page must not link it.
+    return c.json({ data: { invoiceId: res.invoiceId, invoiceIssued: res.invoiceIssued, status: res.quote.status, pax8OrderId: res.pax8OrderId } });
   } catch (err) {
     if (err instanceof QuoteServiceError) return c.json({ error: err.message, code: err.code }, err.status);
     // loadContractBlockRenderData throws this when a contract block references a
@@ -208,12 +222,7 @@ quoteRoutes.post('/quotes/:id/decline', zValidator('param', idParam), zValidator
   const auth = c.get('portalAuth'); const { id } = c.req.valid('param'); const { reason } = c.req.valid('json');
   const [quote] = await db.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), eq(quotes.orgId, auth.user.orgId), ne(quotes.status, 'draft'))).limit(1);
   if (!quote) return c.json({ error: 'Quote not found', code: ERROR_CODES.NOT_FOUND }, 404);
-  const [recipient] = await db.select({ id: quoteRecipients.id }).from(quoteRecipients).where(and(
-    eq(quoteRecipients.quoteId, id),
-    eq(quoteRecipients.orgId, auth.user.orgId),
-    eq(quoteRecipients.email, normalizeEmail(auth.user.email)),
-  )).limit(1);
-  if (!recipient) return c.json({ error: 'You are not authorized to decline this quote', code: ERROR_CODES.ACCESS_DENIED }, 403);
+  if (!(await isQuoteRecipient(id, auth.user))) return c.json({ error: 'You are not authorized to decline this quote', code: ERROR_CODES.ACCESS_DENIED }, 403);
   // Route through declineQuoteByActor so the portal shares the same status +
   // read-time expiry (410) guards as the public/internal decline paths — an
   // inline update here previously let an authed portal user decline an

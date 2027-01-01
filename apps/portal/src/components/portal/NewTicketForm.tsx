@@ -1,5 +1,5 @@
 import { withBase } from '@/lib/basePath';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { portalApi, type PortalTicketForm, type TicketPriority } from '@/lib/api
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import TicketFormFields from './TicketFormFields';
-import { BTN_PRIMARY, BTN_SECONDARY, INPUT } from './ui';
+import { BTN_PRIMARY, BTN_SECONDARY, INPUT, Notice } from './ui';
 
 const ticketSchema = z.object({
   subject: z.string().min(5, 'Title must be at least 5 characters'),
@@ -22,6 +22,72 @@ const ticketSchema = z.object({
 type TicketFormData = z.infer<typeof ticketSchema>;
 
 const inputCls = INPUT;
+
+/**
+ * An unsent request, kept in this tab's sessionStorage so that it survives an
+ * expired session: the API's 401 sends the customer to sign in, and this form
+ * unmounts with their words in it. It belongs to one person at one company, ends
+ * a day after the last keystroke (as long as a session lasts), and is removed
+ * once sent and on Cancel. Sign-out has to remove this key too; that control
+ * lives in layouts/PortalLayout.astro.
+ */
+const DRAFT_KEY = 'portal:new-ticket-draft';
+const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const draftSchema = z.object({
+  /** The chosen intake form; null = the free-text form. */
+  formId: z.string().nullable(),
+  subject: z.string(),
+  values: z.record(z.string(), z.unknown()),
+  description: z.string(),
+  priority: z.enum(['low', 'normal', 'high', 'urgent']),
+  priorityTouched: z.boolean()
+});
+const storedDraftSchema = z.object({
+  userId: z.string(),
+  orgId: z.string(),
+  savedAt: z.number(),
+  draft: draftSchema
+});
+
+type Draft = z.infer<typeof draftSchema>;
+interface DraftOwner {
+  userId: string;
+  orgId: string;
+}
+
+function removeDraft(): void {
+  try {
+    sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    /* storage unavailable (private mode, disabled): nothing is kept */
+  }
+}
+
+function writeDraft(owner: DraftOwner, draft: Draft): void {
+  try {
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...owner, savedAt: Date.now(), draft }));
+  } catch {
+    /* storage unavailable or full: the draft just isn't kept */
+  }
+}
+
+/** This person's own, recent draft. Anything else found in its place is removed. */
+function readDraft(owner: DraftOwner): Draft | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const stored = storedDraftSchema.parse(JSON.parse(raw));
+    const age = Date.now() - stored.savedAt;
+    if (stored.userId === owner.userId && stored.orgId === owner.orgId && age >= 0 && age <= DRAFT_MAX_AGE_MS) {
+      return stored.draft;
+    }
+  } catch {
+    /* unreadable: treated as no draft */
+  }
+  removeDraft();
+  return null;
+}
 
 interface NewTicketFormProps {
   /** Intake forms from the page's server-side probe of /portal/tickets/forms —
@@ -52,6 +118,8 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors }
   } = useForm<TicketFormData>({
     resolver: zodResolver(ticketSchema),
@@ -59,6 +127,97 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
       priority: 'normal'
     }
   });
+
+  // What is typed right now, as a draft; '' while nothing is. Opening a request
+  // type with its defaults is not typing.
+  const legacy = watch();
+  let draft: Draft | null = null;
+  if (selectedForm) {
+    const answered = selectedForm.fields.some((f) => (formValues[f.key] ?? '') !== (f.defaultValue ?? ''));
+    if (answered || formDescription.trim()) {
+      draft = {
+        formId: selectedForm.id,
+        subject: '',
+        values: formValues,
+        description: formDescription,
+        priority: formPriority,
+        priorityTouched: formPriorityTouched
+      };
+    }
+  } else if (legacy.subject?.trim() || legacy.description?.trim()) {
+    draft = {
+      formId: null,
+      subject: legacy.subject ?? '',
+      values: {},
+      description: legacy.description ?? '',
+      priority: legacy.priority ?? 'normal',
+      priorityTouched: legacyPriorityTouched
+    };
+  }
+  const typed = draft ? JSON.stringify(draft) : '';
+  const typedRef = useRef(typed);
+  typedRef.current = typed;
+
+  const [draftOwner, setDraftOwner] = useState<DraftOwner | null>(null);
+  const [restored, setRestored] = useState(false);
+  const draftKept = useRef(false);
+  const sent = useRef(false);
+
+  const restoreDraft = (saved: Draft) => {
+    if (saved.formId === null) {
+      setShowLegacy(true);
+      setValue('subject', saved.subject);
+      setValue('description', saved.description);
+      setValue('priority', saved.priority);
+      setLegacyPriorityTouched(saved.priorityTouched);
+    } else {
+      const form = forms.find((f) => f.id === saved.formId);
+      if (!form) return; // withdrawn since
+      selectForm(form);
+      setFormValues(Object.fromEntries(form.fields.filter((f) => f.key in saved.values).map((f) => [f.key, saved.values[f.key]])));
+      setFormDescription(saved.description);
+      setFormPriority(saved.priority);
+      setFormPriorityTouched(saved.priorityTouched);
+    }
+    setRestored(true);
+  };
+
+  // Whose draft it is comes from the session itself, not from the profile cached
+  // in the browser, which can still name the person who was here before. Without
+  // an answer nothing is kept or shown.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const profile = await portalApi.getProfile({ redirectOnUnauthorized: false });
+      if (cancelled || !profile.data) return;
+      const owner = { userId: profile.data.id, orgId: profile.data.orgId };
+      const saved = readDraft(owner);
+      // The answer can be late: what was typed meanwhile wins.
+      if (saved && !typedRef.current && !sent.current) restoreDraft(saved);
+      setDraftOwner(owner);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Once per visit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!draftOwner || sent.current) return;
+    if (typed) {
+      writeDraft(draftOwner, JSON.parse(typed) as Draft);
+      draftKept.current = true;
+    } else if (draftKept.current) {
+      removeDraft();
+      draftKept.current = false;
+    }
+  }, [draftOwner, typed]);
+
+  const markSent = () => {
+    sent.current = true;
+    removeDraft();
+  };
 
   // Legacy free-text path — unchanged behaviour from before intake forms.
   const onSubmit = async (data: TicketFormData) => {
@@ -72,6 +231,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
     });
 
     if (result.data) {
+      markSent();
       await navigateTo(`/tickets/${result.data.id}`);
     } else {
       setError(result.error || 'We couldn\'t send your request. Nothing you typed was lost — try again.');
@@ -83,6 +243,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
   const selectForm = (form: PortalTicketForm) => {
     setSelectedForm(form);
     setShowLegacy(false);
+    setRestored(false);
     setError(null);
     setFormErrors({});
     setFormDescription('');
@@ -97,6 +258,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
   const backToGrid = () => {
     setSelectedForm(null);
     setShowLegacy(false);
+    setRestored(false);
     setFormValues({});
     setFormErrors({});
     setFormDescription('');
@@ -143,6 +305,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
     });
 
     if (result.data) {
+      markSent();
       await navigateTo(`/tickets/${result.data.id}`);
     } else {
       setError(result.error || 'We couldn\'t send your request. Nothing you typed was lost — try again.');
@@ -150,6 +313,12 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
 
     setIsLoading(false);
   };
+
+  const restoredNotice = restored && (
+    <Notice tone="neutral" className="mt-4" data-testid="portal-ticket-draft-restored">
+      We kept what you typed. Check it, then send your request.
+    </Notice>
+  );
 
   const showGrid = forms.length > 0 && !selectedForm && !showLegacy;
 
@@ -221,6 +390,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
             {selectedForm.description && (
               <p className="mt-1 text-sm text-muted-foreground">{selectedForm.description}</p>
             )}
+            {restoredNotice}
 
             {/* method="post" is a pre-hydration safety net: if the island fails to
                 hydrate, a native submit must never be a GET that puts what the
@@ -302,7 +472,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
               </div>
 
               <div className="flex justify-end gap-3">
-                <a href={withBase('/tickets')} className={BTN_SECONDARY}>
+                <a href={withBase('/tickets')} onClick={removeDraft} className={BTN_SECONDARY}>
                   Cancel
                 </a>
                 <button
@@ -340,6 +510,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
             <p className="mt-1 text-sm text-muted-foreground">
               Describe what you need — it goes straight to your IT team.
             </p>
+            {restoredNotice}
 
             {/* method="post" is a pre-hydration safety net: if the island fails to
                 hydrate, a native submit must never be a GET that puts what the
@@ -426,7 +597,7 @@ export function NewTicketForm({ forms }: NewTicketFormProps) {
               </div>
 
               <div className="flex justify-end gap-3">
-                <a href={withBase('/tickets')} className={BTN_SECONDARY}>
+                <a href={withBase('/tickets')} onClick={removeDraft} className={BTN_SECONDARY}>
                   Cancel
                 </a>
                 <button

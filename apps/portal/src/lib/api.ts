@@ -3,7 +3,10 @@
  * Handles all API requests for the customer portal
  */
 
+import { stripBase } from './basePath';
 import { navigateTo } from './navigation';
+import { isProtectedPath } from './protectedPaths';
+import { redirectToLoginAfter401 } from './session';
 import { ssrClientHeaders } from './ssrClient';
 // Invoice-domain enum SSOT lives in @breeze/shared (billing-enums.ts). Imported
 // into local scope for the InvoiceSummary/InvoiceDetail types below and re-exported
@@ -189,6 +192,31 @@ function clearAuth(): void {
   localStorage.removeItem('portal-auth');
 }
 
+/**
+ * A dead session in the browser: to the sign-in page, carrying the signed-in
+ * page the customer was on. The same rule the server applies, so both write one
+ * `?next=` form; the cookie is HttpOnly and the API cleared it with the 401.
+ * Any other page goes to the plain sign-in page: its address can hold a token
+ * (/invoice/<token>). A late 401 that lands on the sign-in page itself must not
+ * replace the destination that page already carries.
+ */
+function goToSignIn(): void {
+  const here = stripBase(window.location.pathname);
+  if (here === '/login') return;
+  if (!isProtectedPath(here)) {
+    void navigateTo('/login', { replace: true });
+    return;
+  }
+  redirectToLoginAfter401({
+    cookies: { delete: () => {} },
+    url: new URL(window.location.href),
+    redirect: (path) => {
+      void navigateTo(path, { replace: true });
+      return new Response(null);
+    }
+  });
+}
+
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {},
@@ -237,7 +265,7 @@ export async function apiRequest<T>(
       }
       clearAuth();
       if (typeof window !== 'undefined') {
-        void navigateTo('/login', { replace: true });
+        goToSignIn();
       }
       return {
         error: 'Session expired',
@@ -787,6 +815,20 @@ export interface QuoteDetail {
   /** Resolved document theme/pageSize (Task 12). Optional: fixtures/older
    *  payloads omit it, which must read as 'classic'. */
   presentation?: QuotePresentation;
+  /** Whether the signed-in person is one of the proposal's recipients, the only
+   *  people who may accept or decline it. Says nothing about status or expiry.
+   *  Absent on API responses that predate it, where the accept route's 403 is
+   *  the only answer. */
+  canAccept?: boolean;
+}
+
+export interface PortalQuoteAcceptResult {
+  invoiceId: string;
+  /** False when nothing was due on acceptance (only recurring lines): the
+   *  invoice is still a draft the customer cannot open. Absent on API responses
+   *  that predate it. */
+  invoiceIssued?: boolean;
+  status: string;
 }
 
 export interface PublicAgreementDetail {
@@ -1517,8 +1559,8 @@ export const portalApi = {
     id: string,
     signerName?: string,
     config: ApiRequestConfig = {}
-  ): Promise<ApiResponse<{ data: { invoiceId: string; status: string } }>> => {
-    return apiPost<{ data: { invoiceId: string; status: string } }>(
+  ): Promise<ApiResponse<{ data: PortalQuoteAcceptResult }>> => {
+    return apiPost<{ data: PortalQuoteAcceptResult }>(
       `/portal/quotes/${id}/accept`,
       signerName ? { signerName } : {},
       config
