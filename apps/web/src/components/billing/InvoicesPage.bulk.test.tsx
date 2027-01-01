@@ -143,12 +143,12 @@ describe('InvoicesPage bulk actions', () => {
     };
     const click = (id: string) => fireEvent.click(screen.getByTestId(id));
     const sent = () => JSON.parse(posts().at(-1)![1].body);
-    const issued = (over: object = {}) => async () => json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {}, leftOutForHours: [], hoursChangedWhileIssuing: [], ...over } });
+    const issued = (over: object = {}) => async () => json({ data: { total: 1, succeeded: 1, skipped: 0, failed: 0, skippedReasons: {}, leftOutForHours: [], notIssued: [], ...over } });
     const line = (lineId: string) => ({
       lineId, timeEntryId: `t-${lineId}`, description: `Work ${lineId}`, workDate: null,
       lineQuantity: '2.00', lineTotal: '200.00', entryQuantity: '1.50', entryTotal: '150.00',
     });
-    const shownHours = (lineId: string) => ({ lineId, lineQuantity: '2.00', entryQuantity: '1.50' });
+    const shownHours = (lineId: string) => ({ lineId, lineQuantity: '2.00', lineTotal: '200.00', entryQuantity: '1.50', entryTotal: '150.00' });
     const corrected = (...drafts: Array<[string, string[]]>) => {
       hoursAnswer = async () => json({ data: drafts.map(([invoiceId, lines]) => ({ invoiceId, lines: lines.map(line) })) });
     };
@@ -194,7 +194,7 @@ describe('InvoicesPage bulk actions', () => {
       expect(confirmButton()).not.toHaveAttribute('aria-disabled', 'true');
     });
 
-    it('sends the answer of each draft with the hours that were shown', async () => {
+    it('sends the answer of each draft with the hours and amounts that were shown', async () => {
       corrected([I1, ['a', 'b']], [I2, ['c']]);
       await open();
       await screen.findByTestId('invoices-bulk-issue-hours');
@@ -235,19 +235,26 @@ describe('InvoicesPage bulk actions', () => {
       ['a refusal', async () => json({ error: 'x' }, 500)],
       ['a lost connection', async () => { throw new TypeError('offline'); }],
       ['an answer without a list', async () => json({})],
-    ])('says that the hours could not be checked after %s, and offers Retry', async (_what, failed) => {
+    ])('says that the hours could not be checked after %s, and cannot issue until Retry could', async (_what, failed) => {
       hoursAnswer = failed as () => Promise<Response>;
-      await ask();
-      expect(screen.getByTestId('invoices-bulk-issue-hours-failed')).toHaveTextContent('Could not check whether time entries changed');
+      await open();
+      const notice = await screen.findByTestId('invoices-bulk-issue-hours-failed');
+      expect(notice).toHaveTextContent('Could not check whether time entries changed');
+      expect(notice).not.toHaveTextContent(/can issue now/i);
+      expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(confirmButton());
+      expect(posts()).toHaveLength(0);
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
       corrected([I1, ['a']]);
       click('invoices-bulk-issue-hours-retry');
       expect(await screen.findByTestId(`invoices-bulk-issue-hours-${I1}`)).toBeInTheDocument();
       expect(screen.queryByTestId('invoices-bulk-issue-hours-failed')).toBeNull();
+      expect(confirmButton()).not.toHaveAttribute('aria-disabled', 'true');
     });
 
     it('asks again for the drafts that the server left out, by name', async () => {
       await ask();
-      answer(issued({ total: 2, skipped: 1, leftOutForHours: [I1] }));
+      answer(issued({ total: 2, skipped: 1, leftOutForHours: [I1], notIssued: [I1] }));
       corrected([I1, ['a']]);
       fireEvent.click(confirmButton());
       expect(await screen.findByTestId(`invoices-bulk-issue-hours-${I1}`)).toBeInTheDocument();
@@ -256,13 +263,17 @@ describe('InvoicesPage bulk actions', () => {
       expect(screen.getByTestId(`invoices-table-select-${I1}`)).toBeChecked();
     });
 
-    it('says which invoices were issued with hours that changed in that moment', async () => {
+    it('names the invoices that were refused, and keeps exactly those ticked', async () => {
       await ask();
-      answer(issued({ total: 2, succeeded: 2, hoursChangedWhileIssuing: [I1] }));
+      answer(issued({ total: 2, skipped: 1, skippedReasons: { NO_VISIBLE_LINES: 1 }, notIssued: [I2] }));
       fireEvent.click(confirmButton());
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'warning', message: expect.stringMatching(/hours changed while these invoices were being issued.*11111111/i),
+        type: 'warning', message: expect.stringMatching(/not issued: .*22222222/i),
       })));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('11111111') }));
+      await waitFor(() => expect(screen.getByTestId(`invoices-table-select-${I1}`)).not.toBeChecked());
+      expect(screen.getByTestId(`invoices-table-select-${I2}`)).toBeChecked();
+      expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
     });
 
     it('says which drafts took the timesheet hours over but could not be issued', async () => {
@@ -270,11 +281,15 @@ describe('InvoicesPage bulk actions', () => {
       await open();
       await screen.findByTestId('invoices-bulk-issue-hours');
       click(`invoices-bulk-issue-take-${I1}`);
-      answer(issued({ total: 2, skipped: 1, hoursTakenNotIssued: [I1] }));
+      answer(issued({ total: 2, skipped: 1, hoursTakenNotIssued: [I1], notIssued: [I1] }));
       fireEvent.click(confirmButton());
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
         type: 'warning', message: expect.stringMatching(/bill the hours of the timesheet, but could not be issued.*11111111/i),
       })));
+      // Named once, and still ticked.
+      expect(showToast.mock.calls.filter(([toast]) => String(toast.message).includes('11111111'))).toHaveLength(1);
+      await waitFor(() => expect(screen.getByTestId(`invoices-table-select-${I2}`)).not.toBeChecked());
+      expect(screen.getByTestId(`invoices-table-select-${I1}`)).toBeChecked();
     });
 
     it('names the invoices also when another organization came into view before the answer', async () => {
@@ -284,9 +299,9 @@ describe('InvoicesPage bulk actions', () => {
       fireEvent.click(confirmButton());
       await waitFor(() => expect(posts()).toHaveLength(1));
       act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
-      const reply = await issued({ total: 2, leftOutForHours: [I1], hoursChangedWhileIssuing: [I2] })();
+      const reply = await issued({ total: 2, leftOutForHours: [I1], notIssued: [I1, I2] })();
       await act(async () => late(reply));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/hours changed while.*22222222/i) })));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/not issued: .*22222222/i) })));
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/left out and not issued.*11111111/i) }));
       expect(screen.queryByTestId('invoices-bulk-issue-question')).toBeNull();
       act(() => useOrgStore.setState({ currentOrgId: null }));

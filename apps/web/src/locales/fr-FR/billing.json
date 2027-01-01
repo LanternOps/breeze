@@ -2541,6 +2541,7 @@
       "message_one": "{{count}} facture est sélectionnée. Un brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, il peut seulement être annulé. La facture n'est pas envoyée par e-mail, mais un client en paiement automatique reçoit l'avis du prélèvement à venir. Une facture qui n'est pas un brouillon ou qui ne peut pas être émise est ignorée.",
       "message_other": "{{count}} factures sont sélectionnées. Chaque brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, elles peuvent seulement être annulées. Les factures ne sont pas envoyées par e-mail, mais les clients en paiement automatique reçoivent l'avis du prélèvement à venir. Les factures qui ne sont pas des brouillons ou qui ne peuvent pas être émises sont ignorées.",
       "confirm": "Émettre les factures",
+      "notIssuedNamed": "Non émises : {{names}}",
       "hours": {
         "title_one": "Les heures de {{count}} brouillon ont été corrigées depuis sa création",
         "title_other": "Les heures de {{count}} brouillons ont été corrigées depuis leur création",
@@ -2552,8 +2553,7 @@
         "checking": "Vérification des saisies de temps modifiées depuis la création de ces brouillons…",
         "leftOut_one": "{{count}} brouillon est laissé de côté et n'est pas émis.",
         "leftOut_other": "{{count}} brouillons sont laissés de côté et ne sont pas émis.",
-        "notChecked": "Impossible de vérifier si des saisies de temps ont changé depuis la création de ces brouillons. Vous pouvez émettre maintenant : les brouillons aux heures corrigées sont laissés de côté, puis nommés.",
-        "changedWhileIssuing": "Les heures ont changé pendant l'émission de ces factures. Elles facturent les heures d'avant le changement : {{names}}",
+        "notChecked": "Impossible de vérifier si des saisies de temps ont changé depuis la création de ces brouillons. Rien ne peut être émis avant cette vérification.",
         "takenNotIssued": "Ces brouillons facturent maintenant les heures de la feuille de temps, mais n'ont pas pu être émis : {{names}}",
         "leftOutNamed": "Laissés de côté et non émis, car les heures ont été corrigées : {{names}}"
       }
@@ -2606,7 +2606,7 @@
     },
     "filters": {
       "searchPlaceholder": "Rechercher par numéro ou org.",
-      "issuedNotEmailed": "Émise, non envoyée par e-mail"
+      "issuedNotSent": "Émise, non envoyée"
     },
     "newInvoice": "Nouvelle facture",
     "stats": {
@@ -3201,6 +3201,7 @@
     "invalidAttestation": "Cochez les deux déclarations, ou aucune.",
     "listUnread": "La liste n'a pas pu être lue.",
     "listStale": "La liste n'a pas pu être relue. Les statuts ci-dessous sont peut-être obsolètes.",
+    "sendUnknown": "Aucune réponse n'est arrivée ; on ne sait donc pas si la demande a été envoyée à {{names}}. Vérifiez le statut dans la liste avant de la renvoyer.",
     "sendNowConfirm": {
       "title": "Envoyer les demandes maintenant ?",
       "message_one": "{{count}} organisation recevra un e-mail lui demandant le paiement automatique :",

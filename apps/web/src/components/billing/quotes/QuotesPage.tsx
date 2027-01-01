@@ -103,7 +103,6 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(QUOTE_FILTER_STATUSES) }), [hashPrefix]);
   const supports = useMemo(() => oneStatusOnly(QUOTE_FILTER_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
-  const showStatus = (status: string) => filterState.replace(statusAlone(status));
 
   const pages = useCursorPages<Quote, QuoteQuery>(readQuotes, scope);
   const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<QuoteQuery> => ({
@@ -128,6 +127,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setRefreshToken((n) => n + 1);
     reloadTotals();
   }, [pages, reloadTotals]);
+  /** A figure opens its rows: both are read again, so that they are of the same moment. */
+  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'send' | 'delete', Quote>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);

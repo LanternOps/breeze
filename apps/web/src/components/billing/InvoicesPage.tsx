@@ -76,7 +76,8 @@ interface BulkAnswer {
   leftOutForHours?: string[];
   /** Still drafts, but with the hours of the timesheet: the issue after the takeover was refused. */
   hoursTakenNotIssued?: string[];
-  hoursChangedWhileIssuing?: string[];
+  /** Every one that was asked for and not issued, whatever the reason. */
+  notIssued?: string[];
 }
 
 /** What GET /invoices is asked for, apart from the page. Every choice runs on the server, over every invoice. */
@@ -155,7 +156,6 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const legacyKeys = useMemo(() => invoiceLegacyKeys(hashPrefix ? `${hashPrefix}.` : ''), [hashPrefix]);
   const supports = useMemo(() => invoiceFilterSupports(t('billingUi.listFilter.statusAndDates')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
-  const showStatus = (status: string) => filterState.replace(statusAlone(status));
 
   const pages = useCursorPages<InvoiceSummary, InvoiceQuery>(readInvoices, scope);
   const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<InvoiceQuery> => ({
@@ -180,6 +180,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setRefreshToken((n) => n + 1);
     reloadTotals();
   }, [pages, reloadTotals]);
+  /** A figure opens its rows: both are read again, so that they are of the same moment. */
+  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'issue' | 'void' | 'delete', InvoiceSummary>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);
@@ -387,16 +389,18 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     const named = (of: string[]) => of.map((id) => names.get(id) ?? id.slice(0, 8)).join(', ');
     void runBulkInvoices(
       '/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), ids, timeChanges.length > 0 ? { timeChanges } : undefined,
-      ({ leftOutForHours = [], hoursTakenNotIssued = [], hoursChangedWhileIssuing = [] }) => {
+      ({ leftOutForHours = [], hoursTakenNotIssued = [], notIssued = [] }) => {
         const say = (message: string) => showToast({ type: 'warning', message });
-        if (hoursChangedWhileIssuing.length > 0) say(t('invoicesPage.bulkIssue.hours.changedWhileIssuing', { names: named(hoursChangedWhileIssuing) }));
+        const refused = notIssued.filter((id) => !leftOutForHours.includes(id) && !hoursTakenNotIssued.includes(id));
+        if (refused.length > 0) say(t('invoicesPage.bulkIssue.notIssuedNamed', { names: named(refused) }));
         if (hoursTakenNotIssued.length > 0) say(t('invoicesPage.bulkIssue.hours.takenNotIssued', { names: named(hoursTakenNotIssued) }));
         if (leftOutForHours.length > 0) {
           // Hours that nobody was asked about: these are still drafts, and are named in a new question.
           if (scopeNow.current === scope) ask('issue', leftOutForHours);
           else say(t('invoicesPage.bulkIssue.hours.leftOutNamed', { names: named(leftOutForHours) }));
         }
-        return leftOutForHours;
+        // These stay ticked, so that they can be opened, mended and issued again.
+        return [...leftOutForHours, ...hoursTakenNotIssued, ...refused];
       },
     );
   };

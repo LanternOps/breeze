@@ -88,7 +88,7 @@ describe('invoice bulk routes', () => {
     (issueInvoice as any).mockResolvedValue({ id: A, orgId: ORG });
     const res = await post('/bulk-issue', { ids: [A] });
     expect((await res.json()).data).toMatchObject({ succeeded: 1 });
-    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything());
+    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { timeChanges: { kept: [], taken: [] } });
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       orgId: ORG, action: 'invoice.issue', resourceType: 'invoice', resourceId: A,
     }));
@@ -113,7 +113,11 @@ describe('hours corrected since the draft was made', () => {
   const L1 = '44444444-4444-4444-8444-444444444444';
   const L2 = '55555555-5555-4555-8555-555555555555';
   const change = (lineId: string, over: object = {}) => ({ lineId, timeEntryId: `t-${lineId}`, description: 'Toner', workDate: null, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
-  const seen = (lineId: string, over: object = {}) => ({ lineId, lineQuantity: '1.50', entryQuantity: '2.00', ...over });
+  const seen = (lineId: string, over: object = {}) => ({ lineId, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
+  const refuses = (...ids: string[]) => vi.mocked(issueInvoice).mockImplementation(async (id: string) => {
+    if (ids.includes(id)) throw new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED');
+    return { id, orgId: ORG } as never;
+  });
   const changesOf = (map: Record<string, object[]>) => vi.mocked(getInvoiceTimeChanges).mockImplementation(async (id: string) => (map[id] ?? []) as never);
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,17 +128,17 @@ describe('hours corrected since the draft was made', () => {
   });
 
   it('issues the other drafts, and leaves out and names the one nobody answered for', async () => {
-    changesOf({ [A]: [change(L1)] });
+    refuses(A);
     const { data } = await (await post('/bulk-issue', { ids: [A, B] })).json();
-    expect(data).toMatchObject({ succeeded: 1, skipped: 1, skippedReasons: { TIME_ENTRY_CHANGED: 1 }, leftOutForHours: [A], hoursChangedWhileIssuing: [] });
-    expect(vi.mocked(issueInvoice).mock.calls.map(([id]) => id)).toEqual([B]);
+    expect(data).toEqual({ total: 2, succeeded: 1, skipped: 1, failed: 0, skippedReasons: { TIME_ENTRY_CHANGED: 1 }, leftOutForHours: [A], notIssued: [A], hoursTakenNotIssued: [] });
+    // Without an answer the issue expects that nothing differs, and looks for itself under its lock.
+    expect(vi.mocked(issueInvoice).mock.calls.map(([id, , opts]) => [id, opts])).toEqual([A, B].map((id) => [id, { timeChanges: { kept: [], taken: [] } }]));
   });
 
-  it('issues with the hours of the invoice when that was the answer', async () => {
-    changesOf({ [A]: [change(L1)] });
-    vi.mocked(issueInvoice).mockResolvedValue({ id: A, orgId: ORG, timeEntryChanges: [change(L1)] } as never);
+  it('issues with the hours and the amounts of the invoice when that was the answer', async () => {
     const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).json();
-    expect(data).toMatchObject({ succeeded: 1, leftOutForHours: [], hoursChangedWhileIssuing: [] });
+    expect(data).toMatchObject({ succeeded: 1, leftOutForHours: [], notIssued: [] });
+    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { timeChanges: { kept: [seen(L1)], taken: [] } });
     expect(takeOverTimeHours).not.toHaveBeenCalled();
   });
 
@@ -146,24 +150,25 @@ describe('hours corrected since the draft was made', () => {
     expect(takeOverTimeHours).toHaveBeenCalledWith(A, [seen(L1)], expect.anything());
     expect(vi.mocked(takeOverTimeHours).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(issueInvoice).mock.invocationCallOrder[0]!);
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'invoice.time_lines.hours_taken_over', resourceId: A }));
+    expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { timeChanges: { kept: [seen(L2)], taken: [seen(L1)] } });
   });
 
   it.each([
+    ['the price of the line changed', [change(L1, { lineTotal: '165.00', entryTotal: '220.00' })]],
     ['the timesheet says something else by now', [change(L1, { entryQuantity: '2.50' })]],
     ['the line of the draft was edited meanwhile', [change(L1, { lineQuantity: '3.00' })]],
     ['another line differs by now', [change(L1), change(L2)]],
     ['the line no longer differs, so the draft may bill other hours than those that were kept', []],
-  ])('leaves a draft out when %s', async (_what, now) => {
+  ])('takes no hours over and leaves the draft out when %s', async (_what, now) => {
     changesOf({ [A]: now });
-    for (const answer of [{ keep: [seen(L1)] }, { take: [seen(L1)] }]) {
-      const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, ...answer }] })).json();
-      expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A] });
-    }
+    const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).json();
+    expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A], notIssued: [A] });
     expect(takeOverTimeHours).not.toHaveBeenCalled();
     expect(issueInvoice).not.toHaveBeenCalled();
   });
 
   it('a line to take over whose entry says what the invoice says again: left out, not issued', async () => {
+    changesOf({ [A]: [change(L1)] });
     vi.mocked(takeOverTimeHours).mockRejectedValue(new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED'));
     const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, take: [seen(L1)] }] })).json();
     expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A] });
@@ -179,16 +184,27 @@ describe('hours corrected since the draft was made', () => {
     expect(vi.mocked(writeRouteAudit).mock.calls.map(([, entry]) => entry.action)).toEqual(['invoice.time_lines.hours_taken_over']);
   });
 
-  it('names an invoice issued with other hours than those that were kept', async () => {
-    changesOf({ [A]: [change(L1)] });
+  it('a correction in the moment of the issue leaves the draft out; nothing is issued with changed hours', async () => {
+    refuses(A);
     const { data } = await (await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [seen(L1)] }] })).json();
-    expect(data).toMatchObject({ succeeded: 1, hoursChangedWhileIssuing: [A] });
+    expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A], notIssued: [A] });
+    expect(data).not.toHaveProperty('hoursChangedWhileIssuing');
+    expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 
-  it('names an invoice whose hours were corrected in the moment it was issued', async () => {
-    vi.mocked(issueInvoice).mockResolvedValue({ id: A, orgId: ORG, timeEntryChanges: [change(L1)] } as never);
-    const { data } = await (await post('/bulk-issue', { ids: [A] })).json();
-    expect(data).toMatchObject({ succeeded: 1, hoursChangedWhileIssuing: [A] });
+  it('names every invoice that was not issued, whatever the reason', async () => {
+    vi.mocked(issueInvoice).mockImplementation(async (id: string) => {
+      if (id === A) throw new InvoiceServiceError('not a draft', 409, 'NOT_A_DRAFT');
+      if (id === ORG) throw new Error('boom');
+      return { id, orgId: ORG } as never;
+    });
+    const { data } = await (await post('/bulk-issue', { ids: [A, B, ORG] })).json();
+    expect(data).toMatchObject({ succeeded: 1, skipped: 1, failed: 1, leftOutForHours: [], notIssued: [A, ORG] });
+  });
+
+  it('an answer without the amounts that were shown is refused', async () => {
+    const { lineTotal: _l, entryTotal: _e, ...hoursOnly } = seen(L1);
+    expect((await post('/bulk-issue', { ids: [A], timeChanges: [{ invoiceId: A, keep: [hoursOnly] }] })).status).toBe(400);
   });
 
   it('taking hours over needs the permission to edit invoices, and then nothing is issued', async () => {

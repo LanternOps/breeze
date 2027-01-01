@@ -2541,6 +2541,7 @@
       "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach kann er nur noch storniert werden. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Eine Rechnung, die kein Entwurf ist oder nicht ausgestellt werden kann, wird übersprungen.",
       "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach können sie nur noch storniert werden. Die Rechnungen werden dabei nicht per E-Mail gesendet; Kunden mit automatischer Zahlung erhalten aber die Ankündigung der Abbuchung. Rechnungen, die keine Entwürfe sind oder nicht ausgestellt werden können, werden übersprungen.",
       "confirm": "Rechnungen ausstellen",
+      "notIssuedNamed": "Nicht ausgestellt: {{names}}",
       "hours": {
         "title_one": "Die Stunden von {{count}} Entwurf wurden seit der Erstellung korrigiert",
         "title_other": "Die Stunden von {{count}} Entwürfen wurden seit der Erstellung korrigiert",
@@ -2552,8 +2553,7 @@
         "checking": "Es wird geprüft, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden …",
         "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
         "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
-        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Sie können trotzdem ausstellen: Entwürfe mit korrigierten Stunden werden ausgelassen und danach genannt.",
-        "changedWhileIssuing": "Die Stunden haben sich geändert, während diese Rechnungen ausgestellt wurden. Sie berechnen die Stunden von vor der Änderung: {{names}}",
+        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
         "takenNotIssued": "Diese Entwürfe berechnen jetzt die Stunden der Zeiterfassung, konnten aber nicht ausgestellt werden: {{names}}",
         "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil die Stunden korrigiert wurden: {{names}}"
       }
@@ -2606,7 +2606,7 @@
     },
     "filters": {
       "searchPlaceholder": "Nach Nummer oder Organisation suchen",
-      "issuedNotEmailed": "Ausgestellt, nicht per E-Mail gesendet"
+      "issuedNotSent": "Ausgestellt, nicht gesendet"
     },
     "newInvoice": "Neue Rechnung",
     "stats": {
@@ -3201,6 +3201,7 @@
     "invalidAttestation": "Bestätigen Sie beide Aussagen oder keine.",
     "listUnread": "Die Liste konnte nicht gelesen werden.",
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
+    "sendUnknown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Anfrage an {{names}} gesendet wurde. Prüfen Sie den Status in der Liste, bevor Sie erneut senden.",
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
       "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",

@@ -2541,6 +2541,7 @@
       "message_one": "{{count}} fatura está selecionada. Um rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só pode ser anulado. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Uma fatura que não é rascunho ou que não pode ser emitida é ignorada.",
       "message_other": "{{count}} faturas estão selecionadas. Cada rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só podem ser anuladas. Isso não envia as faturas por e-mail, mas clientes com pagamento automático recebem o aviso da próxima cobrança. Faturas que não são rascunhos ou que não podem ser emitidas são ignoradas.",
       "confirm": "Emitir faturas",
+      "notIssuedNamed": "Não emitidas: {{names}}",
       "hours": {
         "title_one": "As horas de {{count}} rascunho foram corrigidas desde a criação",
         "title_other": "As horas de {{count}} rascunhos foram corrigidas desde a criação",
@@ -2552,8 +2553,7 @@
         "checking": "Verificando se apontamentos de tempo mudaram desde a criação destes rascunhos…",
         "leftOut_one": "{{count}} rascunho fica de fora e não é emitido.",
         "leftOut_other": "{{count}} rascunhos ficam de fora e não são emitidos.",
-        "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação destes rascunhos. Você pode emitir agora: rascunhos com horas corrigidas ficam de fora e são informados depois.",
-        "changedWhileIssuing": "As horas mudaram enquanto estas faturas eram emitidas. Elas faturam as horas de antes da mudança: {{names}}",
+        "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação destes rascunhos. Nada pode ser emitido antes dessa verificação.",
         "takenNotIssued": "Estes rascunhos agora faturam as horas da folha de horas, mas não puderam ser emitidos: {{names}}",
         "leftOutNamed": "Deixados de fora e não emitidos, porque as horas foram corrigidas: {{names}}"
       }
@@ -2606,7 +2606,7 @@
     },
     "filters": {
       "searchPlaceholder": "Buscar número ou organização",
-      "issuedNotEmailed": "Emitida, não enviada por e-mail"
+      "issuedNotSent": "Emitida, não enviada"
     },
     "newInvoice": "Nova fatura",
     "stats": {
@@ -3201,6 +3201,7 @@
     "invalidAttestation": "Marque as duas declarações ou nenhuma.",
     "listUnread": "Não foi possível ler a lista.",
     "listStale": "Não foi possível ler a lista novamente. Os status abaixo podem estar desatualizados.",
+    "sendUnknown": "Nenhuma resposta chegou, então não se sabe se a solicitação foi enviada a {{names}}. Confira o status na lista antes de enviar novamente.",
     "sendNowConfirm": {
       "title": "Enviar as solicitações agora?",
       "message_one": "{{count}} organização receberá um e-mail que solicita o pagamento automático:",

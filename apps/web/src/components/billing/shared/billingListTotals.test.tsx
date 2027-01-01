@@ -79,6 +79,13 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, opens, 
     await waitFor(() => expect(lists().at(-1)).not.toContain('search='));
     expect(lists().at(-1)).toContain(`status=${opens}`);
     expect(screen.getByTestId(`${name}-search`)).toHaveValue('');
+    // Figures and rows are of the same moment: each press read both once.
+    await waitFor(() => expect(totalsCalls()).toHaveLength(3));
+    expect(lists().filter((u) => u.includes(`status=${opens}`) && !u.includes('search='))).toHaveLength(2);
+    // Pressed once more, with its rows already open: both are read again.
+    fireEvent.click(screen.getByTestId(card));
+    await waitFor(() => expect(lists().filter((u) => u.includes(`status=${opens}`) && !u.includes('search='))).toHaveLength(3));
+    expect(totalsCalls()).toHaveLength(4);
     page.unmount();
     window.location.hash = `#status=${opens}`;
     fetchWithAuth.mockClear();

@@ -12,7 +12,7 @@ export interface InvoiceFilterParams { status?: string; from?: string; to?: stri
 
 export const invoiceStatusLabel = (t: TFunction<'billing'>, status: string): string => t(/* i18n-dynamic */ `billing:invoice.status.${status}`);
 
-/** The state as the list names it: "Sent" only once it went out; issued without an email it is "Issued". */
+/** The state as the list names it: "Sent" once sending was started (`sentAt`), also when no email could go out; before that "Issued". */
 export const invoiceStateLabel = (t: TFunction<'billing'>, invoice: { status: string; sentAt?: string | null }): string => (
   invoice.status === 'sent' && !invoice.sentAt ? t('billing:invoice.status.issued') : invoiceStatusLabel(t, invoice.status)
 );
@@ -29,7 +29,7 @@ export const INVOICE_FILTER_STATUSES: readonly string[] = [...INVOICE_STATUSES, 
 
 const filterStatusLabel = (t: TFunction<'billing'>, status: string): string => {
   if (status === 'open') return t('billing:invoicesPage.stats.outstanding');
-  return status === 'issued_not_emailed' ? t('billing:invoicesPage.filters.issuedNotEmailed') : invoiceStatusLabel(t, status);
+  return status === 'issued_not_emailed' ? t('billing:invoicesPage.filters.issuedNotSent') : invoiceStatusLabel(t, status);
 };
 
 export function invoiceFilterFields(t: TFunction<'billing'>): FilterFieldDefinition[] {
@@ -42,7 +42,7 @@ export function invoiceFilterFields(t: TFunction<'billing'>): FilterFieldDefinit
   ];
 }
 
-/** "Sent" shows the rows that say so: the server stores an invoice issued without an email as `sent` too. */
+/** "Sent" shows the rows that say so: the server stores an invoice issued and not sent as `sent` too. */
 const statusParam = (status: string): string => (status === 'sent' ? 'issued_emailed' : status);
 
 /** The parameters one condition stands for; null when the endpoint has none for it. */
