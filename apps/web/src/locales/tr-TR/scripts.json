@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Bu çalıştırma, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir. İptal etmesi için tam yetkili bir iş ortağı yöneticisinden isteyin veya bunun yerine kendi cihazlarınızdaki tek tek yürütmeleri durdurun.",
       "confirmCancelRunTitle": "Bu çalıştırma iptal edilsin mi?",
       "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası yürütmesini durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
+      "cancelRunDone": "Çalıştırma iptal edildi.",
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
-      "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
       "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "İşi sil",
       "message": "“{{name}}” silinsin mi? Bu işlem geri alınamaz."
+    },
+    "runDialog": {
+      "title": "İşi çalıştır",
+      "message": "“{{name}}” şimdi çalıştırılsın mı? İş hemen başlar.",
+      "confirm": "Şimdi çalıştır",
+      "groups": "Cihaz grupları: {{names}}",
+      "filter": "Filtresiyle eşleşen cihazlar",
+      "conditions_one": "{{count}} koşuluyla eşleşen cihazlar",
+      "conditions_other": "{{count}} koşuluyla eşleşen cihazlar",
+      "unknownTarget": "Bu işte kayıtlı hedef"
     },
     "tabs": {
       "ariaLabel": "İş türleri",

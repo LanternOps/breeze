@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Esta execução se aplica a todas as organizações da sua conta de parceiro. Peça a um administrador de parceiro completo para cancelá-la, ou interrompa execuções individuais nos seus próprios dispositivos.",
       "confirmCancelRunTitle": "Cancelar esta execução?",
       "confirmCancelRunMessage": "O Breeze interromperá cada execução de script que esta execução ainda estiver aguardando. Ações já em andamento podem terminar antes de poderem ser interrompidas.",
+      "cancelRunDone": "Execução cancelada.",
       "uncancellableActions_one": "{{count}} ação não pôde ser interrompida e pode continuar em execução por conta própria.",
       "uncancellableActions_other": "{{count}} ações não puderam ser interrompidas e podem continuar em execução por conta própria.",
-      "cancelRunSuccess_one": "Cancelado — {{count}} execução interrompida.",
-      "cancelRunSuccess_other": "Cancelado — {{count}} execuções interrompidas.",
       "loadMore": "Carregar mais"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Excluir job",
       "message": "Excluir “{{name}}”? Esta ação não pode ser desfeita."
+    },
+    "runDialog": {
+      "title": "Executar job",
+      "message": "Executar “{{name}}” agora? O job começa imediatamente.",
+      "confirm": "Executar agora",
+      "groups": "Grupos de dispositivos: {{names}}",
+      "filter": "Dispositivos que correspondem ao filtro",
+      "conditions_one": "Os dispositivos que atendem à sua {{count}} condição",
+      "conditions_other": "Os dispositivos que atendem às suas {{count}} condições",
+      "unknownTarget": "O destino salvo neste job"
     },
     "tabs": {
       "ariaLabel": "Tipos de job",

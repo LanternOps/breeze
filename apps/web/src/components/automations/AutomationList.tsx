@@ -12,6 +12,7 @@ import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
 import { OrgName, useOrgName } from '../scripts/ScriptScope';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter';
+import type { JobTarget } from './JobRunTarget';
 import { FilterSelect } from '../shared/FilterSelect';
 import { decodeListFilter, ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { useOrgStore } from '../../stores/orgStore';
@@ -35,6 +36,8 @@ export type Automation = {
   };
   actions?: { type: string; runAs?: string }[];
   enabled: boolean;
+  /** What a run started now works on; null when it cannot be put into words. */
+  target?: JobTarget | null;
   lastRunAt?: string;
   createdAt: string;
   updatedAt: string;

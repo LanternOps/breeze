@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@/lib/i18n';
@@ -239,5 +239,58 @@ describe('Cancel run affordance', () => {
       />,
     );
     expect(screen.getByText(/2 cancelled/i)).toBeInTheDocument();
+  });
+});
+
+describe('what Cancel run answers, and how a cancelled run is shown', () => {
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    showToastMock.mockReset();
+  });
+  const cancel = async (answer: object) => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ success: true, uncancellableActions: [], ...answer }));
+    const user = userEvent.setup();
+    render(<AutomationRunHistory runs={[makeRun()]} isOpen onClose={() => {}} permissions={withAutomationsWrite} />);
+    await user.click(screen.getByTestId('cancel-run'));
+    await user.click(screen.getByTestId('confirm-cancel-run'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalled());
+    return showToastMock.mock.calls[0]![0].message as string;
+  };
+
+  it('stop requests on their way are said to be requested, and no "0 stopped"', async () => {
+    expect(await cancel({ executionsStopped: 0, executionsRequested: 2 })).toBe('Run cancelled. Stop requested for 2 runs.');
+  });
+
+  it('tells stopped, requested, already stopping and not confirmed apart', async () => {
+    expect(await cancel({ executionsStopped: 3, executionsRequested: 1, executions: { alreadyCancelling: 2, failed: 1 } }))
+      .toBe('Run cancelled. 3 stopped. Stop requested for 1 run. 2 were already being stopped. 1 not confirmed as stopped.');
+  });
+
+  it('with nothing left to stop says only that the run is cancelled', async () => {
+    expect(await cancel({ executionsStopped: 0, executionsRequested: 0 })).toBe('Run cancelled.');
+  });
+
+  it('the status filter finds cancelled runs', async () => {
+    const user = userEvent.setup();
+    render(<AutomationRunHistory runs={[makeRun({ status: 'cancelled' }), makeRun({ id: 'run-2', status: 'success' })]} isOpen onClose={() => {}} />);
+    await user.selectOptions(screen.getByDisplayValue('All Status'), 'Cancelled');
+    expect(screen.getAllByTestId('run-status').map((chip) => chip.textContent)).toEqual(['Cancelled']);
+  });
+
+  it('a cancelled device says Cancelled, and a script that is asked to stop says that it waits for the device', async () => {
+    const user = userEvent.setup();
+    const run = makeRun({
+      status: 'cancelled',
+      deviceResults: [
+        { deviceId: 'd1', deviceName: 'PC-1', status: 'cancelled' },
+        { deviceId: 'd2', deviceName: 'PC-2', status: 'running', scriptResults: [{ executionId: 'e1', scriptId: 's1', status: 'cancelling' }] },
+      ],
+    });
+    render(<AutomationRunHistory runs={[run]} isOpen onClose={() => {}} />);
+    await user.click(screen.getByTestId('run-status'));
+    const [first, second] = screen.getAllByTestId('device-result-row');
+    expect(within(first!).getByRole('img', { name: 'Cancelled' })).toBeInTheDocument();
+    await user.click(within(second!).getByTestId('script-output-toggle'));
+    expect(within(second!).getByTestId('script-awaiting')).toHaveTextContent('Stop requested');
   });
 });

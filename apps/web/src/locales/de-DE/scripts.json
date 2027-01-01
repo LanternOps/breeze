@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Diese Ausführung gilt für alle Organisationen unter Ihrem Partnerkonto. Bitten Sie einen vollständigen Partneradministrator, sie abzubrechen, oder stoppen Sie stattdessen einzelne Ausführungen auf Ihren eigenen Geräten.",
       "confirmCancelRunTitle": "Diese Ausführung abbrechen?",
       "confirmCancelRunMessage": "Breeze stoppt jede Skriptausführung, auf die diese Ausführung noch wartet. Bereits laufende Aktionen können abgeschlossen werden, bevor sie gestoppt werden können.",
+      "cancelRunDone": "Ausführung abgebrochen.",
       "uncancellableActions_one": "{{count}} Aktion konnte nicht gestoppt werden und läuft möglicherweise weiterhin eigenständig.",
       "uncancellableActions_other": "{{count}} Aktionen konnten nicht gestoppt werden und laufen möglicherweise weiterhin eigenständig.",
-      "cancelRunSuccess_one": "Abgebrochen — {{count}} Ausführung gestoppt.",
-      "cancelRunSuccess_other": "Abgebrochen — {{count}} Ausführungen gestoppt.",
       "loadMore": "Mehr laden"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Auftrag löschen",
       "message": "„{{name}}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+    },
+    "runDialog": {
+      "title": "Auftrag ausführen",
+      "message": "„{{name}}“ jetzt ausführen? Der Auftrag startet sofort.",
+      "confirm": "Jetzt ausführen",
+      "groups": "Gerätegruppen: {{names}}",
+      "filter": "Geräte, auf die der Filter zutrifft",
+      "conditions_one": "Die Geräte, auf die die {{count}} Bedingung zutrifft",
+      "conditions_other": "Die Geräte, auf die die {{count}} Bedingungen zutreffen",
+      "unknownTarget": "Das im Auftrag gespeicherte Ziel"
     },
     "tabs": {
       "ariaLabel": "Auftragstypen",

@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Questa esecuzione si applica a tutte le organizzazioni del tuo account partner. Chiedi a un amministratore partner completo di annullarla, oppure interrompi singole esecuzioni sui tuoi dispositivi.",
       "confirmCancelRunTitle": "Annullare questa esecuzione?",
       "confirmCancelRunMessage": "Breeze interromperà ogni esecuzione di script che questa esecuzione sta ancora attendendo. Le azioni già in corso potrebbero terminare prima di poter essere interrotte.",
+      "cancelRunDone": "Esecuzione annullata.",
       "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
       "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
-      "cancelRunSuccess_one": "Annullato — {{count}} esecuzione interrotta.",
-      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte.",
       "loadMore": "Carica altro"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Elimina attività",
       "message": "Eliminare “{{name}}”? Questa azione non può essere annullata."
+    },
+    "runDialog": {
+      "title": "Esegui attività",
+      "message": "Eseguire “{{name}}” ora? L’attività parte subito.",
+      "confirm": "Esegui ora",
+      "groups": "Gruppi di dispositivi: {{names}}",
+      "filter": "Dispositivi che corrispondono al filtro",
+      "conditions_one": "I dispositivi che soddisfano la sua {{count}} condizione",
+      "conditions_other": "I dispositivi che soddisfano le sue {{count}} condizioni",
+      "unknownTarget": "La destinazione salvata in questa attività"
     },
     "tabs": {
       "ariaLabel": "Tipi di attività",

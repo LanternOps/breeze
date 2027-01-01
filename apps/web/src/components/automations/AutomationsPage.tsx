@@ -1,10 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { useRememberedList } from '@/lib/listAddress';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
 import AutomationList, { JOBS_HASH_PREFIX, type Automation, type JobListRead } from './AutomationList';
 import AutomationRunHistory from './AutomationRunHistory';
+import { JobRunTarget, jobTargetOf } from './JobRunTarget';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
@@ -30,9 +33,10 @@ import { readWholeList } from '@/lib/readWholeList';
 import { wasNeverSent } from '@/lib/neverSent';
 import { ErrorState, LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { TabIntro } from '../shared/TabIntro';
+import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import { JOBS_CHANGED_EVENT } from './AutomationsTabStrip';
 
-type ModalMode = 'closed' | 'delete' | 'history' | 'run';
+type ModalMode = 'closed' | 'delete' | 'run';
 
 export const JOB_TABS = ['all', 'scheduled', 'on-demand', 'webhooks', 'event-rules'] as const;
 export type JobTab = typeof JOB_TABS[number];
@@ -120,6 +124,7 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
         runAs: asString(action.runAs),
       }))
       : [],
+    target: jobTargetOf(item.conditions, trigger),
     enabled: Boolean(item.enabled),
     conversion: toConversionSummary(item.conversion),
     lastRunAt: asString(item.lastRunAt),
@@ -172,6 +177,17 @@ function hashFor(part: string, firstPage = false): string {
   return [part, ...kept].join('&');
 }
 
+/** The list behind an address: a run history or the panel gives way to the tab it was opened from. */
+function listHash(hash: string, tab: JobTab): string {
+  const keys = hash.replace(/^#/, '').split('&').filter((key) => key.includes('='));
+  return [...(tab === 'all' ? [] : [tab]), ...keys].join('&');
+}
+
+/** Of that, what says the same in another organization. An opened job and the page number belong to the one before. */
+function orgAgnosticJobsHash(hash: string, tab: JobTab): string {
+  return writeListHash(listHash(hash, tab), { ...parseListHash(hash, { hashPrefix: JOBS_HASH_PREFIX }), page: 1, groupIds: [], cls: null }, { hashPrefix: JOBS_HASH_PREFIX, knownTabs: JOB_TABS });
+}
+
 /** Nothing came back, or a gateway answered in place of the API: the run may have started. */
 const gaveNoAnswer = (status: number, body: unknown): boolean =>
   status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
@@ -194,6 +210,7 @@ export default function AutomationsPage() {
   const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [history, setHistory] = useHashState<HistoryAddress | null>(null, (hash) => parseRunsHash(leadingPart(hash)));
   const [submitting, setSubmitting] = useState(false);
   // The jobs whose "Run now" request is open.
@@ -206,13 +223,18 @@ export default function AutomationsPage() {
     return parseRunsHash(part) || parseConvertHash(part) ? lastTab.current : JOB_TABS.find((id) => id === part);
   });
   lastTab.current = tab;
+  const tabOf = (hash: string): JobTab => {
+    const part = leadingPart(hash.replace(/^#/, ''));
+    return part ? JOB_TABS.find((id) => id === part) ?? lastTab.current : 'all';
+  };
   const switchTab = (next: JobTab) => {
     window.location.hash = hashFor(next, true);
     setTab(next);
   };
+  useRememberedList('jobs', (hash) => listHash(hash, tabOf(hash)), currentOrgId);
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticJobsHash(window.location.hash, tabOf(window.location.hash))), []);
   // #5221 W06: "Move to Flows". The panel follows `#convert-<automationId>`.
   const canWrite = can('automations', 'write');
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { enabled: flowsOn } = useFlowsGate();
   const [convertId, setConvertId] = useHashState<string | null>(null, (hash) => parseConvertHash(leadingPart(hash)));
   const [liveConversions, setLiveConversions] = useState<FlowConversionDto[]>([]);
@@ -335,6 +357,11 @@ export default function AutomationsPage() {
   const handleDelete = (automation: Automation) => {
     setSelectedAutomation(automation);
     setModalMode('delete');
+  };
+
+  const askRun = (automation: Automation) => {
+    setSelectedAutomation(automation);
+    setModalMode('run');
   };
 
   // Run / toggle / delete go through runAction so every failure is toasted
@@ -612,7 +639,7 @@ export default function AutomationsPage() {
         onReadAgain={() => void fetchAutomations()}
         onEdit={canWrite ? handleEdit : undefined}
         onDelete={canWrite ? handleDelete : undefined}
-        onRun={canWrite ? handleRun : undefined}
+        onRun={canWrite ? askRun : undefined}
         running={running}
         onToggle={canWrite ? handleToggle : undefined}
         managesPartnerWide={canManagePartnerWide !== false}
@@ -649,6 +676,26 @@ export default function AutomationsPage() {
         isLoading={submitting}
         confirmTestId="automation-delete-confirm"
       />
+
+      {modalMode === 'run' && selectedAutomation && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          onClose={handleCloseModal}
+          onConfirm={() => {
+            handleCloseModal();
+            void handleRun(selectedAutomation);
+          }}
+          title={t('automationsPage.runDialog.title')}
+          message={t('automationsPage.runDialog.message', { name: selectedAutomation.name })}
+          confirmLabel={t('automationsPage.runDialog.confirm')}
+          confirmTestId="job-run-confirm"
+          dialogTestId="job-run-dialog"
+          startOnCancel
+        >
+          <JobRunTarget target={selectedAutomation.target} orgId={selectedAutomation.orgId} />
+        </ConfirmDialog>
+      )}
 
       {/* Run History Modal */}
       {history && historyAutomation && (

@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Esta ejecución se aplica a todas las organizaciones de su cuenta de socio. Pídale a un administrador de socio completo que la cancele, o detenga ejecuciones individuales en sus propios dispositivos.",
       "confirmCancelRunTitle": "¿Cancelar esta ejecución?",
       "confirmCancelRunMessage": "Breeze detendrá cada ejecución de script que esta ejecución aún esté esperando. Las acciones ya en curso pueden finalizar antes de poder detenerse.",
+      "cancelRunDone": "Ejecución cancelada.",
       "uncancellableActions_one": "{{count}} acción no se pudo detener y puede seguir ejecutándose por su cuenta.",
       "uncancellableActions_other": "{{count}} acciones no se pudieron detener y pueden seguir ejecutándose por su cuenta.",
-      "cancelRunSuccess_one": "Cancelado: {{count}} ejecución detenida.",
-      "cancelRunSuccess_other": "Cancelado: {{count}} ejecuciones detenidas.",
       "loadMore": "Cargar más"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Eliminar trabajo",
       "message": "¿Eliminar «{{name}}»? Esta acción no se puede deshacer."
+    },
+    "runDialog": {
+      "title": "Ejecutar trabajo",
+      "message": "¿Ejecutar «{{name}}» ahora? Comienza de inmediato.",
+      "confirm": "Ejecutar ahora",
+      "groups": "Grupos de dispositivos: {{names}}",
+      "filter": "Dispositivos que coinciden con su filtro",
+      "conditions_one": "Los dispositivos que cumplen su {{count}} condición",
+      "conditions_other": "Los dispositivos que cumplen sus {{count}} condiciones",
+      "unknownTarget": "El destino guardado en este trabajo"
     },
     "tabs": {
       "ariaLabel": "Tipos de trabajo",

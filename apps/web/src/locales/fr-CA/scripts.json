@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Cette exécution s'applique à toutes les organisations de votre compte partenaire. Demandez à un administrateur partenaire complet de l'annuler, ou arrêtez plutôt des exécutions individuelles sur vos propres appareils.",
       "confirmCancelRunTitle": "Annuler cette exécution ?",
       "confirmCancelRunMessage": "Breeze arrêtera chaque exécution de script que cette exécution attend encore. Les actions déjà en cours peuvent se terminer avant de pouvoir être arrêtées.",
+      "cancelRunDone": "Exécution annulée.",
       "uncancellableActions_one": "{{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
       "uncancellableActions_other": "{{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
-      "cancelRunSuccess_one": "Annulé — {{count}} exécution arrêtée.",
-      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées.",
       "loadMore": "Charger plus"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Supprimer la tâche",
       "message": "Supprimer « {{name}} »? Cette action est irréversible."
+    },
+    "runDialog": {
+      "title": "Exécuter la tâche",
+      "message": "Exécuter « {{name}} » maintenant? La tâche démarre immédiatement.",
+      "confirm": "Exécuter maintenant",
+      "groups": "Groupes d’appareils : {{names}}",
+      "filter": "Appareils qui correspondent à son filtre",
+      "conditions_one": "Les appareils qui remplissent sa {{count}} condition",
+      "conditions_other": "Les appareils qui remplissent ses {{count}} conditions",
+      "unknownTarget": "La cible enregistrée dans cette tâche"
     },
     "tabs": {
       "ariaLabel": "Types de tâches",
