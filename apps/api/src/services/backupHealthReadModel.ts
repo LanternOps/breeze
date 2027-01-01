@@ -873,6 +873,16 @@ export async function getLargeBackupAttention(
 
 // ── attention items ────────────────────────────────────────────────────────
 
+/** `deviceId` and `deviceName` only for an endpoint that is linked to a device here; the name is the vendor's, as in the title. */
+export interface ProviderAttentionItem {
+  id: string;
+  title: string;
+  description: string;
+  severity: 'critical';
+  deviceId?: string;
+  deviceName?: string;
+}
+
 /**
  * Up to `opts.limit` critical provider rows for one org, for the dashboard's
  * attention list.
@@ -899,7 +909,7 @@ export async function getLargeBackupAttention(
 export async function getProviderAttentionItems(
   orgId: string,
   opts: { allowedDeviceIds: string[] | null; limit: number; now?: Date },
-): Promise<Array<{ id: string; title: string; description: string; severity: 'critical' }>> {
+): Promise<ProviderAttentionItem[]> {
   const conditions: Array<SQL | undefined> = [eq(backupProviderDevices.orgId, orgId)];
   if (opts.allowedDeviceIds) {
     // Site-restricted: only rows attributable to a device this caller may see.
@@ -931,6 +941,7 @@ export async function getProviderAttentionItems(
     .select({
       id: backupProviderDevices.id,
       name: backupProviderDevices.vendorDeviceName,
+      breezeDeviceId: backupProviderDevices.breezeDeviceId,
       accountType: backupProviderDevices.accountType,
       dataSources: backupProviderDevices.dataSources,
       // Partner-axis LEFT JOIN: null under an org token (D-11).
@@ -951,7 +962,7 @@ export async function getProviderAttentionItems(
     .orderBy(backupProviderDevices.id)
     .limit(BACKUP_HEALTH_SCAN_BATCH);
 
-  const items: Array<{ id: string; title: string; description: string; severity: 'critical' }> = [];
+  const items: ProviderAttentionItem[] = [];
   let afterId: string | null = null;
   for (let batch = 0; batch < BACKUP_HEALTH_MAX_BATCHES; batch += 1) {
     const rows = await readPage(afterId);
@@ -979,6 +990,7 @@ export async function getProviderAttentionItems(
         // customer, spelled the way Breeze spells it.
         description: saas ? `${customer} — ${workload} backup — ${row.status}` : `${row.name} (${customer}) — ${row.status}`,
         severity: 'critical',
+        ...(row.breezeDeviceId && !saas && { deviceId: row.breezeDeviceId, deviceName: row.name }),
       });
       if (items.length >= opts.limit) return items;
     }

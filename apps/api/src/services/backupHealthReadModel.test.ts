@@ -645,6 +645,21 @@ describe('getProviderAttentionItems', () => {
     expect(await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW })).toEqual([]);
   });
 
+  it('names the linked device, and none for an unlinked one or a cloud account', async () => {
+    const failed = (o: Record<string, unknown>) => providerRow({ status: 'failed', ...o });
+    queue([
+      failed({ name: 'LINKED', breezeDeviceId: DEVICE_1 }),
+      failed({ id: 'a', name: 'UNLINKED' }),
+      failed({ id: 'b', name: 'CLOUD', accountType: 'm365', breezeDeviceId: DEVICE_2 }),
+    ]);
+    const items = await getProviderAttentionItems(ORG_A, { allowedDeviceIds: null, limit: 20, now: NOW });
+    expect(items[0]).toMatchObject({ deviceId: DEVICE_1, deviceName: 'LINKED', title: expect.stringMatching(/^LINKED: /) });
+    for (const item of items.slice(1)) {
+      expect(item).not.toHaveProperty('deviceId');
+      expect(item).not.toHaveProperty('deviceName');
+    }
+  });
+
   it('hides unlinked rows from a site-restricted caller', async () => {
     queue([]);
     await getProviderAttentionItems(ORG_A, { allowedDeviceIds: [DEVICE_1], limit: 20, now: NOW });

@@ -86,6 +86,9 @@ type AttentionItem = {
   title: string;
   description: string;
   severity: 'warning' | 'critical';
+  /** An entry about one device: the device, and its name as the title says it. */
+  deviceId?: string;
+  deviceName?: string;
 };
 
 // #11768: one item for a destination that is failing for several devices. The
@@ -107,6 +110,7 @@ type DestinationAttentionItem = AttentionItem & {
 // web localizes it; title/description are the fallback the item shape requires.
 type LargeBackupAttentionItem = AttentionItem & {
   kind: 'large_backup_in_parts';
+  deviceId: string;
   deviceName: string;
   stalled: boolean;
 };
@@ -135,6 +139,7 @@ export function withLargeBackupAttention(
         ? 'This backup stopped making progress in parts. Review the backup and resume it when ready.'
         : 'This backup has more changes than fit in one run. Its last complete backup is more than 48 hours old.',
       severity,
+      deviceId,
       deviceName: name,
       stalled,
     };
@@ -278,6 +283,7 @@ async function loadDestinationEvidence(
 type FailingBackupAttentionItem = AttentionItem & {
   kind: 'backup_failing';
   problem: 'failed' | 'partial' | 'file_errors' | 'failures' | 'unsuccessful';
+  deviceId: string;
   deviceName: string;
   failures: number;
   reason: string | null;
@@ -380,6 +386,7 @@ async function resolveAttentionItems(
           id: `backup-failing-${deviceId}`,
           kind: 'backup_failing',
           problem: 'file_errors',
+          deviceId,
           deviceName,
           failures: 1,
           reason: fileErrors || null,
@@ -427,6 +434,7 @@ async function resolveAttentionItems(
         problem: consecutiveFailures > 1
           ? sawPartial ? 'unsuccessful' : 'failures'
           : latest.status === 'partial' ? 'partial' : 'failed',
+        deviceId,
         deviceName,
         failures: consecutiveFailures,
         reason: reason || null,
