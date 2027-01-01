@@ -225,7 +225,9 @@
     "transcriptClientLink": "Client AI retention settings",
     "transcriptAboveCeiling": "Your partner keeps technician AI conversations for at most {{days}} days.",
     "partnerTranscriptHelp": "Choose how long technician AI conversations are kept, or keep them forever. Organizations can only shorten this. Once retention enforcement is on, older conversations lose their messages, titles and tool details in the nightly run.",
-    "invalidDays": "Enter a whole number of days."
+    "invalidDays": "Enter a whole number of days.",
+    "save": "Save data policy",
+    "discard": "Discard"
   },
   "partnerServicePrincipals": {
     "title": "Service principals",
@@ -1842,7 +1844,8 @@
     "deleteExpiredCountOne_other": "Delete {{count}} expired enrollment keys of {{organization}}?",
     "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
     "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
-    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?"
+    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?",
+    "newKeyLabel": "New key, shown once"
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -5806,7 +5809,8 @@
       "expirationInvalid": "Enter a valid expiration date",
       "expirationPast": "Expiration date must be today or later",
       "rateLimitInvalid": "The rate limit must be 1 or more",
-      "scopesRequired": "Select at least one scope"
+      "scopesRequired": "Select at least one scope",
+      "rateLimitWhole": "Enter a whole number, 1 or more"
     },
     "readCustomFieldValues": "Read the custom field values of devices",
     "writeCustomFieldValues": "Change the custom field values of devices",

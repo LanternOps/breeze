@@ -206,10 +206,8 @@ describe('ApiKeyForm — expiration date (#9654)', () => {
     fillNameAndScopes();
     pickExpiry('2026-10-17');
     const input = screen.getByTestId('api-key-expires-at') as HTMLInputElement;
-    // The picker's native `min` already refuses the submit (jsdom too:
-    // rangeUnderflow) ...
+    // The picker greys the day out (`min`); the form refuses it, with its own reason (`noValidate`).
     expect(input.validity.rangeUnderflow).toBe(true);
-    // ... and validate() is the backstop when native validation is bypassed.
     fireEvent.submit(input.form!);
 
     await waitFor(() =>
@@ -307,5 +305,79 @@ describe('ApiKeyForm: the errors are in the language of the person', () => {
     expect(await screen.findByText('Der Name darf höchstens 100 Zeichen lang sein')).toBeInTheDocument();
     expect(screen.getByText('Das Ablaufdatum muss heute oder später sein')).toBeInTheDocument();
     expect(screen.queryByText(/Create API Key|Create a new API key/)).toBeNull();
+  });
+});
+
+describe('ApiKeyForm: a refused Create says what is missing', () => {
+  const create = () => fireEvent.click(screen.getByText('Create Key'));
+  const orgs = [{ id: 'org-1', name: 'Acme' }];
+
+  it('puts the focus into the first wrong field, with its reason', async () => {
+    const onSubmit = vi.fn();
+    render(<ApiKeyForm isOpen onSubmit={onSubmit} onCancel={noop} organizations={orgs} />);
+    create();
+    const name = screen.getByLabelText(/^Name/);
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription('Enter a name');
+    expect(screen.getAllByRole('alert').map((one) => one.textContent)).toEqual([
+      'Enter a name', 'Pick the organization this key belongs to', 'Select at least one scope',
+    ]);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('goes on to the next wrong field, and to the same one at every press', async () => {
+    render(<ApiKeyForm isOpen onSubmit={vi.fn()} onCancel={noop} organizations={orgs} />);
+    create();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'CI key' } });
+    expect(screen.queryByText('Enter a name')).toBeNull();
+    for (let press = 0; press < 2; press += 1) {
+      screen.getByText('Create Key').focus();
+      create();
+      const org = screen.getByTestId('api-key-org-select');
+      await waitFor(() => expect(org).toHaveFocus());
+      expect(org).toHaveAttribute('aria-invalid', 'true');
+      expect(org).toHaveAccessibleDescription('Pick the organization this key belongs to');
+    }
+    fireEvent.change(screen.getByTestId('api-key-org-select'), { target: { value: 'org-1' } });
+    create();
+    const scope = screen.getByRole('checkbox', { name: /^Devices: Read/ });
+    await waitFor(() => expect(scope).toHaveFocus());
+    expect(scope).toHaveAccessibleDescription('Select at least one scope');
+    expect(screen.getByRole('group', { name: /^Scopes/ })).toContainElement(scope);
+    fireEvent.click(scope);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(scope).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('ties the reason to the expiration and to the rate limit, whose hint stays', async () => {
+    render(<ApiKeyForm isOpen onSubmit={vi.fn()} onCancel={noop} />);
+    fillNameAndScopes();
+    fireEvent.click(screen.getByLabelText('Never expires'));
+    fireEvent.change(screen.getByLabelText(/^Rate Limit/), { target: { value: '0' } });
+    create();
+    const expires = screen.getByTestId('api-key-expires-at');
+    await waitFor(() => expect(expires).toHaveFocus());
+    expect(expires).toHaveAccessibleDescription('Pick an expiration date, or choose “Never expires”');
+    fireEvent.click(screen.getByLabelText('Never expires'));
+    create();
+    const rate = screen.getByLabelText(/^Rate Limit/);
+    await waitFor(() => expect(rate).toHaveFocus());
+    expect(rate).toHaveAttribute('aria-invalid', 'true');
+    expect(rate).toHaveAccessibleDescription(/^The rate limit must be 1 or more Optional\. Left empty/);
+  });
+
+  // The browser refused these itself before: the form now names every reason in one way.
+  it.each([['a fraction', '1.5', false], ['text that is no number', '', true]])('takes no rate limit with %s', async (_what, value, badInput) => {
+    const onSubmit = vi.fn();
+    render(<ApiKeyForm isOpen onSubmit={onSubmit} onCancel={noop} />);
+    fillNameAndScopes();
+    const rate = screen.getByLabelText(/^Rate Limit/) as HTMLInputElement;
+    if (badInput) Object.defineProperty(rate, 'validity', { configurable: true, value: { badInput: true } });
+    fireEvent.change(rate, { target: { value } });
+    create();
+    await waitFor(() => expect(rate).toHaveFocus());
+    expect(rate).toHaveAccessibleDescription(/^Enter a whole number, 1 or more/);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

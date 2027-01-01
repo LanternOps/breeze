@@ -225,7 +225,9 @@
     "transcriptClientLink": "Paramètres de conservation de l’IA client",
     "transcriptAboveCeiling": "Votre partenaire conserve les conversations de l’IA des techniciens au plus {{days}} jours.",
     "partnerTranscriptHelp": "Choisissez combien de temps les conversations de l’IA des techniciens sont conservées, ou conservez-les indéfiniment. Les organisations peuvent seulement raccourcir cette durée. Une fois l’application de la conservation activée, les conversations plus anciennes perdent leurs messages, titres et détails d’outils lors de l’exécution nocturne.",
-    "invalidDays": "Saisissez un nombre entier de jours."
+    "invalidDays": "Saisissez un nombre entier de jours.",
+    "save": "Enregistrer la politique de données",
+    "discard": "Annuler les changements"
   },
   "partnerServicePrincipals": {
     "title": "Principaux de service",
@@ -1842,7 +1844,8 @@
     "deleteExpiredCountOne_other": "Supprimer {{count}} clés d’inscription expirées de {{organization}} ?",
     "deleteExpiredCountAll": "Supprimer {{count}} clés d’inscription expirées ?",
     "deleteExpiredCountAll_one": "Supprimer {{count}} clé d’inscription expirée ?",
-    "deleteExpiredCountAll_other": "Supprimer {{count}} clés d’inscription expirées ?"
+    "deleteExpiredCountAll_other": "Supprimer {{count}} clés d’inscription expirées ?",
+    "newKeyLabel": "Nouvelle clé, affichée une seule fois"
   },
   "emailTemplates": {
     "title": "Modèles de courriel",
@@ -5806,7 +5809,8 @@
       "expirationInvalid": "Entrez une date d’expiration valide",
       "expirationPast": "La date d’expiration doit être aujourd’hui ou plus tard",
       "rateLimitInvalid": "La limite de requêtes doit être de 1 ou plus",
-      "scopesRequired": "Sélectionnez au moins un champ d’action"
+      "scopesRequired": "Sélectionnez au moins un champ d’action",
+      "rateLimitWhole": "Saisissez un nombre entier, 1 ou plus"
     },
     "readCustomFieldValues": "Lire les valeurs des champs personnalisés des appareils",
     "writeCustomFieldValues": "Modifier les valeurs des champs personnalisés des appareils",

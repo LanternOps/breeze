@@ -225,7 +225,9 @@
     "transcriptClientLink": "Configurações de retenção da IA do cliente",
     "transcriptAboveCeiling": "Seu parceiro mantém as conversas da IA dos técnicos por no máximo {{days}} dias.",
     "partnerTranscriptHelp": "Escolha por quanto tempo as conversas da IA dos técnicos são mantidas, ou mantenha-as para sempre. As organizações só podem encurtar esse período. Quando a aplicação da retenção estiver ativada, conversas mais antigas perdem mensagens, títulos e detalhes das ferramentas na execução noturna.",
-    "invalidDays": "Insira um número inteiro de dias."
+    "invalidDays": "Insira um número inteiro de dias.",
+    "save": "Salvar política de dados",
+    "discard": "Descartar"
   },
   "partnerServicePrincipals": {
     "title": "Entidades de serviço",
@@ -1842,7 +1844,8 @@
     "deleteExpiredCountOne_other": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",
     "deleteExpiredCountAll": "Excluir {{count}} chaves de registro expiradas?",
     "deleteExpiredCountAll_one": "Excluir {{count}} chave de registro expirada?",
-    "deleteExpiredCountAll_other": "Excluir {{count}} chaves de registro expiradas?"
+    "deleteExpiredCountAll_other": "Excluir {{count}} chaves de registro expiradas?",
+    "newKeyLabel": "Nova chave, exibida uma única vez"
   },
   "emailTemplates": {
     "title": "Modelos de e-mail",
@@ -5806,7 +5809,8 @@
       "expirationInvalid": "Informe uma data de expiração válida",
       "expirationPast": "A data de expiração deve ser hoje ou posterior",
       "rateLimitInvalid": "O limite de requisições deve ser 1 ou mais",
-      "scopesRequired": "Selecione pelo menos um escopo"
+      "scopesRequired": "Selecione pelo menos um escopo",
+      "rateLimitWhole": "Insira um número inteiro, 1 ou mais"
     },
     "readCustomFieldValues": "Ler os valores dos campos personalizados dos dispositivos",
     "writeCustomFieldValues": "Alterar os valores dos campos personalizados dos dispositivos",

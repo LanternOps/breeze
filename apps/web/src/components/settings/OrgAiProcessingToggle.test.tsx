@@ -48,6 +48,26 @@ describe('OrgAiProcessingToggle (spec §8, §11)', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   });
 
+  it('keeps the focus while it saves, and takes no second change meanwhile', async () => {
+    let answer!: (value: unknown) => void;
+    runAction.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const onSaved = vi.fn();
+    const { getByTestId } = render(<OrgAiProcessingToggle orgId="o1" value={false} onSaved={onSaved} />);
+    const box = getByTestId('org-ai-external-processing') as HTMLInputElement;
+    box.focus();
+    fireEvent.click(box);
+    // A disabled box gives the focus away in a browser.
+    expect(box).toBeEnabled();
+    expect(box).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(box);
+    expect(box.checked).toBe(true);
+    expect(runAction).toHaveBeenCalledTimes(1);
+    answer({});
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(box).not.toHaveAttribute('aria-disabled'));
+    expect(box).toHaveFocus();
+  });
+
   it('reverts the checkbox when the save fails, so the UI never claims a change that did not land', async () => {
     const { ActionError } = await import('@/lib/runAction');
     runAction.mockRejectedValue(new ActionError('nope', 403, 'FORBIDDEN'));

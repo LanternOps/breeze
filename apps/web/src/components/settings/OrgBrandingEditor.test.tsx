@@ -384,6 +384,7 @@ describe('OrgBrandingEditor logo (#9673)', () => {
       // The input itself cannot be seen, so its label shows where the focus is.
       expect(input.closest('label')).toHaveClass('focus-within:ring-2', 'focus-within:ring-ring');
       await waitFor(() => expect(preview()?.getAttribute('src')).toBe(DATA_URL));
+      expect(input).toHaveAccessibleDescription(/Selected: logo\.png Overrides Partner logo$/);
     } finally {
       unloadHiddenClass();
     }
