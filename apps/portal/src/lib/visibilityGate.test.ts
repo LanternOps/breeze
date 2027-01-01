@@ -6,8 +6,9 @@ import {
   PORTAL_GATED_PAGES,
   PORTAL_UNGATED_HOME,
   isPortalPageDisabled,
+  ADMIN_CONTACTS_ONLY_NOTICE,
   DISABLED_PAGE_NOTICE,
-  arrivedFromDisabledPage,
+  arrivalNotice,
   redirectToPortalHomeAfterDisabled,
   withoutDisabledPageMark,
 } from './visibilityGate';
@@ -90,7 +91,19 @@ describe('redirectToPortalHomeAfterDisabled', () => {
   it('marks the arrival, so the page it lands on can say why the customer is there', () => {
     const redirect = vi.fn((p: string) => new Response(null, { status: 302, headers: { location: p } }));
     const location = redirectToPortalHomeAfterDisabled({ redirect }).headers.get('location')!;
-    expect(arrivedFromDisabledPage(new URL(location, 'https://portal.example.com'))).toBe(true);
+    expect(arrivalNotice(new URL(location, 'https://portal.example.com'))).toBe(DISABLED_PAGE_NOTICE);
+  });
+
+  it('tells a colleague without the role who can open the trust page, not that it is switched off', () => {
+    const arriveWith = (code?: string) => {
+      const redirect = (p: string) => new Response(null, { status: 302, headers: { location: p } });
+      const location = redirectToPortalHomeAfterDisabled({ redirect }, code).headers.get('location')!;
+      return arrivalNotice(new URL(location, 'https://portal.example.com'));
+    };
+    expect(ADMIN_CONTACTS_ONLY_NOTICE).toBe("Only your company's admin contacts can open that page.");
+    expect(arriveWith('PORTAL_TRUST_EDITOR_REQUIRED')).toBe(ADMIN_CONTACTS_ONLY_NOTICE);
+    expect(arriveWith('PORTAL_TRUST_EDITING_DISABLED')).toBe(DISABLED_PAGE_NOTICE);
+    expect(arriveWith(undefined)).toBe(DISABLED_PAGE_NOTICE);
   });
 
   it('never targets a page a visibility flag can switch off', () => {
@@ -113,8 +126,18 @@ describe('the notice on arrival', () => {
   });
 
   it('shows only on a marked arrival', () => {
-    expect(arrivedFromDisabledPage(url('/quotes'))).toBe(false);
-    expect(arrivedFromDisabledPage(url('/quotes?notice=something-else'))).toBe(false);
+    expect(arrivalNotice(url(withBase('/quotes')))).toBeNull();
+    expect(arrivalNotice(url(withBase('/quotes?notice=something-else')))).toBeNull();
+    expect(arrivalNotice(url(withBase('/quotes?notice=constructor')))).toBeNull();
+  });
+
+  it('shows only on the page where the redirect ends', () => {
+    expect(arrivalNotice(url(withBase('/quotes?notice=page-off')))).toBe(DISABLED_PAGE_NOTICE);
+    expect(arrivalNotice(url(withBase('/quotes/?notice=page-off')))).toBe(DISABLED_PAGE_NOTICE);
+    for (const path of ['/invoices', '/dashboard', '/quotes/q1', '/']) {
+      expect(arrivalNotice(url(withBase(`${path}?notice=page-off`))), path).toBeNull();
+      expect(arrivalNotice(url(withBase(`${path}?notice=admin-contacts`))), path).toBeNull();
+    }
   });
 
   it('takes the mark off the address and nothing else, so a reload or a bookmark does not repeat it', () => {
