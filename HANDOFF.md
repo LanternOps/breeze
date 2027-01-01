@@ -223,3 +223,48 @@ Left to CI: the whole API unit suite, the whole web suite, the other integration
 
 https://claude.ai/code/session_013fj5MiSGrizk2TidHGy1w4
 ```
+
+## Round 2
+
+On `fix/settings-lists-from-the-server`, commit `14df223813`. No other branch was merged and no pull request was opened. This handoff branch holds the code of round 1; the code of round 2 is on the work branch only.
+
+### Per point
+
+1. **Pax8, the line about what is left out: closed.** It shows only while the rows are of the present search and filter (`rowsCurrent` of the list). It is gone from the first key of a new search until its answer, and after that search failed. I did not use `rowsSettled`: it is also false while another page or order of the same search loads, the number is right then, and the table would jump at every press on a header. Seen red: the line stood beside the new search.
+2. **The search in the list behind a setting: closed.** It is kept beside what is chosen. A save reads the list again for the same search and the box keeps the focus; the change between panel and drawer keeps it both ways. Another setting, and another count of the same setting, starts with an empty one. Seen red: after a save and after the change of width the list was read without the search. Not seen red: "another setting starts empty" was true before as well; the test guards it.
+3. **"51 of 50": closed.** After each further page the rows are compared with the newest total. When there are more rows than that, a row twice, or a row missing at the end, the list is read again from its first page. A first page is never read again for this, so it cannot go round; if it does not fit to its own total, the line is left out. Seen red: no second read, and "2 of 1".
+4. **An answer to a search without `total`: closed.** Its rows are not shown. The list says "The organizations could not be searched." with Retry. When this happens on a later page, the rows found before stay and Retry asks for that page. The sentence is new in all 8 languages. Seen red: the rows of the whole list stood as the result.
+5. **Tests: closed.**
+   - Catalog: type, SKU and cost in both directions; the answer comes in the asked order and the rows on screen stand in it. The code was right already, so I saw all six red with a deliberate fault (the page put the rows in order by name), which was taken out again.
+   - Pax8 order with a quote of another organization of the same partner: the constraints allow such a row, because the foreign key of `source_quote_id` is on the id alone. The number is null in the list, the page and the detail, for a caller who may read both organizations. The code was right already; seen red with the organization taken out of the join, which was put back.
+
+Left, as asked: the header that shows the new order over the former rows (`components/shared/list/ObjectList.tsx`).
+
+### Checks
+
+| What | Result |
+|---|---|
+| Web: `components/integrations`, `components/settings`, `components/shared`, `locales`, `lib/i18n`, and the 205 test files that read source from disk | 687 of 687 files passed; 12,726 tests passed, 1 todo |
+| Integration tests with Pax8 or catalog in the name, real database | 33 of 33 files passed; 345 tests |
+| `pnpm pre-pr` | 68 passed, 0 failed, 0 skipped |
+
+All three ran on the commit above. No reviewer ran in this round. Not verified: as in round 1, nothing was looked at in a running app and no Playwright spec was run. The new sentence in the other 7 languages was read by nobody else.
+
+Worth a look in a browser: search in the list behind a setting, then save that setting; and make the window wider and narrower across 1920 pixels with the list open.
+
+### Corrected sentences of the pull request text
+
+Under "How it works", the end of "Older server" becomes:
+
+> The setting list shows neither a total nor a search; if a search is answered by a server that does not know it, the list says that it could not be searched and offers Retry.
+
+Under "Summary", the point about the partner-setting count becomes:
+
+> - **Organizations behind a partner-setting count:** the list says "50 of 120 organizations" and can be searched by name when it has more than one page. The search stays when the setting is saved and when the list moves between panel and drawer.
+
+Under "Testing", add these rows:
+
+> | Web, last commit: integrations, settings, shared, `locales`, `lib/i18n`, and every test that reads source files | 687 of 687 files, 12,726 passed, 1 todo |
+> | Integration tests with Pax8 or catalog in the name, real database, last commit | 33 of 33 files, 345 passed |
+
+and the sentence about the review begins: "Review run, before the last commit: in-session reviewer subagent."
