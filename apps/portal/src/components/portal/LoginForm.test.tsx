@@ -126,7 +126,7 @@ describe('LoginForm: back to where the person was going', () => {
   });
 
   it('forgets a place kept for a reset once the person is signed in', async () => {
-    sessionStorage.setItem('portal-sign-in-place', '/invoices');
+    sessionStorage.setItem('portal-sign-in-place', JSON.stringify({ place: '/invoices', at: Date.now() }));
     render(<LoginForm />);
     signIn();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/', { replace: true }));

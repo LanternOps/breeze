@@ -127,7 +127,7 @@ describe('RequestAccessForm: back to where the person was going', () => {
     await fillAndSubmit('Pat', 'pat@contoso.example.com');
     await screen.findByTestId('request-access-sent');
     expect(back()).toMatch(/\/login\?next=%2Fapprovals#req-1$/);
-    expect(sessionStorage.getItem('portal-sign-in-place')).toBe('/approvals#req-1');
+    expect(JSON.parse(sessionStorage.getItem('portal-sign-in-place')!)).toEqual({ place: '/approvals#req-1', at: expect.any(Number) });
     // The place stays in the browser.
     expect(JSON.stringify(calls)).not.toContain('approvals');
   });
