@@ -2206,6 +2206,9 @@
       "tooManyRecipients": "Até {{max}} endereços.",
       "recipientRequired": "Adicione pelo menos um destinatário.",
       "noBillingContactHint": "Esta empresa ainda não tem contato de faturamento — <orgLink>adicione um</orgLink> ou digite um endereço acima.",
+      "viewLinkNote": "O e-mail inclui um link seguro para o cliente ver e baixar esta fatura — sem login.",
+      "connectPayments": "Para que os clientes também possam pagar on-line, conecte o Stripe em <integrationsLink>Configurações → Integrações</integrationsLink>.",
+      "connectPaymentsAsk": "Para que os clientes também possam pagar on-line, peça a um administrador para conectar o Stripe.",
       "payLinkNote": "O e-mail inclui um link seguro para o cliente ver, baixar e pagar esta fatura — sem login.",
       "deviceAppendixUnread": "Não foi possível ler o seu padrão. A fatura é enviada exatamente como esta caixa mostra."
     },
@@ -2522,7 +2525,21 @@
     },
     "fromContract": "Do contrato {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Lançamentos de tempo sem valor por hora",
+    "hours": "Horas: {{hours}}",
+    "setRate": "Definir valor",
+    "setRateFor": "Definir valor para {{description}}",
+    "whoCan": "Você não pode definir alguns destes valores. Um administrador pode definir todos. Um técnico cuja função permita gerenciar o faturamento dos lançamentos de tempo pode definir os dos próprios lançamentos."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} lançamento de tempo não está no rascunho",
+      "title_other": "{{count}} lançamentos de tempo não estão no rascunho",
+      "explanation": "O rascunho foi criado, mas este trabalho não tem valor por hora, por isso ficou de fora e continua não faturado. Primeiro defina um valor. Depois exclua o rascunho e monte-o novamente, ou emita o rascunho e monte o restante como uma segunda fatura.",
+      "notAssembled": "Os lançamentos de tempo abaixo não têm valor por hora, por isso não foram incluídos. Defina um valor e monte a fatura novamente.",
+      "openDraft": "Abrir o rascunho"
+    },
     "accessDenied": "Você não tem permissão para visualizar faturas.",
     "bulk": {
       "deleteDrafts": "Excluir rascunhos",

@@ -2206,6 +2206,9 @@
       "tooManyRecipients": "Fino a {{max}} indirizzi.",
       "recipientRequired": "Aggiungi almeno un destinatario.",
       "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
+      "viewLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare e scaricare questa fattura — senza accesso.",
+      "connectPayments": "Per consentire ai clienti anche di pagare online, collega Stripe in <integrationsLink>Impostazioni → Integrazioni</integrationsLink>.",
+      "connectPaymentsAsk": "Per consentire ai clienti anche di pagare online, chiedi a un amministratore di collegare Stripe.",
       "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso.",
       "deviceAppendixUnread": "Non è stato possibile leggere l'impostazione predefinita. La fattura viene inviata esattamente come indicato da questa casella."
     },
@@ -2522,7 +2525,21 @@
     },
     "fromContract": "Dal contratto {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Registrazioni di tempo senza tariffa oraria",
+    "hours": "Ore: {{hours}}",
+    "setRate": "Imposta tariffa",
+    "setRateFor": "Imposta tariffa per {{description}}",
+    "whoCan": "Non puoi impostare alcune di queste tariffe. Un amministratore può impostarle tutte. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} registrazione di tempo non è nella bozza",
+      "title_other": "{{count}} registrazioni di tempo non sono nella bozza",
+      "explanation": "La bozza è stata creata, ma questo lavoro non ha una tariffa oraria, quindi non vi compare e non è ancora fatturato. Imposta prima una tariffa. Poi elimina la bozza e componila di nuovo, oppure emetti la bozza e componi il resto come seconda fattura.",
+      "notAssembled": "Le registrazioni di tempo seguenti non hanno una tariffa oraria, quindi non sono state incluse. Imposta una tariffa, poi componi di nuovo la fattura.",
+      "openDraft": "Apri la bozza"
+    },
     "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",
     "bulk": {
       "deleteDrafts": "Elimina bozze",
