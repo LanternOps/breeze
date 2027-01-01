@@ -161,6 +161,7 @@ const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.CHAT_OPEN,
   CommandTypes.CHAT_MESSAGE,
   CommandTypes.CHAT_CLOSE,
+  CommandTypes.CANCEL_REBOOT,
   CommandTypes.BACKUP_STOP,
   CommandTypes.VSS_STATUS,
   CommandTypes.VSS_WRITER_LIST,

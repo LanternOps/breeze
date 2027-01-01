@@ -1,4 +1,5 @@
-import { i18n } from '@/lib/i18n';
+import '@/lib/i18n';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -22,10 +23,14 @@ export type SsoProvider = {
 
 type SsoProviderListProps = {
   providers: SsoProvider[];
+  /** No customer was read, so an empty list speaks of partner-wide providers only. */
+  partnerWideOnly?: boolean;
   onEdit?: (provider: SsoProvider) => void;
   onTest?: (provider: SsoProvider) => void;
   onToggleStatus?: (provider: SsoProvider, newStatus: 'active' | 'inactive') => void;
   onDelete?: (provider: SsoProvider) => void;
+  /** One activation or deactivation is under way. */
+  statusBusy?: boolean;
 };
 
 const typeLabels: Record<SsoProvider['type'], string> = {
@@ -50,19 +55,16 @@ const statusConfig: Record<SsoProvider['status'], { labelKey: string; className:
 
 export default function SsoProviderList({
   providers,
+  partnerWideOnly = false,
   onEdit,
   onTest,
   onToggleStatus,
-  onDelete
+  onDelete,
+  statusBusy = false
 }: SsoProviderListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-
-  const formatDate = (value: string) => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
-  };
 
   const statusOptions = useMemo(() => {
     const uniqueStatuses = Array.from(new Set(providers.map(p => p.status)));
@@ -122,7 +124,7 @@ export default function SsoProviderList({
               <th className="px-4 py-3">{t('ssoProviderList.status')}</th>
               <th className="px-4 py-3">{t('ssoProviderList.enforceSSO')}</th>
               <th className="px-4 py-3">{t('ssoProviderList.created')}</th>
-              <th className="px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -146,9 +148,12 @@ export default function SsoProviderList({
                           />
                         </svg>
                       </div>
-                      <p className="text-sm font-medium text-muted-foreground">{t('ssoProviderList.noSSOProvidersConfigured')}</p>
+                      <p className="text-sm font-medium text-muted-foreground">
+                        {partnerWideOnly ? t('ssoProviderList.noPartnerWideProviders') : t('ssoProviderList.noSSOProvidersConfigured')}</p>
                       <p className="text-sm text-muted-foreground">
-                        {t('ssoProviderList.addAnSSOProviderToEnableSingleSignOnForYourOrganization')}</p>
+                        {partnerWideOnly
+                          ? t('ssoProviderList.addAPartnerWideProvider')
+                          : t('ssoProviderList.addAnSSOProviderToEnableSingleSignOnForYourOrganization')}</p>
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">
@@ -208,8 +213,8 @@ export default function SsoProviderList({
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {formatDate(provider.createdAt)}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                      <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end sm:gap-2">
                         <button
                           type="button"
                           onClick={() => onEdit?.(provider)}
@@ -228,7 +233,8 @@ export default function SsoProviderList({
                             provider,
                             provider.status === 'active' ? 'inactive' : 'active'
                           )}
-                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
+                          disabled={statusBusy}
+                          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {provider.status === 'active' ? t('ssoProviderList.deactivate') : t('ssoProviderList.activate')}
                         </button>

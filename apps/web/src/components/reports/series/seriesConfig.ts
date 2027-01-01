@@ -1,6 +1,7 @@
 import { BUSINESS_REPORT_TYPES, MANAGED_EVIDENCE_REPORT_TYPES } from '@breeze/shared';
 import { isBusinessReportType } from '../businessReportAccess';
 import type { ReportBuilderFormValues } from '../ReportBuilder';
+import { storedScheduleFields } from '../storedSchedule';
 import type { CoversMode, CoversValue, SeriesDefinition, SeriesDetail, SeriesRecipientRule, SeriesSchedule, SeriesTargets } from './types';
 
 /** Spec §3.2: the org's primary contact by default. */
@@ -168,7 +169,6 @@ export function coversFromSeries(detail: SeriesDetail): CoversValue {
  *  mapping, plus the schedule detail so a save doesn't reset the time to 09:00). */
 export function seriesBuilderDefaults(series: SeriesDefinition): Partial<ReportBuilderFormValues> {
   const config = series.config ?? {};
-  const schedule = isRecord(config.schedule) ? config.schedule : {};
   return {
     name: series.name,
     type: series.type,
@@ -177,8 +177,6 @@ export function seriesBuilderDefaults(series: SeriesDefinition): Partial<ReportB
     // As stored: a series without a period covers all time and must stay so.
     dateRange: config.dateRange as ReportBuilderFormValues['dateRange'],
     filters: config.filters as ReportBuilderFormValues['filters'],
-    ...(typeof schedule.time === 'string' ? { scheduleTime: schedule.time } : {}),
-    ...(typeof schedule.day === 'string' ? { scheduleDay: schedule.day } : {}),
-    ...(typeof schedule.date === 'string' ? { scheduleDate: schedule.date } : {}),
+    ...storedScheduleFields(config),
   };
 }

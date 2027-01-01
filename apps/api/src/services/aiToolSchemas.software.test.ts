@@ -91,3 +91,17 @@ describe('software rule keys on manage_software_policies (#7947)', () => {
     expect(parsed.success && (parsed.data as any).rules.software[0]).toMatchObject({ literalName: true, permittedOnly: true });
   });
 });
+
+describe('the rule lists of the two software policy tools', () => {
+  const POLICY_ID = '00000000-0000-4000-8000-000000000000';
+  it.each([
+    ['manage_software_policy', (lists: unknown) => ({ action: 'update', policyId: POLICY_ID, ...(lists as object) })],
+    ['manage_software_policies', (lists: unknown) => ({ action: 'update', policyId: POLICY_ID, rules: lists })],
+  ])('%s takes approved and denied, with the rule shape of software', (tool, input) => {
+    expect(validateToolInput(tool, input({ denied: [{ name: 'A', autoRemove: true }], approved: [] }))).toEqual({ success: true });
+    expect(validateToolInput(tool, input({ denied: [{ vendor: 'A' }] })).success).toBe(false);
+    expect(validateToolInput(tool, input({ approved: [{ vendor: 'A' }] })).success).toBe(false);
+    // The handler would drop it, and read the list as cleared.
+    expect(validateToolInput(tool, input({ denied: [{ name: ' ' }] })).success).toBe(false);
+  });
+});

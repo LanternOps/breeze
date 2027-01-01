@@ -554,3 +554,59 @@ describe('the AI policy tools cancel the queued automatic uninstalls of the titl
     expect(await cancelAudits(f.policyId)).toHaveLength(0);
   });
 });
+
+/**
+ * An allowlist with denied titles that removes by itself. A title that a save
+ * takes out of `denied` loses its queued automatic uninstalls, unless the list
+ * still removes it because nothing allows it.
+ */
+describe('a save that takes a title out of denied', () => {
+  const GAME = 'Example Game';
+
+  async function seedAllowlist(allowUnknown: boolean, software: Rule[] = [{ name: 'Example Notes' }]) {
+    const f = await seedOrg({ rules: [], perms: WRITE_ONLY });
+    await getTestDb().update(softwarePolicies).set({
+      mode: 'allowlist',
+      remediationOptions: { autoUninstall: true },
+      rules: { software, denied: [{ name: TITLE }, { name: GAME }], allowUnknown },
+    }).where(eq(softwarePolicies.id, f.policyId));
+    return { ...f, game: await queueUninstall(f.deviceId, f.policyId, GAME) };
+  }
+  type Save = (f: Awaited<ReturnType<typeof seedAllowlist>>, rules: Record<string, unknown>) => Promise<void>;
+  const viaTool = (name: ToolName, wrap: (rules: Record<string, unknown>) => Record<string, unknown>): Save => async (f, rules) => {
+    expect(JSON.parse(await runTool(f.env, name, { action: 'update', policyId: f.policyId, ...wrap(rules) }))).toMatchObject({ success: true });
+  };
+  const SAVES: Array<[string, Save]> = [
+    ['PATCH /software-policies/:id', async (f, rules) => {
+      const res = await request(f.env, 'PATCH', f.policyId, { rules });
+      expect(res.status, await res.clone().text()).toBe(200);
+    }],
+    ['manage_software_policy', viaTool('manage_software_policy', (rules) => rules)],
+    ['manage_software_policies', viaTool('manage_software_policies', (rules) => ({ rules }))],
+  ];
+
+  it.each(SAVES)('%s: cancels its queued uninstalls on an open list, and leaves the other denial and every other command', async (_name, save) => {
+    const f = await seedAllowlist(true);
+
+    await save(f, { denied: [{ name: GAME }] });
+
+    expect(await statusOf(f.target)).toBe('cancelled');
+    expect(await statusOf(f.game), 'a title that is still denied stays queued').toBe('pending');
+    await expectSurvivors(f.survivors, f.claimed);
+    const audits = await cancelAudits(f.policyId);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.details).toMatchObject({ softwareNames: [TITLE], cancelled: 1, reason: 'policy_update' });
+  });
+
+  it.each(SAVES)('%s: keeps them on a strict list that still removes the title, and cancels them once something allows it', async (_name, save) => {
+    const f = await seedAllowlist(false);
+    await save(f, { denied: [{ name: GAME }] });
+    expect(await statusOf(f.target)).toBe('pending');
+    expect(await cancelAudits(f.policyId)).toHaveLength(0);
+
+    await save(f, { software: [{ name: 'Example Notes' }, { name: GAME, permittedOnly: true }], denied: [], allowUnknown: false });
+    expect(await statusOf(f.game)).toBe('cancelled');
+    expect(await statusOf(f.target)).toBe('pending');
+    await expectSurvivors(f.survivors, f.claimed);
+  });
+});

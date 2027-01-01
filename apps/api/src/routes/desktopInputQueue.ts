@@ -14,7 +14,8 @@
  *   would type fragments. Releases are still taken; one that already waits is
  *   merged with its repeat, so they cannot grow without end either.
  * - Input does not land late. A button press, click or wheel event that waited
- *   longer than DESKTOP_INPUT_MAX_AGE_MS is skipped. When the link has been
+ *   longer than DESKTOP_INPUT_MAX_AGE_MS is skipped, and the viewer is told when
+ *   that was a click. When the link has been
  *   paused that long, everything but the releases is dropped and presses are
  *   refused until it is ready again. Keys behind other input are never skipped,
  *   so that the paste of an older viewer, which does not pace it, arrives whole.
@@ -60,6 +61,8 @@ interface DesktopInputQueueDeps<E> {
   send: (event: E) => boolean;
   /** Presses are refused from now on, and why. Once until they are taken again. */
   onRefusing: (reason: DesktopInputRefusal) => void;
+  /** Clicks were skipped because they had waited too long; once per run of them. */
+  onLateClick: () => void;
   /** `send` threw while no caller was there to catch it. */
   onError: (error: unknown) => void;
   /** A clock that never jumps; tests only. */
@@ -105,6 +108,11 @@ function isPointerPress(event: DesktopInputLike): boolean {
   }
 }
 
+/** A press the person expects an effect of. One lost wheel step is not worth a word. */
+function isClick(event: DesktopInputLike): boolean {
+  return isPointerPress(event) && event.type !== 'wheel' && event.type !== 'mouse_scroll';
+}
+
 /** What a release lets go of, or null for any other event. */
 function releaseTarget(event: DesktopInputLike): string | null {
   switch (event.type) {
@@ -134,6 +142,8 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
   private pausedSince: number | undefined;
   /** The pause has been too long: what waited is dropped, presses are refused. */
   private pauseExpired = false;
+  /** The viewer knows that clicks are skipped; until a press is sent again. */
+  private toldLateClick = false;
 
   constructor(private readonly deps: DesktopInputQueueDeps<E>) {
     this.now = deps.now ?? (() => performance.now());
@@ -182,6 +192,7 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
     this.extraReleases.clear();
     this.pausedSince = undefined;
     this.pauseExpired = false;
+    this.toldLateClick = false;
   }
 
   /** The link is paused: drop what waits once that has lasted too long. */
@@ -224,12 +235,17 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
       if (!next) break;
       if (isPointerPress(next.event) && this.now() - next.at > DESKTOP_INPUT_MAX_AGE_MS) {
         this.waiting.shift();
+        if (isClick(next.event) && !this.toldLateClick) {
+          this.toldLateClick = true;
+          this.deps.onLateClick();
+        }
         continue;
       }
       if (this.tokens < 1) {
         return this.schedule(Math.ceil(((1 - this.tokens) / DESKTOP_INPUT_PER_SEC) * 1000));
       }
       this.waiting.shift();
+      if (isClick(next.event)) this.toldLateClick = false;
       if (next === this.openMove) this.openMove = undefined;
       const { event } = next;
       const target = this.refusing ? releaseTarget(event) : null;

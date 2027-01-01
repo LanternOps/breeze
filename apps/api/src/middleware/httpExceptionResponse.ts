@@ -15,7 +15,8 @@ const RATE_LIMIT_HEADERS = [
  * machine-readable `code` (e.g. `lease_unavailable`) that callers switch on has
  * to be copied across explicitly or it is silently dropped. The same goes for
  * a 429's headers: when it was thrown from the extension gateway's inner app,
- * they were set on a context this handler never sees.
+ * they were set on a context this handler never sees. `missingPermission` names
+ * the grant a refused caller lacks (#14340).
  */
 export function httpExceptionResponse(err: HTTPException, c: Context): Response {
   if (err.status === 429) {
@@ -25,11 +26,13 @@ export function httpExceptionResponse(err: HTTPException, c: Context): Response 
     }
   }
   const typedCode = (err as { code?: unknown }).code;
+  const missingPermission = (err as { missingPermission?: unknown }).missingPermission;
   return c.json(
     {
       error: err.message || 'Request failed',
       message: err.message,
       ...(typeof typedCode === 'string' && typedCode ? { code: typedCode } : {}),
+      ...(typeof missingPermission === 'string' && missingPermission ? { missingPermission } : {}),
     },
     err.status,
   );

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PrinterState } from '@breeze/shared';
-import { STATE_ORDER, filterPrinters, lowestSupply, matchesStateFilter, soonestRunOut, sortPrinters } from './printerFilters';
-import { row, supply } from './printerTestFixtures';
+import { matchesStateFilter, sortPrinters } from './oldPrinterRules';
+import { STATE_ORDER, filterUsage, lowestSupply, matchesUsageSearch, soonestRunOut } from './printerFilters';
+import { row, supply, usageRow } from './printerTestFixtures';
 
 describe('matchesStateFilter', () => {
   it('attention matches low and critical only', () => {
@@ -27,31 +28,29 @@ describe('matchesStateFilter', () => {
   });
 });
 
-describe('filterPrinters', () => {
-  it('searches name, org, site, model, serial and IP without case', () => {
-    const rows = [row({ name: 'Front Desk', serialNumber: 'VNB3K12345' }), row({ name: 'Warehouse', orgName: 'Birch' })];
-    expect(filterPrinters(rows, { state: 'all', siteId: null, query: 'vnb3' })).toHaveLength(1);
-    expect(filterPrinters(rows, { state: 'all', siteId: null, query: 'BIRCH' })).toHaveLength(1);
+describe('filterUsage', () => {
+  const orgs = [
+    { orgId: 'a', orgName: 'Acme', totalPages: 30, printerCount: 1, replacements: 0, printers: [usageRow({ assetId: 'one', serialNumber: 'S1', pages: 10 }), usageRow({ assetId: 'one', serialNumber: 'S2', pages: 20 })] },
+    { orgId: 'b', orgName: 'Birch', totalPages: 5, printerCount: 1, replacements: 1, printers: [usageRow({ assetId: 'two', serialNumber: 'S3', pages: 5, replaced: [{ label: 'Cyan', on: '2026-11-12' }] })] },
+  ];
+
+  it('totals only the rows that are left, and leaves out an organization without any', () => {
+    expect(filterUsage(orgs, ({ serialNumber }) => serialNumber === 'S2')).toEqual([
+      { orgId: 'a', orgName: 'Acme', totalPages: 20, printerCount: 1, replacements: 0, printers: [orgs[0]!.printers[1]] },
+    ]);
+    expect(filterUsage(orgs, () => true)).toEqual(orgs);
   });
 
-  it('matches site name, model and IP too', () => {
-    const rows = [
-      row({ siteName: 'Warehouse East', model: 'M479', ipAddress: '10.1.1.1' }),
-      row({ siteName: 'HQ', model: 'HL-L2350', ipAddress: '192.168.5.20' }),
-    ];
-    expect(filterPrinters(rows, { state: 'all', siteId: null, query: 'east' })).toHaveLength(1);
-    expect(filterPrinters(rows, { state: 'all', siteId: null, query: 'hl-l' })).toHaveLength(1);
-    expect(filterPrinters(rows, { state: 'all', siteId: null, query: '192.168' })).toHaveLength(1);
+  it('hands over the organization with each printer', () => {
+    expect(filterUsage(orgs, (_printer, org) => org.orgName === 'Birch').map((org) => org.orgId)).toEqual(['b']);
   });
+});
 
-  it('applies state, then site, then query', () => {
-    const rows = [
-      row({ name: 'a', state: 'low', siteId: 's1' }),
-      row({ name: 'b', state: 'low', siteId: 's2' }),
-      row({ name: 'c', state: 'ok', siteId: 's1' }),
-    ];
-    expect(filterPrinters(rows, { state: 'attention', siteId: 's1', query: '' }).map((r) => r.name)).toEqual(['a']);
-    expect(filterPrinters(rows, { state: 'all', siteId: 's1', query: '  ' }).map((r) => r.name)).toEqual(['a', 'c']);
+describe('matchesUsageSearch', () => {
+  const printer = usageRow({ name: 'Front Desk', serialNumber: 'VNB3K12345', siteName: 'HQ' });
+
+  it.each([['vnb3', true], ['DESK', true], ['hq', true], ['acme', true], ['  ', true], ['warehouse', false]])('"%s": %s', (query, found) => {
+    expect(matchesUsageSearch(printer, 'Acme', query)).toBe(found);
   });
 });
 

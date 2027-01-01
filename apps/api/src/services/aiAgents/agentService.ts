@@ -34,6 +34,7 @@ import { assertResearchAgentEdit, pinResearchCreateInput, ResearchAgentEditError
 import { assertTroubleshootAgentEdit, TroubleshootAgentEditError } from './troubleshootAgentEdit';
 import { ensureDefaultPatchSchedule } from './scheduleService';
 import { AGENT_CAPABILITIES } from './agentCapabilities';
+import { entriesGrantingNothing } from './allowlistEntryCheck';
 
 export class UnsupportedAgentModeError extends Error {
   readonly code = 'mode_not_supported';
@@ -119,6 +120,27 @@ export class UnknownToolCapabilityError extends Error {
     super(`unknown_tool_capability: ${unknown.join(', ')}`);
     this.name = 'UnknownToolCapabilityError';
   }
+}
+
+/**
+ * #13197: `toolAllowlist` entries this write ADDS that would grant nothing.
+ * `unknown` names them in the order sent.
+ */
+export class UnknownAllowlistEntryError extends Error {
+  readonly code = 'unknown_tool_allowlist_entry';
+
+  constructor(public unknown: string[]) {
+    super(`These tools do not exist or need no permission: ${unknown.join(', ')}`);
+    this.name = 'UnknownAllowlistEntryError';
+  }
+}
+
+/** Entries already stored are left alone, so an agent with an old one can still be saved. */
+function assertAddedEntriesGrantSomething(stored: readonly string[], next: readonly string[]): void {
+  const have = new Set(stored);
+  const added = [...new Set(next)].filter((entry) => !have.has(entry));
+  const unknown = added.length > 0 ? entriesGrantingNothing(added) : [];
+  if (unknown.length > 0) throw new UnknownAllowlistEntryError(unknown);
 }
 
 /**
@@ -723,6 +745,7 @@ export async function createAgent(
   // Agent tool grants W2 (#13236): unknown capability ids are refused before
   // anything is written (scalarPolicyColumns normalizes the same list again).
   normalizeToolCapabilitiesChosen(input.toolCapabilitiesChosen ?? []);
+  assertAddedEntriesGrantSomething([], input.toolAllowlist);
 
   // Recipients are membership-validated BEFORE anything is written: a typo'd
   // or cross-tenant id must never be persisted, because notification-time
@@ -888,6 +911,7 @@ export async function updateAgent(
 
     const stored = normalizeAgentPolicy(existing);
     const owner: AgentOwner = { orgId: existing.orgId, partnerId: existing.partnerId };
+    if (input.toolAllowlist !== undefined) assertAddedEntriesGrantSomething(stored.toolAllowlist, input.toolAllowlist);
 
     // Validate the MERGED recipients — the exact object updatePolicyColumns
     // persists ({ ...stored, ...patch }), so what is checked is what is stored.

@@ -30,8 +30,12 @@ type countingDownloadProvider struct {
 }
 
 func (p *countingDownloadProvider) Download(remotePath, localPath string) error {
+	return p.DownloadContext(context.Background(), remotePath, localPath)
+}
+
+func (p *countingDownloadProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
 	p.downloadCalls++
-	return p.LocalProvider.Download(remotePath, localPath)
+	return p.LocalProvider.DownloadContext(ctx, remotePath, localPath)
 }
 
 // fakeStateRestorer is a Restorer double for exercising applySystemState /
@@ -884,13 +888,17 @@ type partialWriteThenErrorProvider struct {
 }
 
 func (p *partialWriteThenErrorProvider) Download(remotePath, localPath string) error {
+	return p.DownloadContext(context.Background(), remotePath, localPath)
+}
+
+func (p *partialWriteThenErrorProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
 	if strings.Contains(remotePath, p.failSubstring) {
 		if err := os.WriteFile(localPath, []byte("PARTIAL-CONTENT-ONLY"), 0o644); err != nil {
 			return err
 		}
 		return errors.New("simulated network failure mid-download")
 	}
-	return p.LocalProvider.Download(remotePath, localPath)
+	return p.LocalProvider.DownloadContext(ctx, remotePath, localPath)
 }
 
 // TestApplySystemState_PathTraversal_RelativeParentEscape_Rejected proves

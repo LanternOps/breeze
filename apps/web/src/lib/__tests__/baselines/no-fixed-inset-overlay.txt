@@ -8,8 +8,6 @@ components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
 components/automations/AutomationRunHistory.tsx
 components/automations/AutomationsPage.tsx
-components/backup/VaultConfigDialog.tsx
-components/cisHardening/CisBaselineForm.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx
@@ -19,10 +17,7 @@ components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
 components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
-components/reports/ReportTemplates.tsx
 components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
-components/settings/SsoProvidersPage.tsx
-components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

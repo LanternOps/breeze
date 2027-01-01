@@ -2,7 +2,7 @@ import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { RESTORE_POINT_PAYLOAD_KEY, SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../services/remoteSessionStaleness';
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, lt, lte, sql, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, eq, lt, lte, ne, sql, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction, withDbTransactionIfHeld } from '../db';
 import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
@@ -61,6 +61,7 @@ import { lockExpiredMessage } from '../services/deviceLock';
 
 import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
+import { lockInstallRowOfCommand } from '../services/softwareInstallRowLock';
 import {
   batchIdFromPayload,
   finalizeScriptExecutionTerminal,
@@ -121,7 +122,7 @@ const DEPLOYMENT_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
 export const SOFTWARE_INSTALL_TIMEOUT_MS = SOFTWARE_INSTALL_SERVER_TIMEOUT_MS;
 // #5128: the old Tier 2 constant (a flat 7-day expiry for an install queued
 // against an offline device) is gone. `device_commands.deliver_by` is the one
-// delivery deadline now, and `reapStaleDeviceCommands` is its only owner.
+// delivery deadline now, and `reapStaleSoftwareInstallCommands` is its only owner.
 const REMOTE_SESSION_PENDING_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const REMOTE_SESSION_ACTIVE_TIMEOUT_MS = REMOTE_SESSION_ACTIVE_MAX_AGE_MS; // 24 hours (zombie safety net)
 
@@ -538,7 +539,48 @@ const LEGACY_SOFTWARE_INSTALL_QUEUE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ── Reap functions ────────────────────────────────────────────────
 
+/** Every type but `software_install`, which has a domain and so a transaction of its own. */
 export async function reapStaleDeviceCommands(): Promise<number> {
+  return reapStaleCommands('others');
+}
+
+/**
+ * Installs. A path that takes an install's deployment result row and then its
+ * command must never meet this one waiting, so it waits for neither: what is
+ * busy is left for the next run.
+ */
+export async function reapStaleSoftwareInstallCommands(): Promise<number> {
+  return reapStaleCommands('installs');
+}
+
+/** Thrown to undo a savepoint, never seen outside {@link lockInstallForReap}. */
+const INSTALL_LEFT = new Error('install left for the next run');
+
+/**
+ * Row, then command, without waiting. False: one of them is held by another
+ * transaction, or the command is no longer as it was read. The savepoint is then
+ * undone, which gives the row back: the run goes on and can wait for an
+ * automation run, and must not hold the row of an install it leaves.
+ */
+async function lockInstallForReap(commandId: string, asObserved: SQL | undefined): Promise<boolean> {
+  try {
+    await withDbTransaction(async () => {
+      if ((await lockInstallRowOfCommand(db, commandId, { skipLocked: true })).kind === 'busy') throw INSTALL_LEFT;
+      const locked = await db
+        .select({ id: deviceCommands.id })
+        .from(deviceCommands)
+        .where(asObserved)
+        .for('update', { skipLocked: true });
+      if (locked.length === 0) throw INSTALL_LEFT;
+    });
+    return true;
+  } catch (err) {
+    if (err === INSTALL_LEFT) return false;
+    throw err;
+  }
+}
+
+async function reapStaleCommands(which: 'installs' | 'others'): Promise<number> {
   const now = Date.now();
   const conservativeCutoff = new Date(now - SHORTEST_TIMEOUT_MS);
   const excludedTypes = [...EXCLUDED_COMMAND_TYPES];
@@ -663,6 +705,9 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         AND ${deviceCommands.deviceRemoveExpiresAt} > now()
       )
     ), FALSE)`,
+    which === 'installs'
+      ? eq(deviceCommands.type, CommandTypes.SOFTWARE_INSTALL)
+      : ne(deviceCommands.type, CommandTypes.SOFTWARE_INSTALL),
   );
 
   const staleCommands = await db
@@ -806,6 +851,8 @@ export async function reapStaleDeviceCommands(): Promise<number> {
           )
         : and(eq(deviceCommands.id, cmd.id), eq(deviceCommands.status, 'pending'));
 
+    if (which === 'installs' && !(await lockInstallForReap(cmd.id, observedGuard))) continue;
+
     const updated = await db
       .update(deviceCommands)
       .set({
@@ -852,7 +899,7 @@ export async function reapStaleDeviceCommands(): Promise<number> {
   }
 
   if (staleCommands.length === MAX_REAP_PER_RUN) {
-    console.warn(`[StaleCommandReaper] deviceCommands hit ${MAX_REAP_PER_RUN}-item cap — backlog may be growing`);
+    console.warn(`[StaleCommandReaper] ${which === 'installs' ? 'softwareInstallCommands' : 'deviceCommands'} hit ${MAX_REAP_PER_RUN}-item cap — backlog may be growing`);
   }
 
   return reaped;
@@ -1458,7 +1505,7 @@ export async function reapStaleDeploymentDevices(): Promise<number> {
  *     because the device had been offline in between.
  *  2. The old Tier 2 ("queued, never delivered", expiring at a flat 7 days from
  *     dispatch) is GONE. Undelivered work belongs to exactly one clock owner —
- *     `reapStaleDeviceCommands`, which expires the row at its own `deliver_by`
+ *     `reapStaleSoftwareInstallCommands`, which expires the row at its own `deliver_by`
  *     and propagates the outcome through `propagateTimedOutDeviceCommand`.
  *     Two independent reapers racing on the same undelivered row is what made
  *     "queued — device offline" unreliable in the first place.
@@ -1518,7 +1565,7 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
     if (!delivered && !orphaned) {
       // #5128 — NOT this reaper's clock. The row is either still waiting for
       // the device (`pending`) or already terminal by another path; either way
-      // `reapStaleDeviceCommands` owns the delivery deadline and propagates.
+      // `reapStaleSoftwareInstallCommands` owns the delivery deadline and propagates.
       continue;
     }
 
@@ -1535,6 +1582,7 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
     const completedAt = new Date();
 
     // Guarded on status='pending' so a concurrent real result always wins.
+    // The row is taken without waiting first: a busy one is left for the next run.
     const updated = await db
       .update(deploymentResults)
       .set({
@@ -1546,6 +1594,9 @@ export async function reapStaleSoftwareDeploymentResults(): Promise<number> {
         and(
           eq(deploymentResults.id, row.id),
           eq(deploymentResults.status, 'pending'),
+          sql`${deploymentResults.id} IN (
+            SELECT free.id FROM ${deploymentResults} AS free WHERE free.id = ${row.id} FOR UPDATE SKIP LOCKED
+          )`,
         ),
       )
       .returning({ id: deploymentResults.id });
@@ -2192,6 +2243,7 @@ async function closeSettledPatchInstallRows(): Promise<number> {
 
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
+  ['softwareInstallCommands', reapStaleSoftwareInstallCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
   ['scriptCancellations', reapStaleCancellations],
   ['patchJobResults', reapStalePatchJobResults],

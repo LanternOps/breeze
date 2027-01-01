@@ -15,6 +15,7 @@ const {
   transactionMock,
   updateMock,
   resolveWithWarningsMock,
+  readGroupsMock,
 } = vi.hoisted(() => ({
   selectDistinctMock: vi.fn(),
   insertMock: vi.fn(),
@@ -24,6 +25,7 @@ const {
   transactionMock: vi.fn(),
   updateMock: vi.fn(),
   resolveWithWarningsMock: vi.fn(),
+  readGroupsMock: vi.fn(),
 }));
 
 vi.mock('../db', () => {
@@ -44,6 +46,11 @@ vi.mock('./deploymentTargetResolver', () => ({
   resolveDeploymentTargets: vi.fn(async (options: unknown) => (await resolveWithWarningsMock(options)).deviceIds),
 }));
 
+// Read only for a run that has no device, for the reason.
+vi.mock('./executionGroupMembers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./executionGroupMembers')>()),
+  readExecutionGroupMembers: readGroupsMock,
+}));
 
 import {
   checkAutomationTargetsWithinSiteScope,
@@ -110,6 +117,8 @@ beforeEach(() => {
   selectMock.mockReset();
   resolveWithWarningsMock.mockReset();
   selectDistinctMock.mockReset();
+  readGroupsMock.mockReset();
+  readGroupsMock.mockResolvedValue({ groups: [{ groupId: G1, source: 'members', deviceIds: [] }], refusedGroups: [] });
   selectDistinctMock.mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) });
   insertValuesMock.mockImplementation((values: Record<string, unknown>) => ({
     returning: vi.fn().mockResolvedValue([{ id: 'run-1', automationId: 'auto-1', ...values }]),
@@ -240,7 +249,7 @@ describe('createAutomationRunRecord — fail-visible group targets', () => {
     expect(JSON.stringify(values.logs)).toMatch(/not supported on partner-wide/);
   });
 
-  it('writes resolver warnings into the run log of a run that proceeds', async () => {
+  it('records a run without a device as skipped, with the resolver warnings in its log (#14024)', async () => {
     queueSelects([groupRow(G1)]);
     resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [], refusedGroups: [] });
     queueAdmissionSelects();
@@ -248,11 +257,26 @@ describe('createAutomationRunRecord — fail-visible group targets', () => {
     const { run } = await createAutomationRunRecord({ automation: automation(), triggeredBy: 'manual:user-1' });
 
     const values = insertValuesMock.mock.calls[0]![0];
-    expect(values.status).toBe('running');
-    expect(values.completedAt).toBeUndefined();
+    expect(values).toMatchObject({ status: 'skipped', skipReason: 'no_target_devices', devicesTargeted: 0 });
+    expect(values.completedAt).toBeInstanceOf(Date);
+    expect(publishEventMock).not.toHaveBeenCalled();
     expect(values.logs.some((entry: { level: string; message: string }) =>
       entry.level === 'warning' && /no members/i.test(entry.message))).toBe(true);
-    expect(run.status).toBe('running');
+    expect(run.status).toBe('skipped');
+  });
+
+  it('names a reviewed group without an admitted device as the reason, not an empty group (#14024)', async () => {
+    queueSelects([groupRow(G1)]);
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [], refusedGroups: [] });
+    readGroupsMock.mockResolvedValue({ groups: [{ groupId: G1, source: 'admissions', deviceIds: [], notAdmitted: 3 }], refusedGroups: [] });
+    queueAdmissionSelects();
+
+    await createAutomationRunRecord({ automation: automation(), triggeredBy: 'manual:user-1' });
+
+    const values = insertValuesMock.mock.calls[0]![0];
+    expect(values).toMatchObject({ status: 'skipped', skipReason: 'no_admitted_members', devicesNotAdmitted: 3 });
+    expect(JSON.stringify(values.logs)).toMatch(/no device of it is admitted yet/);
+    expect(JSON.stringify(values.logs)).not.toMatch(/no members/i);
   });
 
   it('carries diagnostics a caller already resolved alongside bound device ids', async () => {
