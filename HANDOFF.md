@@ -264,3 +264,60 @@ Refs #15430
 
 https://claude.ai/code/session_013fj5MjuNYKEYo7H5sayK8N
 ````
+
+## Round 2
+
+Tip of the work branch now: `4cf945e903` (one commit on `56fadc67ab`; no branch merged, no pull request). Where this section and the text above differ, this section is right.
+
+### What changed
+
+1. **The servers are asked for a flag in `denied` too.** A title that the Default Allowlist denies already, and that would get the flag, or whose list would get enforcement, now needs the same two answers as a new entry:
+   before the lock (`checkKeepRemovingListAnswers`), and under the lock as the last step before the update in `denyAndArm`. The refusal is the same 409 `SOFTWARE_LIST_ANSWERS_NOT_READY`.
+   A refusal at the second check also undoes the Deny, so an entry for the Default Blocklist is not stored either. Not asked: a flag on the Default Blocklist, and a title whose flag is set on a list that is enforced already.
+   With a **new** entry in `denied`, the second check now runs twice under the lock: before the Deny, and before the flag.
+2. **The approval names the second list.** New optional fact `alsoDeniedOn: { name, uninstalls? }` of `readDenialFacts`, so the stored summary and the chat card say the same:
+   "The application is also denied on the Default Allowlist." and, when that list is enforced with automatic uninstall on:
+   "The application is also denied on the Default Allowlist, which is enforced with automatic uninstall on, so it is uninstalled from the devices that list decides as well."
+   The same with the Default Blocklist as the second list. Nothing is said when the second list denies every version of the title already, or is switched off.
+   **`describeDenyImpact` had the same gap** and now has the same sentence. Where it applies and the Blocklist decides, the general words ", and to the Default Allowlist as denied if the organization uses one" are left out, so that the list is named once.
+3. **The written row is read.** The update also returns `enforceMode`. A row that is not enforced, or a title whose own denial does not have the flag, is `PolicyChangedDuringWriteError` (409 `SOFTWARE_POLICY_CHANGED`, nothing stored). This is checked on both lists.
+
+Files: `softwareKeepRemoving.ts`, `softwareInventoryPolicy.ts`, `softwareInventoryDefaultLists.ts` (new `keepsRemovingAlready`), `softwareInventoryDenial.ts`, `actionIntents/softwareRemovalImpact.ts`, a comment in `softwareListAnswersReady.ts`, and two test files.
+No existing test was changed. Decisions 1 and 2 above are answered and stay as they are.
+
+### Seen red first
+
+20 new cases in `softwareKeepRemovingAllowlist.integration.test.ts`; 18 failed before the change. The other 2 describe what must stay (flag set and enforced: nothing asked or written; a flag on the Blocklist asks nothing).
+
+- Point 1: 5 cases. The flag was stored although a server was not ready, at the first or at the second check.
+- Point 2: 5 cases, and 1 unit case in `approvalCardDetail.test.ts`. The sentence was missing.
+- Point 3: 8 cases, with a database trigger that changes the row during the write. The request was answered as done.
+
+### Numbers (at `4cf945e903`)
+
+| Checks | Files | Result |
+|---|---|---|
+| Integration: every `softwareKeepRemoving*`, `softwareSideBySide*`, `softwareDeny*`, `softwareApprove*`, `softwareRemoval*` suite | 15 of 15 (of 74 `software*` suites) | 521 passed, 1 failed, see below |
+| of these, the new suite | 1 of 1 | 68 passed |
+| Integration: `services/actionIntents` suites that need the database | 3 of 3 | all passed |
+| Unit: software services, routes, jobs | 92 of 92 | 2662 passed |
+| Unit: `services/actionIntents`, `approvalCardDetail`, `aiToolsSoftware*` | 89 of 89 | 2831 passed |
+| `vitest run contract` | 295 of 295 | 9706 passed, 3 skipped |
+| `pnpm pre-pr` | | 64 passed, 0 failed, with the typecheck of api, web and shared |
+
+**The one failure** is the setup check of `softwareRemovalWait.integration.test.ts`, case "remediate now" ("the fixture: against the id order"). It failed in both runs beside other suites in this round.
+The whole suite alone then passed 3 of 3 times on this branch and 3 of 3 on the base `ef4049f796` (65 cases each), and its group alone 5 of 5 on each.
+The check (`helpers/complianceRowOrder.ts`) looks at the order of three rows on disk, before the tested code is called, and this branch does not change it. So it is not a result of this wave, but **it can turn CI red** and is worth a fix of its own.
+It was not run beside other suites on the base in this round.
+
+Not run in this round: the other 59 `software*` integration suites, which Round 1 ran in part; the whole API and web unit suites; a browser.
+
+### Pull request text: what is no longer true
+
+- "After the write it is judged again: what the list does by itself, and which devices it decides." Replace by: "After the write it is judged again: that the list is enforced and the title has the flag, what the list does by itself, and which devices it decides."
+- "the approval card read either list and name it": add "The approval of a Deny or of Keep removing also names a second default list that gets the denial, and says when that list uninstalls by itself."
+- Add under "What changes": "While a server of an older version runs, a flag or enforcement for a title in `denied` is refused like a new entry, with `SOFTWARE_LIST_ANSWERS_NOT_READY`."
+- "Files outside the wave's list", `softwareInventoryPolicy.ts` and the two beside it: add "and the check of the running servers covers the flag".
+- "Evidence": replace the numbers by the table above. The 47 suites with 897 passed and the 11854 passed are results of `56fadc67ab` and earlier.
+
+Also no longer complete in the text above: the row "Not ready" in "What was asked for", and the example of the approval card in section 2, which now ends with the sentence on the second list where there is one.
