@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkGuard, compareToBaseline, type GuardSpec } from './uiCoherenceGuard';
 
-const LIST = /<(?:ObjectList|ResponsiveTable|table)\b/;
+const LIST = /<(?:ObjectList|HistoryTable|ResponsiveTable|table)\b/;
 
 /** The text of each `<input …>` tag, up to its `>` outside braces and quotes. */
 function inputTags(src: string): string[] {

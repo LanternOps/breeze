@@ -178,9 +178,10 @@ describe('Aiming a stored policy', () => {
 it('the list says what each policy applies to', async () => {
   fetchWithAuth.mockImplementation(async () => reply({ data: [stored, { ...stored, id: '2', name: 'All', targetType: 'organization', targetIds: {} }], pagination: { total: 2 } }));
   render(<PeripheralPoliciesList />);
-  const row = (await screen.findByText('Block sticks')).closest('tr')!;
+  await screen.findAllByText('Block sticks');
+  const row = screen.getByTestId(`peripheral-policies-table-row-${stored.id}`);
   expect(within(row).getByText('Specific sites (1)')).toBeInTheDocument();
-  expect(within(screen.getByText('All').closest('tr')!).getByText('All devices')).toBeInTheDocument();
+  expect(within(screen.getByTestId('peripheral-policies-table-row-2')).getByText('All devices')).toBeInTheDocument();
 });
 
 it('a policy with very many targets lists the first of them, and saves them all', async () => {

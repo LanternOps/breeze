@@ -158,8 +158,15 @@ export const listPax8Orders = (orgId: string, page: number) =>
   fetchWithAuth(`/pax8/orders?orgId=${encodeURIComponent(orgId)}&limit=${PAX8_ORDERS_PER_PAGE}&page=${page}`);
 export const getPax8Order = (orderId: string) =>
   fetchWithAuth(`/pax8/orders/${encodeURIComponent(orderId)}`);
-export const listPax8Subscriptions = (orgId: string, page = 1) =>
-  fetchWithAuth(`/pax8/subscriptions?orgId=${encodeURIComponent(orgId)}&limit=100&page=${page}`);
+export const listPax8Subscriptions = (
+  orgId: string,
+  { page, limit, search }: { page: number; limit: number; search?: string },
+  signal?: AbortSignal,
+) => {
+  const params = new URLSearchParams({ orgId, page: String(page), limit: String(limit) });
+  if (search) params.set('search', search);
+  return fetchWithAuth(`/pax8/subscriptions?${params}`, { signal });
+};
 export const getProvisionDetails = (productId: string) =>
   fetchWithAuth(`/pax8/products/${encodeURIComponent(productId)}/provision-details`);
 export const getProductDependencies = (productId: string) =>

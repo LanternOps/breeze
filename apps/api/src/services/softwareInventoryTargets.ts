@@ -107,7 +107,9 @@ function alreadyApplied(action: SoftwareTitleBulkAction): SQL {
       ELSE ${has(sql`d.active_default AND d.list = 'block' AND d.stored = 'approved'`)} END)`;
   }
   if (action === 'deny') {
-    return sql`(${has(sql`d.list = 'block' AND d.stored = 'software'`)} AND NOT ${has(sql`d.list = 'allow' AND d.stored = 'software'`)})`;
+    // As planDeny: an active Default Blocklist denies the title in every version, and no active default list allows it.
+    const allowed = has(sql`d.active_default AND ((d.list = 'allow' AND d.stored = 'software') OR (d.list = 'block' AND d.stored = 'approved'))`);
+    return sql`(${has(sql`d.active_default AND d.list = 'block' AND d.stored = 'software' AND d.every_version`)} AND NOT ${allowed})`;
   }
   // Clear: on no active default list.
   return sql`(NOT ${has(sql`d.active_default`)})`;

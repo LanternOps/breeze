@@ -450,6 +450,7 @@ export default function FleetOrchestrationPage() {
 
       {remediationTarget && (
         <FixPickerModal
+          key={remediationTarget.id}
           finding={remediationTarget}
           onClose={() => setRemediationTarget(null)}
           onRunStarted={(runId) => {

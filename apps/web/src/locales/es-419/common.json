@@ -151,8 +151,12 @@
     "bulletList": "Lista con viñetas",
     "orderedList": "Lista numerada",
     "link": "Enlace",
-    "linkPrompt": "Introduce una URL (http:// o https://)",
+    "linkAdd": "Agregar un enlace",
+    "linkChange": "Cambiar el enlace",
+    "linkAddress": "Dirección",
+    "linkRemove": "Quitar enlace",
     "linkInvalid": "Solo se permiten enlaces http:// y https://",
+    "linkTooLong": "Con esta dirección el texto es demasiado largo. Usa una más corta.",
     "insertTable": "Tabla",
     "addRow": "Agregar fila",
     "deleteRow": "Eliminar fila",
@@ -1180,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Ejecutar comprobar ahora",
+          "runCheckNowNamed": "Ejecutar comprobar ahora: {{name}}",
           "viewDetails": "Ver detalles",
           "newCheck": "Nueva verificación"
         },
         "assetFilter": "Filtrado de monitores para el activo seleccionado.",
+        "searchPlaceholder": "Buscar por nombre, objetivo o activo",
+        "filterNotHere": "Esta lista solo se puede filtrar por un tipo y un estado a la vez.",
         "empty": {
           "action": "Crear un monitor.",
           "prefix": "Aún no hay verificaciones de red."
@@ -1196,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "No se pudieron recuperar los monitores",
           "triggerCheck": "No se pudo activar la verificación"
-        },
-        "filters": {
-          "allStatus": "Todo el estado",
-          "allTypes": "Todos los tipos"
         },
         "headers": {
           "interval": "Intervalo",
@@ -1422,29 +1425,23 @@
         "actions": {
           "pause": "Pausa",
           "resume": "Reanudar",
-          "syncNow": "Sincronizar ahora",
           "importCompanies": "Importar empresas"
         },
-        "connectionCount": "{{filtered}} de conexiones {{total}}",
         "empty": {
           "noConnections": "Conecte un proveedor PSA para probarlo e importar sus empresas.",
-          "noMatches": "Ninguna conexión coincide con su búsqueda o filtros.",
           "title": "No hay conexiones PSA configuradas"
-        },
-        "filters": {
-          "allStatuses": "Todos los estados",
-          "statusFilterLabel": "Estado de la conexión"
         },
         "headers": {
           "connection": "Conexión",
-          "lastSync": "Última sincronización",
           "provider": "Proveedor"
         },
-        "never": "Nunca",
+        "object": "conexiones PSA",
+        "cut": "Se muestran las primeras {{shown}} de {{total}} conexiones. La búsqueda y los filtros solo consideran estas.",
+        "sortCut": "La lista no contiene todas las conexiones, por lo que no se puede ordenar.",
+        "filterNotHere": "Esta lista solo se puede filtrar por un estado a la vez.",
         "searchPlaceholder": "Buscar conexiones",
         "status": {
-          "paused": "En pausa",
-          "syncing": "Sincronizando"
+          "paused": "En pausa"
         },
         "title": "Conexiones PSA",
         "allOrgs": "Todas las orgs",
@@ -1506,26 +1503,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "No hay entradas que coincidan con su búsqueda o filtros.",
           "noMatchesOnPage": "Ningún ticket de esta página coincide con su búsqueda. No se busca en los tickets de otras páginas.",
           "noTickets": "Aún no hay tickets de alertas. Activa la creación de tickets en la conexión vinculada de ConnectWise Manage.",
           "title": "Sin tickets de PSA"
-        },
-        "filters": {
-          "allStatuses": "Todos los estados",
-          "statusFilterLabel": "Estado del ticket"
         },
         "headers": {
           "linkedAlert": "Alerta vinculada",
           "ticket": "Ticket",
           "updated": "Actualizado"
         },
+        "sortNotHere": "Los tickets con los cambios más recientes aparecen primero. Esta lista todavía no se puede ordenar de otra manera.",
+        "filterNotHere": "Esta lista solo se puede filtrar por un estado a la vez.",
         "searchPlaceholder": "Buscar tickets",
         "searchPagePlaceholder": "Buscar en esta página",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "ticketCountOnPage": "{{filtered}} de {{shown}} tickets en esta página",
-        "ticketTotal_one": "{{count}} ticket en total",
-        "ticketTotal_other": "{{count}} tickets en total",
         "title": "Tickets de alertas",
         "unlinked": "Desvinculado",
         "notCreated": "No creado",
@@ -2218,7 +2210,6 @@
         "noEntries": "No hay entradas",
         "billable": "facturable",
         "rate": "Tasa",
-        "selectEntry": "Seleccionar la entrada {{entry}}",
         "selectDay": "Seleccionar todo del {{day}}",
         "selectWeek": "Seleccionar todas las entradas de la semana que se pueden aprobar",
         "selectRunning": "Este temporizador sigue en marcha. Detenlo para aprobar la entrada.",
@@ -2338,7 +2329,12 @@
           "templateDeleted": "Plantilla \"{{name}}\" eliminada"
         },
         "builtIn": "Incorporado",
-        "loading": "Cargando plantillas SNMP...",
+        "custom": "Personalizada",
+        "source": "Origen",
+        "builtInNote": "Las plantillas integradas no se pueden modificar ni eliminar. Abra una para ver qué lee.",
+        "object": "plantillas SNMP",
+        "searchPlaceholder": "Buscar por nombre, proveedor o tipo de dispositivo",
+        "filterNotHere": "Esta lista solo se puede filtrar por un origen a la vez.",
         "title": "Plantillas SNMP",
         "templatesAvailable": "Plantillas {{count}} disponibles",
         "addTemplate": "Agregar plantilla",
@@ -2556,8 +2552,6 @@
         "serviceNamePlaceholder": "p. ej. Spooler",
         "rebootWarning": "Los dispositivos seleccionados se reinician de inmediato apenas se despache esta ejecución. Las sesiones activas terminan y se pierde el trabajo sin guardar.",
         "targetsHeading": "Dispositivos por remediar",
-        "selectAll": "Seleccionar todos",
-        "selectNone": "Borrar selección",
         "selectedCount": "{{selected}} de {{total}} dispositivos seleccionados",
         "noTargets": "Selecciona al menos un dispositivo para continuar.",
         "osIncompatibleNotice": "{{count}} dispositivos no pueden ejecutar este script y fueron excluidos. Solo admite {{os}}.",
@@ -3188,8 +3182,7 @@
           "upstreamInvalidResponse": "El servicio de soporte arrojó una respuesta inesperada. Inténtelo de nuevo.",
           "rateLimited": "Demasiadas solicitudes. Espere unos minutos e inténtelo de nuevo.",
           "invalidBody": "Por favor complete el asunto y el mensaje.",
-          "sendFailed": "No se pudo enviar la solicitud de soporte. Inténtelo de nuevo.",
-          "requestFailed": "La solicitud de soporte falló"
+          "sendFailed": "No se pudo enviar la solicitud de soporte. Inténtelo de nuevo."
         },
         "title": "Contactar con soporte",
         "sendingAs": "Enviando como",
@@ -3417,6 +3410,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Seleccionar todo",
       "selectPage": "Seleccionar todo en esta página",
       "selectRow": "Seleccionar {{name}}",
       "selectAllMatching": "Seleccionar las {{formatted}} coincidencias",

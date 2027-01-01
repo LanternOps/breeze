@@ -210,22 +210,19 @@ export default function SoftwareInventory({
       ...base,
       async load(q: SoftwareTitleQuery, signal: AbortSignal) {
         let page: Awaited<ReturnType<typeof base.load>>;
-        let seen: number;
-        // A change that landed during the read may be missing from its answer.
-        do {
-          seen = writes.current;
-          try {
-            page = await base.load(q, signal);
-          } catch (err) {
-            // A quiet re-read would keep the rows from before the change without a word:
-            // the list is mounted again, which reads once more and says when it cannot.
-            if (!signal.aborted && readAfter.current !== seen) {
-              readAfter.current = seen;
-              refresh();
-            }
-            throw err;
+        // A change that lands during the read may be missing from its answer: the list reads once more for it.
+        const seen = writes.current;
+        try {
+          page = await base.load(q, signal);
+        } catch (err) {
+          // A quiet re-read would keep the rows from before the change without a word:
+          // the list is mounted again, which reads once more and says when it cannot.
+          if (!signal.aborted && readAfter.current !== seen) {
+            readAfter.current = seen;
+            refresh();
           }
-        } while (seen !== writes.current && !signal.aborted);
+          throw err;
+        }
         if (!signal.aborted) readAfter.current = seen;
         // An older answer: the list drops it, and it says nothing about the titles.
         if (signal.aborted) return page;

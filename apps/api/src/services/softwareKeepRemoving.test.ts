@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../db', () => ({
   db: mocks.db,
   withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
+  withDbTransactionAndItsCommitWork: vi.fn((fn: () => Promise<unknown>) => fn()),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
@@ -26,7 +27,7 @@ vi.mock('./softwarePolicyService', async (orig) => ({
   recordSoftwarePolicyAudit: mocks.audit,
 }));
 
-import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, newlyArmedTitles, planRuleFlags } from './softwareKeepRemoving';
+import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, KeepRemovingHeldError, newlyArmedTitles, planRuleFlags, undoneWhenHeld } from './softwareKeepRemoving';
 import type { AuthContext } from '../middleware/auth';
 
 describe('keepRemovingTitleRefusal', () => {
@@ -40,6 +41,15 @@ describe('keepRemovingTitleRefusal', () => {
   });
   it('accepts ordinary titles', () => {
     expect(keepRemovingTitleRefusal([{ name: 'Example Toolbar', vendor: 'Example' }])).toBeNull();
+  });
+});
+
+describe('undoneWhenHeld', () => {
+  it('a wait that could not be started is a refusal; an answer passes through, and any other failure stays one', async () => {
+    expect(await undoneWhenHeld(async () => { throw new KeepRemovingHeldError(); }))
+      .toMatchObject({ ok: false, reason: 'keep_removing_refused', refusal: { status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } } });
+    expect(await undoneWhenHeld(async () => 'done')).toBe('done');
+    await expect(undoneWhenHeld(async () => { throw new Error('queue exploded'); })).rejects.toThrow('queue exploded');
   });
 });
 

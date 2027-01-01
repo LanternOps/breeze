@@ -1,4 +1,1 @@
-components/admin/LlmProviderCatalog.tsx
-components/admin/ThirdPartyCatalog.tsx
-components/admin/TrustQueue.tsx
 lib/unsavedWork.ts
