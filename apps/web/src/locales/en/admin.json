@@ -1029,6 +1029,7 @@
         },
         "reason": "Reason",
         "least": "At least {{least}} characters.",
+        "reasonLost": "You will have to type the reason again after that.",
         "email": "Your own account email",
         "emailWhy": "The email you are signed in with, to confirm the suspension.",
         "continue": "Continue"

@@ -54,7 +54,7 @@ The same controls apply to every worker: the [AI risk engine](#ai-risk-engine) a
 
 ## AI Risk Engine
 
-The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar.
+The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar. The **Analytics**, **Approvals**, **Denials** and **Tool discovery** tabs are built from other people's AI sessions. They appear only for people whose role includes `ai_sessions:read_all`.
 
 ### AI-authored scripts
 
@@ -195,7 +195,7 @@ Tier 3 requests raised from AI chat or the MCP server are stored durably, so a p
 
 This also means an approved identity action against a connected Google Workspace or Microsoft 365 tenant (for example a password reset, sign-out, or user disable) runs against that organization's connection without needing the original chat session to still be open. Microsoft 365 write actions additionally require the Graph-actions executor to be enabled — see [Customer Microsoft 365 Graph-actions (write) executor](/deploy/environment/#customer-microsoft-365-graph-actions-write-executor-optional).
 
-When an approved Microsoft 365 **password reset** executes this way, the requesting technician retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **AI → AI governance → Approvals** — see [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
+When an approved Microsoft 365 **password reset** executes this way, the technician who requested it retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **AI → AI governance → Approvals**. That tab needs the `ai_sessions:read_all` permission, which of the built-in roles only **Org Admin** and **Partner Admin** have. See [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
 
 ### Rate limits
 

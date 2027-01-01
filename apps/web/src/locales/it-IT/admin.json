@@ -1029,6 +1029,7 @@
         },
         "reason": "Motivo",
         "least": "Almeno {{least}} caratteri.",
+        "reasonLost": "Poi dovrai scrivere di nuovo il motivo.",
         "email": "E-mail del tuo account",
         "emailWhy": "L’e-mail con cui hai effettuato l’accesso, per confermare la sospensione.",
         "continue": "Continua"

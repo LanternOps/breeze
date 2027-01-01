@@ -20,6 +20,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('../shared/Toast')>()), showToast }));
 
 const WORDS = 'This requires a session signed in with two-factor authentication. Sign in again with your second factor.';
+const AGAIN = 'You will have to type the reason again after that.';
 const UNCLEAR = 'There was no clear answer, so this may have happened all the same. Look at the status of mail.acme.test in the list before you try again.';
 const CODES = ['MFA_REQUIRED', 'MFA_STEP_UP_REQUIRED'];
 const factorNeeded = (code = 'MFA_REQUIRED') => answer({ error: 'MFA required', code }, 403);
@@ -93,6 +94,39 @@ describe('the trust queue without the second factor', () => {
     expect(await screen.findByTestId('trust-queue-requires-platform-admin')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(showToast.mock.calls).toEqual([[{ message: 'platform admin access required', type: 'error' }]]);
+  });
+
+  it.each([
+    ['Restrict', 'action', true], ['Suspend', 'action', true], ['the override', 'override', true], ['Restore', 'restore', false],
+  ] as const)('%s offers to sign in again, and says that a typed reason is lost by it', async (what, kind, typed) => {
+    server(() => queue([kind === 'action' ? partner : restricted]));
+    render(<TrustQueue />);
+    if (kind === 'restore') await press('Acme MSP', 'Restore');
+    else await fill(what === 'the override' ? 'Approve' : what);
+    if (kind !== 'action') fireEvent.click(await screen.findByTestId(`trust-queue-${kind}-confirm`));
+    const alert = await within(screen.getByRole('dialog')).findByRole('alert');
+    if (typed) expect(alert).toHaveTextContent(AGAIN);
+    else expect(alert).not.toHaveTextContent(AGAIN);
+    expect(navigateTo).not.toHaveBeenCalled();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Sign in again' }));
+    expect(navigateTo.mock.calls).toEqual([['/login?next=%2Fadmin%2Fx']]);
+  });
+
+  it('offers no sign-in, and says nothing of the reason, for an account without a password or another refusal', async () => {
+    useAuthStore.setState({ user: { id: 'u1', hasPassword: false } as never });
+    let refusal = () => factorNeeded();
+    server(() => queue([partner]), () => refusal());
+    render(<TrustQueue />);
+    await fill('Restrict');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(WORDS);
+    expect(dialog.getByRole('alert')).not.toHaveTextContent(AGAIN);
+    expect(dialog.queryByRole('button', { name: 'Sign in again' })).toBeNull();
+
+    useAuthStore.setState({ user: { id: 'u1' } as never });
+    refusal = () => answer({ error: 'not now' }, 409);
+    fireEvent.click(screen.getByTestId('trust-queue-action-confirm'));
+    await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent(/^not now$/));
   });
 
   it('after signing in again elsewhere, the same window sends the same words', async () => {

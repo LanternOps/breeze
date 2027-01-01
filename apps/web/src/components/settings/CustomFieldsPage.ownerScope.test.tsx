@@ -153,7 +153,7 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
   it('shows Edit and Delete on a partner-wide row to a user who can manage partner-wide state', async () => {
     state.canManagePartnerWide = true;
     render(<CustomFieldsPage />);
-    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(await tableRow(PARTNER_WIDE_FIELD.id)).getByRole('button', { name: /^Edit: / })).toBeInTheDocument();
     await openMenu(PARTNER_WIDE_FIELD.id);
     expect(await screen.findByTestId(`custom-fields-action-delete-${PARTNER_WIDE_FIELD.id}`)).toBeInTheDocument();
   });
@@ -350,7 +350,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('populates choice label/value from legacy string entries when editing', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: /^Edit: / }));
 
     const labelInputs = await screen.findAllByPlaceholderText('Label');
     const valueInputs = screen.getAllByPlaceholderText('Value');
@@ -360,7 +360,7 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
 
   it('does not wipe legacy choices on save when they are untouched', async () => {
     render(<CustomFieldsPage />);
-    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(await tableRow(LEGACY_DROPDOWN_FIELD.id)).getByRole('button', { name: /^Edit: / }));
     await screen.findAllByPlaceholderText('Label');
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 

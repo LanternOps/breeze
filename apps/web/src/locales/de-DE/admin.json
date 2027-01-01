@@ -1029,6 +1029,7 @@
         },
         "reason": "Grund",
         "least": "Mindestens {{least}} Zeichen.",
+        "reasonLost": "Den Grund müssen Sie danach noch einmal eingeben.",
         "email": "E-Mail-Adresse Ihres eigenen Kontos",
         "emailWhy": "Die E-Mail-Adresse, mit der Sie angemeldet sind, zur Bestätigung der Sperre.",
         "continue": "Weiter"

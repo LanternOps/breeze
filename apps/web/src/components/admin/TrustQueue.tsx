@@ -13,23 +13,10 @@ import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import '../../lib/i18n';
 import { TrustClassifierBanner, type TrustQueueClassifier } from './TrustClassifierBanner';
 import { TrustQueueList, type FraudFlagRestore, type TrustQueueRow } from './TrustQueueList';
-import { TrustActionDialog, type TrustAction } from './TrustActionDialog';
+import { TrustActionDialog, withReasonLost, type TrustAction } from './TrustActionDialog';
 import { codeOf, endsAdminPage, needsSecondFactor, secondFactorText } from './secondFactorNeeded';
-import { codeLabel } from './serverCodeLabels';
+import { codeLabel, suspendLeftoversText, type SuspendLeftovers } from './serverCodeLabels';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
-
-/** What a suspension could not end, with what to do about it. The server says it beside its yes. */
-type SuspendLeftovers = { billingCancelFailed?: boolean; billingCheckoutsCloseFailed?: boolean; remoteSessionTeardownFailures?: number };
-
-function leftoversText(t: TFunction<'admin'>, name: string, left: SuspendLeftovers | null | undefined): string | null {
-  const sessions = left?.remoteSessionTeardownFailures ?? 0;
-  const parts = [
-    left?.billingCancelFailed && t('admin.trustQueue.leftovers.subscription'),
-    left?.billingCheckoutsCloseFailed && t('admin.trustQueue.leftovers.checkouts'),
-    sessions > 0 && t('admin.trustQueue.leftovers.sessions', { count: sessions }),
-  ].filter(Boolean);
-  return parts.length > 0 ? t('admin.trustQueue.leftovers.message', { name, rest: parts.join(' ') }) : null;
-}
 
 const failedText = (t: TFunction<'admin'>, action: TrustAction): string => action === 'approve'
   ? t('admin.trustQueue.errors.approve')
@@ -62,7 +49,7 @@ export default function TrustQueue() {
   const [classifier, setClassifier] = useState<TrustQueueClassifier | undefined>(undefined);
 
   const [question, setQuestion] = useState<Question | null>(null);
-  const { busy, error: questionError, run, clearError } = useDialogAction();
+  const { busy, error: questionError, errorCode: questionCode, run, clearError } = useDialogAction();
   const rootRef = useRef<HTMLDivElement>(null);
   // A partner who leaves the queue takes the button with them.
   const keepFocus = useFocusAfterAction(rootRef);
@@ -89,13 +76,9 @@ export default function TrustQueue() {
   });
   /** Sends what the open window asks for. Closes it when that worked, and ends the page when the person may not be here. */
   const attempt = async (fallback: string, request: (options: DialogActionOptions) => Promise<void>) => {
-    let code: string | undefined;
-    const result = await run(fallback, (options) => request(inWindow(options)).catch((err: unknown) => {
-      if (err instanceof ActionError) code = err.code;
-      throw err;
-    }));
+    const result = await run(fallback, (options) => request(inWindow(options)));
     if (result.ok) setQuestion(null);
-    else if (endsAdminPage(result.status, code)) endPage();
+    else if (endsAdminPage(result.status, result.code)) endPage();
   };
 
   const loadPage = useCallback(async (cursor?: string) => {
@@ -202,7 +185,7 @@ export default function TrustQueue() {
     const landed = () => setRows((current) => current.map((candidate) => candidate.id === row.id ? { ...candidate, ...change } : candidate));
     /** Stays until it is closed: somebody has to act on it. */
     const sayLeftovers = (answer: unknown) => {
-      const message = action === 'suspend' ? leftoversText(t, row.name, answer as SuspendLeftovers | null) : null;
+      const message = action === 'suspend' ? suspendLeftoversText(t, row.name, answer as SuspendLeftovers | null) : null;
       if (message) showToast({ type: 'warning', duration: 0, message });
     };
 
@@ -333,6 +316,7 @@ export default function TrustQueue() {
           initialReason={(question.action === 'approve' && keptReasons.current.get(question.row.id)) || ''}
           busy={busy}
           error={questionError}
+          errorCode={questionCode}
           onClose={() => setQuestion(null)}
           onConfirm={(reason, confirmEmail) => void answered(question, reason, confirmEmail)}
         />
@@ -362,7 +346,7 @@ export default function TrustQueue() {
               {question.kind === 'override' && (
                 <p className="[overflow-wrap:anywhere]"><span className="font-medium">{t('admin.trustQueue.override.reason')}</span> {question.reason}</p>
               )}
-              <DialogError message={questionError} />
+              <DialogError message={question.kind === 'override' ? withReasonLost(t, questionError, questionCode) : questionError} code={questionCode} />
             </div>
           )}
         </ConfirmDialog>

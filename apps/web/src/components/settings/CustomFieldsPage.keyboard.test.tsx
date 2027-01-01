@@ -183,7 +183,7 @@ describe('a saved custom field by keyboard', () => {
     fetchMock.mockImplementation(async () => json({ data: [saved] }));
     const user = userEvent.setup();
     render(<CustomFieldsPage />);
-    await press(user, within(await screen.findByTestId('custom-fields-table-row-f1')).getByRole('button', { name: 'Edit' }));
+    await press(user, within(await screen.findByTestId('custom-fields-table-row-f1')).getByRole('button', { name: /^Edit: / }));
     await press(user, await screen.findByRole('button', { name: 'Remove choice 3' }));
     await press(user, screen.getByRole('button', { name: 'Add Choice' }));
     for (const part of ['Label', 'Value']) {
