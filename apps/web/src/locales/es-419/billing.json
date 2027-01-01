@@ -319,7 +319,9 @@
         "createContract": "Crear contrato",
         "activateContract": "Activar contrato",
         "activateHint": "Agregue al menos una línea para activar.",
-        "activateUnsaved": "Este contrato tiene un cambio sin guardar. ¿Activar el contrato sin ese cambio?"
+        "activateUnsaved": "Este contrato tiene un cambio sin guardar. ¿Activar el contrato sin ese cambio?",
+        "activateUnread": "El contrato no se activó: no se pudo leer después del último cambio. Inténtelo de nuevo.",
+        "activeUnread": "Este contrato está activo, pero la página no pudo volver a leerlo."
       },
       "removeLineConfirm": {
         "title": "Quitar línea",

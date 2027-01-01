@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketCategoriesPage, { moveWithinSiblings } from './TicketCategoriesPage';
@@ -431,14 +431,17 @@ describe('TicketCategoriesPage', () => {
       expect(response()).toHaveAccessibleDescription(/4h or 1h 30m/);
       fireEvent.change(response(), { target: { value: '4h' } });
       fireEvent.change(screen.getByTestId('ticket-category-edit-resolution-sla'), { target: { value: '1h 30m' } });
+      const answers = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, init) => (String(url) === '/ticket-categories' && !init?.method ? new Promise<Response>(() => {}) : answers(url, init)));
       save();
       await waitFor(() => expect(patches()).toHaveLength(1));
       expect(patches()[0]).toMatchObject({ responseSlaMinutes: 240, resolutionSlaMinutes: 90 });
+      // The list is still being read: the edit opens with what was saved.
       fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
       fireEvent.change(response(), { target: { value: '45' } });
       save();
       await waitFor(() => expect(patches()).toHaveLength(2));
-      expect(patches()[1]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: 480 });
+      expect(patches()[1]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: 90 });
     });
 
     // The API takes a target from one minute up.
@@ -573,6 +576,61 @@ describe('reorder buttons', () => {
       expect(JSON.parse(String(putCall![1]!.body))).toEqual({ ids: ['r2', 'p1'] });
     });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Order saved' }));
+  });
+
+  describe('a change and a read of the list at the same time', () => {
+    const later = () => { let settle!: (r: Response) => void; return { promise: new Promise<Response>((r) => { settle = r; }), settle: (r: Response) => act(async () => { settle(r); }) }; };
+    const list = (hardware: object, software: object) => makeJsonResponse({ data: [{ ...CAT_PARENT, ...hardware }, { ...CAT_ROOT2, ...software }] });
+    const rows = () => screen.getAllByTestId(/^ticket-category-row-/).map((r) => r.getAttribute('data-testid')!.slice('ticket-category-row-'.length));
+
+    it('a read from before a new order does not bring the former order back', async () => {
+      mockGetCategories([CAT_PARENT, CAT_ROOT2]);
+      render(<TicketCategoriesPage />);
+      await screen.findByTestId('ticket-category-row-r2');
+      const answers = fetchMock.getMockImplementation()!;
+      const reads = [later(), later()];
+      const order = later();
+      let read = 0;
+      fetchMock.mockImplementation((url, init) => {
+        if (String(url) === '/ticket-categories' && !init?.method) return reads[read++]!.promise;
+        if (init?.method === 'PUT') return order.promise;
+        return answers(url, init);
+      });
+      fireEvent.click(screen.getByTestId('ticket-category-toggle-r2'));
+      await waitFor(() => expect(read).toBe(1));
+      fireEvent.click(screen.getByTestId('ticket-category-move-down-p1'));
+      expect(rows()).toEqual(['r2', 'p1']);
+      await reads[0]!.settle(list({}, { isActive: false }));
+      expect(rows()).toEqual(['r2', 'p1']);
+      await order.settle(makeJsonResponse({ success: true }));
+      expect(rows()).toEqual(['r2', 'p1']);
+      // What the dropped read would have shown is read again.
+      await waitFor(() => expect(read).toBe(2));
+      await reads[1]!.settle(list({ sortOrder: 1, name: 'Hardware 2' }, { sortOrder: 0, isActive: false }));
+      expect(rows()).toEqual(['r2', 'p1']);
+      expect(screen.getByTestId('ticket-category-row-p1')).toHaveTextContent('Hardware 2');
+    });
+
+    it('a change that ends while an order is being saved reads the list only after that', async () => {
+      mockGetCategories([CAT_PARENT, CAT_ROOT2]);
+      render(<TicketCategoriesPage />);
+      await screen.findByTestId('ticket-category-row-r2');
+      const answers = fetchMock.getMockImplementation()!;
+      const order = later();
+      let reads = 0;
+      fetchMock.mockImplementation((url, init) => {
+        if (String(url) === '/ticket-categories' && !init?.method) { reads += 1; return Promise.resolve(list({ sortOrder: 1 }, { sortOrder: 0, isActive: false })); }
+        if (init?.method === 'PUT') return order.promise;
+        return answers(url, init);
+      });
+      fireEvent.click(screen.getByTestId('ticket-category-move-down-p1'));
+      fireEvent.click(screen.getByTestId('ticket-category-toggle-r2'));
+      await waitFor(() => expect(screen.getByTestId('ticket-category-row-r2')).toHaveTextContent('Inactive'));
+      expect(reads).toBe(0);
+      await order.settle(makeJsonResponse({ success: true }));
+      await waitFor(() => expect(reads).toBe(1));
+      expect(rows()).toEqual(['r2', 'p1']);
+    });
   });
 
   it('disables the up arrow on the first sibling and down arrow on the last', async () => {

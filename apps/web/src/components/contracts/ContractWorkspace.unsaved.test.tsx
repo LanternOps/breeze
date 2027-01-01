@@ -315,6 +315,273 @@ describe('a contract that exists', () => {
     expect(asksBeforeLeaving()).toBe(true);
   });
 
+  describe('Activate decides with what was saved', () => {
+    const sibling = (overlapsCadence: boolean) => [{
+      id: 'ct-2', name: 'Hand-built MSA', status: 'active', intervalMonths: 12, currencyCode: 'USD', recurringTotal: '10.00',
+      deliverableCount: 0, signedAgreementCount: 0, overlapsCadence,
+    }];
+    const serve = (change: object, overlaps: boolean) => { stored = { ...contractWith(change), relatedContracts: sibling(overlaps) } as ContractDetail; };
+    const overlap = () => screen.queryByTestId('contract-activate-overlap-confirm');
+
+    it.each([
+      ['the interval', { intervalMonths: 12 }, () => type('contract-form-interval', '12')],
+      ['the start', { startDate: '2026-07-01' }, () => { type('contract-form-start', '2026-07-01'); fireEvent.blur(screen.getByTestId('contract-form-start')); }],
+      ['the end', { endDate: '2027-07-01' }, () => { type('contract-form-end', '2027-07-01'); fireEvent.blur(screen.getByTestId('contract-form-end')); }],
+    ])('%s is saved and now overlaps: asks about billing twice', async (_name, change, edit) => {
+      await open();
+      const { promise, settle } = held();
+      vi.mocked(api.updateContract).mockReturnValue(promise);
+      const reads: ReturnType<typeof held>[] = [];
+      vi.mocked(api.getContract).mockImplementation(() => { const read = held(); reads.push(read); return read.promise; });
+      edit();
+      press('activate-contract-btn');
+      serve(change, true);
+      await settle(resp({ data: {} }));
+      expect(api.contractTransition).not.toHaveBeenCalled();
+      expect(overlap()).toBeNull();
+      for (const read of reads) await read.settle(resp({ data: stored }));
+      await waitFor(() => expect(overlap()).toHaveTextContent('Hand-built MSA'));
+      expect(api.contractTransition).not.toHaveBeenCalled();
+      press('contract-activate-overlap-confirm-btn');
+      await waitFor(() => expect(api.contractTransition).toHaveBeenCalledTimes(1));
+    });
+
+    it('the contract cannot be read after that save: it is not activated, and the page says so; the next press reads again', async () => {
+      await open();
+      vi.mocked(api.getContract).mockResolvedValue(resp({}, 500));
+      type('contract-form-interval', '12');
+      press('activate-contract-btn');
+      expect(await screen.findByTestId('contract-activate-unread')).toHaveTextContent('was not activated');
+      expect(api.contractTransition).not.toHaveBeenCalled();
+      serve({ intervalMonths: 12 }, false);
+      vi.mocked(api.getContract).mockImplementation(async () => resp({ data: stored }));
+      press('activate-contract-btn');
+      await waitFor(() => expect(api.contractTransition).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('contract-activate-unread')).toBeNull();
+    });
+
+    it('once active it cannot be activated again before the contract was read', async () => {
+      await open();
+      const { promise, settle } = held();
+      vi.mocked(api.getContract).mockReturnValue(promise);
+      press('activate-contract-btn');
+      await waitFor(() => expect(api.contractTransition).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      expect(screen.getByTestId('activate-contract-btn')).toBeDisabled();
+      stored = contractWith({ status: 'active' });
+      await settle(resp({ data: stored }));
+      expect(await screen.findByTestId('read-view')).toBeInTheDocument();
+      expect(api.contractTransition).toHaveBeenCalledTimes(1);
+    });
+
+    it('active, but it cannot be read: says so and offers to read again', async () => {
+      await open();
+      vi.mocked(api.getContract).mockResolvedValue(resp({}, 500));
+      press('activate-contract-btn');
+      expect(await screen.findByTestId('contract-active-unread')).toHaveTextContent('This contract is active');
+      expect(screen.getByTestId('activate-contract-btn')).toBeDisabled();
+      expect(screen.queryByTestId('contract-delete-open')).toBeNull();
+      press('contract-active-unread-retry');
+      await act(async () => {});
+      expect(screen.getByTestId('contract-active-unread')).toBeInTheDocument();
+      stored = contractWith({ status: 'active' });
+      vi.mocked(api.getContract).mockImplementation(async () => resp({ data: stored }));
+      press('contract-active-unread-retry');
+      expect(await screen.findByTestId('read-view')).toBeInTheDocument();
+      expect(api.contractTransition).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refused activation can be tried again', async () => {
+      await open();
+      vi.mocked(api.contractTransition).mockResolvedValueOnce(resp({ error: 'no' }, 500));
+      press('activate-contract-btn');
+      await waitFor(() => expect(api.contractTransition).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByTestId('activate-contract-btn')).toBeEnabled());
+      expect(screen.queryByTestId('contract-active-unread')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['contract-form-name', { name: 'Second' }, 'Second', 'Third', 'Managed IT'],
+    ['contract-form-start', { startDate: '2026-07-01' }, '2026-07-01', '2026-08-01', '2026-06-01'],
+    ['contract-form-end', { endDate: '2027-07-01' }, '2027-07-01', '2027-08-01', ''],
+    ['contract-form-notes', { notes: 'Second' }, 'Second', 'Third', ''],
+    ['contract-form-terms', { terms: 'Second' }, 'Second', 'Third', ''],
+    ['contract-form-interval-custom', { intervalMonths: 7 }, '7', '9', '6'],
+  ])('%s: what was refused stays as typed when the read of the value before it arrives late', async (id, change, second, third, first) => {
+    await open({ intervalMonths: 6 });
+    expect(screen.getByTestId(id)).toHaveValue(id.endsWith('custom') ? Number(first) : first);
+    const read = held();
+    vi.mocked(api.getContract).mockReturnValue(read.promise);
+    type(id, second);
+    fireEvent.blur(screen.getByTestId(id));
+    await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    vi.mocked(api.updateContract).mockResolvedValue(resp({ error: 'no' }, 500));
+    type(id, third);
+    fireEvent.blur(screen.getByTestId(id));
+    await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    await read.settle(resp({ data: contractWith({ intervalMonths: 6, ...change }) }));
+    expect(screen.getByTestId(id)).toHaveValue(id.endsWith('custom') ? Number(third) : third);
+    expect(asksBeforeLeaving()).toBe(true);
+    // Taken back by hand: nobody's text any more.
+    type(id, second);
+    fireEvent.blur(screen.getByTestId(id));
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(api.updateContract).toHaveBeenCalledTimes(2);
+  });
+
+  it('a name that was emptied, which is not sent, is not filled in again by a late read', async () => {
+    await open();
+    const read = held();
+    vi.mocked(api.getContract).mockReturnValue(read.promise);
+    type('contract-form-name', 'Second');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    await act(async () => {});
+    type('contract-form-name', '');
+    fireEvent.blur(screen.getByTestId('contract-form-name'));
+    await read.settle(resp({ data: contractWith({ name: 'Second' }) }));
+    expect(screen.getByTestId('contract-form-name')).toHaveValue('');
+  });
+
+  it.each([
+    ['contract-form-name', 'Second'], ['contract-form-start', '2026-07-01'], ['contract-form-end', '2031-07-01'],
+    ['contract-form-notes', 'Second'], ['contract-form-terms', 'Second'], ['contract-form-interval-custom', '7'],
+    ['contract-renewal-term', '24'], ['contract-renewal-notice-days', '60'],
+  ])('%s loses the color of an unsaved field with its save, also when the contract cannot be read', async (id, value) => {
+    await open({ intervalMonths: 6, endDate: '2030-01-01', autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 30 });
+    vi.mocked(api.getContract).mockResolvedValue(resp({}, 500));
+    type(id, value);
+    expect(screen.getByTestId(id).className).toContain('border-warning-strong');
+    fireEvent.blur(screen.getByTestId(id));
+    await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.getByTestId(id).className).not.toContain('border-warning-strong');
+  });
+
+  describe('the first term of auto-renew', () => {
+    const box = () => screen.getByTestId('contract-auto-renew-toggle').querySelector('input')!;
+    const typeTerm = (value: string) => { type('contract-renewal-term', value); fireEvent.blur(screen.getByTestId('contract-renewal-term')); };
+    const refuse = () => vi.mocked(api.updateContract).mockResolvedValue(resp({ error: 'The term is too long.' }, 400));
+    const reason = () => screen.queryByTestId('contract-renewal-term-error');
+
+    it('refused: the box and the term stay, with the reason at the field; saved: the reason goes', async () => {
+      await open({ endDate: '2030-01-01' });
+      fireEvent.click(box());
+      refuse();
+      typeTerm('24');
+      await waitFor(() => expect(reason()).toHaveTextContent('The term is too long.'));
+      expect(box()).toBeChecked();
+      expect(screen.getByTestId('contract-renewal-term')).toHaveValue(24);
+      expect(screen.getByTestId('contract-renewal-term')).toHaveAccessibleDescription('The term is too long.');
+      expect(asksBeforeLeaving()).toBe(true);
+      vi.mocked(api.updateContract).mockImplementation(async (_id, patch) => { stored = contractWith({ ...stored.contract, ...(patch as object) }); return resp({ data: {} }); });
+      typeTerm('12');
+      expect(reason()).toBeNull();
+      await waitFor(() => expect(api.updateContract).toHaveBeenLastCalledWith('ct-1', { autoRenew: true, renewalTermMonths: 12 }));
+      await act(async () => {});
+      expect(reason()).toBeNull();
+      expect(asksBeforeLeaving()).toBe(false);
+    });
+
+    it('a term outside the range says so at the field and counts as typed', async () => {
+      await open({ endDate: '2030-01-01' });
+      fireEvent.click(box());
+      typeTerm('500');
+      expect(reason()).toHaveTextContent('between 1 and 120');
+      expect(api.updateContract).not.toHaveBeenCalled();
+      expect(asksBeforeLeaving()).toBe(true);
+    });
+
+    it('ticked again with a term and refused: both stay; unticked, nothing is left to lose', async () => {
+      await open({ endDate: '2030-01-01', renewalTermMonths: 12 });
+      refuse();
+      fireEvent.click(box());
+      await waitFor(() => expect(reason()).toHaveTextContent('The term is too long.'));
+      expect(box()).toBeChecked();
+      expect(asksBeforeLeaving()).toBe(true);
+      vi.mocked(api.updateContract).mockResolvedValue(resp({ data: {} }));
+      fireEvent.click(box());
+      await act(async () => {});
+      expect(asksBeforeLeaving()).toBe(false);
+    });
+
+    it('a date field that is empty while another end date is typed does not take them away', async () => {
+      await open({ endDate: '2030-01-01' });
+      fireEvent.click(box());
+      refuse();
+      typeTerm('24');
+      await waitFor(() => expect(reason()).not.toBeNull());
+      type('contract-form-end', '');
+      type('contract-form-end', '2031-01-01');
+      expect(box()).toBeChecked();
+      expect(screen.getByTestId('contract-renewal-term')).toHaveValue(24);
+      expect(asksBeforeLeaving()).toBe(true);
+    });
+
+    it.each([
+      ['contract-renewal-term', 'renewalTermMonths', 24, 36], ['contract-renewal-notice-days', 'renewalNoticeDays', 60, 90],
+    ])('%s: refused, it stays as typed when the read of the value before it arrives late', async (id, field, second, third) => {
+      const renewing = { endDate: '2030-01-01', autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 30 };
+      await open(renewing);
+      const read = held();
+      vi.mocked(api.getContract).mockReturnValue(read.promise);
+      type(id, String(second));
+      fireEvent.blur(screen.getByTestId(id));
+      await act(async () => {});
+      refuse();
+      type(id, String(third));
+      fireEvent.blur(screen.getByTestId(id));
+      await act(async () => {});
+      await read.settle(resp({ data: contractWith({ ...renewing, [field]: second }) }));
+      expect(screen.getByTestId(id)).toHaveValue(third);
+      expect(asksBeforeLeaving()).toBe(true);
+    });
+
+    it('a late read of the box being off does not take the refused term away', async () => {
+      const renewing = { endDate: '2030-01-01', autoRenew: true, renewalTermMonths: 12 };
+      await open(renewing);
+      const read = held();
+      vi.mocked(api.getContract).mockReturnValue(read.promise);
+      fireEvent.click(box());
+      await act(async () => {});
+      refuse();
+      fireEvent.click(box());
+      await waitFor(() => expect(reason()).not.toBeNull());
+      await read.settle(resp({ data: contractWith({ ...renewing, autoRenew: false }) }));
+      expect(box()).toBeChecked();
+      expect(asksBeforeLeaving()).toBe(true);
+    });
+
+    it('a refused end date leaves the box and the refused term alone', async () => {
+      await open({ endDate: '2030-01-01' });
+      fireEvent.click(box());
+      refuse();
+      typeTerm('24');
+      await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(1));
+      type('contract-form-end', '2031-01-01');
+      fireEvent.blur(screen.getByTestId('contract-form-end'));
+      await waitFor(() => expect(api.updateContract).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(box()).toBeChecked();
+      expect(screen.getByTestId('contract-renewal-term')).toHaveValue(24);
+    });
+
+    it('Done editing asks and keeps the refused term', async () => {
+      window.location.hash = '#edit=1';
+      await open({ status: 'active', endDate: '2030-01-01' });
+      fireEvent.click(box());
+      refuse();
+      typeTerm('24');
+      press('contract-edit-toggle');
+      await waitFor(() => expect(question()).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(box()).toBeChecked();
+      expect(screen.getByTestId('contract-renewal-term')).toHaveValue(24);
+    });
+  });
+
   it('Activate without half-typed text asks nothing', async () => {
     await open();
     press('activate-contract-btn');

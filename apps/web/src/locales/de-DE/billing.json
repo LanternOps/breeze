@@ -319,7 +319,9 @@
         "createContract": "Vertrag erstellen",
         "activateContract": "Vertrag aktivieren",
         "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu.",
-        "activateUnsaved": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Den Vertrag ohne diese Änderung aktivieren?"
+        "activateUnsaved": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Den Vertrag ohne diese Änderung aktivieren?",
+        "activateUnread": "Der Vertrag wurde nicht aktiviert: Er konnte nach der letzten Änderung nicht gelesen werden. Versuchen Sie es erneut.",
+        "activeUnread": "Dieser Vertrag ist aktiv, aber die Seite konnte ihn nicht erneut lesen."
       },
       "removeLineConfirm": {
         "title": "Position entfernen",

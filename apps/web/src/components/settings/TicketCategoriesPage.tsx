@@ -160,7 +160,11 @@ export default function TicketCategoriesPage() {
 
   // Reads can overlap: only the latest one is shown.
   const loadSeq = useRef(0);
+  // Changes that are being sent. A list read before or during one may show what
+  // was there before it, so no such read is shown: the last change reads again.
+  const changing = useRef(0);
   const load = useCallback(async () => {
+    if (changing.current > 0) return;
     const seq = ++loadSeq.current;
     setLoading(true);
     setError(false);
@@ -179,6 +183,24 @@ export default function TicketCategoriesPage() {
 
   useEffect(() => { void load(); }, [load]);
 
+  /** Sends one change; `saved` puts it into the list on screen, which is read again after it. */
+  const change = useCallback(async <T,>(send: () => Promise<T>, saved?: (answer: T) => void) => {
+    changing.current += 1;
+    loadSeq.current += 1;
+    try {
+      const answer = await send();
+      saved?.(answer);
+    } finally {
+      changing.current -= 1;
+      void load();
+    }
+  }, [load]);
+  // Only what was sent: the order, say, may have been changed since.
+  const keep = (id: string, sent: Partial<Category>) => (answer: { data?: Partial<Category> } | null | undefined) => {
+    const row = { ...sent, ...Object.fromEntries(Object.entries(answer?.data ?? {}).filter(([key]) => key in sent)) };
+    setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...row } : c)));
+  };
+
   useEffect(() => {
     let cancelled = false;
     void fetchWithAuth('/billing-profiles/work-types?includeInactive=true').then(async (res) => {
@@ -195,39 +217,37 @@ export default function TicketCategoriesPage() {
     if (createParentId) body.parentId = createParentId;
     setAdding(true);
     try {
-      await runAction({
+      await change(() => runAction({
         request: () => fetchWithAuth('/ticket-categories', { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: t('ticketCategoriesPage.categoryCreationFailedRetry'),
         successMessage: t('ticketCategoriesPage.categoryCreated', { name: name.trim() }),
         onUnauthorized: UNAUTHORIZED
-      });
+      }));
       setName('');
       setCreateParentId('');
-      void load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
     } finally {
       setAdding(false);
     }
-  }, [name, color, createParentId, adding, load]);
+  }, [name, color, createParentId, adding, change]);
 
   const toggleActive = useCallback(async (cat: Category) => {
     try {
-      await runAction({
+      await change(() => runAction<{ data?: Partial<Category> }>({
         request: () => fetchWithAuth(`/ticket-categories/${cat.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !cat.isActive }) }),
         errorFallback: t('ticketCategoriesPage.updateFailedRetry'),
         successMessage: cat.isActive
           ? t('ticketCategoriesPage.categoryDeactivated', { name: cat.name })
           : t('ticketCategoriesPage.categoryActivated', { name: cat.name }),
         onUnauthorized: UNAUTHORIZED
-      });
-      void load();
+      }), keep(cat.id, { isActive: !cat.isActive }));
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
     }
-  }, [load]);
+  }, [change]);
 
   const startEdit = (cat: Category) => {
     // It is open already, with whatever was typed in it.
@@ -269,42 +289,41 @@ export default function TicketCategoriesPage() {
     };
     setSaving(true);
     try {
-      await runAction({
+      // In the list before the form closes: an edit that is opened now starts from it.
+      await change(() => runAction<{ data?: Partial<Category> }>({
         request: () => fetchWithAuth(`/ticket-categories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
         errorFallback: t('ticketCategoriesPage.updateFailedRetry'),
         successMessage: t('ticketCategoriesPage.categoryUpdated'),
         onUnauthorized: UNAUTHORIZED
-      });
+      }), keep(id, payload));
       setShowInvalid(false);
       setEditingId(null);
-      void load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
     } finally {
       setSaving(false);
     }
-  }, [draft, saving, load, validDefaultTimeEntryMinutes]);
+  }, [draft, saving, change, validDefaultTimeEntryMinutes]);
 
   const move = useCallback(async (cat: Category, dir: -1 | 1) => {
     const order = moveWithinSiblings(categories, cat.id, dir);
     if (!order) return;
-    // Optimistic: apply the new ranks locally; restore server truth on failure.
+    // Optimistic: apply the new ranks locally; the read after it restores server truth on failure.
     const rank = new Map(order.map((id, i) => [id, i]));
     setCategories((prev) => prev.map((c) => (rank.has(c.id) ? { ...c, sortOrder: rank.get(c.id)! } : c)));
     try {
-      await runAction({
+      await change(() => runAction({
         request: () => fetchWithAuth('/ticket-categories/reorder', { method: 'PUT', body: JSON.stringify({ ids: order }) }),
         errorFallback: t('ticketCategoriesPage.reorderFailedRetry'),
         successMessage: t('ticketCategoriesPage.orderSaved'),
         onUnauthorized: UNAUTHORIZED
-      });
+      }));
     } catch (err) {
-      void load();
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketCategoriesPage.updateFailedRetry') });
     }
-  }, [categories, load]);
+  }, [categories, change]);
 
   // Root categories that can be a parent in the create form (active, no parent)
   const createParentOptions = categories.filter((c) => !c.parentId && c.isActive);

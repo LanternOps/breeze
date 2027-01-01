@@ -98,7 +98,7 @@ describe('ContractWorkspace background refresh (#9305)', () => {
 
     let release!: (r: Response) => void;
     vi.mocked(getContract).mockReturnValueOnce(new Promise<Response>((r) => { release = r; }));
-    act(() => state.onChanged!());
+    act(() => { state.onChanged!(); });
     expect(screen.queryByTestId('contract-workspace-loading')).toBeNull();
     expect(screen.getByTestId('mock-contract-editor')).toBe(editor);
 

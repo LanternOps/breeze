@@ -203,4 +203,34 @@ describe('a correction that is being sent', () => {
     await act(async () => { settle(res({ data: { id: 'te-1' } })); });
     expect(window.location.hash).toBe(address);
   });
+
+  it.each([
+    ['the other view', async () => {
+      press('timesheet-view-unapproved')();
+      await waitFor(() => expect(screen.getByTestId('timesheet-week')).toHaveClass('hidden'));
+      press('timesheet-view-week')();
+      await waitFor(() => expect(screen.getByTestId('timesheet-week')).not.toHaveClass('hidden'));
+    }],
+    ['another week, by the address', async () => {
+      // The form goes first, so that the address is free to change.
+      press('timesheet-edit-cancel-te-1')();
+      await act(async () => { window.location.hash = '#week=2026-06-15'; });
+      await screen.findByTestId('timesheet-day-2026-06-15');
+      await act(async () => { window.location.hash = '#week=2026-06-08'; });
+      await screen.findByTestId('timesheet-day-2026-06-08');
+    }],
+  ])('a move that waits is dropped once the person went to %s, also when they come back', async (_name, thereAndBack) => {
+    await send();
+    press('timesheet-prev-week')();
+    await thereAndBack();
+    expect(screen.getByTestId('timesheet-move-waiting')).toBeEmptyDOMElement();
+    if (note()) press('timesheet-edit-cancel-te-1')();
+    fireEvent.click(await screen.findByTestId('timesheet-edit-te-2'));
+    await act(async () => { settle(res({ data: { id: 'te-1' } })); });
+    await act(async () => {});
+    expect(window.location.hash).toContain('week=2026-06-08');
+    expect(screen.getByTestId('timesheet-day-2026-06-08')).toBeInTheDocument();
+    expect(note('te-2')).toBeInTheDocument();
+    expect(question()).toBeNull();
+  });
 });

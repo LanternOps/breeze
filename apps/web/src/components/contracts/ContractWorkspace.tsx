@@ -126,45 +126,59 @@ function ContractRecord({ contractId, onDone }: PageProps) {
   // Sequence guard: overlapping refreshes (two quick autosaves) must not let a
   // slower, older response overwrite a newer one.
   const loadSeqRef = useRef(0);
+  const latestRead = useRef<Promise<boolean> | null>(null);
 
   // First load shows the loading / failed state. Once a detail is on screen, a
   // refetch is a background refresh (#9305): keep the tree mounted (focus, the
   // editor's per-field "Saved" cue), swap in the new detail on arrival, and let the
   // page say that a refresh failed rather than replacing it.
-  const load = useCallback(async () => {
+  const readContract = useCallback(async (): Promise<boolean> => {
     if (!contractId) {
       setStatus({ kind: 'error', message: stableT('contracts.contractWorkspace.errors.missingContractId'), retryable: false });
-      return;
+      return false;
     }
     const background = shownRef.current;
     const seq = ++loadSeqRef.current;
-    const failed = (failure: RecordStatus | null, message = stableT('contracts.contractWorkspace.errors.loadContract')) => {
-      if (seq !== loadSeqRef.current || !failure) return;
-      if (!background) { setStatus(failure); return; }
+    // Overtaken by a later read: what that one finds is the answer.
+    const overtaken = () => seq !== loadSeqRef.current && latestRead.current;
+    const failed = (failure: RecordStatus | null, message = stableT('contracts.contractWorkspace.errors.loadContract')): Promise<boolean> | false => {
+      const later = overtaken();
+      if (later || !failure) return later || false;
+      if (!background) { setStatus(failure); return false; }
       // The notice stands above the record; someone at work further down sees the toast.
       setRefreshFailed(true);
       showToast({ type: 'error', message });
+      return false;
     };
     try {
       if (!background) setStatus('loading');
       const res = await getContract(contractId);
-      if (seq !== loadSeqRef.current) return;
-      if (res.status === 401) return UNAUTHORIZED();
+      const later = overtaken();
+      if (later) return await later;
+      if (res.status === 401) { UNAUTHORIZED(); return false; }
       if (!res.ok) {
         const gone = res.status === 404 ? stableT('contracts.contractWorkspace.errors.notFound') : undefined;
-        failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)), gone);
-        return;
+        return await failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)), gone);
       }
       const body = (await res.json().catch(() => null)) as { data?: ContractDetailData } | null;
-      if (!body?.data?.contract) { failed({ kind: 'error', retryable: true }); return; }
-      if (seq !== loadSeqRef.current) return;
+      if (!body?.data?.contract) return await failed({ kind: 'error', retryable: true });
+      const laterStill = overtaken();
+      if (laterStill) return await laterStill;
       setDetail(body.data);
       setStatus('ready');
       setRefreshFailed(false);
+      return true;
     } catch (err) {
-      failed(loadErrorFromThrown(err), err instanceof Error ? err.message : undefined);
+      return await failed(loadErrorFromThrown(err), err instanceof Error ? err.message : undefined);
     }
   }, [contractId, stableT]);
+  /** Whether the contract was read. */
+  const load = useCallback(() => {
+    const read = readContract();
+    latestRead.current = read;
+    return read;
+  }, [readContract]);
+  const reload = useCallback(async () => { await load(); }, [load]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -294,7 +308,7 @@ function ContractRecord({ contractId, onDone }: PageProps) {
         record={detail}
         status={status}
         refreshFailed={refreshFailed}
-        reload={load}
+        reload={reload}
         breadcrumbs={({ contract }) => [{ label: t('contracts.contractsList.title'), href: '/contracts' }, { label: contract.name }]}
         header={(d) => ({
           title: d.contract.name,
@@ -310,7 +324,7 @@ function ContractRecord({ contractId, onDone }: PageProps) {
           // A read-only viewer (no contracts:write) never sees the editor, even for a
           // draft — the server enforces it too, this just hides the write affordance.
           const showEditor = canWrite && (d.contract.status === 'draft' || (d.contract.status === 'active' && editing));
-          const shared = { detail: d, agreementsVersion: recordedTick, agreementsView, onChanged: () => void load() };
+          const shared = { detail: d, agreementsVersion: recordedTick, agreementsView, onChanged: load };
           return (
             <>
               {can('agreements', 'send') && (

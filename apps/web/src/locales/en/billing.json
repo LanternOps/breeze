@@ -319,7 +319,9 @@
         "createContract": "Create contract",
         "activateContract": "Activate contract",
         "activateHint": "Add at least one line to activate.",
-        "activateUnsaved": "This contract has an edit that is not saved. Activate the contract without it?"
+        "activateUnsaved": "This contract has an edit that is not saved. Activate the contract without it?",
+        "activateUnread": "The contract was not activated: it could not be read after the last change. Try again.",
+        "activeUnread": "This contract is active, but the page could not read it again."
       },
       "removeLineConfirm": {
         "title": "Remove line",

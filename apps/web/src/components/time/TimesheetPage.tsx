@@ -509,6 +509,11 @@ function WeekTimesheet({ active }: { active: boolean }) {
   // stays until the answer is there.
   const afterSave = useRef<{ week: string; tech: string | null; change: () => void } | null>(null);
   const [moveWaiting, setMoveWaiting] = useState(false);
+  // Going anywhere else is a later wish: coming back does not bring the move back.
+  useEffect(() => () => {
+    afterSave.current = null;
+    setMoveWaiting(false);
+  }, [active, viewKey]);
   const leaveEntry = (change: () => void) => {
     if (editDirty && savingEdit.current !== null && savingEdit.current === editingId) {
       afterSave.current = { week, tech, change };
