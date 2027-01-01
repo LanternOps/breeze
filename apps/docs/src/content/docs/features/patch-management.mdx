@@ -94,6 +94,8 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 | **Pending Approval** | Nothing approves the patch. The ring does not cover it, or no valid ring applies to the device. Approve it by hand to install it. |
 | **Excluded by policy** | The patch policy's sources, the ring's category filter, or an app block or pin rule keeps the patch out of scheduled runs. |
 
+Excluded patches do not count as pending: the total and the number beside each list show them on their own, for example **12 pending, 8 excluded**. A failed install and an update that waits for a restart always count. Turn on **Hide excluded** above the lists to see only what is still pending; the page keeps showing how many patches are hidden. If Breeze cannot evaluate the ring, every patch counts and nothing can be hidden.
+
 Hover over a badge to see which ring made the decision. The line under **Patch Controls** names the ring for the whole device, or says that none is linked.
 
 The **Install** button on a row still needs a manual approval. A patch that the ring auto-approves is installed by the next scheduled run, not by **Install**. To install it straight away, approve it on the [Patches](#reviewing-and-approving-patches) page first.
