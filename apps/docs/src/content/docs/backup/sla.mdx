@@ -34,12 +34,13 @@ SLA Management lets you define recovery objectives for your backup-protected dev
 2. Click **Add SLA Config**.
 3. Fill in the configuration:
    - **Name** — descriptive label (e.g., "Tier 1 Servers — 1hr RPO")
-   - **RPO target** — maximum minutes between backups (minimum 1)
-   - **RTO target** — maximum minutes to restore (minimum 1)
-   - **Scope** — choose **Target Devices** or **Target Device Groups**, then select from the dropdown
+   - **RPO Target (minutes)** — maximum minutes between backups (minimum 1)
+   - **RTO Target (minutes)** — maximum minutes to restore (minimum 1)
+   - **Seeding grace period (days)** — how long notifications may be delayed while a device makes its first backup (1–365, default 30). Missed targets still count.
+   - **Target Scope** — choose **Devices** or **Device Groups**, then tick at least one
    - **Alert on breach** — enable to receive notifications when an SLA is violated
    - **Active** — toggle on/off
-4. Click **Save**.
+4. Click **Create**.
 </Steps>
 
 ---
@@ -49,9 +50,9 @@ SLA Management lets you define recovery objectives for your backup-protected dev
 The SLA tab shows:
 
 ### Compliance Metrics
-- **Overall compliance %** — percentage of SLA checks that passed
-- **Active breaches** — count of currently violated SLAs; choose the number to list exactly these events
-- **Average RPO/RTO** — actual recovery metrics across your fleet
+- **Compliance** — the share of active SLA configurations without an open breach. It shows **Not measured** until Breeze has measured one.
+- **Active Breaches** — count of currently violated SLAs; choose the number to list exactly these events
+- **Avg RPO** and **Avg RTO** — averages of the estimated figures from [recovery readiness](/backup/verification/#recovery-readiness-score), not measured recoveries
 
 ### SLA Configurations
 A table of your SLA policies showing:
@@ -59,12 +60,12 @@ A table of your SLA policies showing:
 - RPO and RTO targets (in minutes)
 - The devices and device groups it applies to: the names of the first three of each, then how many more; a device name opens the device
 - Active/inactive status
-- An **Edit** action and the on/off switch, for people whose role allows them
+- An **Edit** action and the on/off switch, for people whose role allows them. Changes need the organization write permission and two-factor authentication. A configuration cannot be deleted on this page; switch it off instead.
 
-### SLA Events
+### Breach Events
 A chronological list of SLA events:
 - **Device name** — which device triggered the event
-- **Event type** — RPO Breach (red), RTO Breach (yellow), or Missed Backup (gray)
+- **Event type** — RPO Breach (red), RTO Breach (yellow), or Missed Backup (gray). While a device makes its first backup, the event reads **Seeding (recovery point target not met)**, with **Notification on hold**.
 - **Detected time** — when the breach was identified
 - **Resolved time** — when the breach was cleared (if applicable)
 
@@ -74,11 +75,11 @@ The filter above the list shows only active or only resolved events, and the add
 
 ## How Breach Detection Works
 
-Breeze continuously monitors backup activity against your SLA policies:
+Breeze checks the active configurations every 5 minutes, and every 10 minutes it closes the breaches that no longer apply:
 
-1. **RPO check** — compares the time since the last completed backup to the RPO target. If more time has passed than the target allows, an RPO breach event is created.
-2. **RTO check** — measures actual restore times from test restores and verification runs. If the measured time exceeds the RTO target, an RTO breach is recorded.
-3. **Missed backup** — if a scheduled backup didn't run at all (agent offline, policy misconfigured), a missed backup event is created.
+1. **RPO check** — compares the time since the last backup that can be restored to the RPO target. If more time has passed than the target allows, or the device has no backup at all, an RPO breach event is created.
+2. **RTO check** — compares the device's estimated recovery time to the RTO target. The estimate comes from test restores and bare-metal rebuilds. A device without either has no estimate, and no RTO breach is recorded for it.
+3. **Missed backup** — if a device with a scheduled backup policy has no successful backup within the RPO target, a missed backup event is created. It therefore usually stands beside an RPO breach. Set an RPO target longer than the time between two scheduled backups.
 
 Breach detection runs automatically — no manual action needed.
 

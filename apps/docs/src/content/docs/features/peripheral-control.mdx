@@ -26,18 +26,20 @@ Open **Peripherals** from the Security section of the left sidebar. The page has
 | **Activity Log** | The connect/disconnect/blocked event log across the fleet, filterable by event type, peripheral type, vendor (the whole name), and date range. Without dates it shows the last 24 hours; one view covers at most 90 days. **Allow…** on a blocked event opens its policy with an exception for that peripheral filled in |
 
 <Steps>
-1. From the **Policies** tab, click **Create Policy** (or the name of an existing policy to edit it).
-2. Choose what the policy applies to: all devices of the organization, or specific sites, device groups, or devices in it. The form shows how many of the devices you can see are in the organization, in a site, or in a group. A policy for all organizations covers every device in them. If a configuration policy uses the peripheral policy, the configuration policy decides which devices get it, not these targets; the kind of target still decides which policy wins when several reach a device (devices, then device groups, sites, and all devices).
-3. Choose a device class (Storage, All USB, Bluetooth, or Thunderbolt) and an action (Allow, Block, Read Only, or Alert).
-4. Optionally add exception rules -- vendor, product, and/or serial number combinations that override the policy's default action, each with a reason and an optional expiry date. An exception without any of the three cannot be saved.
-5. Save. The policy is distributed to affected agents and takes effect on the next peripheral connect/disconnect evaluation.
+1. From the **Policies** tab, click **Create Policy** (or the name of an existing policy to edit it). A partner user chooses the **Scope** of a new policy first: **All organizations (partner-wide policy)** or **This organization only**.
+2. Enter a name. Under **Applies to**, choose all devices of the organization, or specific sites, device groups, or devices in it. The form shows how many of the devices you can see are in the organization, in a site, or in a group. A policy for all organizations covers every device in them. If a configuration policy uses the peripheral policy, the configuration policy decides which devices get it, not these targets; the kind of target still decides which policy wins when several reach a device (devices, then device groups, sites, and all devices).
+3. Choose a **Device Class** (**Storage**, **All USB**, **Bluetooth**, or **Thunderbolt**) and an **Action** (**Allow**, **Block**, **Read Only**, or **Alert**).
+4. Optionally click **Add Exception** -- a vendor, product, and/or serial number that overrides the policy's action, with an optional reason and expiry (in your local time). An exception without any of the three cannot be saved.
+5. Click **Create Policy** (or **Update Policy**). The policy is distributed to affected agents and takes effect on the next peripheral connect/disconnect evaluation.
 </Steps>
 
 A partner-scope user creating a policy can choose an **All organizations** ownership scope so the same policy applies fleet-wide across every organization the partner manages.
 
 To allow a peripheral that was blocked, open the **Activity Log**, click **Allow…** on its event, check the exception that was filled in, and save. Breeze first looks at the policies in force on that device now: if the policy of the event no longer blocks the peripheral, it offers those that can instead. If several can block it (one for storage, one for all USB), you choose where to allow it, and the form names the others. Without a serial number, the exception allows every peripheral with the same vendor and product. An exception allows a peripheral only while **Allow** is ticked.
 
-A device's own **Peripherals** tab (on its Device Details page) shows the same activity log and the policies currently in effect, scoped to that one device.
+A device's own **Peripherals** tab (on its Device Details page) shows that device's events of the last 24 hours (the newest 50) and the policies currently in effect on it.
+
+**Switch off** and **Switch on** in the policy list ask for confirmation first. Changing policies needs the `organizations:write` permission; a user who is limited to some sites can view policies but not change them.
 
 ---
 
@@ -64,6 +66,16 @@ A device's own **Peripherals** tab (on its Device Details page) shows the same a
 | `block` | Peripheral connection is denied. The agent logs a `blocked` event |
 | `read_only` | Storage device is mounted in read-only mode (write operations are prevented) |
 | `alert` | Peripheral is allowed but an alert event is generated for review |
+
+### Which Policy Wins
+
+When several policies reach a device, one policy applies for each device class. Breeze compares them in this order:
+
+1. The kind of target: devices, then device groups, sites, and all devices of the organization.
+2. A policy of the organization before a partner-wide policy.
+3. For storage devices, a `storage` policy before an `all_usb` policy.
+4. The lower `priority` number (API only, default 100).
+5. The stricter action: `block`, `read_only`, `alert`, `allow`.
 
 ### Event Types
 
@@ -109,7 +121,7 @@ The device's **Applied policies** tab shows the same answer. For a device the gr
 
 3. **Breeze distributes the policy** to agents through BullMQ. Agents receive the policy on next sync and store it locally.
 
-4. **The agent evaluates peripherals** as they connect. Policies are evaluated in order; the first matching policy wins. Exception rules are checked before the policy action is applied.
+4. **The agent evaluates peripherals** as they connect. Breeze sends each device one policy per device class (see [Which Policy Wins](#which-policy-wins)). Exception rules are checked before the policy action is applied.
 
 5. **Events are reported back** to the API. Every connect, disconnect, block, and override is logged with full peripheral metadata (vendor, product, serial number) for auditing and compliance.
 </Steps>
@@ -158,10 +170,11 @@ Authorization: Bearer <token>
 | `targetType` | string | No | `organization` (default), `site`, `group`, or `device` |
 | `targetIds` | object | No | `{ siteIds: [], groupIds: [], deviceIds: [] }` -- IDs matching the target type |
 | `exceptions` | array | No | Exception rules (max 2,000). See Exception Rules below |
+| `priority` | integer | No | 0-1,000, default 100. The lower number wins between policies that are otherwise equal. Not in the web form |
 | `isActive` | boolean | No | Whether the policy is active (default `true`) |
 
 <Aside type="caution">
-  Creating or updating a policy requires the `orgs:write` permission and MFA verification. The policy is distributed to agents asynchronously through BullMQ. If distribution scheduling fails, the policy is still saved and a `warning` field is returned in the response.
+  Creating or updating a policy requires the `organizations:write` permission and MFA verification. The policy is distributed to agents asynchronously through BullMQ. If a delivery cannot be queued, the policy is still saved and a check that runs every 15 minutes sends it later. A `warning` field in the response means that the change event could not be published for one or more organizations.
 </Aside>
 
 ---
@@ -170,9 +183,9 @@ Authorization: Bearer <token>
 
 Instead of creating the same USB/Bluetooth/Thunderbolt policy separately for every customer, a partner-scoped user with access to all organizations can create one policy and apply it across the whole partner.
 
-When creating a policy, choose **All organizations (partner-wide policy)** instead of **This organization only**. This choice is only available at creation time -- ownership doesn't change on update, so moving a policy between an org and partner-wide means deleting and recreating it.
+When creating a policy, choose **All organizations (partner-wide policy)** instead of **This organization only**. This choice is only available at creation time -- ownership doesn't change on update, so moving a policy between an org and partner-wide means creating a new policy and switching the old one off. Policies cannot be deleted.
 
-Partner-wide policies are distributed to agents in every member organization, not just one. They show a **Partner-wide** badge in the policy list, and creating, updating, disabling, or adding/removing exceptions on one requires partner-wide management access -- the same requirement as `orgs:write` plus MFA for an org-scoped policy.
+Partner-wide policies are distributed to agents in every member organization, not just one. They show a **Partner-wide** badge in the policy list, and creating, updating, disabling, or adding/removing exceptions on one requires partner-wide management access in addition to `organizations:write` and MFA. Their targets cannot be changed in the web form.
 
 ### Updating a Policy
 
@@ -195,7 +208,7 @@ Authorization: Bearer <token>
 
 ### Disabling a Policy
 
-Disable a policy without deleting it, with **Switch off** in the policy list or through the API. The policy remains in the database but is no longer enforced by agents:
+Disable a policy without deleting it, with **Switch off** in the policy list or through the API. **Switch on** in the list turns it on again. The policy remains in the database but is no longer enforced by agents:
 
 ```bash
 POST /peripherals/policies/:id/disable
@@ -207,7 +220,7 @@ Disabling triggers a policy distribution job to notify agents that the policy is
 
 ## Exception Rules
 
-Exception rules allow specific peripherals to bypass a policy's default action. Each rule matches on one or more of vendor, product, or serial number (at least one is required). Rules are evaluated before the policy action -- if a peripheral matches an exception with `allow: true`, it is permitted regardless of the policy action.
+Exception rules allow specific peripherals to bypass a policy's default action. Each rule matches on one or more of vendor, product, or serial number (at least one is required). Rules are evaluated before the policy action -- if a peripheral matches every field that an exception fills in and the exception has `allow: true`, it is permitted regardless of the policy action.
 
 ### Adding an Exception
 
@@ -246,7 +259,7 @@ Authorization: Bearer <token>
 }
 ```
 
-The `match` object uses the same vendor/product/serialNumber fields to identify which exception(s) to remove. All exceptions matching the provided fields are removed.
+The `match` object uses the same vendor/product/serialNumber fields to identify which exception(s) to remove. All exceptions matching the provided fields are removed. Unlike the match on the device, this comparison is case-sensitive.
 
 ### Exception Rule Fields
 
@@ -322,8 +335,8 @@ The Breeze agent detects peripherals using platform-native APIs and evaluates th
 
 <Steps>
 1. The agent detects a peripheral connection event.
-2. Active policies are evaluated in order. The first policy whose `deviceClass` matches the peripheral wins.
-3. If the matching policy has exception rules, the agent checks whether the peripheral's vendor, product, or serial number matches any non-expired exception.
+2. The policy that Breeze sent for the peripheral's device class applies.
+3. If that policy has exception rules, the agent looks for a non-expired exception whose filled-in vendor, product, and serial number all match the peripheral.
 4. If an exception matches with `allow: true`, the peripheral is allowed and a `policy_override` event is recorded.
 5. If no exception matches, the policy action (`allow`, `block`, `read_only`, `alert`) is applied.
 6. If no policy matches, the peripheral is implicitly allowed.
@@ -340,7 +353,7 @@ The Breeze agent detects peripherals using platform-native APIs and evaluates th
 
 ### Event Submission
 
-Agents submit peripheral events in batches of up to 1,000 events per request. Events are deduplicated on the server using the `sourceEventId` field -- if an event with the same `orgId`, `deviceId`, and `sourceEventId` already exists, the duplicate is silently dropped.
+Agents submit peripheral events in batches of up to 1,000 events per request. Events are deduplicated on the server using the `eventId` field of the event (stored as `sourceEventId`) -- if an event with the same ID already exists for the device, the duplicate is not stored and the answer counts it in `deduplicatedCount`. Events without an `eventId` are not deduplicated.
 
 When a `blocked` event is received, the API publishes a high-priority `peripheral.blocked` event through the event bus for real-time alerting.
 
@@ -352,16 +365,17 @@ When a `blocked` event is received, the API publishes a high-priority `periphera
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/peripherals/policies` | List policies (filterable by `orgId`, `isActive`, `action`, `deviceClass`) |
+| GET | `/peripherals/policies` | List policies (filterable by `orgId`, `isActive`, `action`, `deviceClass`; `limit` 1-500, default 100, and `offset`) |
 | GET | `/peripherals/policies/:id` | Get a single policy by ID |
-| POST | `/peripherals/policies` | Create or update a policy (requires MFA, `orgs:write`) |
-| POST | `/peripherals/policies/:id/disable` | Disable a policy (requires MFA, `orgs:write`) |
+| GET | `/peripherals/devices/:deviceId/effective` | The policy in effect on one device for each device class |
+| POST | `/peripherals/policies` | Create or update a policy (requires MFA, `organizations:write`) |
+| POST | `/peripherals/policies/:id/disable` | Disable a policy (requires MFA, `organizations:write`) |
 
 ### Exceptions
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/peripherals/exceptions` | Add or remove exception rules on a policy (requires MFA, `orgs:write`) |
+| POST | `/peripherals/exceptions` | Add or remove exception rules on a policy (requires MFA, `organizations:write`) |
 
 ### Activity
 
@@ -376,7 +390,7 @@ When a `blocked` event is received, the API publishes a high-priority `periphera
 | PUT | `/agents/:id/peripherals/events` | Agent submits peripheral events (agent auth required) |
 
 <Aside>
-  All management endpoints require authentication and one of these scopes: `organization`, `partner`, or `system`. Organization-scoped tokens are automatically restricted to their own organization's data. Write operations additionally require MFA verification.
+  All management endpoints require authentication and one of these scopes: `organization`, `partner`, or `system`. Reading needs the `devices:read` permission. Organization-scoped tokens are automatically restricted to their own organization's data. Write operations additionally require MFA verification.
 </Aside>
 
 ---
@@ -384,16 +398,16 @@ When a `blocked` event is received, the API publishes a high-priority `periphera
 ## Troubleshooting
 
 **Policy created but agents are not enforcing it.**
-After creating a policy, it is distributed to agents through BullMQ. If the response includes a `warning` field, the distribution scheduling failed -- verify that Redis and BullMQ workers are running. Agents receive updated policies on their next sync cycle. Check the agent logs for policy sync errors.
+After creating a policy, it is distributed to agents through BullMQ. Verify that Redis and the BullMQ workers are running. A check every 15 minutes sends policies that a device has not received yet. Check the agent logs for policy sync errors.
 
 **Blocked events showing `"enforcement": "alert_only"` in details.**
 On macOS and Linux, `block`/`read_only` operate in alert-only mode (enforcement not yet implemented), so this is expected. On Windows, `alert_only` means the agent attempted enforcement but the post-write **probe could not confirm** it — for example on a Windows build affected by the 2025 Removable Storage Access servicing regression, or where `pnputil` could not disable the device. The agent deliberately reports `alert_only` instead of falsely claiming a block. Check the event `details` (`mechanism`, `probeDetail`) and the agent logs, and confirm the agent is running as SYSTEM.
 
 **Exception rule not working for a specific peripheral.**
-Verify that the exception's vendor, product, or serial number matches the peripheral exactly (matching is case-insensitive). At least one field must match. Check the `expiresAt` field -- if the exception has expired, the agent skips it during evaluation. Review the activity log for the device to see the full peripheral metadata reported by the agent.
+Verify that every field the exception fills in -- vendor, product, serial number -- matches the peripheral exactly (matching is case-insensitive). Leave out a field that differs. Check that **Allow** is ticked. Check the `expiresAt` field -- if the exception has expired, the agent skips it during evaluation. Review the activity log for the device to see the full peripheral metadata reported by the agent.
 
 **Duplicate events in the activity log.**
-Events are deduplicated using the `sourceEventId` field. If the agent submits events without a `sourceEventId`, deduplication does not apply and duplicate entries may appear. Ensure agents are running a version that includes event IDs in submissions.
+Events are deduplicated using the `sourceEventId` field. If the agent submits events without an `eventId`, deduplication does not apply and duplicate entries may appear. Ensure agents are running a version that includes event IDs in submissions.
 
 **Activity query rejected with time range error.**
 The maximum query window for the activity endpoint is 90 days. If your `start`-to-`end` range exceeds this limit, narrow the time range. Also verify that `start` is before `end` and both are valid ISO 8601 timestamps.

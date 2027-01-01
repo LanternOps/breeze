@@ -10,7 +10,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Restores, test restores and backup verification that read from **S3 or S3-compatible storage** (MinIO, Wasabi, Backblaze B2 and so on) use a short-lived, read-only **storage session**. The session is bound to one command and one device. The device never receives the storage destination or its access keys for a read. Backups to S3 storage have the same requirements and are written through a storage session too: see [HTTPS for Backups](/backup/https-backups/).
 
-Since v0.119, Breeze has no fallback for a read that cannot use a storage session. If a requirement below is missing, the restore is refused with a message that names what to change. Before v0.119, such a restore fell back to sending the storage destination to the device.
+Since v0.119, Breeze has no fallback for a read that cannot use a storage session. If a requirement below is missing, the restore is refused with a message that names what to change.
 
 Local disk destinations are paths, not credentials. They restore the same way as before, on any agent version. Network shares are not supported as local destinations; see [Network shares](/backup/storage/#network-shares).
 
@@ -20,7 +20,7 @@ A restore, test restore or verification from S3 storage needs all three of these
 
 | Requirement | Why | If it is missing |
 |---|---|---|
-| The device runs the **v0.118 agent or later** | Older backup components cannot use a storage session. | `Update the Breeze agent on this device, then try again.` (HTTP 409 from the restore, MSSQL, Hyper-V and verification routes, before anything is queued.) |
+| The device runs the **v0.118 agent or later** for a verification or test restore, and **v0.120.0 or later** for a restore | Older backup components cannot use a storage session, or cannot [check the backup's integrity](/backup/restoring/#integrity-checks-on-restore). | `Update the Breeze agent on this device, then try again.` (HTTP 409 from the restore, MSSQL, Hyper-V and verification routes, before anything is queued.) |
 | Agents reach the Breeze API over **HTTPS**, and `PUBLIC_API_URL` is set to that address | The device redeems the storage session at this origin. It accepts only a bare `https://` origin that matches the server it is enrolled with. | `Restoring or verifying backups requires agents to reach Breeze over HTTPS.` or `Set PUBLIC_API_URL to the address agents use.` |
 | The backup destination's **storage endpoint uses HTTPS** | Signed object URLs are only issued for an HTTPS endpoint. | `Restoring or verifying backups requires the storage endpoint to use HTTPS.` |
 
@@ -51,9 +51,9 @@ So keep the host and port your existing backups were written to:
 - **TLS on MinIO itself (recommended).** Put `public.crt` and `private.key` in MinIO's certificate directory (`~/.minio/certs` by default, or the directory passed with `--certs-dir`) and restart MinIO. It then serves HTTPS on the same port, and existing backups stay restorable.
 - **A reverse proxy in front of MinIO.** Terminate TLS at Caddy or Nginx and proxy to MinIO's HTTP port, passing the `Host` header through unchanged (S3 request signatures cover it). The proxy has to listen on the **same host and port** the backups were written to, or those backups cannot be restored. If it cannot, only backups taken after the change are restorable.
 
-Then edit the storage configuration in Breeze and change only the scheme of the endpoint to `https://`.
+Then edit the destination in the **Backup** settings of a configuration policy and change only the scheme of the endpoint to `https://`.
 
-Run a **Test connection** on the updated configuration before relying on it.
+Run **Test** on the updated destination before relying on it.
 
 <Aside title="Certificates">
 The device checks the storage and API certificates against its operating system's trust store. Use a certificate from a public CA, or an internal CA certificate that you have deployed to every device's trust store. A self-signed certificate that the devices do not trust fails the same way it would in a browser.

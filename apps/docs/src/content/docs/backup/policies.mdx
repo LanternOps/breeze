@@ -8,7 +8,7 @@ sidebar:
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Backup scheduling is managed through [Configuration Policies](/features/configuration-policies/). You create a policy, add a **Backup** feature link, configure the backup mode and targets, then assign it at any level of the hierarchy — organization, site, device group, or individual device. The policy system resolves which devices get which backup settings using the same precedence rules as other features.
+Backup scheduling is managed through [Configuration Policies](/features/configuration-policies/). You create a policy, set its **Backup** feature, then assign it at any level of the hierarchy — organization, site, device group, or individual device. The policy system resolves which devices get which backup settings using the same precedence rules as other features.
 
 ---
 
@@ -17,26 +17,26 @@ Backup scheduling is managed through [Configuration Policies](/features/configur
 <Steps>
 1. Go to **Fleet → Config Policies**.
 
-2. Click **Create Policy** (or edit an existing one).
+2. Click **New Policy** (or open an existing one). Enter a name and check **Managed by**.
 
-3. In the policy editor, click **Add Feature** and select **Backup**.
+3. In the list of features on the left, choose **Backup**.
 
 4. Configure the backup settings:
 
-   **Backup Mode** — choose one per policy:
+   **Source** — choose **Use a profile** to link a [backup profile](/backup/profiles/), which can cover several sources, or **Custom selection** to choose one **Backup Type** here. A policy managed by your MSP can only use a profile.
 
-   | Mode | What it backs up |
+   | Backup Type | What it backs up |
    |------|-----------------|
-   | **File** (default) | Selected directories and files with include/exclude path rules |
-   | **Hyper-V** | Virtual machines on Hyper-V hosts |
-   | **MSSQL** | SQL Server databases |
-   | **System Image** | Full system state capture |
+   | **File Backup** (default) | Selected directories and files with include/exclude path rules |
+   | **Hyper-V VMs** | Virtual machines on Hyper-V hosts |
+   | **SQL Server** | SQL Server databases |
+   | **System State** | Full system state capture |
 
-   **Storage Configuration** — select which storage target to use (created in [Storage Configuration](/backup/storage/)). The list shows the destinations of the organization that owns the policy. If there are none yet, the tab shows **Backups need a destination first** with a **New destination** button, so you can create one without leaving the policy.
+   **Destination** — select where the backups go (see [Storage Configuration](/backup/storage/)). A policy managed by your MSP always uses each organization's default destination. The list shows the destinations of the organization that owns the policy. If there are none yet, the tab shows **Backups need a destination first** with a **New destination** button, so you can create one without leaving the policy.
 
-   **Schedule** — frequency (daily, weekly, monthly), time of day, timezone, and optionally day-of-week or day-of-month.
+   **Schedule** — **Frequency** (daily, weekly or monthly), **Time** (03:00 unless you change it), and **Day of week** or **Day of month** (1–28). The time is in the timezone of each device.
 
-   **Retention** — Grandfather-Father-Son (GFS) settings control how long to keep a snapshot, not how many snapshots to keep. Multiply each matching tier’s value by the number of days below:
+   **Retention** — choose **Standard** (30 days, 5 versions), **Extended** (90 days, 10 versions), **Compliance** (365 days, 20 versions) or **Custom**. Under **Advanced retention & timing**, Grandfather-Father-Son (GFS) settings control how long to keep a snapshot, not how many snapshots to keep. Multiply each matching tier’s value by the number of days below:
 
    - Daily (`keepDaily`): 1 day
    - Weekly (`keepWeekly`): 7 days
@@ -49,9 +49,9 @@ Backup scheduling is managed through [Configuration Policies](/features/configur
 
    The version limit (`maxVersions`) applies separately, after the age check. If a device exceeds this limit for a configuration, Breeze can prune older snapshots before their retention window ends. See [storage retention rules](/backup/storage/#creating-a-storage-configuration) for protections such as legal holds and the last restorable snapshot.
 
-5. **Assign the policy** to organizations, sites, device groups, or individual devices.
+5. Click **Save**.
 
-6. Click **Save**.
+6. **Assign and activate the policy.** A new policy is inactive and reaches no device. Click **Activate**, add organizations, sites, device groups or individual devices under **Applies to**, and confirm.
 </Steps>
 
 ---
@@ -61,10 +61,10 @@ Backup scheduling is managed through [Configuration Policies](/features/configur
 Backup policies follow the same hierarchical precedence as all configuration policies:
 
 ```
-Device (most specific) > Device Group > Site > Organization (least specific)
+Device (most specific) > Device Group > Site > Organization > All organizations (least specific)
 ```
 
-A device-level assignment overrides a site-level one. If a device has no direct assignment, it inherits from its device group, then site, then organization.
+A device-level assignment overrides a site-level one. If a device has no direct assignment, it inherits from its device group, then site, then organization, then a policy that applies to all organizations. The closer policy replaces the whole Backup feature; the two are not mixed. If two policies are assigned at the same level, the one with the lower **Priority** number wins.
 
 <Aside type="tip">
   Assign backup policies at the site or organization level to protect new devices automatically as they enroll. Use device-level overrides only for exceptions (e.g., a server that needs more frequent backups than the site default).
@@ -142,15 +142,13 @@ Captures the OS state needed to rebuild a machine's configuration — registry h
 
 ---
 
-## Bandwidth and Scheduling Controls
+## Scheduling Controls
 
-Policies support additional controls for managing backup impact:
+Under **Advanced retention & timing** you can limit the **Backup Window** with a **Start time** and an **End time**. Leave both empty to allow backups at any time.
 
-| Setting | Description |
-|---------|-------------|
-| **Backup window** | Time range during which backups are allowed to run |
-| **Bandwidth limit** | Maximum throughput in Mbps to avoid saturating the network |
-| **Priority** | Controls ordering when multiple devices are scheduled simultaneously |
+<Aside type="caution">
+  The scheduled **Time** must lie inside the window. If it does not, the scheduled backup does not start at all.
+</Aside>
 
 ### Devices that are off at the scheduled time
 
@@ -164,7 +162,7 @@ To fail the job immediately instead, set `runMissedBackupsOnConnect` to `false` 
 
 ### When the previous backup is still running
 
-A scheduled backup is skipped if the previous backup of the same selection on that device is still queued or running at the scheduled time. This can happen with a large first backup that takes longer than the schedule interval. The skipped run appears in the job list as **Cancelled**, with a message starting `Skipped: the previous backup of this selection was still running`. The running backup continues, and the next scheduled backup runs as usual.
+A scheduled backup is skipped if the previous backup of the same selection on that device is still queued or running at the scheduled time. This can happen with a large first backup that takes longer than the schedule interval. The skipped run appears in the job list as **Cancelled**, with a message starting `Skipped: the previous backup of this selection was still`, then `running` or `queued`. The running backup continues, and the next scheduled backup runs as usual.
 
 A manual backup works the same way: if that selection already has a job queued or running, no second job is started.
 
@@ -176,4 +174,4 @@ The Backup dashboard **Overview** tab shows:
 - **Devices with a restore point** — count of devices that have at least one snapshot to restore from
 - **Devices Needing Backup** — devices with overdue or missing backups
 
-Individual device status is visible on each device's **Backup** tab, showing the assigned policy, last successful backup, and next scheduled run.
+Individual device status is visible on each device's **Backup** tab, showing the last backup, the last successful backup, and the next scheduled run.

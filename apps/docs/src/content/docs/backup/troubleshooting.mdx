@@ -23,11 +23,13 @@ A run that the agent stopped on purpose shows **Cancelled**, even when its statu
 | **Device offline** | The device lost its connection to Breeze, or was not connected when the backup was due. | Keep the device powered on and online through the backup window. See [Job stuck in Queued status](#job-stuck-in-queued-status). |
 | **Stalled or timed out** | The backup stopped making progress, ran past its time limit, or never finished starting. | The device's load and the size of the selection. See [Multi-terabyte selection does not finish in one run](#multi-terabyte-selection-does-not-finish-in-one-run). |
 | **Storage problem** | Breeze or the agent could not write to the backup destination (including a local or network path the agent cannot write to), or the storage session for the upload expired. | Test the storage configuration, then check its credentials and free space. See [Job fails immediately](#job-fails-immediately). |
+| **Device low on disk space** | The device ran out of disk space for the backup's working files. | Free up space on the drive named in the message. The next backup resumes. See [File backup fails with `disk_full:`](#file-backup-fails-with-disk_full). |
 | **Staging drive low on space** | A Hyper-V backup or restore was refused, or stopped, because the volume holding the host's temporary copy of the VM is too small or ran low on free space. The message names the volume, how much was free and how much was needed. | Free up space on that volume, or set `backup_staging_dir` to a directory on a volume with more room, then run it again. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged). |
 | **Agent problem** | The backup component on the device stopped unexpectedly, or has not reported what it supports. | Update the agent and run the backup again. See [Backup job fails with "backup helper exited unexpectedly"](#backup-job-fails-with-backup-helper-exited-unexpectedly) and [Backup waits for the backup component to report](#backup-waits-for-the-backup-component-to-report). |
 | **Configuration problem** | There was nothing valid to back up, or the backup policy, profile, destination or device's organization changed while the job was starting. | Review the device's backup profile and policy, then run the backup again. See [No backup configuration available](#no-backup-configuration-available). |
 | **Files could not be read** | Some files were locked, in use, or not readable by the agent, or the VSS shadow copy could not be created. A partial or completed-with-errors run gets this category unless its message points to another one. | The files listed in the job details, and the VSS status. See [VSS writers in Failed state](#vss-writers-in-failed-state). |
 | **Cancelled** | A user, or Breeze, stopped the backup before it finished. | Nothing, unless you did not expect the stop. |
+| **Skipped** | A previous backup of this selection was still running, so this scheduled run was skipped. Nothing failed. | Nothing. If it happens often, allow more time between backups. |
 | **Other error** | Breeze does not recognise the message yet. | Read the full message shown next to the badge. |
 
 ### Specific causes
@@ -36,7 +38,7 @@ When the message says more than the category, Breeze also names a specific cause
 
 | Cause | What Breeze can tell from the message | What to do |
 |---|---|---|
-| **Destination refused access** | The storage destination answered the request with an authorization failure (HTTP 401 or 403, or an error code such as `AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`). | Check that the access key is valid and can write, the bucket policy and the storage account's standing, then run **Test connection**. |
+| **Destination refused access** | The storage destination answered the request with an authorization failure (HTTP 401 or 403, or an error code such as `AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`). | Check that the access key is valid and can write, the bucket policy and the storage account's standing, then click **Test** on the destination. |
 | **Storage provider cap or quota reached** | The destination refused the request (HTTP 403) and said that an account cap or quota was reached, for example a Backblaze B2 daily download or transaction cap. Some providers send this under the code `AccessDenied`, so without this cause it looks like a permission problem. Needs a Breeze agent that reports this cause. With an older agent, the failure shows as **Destination refused access**. | Raise the cap or free space at the provider. Daily caps reset on their own. |
 | **Destination reports missing data** | The destination answered that the bucket or objects do not exist (HTTP 404, `NoSuchBucket`, `NoSuchKey`). | Check that the bucket still exists and that no lifecycle rule deletes backup data. |
 | **Destination rejected the request time** | The destination answered `RequestTimeTooSkewed`. | Check the date and time on the device. |
@@ -55,7 +57,7 @@ Refusals from Breeze itself, such as an upload session that Breeze would not iss
 
 When the devices that back up to one destination fail for a reason Breeze can tie to the destination (it refused access, reached an account cap or quota, reports missing data, rejected the request time, or kept failing storage operations), Breeze treats it as one problem with the destination, not one per device:
 
-- The backup overview's attention list leads with a single critical item for the destination. It names the destination, how many of its devices are failing (for example "3 of 4"), the cause when most of the failing devices agree on it, and links to the backup profiles where you can run **Test connection**. The per-device items stay below it.
+- The backup overview's attention list leads with a single critical item for the destination. It names the destination, how many of its devices are failing (for example "3 of 4"), the cause when most of the failing devices agree on it, and links to the backup profiles. Profiles have no destination test: use **Test** on the destination in the **Backup** settings of the configuration policy. The per-device items stay below it.
 - The users who can manage backups for that organization get one in-app notice, and the destination appears in the **Connection health** panel on **Settings → Integrations** and in the daily connection health digest (see [Connection health checks](/features/notifications/#connection-health-checks)).
 
 Both decide "failing" with the same rule:
@@ -67,19 +69,21 @@ Both decide "failing" with the same rule:
 
 The two differ in timing. The attention item shows exactly while the rule says "failing": it appears at once and disappears as soon as fewer than two devices are failing. The notice waits for a second check before opening a **Destination failing** incident (a refusal or missing bucket opens at once, also when some devices get the one answer and the rest the other), and once open it stays open until two checks in a row find no device still failing and successful backups from two devices (or the only device with recent results) since the last destination failure, or the destination is disabled or deleted.
 
-**What to do:** open the destination in the backup profiles and run **Test connection**. For a refusal, check that the access key is valid and can write, the bucket policy, and the storage account's standing (a suspended or unpaid account refuses every request). For an account cap or quota, raise it or free space at the provider. For missing data, check that the bucket still exists and that no lifecycle rule deletes backup data. When the next backups succeed, the item and the incident clear on their own.
+**What to do:** go to **Fleet > Config Policies**, open a policy that uses the destination, choose **Backup**, select the destination under **Destination** and click **Test**. For a refusal, check that the access key is valid and can write, the bucket policy, and the storage account's standing (a suspended or unpaid account refuses every request). For an account cap or quota, raise it or free space at the provider. For missing data, check that the bucket still exists and that no lifecycle rule deletes backup data. When the next backups succeed, the item and the incident clear on their own.
 
 ---
 
 ## No backup configuration available
 
-**Symptom:** Manual backup fails with "No backup config available."
+**Symptom:** A manual backup fails with "No backup config available", or with "Backup policy assigned but no backup config linked. Update the configuration policy."
 
-**Cause:** No storage configuration exists for your organization, or no policy targets the device.
+**Cause:** For the first message, no backup policy applies to the device and its organization has no storage configuration. For the second, a policy applies but no destination could be found for it.
 
 **Fix:**
-1. Create a [storage configuration](/backup/storage/) if you haven't already.
-2. Create a [backup policy](/backup/policies/) that targets the device, or ensure at least one storage configuration exists in the organization (the system falls back to any available config).
+1. Create a [storage configuration](/backup/storage/) if the organization has none.
+2. Open the configuration policy that applies to the device, choose **Backup** and pick a destination. If the policy uses the organization's default destination, mark one as default.
+
+A manual backup of a device without any backup policy uses one of the organization's storage configurations.
 
 ---
 
@@ -94,7 +98,9 @@ The two differ in timing. The attention item shows exactly while the rule says "
 2. Confirm the Breeze agent is running on the device.
 3. Check that Redis is operational — backup jobs are dispatched through the job queue.
 
-If a manual backup request cannot be queued at all, Breeze now marks the job **Failed** immediately with the dispatch error instead of leaving it queued forever.
+If a manual backup cannot be queued, Breeze marks the job **Failed** immediately with the dispatch error.
+
+A manual backup only starts when the device is **Online**. Otherwise it is refused and no job is created.
 
 ---
 
@@ -106,7 +112,7 @@ If a manual backup request cannot be queued at all, Breeze now marks the job **F
 
 **Fix:**
 1. Open the failed job to read the error message.
-2. Test the storage configuration connectivity (click Refresh/Test on the config).
+2. Test the destination: in the configuration policy, choose **Backup**, select the destination and click **Test**.
 3. Verify storage credentials haven't expired or been rotated.
 4. Check that the agent has network access to the storage target.
 
@@ -176,11 +182,11 @@ A backup is also stopped and marked failed if the device moves to another organi
 
 ## Deleting a backup destination fails
 
-**Symptom:** Deleting a backup destination that has ever run a backup returns a server error.
+**Symptom:** `DELETE /backup/configs/:id` returns `409` with "This destination can't be deleted because it still has backup job history." The message can also name snapshots or backup policies.
 
-**Cause:** Known issue in v0.120.0: a destination with job history cannot be deleted.
+**Cause:** Breeze keeps a destination while job history, snapshots or backup policies refer to it.
 
-**Fix:** Stop using the destination instead of deleting it: reassign the policies that point at it, then disable it (`PATCH /backup/configs/:id` with `"enabled": false`).
+**Fix:** Stop using the destination instead of deleting it: reassign the policies that point at it, then disable it (`PATCH /backup/configs/:id` with `"enabled": false`). The web interface has no control for deleting or disabling a destination.
 
 ---
 
@@ -190,27 +196,17 @@ A backup is also stopped and marked failed if the device moves to another organi
 
 **Cause:** The agent didn't report file-level metadata during the backup, or the browsing index was pruned while the snapshot record remains.
 
-**Fix:** This is expected for some backup types (e.g., system image or Hyper-V exports). File-level browsing is available for file-mode backups. For other types, restore the full snapshot to inspect contents.
+**Fix:** Read the message in the file browser. **Preparing this snapshot's file list** means that Breeze is still building the list: wait a few minutes. Other messages say why the list cannot be shown; where **Try again** is offered, click it. An empty list is expected for some backup types (e.g., Hyper-V exports). File-level browsing is available for file-mode backups.
 
 ---
 
-## Restore goes to wrong device
+## Restore goes to the original device
 
-**Symptom:** Data was restored to the original device instead of the intended target.
+**Symptom:** Data was restored to the device it came from instead of another one.
 
-**Cause:** The target device wasn't explicitly specified in the restore wizard.
+**Cause:** The **Restore** tab always restores to the device the snapshot was taken from. It asks only for the folder: **Staging folder on the device** or **Alternate path**.
 
-**Fix:** When restoring, explicitly select the target device in the destination step. If omitted, the restore defaults to the snapshot's original device. Both devices must be in the same organization.
-
----
-
-## Restore includes more files than I selected
-
-**Symptom:** A selective restore of one file also restores other, unrelated files that happen to share the start of the same name or path (for example, restoring `report.txt` also restores `report.txt.bak` and `report.txt2`).
-
-**Cause:** Selective restore currently matches a selected path as a text prefix rather than an exact path, so any file whose path starts with a selected path is included.
-
-**Fix:** This is a known issue with no workaround yet. For an in-place restore, avoid selecting individual files that have similarly-named siblings — restore to an alternate path instead and copy back only the file you intended.
+**Fix:** To restore files to another device, use the API: `POST /backup/restore` with `deviceId`. Without `deviceId`, the restore goes to the snapshot's original device. Both devices must be in the same organization.
 
 ---
 
@@ -253,19 +249,19 @@ Breeze does not create simulated verification records or silent pending restores
 
 ---
 
-## Dashboard shows 0 protected devices
+## Overview shows 0 protected devices
 
-**Symptom:** Backup dashboard reports no devices are protected, but policies exist.
+**Symptom:** The backup **Overview** counts no protected devices, but backup policies exist.
 
-**Cause:** The protection count is based on direct device assignments in policies. Devices targeted only through site or device group assignments are resolved at runtime and may not appear in this count.
+**Cause:** A device counts as protected only when there is something to restore: a restore point in Breeze, or a backup at a connected third-party provider. A policy alone does not count.
 
-**Fix:** If you need accurate coverage reporting, ensure policies include explicit device assignments. Alternatively, check individual device backup tabs to confirm they have a policy assigned.
+**Fix:** Wait for the first backup to finish, or start one with **Run backup now** on the device's **Backup** tab. If a backup failed, read its message in the job list.
 
 ---
 
 ## VSS writers in Failed state
 
-**Symptom:** The device backup tab shows one or more VSS writers as **Failed**.
+**Symptom:** Under **VSS Status**, the **Backup** tab of the device says "One or more VSS writers are not stable."
 
 **Cause:** A Windows service that provides a VSS writer is not running or is in an error state (common with SQL Server, Exchange, or Hyper-V writers).
 
@@ -313,7 +309,7 @@ Breeze does not create simulated verification records or silent pending restores
 1. Check available disk space at the export destination.
 2. Verify the VM state — exports work best when the VM is **Running** or **Off**.
 3. For application-consistent exports, the guest must be quiesced. A message containing `hyperv_export_consistency` names the cause (Hyper-V itself reports "Can not create an application consistent checkpoint."): turn on the VM's **Backup** integration service (Hyper-V Volume Shadow Copy Requestor) in its Hyper-V settings and make sure its guest side runs (`vmicvss` in a Windows guest; `hv_vss_daemon` in a Linux guest, on Ubuntu from the `linux-cloud-tools` package for the running kernel). A **Saved** or **Paused** VM is refused: start or shut it down first. Otherwise choose crash-consistent for that VM.
-4. Try a **crash-consistent** export if application-consistent fails — but not for a VM that is **Off**. Known issue in v0.120.0: a crash-consistent backup of a powered-off VM fails with `failed to save VM state … Save-VM`; use **Application-consistent** for powered-off VMs.
+4. Try a **crash-consistent** export if application-consistent fails. A VM that is **Off** or **Saved** is exported as it is.
 
 ---
 
@@ -376,5 +372,5 @@ Breeze does not create simulated verification records or silent pending restores
 **Fix:** Retry the request — transient load can also cause a failure. If it fails consistently, contact your Breeze administrator; the server's temporary storage may need to be increased. This affects both the ISO and the downloadable recovery bundle.
 
 <Aside type="tip">
-  For persistent issues, check the device's diagnostic logs via the device detail page. Filter by the `backup` component to see agent-side backup logs.
+For persistent issues, read the agent's diagnostic logs through the API: `GET /devices/:id/diagnostic-logs?component=backup` returns the agent-side backup logs.
 </Aside>
