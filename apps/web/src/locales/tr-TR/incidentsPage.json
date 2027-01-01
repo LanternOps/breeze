@@ -1,3 +1,5 @@
 {
-  "openThreats": "Açık tehditler"
+  "description": "Kuruluşlarınız genelinde ekibinizin üstlendiği olaylar.",
+  "openThreats": "Açık tehditler",
+  "emptyDescription": "Henüz kimse bir olay üstlenmedi."
 }

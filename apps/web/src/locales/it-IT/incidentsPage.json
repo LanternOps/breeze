@@ -1,3 +1,5 @@
 {
-  "openThreats": "Minacce aperte"
+  "description": "Incidenti presi in carico dal tuo team nelle tue organizzazioni.",
+  "openThreats": "Minacce aperte",
+  "emptyDescription": "Nessuno ha ancora preso in carico un incidente."
 }

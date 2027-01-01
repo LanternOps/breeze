@@ -1,11 +1,18 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const auth = vi.hoisted(() => ({ user: { permissions: [] as Array<{ resource: string; action: string }> } }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: (select: (state: typeof auth) => unknown) => select(auth),
+}));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 import IncidentsPage from './IncidentsPage';
+import { watchMoves } from '../security/moveTestKit';
+import { threatsHrefFromOld } from '../security/threats/oldThreatLinks';
 
 function feed(rows: unknown[]) {
   return { ok: true, status: 200, json: async () => ({ data: rows, pagination: { page: 1, limit: 25, total: rows.length } }) } as Response;
@@ -18,15 +25,8 @@ const findingRowWithLink = { ...findingRow, linkOut: 'https://huntress.io/portal
 beforeEach(() => {
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
+  auth.user.permissions = [{ resource: 'alerts', action: 'read' }, { resource: 'devices', action: 'read' }];
   window.history.replaceState(null, '', '/incidents');
-});
-
-describe('IncidentsPage kind-filter select accessible name (#7156)', () => {
-  it('gives the kind filter select a real accessible name', async () => {
-    fetchWithAuth.mockResolvedValueOnce(feed([]));
-    render(<IncidentsPage />);
-    expect(await screen.findByRole('combobox', { name: 'Kind' })).toBeInTheDocument();
-  });
 });
 
 describe('IncidentsPage feed', () => {
@@ -45,11 +45,20 @@ describe('IncidentsPage feed', () => {
     expect(within(heading).getByTestId('maturity-badge-security_incidents')).toBeInTheDocument();
   });
 
-  it('hits /incidents/feed', async () => {
-    fetchWithAuth.mockResolvedValueOnce(feed([]));
+  it('the request asks for tracked only, and no filter offers anything else', async () => {
+    fetchWithAuth.mockResolvedValue(feed([trackedRow]));
     render(<IncidentsPage />);
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-    expect(fetchWithAuth.mock.calls[0][0]).toContain('/incidents/feed');
+    await screen.findByText('War room');
+    expect(fetchWithAuth.mock.calls.map(([url]) => url)).toEqual(['/incidents/feed?page=1&limit=25&kind=tracked']);
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('the description and the empty text speak of incidents, not of threats or findings', async () => {
+    fetchWithAuth.mockResolvedValue(feed([]));
+    render(<IncidentsPage />);
+    expect(await screen.findByTestId('incidents-none')).toHaveTextContent('No incidents foundNobody has taken on an incident yet.');
+    expect(screen.getByText('Incidents that your team has taken on, across your organizations.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/finding|EDR/i);
   });
 
   it('navigates to the tracked incident detail when a tracked row is clicked', async () => {
@@ -68,30 +77,6 @@ describe('IncidentsPage feed', () => {
 
     fireEvent.click(screen.getByText('Bad login', { exact: false }));
     expect(navigateTo).not.toHaveBeenCalled();
-  });
-
-  it('passes kind=finding to the feed endpoint when the kind filter is set to Findings', async () => {
-    fetchWithAuth.mockResolvedValue(feed([]));
-    render(<IncidentsPage />);
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'finding' } });
-    await waitFor(() => {
-      const lastUrl = fetchWithAuth.mock.calls[fetchWithAuth.mock.calls.length - 1][0] as string;
-      expect(lastUrl).toContain('kind=finding');
-    });
-  });
-
-  it('passes kind=tracked to the feed endpoint when the kind filter is set to Tracked', async () => {
-    fetchWithAuth.mockResolvedValue(feed([]));
-    render(<IncidentsPage />);
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'tracked' } });
-    await waitFor(() => {
-      const lastUrl = fetchWithAuth.mock.calls[fetchWithAuth.mock.calls.length - 1][0] as string;
-      expect(lastUrl).toContain('kind=tracked');
-    });
   });
 
   it('renders "View in Huntress" anchor when linkOut is set on a finding row', async () => {
@@ -213,5 +198,88 @@ describe('IncidentsPage names the device (F2)', () => {
     route([row({ sourceId: 'f1', deviceId: D1 })], options);
     render(<IncidentsPage />);
     expect(await screen.findByRole('link', { name: 'Device aaaaaaaa (name not available)' })).toHaveAttribute('href', `/devices/${D1}`);
+  });
+});
+
+describe('the link to the open threats', () => {
+  const link = () => screen.queryByRole('link', { name: 'Open threats' });
+
+  it('opens the list as it starts: what is open or in progress', async () => {
+    fetchWithAuth.mockResolvedValue(feed([trackedRow]));
+    render(<IncidentsPage />);
+    await screen.findByText('War room');
+    expect(link()).toHaveAttribute('href', '/security/threats');
+  });
+
+  it('is hidden without devices:read', async () => {
+    auth.user.permissions = [{ resource: 'alerts', action: 'read' }];
+    fetchWithAuth.mockResolvedValue(feed([trackedRow]));
+    render(<IncidentsPage />);
+    await screen.findByText('War room');
+    expect(link()).toBeNull();
+  });
+});
+
+describe('an old link to the findings', () => {
+  const PATH = '/incidents';
+  const OLD = '#kind=finding&page=2';
+  let moves: ReturnType<typeof watchMoves>;
+  beforeEach(() => {
+    moves = watchMoves();
+    fetchWithAuth.mockResolvedValue(feed([trackedRow]));
+  });
+  afterEach(() => moves.restore());
+  const settled = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+  it('moves once to the threat list, before anything is read', async () => {
+    window.history.replaceState(null, '', PATH + OLD);
+    render(<IncidentsPage />);
+    await settled();
+    expect(moves.replace.mock.calls).toEqual([[threatsHrefFromOld(PATH, OLD)]]);
+    expect(window.location.pathname).toBe('/security/threats');
+    expect(window.location.hash).toContain('findings.page=2');
+    expect(window.location.hash).toContain('findings.size=25');
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('followed on the open page: moves once, and Back is the page before', async () => {
+    window.history.pushState({ index: 3, scrollX: 0, scrollY: 0 }, '', PATH);
+    const steps = window.history.length;
+    render(<IncidentsPage />);
+    await screen.findByText('War room');
+    act(() => { window.location.hash = OLD; });
+    await waitFor(() => expect(moves.replace).toHaveBeenCalled());
+    await settled();
+    expect(moves.replace.mock.calls).toEqual([[threatsHrefFromOld(PATH, OLD)]]);
+    expect(window.history.length).toBe(steps + 1);
+    expect(fetchWithAuth.mock.calls.every(([url]) => url === '/incidents/feed?page=1&limit=25&kind=tracked')).toBe(true);
+
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname + window.location.hash).toBe(PATH));
+    expect(await screen.findByText('War room')).toBeInTheDocument();
+    await settled();
+    expect(moves.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('followed while there are no incidents: the paging of this page leaves the new address alone', async () => {
+    fetchWithAuth.mockResolvedValue(feed([]));
+    render(<IncidentsPage />);
+    await screen.findByTestId('incidents-none');
+    act(() => { window.location.hash = OLD; });
+    await waitFor(() => expect(moves.replace).toHaveBeenCalled());
+    await settled();
+    expect(window.location.pathname + window.location.hash).toBe(threatsHrefFromOld(PATH, OLD));
+  });
+
+  it.each(['#kind=tracked', '#kind=tracked&page=2', '#page=2'])('%s stays on the page', async (hash) => {
+    window.history.replaceState(null, '', PATH + hash);
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [trackedRow], pagination: { page: 1, limit: 25, total: 40 } }) });
+    render(<IncidentsPage />);
+    await screen.findByText('War room');
+    await settled();
+    expect(moves.replace).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe(hash);
+    expect(fetchWithAuth.mock.calls[0]![0]).toBe(`/incidents/feed?page=${hash.includes('page') ? 2 : 1}&limit=25&kind=tracked`);
   });
 });

@@ -1,3 +1,5 @@
 {
-  "openThreats": "Offene Bedrohungen"
+  "description": "Vorfälle, die Ihr Team übernommen hat, in all Ihren Organisationen.",
+  "openThreats": "Offene Bedrohungen",
+  "emptyDescription": "Bisher hat niemand einen Vorfall übernommen."
 }

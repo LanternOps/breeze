@@ -1,3 +1,5 @@
 {
-  "openThreats": "Open threats"
+  "description": "Incidents that your team has taken on, across your organizations.",
+  "openThreats": "Open threats",
+  "emptyDescription": "Nobody has taken on an incident yet."
 }
