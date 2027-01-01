@@ -159,14 +159,14 @@ export default function LlmProviderCatalog() {
   const [revisionDataNote, setRevisionDataNote] = useState('');
   const [mappableModelIds, setMappableModelIds] = useState<string[]>([]);
   const [modelMapDraft, setModelMapDraft] = useState<Record<string, ModelMapDraftRow>>({});
-  const [savingRevision, setSavingRevision] = useState(false);
+  const { busy: savingRevision, error: revisionError, run: runRevision, clearError: clearRevisionError } = useDialogAction();
   const [revisionFormError, setRevisionFormError] = useState<string>();
   const [pricesChecked, setPricesChecked] = useState(false);
   const revisionFormRef = useRef<HTMLDivElement>(null);
 
   const [verifyTarget, setVerifyTarget] = useState<{ revisionId: string; modelId: string } | null>(null);
   const [verifyApiKey, setVerifyApiKey] = useState('');
-  const [verifyRunning, setVerifyRunning] = useState(false);
+  const { busy: verifyRunning, error: verifyError, run: runVerify, clearError: clearVerifyError } = useDialogAction();
   const [verifyResult, setVerifyResult] = useState<{
     passed: boolean;
     steps: Array<{ name: string; ok: boolean; detail?: string }>;
@@ -283,6 +283,7 @@ export default function LlmProviderCatalog() {
   };
 
   const closeRevisionForm = () => {
+    clearRevisionError();
     setRevisionFormEntry(null);
     setRevisionFormError(undefined);
   };
@@ -304,6 +305,7 @@ export default function LlmProviderCatalog() {
   const handleCreateRevision = async (entry: Pick<CatalogEntry, 'entryId' | 'name'>) => {
     if (savingRevision) return;
     setRevisionFormError(undefined);
+    clearRevisionError();
 
     const modelMap: ModelMap = {};
     let priceMissing = false;
@@ -333,31 +335,24 @@ export default function LlmProviderCatalog() {
       return;
     }
 
-    setSavingRevision(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/admin/llm-provider-catalog/${entry.entryId}/revisions`, {
-          method: 'POST',
-          body: JSON.stringify({
-            baseUrl: revisionBaseUrl.trim(),
-            authMode: revisionAuthMode,
-            modelMap,
-            dataNote: revisionDataNote.trim() ? revisionDataNote.trim() : undefined,
-          }),
+    const result = await runRevision(t('admin.llmProviderCatalog.errors.createRevision'), (options) => runAction({
+      ...options,
+      request: () => fetchWithAuth(`/admin/llm-provider-catalog/${entry.entryId}/revisions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          baseUrl: revisionBaseUrl.trim(),
+          authMode: revisionAuthMode,
+          modelMap,
+          dataNote: revisionDataNote.trim() ? revisionDataNote.trim() : undefined,
         }),
-        successMessage: t('admin.llmProviderCatalog.notice.revisionCreated', { name: entry.name }),
-        errorFallback: t('admin.llmProviderCatalog.errors.createRevision'),
-      });
-      closeRevisionForm();
-      setExpandedId(entry.entryId);
-      await fetchCatalog();
-    } catch (err) {
-      if (!(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('admin.llmProviderCatalog.errors.createRevision') });
-      }
-    } finally {
-      setSavingRevision(false);
-    }
+      }),
+      successMessage: t('admin.llmProviderCatalog.notice.revisionCreated', { name: entry.name }),
+      errorFallback: t('admin.llmProviderCatalog.errors.createRevision'),
+    }));
+    if (!result.ok) return;
+    closeRevisionForm();
+    setExpandedId(entry.entryId);
+    await fetchCatalog();
   };
 
   const handleActivate = async (entry: CatalogEntry, revision: CatalogRevision) => {
@@ -424,6 +419,7 @@ export default function LlmProviderCatalog() {
   };
 
   const closeVerifyForm = () => {
+    clearVerifyError();
     setVerifyTarget(null);
     setVerifyApiKey('');
     setVerifyResult(null);
@@ -432,30 +428,23 @@ export default function LlmProviderCatalog() {
 
   const handleRunVerification = async () => {
     if (!verifyTarget || !verifyApiKey.trim() || verifyRunning) return;
-    setVerifyRunning(true);
     setVerifyResult(null);
-    try {
-      const result = await runAction<{
-        passed: boolean;
-        steps: Array<{ name: string; ok: boolean; detail?: string }>;
-      }>({
-        request: () => fetchWithAuth(`/admin/llm-provider-catalog/revisions/${verifyTarget.revisionId}/verify`, {
-          method: 'POST',
-          body: JSON.stringify({ modelId: verifyTarget.modelId, apiKey: verifyApiKey.trim() }),
-        }),
-        errorFallback: t('admin.llmProviderCatalog.errors.verify'),
-      });
-      setVerifyResult({ passed: result.passed, steps: result.steps });
-      // Transient test key never persists beyond the request that used it.
-      setVerifyApiKey('');
-      await fetchCatalog();
-    } catch (err) {
-      if (!(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('admin.llmProviderCatalog.errors.verify') });
-      }
-    } finally {
-      setVerifyRunning(false);
-    }
+    const result = await runVerify(t('admin.llmProviderCatalog.errors.verify'), (options) => runAction<{
+      passed: boolean;
+      steps: Array<{ name: string; ok: boolean; detail?: string }>;
+    }>({
+      ...options,
+      request: () => fetchWithAuth(`/admin/llm-provider-catalog/revisions/${verifyTarget.revisionId}/verify`, {
+        method: 'POST',
+        body: JSON.stringify({ modelId: verifyTarget.modelId, apiKey: verifyApiKey.trim() }),
+      }),
+      errorFallback: t('admin.llmProviderCatalog.errors.verify'),
+    }));
+    if (!result.ok) return;
+    setVerifyResult({ passed: result.data.passed, steps: result.data.steps });
+    // Transient test key never persists beyond the request that used it.
+    setVerifyApiKey('');
+    await fetchCatalog();
   };
 
   if (requiresPlatformAdmin) {
@@ -486,7 +475,7 @@ export default function LlmProviderCatalog() {
 
   return (
     <div ref={rootRef} className="p-6">
-      <div className="flex items-start justify-between mb-6">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2">
             <Cpu className="w-6 h-6" /> {t('admin.llmProviderCatalog.title')}
@@ -611,7 +600,7 @@ export default function LlmProviderCatalog() {
                 <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.name')}</th>
                 <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.status')}</th>
                 <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.revisions')}</th>
-                <th className="px-4 py-2 font-medium text-right">{t('admin.llmProviderCatalog.table.actions')}</th>
+                <th className="sticky right-0 bg-muted px-4 py-2 font-medium text-right">{t('admin.llmProviderCatalog.table.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -649,8 +638,8 @@ export default function LlmProviderCatalog() {
                         </span>
                       </td>
                       <td className="px-4 py-2 text-muted-foreground">{entry.revisions.length}</td>
-                      <td className="px-4 py-2 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                      <td className="sticky right-0 bg-card px-4 py-2 text-right">
+                        <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-end">
                           <button
                             data-testid={`llm-catalog-row-${entry.entryId}-add-revision`}
                             onClick={() => openRevisionForm(entry)}
@@ -819,13 +808,12 @@ export default function LlmProviderCatalog() {
                   {t('admin.llmProviderCatalog.revisionForm.title', { name: revisionFormEntry.name })}
                 </h2>
               </div>
-              <div className="px-6 py-4 space-y-4">
-                {revisionFormError && (
-                  <div className="bg-red-50 text-red-800 px-3 py-2 rounded text-sm">{revisionFormError}</div>
-                )}
+              <fieldset disabled={savingRevision} className="min-w-0 px-6 py-4 space-y-4">
+                <DialogError message={revisionFormError ?? revisionError} />
                 <div>
-                  <label className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.revisionForm.fields.baseUrl')}</label>
+                  <label htmlFor="llm-catalog-revision-baseurl" className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.revisionForm.fields.baseUrl')}</label>
                   <input
+                    id="llm-catalog-revision-baseurl"
                     data-testid="llm-catalog-revision-baseurl"
                     type="text"
                     value={revisionBaseUrl}
@@ -835,8 +823,9 @@ export default function LlmProviderCatalog() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.revisionForm.fields.authMode')}</label>
+                  <label htmlFor="llm-catalog-revision-authmode" className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.revisionForm.fields.authMode')}</label>
                   <select
+                    id="llm-catalog-revision-authmode"
                     data-testid="llm-catalog-revision-authmode"
                     value={revisionAuthMode}
                     onChange={(e) => setRevisionAuthMode(e.target.value as AuthMode)}
@@ -904,8 +893,9 @@ export default function LlmProviderCatalog() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.revisionForm.fields.dataNote')}</label>
+                  <label htmlFor="llm-catalog-revision-datanote" className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.revisionForm.fields.dataNote')}</label>
                   <textarea
+                    id="llm-catalog-revision-datanote"
                     data-testid="llm-catalog-revision-datanote"
                     value={revisionDataNote}
                     onChange={(e) => setRevisionDataNote(e.target.value)}
@@ -914,7 +904,7 @@ export default function LlmProviderCatalog() {
                     className="w-full border rounded px-3 py-2 text-sm bg-background text-foreground dark:[color-scheme:dark]"
                   />
                 </div>
-              </div>
+              </fieldset>
               <div className="flex items-center justify-end gap-2 border-t px-6 py-3">
                 <button
                   data-testid="llm-catalog-revision-cancel"
@@ -959,17 +949,20 @@ export default function LlmProviderCatalog() {
             <div className="px-6 py-4 space-y-3">
               <p className="text-xs text-muted-foreground">{t('admin.llmProviderCatalog.verifyForm.description')}</p>
               <div>
-                <label className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.verifyForm.apiKeyLabel')}</label>
+                <label htmlFor="llm-catalog-verify-key" className="block text-sm font-medium mb-1">{t('admin.llmProviderCatalog.verifyForm.apiKeyLabel')}</label>
                 <input
+                  id="llm-catalog-verify-key"
                   data-testid="llm-catalog-verify-apikey"
                   type="password"
                   value={verifyApiKey}
+                  readOnly={verifyRunning}
                   onChange={(e) => setVerifyApiKey(e.target.value)}
                   placeholder={t('admin.llmProviderCatalog.verifyForm.apiKeyPlaceholder')}
                   className="w-full border rounded px-3 py-2 text-sm font-mono bg-background text-foreground dark:[color-scheme:dark]"
                   autoComplete="off"
                 />
               </div>
+              <DialogError message={verifyError} />
               {verifyResult && (
                 <div
                   data-testid="llm-catalog-verify-result"

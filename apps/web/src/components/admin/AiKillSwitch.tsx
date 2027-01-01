@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Power, PowerOff, RefreshCw, Lock } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { ReasonDialog } from './ReasonDialog';
 import { useDialogAction } from './useDialogAction';
 // Initializes the shared i18next singleton — see ThirdPartyCatalog.tsx for why
@@ -53,6 +54,9 @@ export default function AiKillSwitch() {
   const [error, setError] = useState<string>();
   /** The open question, with the switch as it was when it was asked: a later read does not turn it round. */
   const [asked, setAsked] = useState<{ killed: boolean } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The card is taken away while the state is read again, and the button with it.
+  const keepFocus = useFocusAfterAction(rootRef);
   const { busy, error: flipError, run, clearError } = useDialogAction();
 
   const fetchState = useCallback(async () => {
@@ -144,8 +148,8 @@ export default function AiKillSwitch() {
   const actorTitle = actor && actorUuid && actor !== actorUuid ? actorUuid : undefined;
 
   return (
-    <div className="p-6">
-      <div className="flex items-start justify-between mb-6">
+    <div ref={rootRef} className="p-6">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2">
             <Power className="w-6 h-6" /> {t('admin.aiKillSwitch.title')}
@@ -199,6 +203,7 @@ export default function AiKillSwitch() {
           <button
             data-testid="ai-kill-switch-toggle"
             onClick={() => {
+              keepFocus();
               clearError();
               setAsked({ killed: row.killed });
             }}

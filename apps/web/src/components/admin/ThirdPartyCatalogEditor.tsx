@@ -94,7 +94,7 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
           </button>
         </div>
 
-        <div className="px-6 py-4 space-y-4">
+        <fieldset disabled={saving} className="min-w-0 px-6 py-4 space-y-4">
           <DialogError message={error} />
 
           <div>
@@ -201,7 +201,7 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
               className="w-full border rounded px-3 py-2 text-sm bg-background text-foreground dark:[color-scheme:dark]"
             />
           </div>
-        </div>
+        </fieldset>
 
         <div className="flex items-center justify-end gap-2 border-t px-6 py-3">
           <button

@@ -243,7 +243,14 @@ describe('ThirdPartyCatalog', () => {
   it('a filter in the address that the list cannot be asked for loads nothing and can be cleared', async () => {
     window.history.replaceState(null, '', '/admin/third-party-catalog#filters=broken');
     render(<ThirdPartyCatalog />);
-    fireEvent.click(await screen.findByTestId('catalog-held-clear'));
+    await screen.findByTestId('catalog-held');
+    fireEvent.click(screen.getByTestId('catalog-add-button'));
+    for (const field of ['packageId', 'vendor', 'friendlyName']) fireEvent.change(screen.getByTestId(`catalog-editor-${field}`), { target: { value: 'New' } });
+    fireEvent.click(screen.getByTestId('catalog-editor-submit'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-editor-modal')).toBeNull());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/third-party-catalog']);
+    fetchMock.mockClear();
+    fireEvent.click(screen.getByTestId('catalog-held-clear'));
     await screen.findByTestId('catalog-row-1');
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/third-party-catalog?limit=500']);
   });

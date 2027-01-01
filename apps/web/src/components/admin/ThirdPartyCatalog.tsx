@@ -316,7 +316,7 @@ export default function ThirdPartyCatalog() {
 
   return (
     <div ref={rootRef} className="p-6">
-      <div className="flex items-start justify-between mb-6">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold flex items-center gap-2">
             <Package className="w-6 h-6" /> {t('admin.thirdPartyCatalog.title')}
@@ -325,7 +325,7 @@ export default function ThirdPartyCatalog() {
             {t('admin.thirdPartyCatalog.description')}{' '}
             {t('admin.thirdPartyCatalog.totalEntries')}{' '}
             <span data-testid="catalog-total">
-              {itemsAreCurrent ? total : loadError && <MissingValue reason="unknown" />}
+              {itemsAreCurrent && !held ? total : loadError && <MissingValue reason="unknown" />}
             </span>
           </p>
           <p data-testid="catalog-scope-note" className="text-xs text-muted-foreground mt-1 max-w-3xl">
@@ -419,7 +419,7 @@ export default function ThirdPartyCatalog() {
                 <th className="px-4 py-2 font-medium">{t('admin.thirdPartyCatalog.table.severity')}</th>
                 <th className="px-4 py-2 font-medium">{t('admin.thirdPartyCatalog.table.status')}</th>
                 <th className="px-4 py-2 font-medium">{t('admin.thirdPartyCatalog.table.lastTest')}</th>
-                <th className="px-4 py-2 font-medium text-right">{t('admin.thirdPartyCatalog.table.actions')}</th>
+                <th className="sticky right-0 bg-muted px-4 py-2 font-medium text-right">{t('admin.thirdPartyCatalog.table.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -502,7 +502,7 @@ export default function ThirdPartyCatalog() {
                       <span className="text-xs text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="px-4 py-2 text-right">
+                  <td className="sticky right-0 bg-card px-4 py-2 text-right">
                     <div className="flex items-center justify-end gap-1">
                       {entry.breezeTested && (
                         <button
@@ -574,7 +574,7 @@ export default function ThirdPartyCatalog() {
           onSaved={() => {
             setEditor({ kind: 'closed' });
             setError(undefined);
-            fetchCatalog();
+            if (!held) void fetchCatalog();
           }}
         />
       )}

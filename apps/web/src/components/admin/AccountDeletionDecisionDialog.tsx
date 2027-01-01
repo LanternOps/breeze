@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -25,6 +25,9 @@ export function AccountDeletionDecisionDialog({ action, user, busy, error, onClo
   const [adminNote, setAdminNote] = useState('');
   const isApprove = action === 'approve';
   const note = adminNote.trim();
+  const fieldRef = useRef<HTMLInputElement>(null);
+  // The scrolling part comes first in the tab order. Not `autoFocus`: that is before the window noted where focus goes back to.
+  useEffect(() => fieldRef.current?.focus(), []);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: typedEmail !== '' || note !== '', busy, onClose });
 
   return (
@@ -39,6 +42,7 @@ export function AccountDeletionDecisionDialog({ action, user, busy, error, onClo
         confirmLabel={isApprove ? t('admin.accountDeletionRequestDetail.confirm.approve') : t('admin.accountDeletionRequestDetail.confirm.reject')}
         confirmDisabled={typedEmail.trim() !== user.email || (!isApprove && note === '')}
         isLoading={busy}
+        scrollBody
         dialogTestId="deletion-request-decision-dialog"
         confirmTestId="deletion-request-decision-confirm"
       >
@@ -53,6 +57,7 @@ export function AccountDeletionDecisionDialog({ action, user, busy, error, onClo
           </label>
           <input
             id="confirm-email"
+            ref={fieldRef}
             type="text"
             autoComplete="off"
             spellCheck={false}

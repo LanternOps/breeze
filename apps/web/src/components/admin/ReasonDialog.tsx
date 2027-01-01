@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { DialogError } from './useDialogAction';
@@ -40,6 +40,9 @@ export function ReasonDialog({
   const [reason, setReason] = useState('');
   const typed = reason.trim();
   const tooShort = typed.length < minLength;
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // The scrolling part comes first in the tab order. Not `autoFocus`: that is before the window noted where focus goes back to.
+  useEffect(() => fieldRef.current?.focus(), []);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty: typed !== '', busy, onClose });
 
   return (
@@ -53,6 +56,7 @@ export function ReasonDialog({
         confirmLabel={confirmLabel}
         variant={variant}
         isLoading={busy}
+        scrollBody
         confirmDisabled={tooShort}
         dialogTestId={dialogTestId}
         confirmTestId={confirmTestId}
@@ -62,6 +66,7 @@ export function ReasonDialog({
           <label htmlFor={reasonId} className="block font-medium">{reasonLabel}</label>
           <textarea
             id={reasonId}
+            ref={fieldRef}
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}

@@ -215,7 +215,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
                 <th className="px-4 py-3">{t('admin.orgConnectedAppsPage.table.activeUsers')}</th>
                 <th className="px-4 py-3">{t('admin.orgConnectedAppsPage.table.lastUsed')}</th>
                 <th className="px-4 py-3">{t('admin.orgConnectedAppsPage.table.status')}</th>
-                <th className="px-4 py-3 text-right">{t('admin.orgConnectedAppsPage.table.actions')}</th>
+                <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('admin.orgConnectedAppsPage.table.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -263,12 +263,12 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
                       {blocked ? (
                         <button
                           type="button"
                           onClick={() => ask({ action: 'unblock', client })}
-                          className="inline-flex h-9 items-center gap-1 rounded-md border border-emerald-500/40 px-3 text-sm font-medium text-emerald-700 transition hover:bg-emerald-500/10 dark:text-emerald-400"
+                          className="whitespace-nowrap inline-flex h-9 items-center gap-1 rounded-md border border-emerald-500/40 px-3 text-sm font-medium text-emerald-700 transition hover:bg-emerald-500/10 dark:text-emerald-400"
                         >
                           <Undo2 className="h-3.5 w-3.5" /> {t('admin.orgConnectedAppsPage.actions.unblock')}
                         </button>
@@ -276,7 +276,7 @@ function ConnectedAppsOfOrg({ orgId }: { orgId: string | null }) {
                         <button
                           type="button"
                           onClick={() => ask({ action: 'block', client })}
-                          className="inline-flex h-9 items-center gap-1 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+                          className="whitespace-nowrap inline-flex h-9 items-center gap-1 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
                         >
                           <Ban className="h-3.5 w-3.5" /> {t('admin.orgConnectedAppsPage.actions.blockOrgWide')}
                         </button>

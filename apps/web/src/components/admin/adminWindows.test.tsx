@@ -33,7 +33,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
-import { answer, blockedApp, connectedApp, deletionRequest, killState, phone, serve, writesOf } from './adminPagesTestServer';
+import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, killState, phone, serve, writesOf } from './adminPagesTestServer';
 
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const button = (name: string) => screen.findByRole('button', { name });
@@ -53,8 +53,6 @@ interface AdminWindow {
   /** Fills in what the action needs. */
   fill?: (box: HTMLElement) => void;
   confirm: string;
-  /** Where a refusal is told; `dialog` unless said. */
-  tells?: 'toast';
 }
 
 const openDeletion = (action: string) => async () => {
@@ -93,7 +91,7 @@ const WINDOWS: AdminWindow[] = [
   },
   {
     title: 'a new revision', page: () => <LlmProviderCatalog />, opener: () => screen.findByTestId('llm-catalog-row-entry-1-add-revision'),
-    name: 'Add revision for "Example AI"', says: [/Base URL/], confirm: 'Create revision', tells: 'toast',
+    name: 'Add revision for "Example AI"', says: [/Base URL/], confirm: 'Create revision',
     fill: () => {
       type(screen.getByTestId('llm-catalog-revision-baseurl'), 'https://new.example.com');
       fireEvent.click(screen.getByTestId('llm-catalog-modelmap-model-a-included'));
@@ -106,7 +104,7 @@ const WINDOWS: AdminWindow[] = [
       fireEvent.click(await screen.findByTestId('llm-catalog-row-entry-1-toggle'));
       return screen.findByTestId('llm-catalog-revision-rev-1-model-a-verify');
     },
-    name: 'Run verification — model-a', says: [/never stored/], fill: () => type(screen.getByTestId('llm-catalog-verify-apikey'), 'typed-key'), confirm: 'Run', tells: 'toast',
+    name: 'Run verification — model-a', says: [/never stored/], fill: () => type(screen.getByTestId('llm-catalog-verify-apikey'), 'typed-key'), confirm: 'Run',
   },
   {
     title: 'block an app', page: () => <OrgConnectedAppsPage />, opener: () => button('Block org-wide'),
@@ -181,12 +179,8 @@ describe.each(WINDOWS)('$title', (w) => {
     w.fill?.(box);
     confirmIn(box, w.confirm);
     await waitFor(() => expect(writesOf(fetchWithAuth)).toHaveLength(1));
-    if (w.tells === 'toast') {
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Refused by the server' })));
-    } else {
-      expect(await within(box).findByRole('alert')).toHaveTextContent('Refused by the server');
-      expect(showToast).not.toHaveBeenCalled();
-    }
+    expect(await within(box).findByRole('alert')).toHaveTextContent('Refused by the server');
+    expect(showToast).not.toHaveBeenCalled();
     expect(box).toBeInTheDocument();
     // And it can be sent again.
     confirmIn(box, w.confirm);
@@ -198,6 +192,9 @@ describe.each(WINDOWS)('$title', (w) => {
     w.fill?.(box);
     confirmIn(box, w.confirm);
     await waitFor(() => expect(writesOf(fetchWithAuth)).toHaveLength(1));
+    for (const field of box.querySelectorAll<HTMLInputElement>('input, textarea, select')) {
+      expect(field.readOnly || field.matches(':disabled'), `${field.id} can still be changed`).toBe(true);
+    }
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(await dialog(w.name)).toBe(box);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
@@ -254,6 +251,66 @@ it('an override the server does not allow is told in the window, with the queue 
   confirmIn(box, 'Approve with override');
   expect(await within(box).findByRole('alert')).toHaveTextContent('Second sign-in needed');
   expect(screen.getByTestId('trust-queue-fraud-restore-partner/1')).toBeInTheDocument();
+});
+
+describe('after a yes', () => {
+  it('the kill switch shows its new state, and focus stays on the page', async () => {
+    const w = WINDOWS.find((x) => x.title === 'stop AI for everyone')!;
+    const { box } = await open(w, () => answer({ data: { killed: true, epoch: 5 } }));
+    w.fill!(box);
+    // The card is away for as long as the state is read again.
+    const before = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (init?.method ? before(url, init) : new Promise(() => {})));
+    confirmIn(box, 'Kill AI actions');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
+  it('a finished verification can be closed while the list is still being read', async () => {
+    const w = WINDOWS.find((x) => x.title === 'run a verification')!;
+    const { box } = await open(w, () => answer({ passed: true, steps: [] }));
+    w.fill!(box);
+    const before = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (init?.method ? before(url, init) : new Promise(() => {})));
+    confirmIn(box, 'Run');
+    await within(box).findByText('Passed');
+    confirmIn(box, 'Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+it('the override question shows the typed reason, and a no keeps it for the next time', async () => {
+  const { box, opener } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!);
+  expect(box).toHaveTextContent('Looked at by hand');
+  confirmIn(box, 'Cancel');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(opener);
+  expect(window.prompt).toHaveBeenLastCalledWith('Reason for approving Example MSP:', 'Looked at by hand');
+});
+
+it('the question keeps the entry it was opened for when the list is read again', async () => {
+  const { box } = await open(WINDOWS.find((w) => w.title === 'delete a catalog entry')!);
+  serve(fetchWithAuth, { '/third-party-catalog': { items: [{ ...catalogEntry, id: 'app-2', friendlyName: 'Another App' }], total: 1 } });
+  fireEvent.click(screen.getByTestId('catalog-refresh'));
+  await screen.findByText('Another App');
+  confirmIn(box, 'Delete');
+  await waitFor(() => expect(writesOf(fetchWithAuth).map(([url]) => url)).toEqual(['/third-party-catalog/app-1']));
+});
+
+it('a form keeps what was typed when the list is read again', async () => {
+  const w = WINDOWS.find((x) => x.title === 'a new revision')!;
+  const { box } = await open(w);
+  w.fill!(box);
+  serve(fetchWithAuth, { '/admin/llm-provider-catalog': [] });
+  fireEvent.click(screen.getByTestId('llm-catalog-refresh'));
+  await screen.findByTestId('llm-catalog-empty');
+  expect(screen.getByTestId('llm-catalog-revision-baseurl')).toHaveValue('https://new.example.com');
+});
+
+it.each(WINDOWS.filter((w) => w.fill && !w.title.includes('revision')).map((w) => [w.title, w] as const))('%s opens in a field or on its first control, not on the scrolling part', async (_title, w) => {
+  const { box } = await open(w);
+  await waitFor(() => expect(box).toContainElement(document.activeElement as HTMLElement));
+  expect(document.activeElement?.matches('input, textarea, select, button')).toBe(true);
 });
 
 describe('another organization is selected', () => {

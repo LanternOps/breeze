@@ -198,6 +198,8 @@ export default function TrustQueue() {
   const rootRef = useRef<HTMLDivElement>(null);
   // A partner who leaves the queue takes the button with them.
   const keepFocus = useFocusAfterAction(rootRef);
+  /** The reasons typed for a question that was answered with no, by partner: offered again. */
+  const keptReasons = useRef(new Map<string, string>());
 
   const readingMore = useRef(false);
 
@@ -252,7 +254,9 @@ export default function TrustQueue() {
   }, [readOn, nextCursor, loadPage]);
 
   const act = async (row: TrustQueueRow, action: TrustAction) => {
-    const reason = window.prompt(`Reason for ${action === 'approve' ? 'approving' : action === 'restrict' ? 'restricting' : 'suspending'} ${row.name}:`);
+    const askFor = `Reason for ${action === 'approve' ? 'approving' : action === 'restrict' ? 'restricting' : 'suspending'} ${row.name}:`;
+    const kept = action === 'approve' ? keptReasons.current.get(row.id) : undefined;
+    const reason = kept === undefined ? window.prompt(askFor) : window.prompt(askFor, kept);
     if (reason === null) return;
 
     // Client-side validation for reason length
@@ -274,6 +278,7 @@ export default function TrustQueue() {
     if (action === 'approve' && row.trustState === 'restricted') {
       keepFocus();
       clearError();
+      keptReasons.current.set(row.id, reason);
       setQuestion({ kind: 'override', row, reason });
       return;
     }
@@ -541,7 +546,14 @@ export default function TrustQueue() {
           dialogTestId={`trust-queue-${question.kind}-dialog`}
           confirmTestId={`trust-queue-${question.kind}-confirm`}
         >
-          {questionError && <DialogError message={questionError} />}
+          {(question.kind === 'override' || questionError) && (
+            <div className="space-y-3 text-sm">
+              {question.kind === 'override' && (
+                <p className="[overflow-wrap:anywhere]"><span className="font-medium">Reason:</span> {question.reason}</p>
+              )}
+              <DialogError message={questionError} />
+            </div>
+          )}
         </ConfirmDialog>
       )}
     </div>
