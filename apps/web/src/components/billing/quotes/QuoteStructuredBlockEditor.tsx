@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { type QuoteBlock, type QuoteTableContent, type QuoteCalloutContent } from './quoteTypes';
 import { SrSaved, useSavedFlash } from './quoteEditorShared';
+import { useUnsavedForm } from '../shared/draftWork';
 import {
   TableBlockFields,
   CalloutBlockFields,
@@ -96,6 +97,7 @@ export function TableBlockEditor({
   // background refresh while the form is closed is always picked up, and one
   // mid-edit can never clobber the user's draft.
   const [form, setForm] = useState<TableFormState | null>(null);
+  useUnsavedForm(form !== null && !busy && JSON.stringify(form) !== JSON.stringify(tableFormFromContent(block.content).form));
   // Set when seeding had to reshape the stored content to fit the caps / the
   // exact-cells contract. Saving would then overwrite the block with the
   // reshaped version, so the user is told before they can do that.
@@ -209,6 +211,7 @@ export function CalloutBlockEditor({
 }) {
   const { t } = useTranslation('billing');
   const [form, setForm] = useState<CalloutFormState | null>(null);
+  useUnsavedForm(form !== null && !busy && JSON.stringify(form) !== JSON.stringify(calloutFormFromContent(block.content)));
   const [saved, flash] = useSavedFlash();
   const content = block.content as Partial<QuoteCalloutContent> | undefined;
   const idBase = `quote-block-callout-${block.id}`;

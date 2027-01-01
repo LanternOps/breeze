@@ -13,6 +13,8 @@ import { UnsavedBadge, MarginPanel, useShowMargin } from './billingUi';
 import { useSavedFlash, SrSaved, fieldRing, unsavedHintId, UnsavedFieldHint } from './shared/saveCues';
 import { useServerSyncedDraft } from './shared/useServerSyncedDraft';
 import { useBarScrollPadding } from './shared/useBarScrollPadding';
+import { useHeldEdits } from './shared/useHeldEdits';
+import { hasText, isTyped, useUnsavedForm } from './shared/draftWork';
 import {
   type InvoiceDetail,
   type InvoiceLine,
@@ -293,6 +295,14 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const [catalogRead, setCatalogRead] = useState(false);
   const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [pickQty, setPickQty] = useState('1');
+  // What the page would lose if it were left now (each line says it for itself). A field
+  // whose save is on its way is not lost, and neither is a deletion in its undo time.
+  const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
+  useUnsavedForm(typed('notes', notesDirty, notes, serverNotes) || typed('terms', termsDirty, terms, serverTerms));
+  // A new line counts from its first typed character; a picked item or "Taxable" alone does not.
+  useUnsavedForm(!isPending('addLine') && (
+    hasText(manualName, manualDesc) || isTyped(manualQty, 1) || isTyped(manualPrice, 0) || (picked !== null && isTyped(pickQty, 1))
+  ));
 
   // (notes/terms re-sync is derived during render — see the block by their
   // useState declarations above. It must NOT move back into a useEffect: #3277.)
@@ -1159,6 +1169,12 @@ function LineRow({
     if (ok) flashSaved();
     return ok;
   }, [onPatch, line.id, flashSaved]);
+  // The same for what was typed: until it is saved, leaving the page would lose it.
+  const { hold, release, isHeld } = useHeldEdits();
+  const editTyped = async (patch: Record<string, unknown>, key: string) => {
+    release(key);
+    if (!(await edit(patch, key))) hold(key);
+  };
 
   // Per-field dirty cue (numeric compare for qty/price so re-typing "3.00" over
   // "3" reads as clean, not dirty).
@@ -1166,6 +1182,7 @@ function LineRow({
   const descDirty = desc.trim() !== (line.description ?? '');
   const qtyDirty = Number(qty) !== Number(line.quantity);
   const priceDirty = Number(price) !== Number(line.unitPrice);
+  useUnsavedForm((isHeld(nameKey) && nameDirty) || (isHeld(descKey) && descDirty) || (isHeld(qtyKey) && qtyDirty) || (isHeld(priceKey) && priceDirty));
 
   // Report each field's dirty state up so the header's Issue gate can see it.
   // The unmount cleanup is load-bearing: a row that disappears (deleted, or
@@ -1193,7 +1210,7 @@ function LineRow({
       setName(line.name ?? '');
       return;
     }
-    void edit({ name: next || null }, nameKey);
+    void editTyped({ name: next || null }, nameKey);
   };
   const commitDesc = () => {
     if (!canWrite) return;
@@ -1205,7 +1222,7 @@ function LineRow({
       setDesc(line.description ?? '');
       return;
     }
-    void edit({ description: next || null }, descKey);
+    void editTyped({ description: next || null }, descKey);
   };
   const commitQty = () => {
     if (!canWrite) return;
@@ -1223,7 +1240,7 @@ function LineRow({
       setQty(line.quantity);
       return;
     }
-    void edit({ quantity: n }, qtyKey);
+    void editTyped({ quantity: n }, qtyKey);
   };
   const commitPrice = () => {
     if (!canWrite) return;
@@ -1240,7 +1257,7 @@ function LineRow({
       setPrice(line.unitPrice);
       return;
     }
-    void edit({ unitPrice: n }, priceKey);
+    void editTyped({ unitPrice: n }, priceKey);
   };
 
   return (
@@ -1270,7 +1287,7 @@ function LineRow({
             type="text" value={name} disabled={!canWrite || isPending(nameKey)}
             aria-label={t('invoiceEditor.fields.lineName')} placeholder={t('invoiceEditor.fields.name')}
             aria-describedby={nameDirty ? unsavedHintId('invoice-line', line.id, 'name') : undefined}
-            onChange={(e) => { setName(e.target.value); nameEdited.current = true; }}
+            onChange={(e) => { setName(e.target.value); nameEdited.current = true; hold(nameKey); }}
             onBlur={commitName}
             data-testid={`invoice-line-name-${line.id}`}
             className={`h-8 w-full rounded-md border bg-background px-2 text-sm font-medium transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(nameDirty, saved)}`}
@@ -1282,7 +1299,7 @@ function LineRow({
             type="number" min="0" step="0.01" value={qty} disabled={!canWrite || isPending(qtyKey)}
             aria-label={t('invoiceEditor.fields.quantityFor', { item: rowLabelItem })}
             aria-describedby={qtyDirty ? unsavedHintId('invoice-line', line.id, 'qty') : undefined}
-            onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; }}
+            onChange={(e) => { setQty(e.target.value); qtyEdited.current = true; hold(qtyKey); }}
             onBlur={commitQty}
             data-testid={`invoice-line-qty-${line.id}`}
             className={`h-8 w-20 rounded-md border bg-background px-2 text-right text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(qtyDirty, saved)}`}
@@ -1294,7 +1311,7 @@ function LineRow({
             type="number" min="0" step="0.01" value={price} disabled={!canWrite || isPending(priceKey)}
             aria-label={t('invoiceEditor.fields.unitPriceFor', { item: rowLabelItem })}
             aria-describedby={priceDirty ? unsavedHintId('invoice-line', line.id, 'price') : undefined}
-            onChange={(e) => { setPrice(e.target.value); priceEdited.current = true; }}
+            onChange={(e) => { setPrice(e.target.value); priceEdited.current = true; hold(priceKey); }}
             onBlur={commitPrice}
             data-testid={`invoice-line-price-${line.id}`}
             className={`h-8 w-24 rounded-md border bg-background px-2 text-right text-sm transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60 ${fieldRing(priceDirty, saved)}`}
@@ -1348,7 +1365,7 @@ function LineRow({
             aria-label={t('invoiceEditor.fields.lineDescription')}
             placeholder={t('invoiceEditor.fields.descriptionOptional')}
             aria-describedby={descDirty ? unsavedHintId('invoice-line', line.id, 'desc') : undefined}
-            onChange={(e) => { setDesc(e.target.value); descEdited.current = true; autoGrowDesc(); }}
+            onChange={(e) => { setDesc(e.target.value); descEdited.current = true; hold(descKey); autoGrowDesc(); }}
             onBlur={commitDesc}
             rows={2}
             data-testid={`invoice-line-desc-${line.id}`}

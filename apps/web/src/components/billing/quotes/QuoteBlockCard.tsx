@@ -29,6 +29,7 @@ import {
 } from './quoteTypes';
 import { type LineUpdate, SrSaved, UnsavedOnBorder, fieldRing, pendingKey, seamless } from './quoteEditorShared';
 import { useHeldEdits } from '../shared/useHeldEdits';
+import { hasText, isTyped, useUnsavedForm } from '../shared/draftWork';
 import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, type LineRevealRequest } from './QuoteLineRows';
 import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
@@ -318,6 +319,13 @@ export function BlockCard({
   const headingUnsaved = isHeld('heading') && headingDraft.trim() !== heading;
   const richUnsaved = isHeld('rich') && richDraft !== html;
   const labelUnsaved = isHeld('label') && labelDraft.trim() !== tableLabel.trim();
+  useUnsavedForm(headingUnsaved || richUnsaved || labelUnsaved);
+  // A new line counts from its first typed character, also while its form is folded.
+  // Choices alone (cadence, taxable, device sets) do not: they are one click again.
+  useUnsavedForm(!addLineBusy && (
+    hasText(name, desc, cost, markup, sku, partNumber) || isTyped(qty, 1) || isTyped(price, 0)
+    || (deviceSetOn && allowanceOn && hasText(includedQuantity, overageUnitPrice))
+  ));
   const saveContent = async (field: 'heading' | 'rich' | 'label', content: Record<string, unknown>) => {
     release(field);
     const ok = await onEditBlock(block, content);

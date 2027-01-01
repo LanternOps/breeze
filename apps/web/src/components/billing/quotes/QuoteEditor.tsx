@@ -62,6 +62,7 @@ import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
 import { useHeldEdits } from '../shared/useHeldEdits';
+import { hasText, useUnsavedForm } from '../shared/draftWork';
 import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { UnsavedBadge, RecurringBillingNote, MarginPanel } from '../billingUi';
@@ -1334,6 +1335,23 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const coverUnsaved = (key: 'title' | 'preparedForName') => isHeld('cover') && (cover[key]?.trim() ?? '') !== (quote.coverPage?.[key]?.trim() ?? '');
   const coverTitleUnsaved = coverUnsaved('title');
   const coverForUnsaved = coverUnsaved('preparedForName');
+
+  // What the page would lose if it were left now (the header's title, each section and
+  // each line say it for themselves). A field whose save is on its way is not lost, and
+  // neither is a deletion in its undo time: `pagehide` sends that one.
+  const typed = (key: string, dirty: boolean, draft: string, stored: string) => dirty && !isPending(key) && draft !== stored;
+  useUnsavedForm(
+    typed('terms', termsDirty, terms, quote.termsAndConditions ?? '') || typed('footer', footerDirty, footer, quote.terms ?? '')
+    || typed('expiry', expiryDirty, expiry, (quote.expiryDate ?? '').slice(0, 10)) || typed('intro', introDirty, introNotes, quote.introNotes ?? '')
+    || (cover.enabled && (coverTitleUnsaved || coverForUnsaved)) || depositPercentUnsaved,
+  );
+  // A new section counts from its first typed character or chosen picture, whichever kind
+  // is shown: the other kinds keep what was typed. A kind, a place or a style alone does not.
+  useUnsavedForm(!isPending('add-block') && (imageFile !== null || hasText(
+    headingText, richText, tableLabel, imageCaption, imageUrl, contractLabel, ...Object.values(contractVarValues),
+    calloutFormState.title, calloutFormState.html, tableFormState.caption,
+    ...tableFormState.columns.map((column) => column.label), ...tableFormState.rows.flatMap((row) => row.cells),
+  )));
 
   const uploadCoverImage = useCallback((file: File) => {
     if (file.size > 5 * 1024 * 1024) {

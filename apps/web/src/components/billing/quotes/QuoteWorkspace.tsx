@@ -18,6 +18,7 @@ import { useOrgStore } from '../../../stores/orgStore';
 import { STATUS_ROLES, type QuoteDetail as QuoteDetailData, resolveQuoteOrgName } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
+import { UnsavedDraft } from '../shared/draftWork';
 import { useStaleRead } from '../shared/useStaleRead';
 import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
@@ -40,10 +41,15 @@ const tabInHash = (hash: string): Tab | null => TAB_LABELS.find(({ value }) => v
 
 /** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function QuoteWorkspace({ id }: Props) {
-  return <QuoteRecord key={id} id={id} />;
+  const { t } = useTranslation('billing');
+  return (
+    <UnsavedDraft key={id} question={t('quotes.workspace.unsavedConfirm')}>
+      {(documentDone) => <QuoteRecord id={id} documentDone={documentDone} />}
+    </UnsavedDraft>
+  );
 }
 
-function QuoteRecord({ id }: Props) {
+function QuoteRecord({ id, documentDone }: Props & { documentDone: () => void }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const organizations = useOrgStore((s) => s.organizations);
@@ -235,7 +241,7 @@ function QuoteRecord({ id }: Props) {
                   <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
                 )}
                 <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-                <QuoteActions detail={d} onChanged={reload} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
+                <QuoteActions detail={d} onChanged={reload} onDocumentDone={documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={editorUnsavedField ?? titleUnsavedField} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
               </>
             ),
           };

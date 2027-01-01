@@ -22,6 +22,7 @@ import { OrgCombobox, orgComboboxOptions } from '../shared/OrgCombobox';
 import { type QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { UNAUTHORIZED, SrSaved, UnsavedOnBorder, fieldRing, seamless, useSavedFlash } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
+import { useUnsavedForm } from '../shared/draftWork';
 
 interface Props {
   detail: QuoteDetailData;
@@ -52,6 +53,7 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   // instead of clobbering it with the echo (#4296) — see useServerSyncedDraft.
   const { draft: title, dirty: titleDirty, edit: editTitle, markSaved: markTitleSaved } =
     useServerSyncedDraft(quote.title ?? '');
+  useUnsavedForm(titleDirty && !titleBusy && title.trim() !== (quote.title ?? ''));
 
   const saveTitle = useCallback(async () => {
     if (!titleDirty) return;

@@ -1968,6 +1968,7 @@
       "backLabel": "Quotes",
       "backToQuotes": "Back to quotes",
       "draftTitle": "Draft quote",
+      "unsavedConfirm": "This quote has an edit that is not saved. Leave this page and discard it?",
       "errors": {
         "loadFailed": "Failed to load quote",
         "missingId": "Missing quote id"
@@ -2494,6 +2495,7 @@
     "backLabel": "Invoices",
     "backToInvoices": "Back to invoices",
     "draftTitle": "Draft invoice",
+    "unsavedConfirm": "This invoice has an edit that is not saved. Leave this page and discard it?",
     "errors": {
       "loadFailed": "Failed to load invoice",
       "missingId": "Missing invoice id"

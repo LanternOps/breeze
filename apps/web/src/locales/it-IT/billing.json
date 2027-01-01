@@ -1968,6 +1968,7 @@
       "backLabel": "Preventivi",
       "backToQuotes": "Torna ai preventivi",
       "draftTitle": "Preventivo in bozza",
+      "unsavedConfirm": "Questo preventivo contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
       "errors": {
         "loadFailed": "Impossibile caricare il preventivo",
         "missingId": "ID preventivo mancante"
@@ -2494,6 +2495,7 @@
     "backLabel": "Fatture",
     "backToInvoices": "Torna alle fatture",
     "draftTitle": "Fattura in bozza",
+    "unsavedConfirm": "Questa fattura contiene una modifica non salvata. Lasciare questa pagina e scartarla?",
     "errors": {
       "loadFailed": "Impossibile caricare la fattura",
       "missingId": "ID fattura mancante"

@@ -55,7 +55,9 @@ export async function openDraft(kind: 'quote' | 'invoice', fetchMock: Mock, opti
   const said = (answer: 'ok' | 'refused') => (answer === 'ok' ? json({ data: {} }) : json({ error: 'Not now' }, 500));
   useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never, preferencesUnread: false });
   const path = kind === 'quote' ? '/quotes/q-1' : '/invoices/inv-1';
-  window.history.replaceState(null, '', `/billing${path}`);
+  // Opened from the list: one step back is another page.
+  window.history.replaceState(null, '', kind === 'quote' ? '/billing/quotes' : '/billing/invoices');
+  window.history.pushState(null, '', `/billing${path}`);
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method && init.method !== 'GET') {
       if (server.answer === 'waits') return new Promise<Response>((done) => { waiting.push((a) => done(said(a))); });

@@ -1968,6 +1968,7 @@
       "backLabel": "Devis",
       "backToQuotes": "Retour aux devis",
       "draftTitle": "Devis brouillon",
+      "unsavedConfirm": "Ce devis contient une modification non enregistrée. Quitter cette page et l'abandonner?",
       "errors": {
         "loadFailed": "Impossible de charger le devis",
         "missingId": "ID de devis manquant"
@@ -2494,6 +2495,7 @@
     "backLabel": "Factures",
     "backToInvoices": "Retour aux factures",
     "draftTitle": "Facture brouillon",
+    "unsavedConfirm": "Cette facture contient une modification non enregistrée. Quitter cette page et l'abandonner?",
     "errors": {
       "loadFailed": "Impossible de charger la facture",
       "missingId": "ID de facture manquant"

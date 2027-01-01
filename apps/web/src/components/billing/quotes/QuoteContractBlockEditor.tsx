@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { type QuoteBlock, type ContractBlockContent, type ContractVariable } from './quoteTypes';
 import { SrSaved } from './quoteEditorShared';
+import { useHeldEdits } from '../shared/useHeldEdits';
+import { useUnsavedForm } from '../shared/draftWork';
 import { AgreementTemplateName } from './AgreementTemplateName';
 
 /** Read-only list of a template's AUTO variables (#9867). Shows the value the
@@ -76,6 +78,8 @@ export function ContractBlockEditor({
   const [draft, setDraft] = useState<Record<string, string>>(() => ({ ...(authoring?.variableValues ?? {}) }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const { hold, release, isHeld } = useHeldEdits();
+  useUnsavedForm(isHeld('values') && manualVars.some((v) => (draft[v.name] ?? '').trim() !== (authoring?.variableValues[v.name] ?? '')));
   const [saved, setSaved] = useState(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
@@ -120,8 +124,9 @@ export function ContractBlockEditor({
       ...(c.label?.trim() ? { label: c.label.trim() } : {}),
     };
     setBusy(true);
-    try { if (await onEditBlock(block, content)) flash(); } finally { setBusy(false); }
-  }, [authoring, manualVars, draft, c.label, block, onEditBlock, flash, t]);
+    release('values');
+    try { if (await onEditBlock(block, content)) flash(); else hold('values'); } finally { setBusy(false); }
+  }, [authoring, manualVars, draft, c.label, block, onEditBlock, flash, hold, release, t]);
 
   // No authoring (legacy/uploaded) or read-only user → read-only summary card.
   if (!authoring || !canWrite) {
@@ -186,6 +191,7 @@ export function ContractBlockEditor({
                 onChange={(e) => {
                   const val = e.target.value;
                   setDraft((cur) => ({ ...cur, [v.name]: val }));
+                  hold('values');
                   setErrors((cur) => { if (!cur[v.name]) return cur; const next = { ...cur }; delete next[v.name]; return next; });
                 }}
                 disabled={busy}

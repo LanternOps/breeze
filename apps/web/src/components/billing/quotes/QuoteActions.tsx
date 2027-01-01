@@ -215,6 +215,9 @@ interface Props {
   /** Reads the quote again; `'done'` = after an action that succeeded. A promise
    *  is awaited, so the actions stay off until the page has its answer. */
   onChanged?: (outcome?: 'done') => unknown;
+  /** The document was sent, accepted, declined or deleted: what is still typed on the page cannot be saved
+   *  any more. Called before the page is read again or left. */
+  onDocumentDone?: () => void;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -250,7 +253,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
+export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -594,6 +597,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       // The refresh lands the draft→sent flip; the post-flip effect below
       // surfaces the same honest delivered/not-delivered outcome as a
       // window-expiry send.
+      onDocumentDone?.();
       await refresh('done');
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
@@ -603,7 +607,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, t]);
+  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, onDocumentDone, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);
@@ -775,13 +779,14 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      onDocumentDone?.();
       void navigateTo('/billing/quotes');
     } catch (err) {
       handleActionError(err, t('quotes.actions.deleteError'));
     } finally {
       setDeleting(false);
     }
-  }, [deleting, quote.id, t]);
+  }, [deleting, quote.id, onDocumentDone, t]);
 
   // Prime the dialog with the current company and a "Clone of …" title the user
   // can overwrite. maxLength mirrors the API's 200-char title cap.
@@ -1629,6 +1634,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           autoEmailInvoiceOnAccept={detail.autoEmailInvoiceOnAccept}
           emailConfigured={detail.emailConfigured}
           refused={acceptRefused}
+          onDocumentDone={onDocumentDone}
           onAccepted={() => { setAcceptOpen(false); refresh('done'); }}
         />
       )}
@@ -1637,7 +1643,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           open={declineOpen}
           onClose={() => setDeclineOpen(false)}
           quote={quote}
-          onDeclined={() => { setDeclineOpen(false); refresh('done'); }}
+          onDeclined={() => { setDeclineOpen(false); onDocumentDone?.(); refresh('done'); }}
         />
       )}
       <ConfirmDialog

@@ -15,6 +15,7 @@ import InvoiceActions from './InvoiceActions';
 import { useStaleRead } from './shared/useStaleRead';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { UnsavedDraft } from './shared/draftWork';
 import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
 import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
@@ -50,10 +51,15 @@ function tabInHash(hash: string): Tab | null {
 
 /** Another id is another page: nothing typed, open or still under way passes to it. */
 export default function InvoiceWorkspace({ id }: Props) {
-  return <InvoiceRecord key={id} id={id} />;
+  const { t } = useTranslation('billing');
+  return (
+    <UnsavedDraft key={id} question={t('invoiceWorkspace.unsavedConfirm')}>
+      {(documentDone) => <InvoiceRecord id={id} documentDone={documentDone} />}
+    </UnsavedDraft>
+  );
 }
 
-function InvoiceRecord({ id }: Props) {
+function InvoiceRecord({ id, documentDone }: Props & { documentDone: () => void }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [detail, setDetail] = useState<InvoiceDetailData | null>(null);
@@ -232,6 +238,7 @@ function InvoiceRecord({ id }: Props) {
                 <InvoiceActions
                   detail={d}
                   onChanged={reload}
+                  onDocumentDone={documentDone}
                   variant="header"
                   savePending={editorSavePending || readingSaved}
                   unsavedFieldLabel={editorUnsavedField}

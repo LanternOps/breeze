@@ -30,6 +30,9 @@ type QueuedIssue = { kind: 'issue' | 'issueSend'; atFailureNonce: number };
 interface Props {
   detail: InvoiceDetailData;
   onChanged?: InvoiceReload;
+  /** The document was issued or deleted: what is still typed on the page cannot be saved
+   *  any more. Called before the page is read again or left. */
+  onDocumentDone?: () => void;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -71,7 +74,7 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
+export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -201,11 +204,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
       setIssueSendOpen(false);
+      if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
       setIssuing(false);
     }
-  }, [issuing, invoice.id, refresh, stableT]);
+  }, [issuing, invoice.id, refresh, onDocumentDone, stableT]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -437,13 +441,14 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         onUnauthorized: UNAUTHORIZED,
       });
       setDelOpen(false);
+      onDocumentDone?.();
       void navigateTo('/billing/invoices');
     } catch (err) {
       handleActionError(err, t('invoiceActions.deleteError'));
     } finally {
       setDeleting(false);
     }
-  }, [deleting, invoice.id, t]);
+  }, [deleting, invoice.id, onDocumentDone, t]);
 
   const header = variant === 'header';
   // Rail buttons stretch full-width and stack; header buttons size to content and

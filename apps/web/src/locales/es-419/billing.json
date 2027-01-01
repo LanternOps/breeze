@@ -1968,6 +1968,7 @@
       "backLabel": "Cotizaciones",
       "backToQuotes": "Volver a cotizaciones",
       "draftTitle": "Borrador de cotización",
+      "unsavedConfirm": "Esta cotización tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
       "errors": {
         "loadFailed": "No se pudo cargar la cotización",
         "missingId": "Falta el ID de la cotización"
@@ -2494,6 +2495,7 @@
     "backLabel": "Facturas",
     "backToInvoices": "Volver a facturas",
     "draftTitle": "Borrador de factura",
+    "unsavedConfirm": "Esta factura tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
     "errors": {
       "loadFailed": "No se pudo cargar la factura",
       "missingId": "Falta el ID de la factura"
