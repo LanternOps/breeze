@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamOverviewTab from './PamOverviewTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { pamTabOf } from './pamTabs';
+import { parseRequestsHash } from './requestsHash';
 import type { ElevationRequest } from './types';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -350,5 +352,53 @@ describe('PamOverviewTab recent decisions', () => {
     for (const id of ['pam-stat-active', 'pam-stat-pending', 'pam-stat-recent']) {
       expect(screen.getByTestId(id)).not.toHaveTextContent('0');
     }
+  });
+});
+
+describe('PamOverviewTab: what waits, and who may not read it', () => {
+  const answers = (code: number) => fetchWithAuthMock.mockImplementation(async (input) => (code === 200
+    ? makeJsonResponse({ active: [], requests: [], pagination: { page: 1, limit: 1, total: String(input).includes('status=pending') ? 4 : 0 } })
+    : makeJsonResponse({ error: 'Forbidden' }, false, code)));
+
+  it('the number of waiting requests opens the waiting requests, of every organization and flow', async () => {
+    answers(200);
+    render(<PamOverviewTab liveTick={0} />);
+    const link = await screen.findByRole('link', { name: /Pending requests\s*4/ });
+    expect(parseRequestsHash(link.getAttribute('href')!)).toEqual({ status: 'pending', flowType: '', deviceId: '', orgId: '', search: '', page: 1 });
+    expect(pamTabOf(link.getAttribute('href')!)).toBe('requests');
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/pam/elevation-requests?status=pending&limit=1', expect.anything());
+  });
+
+  it('a number that could not be read opens nothing', async () => {
+    answers(500);
+    render(<PamOverviewTab liveTick={0} />);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('link', { name: /Pending requests/ })).toBeNull();
+  });
+
+  it('says that access is missing, without a failure, numbers or a Retry', async () => {
+    answers(403);
+    render(<PamOverviewTab liveTick={0} />);
+    expect(await screen.findByTestId('pam-overview-denied')).toHaveTextContent(/permission/);
+    expect(screen.queryByText(/Failed to load/)).toBeNull();
+    expect(screen.queryByTestId('pam-stat-pending')).toBeNull();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
+  it('keeps that sentence while it is read again, and shows the overview once access is there', async () => {
+    answers(403);
+    const { rerender } = render(<PamOverviewTab liveTick={0} />);
+    const denied = await screen.findByTestId('pam-overview-denied');
+    let bring!: () => void;
+    const arrival = new Promise<void>((resolve) => { bring = resolve; });
+    fetchWithAuthMock.mockImplementation(async () => {
+      await arrival;
+      return makeJsonResponse({ active: [], requests: [], pagination: { page: 1, limit: 1, total: 0 } });
+    });
+    rerender(<PamOverviewTab liveTick={1} />);
+    expect(screen.getByTestId('pam-overview-denied')).toBe(denied);
+    bring();
+    expect(await screen.findByTestId('pam-stat-pending')).toHaveTextContent('0');
+    expect(screen.queryByTestId('pam-overview-denied')).toBeNull();
   });
 });

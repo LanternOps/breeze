@@ -94,7 +94,7 @@ describe('DnsSecurityIntegrationsTab', () => {
     expect(screen.getByText('Cloudflare Gateway')).toBeInTheDocument();
     expect(screen.getByText('AdGuard Home')).toBeInTheDocument();
     expect(screen.getByText('Lab AdGuard')).toBeInTheDocument();
-    expect(screen.getByText('4242')).toBeInTheDocument();
+    expect(screen.getByText('4,242 in total')).toBeInTheDocument();
     expect(screen.getByText('Never')).toBeInTheDocument();
   });
 

@@ -33,14 +33,18 @@ import {
   theadClass,
   theadRowClass,
   rowClass,
+  useSeveralOrganizations,
 } from './ui';
+import { WAITING_REQUESTS_HASH } from './requestsHash';
+import { RowOrganization } from '../security/RowOrganization';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { usePermissions } from '../../lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list';
-import { ErrorState } from '../shared/states';
+import HashLink from '../shared/HashLink';
+import { AccessDenied, ErrorState } from '../shared/states';
 import { MissingValue } from '../shared/states/MissingValue';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
@@ -117,8 +121,10 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
   const [held, setData] = useState<OverviewData | null>(null);
   const data = held?.scope === scope ? held : null;
   const [reading, setLoading] = useState(true);
-  const [failure, setError] = useState<{ scope: string; message: string } | null>(null);
+  const [failure, setError] = useState<{ scope: string; message: string; refused: boolean } | null>(null);
   const error = failure?.scope === scope ? failure.message : null;
+  const denied = error !== null && failure!.refused;
+  const showOrg = useSeveralOrganizations();
   const loading = reading || (data === null && error === null);
   // What was revoked on this page, as the server last told it.
   const [revokedHere, setRevokedHere] = useState<{ scope: string; rows: ElevationRequest[] }>({ scope, rows: [] });
@@ -137,7 +143,6 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
     if (scopeNow.current !== scope) return;
     const mine = ++readSeq.current;
     const own = ownRevokedNow.current;
-    setError(null);
     let refused = false;
     try {
       const [ownReads, activeRes, pendingRes, ...decidedReads] = await Promise.all([
@@ -179,6 +184,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
         scope,
         rows: prev.rows.map((r) => told.get(r.id) ?? r),
       }));
+      // A failure, or the word that access is missing, stays while it is read again.
+      setError(null);
       setData((last) => {
         const prev = last?.scope === scope ? last : null;
         const readAt = { ...prev?.readAt };
@@ -206,6 +213,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
       if (refused) setData(null);
       setError({
         scope,
+        refused,
         message: err instanceof Error
           ? err.message
           : stableT('pamPamOverviewTab.errors.load', { defaultValue: 'Failed to load overview' }),
@@ -273,7 +281,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
 
   return (
     <div className="space-y-6">
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {denied && <AccessDenied testId="pam-overview-denied" />}
+      {error && !denied && <ErrorAlert>{error}</ErrorAlert>}
 
       {isFirstRun && (
         <div className="rounded-lg border bg-card p-5 shadow-xs" data-testid="pam-setup-steps">
@@ -318,7 +327,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      {!denied && <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
           icon={ShieldCheck}
           iconClass="bg-green-500/10 text-green-600 dark:text-green-400"
@@ -331,6 +340,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
           iconClass="bg-amber-500/10 text-amber-600 dark:text-amber-400"
           label={t('pamPamOverviewTab.stats.pendingRequests', { defaultValue: 'Pending requests' })}
           value={data?.pendingTotal}
+          hash={WAITING_REQUESTS_HASH}
           testId="pam-stat-pending"
         />
         <StatCard
@@ -341,7 +351,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
           hint={recent.length === RECENT_MAX ? t('pamPamOverviewTab.recent.newest', { count: RECENT_MAX }) : null}
           testId="pam-stat-recent"
         />
-      </div>
+      </div>}
 
       {/* After a failed first read there is nothing to say about either list. */}
       {data && (
@@ -365,6 +375,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                   <thead className={theadClass}>
                     <tr className={theadRowClass}>
                       <th className={thClass}>{t('pamPamOverviewTab.table.device', { defaultValue: 'Device' })}</th>
+                      {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                       <th className={thClass}>{t('pamPamOverviewTab.table.user', { defaultValue: 'User' })}</th>
                       <th className={thClass}>{t('pamPamOverviewTab.table.target', { defaultValue: 'Target' })}</th>
                       <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
@@ -379,6 +390,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                         <td className={`${tdClass} font-medium`}>
                         <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                       </td>
+                        {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
                         <td className={tdClass}>{r.subjectUsername}</td>
                         <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(r)}>
                           {requestTarget(r)}
@@ -456,6 +468,11 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                           · {r.subjectUsername} · {requestTarget(r)}
                         </span>
                       </div>
+                      {showOrg && (
+                        <span className="min-w-0 max-w-full truncate text-xs">
+                          <RowOrganization orgId={r.orgId} />
+                        </span>
+                      )}
                       {attribution && (
                         <span
                           className="min-w-0 max-w-full truncate text-xs text-muted-foreground"
@@ -497,6 +514,7 @@ function StatCard({
   label,
   value,
   hint,
+  hash,
   testId,
 }: {
   icon: typeof ShieldCheck;
@@ -505,13 +523,13 @@ function StatCard({
   /** Undefined when it could not be read. */
   value: number | undefined;
   hint?: string | null;
+  /** The list that the number counts. */
+  hash?: string;
   testId: string;
 }) {
-  return (
-    <div
-      className="flex items-start justify-between gap-3 rounded-lg border bg-card p-4 shadow-xs"
-      data-testid={testId}
-    >
+  const cardClass = 'flex items-start justify-between gap-3 rounded-lg border bg-card p-4 shadow-xs';
+  const content = (
+    <>
       <div>
         <div className="text-xs font-medium text-muted-foreground">{label}</div>
         <div className="mt-1.5 text-3xl font-bold tabular-nums tracking-tight">
@@ -526,7 +544,17 @@ function StatCard({
       <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${iconClass}`}>
         <Icon className="h-4.5 w-4.5" aria-hidden="true" />
       </div>
-    </div>
+    </>
+  );
+  if (hash === undefined || value === undefined) return <div className={cardClass} data-testid={testId}>{content}</div>;
+  return (
+    <HashLink
+      hash={hash}
+      data-testid={testId}
+      className={`${cardClass} transition hover:bg-muted/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
+    >
+      {content}
+    </HashLink>
   );
 }
 

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Download, ScrollText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -31,7 +31,12 @@ import {
   theadClass,
   theadRowClass,
   rowClass,
+  useSeveralOrganizations,
 } from './ui';
+import { RowOrganization } from '../security/RowOrganization';
+import { DEFAULT_AUDIT_FILTERS, parseAuditHash, readDay, writeAuditHash, type AuditFilters } from './requestsHash';
+import { useHashState } from '@/lib/useHashState';
+import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import ReadFailed from '../shared/ReadFailed';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { useElevationRequests, type OnRead } from './useLiveRead';
@@ -130,11 +135,27 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
 
 export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
-  const [status, setStatus] = useState<ElevationStatus | ''>('');
-  const [flowType, setFlowType] = useState<ElevationFlowType | ''>('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [page, setPage] = useState(1);
+  const showOrg = useSeveralOrganizations();
+  const [chosen, setChosen] = useHashState<AuditFilters>(DEFAULT_AUDIT_FILTERS, parseAuditHash);
+  const { status, flowType, from, to, page } = chosen;
+  const latest = useRef(chosen);
+  latest.current = chosen;
+  /** Another filter starts at its first page, and Back leads to the former one. */
+  const change = (next: Partial<AuditFilters>, inPlace = false) => {
+    const all = { ...latest.current, page: 1, ...next };
+    latest.current = all;
+    setChosen(all);
+    const held = parseAuditHash(window.location.hash);
+    // While a year is typed the address keeps the last date that was one.
+    const day = (key: 'from' | 'to') => (all[key] && !readDay(all[key]) ? held[key] : all[key]);
+    const hash = writeAuditHash(window.location.hash, { ...all, from: day('from'), to: day('to') });
+    if (hash === window.location.hash) return;
+    // A date is one step, however often it changes while it is typed.
+    const [key] = Object.keys(next);
+    const typing = (key === 'from' || key === 'to') && held[key] !== '' && all[key] !== '';
+    (inPlace || typing ? replaceUrl : pushUrl)(`${window.location.pathname}${window.location.search}${hash}`);
+  };
+  const goToPage = (next: number) => change({ page: next }, true);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -149,15 +170,9 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
   const toEnd = to ? endOfLocalDayIso(to) : null;
   if (toEnd) filters.set('to', toEnd);
   const query = filters.toString();
-  const { read, totalPages } = useElevationRequests(query, page, setPage, liveTick, onRead);
+  const { read, totalPages } = useElevationRequests(query, page, goToPage, liveTick, onRead);
   const matching = read.data?.pagination.total ?? 0;
-  const clearFilters = () => {
-    setPage(1);
-    setStatus('');
-    setFlowType('');
-    setFrom('');
-    setTo('');
-  };
+  const clearFilters = () => change(DEFAULT_AUDIT_FILTERS);
 
   const exportCsv = async () => {
     if (exporting) return;
@@ -226,10 +241,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           </span>
           <select
             value={status}
-            onChange={(e) => {
-              setPage(1);
-              setStatus(e.target.value as ElevationStatus | '');
-            }}
+            onChange={(e) => change({ status: e.target.value as ElevationStatus | '' })}
             data-testid="pam-audit-filter-status"
             className={selectClass}
           >
@@ -246,10 +258,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           </span>
           <select
             value={flowType}
-            onChange={(e) => {
-              setPage(1);
-              setFlowType(e.target.value as ElevationFlowType | '');
-            }}
+            onChange={(e) => change({ flowType: e.target.value as ElevationFlowType | '' })}
             data-testid="pam-audit-filter-flow"
             className={selectClass}
           >
@@ -267,10 +276,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           <input
             type="date"
             value={from}
-            onChange={(e) => {
-              setPage(1);
-              setFrom(e.target.value);
-            }}
+            onChange={(e) => change({ from: e.target.value })}
             data-testid="pam-audit-filter-from"
             className={selectClass}
           />
@@ -282,10 +288,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           <input
             type="date"
             value={to}
-            onChange={(e) => {
-              setPage(1);
-              setTo(e.target.value);
-            }}
+            onChange={(e) => change({ to: e.target.value })}
             data-testid="pam-audit-filter-to"
             className={selectClass}
           />
@@ -346,6 +349,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamAuditTab.table.requested', { defaultValue: 'Requested' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.device', { defaultValue: 'Device' })}</th>
+                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamAuditTab.table.user', { defaultValue: 'User' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.target', { defaultValue: 'Target' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.flow', { defaultValue: 'Flow' })}</th>
@@ -363,6 +367,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                   <td className={`${tdClass} font-medium`}>
                     <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                   </td>
+                  {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
                   <td className={tdClass}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[280px]`}>
                     <div className="flex items-center gap-1.5">
@@ -410,8 +415,8 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
       <Pager
         page={page}
         totalPages={totalPages}
-        onPrev={() => setPage((p) => p - 1)}
-        onNext={() => setPage((p) => p + 1)}
+        onPrev={() => goToPage(page - 1)}
+        onNext={() => goToPage(page + 1)}
         prevLabel={t('pamPamAuditTab.pagination.previous', { defaultValue: 'Previous' })}
         nextLabel={t('common:actions.next', { defaultValue: 'Next' })}
         pageLabel={t('pamPamAuditTab.pagination.pageOf', {
