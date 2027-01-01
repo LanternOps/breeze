@@ -1600,6 +1600,7 @@
     "recordsFqdn": "Nombre completo",
     "recordsValue": "Valor",
     "recordsPriority": "Prioridad",
+    "recordsCopyOne": "Copiar: {{type}} {{name}}",
     "recordsCopied": "Copiado al portapapeles",
     "recordsCopyFailed": "No se pudo copiar. Seleccione el valor y cópielo manualmente.",
     "checkNow": "Revisar ahora",
@@ -8334,6 +8335,7 @@
     "object": "invitados conocidos",
     "search": "Buscar por dirección MAC, etiqueta o notas",
     "empty": "Aún no hay invitados conocidos.",
+    "removeGuest": "Eliminar: {{label}}",
     "removeConfirm": {
       "title": "¿Eliminar invitado conocido?",
       "message": "¿Eliminar {{label}} ({{mac}})? Los dispositivos con esta dirección MAC ya no se aprobarán automáticamente en sus organizaciones administradas."

@@ -1600,6 +1600,7 @@
     "recordsFqdn": "Nom complet",
     "recordsValue": "Valeur",
     "recordsPriority": "Priorité",
+    "recordsCopyOne": "Copier : {{type}} {{name}}",
     "recordsCopied": "Copié dans le presse-papiers",
     "recordsCopyFailed": "Copie impossible. Sélectionnez la valeur et copiez-la à la main.",
     "checkNow": "Vérifier maintenant",
@@ -8390,6 +8391,7 @@
     "object": "invités connus",
     "search": "Rechercher par adresse MAC, libellé ou notes",
     "empty": "Aucun invité connu pour l’instant.",
+    "removeGuest": "Retirer : {{label}}",
     "removeConfirm": {
       "title": "Retirer l’invité connu?",
       "message": "Retirer {{label}} ({{mac}})? Les appareils ayant cette adresse MAC ne seront plus approuvés automatiquement dans vos organisations gérées."

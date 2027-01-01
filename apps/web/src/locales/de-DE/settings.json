@@ -1600,6 +1600,7 @@
     "recordsFqdn": "Vollständiger Name",
     "recordsValue": "Wert",
     "recordsPriority": "Priorität",
+    "recordsCopyOne": "Kopieren: {{type}} {{name}}",
     "recordsCopied": "In die Zwischenablage kopiert",
     "recordsCopyFailed": "Kopieren nicht möglich. Markieren Sie den Wert und kopieren Sie ihn von Hand.",
     "checkNow": "Jetzt prüfen",
@@ -8334,6 +8335,7 @@
     "object": "bekannte Gäste",
     "search": "MAC-Adresse, Etikett oder Notizen suchen",
     "empty": "Noch keine bekannten Gäste.",
+    "removeGuest": "Entfernen: {{label}}",
     "removeConfirm": {
       "title": "Bekanntes Gastgerät entfernen?",
       "message": "{{label}} ({{mac}}) entfernen? Geräte mit dieser MAC-Adresse werden in Ihren verwalteten Organisationen nicht mehr automatisch genehmigt."

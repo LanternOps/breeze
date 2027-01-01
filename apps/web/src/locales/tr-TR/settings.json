@@ -1600,6 +1600,7 @@
     "recordsFqdn": "Tam ad",
     "recordsValue": "Değer",
     "recordsPriority": "Öncelik",
+    "recordsCopyOne": "Kopyala: {{type}} {{name}}",
     "recordsCopied": "Panoya kopyalandı",
     "recordsCopyFailed": "Kopyalanamadı. Değeri seçip elle kopyalayın.",
     "checkNow": "Şimdi denetle",
@@ -8400,6 +8401,7 @@
     "object": "bilinen konuk",
     "search": "MAC adresi, etiket veya notlarda ara",
     "empty": "Henüz bilinen misafir yok.",
+    "removeGuest": "Kaldır: {{label}}",
     "removeConfirm": {
       "title": "Bilinen misafir kaldırılsın mı?",
       "message": "{{label}} ({{mac}}) kaldırılsın mı? Bu MAC adresine sahip cihazlar yönetilen kuruluşlarınızda artık otomatik olarak onaylanmayacak."

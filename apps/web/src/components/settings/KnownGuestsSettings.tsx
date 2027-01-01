@@ -7,6 +7,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ListPager } from '../shared/list/ListPager';
+import { useListFocus } from '../shared/list/useListFocus';
 import { ListSortSelect } from '../shared/list/ListSortSelect';
 import ReadFailed from '../shared/ReadFailed';
 import { CardActions, CardField, DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
@@ -52,13 +53,19 @@ export default function KnownGuestsSettings() {
   const [reading, setReading] = useState(false);
   // The list needs more than the permission: the server's answer says so.
   const [refused, setRefused] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<{ mac?: string; label?: string }>({});
+  const macRef = useRef<HTMLInputElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
   const [mac, setMac] = useState('');
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<KnownGuest | null>(null);
   const [removing, setRemoving] = useState(false);
+
+  // A removed guest takes the focused button along.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, t('knownGuestsSettings.title'));
 
   const readRef = useRef(0);
   const fetchGuests = useCallback(async () => {
@@ -96,10 +103,17 @@ export default function KnownGuestsSettings() {
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
-    if (!macRegex.test(mac)) { setError(t('knownGuestsSettings.errors.invalidMac')); return; }
-    if (!label.trim()) { setError(t('knownGuestsSettings.errors.labelRequired')); return; }
+    if (saving) return;
+    const wrong = {
+      mac: macRegex.test(mac) ? undefined : t('knownGuestsSettings.errors.invalidMac'),
+      label: label.trim() ? undefined : t('knownGuestsSettings.errors.labelRequired'),
+    };
+    setErrors(wrong);
+    if (wrong.mac || wrong.label) {
+      (wrong.mac ? macRef : labelRef).current?.focus();
+      return;
+    }
     setSaving(true);
-    setError(null);
     try {
       await runAction({
         request: () => fetchWithAuth('/partner/known-guests', {
@@ -157,35 +171,43 @@ export default function KnownGuestsSettings() {
   };
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div ref={rootRef} className="rounded-lg border bg-card p-6 shadow-xs">
       <p className="max-w-prose text-sm text-muted-foreground">
         {t('knownGuestsSettings.description')}
       </p>
 
-      {error && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
-      )}
-
       <ReadOnlyNote allowed={mayWrite || refused} className="mt-4" />
-      {canWrite && <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap gap-3">
+      {canWrite && <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap items-start gap-3">
+        <div className="w-48">
         <input
+          ref={macRef}
           type="text"
           aria-label={t('knownGuestsSettings.columns.macAddress')}
           data-testid="known-guests-mac"
           placeholder={t('knownGuestsSettings.placeholders.mac')}
           value={mac}
-          onChange={e => setMac(e.target.value)}
-          className="h-9 w-48 rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring"
+          onChange={e => { setMac(e.target.value); setErrors((prev) => ({ ...prev, mac: undefined })); }}
+          aria-invalid={errors.mac ? true : undefined}
+          aria-describedby={errors.mac ? 'known-guests-mac-error' : undefined}
+          className={`h-9 w-full rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring ${errors.mac ? 'border-destructive' : ''}`}
         />
+        {errors.mac && <p id="known-guests-mac-error" role="alert" className="mt-1 text-xs text-destructive">{errors.mac}</p>}
+        </div>
+        <div className="min-w-48 flex-1">
         <input
+          ref={labelRef}
           type="text"
           aria-label={t('knownGuestsSettings.columns.label')}
           data-testid="known-guests-label"
           placeholder={t('knownGuestsSettings.placeholders.label')}
           value={label}
-          onChange={e => setLabel(e.target.value)}
-          className="h-9 flex-1 min-w-48 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          onChange={e => { setLabel(e.target.value); setErrors((prev) => ({ ...prev, label: undefined })); }}
+          aria-invalid={errors.label ? true : undefined}
+          aria-describedby={errors.label ? 'known-guests-label-error' : undefined}
+          className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${errors.label ? 'border-destructive' : ''}`}
         />
+        {errors.label && <p id="known-guests-label-error" role="alert" className="mt-1 text-xs text-destructive">{errors.label}</p>}
+        </div>
         <input
           type="text"
           aria-label={t('knownGuestsSettings.columns.notes')}
@@ -197,8 +219,8 @@ export default function KnownGuestsSettings() {
         <button
           type="submit"
           data-testid="known-guests-add"
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          aria-disabled={saving || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           {t('common:actions.add')}
@@ -232,7 +254,7 @@ export default function KnownGuestsSettings() {
                     </thead>
                     <tbody className="divide-y">
                       {list.pageRows.map((guest) => (
-                        <tr key={guest.id} className="hover:bg-muted/40" data-testid={`known-guests-row-${guest.macAddress}`}>
+                        <tr key={guest.id} data-focus-row={guest.id} className="hover:bg-muted/40" data-testid={`known-guests-row-${guest.macAddress}`}>
                           <td className="px-4 py-3 font-mono text-sm">{guest.macAddress}</td>
                           <td className="px-4 py-3 text-sm">{guest.label}</td>
                           <td className="px-4 py-3 text-sm text-muted-foreground">{guest.notes ?? <MissingValue reason="none" />}</td>
@@ -244,8 +266,9 @@ export default function KnownGuestsSettings() {
                                 data-testid={`known-guests-remove-${guest.macAddress}`}
                                 className="ml-auto flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
                                 title={t('common:actions.remove')}
+                                aria-label={t('knownGuestsSettings.removeGuest', { label: guest.label })}
                               >
-                                <Trash2 className="h-4 w-4" />
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
                               </button>
                             </td>
                           )}
@@ -260,7 +283,7 @@ export default function KnownGuestsSettings() {
                       <ListSortSelect {...list.sortSelect} options={COLUMNS.map((key) => ({ key, label: columnLabel[key] }))} />
                     )}
                     {list.pageRows.map((guest) => (
-                      <div key={guest.id} data-testid={`known-guests-card-${guest.macAddress}`}>
+                      <div key={guest.id} data-focus-row={guest.id} data-testid={`known-guests-card-${guest.macAddress}`}>
                         <DataCard>
                           <p className="break-words font-medium">{guest.label}</p>
                           <p className="font-mono text-xs text-muted-foreground">{guest.macAddress}</p>
@@ -273,6 +296,7 @@ export default function KnownGuestsSettings() {
                                 type="button"
                                 onClick={() => setPendingRemove(guest)}
                                 data-testid={`known-guests-card-remove-${guest.macAddress}`}
+                                aria-label={t('knownGuestsSettings.removeGuest', { label: guest.label })}
                                 className="inline-flex items-center gap-2 rounded-md border border-destructive/30 px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
                               >
                                 <Trash2 className="h-4 w-4" aria-hidden="true" />

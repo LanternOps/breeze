@@ -170,3 +170,65 @@ describe('SenderIdentitiesForm', () => {
     expect((screen.getByTestId('sending-identity-support-localpart') as HTMLInputElement).disabled).toBe(true);
   });
 });
+
+describe('SenderIdentitiesForm: with a screen reader and the keyboard', () => {
+  const at = (part: string) => screen.getByTestId(`sending-identity-support-${part}`);
+  const form = (over: Partial<React.ComponentProps<typeof SenderIdentitiesForm>> = {}) => (
+    <SenderIdentitiesForm domains={[domain()]} identities={[]} inbound={INBOUND} busy={false} onSave={vi.fn()} onClear={vi.fn()} {...over} />
+  );
+
+  it.each([
+    ['localpart', '.nope.', 'Use letters, numbers, dots, dashes, plus signs and underscores, and do not start or end with punctuation.'],
+    ['displayname', 'Acme billing@acme.test', 'A display name cannot contain an email address or a link.'],
+    ['replyto', 'nope', 'Enter a complete email address.'],
+  ])('a refused Save puts the focus in %s, with the reason tied to it', async (field, text, reason) => {
+    const user = userEvent.setup();
+    renderForm();
+    await user.clear(at(field));
+    await user.type(at(field), text);
+    at('save').focus();
+    await user.keyboard('{Enter}');
+    expect(at(field)).toHaveFocus();
+    expect(at(field)).toBeInvalid();
+    expect(at(field)).toHaveAccessibleDescription(reason);
+    expect(screen.getByRole('alert')).toHaveTextContent(reason);
+    for (const other of ['localpart', 'displayname', 'replyto'].filter((name) => name !== field)) expect(at(other)).not.toBeInvalid();
+    await user.keyboard('x');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(at(field)).not.toBeInvalid();
+  });
+
+  it('keeps the focus on Save while and after it saves, and shows what the server stored', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const { rerender } = render(form({ onSave }));
+    at('save').focus();
+    await user.keyboard('{Enter}');
+    rerender(form({ onSave, busy: true }));
+    expect(at('save')).not.toBeDisabled();
+    expect(at('save')).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    // The list is read again before `busy` ends.
+    rerender(form({ onSave, busy: true, identities: [identity({ localPart: 'stored' })] }));
+    rerender(form({ onSave, identities: [identity({ localPart: 'stored' })] }));
+    expect(at('localpart')).toHaveValue('stored');
+    expect(at('save')).toHaveFocus();
+    expect(at('save')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('after "Use the standard sender" the focus is on Save of the same stream', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(form({ identities: [identity()] }));
+    at('clear').focus();
+    await user.keyboard('{Enter}');
+    rerender(form({ identities: [identity()], busy: true }));
+    expect(at('clear')).toHaveFocus();
+    expect(at('clear')).not.toBeDisabled();
+    rerender(form({ busy: true }));
+    rerender(form());
+    expect(screen.queryByTestId('sending-identity-support-clear')).toBeNull();
+    expect(at('save')).toHaveFocus();
+    expect(at('localpart')).toHaveValue('support');
+  });
+});

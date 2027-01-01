@@ -1600,6 +1600,7 @@
     "recordsFqdn": "Nome completo",
     "recordsValue": "Valore",
     "recordsPriority": "Priorità",
+    "recordsCopyOne": "Copia: {{type}} {{name}}",
     "recordsCopied": "Copiato negli appunti",
     "recordsCopyFailed": "Impossibile copiare. Seleziona il valore e copialo a mano.",
     "checkNow": "Controlla adesso",
@@ -8390,6 +8391,7 @@
     "object": "ospiti noti",
     "search": "Cerca per indirizzo MAC, etichetta o note",
     "empty": "Ancora nessun ospite noto.",
+    "removeGuest": "Rimuovi: {{label}}",
     "removeConfirm": {
       "title": "Rimuovere l'ospite noto?",
       "message": "Rimuovere {{label}} ({{mac}})? I dispositivi con questo indirizzo MAC non verranno più approvati automaticamente nelle tue organizzazioni gestite."

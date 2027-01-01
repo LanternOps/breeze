@@ -1600,6 +1600,7 @@
     "recordsFqdn": "Full name",
     "recordsValue": "Value",
     "recordsPriority": "Priority",
+    "recordsCopyOne": "Copy: {{type}} {{name}}",
     "recordsCopied": "Copied to the clipboard",
     "recordsCopyFailed": "Could not copy. Select the value and copy it by hand.",
     "checkNow": "Check now",
@@ -8395,6 +8396,7 @@
     "object": "known guests",
     "search": "Search MAC address, label or notes",
     "empty": "No known guests yet.",
+    "removeGuest": "Remove: {{label}}",
     "removeConfirm": {
       "title": "Remove known guest?",
       "message": "Remove {{label}} ({{mac}})? Devices with this MAC address will no longer be approved automatically across your managed organizations."

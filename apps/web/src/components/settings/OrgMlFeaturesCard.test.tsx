@@ -52,15 +52,15 @@ describe('OrgMlFeaturesCard', () => {
 
     fireEvent.change(getByTestId('org-ml-anomalies-enabled'), { target: { value: 'on' } });
     expect(onSave).toHaveBeenLastCalledWith({ anomalies: { enabled: true } });
-    await waitFor(() => expect(alerts).toBeEnabled());
+    await waitFor(() => expect(alerts).not.toHaveAttribute('aria-disabled'));
 
     fireEvent.change(alerts, { target: { value: 'inherit' } });
     expect(onSave).toHaveBeenLastCalledWith({ anomalies: { create_alerts: null } });
-    await waitFor(() => expect(alerts).toBeEnabled());
+    await waitFor(() => expect(alerts).not.toHaveAttribute('aria-disabled'));
 
     fireEvent.change(getByTestId('org-ml-remediation-suggestions-enabled'), { target: { value: 'on' } });
     expect(onSave).toHaveBeenLastCalledWith({ remediation_suggestions: { enabled: true } });
-    await waitFor(() => expect(alerts).toBeEnabled());
+    await waitFor(() => expect(alerts).not.toHaveAttribute('aria-disabled'));
     // It writes nothing by itself: the page's shared save does.
     expect(fetchWithAuth.mock.calls.every(([, init]) => !init?.method)).toBe(true);
   });
@@ -75,10 +75,10 @@ describe('OrgMlFeaturesCard', () => {
     const select = getByTestId('org-ml-anomalies-enabled') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: 'on' } });
     expect(select.value).toBe('on');
-    expect(select).toBeDisabled();
+    expect(select).toHaveAttribute('aria-disabled', 'true');
     finish(false);
     await waitFor(() => expect(select.value).toBe('off'));
-    expect(select).toBeEnabled();
+    expect(select).not.toHaveAttribute('aria-disabled');
   });
 
   it('attributes an inherited value to the partner when the resolver says so, even if it equals the default', async () => {
@@ -134,5 +134,43 @@ describe('OrgMlFeaturesCard', () => {
     await findByTestId('org-ml-kill-switch-notice');
     expect(queryByTestId('org-ml-remediation-kill-switch-notice')).toBeNull();
     expect((getByTestId('org-ml-remediation-suggestions-enabled') as HTMLSelectElement).disabled).toBe(false);
+  });
+});
+
+describe('OrgMlFeaturesCard: with a screen reader and the keyboard', () => {
+  it('names each list by its label, with what it does as the description', async () => {
+    fetchWithAuth.mockResolvedValue(flagsResponse());
+    const { getByLabelText } = render(<OrgMlFeaturesCard orgId="o1" settings={{}} onSave={vi.fn(async () => true)} />);
+    const key = 'orgSettingsPage.ai.mlFeatures';
+    for (const [label, description, testId] of [
+      ['anomaliesEnabled', 'anomaliesEnabledDescription', 'org-ml-anomalies-enabled'],
+      ['createAlerts', 'createAlertsDescription', 'org-ml-anomalies-create-alerts'],
+      ['remediation.enabled', 'remediation.enabledDescription', 'org-ml-remediation-suggestions-enabled'],
+    ]) {
+      const select = getByLabelText(`${key}.${label}`);
+      expect(select).toHaveAttribute('data-testid', testId);
+      expect(select).toHaveAccessibleDescription(`${key}.${description}`);
+    }
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+  });
+
+  it('keeps the focus in the list while its choice is saved, and takes no second choice meanwhile', async () => {
+    fetchWithAuth.mockResolvedValue(flagsResponse());
+    let finish!: (ok: boolean) => void;
+    const onSave = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    const { getByTestId } = render(<OrgMlFeaturesCard orgId="o1" settings={{}} onSave={onSave} />);
+    const select = getByTestId('org-ml-anomalies-enabled') as HTMLSelectElement;
+    select.focus();
+    fireEvent.change(select, { target: { value: 'on' } });
+    expect(select).not.toBeDisabled();
+    expect(select).toHaveAttribute('aria-disabled', 'true');
+    expect(select).toHaveFocus();
+    fireEvent.change(select, { target: { value: 'off' } });
+    fireEvent.change(getByTestId('org-ml-anomalies-create-alerts'), { target: { value: 'off' } });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(select.value).toBe('on');
+    finish(true);
+    await waitFor(() => expect(select).not.toHaveAttribute('aria-disabled'));
+    expect(select).toHaveFocus();
   });
 });
