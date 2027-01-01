@@ -36,7 +36,12 @@ import { AuthNavigator } from './AuthNavigator';
 import { MainNavigator } from './MainNavigator';
 import { ApprovalGate } from './ApprovalGate';
 import { PushTapRouter } from './PushTapRouter';
-import { blockedDeviceText, wireSessionSignals, type DeviceBlock } from './sessionSignals';
+import {
+  blockedDeviceText,
+  keepSessionOnRefusedAddress,
+  wireSessionSignals,
+  type DeviceBlock,
+} from './sessionSignals';
 import { flushPendingNavigation, navigationRef } from './navigationRef';
 import { OnboardingScreen } from '../screens/onboarding/OnboardingScreen';
 import { Spinner } from '../components/Spinner';
@@ -209,7 +214,8 @@ export function RootNavigator() {
      * A refusal (401/403: the refresh itself was refused) signs out. A refresh
      * that gave no verdict (it answered 503 or 429, or nothing arrived) keeps
      * the stored credentials and retries with capped backoff, then waits for
-     * the banner's Retry (#13507). Other failures leave the cached
+     * the banner's Retry (#13507). Other failures, and a refused network
+     * address, leave the cached
      * credentials in place; the user can still operate offline-friendly
      * surfaces (approvals via push, cached state).
      */
@@ -221,7 +227,7 @@ export function RootNavigator() {
         "Can't reach your server. You're still signed in.",
       );
       const revalidator = createSessionRevalidator({
-        fetchUser: getCurrentUser,
+        fetchUser: keepSessionOnRefusedAddress(getCurrentUser),
         // Refresh the cached user with whatever the server returned
         // (name / email / role may have changed since last login).
         onUser: (fresh) => dispatch(setCredentials({ token: storedToken, user: fresh })),

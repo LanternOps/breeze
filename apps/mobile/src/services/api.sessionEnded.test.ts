@@ -98,6 +98,21 @@ describe('a session that was not refused is kept', () => {
     expect(secureValues.get(AUTH_TOKEN_KEY)).toBe('stale-token');
   });
 
+  // The code and the sentence of the refresh, with the 401 of the request: the
+  // offline outboxes drop an entry on a 403 and keep it on a 401.
+  it('an address outside the allowlist is named, also to requests that share the refresh', async () => {
+    expiredSession(async () => response(403, { code: 'ip_not_allowed', error: 'Access denied from this IP address' }));
+    const both = await Promise.allSettled([coreRequest('/devices'), coreRequest('/alerts')]);
+    for (const one of both) {
+      expect(one).toMatchObject({
+        reason: { code: 'ip_not_allowed', message: 'Access denied from this IP address', statusCode: 401 },
+      });
+    }
+    // The next refresh speaks for itself.
+    expiredSession(async () => response(409));
+    await expect(coreRequest('/devices')).rejects.toMatchObject({ message: 'Invalid or expired token', statusCode: 401 });
+  });
+
   it('a lost refresh race is temporary, not a refusal', async () => {
     expiredSession(async () => response(401, { error: 'Refresh already in progress', reason: 'refresh_raced' }));
     await expect(coreRequest('/devices')).rejects.toMatchObject({ statusCode: 503, code: 'session_refresh_unavailable' });
@@ -123,7 +138,11 @@ describe('a session that was not refused is kept', () => {
     await vi.waitFor(() => expect(fetchWithTimeout).toHaveBeenCalledTimes(2));
     advanceSessionGeneration();
     answer(response(401, { error: 'Invalid refresh token' }));
-    await expect(old).rejects.toMatchObject({ code: 'session_superseded' });
+    await expect(old).rejects.toMatchObject({
+      code: 'session_superseded',
+      // A screen that is still open shows this message as it is.
+      message: 'Your session has ended. Sign in again.',
+    });
     expect(seen).toEqual([]);
   });
 

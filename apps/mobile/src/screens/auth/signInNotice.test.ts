@@ -25,6 +25,7 @@ it('RootNavigator listens to both signals, and the code page sends through the s
   const root = read('../../navigation/RootNavigator.tsx');
   expect(root).toMatch(/return wireSessionSignals\(\{\s*subscribeEnded: onSessionEnded,\s*subscribeBlocked: onDeviceBlocked,/);
   expect(root).toMatch(/if \(deviceBlock\) \{/);
+  expect(root).toMatch(/fetchUser: keepSessionOnRefusedAddress\(getCurrentUser\)/);
   const mfa = read('./MfaChallengeScreen.tsx');
   expect(mfa).toMatch(/smsSender\.sendFirst\(mfaChallenge\.tempToken\)/);
   // The one call to the API is the sender's.

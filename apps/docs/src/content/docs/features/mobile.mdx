@@ -418,7 +418,7 @@ If the login response indicates `mfaRequired: true`, the app asks for the second
 
 Token refresh is handled via `POST /api/v1/auth/refresh`. When the server refuses the session with a `401` or `403`, for example because the password was changed on the web, the app opens the sign-in page with **Your session has ended. Sign in again.** and fills in the email address. Time entries that were not sent yet stay on the phone.
 
-When the server cannot be reached, is overloaded, or answers with a temporary error, the user stays signed in and the app tries again later. An IP allowlist that refuses the current network does not end the session while the app is open; the check when the app starts does sign the user out.
+When the server cannot be reached, is overloaded, or answers with a temporary error, the user stays signed in and the app tries again later. An IP allowlist that refuses the current network does not end the session either: the user can go on from an allowed network without signing in again.
 
 When the phone was revoked from another phone or from the web dashboard, the app shows **This device has been deactivated** instead, with the reason if one was given.
 

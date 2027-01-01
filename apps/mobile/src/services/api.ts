@@ -35,6 +35,9 @@ export { NATIVE_AUTH_BINDING_KEY } from './authSessionKeys';
 const AUTH_TRANSITION_HEADER = 'x-breeze-auth-transition';
 const AUTH_TRANSITION_VERSION = 'v1';
 export const DEVICE_BLOCKED_CODE = 'device_blocked';
+const IP_NOT_ALLOWED_CODE = 'ip_not_allowed';
+/** Screens show it as it is, in an alert over the sign-in page. */
+const SESSION_SUPERSEDED_MESSAGE = 'Your session has ended. Sign in again.';
 
 const NATIVE_AUTH_ISSUER_ENDPOINTS = new Set([
   '/auth/login',
@@ -123,7 +126,19 @@ function isSessionRefusal(error: unknown): boolean {
   return error instanceof ApiError
     && (error.statusCode === 401 || error.statusCode === 403)
     && error.code !== DEVICE_BLOCKED_CODE
-    && error.code !== 'ip_not_allowed';
+    && error.code !== IP_NOT_ALLOWED_CODE;
+}
+
+/** What the last refresh said when it refused the address, or null. */
+let addressRefusal: { generation: number; error: ApiError } | null = null;
+
+/**
+ * The refusal behind a refresh that answered `refused`, when it was the
+ * network address and not the session. Without it the person would read
+ * "Invalid or expired token" and not learn what to change.
+ */
+export function currentAddressRefusal(): ApiError | null {
+  return addressRefusal?.generation === currentSessionGeneration() ? addressRefusal.error : null;
 }
 
 // Types
@@ -633,6 +648,17 @@ async function requestWithPrefix<T>(
             body,
           });
         }
+        // The refresh refused the address: say so, with the 401 of this
+        // request. A 403 would make the offline outboxes drop unsent work.
+        const refusal = refreshed.kind === 'refused' ? currentAddressRefusal() : null;
+        if (refusal) {
+          throw new ApiError({
+            message: refusal.message,
+            code: refusal.code,
+            statusCode: response.status,
+            body: refusal.body,
+          });
+        }
       }
       const code = typeof body.code === 'string' ? body.code : undefined;
       if (code === DEVICE_BLOCKED_CODE) {
@@ -669,7 +695,7 @@ async function requestWithPrefix<T>(
 function assertCurrentSession(capturedGeneration: number): void {
   if (capturedGeneration === currentSessionGeneration()) return;
   throw new ApiError({
-    message: 'Response belongs to a superseded session',
+    message: SESSION_SUPERSEDED_MESSAGE,
     code: 'session_superseded',
   });
 }
@@ -899,6 +925,9 @@ export async function refreshToken(): Promise<{ token: string }> {
         statusCode: 503,
       });
     }
+    addressRefusal = error instanceof ApiError && error.code === IP_NOT_ALLOWED_CODE
+      ? { generation, error }
+      : null;
     if (isSessionRefusal(error)) noteSessionRefused(generation);
     throw error;
   }
@@ -911,7 +940,7 @@ export async function refreshToken(): Promise<{ token: string }> {
   // caller could reinstall access authority after local teardown completed.
   if (generation !== currentSessionGeneration()) {
     throw new ApiError({
-      message: 'Refresh response belongs to a superseded session',
+      message: SESSION_SUPERSEDED_MESSAGE,
       code: 'session_superseded',
     });
   }

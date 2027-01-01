@@ -541,6 +541,13 @@ describe('the sign-in page knows why it is there', () => {
     });
   });
 
+  it('an expired second factor is also known by its code, whatever the words', async () => {
+    const store = await challenged();
+    api.verifyMfa.mockRejectedValue({ message: 'Please sign in again', statusCode: 401, code: 'mfa_session_expired' });
+    await store.dispatch(verifyMfaAsync(args));
+    expect(store.getState().auth).toMatchObject({ mfaChallenge: null, error: null, signInNotice: 'mfa_expired' });
+  });
+
   it.each([
     ['a wrong code', { message: 'Invalid MFA code', statusCode: 400 }],
     ['too many attempts', { message: 'Too many MFA attempts', statusCode: 429 }],

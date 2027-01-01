@@ -93,11 +93,13 @@ function isSuperseded(error: unknown): boolean {
 
 /**
  * The server no longer knows this second-factor challenge (it lives five
- * minutes), so no further code can succeed. The server sends no code for it,
- * only this message, with a 401 or, when another attempt was faster, a 409.
+ * minutes), so no further code can succeed. Servers so far send only this
+ * message, with a 401 or, when another attempt was faster, a 409; a later one
+ * can send the code.
  */
 export function isMfaSessionExpired(error: unknown): boolean {
-  const e = error as { statusCode?: unknown; message?: unknown } | null;
+  const e = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null;
+  if (e?.code === 'mfa_session_expired') return true;
   return (e?.statusCode === 401 || e?.statusCode === 409)
     && typeof e.message === 'string'
     && /expired MFA session/i.test(e.message);
