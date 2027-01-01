@@ -154,6 +154,23 @@ describe('Activities that could not be read', () => {
     expect(screen.queryByText('No activities match the current filters.')).toBeNull();
   });
 
+  it('gives up on a server that never answers, and offers Retry', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    try {
+      // As the real function: with a signal of the caller's own, that one alone ends the request.
+      request.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      }));
+      render(<DeviceEventLogViewer deviceId="d1" />);
+      await waitFor(() => expect(timeout).toHaveBeenCalledWith(30_000));
+      await act(async () => limit.abort(new DOMException('too late', 'TimeoutError')));
+      expect(await screen.findByTestId('device-activities-error-retry')).toBeInTheDocument();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it('shows at once that Retry reads again, and keeps the focus in the list', async () => {
     request.mockImplementation(async () => failure());
     render(<DeviceEventLogViewer deviceId="d1" />);
@@ -161,7 +178,8 @@ describe('Activities that could not be read', () => {
     request.mockImplementation(() => new Promise(() => {}));
     retry.focus();
     fireEvent.click(retry);
-    expect(await screen.findByRole('status', { name: 'Loading activities...' })).toBeInTheDocument();
+    // Without the usual wait before a loading state.
+    expect(screen.getByRole('status', { name: 'Loading activities...' })).toBeInTheDocument();
     expect(screen.queryByTestId('device-activities-error')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('device-activities-list')).toContainElement(document.activeElement as HTMLElement));
   });
