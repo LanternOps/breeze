@@ -696,7 +696,7 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     window.location.hash = '#event-logs';
     const good = fetchWithAuthMock.getMockImplementation()!;
     let broken = true;
-    fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) => (broken && url.endsWith('/effective-settings')
+    fetchWithAuthMock.mockImplementation((url, ...rest) => (broken && String(url).endsWith('/effective-settings')
       ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as Response)
       : good(url, ...rest)));
     render(<OrgSettingsPage orgId="org-1" />);
