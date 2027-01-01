@@ -2618,7 +2618,12 @@
       "serviceName": "Hizmet adı",
       "serviceNamePlaceholder": "ör. ctrld",
       "serviceNameHint": "Windows hizmet adı, macOS launchd etiketi veya Linux systemd birimi. Yüklemeden önce ve sonra denetlenir.",
-      "serviceNameInvalid": "Kontrol karakteri içermeyen ve başında \"-\" bulunmayan bir hizmet adı girin (en fazla 256 bayt)."
+      "serviceNameInvalid": "Kontrol karakteri içermeyen ve başında \"-\" bulunmayan bir hizmet adı girin (en fazla 256 bayt).",
+      "kinds": {
+        "registry": "Kayıt defteri anahtarı/değeri",
+        "file_exists": "Dosya veya klasör mevcut",
+        "file_version": "Dosya sürümü (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "{{name}} yüklü cihazlar",
@@ -3085,7 +3090,18 @@
       "pickOneFromInsertVariable": "— Değişken ekle'den bir tane seçin.",
       "menu": "menüsü",
       "undefined": "undefined",
-      "secretUnavailable": "Secret — daha sonraki bir sürüm bunu bir ortam değişkeni olarak sunar."
+      "secretUnavailable": "Secret — daha sonraki bir sürüm bunu bir ortam değişkeni olarak sunar.",
+      "groups": {
+        "customFields": "Özel alanlar",
+        "variables": "Değişkenler"
+      },
+      "variables": {
+        "orgName": "Kuruluş adı",
+        "orgId": "Kuruluş kimliği",
+        "siteName": "Site adı",
+        "siteId": "Site kimliği",
+        "deviceHostname": "Cihazın ana bilgisayar adı"
+      }
     },
     "remediateConfirm": {
       "title": "\"{{name}}\" düzeltilsin mi?",
@@ -3332,6 +3348,19 @@
       "deviceNotEligible": "Sırası geldiğinde cihaz artık kurulum alamıyordu, bu nedenle ona hiçbir şey gönderilmedi.",
       "movedOrganization": "Cihaz başka bir kuruluşa taşındı, bu nedenle ona hiçbir şey gönderilmedi.",
       "requesterInactive": "Dağıtımı oluşturan kullanıcı artık etkin değil, bu nedenle cihaza hiçbir şey gönderilmedi."
+    },
+    "edrReadiness": {
+      "connected": "Entegrasyon bağlı",
+      "accountKey": "Hesap anahtarı yapılandırıldı",
+      "accountKeyMissing": "Huntress hesap anahtarınızı Entegrasyonlar bölümünde ekleyin",
+      "orgsMapped": "Kuruluşlar eşlendi",
+      "orgsMappedCount_one": "{{count}} kuruluş eşlendi",
+      "orgsMappedCount_other": "{{count}} kuruluş eşlendi",
+      "installerUploaded": "Yükleyici yüklendi",
+      "installerMissing": "Yükleyiciyi yükleyin",
+      "installerMissingHint": "SentinelOne yükleyicisini yükleyin (Versiyonlar sekmesi)",
+      "siteToken": "Site belirteci yapılandırıldı",
+      "siteTokenMissing": "Site belirtecinin eşitlenmesi için SentinelOne’ı bağlayın"
     }
   },
   "inventoryFilters": {

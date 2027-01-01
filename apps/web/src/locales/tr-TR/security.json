@@ -3571,5 +3571,12 @@
     "confirm": "Olay oluştur",
     "created": "Güvenlik olayı oluşturuldu.",
     "open": "Olayı aç"
+  },
+  "vulnExplanations": {
+    "risk": "Breeze öncelik puanı (0–100): 100 ölçeğine çevrilmiş CVSS puanı ve istismar olasılığı (EPSS) için bir ek. İstismar edildiği bilinen (KEV) CVE’ler asla 85’in altında puan almaz. Puan ne kadar yüksekse o kadar erken düzeltin.",
+    "cvss": "Sektör standardı önem puanı (0–10): istismarın ne kadar zarar vereceğini gösterir, ne kadar olası olduğunu değil.",
+    "epss": "Önümüzdeki 30 gün içinde istismar edilme olasılığı (FIRST.org EPSS).",
+    "kev": "CISA’nın Known Exploited Vulnerabilities kataloğunda yer alıyor: gerçek saldırılarda etkin olarak istismar ediliyor.",
+    "patch": "Hazır: yönetilen bir yama cihazda bekliyor ve onaylandı; Düzelt bunu yükler. En son sürüme güncelle: üreticinin bir çözümü var ancak bekleyen onaylı bir yönetilen yama yok; yazılımı doğrudan güncelleyin. —: henüz bilinen bir çözüm yok."
   }
 }

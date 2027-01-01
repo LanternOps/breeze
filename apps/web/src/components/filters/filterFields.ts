@@ -10,7 +10,7 @@
 // shared ValueInput renders `between` as a date-range picker only, so exposing
 // it on a number field would render the wrong widget. Every operator listed
 // here is both backend-valid and renderable by ValueInput/OperatorSelector.
-import i18next from 'i18next';
+import { i18n } from '@/lib/i18n';
 import type { FilterFieldDefinition, FilterOperator } from '@breeze/shared';
 import { DEVICE_FUNCTION_KEYS, WORKLOAD_RUNTIMES } from '@breeze/shared';
 
@@ -21,7 +21,11 @@ const DT: FilterOperator[] = ['equals', 'notEquals', 'before', 'after', 'between
 const A: FilterOperator[] = ['hasAny', 'hasAll', 'isEmpty', 'isNotEmpty', 'contains'];
 const E: FilterOperator[] = ['equals', 'notEquals', 'in', 'notIn'];
 
-export const FILTER_FIELDS: FilterFieldDefinition[] = [
+/**
+ * The catalog with its English names. A name here is only the fallback: what a
+ * person reads is the getter that `localized` puts in its place.
+ */
+const CATALOG: FilterFieldDefinition[] = [
   // Core
   { key: 'hostname', label: 'Hostname', category: 'core', type: 'string', operators: S },
   { key: 'displayName', label: 'Display Name', category: 'core', type: 'string', operators: S },
@@ -49,8 +53,7 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   // Device-state predicates — backend models these as booleans (EXISTS against
   // device_patches / alerts / patch_job_results); operators equals/notEquals so
   // the negative case ("is not") is expressible.
-  { key: 'networkIsolation.active', category: 'core', type: 'boolean', operators: B,
-    get label() { return i18next.t('devices:networkIsolation.filterLabel', { defaultValue: 'Isolated' }); } },
+  { key: 'networkIsolation.active', label: 'Isolated', category: 'core', type: 'boolean', operators: B },
   { key: 'patches.pending', label: 'Needs Patches', category: 'core', type: 'boolean', operators: B },
   { key: 'alerts.critical', label: 'Critical Alert Active', category: 'core', type: 'boolean', operators: B },
   { key: 'system.rebootRequired', label: 'Reboot Required', category: 'core', type: 'boolean', operators: B },
@@ -112,6 +115,29 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   { key: 'daysSinceLastSeen', label: 'Days Since Last Seen', category: 'computed', type: 'number', operators: N, computed: true },
   { key: 'daysSinceEnrolled', label: 'Days Since Enrolled', category: 'computed', type: 'number', operators: N, computed: true },
 ];
+
+/** Names that have a key of their own; every other field uses `devices:filterAddDropdown.fields.<key>`. */
+const LABEL_KEYS: Record<string, string> = { 'networkIsolation.active': 'devices:networkIsolation.filterLabel' };
+
+/**
+ * The name and the description are read when they are shown, never when this
+ * file loads: the language of the person is applied after the page was drawn.
+ */
+function localized(field: FilterFieldDefinition): FilterFieldDefinition {
+  const { key, label, description } = field;
+  const labelKey = LABEL_KEYS[key] ?? `devices:filterAddDropdown.fields.${key}`;
+  return {
+    ...field,
+    get label() { return i18n.t(/* i18n-dynamic */ labelKey, { defaultValue: label }); },
+    get description() {
+      return description === undefined
+        ? undefined
+        : i18n.t(/* i18n-dynamic */ `devices:filterAddDropdown.descriptions.${key}`, { defaultValue: description });
+    },
+  };
+}
+
+export const FILTER_FIELDS: FilterFieldDefinition[] = CATALOG.map(localized);
 
 /** The name of a field as the filter builder shows it; the key itself for one it does not know. */
 export const fieldLabel = (key: string): string => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;

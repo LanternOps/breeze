@@ -3423,6 +3423,9 @@
       "warranty": {
         "status": "Garanti Durumu"
       }
+    },
+    "descriptions": {
+      "groupId": "Grup üyeliği. Dinamik bir grup hariç tutulduğunda son değerlendirmedeki üyeleri kullanılır."
     }
   },
   "filterPreviewFooter": {
@@ -6197,6 +6200,11 @@
       "error": "İnceleme listesi yüklenemedi: {{message}}",
       "retry": "Yeniden dene",
       "selectAllOrgs": "Bu grubun cihazlarını incelemek için tüm kuruluşları seçin."
+    },
+    "errors": {
+      "group": "Grup yüklenemedi ({{status}})",
+      "list": "İnceleme listesi yüklenemedi ({{status}})",
+      "changed": "İnceleme listesi yüklenirken grup değişti. Listeyi yeniden yükleyin."
     }
   },
   "restartBitLockerChoice": {
@@ -6515,5 +6523,18 @@
       "drift": "Sapmalar",
       "overLimit": "Bilinmiyor: cihaz saklanandan fazlasını bildirdi."
     }
+  },
+  "unknownOs": "Bilinmeyen işletim sistemi",
+  "linkVmHostModal": {
+    "title": "VM ana bilgisayarı + konuklar olarak bağla",
+    "description_one": "Ana sunucuyu seçin. Diğer cihaz, cihaz listesinde onun altında yer alan bir konuk VM olur; kendi envanteri ve geçmişiyle tam yönetilen bir uç nokta olarak kalır.",
+    "description_other": "Ana sunucuyu seçin. Diğer {{count}} cihaz, cihaz listesinde onun altında yer alan konuk VM’ler olur; her biri kendi envanteri ve geçmişiyle tam yönetilen bir uç nokta olarak kalır.",
+    "link": "Cihazları bağla"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "Ana aracı {{duration}} süredir sessiz. Watchdog hâlâ bildirim gönderiyor: cihaz çalışıyor ancak aracı takılmış.",
+    "reliability": "Güvenilirlik {{score}}/100",
+    "reliabilityTrend": "Güvenilirlik {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Güvenilirlik {{score}}/100 · geçici (yakın zamanda onarım veya yeniden kurulum)"
   }
 }

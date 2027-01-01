@@ -732,6 +732,18 @@
         "proposed_other": "{{count}} propuestas no están admitidas.",
         "review": "Revisar"
       }
+    },
+    "categories": {
+      "core": "Dispositivo",
+      "os": "Sistema operativo",
+      "hardware": "Hardware",
+      "network": "Red",
+      "metrics": "Métricas",
+      "software": "Software",
+      "hierarchy": "Jerarquía",
+      "custom": "Campos personalizados",
+      "computed": "Calculados",
+      "patches": "Parches"
     }
   },
   "account": {
@@ -2463,6 +2475,16 @@
           "high": "Alto",
           "medium": "Medio",
           "low": "Bajo"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Muéstrame un resumen de cumplimiento de todas las políticas de configuración",
+          "activeDeployments": "Enumera todas las implementaciones activas y su progreso",
+          "criticalPatches": "¿Qué parches críticos están pendientes de aprobación?",
+          "alertOverview": "Dame un resumen de las alertas activas por gravedad",
+          "maintenanceWindows": "¿Qué ventanas de mantenimiento están activas en este momento?",
+          "runAutomations": "Enumera todas las automatizaciones habilitadas y su historial reciente de ejecuciones",
+          "deviceGroups": "Muéstrame todos los grupos de dispositivos y su cantidad de miembros",
+          "generateReport": "Genera un informe de resumen ejecutivo de la flota"
         }
       },
       "FindingsFeed": {
@@ -3793,5 +3815,21 @@
     "none": "Ningún dispositivo coincide",
     "failed": "No se pudieron cargar los dispositivos",
     "label": "Dispositivo"
+  },
+  "loadErrors": {
+    "unexpected": "Ocurrió un error inesperado. Vuelva a intentarlo.",
+    "network": "Error de red: revise su conexión y vuelva a intentarlo.",
+    "sessionExpired": "La sesión venció: vuelva a iniciar sesión.",
+    "forbidden": "No tiene permiso para ver estos datos.",
+    "tooManyRequests": "Demasiadas solicitudes: espere un momento y vuelva a intentarlo.",
+    "server": "Error del servidor: vuelva a intentarlo más tarde.",
+    "invalidResponse": "Se recibió una respuesta no válida del servidor."
+  },
+  "aiToolNames": {
+    "operator_plan": "Plan de tarea de IA",
+    "list_operator_tasks": "Enumerar tareas de IA",
+    "get_operator_task": "Obtener tarea de IA",
+    "create_operator_task": "Crear tarea de IA",
+    "operator_recipe": "Tarea de IA"
   }
 }

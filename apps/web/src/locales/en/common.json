@@ -732,6 +732,18 @@
         "proposed_other": "{{count}} proposals are not admitted.",
         "review": "Review"
       }
+    },
+    "categories": {
+      "core": "Device",
+      "os": "Operating System",
+      "hardware": "Hardware",
+      "network": "Network",
+      "metrics": "Metrics",
+      "software": "Software",
+      "hierarchy": "Hierarchy",
+      "custom": "Custom Fields",
+      "computed": "Computed",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -2463,6 +2475,16 @@
           "high": "High",
           "medium": "Medium",
           "low": "Low"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Show me a compliance summary for all configuration policies",
+          "activeDeployments": "List all active deployments and their progress",
+          "criticalPatches": "What critical patches are pending approval?",
+          "alertOverview": "Give me a summary of active alerts by severity",
+          "maintenanceWindows": "What maintenance windows are active right now?",
+          "runAutomations": "List all enabled automations and their recent run history",
+          "deviceGroups": "Show me all device groups and their member counts",
+          "generateReport": "Generate an executive summary report for the fleet"
         }
       },
       "FindingsFeed": {
@@ -3793,5 +3815,21 @@
     "none": "No devices match",
     "failed": "Devices could not be loaded",
     "label": "Device"
+  },
+  "loadErrors": {
+    "unexpected": "An unexpected error occurred. Please try again.",
+    "network": "Network error — check your connection and try again.",
+    "sessionExpired": "Session expired — please log in again.",
+    "forbidden": "You do not have permission to view this data.",
+    "tooManyRequests": "Too many requests — please wait a moment and retry.",
+    "server": "Server error — please try again later.",
+    "invalidResponse": "Received an invalid response from the server."
+  },
+  "aiToolNames": {
+    "operator_plan": "AI Task Plan",
+    "list_operator_tasks": "List AI Tasks",
+    "get_operator_task": "Get AI Task",
+    "create_operator_task": "Create AI Task",
+    "operator_recipe": "AI Task"
   }
 }

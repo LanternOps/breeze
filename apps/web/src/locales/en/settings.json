@@ -6981,7 +6981,8 @@
     "lastTestSucceeded": "Last test succeeded",
     "lastTestFailed": "Last test failed",
     "configured": "Configured",
-    "notConfigured": "Not configured"
+    "notConfigured": "Not configured",
+    "belowCost": "{{summary}} — selling below cost"
   },
   "tdSynnexEcExpressPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",

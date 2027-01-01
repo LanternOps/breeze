@@ -3423,6 +3423,9 @@
       "warranty": {
         "status": "Stato della garanzia"
       }
+    },
+    "descriptions": {
+      "groupId": "Appartenenza al gruppo. L’esclusione di un gruppo dinamico usa i membri dell’ultima valutazione."
     }
   },
   "filterPreviewFooter": {
@@ -6197,6 +6200,11 @@
       "error": "Impossibile caricare l'elenco di revisione: {{message}}",
       "retry": "Riprova",
       "selectAllOrgs": "Seleziona tutte le organizzazioni per esaminare i dispositivi di questo gruppo."
+    },
+    "errors": {
+      "group": "Impossibile caricare il gruppo ({{status}})",
+      "list": "Impossibile caricare l’elenco di revisione ({{status}})",
+      "changed": "Il gruppo è cambiato durante il caricamento dell’elenco di revisione. Ricaricalo."
     }
   },
   "restartBitLockerChoice": {
@@ -6515,5 +6523,18 @@
       "drift": "Scostamenti",
       "overLimit": "Sconosciuto: il dispositivo ha segnalato più di quanto viene memorizzato."
     }
+  },
+  "unknownOs": "Sistema operativo sconosciuto",
+  "linkVmHostModal": {
+    "title": "Collega come host VM + guest",
+    "description_one": "Scegli il server host. L’altro dispositivo diventa una VM guest sotto di esso nell’elenco dei dispositivi e resta un endpoint completamente gestito, con inventario e cronologia propri.",
+    "description_other": "Scegli il server host. Gli altri {{count}} dispositivi diventano VM guest sotto di esso nell’elenco dei dispositivi; ognuno resta un endpoint completamente gestito, con inventario e cronologia propri.",
+    "link": "Collega dispositivi"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "L’agente principale non risponde da {{duration}}. Il watchdog continua a inviare segnalazioni: il dispositivo è attivo, ma l’agente è bloccato.",
+    "reliability": "Affidabilità {{score}}/100",
+    "reliabilityTrend": "Affidabilità {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Affidabilità {{score}}/100 · provvisoria (correzione o reinstallazione recente)"
   }
 }

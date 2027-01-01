@@ -3423,6 +3423,9 @@
       "warranty": {
         "status": "État de la garantie"
       }
+    },
+    "descriptions": {
+      "groupId": "Appartenance à un groupe. L’exclusion d’un groupe dynamique utilise ses membres lors de la dernière évaluation."
     }
   },
   "filterPreviewFooter": {
@@ -6197,6 +6200,11 @@
       "error": "Impossible de charger la liste de révision : {{message}}",
       "retry": "Réessayer",
       "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
+    },
+    "errors": {
+      "group": "Impossible de charger le groupe ({{status}})",
+      "list": "Impossible de charger la liste de révision ({{status}})",
+      "changed": "Le groupe a changé pendant le chargement de sa liste de révision. Rechargez-la."
     }
   },
   "restartBitLockerChoice": {
@@ -6515,5 +6523,18 @@
       "drift": "Écarts",
       "overLimit": "Inconnu : l’appareil a signalé plus que ce qui est conservé."
     }
+  },
+  "unknownOs": "Système d’exploitation inconnu",
+  "linkVmHostModal": {
+    "title": "Lier comme hôte de VM + invités",
+    "description_one": "Choisissez le serveur hôte. L’autre appareil devient une VM invitée placée sous celui-ci dans la liste des appareils et reste un terminal entièrement géré, avec son propre inventaire et son propre historique.",
+    "description_other": "Choisissez le serveur hôte. Les {{count}} autres appareils deviennent des VM invitées placées sous celui-ci dans la liste des appareils; chacun reste un terminal entièrement géré, avec son propre inventaire et son propre historique.",
+    "link": "Lier les appareils"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "L’agent principal est silencieux depuis {{duration}}. Le watchdog envoie toujours des signaux : l’appareil fonctionne, mais l’agent est bloqué.",
+    "reliability": "Fiabilité {{score}}/100",
+    "reliabilityTrend": "Fiabilité {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Fiabilité {{score}}/100 · provisoire (réparation ou réinstallation récente)"
   }
 }

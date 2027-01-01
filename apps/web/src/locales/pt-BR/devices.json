@@ -3423,6 +3423,9 @@
       "warranty": {
         "status": "Status da garantia"
       }
+    },
+    "descriptions": {
+      "groupId": "Participação em grupos. Ao excluir um grupo dinâmico, vale a última avaliação de seus membros."
     }
   },
   "filterPreviewFooter": {
@@ -6197,6 +6200,11 @@
       "error": "Não foi possível carregar a lista de revisão: {{message}}",
       "retry": "Tentar novamente",
       "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
+    },
+    "errors": {
+      "group": "Não foi possível carregar o grupo ({{status}})",
+      "list": "Não foi possível carregar a lista de revisão ({{status}})",
+      "changed": "O grupo mudou enquanto a lista de revisão era carregada. Recarregue-a."
     }
   },
   "restartBitLockerChoice": {
@@ -6515,5 +6523,18 @@
       "drift": "Desvios",
       "overLimit": "Desconhecido: o dispositivo informou mais do que é armazenado."
     }
+  },
+  "unknownOs": "Sistema operacional desconhecido",
+  "linkVmHostModal": {
+    "title": "Vincular como host de VM + convidadas",
+    "description_one": "Escolha o servidor host. O outro dispositivo passa a ser uma VM convidada sob ele na lista de dispositivos e continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios.",
+    "description_other": "Escolha o servidor host. Os outros {{count}} dispositivos passam a ser VMs convidadas sob ele na lista de dispositivos; cada um continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios.",
+    "link": "Vincular dispositivos"
+  },
+  "deviceRowBadges": {
+    "agentSilent": "O agente principal está sem comunicação há {{duration}}. O watchdog ainda envia relatos: o dispositivo está ativo, mas o agente travou.",
+    "reliability": "Confiabilidade {{score}}/100",
+    "reliabilityTrend": "Confiabilidade {{score}}/100 · {{trend}}",
+    "reliabilityProvisional": "Confiabilidade {{score}}/100 · provisória (correção ou reinstalação recente)"
   }
 }

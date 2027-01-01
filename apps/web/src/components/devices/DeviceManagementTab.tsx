@@ -21,7 +21,6 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
 import {
-  CATEGORY_LABELS,
   STATUS_BADGE,
   type CategoryKey,
   type DetectionStatus,
@@ -364,7 +363,7 @@ function PostureReport({
                   className="rounded-md border bg-background p-4"
                 >
                   <h4 className="text-sm font-semibold mb-3">
-                    {CATEGORY_LABELS[catKey]}
+                    {t(/* i18n-dynamic */ `fleetPosture.categories.${catKey}`)}
                   </h4>
                   <div className="space-y-2">
                     {detections.map((det) => (
