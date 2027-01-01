@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ServiceScorecard } from './ServiceScorecard';
 import { portalApi } from '@/lib/api';
 import type { PortalServiceOverviewDto } from '@breeze/shared';
@@ -51,7 +51,7 @@ describe('ServiceScorecard', () => {
     held.groups[0]!.deliverables[0]!.lastDelivered!.evidence = [];
     render(<ServiceScorecard overview={held} />);
     expect(screen.getByTestId('portal-service-row-d1'))
-      .toHaveTextContent('Delivered (artifact held by your IT team)');
+      .toHaveTextContent('Delivered. Your IT team keeps the proof of delivery.');
   });
 
   it('shows an honest empty state, not a blank page', () => {
@@ -61,6 +61,13 @@ describe('ServiceScorecard', () => {
 });
 
 describe('ServiceScorecard history', () => {
+  beforeEach(() => { vi.mocked(portalApi.getServiceOccurrences).mockReset(); });
+  const toggle = () => screen.getByTestId('portal-service-history-toggle-d1');
+  const answer = (occurrences: unknown[]) => ({ data: {
+    asOf: '2026-10-15T12:00:00.000Z', timezone: 'America/Denver',
+    deliverable: { id: 'd1', name: 'Monthly sign-in log review', cadence: 'monthly' }, occurrences,
+  } }) as never;
+
   const occurrence = {
     id: 'o1', name: 'Monthly sign-in log review', periodStart: '2026-08-01',
     periodEnd: '2026-08-31', dueAt: '2026-08-31', rescheduled: true,
@@ -84,7 +91,7 @@ describe('ServiceScorecard history', () => {
     expect(portalApi.getServiceOccurrences).toHaveBeenCalledWith('d1');
     const row = screen.getByTestId('portal-service-occurrence-row-o1');
     expect(row).toHaveTextContent('Rescheduled');
-    expect(row).toHaveTextContent('Delivered (artifact held by your IT team)');
+    expect(row).toHaveTextContent('Delivered. Your IT team keeps the proof of delivery.');
     expect(row.textContent).not.toMatch(/ticket/i);
   });
 
@@ -96,7 +103,69 @@ describe('ServiceScorecard history', () => {
     render(<ServiceScorecard overview={overview} />);
     fireEvent.click(screen.getByTestId('portal-service-history-toggle-d1'));
 
-    await waitFor(() => expect(screen.getByText('Service unavailable')).toBeInTheDocument());
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent("We couldn't load the history just now. Try again, or ask your IT team.");
+    expect(document.body.textContent).not.toContain('Service unavailable');
     expect(screen.queryByTestId('portal-service-occurrences-d1')).toBeNull();
+
+    // The button offers another try, and a good answer replaces the notice.
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    vi.mocked(portalApi.getServiceOccurrences).mockResolvedValue(answer([occurrence]));
+    fireEvent.click(toggle());
+    await screen.findByTestId('portal-service-occurrences-d1');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says so when there are no earlier deliveries', async () => {
+    vi.mocked(portalApi.getServiceOccurrences).mockResolvedValue(answer([]));
+    render(<ServiceScorecard overview={overview} />);
+    fireEvent.click(toggle());
+    expect(await screen.findByText('No earlier deliveries yet')).toBeInTheDocument();
+    expect(screen.queryByTestId('portal-service-occurrences-d1')).toBeNull();
+  });
+
+  it('opens and closes, is spoken as such, and asks the server once', async () => {
+    vi.mocked(portalApi.getServiceOccurrences).mockResolvedValue(answer([occurrence]));
+    render(<ServiceScorecard overview={overview} />);
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle()).toHaveAccessibleName('Show history for Monthly sign-in log review');
+    fireEvent.click(toggle());
+    await screen.findByTestId('portal-service-occurrences-d1');
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle()).toHaveAccessibleName('Hide history for Monthly sign-in log review');
+    expect(document.getElementById(toggle().getAttribute('aria-controls')!))
+      .toContainElement(screen.getByTestId('portal-service-occurrences-d1'));
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId('portal-service-occurrences-d1')).toBeNull();
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('portal-service-occurrences-d1')).toBeInTheDocument();
+    expect(portalApi.getServiceOccurrences).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays closed when the answer arrives after the customer closed it', async () => {
+    let arrive!: (value: never) => void;
+    vi.mocked(portalApi.getServiceOccurrences).mockReturnValue(new Promise((r) => { arrive = r as typeof arrive; }));
+    render(<ServiceScorecard overview={overview} />);
+    fireEvent.click(toggle());
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+    expect(portalApi.getServiceOccurrences).toHaveBeenCalledTimes(1);
+    await act(async () => arrive(answer([occurrence])));
+    expect(screen.queryByTestId('portal-service-occurrences-d1')).toBeNull();
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('portal-service-occurrences-d1')).toBeInTheDocument();
+    expect(portalApi.getServiceOccurrences).toHaveBeenCalledTimes(1);
+  });
+
+  it('heads the table with office words', () => {
+    render(<ServiceScorecard overview={overview} />);
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Service', 'Status', 'Last delivered']);
+  });
+
+  it('keeps every delivery of a service in one place', () => {
+    render(<ServiceScorecard overview={overview} />);
+    expect(document.body.textContent).not.toMatch(/deliverable|artifact/i);
   });
 });

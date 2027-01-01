@@ -60,7 +60,7 @@ const ARTIFACT_COPY: Record<PortalArtifactState, string | null> = {
   attached: null,
   report: null,
   none: null,
-  held_by_msp: 'Delivered (artifact held by your IT team)',
+  held_by_msp: 'Delivered. Your IT team keeps the proof of delivery.',
 };
 
 /**
@@ -175,20 +175,27 @@ function DeliverableRow({
   deliverable: PortalDeliverableDto;
   timezone: string;
 }) {
-  const [history, setHistory] = useState<PortalOccurrenceDto[] | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  // What the customer asked for (open) and what we hold (history) are separate,
+  // so an answer that arrives after they closed it never springs it open again.
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<PortalOccurrenceDto[] | 'loading' | 'failed' | null>(null);
+  // After a failure the button offers another try instead of a close.
+  const expanded = open && history !== 'failed';
+  const toggleLabel = expanded ? 'Hide history' : 'Show history';
+  const rows = expanded && Array.isArray(history) ? history : null;
+  const note = rows?.length === 0 ? 'No earlier deliveries yet' : expanded && !rows ? 'Loading…' : null;
+  const historyId = `service-history-${deliverable.id}`;
 
-  async function loadHistory() {
-    setLoadingHistory(true);
-    setHistoryError(null);
-    const response = await portalApi.getServiceOccurrences(deliverable.id);
-    setLoadingHistory(false);
-    if (!response.data) {
-      setHistoryError(response.error ?? "Could not load this deliverable's history.");
+  async function toggleHistory() {
+    if (expanded) {
+      setOpen(false);
       return;
     }
-    setHistory(response.data.occurrences);
+    setOpen(true);
+    if (history !== null && history !== 'failed') return;
+    setHistory('loading');
+    const response = await portalApi.getServiceOccurrences(deliverable.id);
+    setHistory(response.data?.occurrences ?? 'failed');
   }
 
   return (
@@ -224,14 +231,24 @@ function DeliverableRow({
         <button
           type="button"
           data-testid={`portal-service-history-toggle-${deliverable.id}`}
-          onClick={() => void loadHistory()}
-          disabled={loadingHistory}
+          onClick={() => void toggleHistory()}
+          aria-expanded={expanded}
+          aria-controls={historyId}
+          aria-label={`${toggleLabel} for ${deliverable.name}`}
           className={cn(BTN_SECONDARY, 'mt-2 py-1.5 text-xs')}
         >
-          {loadingHistory ? 'Loading…' : 'Show history'}
+          {toggleLabel}
         </button>
-        {historyError && <ErrorNotice>{historyError}</ErrorNotice>}
-        {history && <OccurrenceHistory occurrences={history} deliverableId={deliverable.id} />}
+        <div id={historyId}>
+          {/* Always in the page, so a screen reader announces it when it fills. */}
+          <p role="status" className={cn('text-sm text-muted-foreground', note && 'mt-2')}>{note}</p>
+          {open && history === 'failed' && (
+            <div className="mt-2">
+              <ErrorNotice>We couldn&apos;t load the history just now. Try again, or ask your IT team.</ErrorNotice>
+            </div>
+          )}
+          {rows && rows.length > 0 && <OccurrenceHistory occurrences={rows} deliverableId={deliverable.id} />}
+        </div>
       </td>
     </tr>
   );
@@ -247,7 +264,7 @@ function ServiceGroupSection({ group, timezone }: { group: PortalServiceGroupDto
         <table className="block w-full sm:table sm:min-w-[40rem]" data-testid={`portal-service-table-${groupId}`}>
           <thead className="hidden border-b border-border sm:table-header-group">
             <tr>
-              <th scope="col" className={cn(TH, 'text-left')}>Deliverable</th>
+              <th scope="col" className={cn(TH, 'text-left')}>Service</th>
               <th scope="col" className={cn(TH, 'text-left')}>Status</th>
               <th scope="col" className={cn(TH, 'text-left')}>Last delivered</th>
             </tr>
