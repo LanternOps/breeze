@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
 
+const navigation = vi.hoisted(() => ({ links: [] as Array<{ name: string; href: string }> }));
+vi.mock('../extensions/useExtensionNavigation', () => ({ useExtensionNavigation: () => navigation.links }));
+
 import DashboardPage from './DashboardPage';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -33,6 +36,8 @@ const noCards = () => screen.queryByTestId('dashboard-no-cards');
 
 beforeEach(() => {
   fetchMock.mockReset();
+  navigation.links = [];
+  useAuthStore.setState({ tokens: null });
   localStorage.clear();
   useRecentsStore.getState().hydrate(null);
   useOrgStore.setState({ currentOrgId: null, serviceManagementMode: 'native' });
@@ -100,13 +105,45 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
     expect(screen.getByTestId('dashboard-recent-activity-heading')).toBeInTheDocument();
   });
 
-  it('a read that fails is a card with its error, not a missing permission', async () => {
-    serve({ '/patches/compliance': () => answer({}, 500) });
+  it('stays when a later read fails: no card was ever there for this role', async () => {
+    signIn(BILLING);
+    render(<DashboardPage />);
+    await screen.findByTestId('dashboard-no-cards');
+    fetchMock.mockImplementation(async () => answer({}, 500));
+    await act(async () => screen.getByRole('button', { name: 'Refresh dashboard' }).click());
+    await settle();
+    expect(noCards()).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-patch-compliance-card')).toBeNull();
+  });
+
+  it.each(['devices:read', 'alerts:read', 'audit:read', '*:*'])(
+    'does not blame the role when everything is refused to a person with %s',
+    async (permission) => {
+      signIn(grant(permission));
+      render(<DashboardPage />);
+      await settle();
+      expect(noCards()).toBeNull();
+    },
+  );
+
+  it('gives way to a card that the server sends after all', async () => {
+    serve({ '/patches/compliance': () => answer({ data: { totalDevices: 0, summary: {} } }) });
     signIn(BILLING);
     render(<DashboardPage />);
     await screen.findByTestId('dashboard-patch-compliance-card');
     await settle();
     expect(noCards()).toBeNull();
+  });
+
+  it('has the entries of the menu that a switch of the partner or an extension adds', async () => {
+    navigation.links = [{ name: 'Field notes', href: '/extensions/field-notes/list' }];
+    serve({ '/orgs/partners/me': () => answer({ aiForOfficeEnabled: true }) });
+    signIn(BILLING);
+    useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never });
+    render(<DashboardPage />);
+    const state = within(await screen.findByTestId('dashboard-no-cards'));
+    expect(await state.findByRole('link', { name: 'Breeze AI for Office' })).toHaveAttribute('href', '/ai-for-office');
+    expect(state.getByRole('link', { name: 'Field notes' })).toHaveAttribute('href', '/extensions/field-notes/list');
   });
 
   it('stays away while the recently viewed card is there', async () => {

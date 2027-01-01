@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DashboardGroup, DeviceListQuery } from '@breeze/shared';
-import { LayoutDashboard, RefreshCw } from 'lucide-react';
+import { LayoutDashboard, Puzzle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../stores/auth';
 import { hasPermission } from '../../lib/permissions';
@@ -14,12 +14,14 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useDashboardQuery } from '../../hooks/useDashboardQuery';
 import { useNavViewer } from '../../lib/navVisibility';
-import { navItemHref } from '../../lib/navGates';
+import { isNavGateVisible, navItemHref } from '../../lib/navGates';
 import { isNavEntryVisible } from '../../lib/paletteIndex';
 import { useKnownAutopayEnabled } from '../../lib/autopayVisibility';
-import { useWispEnabled } from '../../lib/wispVisibility';
+import { getPartnersMe } from '../../lib/api/partnersMe';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { useAiOperatorTasksGate, useFlowsGate } from '../../stores/featuresStore';
-import { footerNav, navSections, topLevelNav } from '../layout/Sidebar';
+import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
+import { EXTENSION_NAV_FEATURE, footerNav, navSections, topLevelNav } from '../layout/Sidebar';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import KpiStrip from './KpiStrip';
@@ -78,8 +80,11 @@ const offlineDevicesQuery = (orgId: string | null): DeviceListQuery => ({
   includeTotal: false,
 });
 
-/** The pages of the left menu, in its order, without this page. */
-const MENU_PAGES = [...topLevelNav, ...navSections.flatMap((section) => section.items), ...footerNav].filter((item) => item.href !== '/');
+/** The pages of the left menu, in its order, without this page; Settings stands at its foot. */
+const MENU_PAGES = [...topLevelNav, ...navSections.flatMap((section) => section.items)].filter((item) => item.href !== '/');
+
+/** The permissions that the cards' routes ask for. Tickets have a tile beside the devices, not a card. */
+const CARD_PERMISSIONS = [['devices', 'read'], ['alerts', 'read'], ['audit', 'read']] as const;
 
 /**
  * In place of the cards when the role may read none of them (Partner Billing):
@@ -91,8 +96,36 @@ function NoCardsState() {
   const { enabled: flowsEnabled } = useFlowsGate();
   const { enabled: aiOperatorTasksEnabled } = useAiOperatorTasksGate();
   const autopayEnabled = useKnownAutopayEnabled();
-  const wispEnabled = useWispEnabled({ enabled: hasPermission(viewer.permissions, 'ai_sessions', 'use') });
-  const context = { ...viewer, flowsEnabled, aiOperatorTasksEnabled, autopayEnabled, wispEnabled };
+  const extensions = useExtensionNavigation();
+  // What the partner has switched on; the route answers partner users only, as for the menu.
+  const scope = viewer.getScope();
+  const [partner, setPartner] = useState({ wispEnabled: false, aiForOfficeEnabled: false });
+  useEffect(() => {
+    if (scope !== 'partner') return;
+    let live = true;
+    getPartnersMe()
+      .then(({ data }) => {
+        const answer = data as { wispEnabled?: unknown; aiForOfficeEnabled?: unknown } | null;
+        if (live) setPartner({ wispEnabled: answer?.wispEnabled === true, aiForOfficeEnabled: answer?.aiForOfficeEnabled === true });
+      })
+      .catch((err: unknown) => console.warn('[dashboard] reading what the partner has switched on failed', err));
+    return () => { live = false; };
+  }, [scope]);
+
+  const context = { ...viewer, ...partner, flowsEnabled, aiOperatorTasksEnabled, autopayEnabled };
+  const linkOf = (item: (typeof MENU_PAGES)[number]) => ({
+    href: navItemHref(item, flowsEnabled),
+    icon: item.icon,
+    name: t(/* i18n-dynamic */ item.labelKey ?? '', { defaultValue: item.name }),
+  });
+  const visible = (item: (typeof MENU_PAGES)[number]) => isNavEntryVisible(item.href, context);
+  const links = [
+    ...MENU_PAGES.filter(visible).map(linkOf),
+    ...extensions
+      .filter(({ href }) => isNavGateVisible({ feature: EXTENSION_NAV_FEATURE[href.split('/')[2] ?? ''] }, context))
+      .map((link) => ({ ...link, icon: Puzzle })),
+    ...footerNav.filter(visible).map(linkOf),
+  ];
   return (
     <EmptyState
       testId="dashboard-no-cards"
@@ -102,14 +135,15 @@ function NoCardsState() {
       description={t('dashboard.noCards.description')}
       action={
         <ul className="flex max-w-2xl flex-wrap justify-center gap-2">
-          {MENU_PAGES.filter((item) => isNavEntryVisible(item.href, context)).map((item) => (
-            <li key={item.href}>
+          {links.map((link) => (
+            <li key={link.href}>
               <a
-                href={navItemHref(item, flowsEnabled)}
+                href={link.href}
+                onClick={(event) => claimSamePageHashClick(event)}
                 className="inline-flex min-h-10 items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
               >
-                <item.icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                {t(/* i18n-dynamic */ item.labelKey ?? '', { defaultValue: item.name })}
+                <link.icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                {link.name}
               </a>
             </li>
           ))}
@@ -166,12 +200,11 @@ export default function DashboardPage() {
   // GET /audit-logs/logs requires audit:read, which read-only roles such as
   // Partner Viewer lack — skip the request rather than 403 every tick (#10295).
   // Permissions still loading (undefined) also skip; the slot fetches once they land.
-  const canReadAudit = hasPermission(user?.permissions, 'audit', 'read');
   const activity = useDashboardQuery<AuditLogEntry[]>(
     AUDIT_PATH,
     tick,
     (j: any) => j.logs ?? j.auditLogs ?? j.data ?? [],
-    { enabled: canReadAudit }
+    { enabled: hasPermission(user?.permissions, 'audit', 'read') }
   );
   const patch = useDashboardQuery<PatchCompliance>('/patches/compliance', heavyTick, (j: any) => j.data);
   const security = useDashboardQuery<SecurityOverview>('/security/dashboard', heavyTick, (j: any) => j.data);
@@ -253,13 +286,13 @@ export default function DashboardPage() {
   const refreshFailed = allQueries.some((q) => q.error != null && q.data != null);
   const showPosture = !(security.unavailable && patch.unavailable && vulns.unavailable);
   const showSideColumn = !dashboardGroups.unavailable || showRecentlyViewed;
-  // Known only when every card's read was refused. The audit slot is also
-  // `unavailable` while it is off or has just been switched on, so a person who
-  // may read the audit log needs its refusal. Tickets have a tile, not a card.
+  // The role decides, not the refusals: a 403 can have another cause (an address
+  // that is not allowed), and a failed read is no card for a role without one.
+  // The first answers are awaited, since the stored permissions may be out of date.
   const noCards =
     user?.permissions !== undefined &&
-    [devices, alertsSummary, alerts, patch, security, vulns, dashboardGroups].every((q) => q.unavailable) &&
-    (canReadAudit ? activity.refusedStatus !== undefined : activity.unavailable) &&
+    !CARD_PERMISSIONS.some(([resource, action]) => hasPermission(user.permissions, resource, action)) &&
+    [devices, alertsSummary, alerts, patch, security, vulns, dashboardGroups].every((q) => !q.isLoading && !q.data) &&
     !showRecentlyViewed;
 
   return (
