@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { MAX_IMPORT_ROWS, MAX_IMPORT_VALUES, type CustomFieldType } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction } from '../../lib/runAction';
+import { FileField } from '../shared/form/FileField';
 import { parseCsv } from '../../lib/csvParse';
 import { asList } from '@/lib/asList';
 import { listRowSelection } from '../shared/list/rowSelection';
@@ -169,7 +170,6 @@ type PreviewRow = AnnotatedValueRow & { sent?: boolean };
 
 export default function CustomFieldValueImportStep({ organizationId, source, onCommitted, onUnauthorized, onBusyChange }: Props) {
   const { t } = useTranslation('devices');
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const staleId = useId();
   const [fileName, setFileName] = useState<string | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -252,25 +252,23 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
   const [summary, setSummary] = useState<ValueImportSummary | null>(null);
   const [notAttempted, setNotAttempted] = useState(0);
 
-  function loadFile(file: File) {
-    void file.text().then((text) => {
-      const parsed = parseCsv(text);
-      previewSeq.current += 1;
-      setPreviewing(false);
-      setPreviewProgress(null);
-      setFileName(file.name);
-      setHeaders(parsed.headers);
-      setCsvRows(parsed.rows);
-      const guessed = guessValueColumnRoles(parsed.headers, knownFields);
-      setRoles(guessed.roles);
-      setFieldKeys(guessed.fieldKeys);
-      setPreviewRows(null);
-      setBuiltRows([]);
-      selection.clear();
-      setPicks(new Map());
-      setSummary(null);
-      setNotAttempted(0);
-    });
+  function loadFile(text: string, file: File) {
+    const parsed = parseCsv(text);
+    previewSeq.current += 1;
+    setPreviewing(false);
+    setPreviewProgress(null);
+    setFileName(file.name);
+    setHeaders(parsed.headers);
+    setCsvRows(parsed.rows);
+    const guessed = guessValueColumnRoles(parsed.headers, knownFields);
+    setRoles(guessed.roles);
+    setFieldKeys(guessed.fieldKeys);
+    setPreviewRows(null);
+    setBuiltRows([]);
+    selection.clear();
+    setPicks(new Map());
+    setSummary(null);
+    setNotAttempted(0);
   }
 
   // The field list can land after the file did; fill in guesses for columns the
@@ -519,26 +517,13 @@ export default function CustomFieldValueImportStep({ organizationId, source, onC
 
   return (
     <div data-testid="cf-val-import-step" className="space-y-4">
-      <div
-        data-testid="cf-val-dropzone"
-        onClick={() => fileInputRef.current?.click()}
-        className="flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          data-testid="cf-val-file-input"
-          disabled={committing}
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) loadFile(file);
-            e.target.value = '';
-          }}
-        />
-        {fileName ? <span className="font-medium text-foreground">{fileName}</span> : t('customFieldValueImport.dropzone')}
-      </div>
+      <FileField
+        prompt={t('customFieldValueImport.dropzone')}
+        fileName={fileName}
+        onText={loadFile}
+        disabled={committing}
+        testIdPrefix="cf-val"
+      />
 
       {headers.length > 0 && (
         <div className="space-y-3">

@@ -7667,7 +7667,8 @@
       "updated": "{{count}} actualizadas",
       "skipped": "{{count}} omitidas",
       "failed": "{{count}} con errores",
-      "allFailed": "La importación falló — {{summary}}."
+      "nothingImported": "No se importó nada: {{summary}}.",
+      "nothingImportedEmpty": "No se importó nada."
     },
     "failures": {
       "title_one": "{{count}} fila falló",
@@ -8943,7 +8944,6 @@
     "errors": {
       "previewFailed": "No se pudo comparar el archivo con los contactos existentes.",
       "importFailed": "No se pudieron importar los contactos seleccionados.",
-      "fileRead": "No se pudo leer ese archivo. Selecciónelo de nuevo.",
       "noColumns": "Ese archivo no tiene fila de encabezado, así que no hay nada que asignar."
     }
   },

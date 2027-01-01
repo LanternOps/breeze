@@ -7728,7 +7728,8 @@
       "updated": "{{count}} updated",
       "skipped": "{{count}} skipped",
       "failed": "{{count}} failed",
-      "allFailed": "Import failed — {{summary}}."
+      "nothingImported": "Nothing was imported: {{summary}}.",
+      "nothingImportedEmpty": "Nothing was imported."
     },
     "failures": {
       "title_one": "{{count}} row failed",
@@ -8826,7 +8827,6 @@
     "errors": {
       "previewFailed": "Could not check the file against existing contacts.",
       "importFailed": "Could not import the selected contacts.",
-      "fileRead": "Could not read that file. Choose it again.",
       "noColumns": "That file has no header row, so there is nothing to map."
     }
   },

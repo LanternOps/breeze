@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { FileField } from '../shared/form/FileField';
+import { importOutcome } from './importOutcome';
 import { parseCsv, type ParsedCsv } from '../../lib/csvParse';
 import { downloadBlob } from '../../lib/downloadBlob';
 import { rebaseDocsUrl } from '../../stores/helpStore';
@@ -91,11 +93,9 @@ interface Props {
 
 export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: Props) {
   const { t } = useTranslation('settings');
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [csv, setCsv] = useState<ParsedCsv | null>(null);
   const [mapping, setMapping] = useState<Partial<Record<MappableField, string>>>({});
-  const [dragActive, setDragActive] = useState(false);
   const [previewRows, setPreviewRows] = useState<AnnotatedRow[] | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<'skip' | 'update'>('skip');
@@ -142,24 +142,15 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
     return { importRows: rows, leftOut };
   }, [csv, mapping]);
 
-  function loadFile(file: File) {
-    void file.text().then((text) => {
-      const parsed = parseCsv(text);
-      setFileName(file.name);
-      setCsv(parsed);
-      setMapping(guessMapping(parsed.headers));
-      setPreviewRows(null);
-      setSelected(new Set());
-      setFailures([]);
-      setLastSummary(null);
-    });
-  }
-
-  function handleDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setDragActive(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) loadFile(file);
+  function loadFile(text: string, file: File) {
+    const parsed = parseCsv(text);
+    setFileName(file.name);
+    setCsv(parsed);
+    setMapping(guessMapping(parsed.headers));
+    setPreviewRows(null);
+    setSelected(new Set());
+    setFailures([]);
+    setLastSummary(null);
   }
 
   async function preview() {
@@ -209,23 +200,24 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
         errorFallback: t('bulkOrgImport.errors.importFailed'),
         onUnauthorized,
       });
-      const parts = [t('bulkOrgImport.summary.imported', { count: s.imported.length })];
+      const outcome = importOutcome(s);
+      const parts: string[] = [];
+      if (outcome !== 'nothing') parts.push(t('bulkOrgImport.summary.imported', { count: s.imported.length }));
       if (s.updated.length) parts.push(t('bulkOrgImport.summary.updated', { count: s.updated.length }));
       if (s.skipped.length) parts.push(t('bulkOrgImport.summary.skipped', { count: s.skipped.length }));
       if (s.errors.length) parts.push(t('bulkOrgImport.summary.failed', { count: s.errors.length }));
-      const message = parts.join(', ');
-      if (s.imported.length === 0 && s.updated.length === 0 && s.errors.length > 0) {
-        showToast({ type: 'error', message: t('bulkOrgImport.summary.allFailed', { summary: message }) });
-      } else if (s.errors.length > 0) {
-        showToast({ type: 'warning', message: `${message}.` });
-      } else {
-        showToast({ type: 'success', message: `${message}.` });
-      }
+      const counts = parts.join(', ');
+      const message = outcome !== 'nothing'
+        ? `${counts}.`
+        : counts
+          ? t('bulkOrgImport.summary.nothingImported', { summary: counts })
+          : t('bulkOrgImport.summary.nothingImportedEmpty');
+      showToast({ type: outcome === 'all' ? 'success' : 'warning', message });
       setFailures(s.errors);
       setLastSummary(message);
       setPreviewRows(null);
       setSelected(new Set());
-      if (s.imported.length > 0 || s.updated.length > 0) onImported?.();
+      if (outcome !== 'nothing') onImported?.();
     } catch {
       // runAction already toasted the request-level failure (non-200 / thrown).
     } finally {
@@ -272,33 +264,16 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
       </div>
 
       {/* Step 1: file */}
-      <div
-        data-testid="bulk-org-import-dropzone"
-        onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
-        onDragLeave={() => setDragActive(false)}
-        onDrop={handleDrop}
-        className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed px-4 py-6 text-center text-sm ${
-          dragActive ? 'border-primary bg-primary/5' : 'border-border text-muted-foreground'
-        }`}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          data-testid="bulk-org-import-file-input"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) loadFile(file);
-            e.target.value = '';
-          }}
-        />
-        {fileName
-          ? <span className="font-medium text-foreground">{fileName}</span>
-          : <span>{t('bulkOrgImport.dropzone')}</span>}
-        <span className="mt-1 text-xs">{t('bulkOrgImport.dropzoneHint')}</span>
-      </div>
+      <FileField
+        className="mt-4"
+        prompt={t('bulkOrgImport.dropzone')}
+        hint={t('bulkOrgImport.dropzoneHint')}
+        fileName={fileName}
+        onText={loadFile}
+        // What is under way belongs to the file on screen.
+        disabled={previewing || importing}
+        testIdPrefix="bulk-org-import"
+      />
 
       {/* Step 2: column mapping */}
       {csv && csv.headers.length > 0 && (
@@ -403,7 +378,7 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
 
       {lastSummary && !previewRows && (
         <p className="mt-4 text-sm text-muted-foreground" data-testid="bulk-org-import-summary">
-          {lastSummary}.
+          {lastSummary}
         </p>
       )}
 

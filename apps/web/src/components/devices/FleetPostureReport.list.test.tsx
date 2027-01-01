@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListManagementPostureProjection, DeviceListQuery, DeviceSummary } from '@breeze/shared';
 
@@ -149,6 +150,23 @@ describe('the devices behind "Never scanned" and "Stale scans" (F3)', () => {
 });
 
 describe('FleetPostureReport drill-down on the shared device list', () => {
+  it('a product row opens and closes its devices from the keyboard, and says which', async () => {
+    serve();
+    const user = userEvent.setup();
+    render(<FleetPostureReport />);
+    const row = (await productRows())[0]!;
+    const button = within(row).getByRole('button', { name: 'Datto RMM' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    button.focus();
+    await user.keyboard('{Enter}');
+    await table();
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(button).toHaveFocus();
+    await user.keyboard(' ');
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('reads the devices of the clicked product in that organization only', async () => {
     const server = serve();
     render(<FleetPostureReport />);

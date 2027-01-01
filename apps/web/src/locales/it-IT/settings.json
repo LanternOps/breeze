@@ -7723,7 +7723,8 @@
       "updated": "{{count}} aggiornate",
       "skipped": "{{count}} saltate",
       "failed": "{{count}} non riuscite",
-      "allFailed": "Importazione non riuscita — {{summary}}."
+      "nothingImported": "Non è stato importato nulla: {{summary}}.",
+      "nothingImportedEmpty": "Non è stato importato nulla."
     },
     "failures": {
       "title_one": "{{count}} riga non riuscita",
@@ -8943,7 +8944,6 @@
     "errors": {
       "previewFailed": "Impossibile confrontare il file con i contatti esistenti.",
       "importFailed": "Impossibile importare i contatti selezionati.",
-      "fileRead": "Impossibile leggere quel file. Selezionatelo di nuovo.",
       "noColumns": "Quel file non ha una riga di intestazione, quindi non c’è nulla da mappare."
     }
   },

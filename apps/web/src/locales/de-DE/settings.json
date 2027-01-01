@@ -7667,7 +7667,8 @@
       "updated": "{{count}} aktualisiert",
       "skipped": "{{count}} übersprungen",
       "failed": "{{count}} fehlgeschlagen",
-      "allFailed": "Import fehlgeschlagen — {{summary}}."
+      "nothingImported": "Es wurde nichts importiert: {{summary}}.",
+      "nothingImportedEmpty": "Es wurde nichts importiert."
     },
     "failures": {
       "title_one": "{{count}} Zeile fehlgeschlagen",
@@ -8943,7 +8944,6 @@
     "errors": {
       "previewFailed": "Die Datei konnte nicht mit den vorhandenen Kontakten abgeglichen werden.",
       "importFailed": "Die ausgewählten Kontakte konnten nicht importiert werden.",
-      "fileRead": "Die Datei konnte nicht gelesen werden. Wählen Sie sie erneut aus.",
       "noColumns": "Diese Datei hat keine Kopfzeile, es gibt also nichts zuzuordnen."
     }
   },

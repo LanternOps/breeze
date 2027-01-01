@@ -7733,7 +7733,8 @@
       "updated": "{{count}} güncellendi",
       "skipped": "{{count}} atlandı",
       "failed": "{{count}} başarısız oldu",
-      "allFailed": "İçe aktarma başarısız oldu — {{summary}}."
+      "nothingImported": "Hiçbir şey içe aktarılmadı: {{summary}}.",
+      "nothingImportedEmpty": "Hiçbir şey içe aktarılmadı."
     },
     "failures": {
       "title_one": "{{count}} satır başarısız oldu",
@@ -8943,7 +8944,6 @@
     "errors": {
       "previewFailed": "Dosya mevcut kişilerle karşılaştırılamadı.",
       "importFailed": "Seçilen kişiler içe aktarılamadı.",
-      "fileRead": "Bu dosya okunamadı. Lütfen yeniden seçin.",
       "noColumns": "Bu dosyada başlık satırı yok, dolayısıyla eşlenecek bir şey de yok."
     }
   },
