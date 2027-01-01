@@ -9,9 +9,10 @@ import { WEB_SRC } from './uiCoherenceGuard';
  * the new one, and by the tests of that rule and of the redirects (a redirect
  * page has the address in its file name, not in its text). Any other link over
  * it costs a redirect; use `entityHref('site', id)` or `lib/siteLinks.ts`.
+ * The API's source has the same guard: `__tests__/sitesAddress.contract.test.ts` there.
  */
 const REPO = resolve(WEB_SRC, '../../..');
-const ROOTS = ['apps/web/src', 'packages/shared/src', 'apps/api/src'];
+const ROOTS = ['apps/web/src', 'packages/shared/src'];
 // A string, or the same address inside a regular expression.
 const FORMER = /\\?\/settings\\?\/sites(?![\w-])/;
 
@@ -26,8 +27,6 @@ const ALLOWED = [
   'apps/web/src/lib/siteAddress.test.ts',
   'apps/web/src/stores/recentsStore.test.ts',
 ];
-// Built from the documentation by `scripts/build-docs-index.ts`, not written here.
-const GENERATED = ['apps/api/src/data/docsIndex.json'];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -40,7 +39,7 @@ function sourceFiles(dir: string): string[] {
 
 describe('the address of sites', () => {
   it('the former address is named only by its redirects and the stored-address rule', () => {
-    const files = ROOTS.flatMap((root) => sourceFiles(join(REPO, root))).filter((f) => !GENERATED.includes(f));
+    const files = ROOTS.flatMap((root) => sourceFiles(join(REPO, root)));
     for (const root of ROOTS) expect(files.filter((f) => f.startsWith(`${root}/`)).length, root).toBeGreaterThan(50);
     const naming = files.filter((f) => FORMER.test(readFileSync(join(REPO, f), 'utf8')));
     expect(naming.sort()).toEqual([...ALLOWED].sort());
