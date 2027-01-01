@@ -303,9 +303,9 @@ describe('manage_software_deployments and the maintenance window of each device 
     expect(out.body.devicesWithoutWindow.map((d: { deviceId: string }) => d.deviceId)).toEqual([f.devB]);
     expect(out.body.devicesWithoutWindow, out.raw).toEqual([{ deviceId: f.devB, hostname: expect.stringMatching(/^w12d-/), reason: 'none' }]);
     expect(out.body.moreDevicesWithoutWindow).toBe(0);
-    // A role that may create but not read devices: the numbers, without a name.
+    // A role that may create but not read devices: the ids, without a name.
     const numbers = await preview(f.auth.orgAdmin, [f.devA, f.devB]);
-    expect(numbers.body, numbers.raw).toMatchObject({ devicesWithoutWindow: [], moreDevicesWithoutWindow: 1 });
+    expect(numbers.body, numbers.raw).toMatchObject({ devicesWithoutWindow: [{ deviceId: f.devB, reason: 'none' }], moreDevicesWithoutWindow: 0 });
     expect(numbers.raw).not.toContain('w12d-');
     expect(await deploymentsOf(f.orgA)).toHaveLength(0);
   });

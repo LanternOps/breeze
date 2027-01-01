@@ -513,14 +513,17 @@ describe('manage_software_deployments', () => {
       expect(out.moreDevicesWithoutWindow).toBe(3);
     });
 
-    it('a caller who may not read devices gets the numbers without a name, as on the page', async () => {
+    it('a caller who may not read devices, or an agent, gets the ids without a host name', async () => {
       h.previewWindows.mockResolvedValue({ status: 200, body: preview(1, 1) });
-      for (const given of [() => mayRead('devices', 'execute'), () => h.userPermissions.mockResolvedValue(null)]) {
-        given();
-        expect(await ask([DEV])).toMatchObject({ organizations: preview(1, 1).organizations, devicesWithoutWindow: [], moreDevicesWithoutWindow: 1 });
+      h.readWindows.mockResolvedValue(new Map([[DEV, null]]));
+      h.select.mockImplementation(() => chain([{ id: DEV, hostname: 'pc-secret' }]));
+      h.userPermissions.mockResolvedValue(null);
+      const agent = await ask([DEV], agentNoMfa());
+      mayRead('devices', 'execute');
+      for (const out of [await ask([DEV]), agent]) {
+        expect(out.devicesWithoutWindow).toEqual([{ deviceId: DEV, reason: 'none' }]);
+        expect(out.moreDevicesWithoutWindow).toBe(0);
       }
-      expect(h.readWindows).not.toHaveBeenCalled();
-      expect(h.select).not.toHaveBeenCalled();
     });
 
     it('says how many of the listed devices are not in the organization', async () => {

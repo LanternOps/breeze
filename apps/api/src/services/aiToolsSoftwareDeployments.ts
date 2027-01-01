@@ -36,7 +36,6 @@ import { dbAccessContextFromAuth, type AuthContext } from '../middleware/auth';
 import { getUserPermissions, hasPermission, type UserPermissions } from './permissions';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
-import { isAutomationPrincipal } from '../middleware/principalKind';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { readDeviceWindows } from './deviceWindows';
 import { policyWindowStateOf, previewPolicyWindows } from './policyWindowPreview';
@@ -79,17 +78,15 @@ function requestedDevices(input: Record<string, unknown>, auth: AuthContext): { 
 
 const HOW_TO_ADD_A_WINDOW = 'The window comes from the maintenance settings of the Configuration Policy of a device: manage_policy_feature_link adds them.';
 
-/** The numbers need what the create needs; a device name also needs what the device list of the page needs. */
+/** A host name needs what the device list of the page needs; an agent has no role, so it gets the ids. */
 async function mayReadDevices(auth: AuthContext): Promise<boolean> {
-  // An agent has no role; what it may read is decided before the tool runs.
-  if (isAutomationPrincipal(auth)) return true;
   const permissions = await getUserPermissions(auth.user.id, {
     partnerId: auth.partnerId ?? undefined, orgId: auth.orgId ?? undefined, scope: auth.scope,
   });
   return permissions !== null && hasPermission(permissions, 'devices', 'read');
 }
 
-/** The first devices without a window by host name. The preview has checked that the caller reaches every one of `deviceIds`. */
+/** The first devices without a window, by host name when the caller may read it. The preview has checked that the caller reaches every one of `deviceIds`. */
 async function devicesWithoutWindow(auth: AuthContext, orgId: string, deviceIds: string[], now: Date) {
   const windows = await readDeviceWindows(deviceIds, now);
   const reasons = new Map<string, 'none' | 'opens_too_late'>();
@@ -99,10 +96,11 @@ async function devicesWithoutWindow(auth: AuthContext, orgId: string, deviceIds:
     else if (state === 'too_late') reasons.set(id, 'opens_too_late');
   }
   if (reasons.size === 0) return [];
+  const named = await mayReadDevices(auth);
   const rows = await db.select({ id: devices.id, hostname: devices.hostname }).from(devices)
     .where(and(eq(devices.orgId, orgId), inArray(devices.id, [...reasons.keys()]), siteScopeCondition(auth, devices.siteId)))
-    .orderBy(asc(devices.hostname), asc(devices.id)).limit(MAX_NAMED_DEVICES);
-  return rows.map((row) => ({ deviceId: row.id, hostname: row.hostname, reason: reasons.get(row.id) }));
+    .orderBy(...(named ? [asc(devices.hostname)] : []), asc(devices.id)).limit(MAX_NAMED_DEVICES);
+  return rows.map((row) => ({ deviceId: row.id, ...(named ? { hostname: row.hostname } : {}), reason: reasons.get(row.id) }));
 }
 
 /** Quorum QW7: a device-bound session reaches a deployment only when every device in it is allowed. */
@@ -208,7 +206,7 @@ export function registerSoftwareDeploymentTools(aiTools: Map<string, AiTool>): v
             if (result.status !== 200) return httpResult(result);
             const preview = result.body as unknown as PolicyWindowPreview;
             const { none, opensTooLate } = preview.organizations[0]!.counts.withoutWindow;
-            const named = none + opensTooLate > 0 && await mayReadDevices(auth) ? await devicesWithoutWindow(auth, orgId, deviceIds, now) : [];
+            const named = none + opensTooLate > 0 ? await devicesWithoutWindow(auth, orgId, deviceIds, now) : [];
             return bounded({
               ...preview,
               // Listed devices that the create leaves out as well.
