@@ -5,7 +5,7 @@ import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { type Alert } from './AlertList';
 import { AlertFilterBar } from './AlertFilterBar';
-import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, showsStaleOnly, toggleCounted, toggleStaleOnly } from './alertFilterQuery';
+import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, showsStaleCounted, showsStaleOnly, toggleCounted, toggleStaleCounted } from './alertFilterQuery';
 import AlertDetails, { type LinkedAlertTicket } from './AlertDetails';
 import { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -750,8 +750,9 @@ export default function AlertsPage() {
   const viewNow = useRef(view);
   viewNow.current = view;
 
-  // The rows are alerts of offline devices only: what is resolved from here is
-  // checked again at the write, and an alert whose device came back stays open.
+  // The rows are alerts of offline devices only. The bulk Resolve checks that again
+  // at the write, and an alert whose device came back stays open. Resolve on a row or
+  // in the panel does not: it is for one alert that somebody picked.
   const staleOnly = showsStaleOnly(filter);
   const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, askedAlerts: Alert[], until?: Date | null) => {
@@ -921,7 +922,7 @@ export default function AlertsPage() {
         )}
       </StateRegion>
 
-      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} staleCount={staleCount} staleActive={staleOnly} onFilterStale={() => setFilter(toggleStaleOnly(filter))} />}
+      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} staleCount={staleCount} staleActive={showsStaleCounted(filter)} onFilterStale={() => setFilter(toggleStaleCounted(filter))} />}
 
       {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
       {!noDevices && (
