@@ -386,6 +386,18 @@
       "rowNotFound": "Ce courriel entrant n’est plus disponible.",
       "rowAlreadyResolved": "Ce mail entrant était déjà traité. Actualiser de la liste.",
       "noSender": "Cet e-mail n’a pas d’adresse expéditrice utilisable, il ne peut donc pas devenir un ticket. Écartez-le ou faites un suivi hors groupe."
+    },
+    "reason": {
+      "unknownSender": "L’expéditeur ne correspond à aucun client, à aucun utilisateur du portail ni à un contact d’une seule organisation.",
+      "notVerified": "L’expéditeur n’a pas pu être vérifié (SPF, DKIM, DMARC).",
+      "checkFailed": "La vérification de l’expéditeur a échoué (DMARC). L’adresse est peut-être falsifiée.",
+      "otherDomain": "La vérification de l’expéditeur portait sur un autre domaine que celui de son adresse.",
+      "beforeCheck": "L’e-mail est arrivé avant la vérification de l’adresse de l’expéditeur, qui n’est donc pas vérifié.",
+      "tooOld": "L’e-mail n’a pas été traité dans un délai de {{hours}} heures.",
+      "tooManyAttempts": "Le traitement ne s’est pas terminé après plusieurs tentatives.",
+      "mailboxChanged": "La boîte aux lettres a été déconnectée ou reconnectée avant le traitement de cet e-mail.",
+      "attachmentsLeft": "Les pièces jointes sont toujours dans la boîte aux lettres.",
+      "notProcessed": "L’e-mail n’a pas pu être traité."
     }
   },
   "createTicketPage": {

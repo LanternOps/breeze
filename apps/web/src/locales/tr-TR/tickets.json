@@ -386,6 +386,18 @@
       "rowNotFound": "Bu gelen e-posta artık kullanılamıyor.",
       "rowAlreadyResolved": "Bu gelen e-posta zaten işlendi. Liste yenileniyor.",
       "noSender": "Bu e-postanın kullanılabilir bir gönderen adresi bulunmadığından destek talebi haline getirilemez. Reddedin veya bant dışı takip edin."
+    },
+    "reason": {
+      "unknownSender": "Gönderen bir müşteriyle, bir portal kullanıcısıyla veya tek bir kuruluşun kişisiyle eşleşmiyor.",
+      "notVerified": "Gönderen doğrulanamadı (SPF, DKIM, DMARC).",
+      "checkFailed": "Gönderen denetimi başarısız oldu (DMARC). Adres sahte olabilir.",
+      "otherDomain": "Gönderen denetimi, gönderen adresindekinden başka bir etki alanı içindi.",
+      "beforeCheck": "E-posta, gönderen adresi denetlenmeden önce geldi; bu nedenle gönderen doğrulanmadı.",
+      "tooOld": "E-posta {{hours}} saat içinde işlenmedi.",
+      "tooManyAttempts": "İşleme birkaç denemeden sonra tamamlanmadı.",
+      "mailboxChanged": "Bu e-posta işlenmeden önce posta kutusunun bağlantısı kesildi veya yeniden kuruldu.",
+      "attachmentsLeft": "Ekleri hâlâ posta kutusunda.",
+      "notProcessed": "E-posta işlenemedi."
     }
   },
   "createTicketPage": {

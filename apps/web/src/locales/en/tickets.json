@@ -386,6 +386,18 @@
       "rowNotFound": "That inbound email is no longer available.",
       "rowAlreadyResolved": "That inbound email was already handled. Refreshing the list.",
       "noSender": "This email has no usable sender address, so it cannot become a ticket. Dismiss it or follow up out-of-band."
+    },
+    "reason": {
+      "unknownSender": "The sender does not match a customer, a portal user or a contact of exactly one organization.",
+      "notVerified": "The sender could not be verified (SPF, DKIM, DMARC).",
+      "checkFailed": "The sender check failed (DMARC). The address may be forged.",
+      "otherDomain": "The sender check was for another domain than the one in the sender address.",
+      "beforeCheck": "It arrived before the sender address was checked, so the sender is not verified.",
+      "tooOld": "It was not processed within {{hours}} hours.",
+      "tooManyAttempts": "Processing did not finish after several attempts.",
+      "mailboxChanged": "Its mailbox was disconnected or connected again before this email was processed.",
+      "attachmentsLeft": "Its attachments are still in the mailbox.",
+      "notProcessed": "The email could not be processed."
     }
   },
   "createTicketPage": {

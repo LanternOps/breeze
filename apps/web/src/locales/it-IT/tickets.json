@@ -386,6 +386,18 @@
       "rowNotFound": "Questa email in ingresso non è più disponibile.",
       "rowAlreadyResolved": "Questa email in ingresso è già stata gestita. Aggiornamento dell'elenco.",
       "noSender": "Questa email non ha un indirizzo mittente utilizzabile, quindi non può diventare un ticket. Scartala o gestiscila fuori banda."
+    },
+    "reason": {
+      "unknownSender": "Il mittente non corrisponde a un cliente, a un utente del portale o a un contatto di una sola organizzazione.",
+      "notVerified": "Non è stato possibile verificare il mittente (SPF, DKIM, DMARC).",
+      "checkFailed": "Il controllo del mittente non è riuscito (DMARC). L'indirizzo potrebbe essere falsificato.",
+      "otherDomain": "Il controllo del mittente riguardava un dominio diverso da quello dell'indirizzo del mittente.",
+      "beforeCheck": "È arrivata prima del controllo dell'indirizzo del mittente, che quindi non è verificato.",
+      "tooOld": "Non è stata elaborata entro {{hours}} ore.",
+      "tooManyAttempts": "L'elaborazione non è terminata dopo diversi tentativi.",
+      "mailboxChanged": "La casella di posta è stata scollegata o ricollegata prima dell'elaborazione di questa email.",
+      "attachmentsLeft": "Gli allegati sono ancora nella casella di posta.",
+      "notProcessed": "Non è stato possibile elaborare l'email."
     }
   },
   "createTicketPage": {

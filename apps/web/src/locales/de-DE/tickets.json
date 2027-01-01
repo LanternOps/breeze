@@ -386,6 +386,18 @@
       "rowNotFound": "Diese eingehende E-Mail ist nicht mehr verfügbar.",
       "rowAlreadyResolved": "Diese eingehende E-Mail wurde bereits bearbeitet. Aktualisierung der Liste.",
       "noSender": "Diese E-Mail hat keine verwendbare Absenderadresse und kann daher nicht zu einem Ticket werden. Verwerfen Sie es oder verfolgen Sie es außerhalb des Bandes."
+    },
+    "reason": {
+      "unknownSender": "Der Absender passt zu keinem Kunden, keinem Portalbenutzer und keinem Kontakt genau einer Organisation.",
+      "notVerified": "Der Absender konnte nicht überprüft werden (SPF, DKIM, DMARC).",
+      "checkFailed": "Die Prüfung des Absenders ist fehlgeschlagen (DMARC). Die Adresse ist möglicherweise gefälscht.",
+      "otherDomain": "Die Prüfung des Absenders galt einer anderen Domäne als der in der Absenderadresse.",
+      "beforeCheck": "Die E-Mail kam an, bevor die Absenderadresse geprüft wurde. Der Absender ist daher nicht überprüft.",
+      "tooOld": "Die E-Mail wurde nicht innerhalb von {{hours}} Stunden verarbeitet.",
+      "tooManyAttempts": "Die Verarbeitung wurde auch nach mehreren Versuchen nicht abgeschlossen.",
+      "mailboxChanged": "Das Postfach wurde getrennt oder neu verbunden, bevor diese E-Mail verarbeitet wurde.",
+      "attachmentsLeft": "Die Anhänge liegen noch im Postfach.",
+      "notProcessed": "Die E-Mail konnte nicht verarbeitet werden."
     }
   },
   "createTicketPage": {

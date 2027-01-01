@@ -117,6 +117,36 @@ describe('InboundReviewQueue', () => {
     expect(dismissals()).toHaveLength(0);
   });
 
+  const UNVERIFIED = 'unverified sender (SPF/DKIM/DMARC)';
+  const CHECK_FAILED = 'The sender check failed (DMARC). The address may be forged.';
+  const OTHER_DOMAIN = 'The sender check was for another domain than the one in the sender address.';
+  const NOT_VERIFIED = 'The sender could not be verified (SPF, DKIM, DMARC).';
+  const COULD_NOT = 'The email could not be processed.';
+  const FILES = ' Its attachments are still in the mailbox.';
+  const DO = ' Convert it to a ticket or dismiss it.';
+  // What apps/api stores: services/inboundEmail/{inboundEmailService,intakeRun}.ts, ticketMailbox/normalizeGraphMessage.ts.
+  it.each([
+    ['quarantined', null, 'The sender does not match a customer, a portal user or a contact of exactly one organization.'],
+    ['quarantined', UNVERIFIED, NOT_VERIFIED],
+    ['quarantined', `${UNVERIFIED}: no-mailgun-authserv`, NOT_VERIFIED],
+    ['quarantined', `${UNVERIFIED}: trusted ARC sealer mx.example.com: no usable verdict`, NOT_VERIFIED],
+    ['quarantined', `${UNVERIFIED}: verdict is not for the From domain`, OTHER_DOMAIN],
+    ['quarantined', `${UNVERIFIED}: Exchange Online stamp: DMARC verdict is not for the From domain`, OTHER_DOMAIN],
+    ['quarantined', `${UNVERIFIED}: queued before the From-domain check`, 'It arrived before the sender address was checked, so the sender is not verified.'],
+    ['quarantined', `${UNVERIFIED}: Exchange Online stamp: dmarc=fail`, CHECK_FAILED],
+    ['quarantined', 'something new', COULD_NOT],
+    ['failed', `Not processed within 72 hours.${DO}`, 'It was not processed within 72 hours.'],
+    ['failed', `Processing did not finish after several attempts.${DO}${FILES}`, `Processing did not finish after several attempts.${FILES}`],
+    ['failed', `Its mailbox was disconnected or connected again before this email was processed.${DO}`, 'Its mailbox was disconnected or connected again before this email was processed.'],
+    ['failed', 'insert into "tickets" violates constraint', COULD_NOT],
+    ['failed', null, COULD_NOT],
+  ])('a %s email stored with %j says why it is held', async (parseStatus, error, words) => {
+    routeFetch([{ ...ROW, parseStatus, error }]);
+    render(<InboundReviewQueue />);
+    expect((await screen.findByTestId('inbound-reason-r-1')).textContent).toBe(words);
+    if (words === COULD_NOT && error) expect(screen.queryByText(error, { exact: false })).toBeNull();
+  });
+
   it('confirming PATCHes the dismiss route of that email, once', async () => {
     routeFetch([ROW, { ...ROW, id: 'r-2', subject: 'other' }]);
     render(<InboundReviewQueue />);

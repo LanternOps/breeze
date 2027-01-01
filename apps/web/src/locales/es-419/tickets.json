@@ -386,6 +386,18 @@
       "rowNotFound": "Ese correo electrónico entrante ya no está disponible.",
       "rowAlreadyResolved": "Ese correo electrónico entrante ya fue manejado. Actualizando la lista.",
       "noSender": "Este correo electrónico no tiene una dirección de remitente válida, por lo que no puede convertirse en un ticket. Descártelo o haga el seguimiento por otro medio."
+    },
+    "reason": {
+      "unknownSender": "El remitente no coincide con un cliente, un usuario del portal ni un contacto de exactamente una organización.",
+      "notVerified": "No se pudo verificar el remitente (SPF, DKIM, DMARC).",
+      "checkFailed": "La comprobación del remitente falló (DMARC). La dirección puede ser falsa.",
+      "otherDomain": "La comprobación del remitente era de un dominio distinto al de la dirección del remitente.",
+      "beforeCheck": "Llegó antes de que se comprobara la dirección del remitente, por lo que el remitente no está verificado.",
+      "tooOld": "No se procesó en un plazo de {{hours}} horas.",
+      "tooManyAttempts": "El procesamiento no terminó después de varios intentos.",
+      "mailboxChanged": "Su buzón se desconectó o se volvió a conectar antes de que se procesara este correo.",
+      "attachmentsLeft": "Sus archivos adjuntos siguen en el buzón.",
+      "notProcessed": "No se pudo procesar el correo."
     }
   },
   "createTicketPage": {
