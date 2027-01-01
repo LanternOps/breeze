@@ -125,6 +125,11 @@ describe('remote:access gate on /remote/* (#11621)', () => {
     expect(body.error).toContain('remote:access');
     expect(body.error).not.toBe('Permission denied');
     expect(body.message).toBe(body.error);
+    // A built-in role cannot be changed (PATCH /roles/:id answers 403), so the
+    // advice must not be to change it.
+    expect(body.error).toMatch(/built-in role cannot be changed/i);
+    expect(body.error).toMatch(/clone/i);
+    expect(body.error).not.toMatch(/add it to your role/i);
   });
 
   it('a custom role without remote:access gets the same readable 403', async () => {

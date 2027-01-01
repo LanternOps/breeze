@@ -107,7 +107,7 @@
       "missingEntitlement": "Oturum açma penceresi masaüstü, gerekli Apple yetkisi onaylanana kadar engellenir",
       "missingPermission": "macOS gözetimsiz masaüstü erişimi için gereken izinler hâlâ eksik",
       "noDisplaySession": "Aktif grafik oturumu yok — önce cihazın konsolunda bir masaüstü oturumu açın",
-      "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
+      "remoteAccessPermission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izne sahip bir rol isteyin. Yerleşik bir rol değiştirilemez: yönetici rolü klonlayabilir, Uzaktan Erişim iznini ekleyebilir ve kopyayı size atayabilir.",
       "unsupportedOs": "macOS, oturum açma penceresinde uzaktan klavye ve fare girişini engeller; bu nedenle Uzak Masaüstü bu Mac'i orada denetleyemez. Oturum açma ekranına bağlanmak için cihazın yapılandırma ilkesinde VNC Aktarmasını etkinleştirin.",
       "virtualDisplay": "Bu Mac için yakalanabilir ekran mevcut değil. macOS Ekran Paylaşımı yoluyla bağlanmak için VNC Aktarmasını etkinleştirin.",
       "waylandUnsupported": "Uzak masaüstü henüz Wayland oturumlarında desteklenmiyor",
@@ -1169,7 +1169,7 @@
     "failed": {
       "title": "Bağlanılamadı",
       "deviceStatus": "Bu cihaz şu anda oturum başlatamıyor. Çevrimdışı, güncelleniyor veya bakımda olabilir. Durumunu cihaz sayfasından denetleyin.",
-      "permission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
+      "permission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izne sahip bir rol isteyin. Yerleşik bir rol değiştirilemez: yönetici rolü klonlayabilir, Uzaktan Erişim iznini ekleyebilir ve kopyayı size atayabilir.",
       "policy": "Bu cihaza uzaktan erişime şu anda izin verilmiyor. Biraz sonra yeniden deneyin. Böyle kalırsa bir yöneticiden uzaktan erişim politikasını denetlemesini isteyin.",
       "noAccess": "Bu cihaz yok veya cihaza erişiminiz bulunmuyor. Bir yöneticiden erişim isteyin.",
       "refused": "Breeze bu oturumu güvenlik nedeniyle reddetti. Bir yöneticiden hesabınızı ve erişiminizi denetlemesini isteyin.",

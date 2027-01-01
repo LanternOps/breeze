@@ -107,7 +107,7 @@
       "missingEntitlement": "Der Desktop im Anmeldefenster ist blockiert, bis die erforderliche Apple-Berechtigung genehmigt wurde",
       "missingPermission": "Es fehlen noch die für den unbeaufsichtigten Desktop-Zugriff erforderlichen macOS-Berechtigungen",
       "noDisplaySession": "Keine aktive grafische Sitzung — melden Sie sich zuerst an der Konsole des Geräts bei einer Desktop-Sitzung an",
-      "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
+      "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator um eine Rolle, die sie enthält. Eine integrierte Rolle lässt sich nicht ändern: Der Administrator kann sie klonen, „Remotezugriff“ hinzufügen und Ihnen die Kopie zuweisen.",
       "unsupportedOs": "macOS blockiert im Anmeldefenster entfernte Tastatur- und Mauseingaben, daher kann Remote Desktop diesen Mac dort nicht steuern. Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um eine Verbindung auf dem Anmeldebildschirm herzustellen.",
       "virtualDisplay": "Für diesen Mac ist keine erfassbare Anzeige verfügbar. Aktivieren Sie VNC Relay, um eine Verbindung über macOS Screen Sharing herzustellen.",
       "waylandUnsupported": "Remote-Desktop wird in Wayland-Sitzungen noch nicht unterstützt",
@@ -1169,7 +1169,7 @@
     "failed": {
       "title": "Verbindung nicht möglich",
       "deviceStatus": "Dieses Gerät kann im Moment keine Sitzung starten. Möglicherweise ist es offline, wird aktualisiert oder befindet sich in Wartung. Prüfen Sie seinen Status auf der Geräteseite.",
-      "permission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
+      "permission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator um eine Rolle, die sie enthält. Eine integrierte Rolle lässt sich nicht ändern: Der Administrator kann sie klonen, „Remotezugriff“ hinzufügen und Ihnen die Kopie zuweisen.",
       "policy": "Der Fernzugriff auf dieses Gerät ist im Moment nicht erlaubt. Versuchen Sie es gleich noch einmal. Wenn es so bleibt, bitten Sie einen Administrator, die Fernzugriffsrichtlinie zu prüfen.",
       "noAccess": "Dieses Gerät existiert nicht, oder Sie haben keinen Zugriff darauf. Bitten Sie einen Administrator um Zugriff.",
       "refused": "Breeze hat diese Sitzung aus Sicherheitsgründen abgelehnt. Bitten Sie einen Administrator, Ihr Konto und Ihren Zugriff zu prüfen.",
