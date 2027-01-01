@@ -4,6 +4,7 @@ import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
 import { navigateTo } from '@/lib/navigation';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import AccessDenied from '../shared/AccessDenied';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -459,8 +460,10 @@ export default function EnrollmentKeyManager() {
 
       const deletedName = selectedKey.name;
       setNewlyCreatedKey((prev) => (prev?.id === selectedKey.id ? null : prev));
-      await fetchKeys(currentPage);
+      // The question and the row go at once; the list is read behind them.
       handleCloseModal();
+      setKeys((shown) => shown.filter((key) => key.id !== selectedKey.id));
+      void fetchKeys(currentPage);
       showToast({ message: t('enrollmentKeys.deleted', { name: deletedName }), type: 'success' });
     } catch (err) {
       // The delete modal is a fixed z-50 overlay and stays open on failure, so
@@ -499,7 +502,8 @@ export default function EnrollmentKeyManager() {
           expiresAt: rotated.expiresAt as string | null | undefined,
         });
       }
-      await fetchKeys(currentPage);
+      // Not waited for: the other keys' questions are not held up by this read.
+      void fetchKeys(currentPage);
     } catch (err) {
       // The rotate dialog has already closed, so the page banner is visible
       // here; keep it alongside runAction's toast.
@@ -511,6 +515,9 @@ export default function EnrollmentKeyManager() {
       setSubmitting(false);
     }
   };
+
+  const asksDelete = modalMode === 'delete' && selectedKey !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
   const handleConfirmPurgeExpired = async (target: DeleteExpiredTarget & { expiredBefore: string }) => {
     setPurgeConfirmOpen(false);
@@ -738,7 +745,7 @@ export default function EnrollmentKeyManager() {
   const formSitesResolved = !sitesLoading && formOrgId !== '';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       <PageHeader
         title={t('enrollmentKeys.title')}
         description={
@@ -828,7 +835,8 @@ export default function EnrollmentKeyManager() {
               {keys.length === 0 ? (
                 <tr>
                   <td colSpan={showOrganization ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
-                    {hideExpired ? t('enrollmentKeys.emptyExpiredHidden') : t('enrollmentKeys.empty')}
+                    {/* The last key of a page went; the page that ends the list now is on its way. */}
+                    {totalPages > 1 ? t('enrollmentKeys.loading') : hideExpired ? t('enrollmentKeys.emptyExpiredHidden') : t('enrollmentKeys.empty')}
                   </td>
                 </tr>
               ) : (
@@ -998,7 +1006,8 @@ export default function EnrollmentKeyManager() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenDelete(key)}
-                                className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+                                disabled={submitting}
+                                className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
                               >
                                 {t('common:actions.delete')}
                               </button>
@@ -1115,7 +1124,7 @@ export default function EnrollmentKeyManager() {
                   <div className="mt-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                     {t('enrollmentKeys.noSitesForOrg')}{' '}
                     <a
-                      href={isOrgSession ? '/settings/sites' : destinationTarget('sites', formOrgId)}
+                      href={isOrgSession ? '/sites' : destinationTarget('sites', formOrgId)}
                       onClick={(event) => claimSamePageHashClick(event)}
                       className="font-medium underline hover:no-underline"
                     >
@@ -1213,7 +1222,7 @@ export default function EnrollmentKeyManager() {
       {discardDialog}
 
       <ConfirmDialog
-        open={modalMode === 'delete' && selectedKey !== null}
+        open={asksDelete}
         onClose={() => { if (!submitting) handleCloseModal(); }}
         onConfirm={() => void handleConfirmDelete()}
         title={t('enrollmentKeys.deleteTitle')}

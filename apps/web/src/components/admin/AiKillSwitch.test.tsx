@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -133,13 +133,13 @@ describe('AiKillSwitch', () => {
 
     fireEvent.click(screen.getByTestId('ai-kill-switch-toggle'));
     const confirmButton = await screen.findByTestId('ai-kill-switch-confirm-submit');
-    expect((confirmButton as HTMLButtonElement).disabled).toBe(true);
+    expect(confirmButton).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(screen.getByTestId('ai-kill-switch-confirm-reason'), { target: { value: 'ab' } });
-    expect((confirmButton as HTMLButtonElement).disabled).toBe(true);
+    expect(confirmButton).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(screen.getByTestId('ai-kill-switch-confirm-reason'), { target: { value: 'incident 123' } });
-    expect((confirmButton as HTMLButtonElement).disabled).toBe(false);
+    expect(confirmButton).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('flips the switch via runAction and refetches the row', async () => {
@@ -215,10 +215,6 @@ describe('AiKillSwitch', () => {
     });
     fireEvent.click(screen.getByTestId('ai-kill-switch-confirm-submit'));
 
-    await waitFor(() => {
-      expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: expect.stringContaining('multi-factor authentication'), type: 'error' }),
-      );
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('multi-factor authentication');
   });
 });

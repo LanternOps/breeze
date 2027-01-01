@@ -794,24 +794,20 @@
     }
   },
   "updateRingList": {
-    "title": "Zilleri Güncelle",
-    "summary": "{{shown}} / {{total}} çalıyor",
-    "searchPlaceholder": "Arama zilleri çalıyor...",
+    "title": "Güncelleme halkaları",
+    "searchPlaceholder": "Halka ara...",
     "empty": "Güncelleme zil sesi bulunamadı.",
-    "emptyValue": "—",
     "none": "Hiçbiri",
     "days": "{{count}} gün",
     "editRing": "Düzenle {{name}}",
     "deleteRing": "Sil {{name}}",
-    "pageStatus": "Sayfa {{current}} / {{total}}",
     "table": {
-      "order": "Sipariş Ver",
-      "ring": "Yüzük",
+      "order": "Sıra",
+      "ring": "Halka",
       "deferral": "Erteleme",
       "deadline": "Son tarih",
       "devices": "Cihazlar",
       "updated": "Güncellendi",
-      "actions": "Eylemler",
       "autoApprove": "Otomatik onaylama",
       "heldIndefinitely": "Süresiz bekletilen"
     },

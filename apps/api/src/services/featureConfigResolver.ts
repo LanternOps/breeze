@@ -2609,6 +2609,7 @@ export interface BackupAssignedDevice {
    *  backup_jobs.config_id is NOT NULL. */
   configId: string | null;
   settings: typeof configPolicyBackupSettings.$inferSelect | null;
+  inlineSettings: Record<string, unknown> | null;
   /** One spec per enabled profile selection; null for legacy custom links
    *  (dispatch falls back to the settings row's backupMode/targets). */
   selectionSpecs: BackupSelectionSpec[] | null;
@@ -2874,6 +2875,7 @@ export async function resolveAllBackupAssignedDevices(
       backupSettings: configPolicyBackupSettings,
       featureLinkId: configPolicyEffectiveFeatureLinks.id,
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
+      inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       profileSelections: backupProfiles.selections,
       assignmentLevel: configPolicyAssignments.level,
       assignmentTargetId: configPolicyAssignments.targetId,
@@ -3067,6 +3069,7 @@ export async function resolveAllBackupAssignedDevices(
           featureLinkId: row.featureLinkId,
           configId,
           settings: row.backupSettings,
+          inlineSettings: row.inlineSettings as Record<string, unknown> | null,
           selectionSpecs,
           selectionError,
           resolvedTimezone: 'UTC',

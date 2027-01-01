@@ -795,15 +795,12 @@
   },
   "updateRingList": {
     "title": "Updateringe",
-    "summary": "{{shown}} von {{total}} Ringen",
     "searchPlaceholder": "Ringe suchen...",
     "empty": "Keine Updateringe gefunden.",
-    "emptyValue": "—",
     "none": "Keine",
     "days": "{{count}} Tage",
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
-    "pageStatus": "Seite {{current}} von {{total}}",
     "table": {
       "order": "Reihenfolge",
       "ring": "Updatering",
@@ -811,7 +808,6 @@
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",
       "heldIndefinitely": "Unbegrenzt zurückgehalten"
     },

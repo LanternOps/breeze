@@ -20,6 +20,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { ringRow } from './ringListTestKit';
 import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -65,13 +66,13 @@ describe('the counts of patches a ring holds indefinitely', () => {
     answers[HELD] = failure;
     open('rings');
     const notice = await screen.findByTestId('update-rings-held-failed');
-    const row = screen.getByText('Broad').closest('tr')!;
+    const row = await ringRow(A);
     const column = [...row.closest('table')!.querySelectorAll('th')].findIndex((head) => head.textContent === 'Held indefinitely');
     expect(row.children[column]).not.toHaveTextContent('0');
     answers[HELD] = ok({ data: [{ ringId: A, patchCount: 3, deviceCount: 7 }] });
     fireEvent.click(notice.querySelector('button')!);
     await waitFor(() => expect(screen.queryByTestId('update-rings-held-failed')).toBeNull());
-    expect(await screen.findByText('3')).toBeInTheDocument();
+    await waitFor(() => expect(row.children[column]).toHaveTextContent('3'));
     expect(readsOf('/update-rings')).toBe(1);
   });
 

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
-const h = vi.hoisted(() => ({ get: vi.fn(), list: vi.fn(), draft: vi.fn(), add: vi.fn(), update: vi.fn(), remove: vi.fn(), preflight: vi.fn(), preview: vi.fn(), audit: vi.fn(), auditLog: vi.fn() }));
-vi.mock('../db', () => ({ db: {}, runOutsideDbContext: (f: any) => f(), withDbAccessContext: (_c: any, f: any) => f() }));
+const h = vi.hoisted(() => ({ get: vi.fn(), list: vi.fn(), draft: vi.fn(), add: vi.fn(), update: vi.fn(), remove: vi.fn(), preflight: vi.fn(), preview: vi.fn(), audit: vi.fn(), auditLog: vi.fn(), connection: vi.fn() }));
+vi.mock('../db', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: h.connection }) }) }) }, runOutsideDbContext: (f: any) => f(), withDbAccessContext: (_c: any, f: any) => f() }));
 vi.mock('./aiToolsSoftwareShared', async original => ({ ...await original<typeof import('./aiToolsSoftwareShared')>(), verifiedUserIdOrNull: vi.fn(async () => null), auditToolWrite: h.audit }));
 vi.mock('./pax8OrderService', async original => ({ ...await original<typeof import('./pax8OrderService')>(), getOrderWithLines: h.get, listPax8Orders: h.list, getOrCreateDraftOrder: h.draft, addOrderLine: h.add, updateOrderLine: h.update, removeOrderLine: h.remove }));
 vi.mock('./auditService', () => ({ createAuditLogAsync: h.auditLog }));
@@ -18,7 +18,7 @@ const auth = (over = {}) => ({ scope: 'partner', partnerId: PARTNER, partnerOrgA
 const tools = new Map<string, AiTool>(); registerPax8OrderTools(tools);
 const run = async (input: Record<string, unknown>, a = auth()) => JSON.parse(await tools.get('manage_pax8_orders')!.handler(input, a));
 const writes = ['create_draft','add_line','update_line','remove_line','preflight'];
-beforeEach(() => { vi.clearAllMocks(); h.get.mockResolvedValue({ order: { id: ID, orgId: ORG }, lines: [] }); h.draft.mockResolvedValue({ id: ID, orgId: ORG }); h.list.mockResolvedValue([]); });
+beforeEach(() => { vi.clearAllMocks(); h.get.mockResolvedValue({ order: { id: ID, orgId: ORG }, lines: [] }); h.draft.mockResolvedValue({ id: ID, orgId: ORG }); h.list.mockResolvedValue([]); h.connection.mockResolvedValue([{ id: ID }]); });
 describe('Pax8 orders', () => {
   it.each(['success', 'failure'] as const)('persists the selected audit result %s', result => {
     auditToolWrite(auth(), { orgId: ORG, action: 'pax8.order.preflight', resourceType: 'pax8_order', result });
@@ -44,6 +44,23 @@ describe('Pax8 orders', () => {
     for (const f of [h.add,h.update,h.remove,h.preflight,h.preview]) expect(f).not.toHaveBeenCalled();
   });
   it('create_draft passes a verified users FK (null for synthetic principal)', async () => { await run({ action: 'create_draft', orgId: ORG }); expect(h.draft).toHaveBeenCalledWith({ partnerId: PARTNER, orgId: ORG, actorUserId: null }); });
+  it.each([
+    ['create_draft', { orgId: ORG }],
+    ['add_line', { orderId: ID, line: { action: 'new_subscription', pax8ProductId: 'example-product', quantity: '5' } }],
+    ['preview', { orderId: ID }],
+    ['preflight', { orderId: ID }],
+    ['submit', { orderId: ID }],
+    ['reconcile', { orderId: ID }],
+  ])('%s stages nothing after a disconnect and says that Pax8 is not connected', async (action, input) => {
+    h.connection.mockResolvedValue([]);
+    expect(await run({ action, ...input })).toMatchObject({ code: 'PAX8_NOT_CONFIGURED', error: expect.stringContaining('Pax8 is not connected') });
+    for (const service of [h.draft, h.add, h.preview, h.preflight]) expect(service).not.toHaveBeenCalled();
+  });
+  it('still shows, changes and removes what is staged after a disconnect', async () => {
+    h.connection.mockResolvedValue([]); h.remove.mockResolvedValue({ removed: true });
+    expect((await run({ action: 'get', orderId: ID })).data.order.id).toBe(ID);
+    expect((await run({ action: 'remove_line', orderId: ID, lineId: ID })).removed).toBe(true);
+  });
   it('validates strict add/update inputs and calls only matching service', async () => {
     expect((await run({ action: 'add_line', orderId: ID, line: { action: 'new', invented: true } })).code).toBe('VALIDATION_ERROR');
     expect((await run({ action: 'update_line', orderId: ID, lineId: ID, patch: {} })).code).toBe('VALIDATION_ERROR');
