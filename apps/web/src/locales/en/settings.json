@@ -1956,7 +1956,7 @@
     "addressViaMailbox": "No native inbound address is configured, but email is still arriving through your connected Microsoft 365 mailbox below — that path needs no inbound domain.",
     "triageOrganization": "Default triage organization",
     "unknownSenders": "Unknown senders",
-    "unknownDescription": "What to do with mail whose sender isn't a portal user, a mapped customer domain, or a reply to an existing ticket.",
+    "unknownDescription": "What to do with mail whose sender isn't a portal user, a mapped customer domain, a contact of exactly one organization, or a reply to an existing ticket.",
     "quarantine": "Quarantine for review",
     "default": "default",
     "quarantineDescription": "Held in the Tickets → Review queue for manual convert or dismiss.",
@@ -3194,6 +3194,8 @@
       "noPatchAgent": "No patch agent applies to this organization.",
       "actRecipientsUnreachable": "The selected notification roles have no active members, so nobody could be asked. Pick a role that has members before enabling act mode.",
       "invalidScriptIds": "One or more scripts can't be authorized for this agent.",
+      "unknownAllowlistEntry": "Some of the tools you added do not exist or need no permission.",
+      "allowlistEntryRejected": "{{entry}}: no such tool, or it only reads and needs no permission. Remove it to save.",
       "toolAllowlistTooLong": "This agent can have at most {{max}} tool permissions. You selected {{selected}}. Untick capabilities this agent doesn't need.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {

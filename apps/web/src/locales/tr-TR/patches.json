@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
-      "ringCreated": "Güncelleme halkası oluşturuldu",
+      "ringCreatedNoPolicy": "Güncelleme halkası oluşturuldu. Bir yapılandırma ilkesi onu onay halkası olarak kullanana kadar hiçbir şey yüklemez.",
       "ringDeleted": "Güncelleme halkası silindi",
       "chooseDevicesForInstall": "Bu yükleme için cihazları seçin.",
       "bulkApproved_one": "{{count}} yama onaylandı",
@@ -672,6 +672,10 @@
     "allRings": "Tüm Yüzükler",
     "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)",
     "unknownRing": "Seçili halka (adı yüklenemedi)"
+  },
+  "ringWithoutPolicy": {
+    "message": "Bu halkayı kullanan bir ilke yok, bu yüzden hiçbir şey yüklemez.",
+    "link": "İlke seç"
   },
   "updateRingForm": {
     "discardChanges": {
@@ -1000,7 +1004,8 @@
       "version": "Sürüm",
       "why": "Neden",
       "until": "Bitiş",
-      "actions": "Eylemler"
+      "actions": "Eylemler",
+      "type": "Tür"
     },
     "why": {
       "removesApp_one": "Uygulamayı {{count}} cihazınızda kaldırdı",
@@ -1016,7 +1021,7 @@
     },
     "releaseConfirm": {
       "title": "Bu sürüm serbest bırakılsın mı?",
-      "message": "{{packageId}} {{version}}, iş ortağı hesabınızdaki tüm cihazlara yeniden kurulabilecek."
+      "message": "{{packageId}} {{version}}, tüm kuruluşlardaki bütün cihazlarınıza yeniden kurulabilecek."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}}, siz serbest bırakana kadar artık tüm organizasyonlar için bekletiliyor.",
@@ -1041,7 +1046,12 @@
       "notePlaceholder": "Bu sürümün neden bekletildiği",
       "submit": "Sürümü beklet"
     },
-    "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak"
+    "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak",
+    "type": {
+      "auto": "Otomatik",
+      "manual": "Elle",
+      "advisory": "Breeze bildirimi"
+    }
   },
   "missingPatch": {
     "heading": "{{patch}} yaması eksik cihazlar",

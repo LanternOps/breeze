@@ -846,7 +846,7 @@
         "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
-        "noCritical": "none",
+        "noCritical": "no critical",
         "hint": "Click a name to switch · click a page to switch and go there"
       }
     },
@@ -3734,6 +3734,7 @@
     "notApplied": "{{field}}: no value yet",
     "unknownField": "Unknown field: {{field}}",
     "noValue": "This condition has no value",
+    "implied": "The list starts with this filter.",
     "refused": "Not available here:",
     "announce": {
       "added": "Filter added: {{filter}}",

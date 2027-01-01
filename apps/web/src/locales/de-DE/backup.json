@@ -1951,6 +1951,34 @@
     "notAllLoaded": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}). Sortieren lassen sich die Zeilen, sobald alle geladen sind.",
     "sortNeedsAll": "Laden Sie alle Zeilen, um sie zu sortieren.",
     "orderApplied": "Alle Zeilen sind geladen und stehen jetzt in der zuletzt gewählten Reihenfolge: {{column}}.",
+    "loadedSoFar": "Es ist noch nicht alles geladen (Zeilen bisher: {{shown}}).",
+    "backUpNow": {
+      "action": "Jetzt sichern",
+      "openTab": "Registerkarte „Sicherung“ öffnen",
+      "openDevice": "Gerät öffnen",
+      "starting": "Der Server wird gerade gebeten, dieses Backup zu starten.",
+      "otherProduct": "Dieses Backup erstellt ein anderes Produkt, deshalb lässt es sich hier nicht starten.",
+      "cloudAccount": "Dies ist ein Cloud-Konto, kein Gerät.",
+      "ofDevice": "{{device}}: {{message}}",
+      "title": "Jetzt auf {{count}} Geräten ein Backup starten?",
+      "title_one": "Jetzt auf {{count}} Gerät ein Backup starten?",
+      "title_other": "Jetzt auf {{count}} Geräten ein Backup starten?",
+      "message": "Breeze fordert jetzt von jedem dieser Geräte ein Backup an: {{names}}",
+      "offline": "{{count}} davon waren offline, als diese Liste gelesen wurde. Ein Backup startet nur auf einem Gerät, das online ist.",
+      "offline_one": "{{count}} davon war offline, als diese Liste gelesen wurde. Ein Backup startet nur auf einem Gerät, das online ist.",
+      "offline_other": "{{count}} davon waren offline, als diese Liste gelesen wurde. Ein Backup startet nur auf einem Gerät, das online ist.",
+      "alreadyAsked": "Nicht enthalten: {{count}} ausgewählte Geräte, die bereits zum Start aufgefordert werden.",
+      "alreadyAsked_one": "Nicht enthalten: {{count}} ausgewähltes Gerät, das bereits zum Start aufgefordert wird.",
+      "alreadyAsked_other": "Nicht enthalten: {{count}} ausgewählte Geräte, die bereits zum Start aufgefordert werden.",
+      "otherProducts": "Nicht enthalten: {{count}} ausgewählte Zeilen, die ein anderes Backup-Produkt schützt.",
+      "otherProducts_one": "Nicht enthalten: {{count}} ausgewählte Zeile, die ein anderes Backup-Produkt schützt.",
+      "otherProducts_other": "Nicht enthalten: {{count}} ausgewählte Zeilen, die ein anderes Backup-Produkt schützt.",
+      "cloudAccounts": "Nicht enthalten: {{count}} ausgewählte Cloud-Konten, die keine Geräte sind.",
+      "cloudAccounts_one": "Nicht enthalten: {{count}} ausgewähltes Cloud-Konto, das kein Gerät ist.",
+      "cloudAccounts_other": "Nicht enthalten: {{count}} ausgewählte Cloud-Konten, die keine Geräte sind.",
+      "result": "Backups: {{started}} gestartet, {{running}} laufen bereits, {{refused}} abgelehnt, {{unknown}} ungewiss.",
+      "resultEnded": "Backups: {{started}} gestartet, {{running}} laufen bereits, {{refused}} abgelehnt, {{unknown}} ungewiss, {{notSent}} nicht gesendet."
+    },
     "error": "Backup-Zustand konnte nicht geladen werden",
     "external": {
       "title": "Externe Sicherung",
@@ -2102,6 +2130,7 @@
     },
     "destination": {
       "title": "{{name}}: Die letzte Sicherung ist auf {{failing}} von {{total}} Geräten fehlgeschlagen",
+      "refusing": "Das Sicherungsziel verweigert Anfragen oder meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und schreiben darf, ob der Bucket noch existiert, sowie seine Richtlinie und Lebenszyklusregeln. Führen Sie dann den Verbindungstest aus.",
       "link": "Sicherungsprofile öffnen, um die Verbindung zu testen"
     }
   },

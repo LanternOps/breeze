@@ -637,7 +637,8 @@
           "certificate": "Le certificat du serveur de stockage n'a pas pu être vérifié.",
           "access_denied": "Le stockage a refusé la clé d'accès. Vérifiez la clé, son secret et ses droits sur le bucket.",
           "bucket_not_found": "Le bucket est introuvable. Vérifiez son nom et sa région."
-        }
+        },
+        "pathCovered": "{{path}} se trouve dans {{outer}} : ses fichiers sont donc lus et envoyés une fois pour chacun des deux chemins. Ne gardez les deux que si {{outer}} en laisse de côté."
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",
@@ -851,7 +852,10 @@
         "brandingErrorTooLong": "Utilisez au plus {{max}} caractères.",
         "brandingErrorControl": "Retirez les caractères de contrôle ou de mise en forme invisibles.",
         "brandingErrorColor": "Utilisez une couleur au format #RRGGBB, par exemple #1A3C8F.",
-        "brandingErrorContrast": "Cette couleur est difficile à lire sur l'arrière-plan d'Assist. Choisissez une couleur plus foncée ou plus claire."
+        "brandingErrorContrast": "Cette couleur est difficile à lire sur l'arrière-plan d'Assist. Choisissez une couleur plus foncée ou plus claire.",
+        "deployOffWins": "Breeze Assist est désactivé sur les appareils pour lesquels cette stratégie décide, même si une stratégie parente ou plus large le déploie. L’Assist installé par Breeze est supprimé.",
+        "messagingWithoutAssist": "Sans Breeze Assist, « Démarrer le chat » ne fonctionne pas et un message s’affiche au mieux comme une notification du système.",
+        "brandingOnlyInherits": "Seule l’image de marque s’hérite champ par champ. Tous les autres réglages de cet onglet, déploiement compris, viennent de la seule stratégie qui décide pour l’appareil."
       },
       "hardwareMonitoringTab": {
         "intro": "Interroge les outils RAID installés et les sources d’état des disques. La collecte est activée par défaut. Ajoutez séparément des moniteurs matériels pour recevoir des alertes.",
@@ -2914,6 +2918,10 @@
       "leave": "Quitter",
       "stay": "Rester",
       "latestChanged": "La version {{version}} est maintenant la plus récente",
+      "deleteVersionQuestion": "Supprimer la version {{version}}?",
+      "deleteVersionMeaning": "La version {{version}} de {{name}} est retirée de la bibliothèque avec son programme d’installation téléversé. Cette action est irréversible. Une version utilisée par un déploiement est conservée pour son historique.",
+      "versionDeleted": "La version {{version}} a été supprimée",
+      "failedToDeleteVersion": "La version n’a pas pu être supprimée",
       "failedToSetLatest": "La version la plus récente n’a pas pu être modifiée",
       "versionAdded": "La version {{version}} a été ajoutée et est maintenant la plus récente",
       "versionSaved": "La version {{version}} a été enregistrée",

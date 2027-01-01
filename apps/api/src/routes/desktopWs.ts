@@ -1733,6 +1733,13 @@ function createDesktopInputQueue(
           : 'Input is arriving faster than it can be sent to the remote device. Some of it was not delivered.',
       });
     },
+    onLateClick: () => {
+      tellViewer({
+        type: 'notice',
+        code: 'INPUT_CLICK_LATE',
+        message: 'A click waited too long to be sent to the remote device and was skipped.',
+      });
+    },
     onError: (error) => {
       console.error(`Error sending desktop input for session ${sessionId}:`, error);
       captureException(error instanceof Error ? error : new Error(String(error)));

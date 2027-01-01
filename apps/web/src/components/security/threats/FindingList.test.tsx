@@ -389,6 +389,23 @@ describe('actions', () => {
     await waitFor(() => expect(table().getByTestId(`finding-state-${BREEZE.key}`)).toHaveTextContent(/^ContainedQuarantined$/));
   });
 
+  const failure = { action: 'quarantine', at: '2026-12-02T10:00:00.000Z' } as const;
+  it('a last try that failed is said, with its action and time', async () => {
+    answers([{ ...BREEZE, lastActionFailure: failure }, { ...S1, lastActionFailure: null }]);
+    show();
+    await loaded();
+    expect(table().getByTestId(`finding-state-${BREEZE.key}`)).toHaveTextContent(`Last try failed: Quarantine, ${formatDateTime(failure.at)}`);
+    expect(table().getByTestId(`finding-state-${S1.key}`)).not.toHaveTextContent('failed');
+  });
+
+  it('an action that is under way takes the place of the try before it', async () => {
+    answers([{ ...BREEZE, lastActionFailure: failure }]);
+    parts.pending.set(BREEZE.key, 'quarantine');
+    show();
+    await loaded();
+    expect(table().getByTestId(`finding-state-${BREEZE.key}`)).toHaveTextContent(/^OpenQuarantine sent$/);
+  });
+
   it('draws both questions, once', async () => {
     show();
     await loaded();

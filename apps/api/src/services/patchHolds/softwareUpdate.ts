@@ -1,5 +1,6 @@
-import { providerPackageIdSchema, type HoldReasonCode } from '@breeze/shared';
+import { providerPackageIdSchema, type HoldOrigin, type HoldReasonCode } from '@breeze/shared';
 import { heldVersionsOf, loadHeldVersions, normalizeHeldVersion, type HeldVersion } from './resolver';
+import { holdOriginOf } from './match';
 
 /**
  * Holds on a `software_update` command (#14133, plan W3a Task 5; spec §8.4.3). The device Software
@@ -21,7 +22,7 @@ import { heldVersionsOf, loadHeldVersions, normalizeHeldVersion, type HeldVersio
 
 export type SoftwareUpdateHoldRefusal = {
   code: 'held_version';
-  held: Array<{ packageId: string; version: string; reasonCode: HoldReasonCode; expiresAt: string | null }>;
+  held: Array<{ packageId: string; version: string; reasonCode: HoldReasonCode; origin: HoldOrigin; expiresAt: string | null }>;
 };
 
 function describe(h: HeldVersion) {
@@ -29,6 +30,7 @@ function describe(h: HeldVersion) {
     packageId: h.packageId,
     version: h.version,
     reasonCode: h.reasonCode,
+    origin: holdOriginOf(h),
     expiresAt: h.expiresAt ? h.expiresAt.toISOString() : null,
   };
 }

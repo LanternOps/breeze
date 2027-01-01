@@ -637,7 +637,8 @@
           "certificate": "No se pudo verificar el certificado del servidor de almacenamiento.",
           "access_denied": "El almacenamiento rechazó la clave de acceso. Compruebe la clave, su secreto y sus permisos sobre el bucket.",
           "bucket_not_found": "No se encontró el bucket. Compruebe su nombre y su región."
-        }
+        },
+        "pathCovered": "{{path}} está dentro de {{outer}}, así que sus archivos se leen y se suben una vez por cada una de las dos rutas. Conserve ambas solo si {{outer}} deja fuera algunos de ellos."
       },
       "complianceTab": {
         "requiredSoftware": "Software requerido",
@@ -851,7 +852,10 @@
         "brandingErrorTooLong": "Usa como máximo {{max}} caracteres.",
         "brandingErrorControl": "Elimina los caracteres de control o de formato invisibles.",
         "brandingErrorColor": "Usa un color con el formato #RRGGBB, por ejemplo #1A3C8F.",
-        "brandingErrorContrast": "Este color es difícil de leer sobre el fondo de Assist. Elige un color más oscuro o más claro."
+        "brandingErrorContrast": "Este color es difícil de leer sobre el fondo de Assist. Elige un color más oscuro o más claro.",
+        "deployOffWins": "Breeze Assist queda desactivado en los dispositivos para los que decide esta política, incluso si una política principal o más amplia lo implementa. Se quita el Assist que instaló Breeze.",
+        "messagingWithoutAssist": "Sin Breeze Assist, «Iniciar chat» no funciona y un mensaje aparece, como máximo, como notificación del sistema.",
+        "brandingOnlyInherits": "Solo la marca se hereda campo por campo. Los demás ajustes de esta pestaña, incluida la implementación, vienen de la única política que decide para el dispositivo."
       },
       "hardwareMonitoringTab": {
         "intro": "Consulta las herramientas RAID instaladas y las fuentes de estado de los discos. La recopilación está activada de forma predeterminada. Agregue monitores de hardware por separado para recibir alertas.",
@@ -2914,6 +2918,10 @@
       "leave": "Salir",
       "stay": "Quedarse",
       "latestChanged": "La versión {{version}} es ahora la más reciente",
+      "deleteVersionQuestion": "¿Eliminar la versión {{version}}?",
+      "deleteVersionMeaning": "La versión {{version}} de {{name}} se quita de la biblioteca junto con su instalador cargado. Esto no se puede deshacer. Una versión que se usó en una implementación se conserva para su historial.",
+      "versionDeleted": "Se eliminó la versión {{version}}",
+      "failedToDeleteVersion": "No se pudo eliminar la versión",
       "failedToSetLatest": "No se pudo cambiar la versión más reciente",
       "versionAdded": "Se agregó la versión {{version}} y ahora es la más reciente",
       "versionSaved": "Se guardó la versión {{version}}",

@@ -1956,7 +1956,7 @@
     "addressViaMailbox": "Nenhum endereço de entrada nativo está configurado, mas os e-mails continuam chegando pela caixa de correio do Microsoft 365 conectada abaixo — esse caminho não precisa de um domínio de entrada.",
     "triageOrganization": "Organização de triagem padrão",
     "unknownSenders": "Remetentes desconhecidos",
-    "unknownDescription": "O que fazer com mensagens cujo remetente não é usuário do portal, domínio de cliente mapeado nem resposta a um chamado existente.",
+    "unknownDescription": "O que fazer com mensagens cujo remetente não é usuário do portal, domínio de cliente mapeado, contato de uma única organização nem resposta a um chamado existente.",
     "quarantine": "Colocar em quarentena para revisão",
     "default": "padrão",
     "quarantineDescription": "Mantida na fila Chamados → Revisão para conversão ou dispensa manual.",
@@ -3194,6 +3194,8 @@
       "noPatchAgent": "Nenhum agente de correções se aplica a esta organização.",
       "actRecipientsUnreachable": "As funções de notificação selecionadas não têm membros ativos, então ninguém poderia ser consultado. Escolha uma função com membros antes de ativar o modo Agir.",
       "invalidScriptIds": "Um ou mais scripts não podem ser autorizados para este agente.",
+      "unknownAllowlistEntry": "Algumas das ferramentas adicionadas não existem ou não precisam de permissão.",
+      "allowlistEntryRejected": "{{entry}}: essa ferramenta não existe, ou apenas lê e não precisa de permissão. Remova-a para salvar.",
       "toolAllowlistTooLong": "Este agente pode ter no máximo {{max}} permissões de ferramentas. Você selecionou {{selected}}. Desmarque as capacidades de que este agente não precisa.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {

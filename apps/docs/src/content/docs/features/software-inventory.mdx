@@ -219,6 +219,19 @@ When a new version is added, the parent catalog item's `latestVersion` field is 
   The `sha256` field must be exactly 64 hexadecimal characters when provided. The agent can use this checksum to verify download integrity before proceeding with installation.
 </Aside>
 
+### Deleting a Version
+
+**DELETE** `/software/catalog/:id/versions/:versionId`
+
+In the Software Library, open the package and select **Delete** in the row of the version. The version is removed together with its uploaded installer, and this cannot be undone. Like setting the latest version, it needs the permission to run actions on devices.
+
+Two versions are kept, and the request answers `409`:
+
+- **The latest version** (`VERSION_IS_LATEST`). Set another version as latest first.
+- **A version that a deployment used** (`VERSION_HAS_DEPLOYMENTS`), so the deployment history stays complete. The message names up to five of those deployments. Deployments of organizations you cannot see are only counted.
+
+The operation is audit-logged with the `software.catalog.version.delete` action.
+
 ---
 
 ## Software Deployments
@@ -661,6 +674,7 @@ All software endpoints require authentication and are scoped to `organization`, 
 | `DELETE` | `/software/catalog/:id` | Delete a catalog item and all its versions. |
 | `GET` | `/software/catalog/:id/versions` | List all versions for a catalog item, newest first. |
 | `POST` | `/software/catalog/:id/versions` | Add a new version to a catalog item. |
+| `DELETE` | `/software/catalog/:id/versions/:versionId` | Delete a version that is not the latest and that no deployment used. |
 
 ### Deployment Endpoints
 

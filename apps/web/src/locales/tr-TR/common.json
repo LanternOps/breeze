@@ -846,7 +846,7 @@
         "noneOnline": "hiçbiri çevrimiçi değil",
         "openCount": "{{count}} açık",
         "criticalCount": "{{count}} kritik",
-        "noCritical": "yok",
+        "noCritical": "kritik yok",
         "hint": "Geçiş yapmak için bir ada tıklayın · geçiş yapıp gitmek için bir sayfaya tıklayın"
       }
     },
@@ -3734,6 +3734,7 @@
     "notApplied": "{{field}}: henüz değer yok",
     "unknownField": "Bilinmeyen alan: {{field}}",
     "noValue": "Bu koşulun değeri yok",
+    "implied": "Liste bu filtreyle başlar.",
     "refused": "Burada kullanılamaz:",
     "announce": {
       "added": "Filtre eklendi: {{filter}}",
