@@ -1092,7 +1092,7 @@
         "script": "Yeni betik"
       },
       "charKeysOn": "Tek tuşlu kısayollar açık.",
-      "charKeysOff": "Tek tuşlu kısayollar kapalı. Yalnızca Ctrl/Cmd kısayolları çalışır.",
+      "charKeysOff": "Tek tuşlu kısayollar kapalı. Ctrl/Cmd kısayolları, ok tuşları, Home, End ve Enter çalışmaya devam eder.",
       "charKeysManage": "Profil ayarlarından değiştir",
       "queueTitle": "Bilet kuyruğu",
       "queueHint": "Biletler sayfasında, bir metin alanının dışında.",

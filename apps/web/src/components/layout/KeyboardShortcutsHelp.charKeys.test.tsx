@@ -28,5 +28,7 @@ describe('KeyboardShortcutsHelp character-key state (#9348)', () => {
     setPrefs({ characterKeyShortcuts: false });
     render(<KeyboardShortcutsHelp />);
     expect(screen.getByTestId('char-key-state').textContent).toMatch(/are off/i);
+    // The arrow keys, Home, End and Enter of the lists do not ask for the preference.
+    expect(screen.getByTestId('char-key-state')).toHaveTextContent('the arrow keys, Home, End and Enter still work');
   });
 });

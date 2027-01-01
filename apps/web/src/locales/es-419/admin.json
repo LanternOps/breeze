@@ -201,7 +201,7 @@
       },
       "denyDialog": {
         "title": "Denegar dispositivo",
-        "descriptionPrefix": "¿Está seguro de que desea negarlo?",
+        "descriptionPrefix": "¿Está seguro de que desea denegar",
         "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
         "cancel": "Cancelar",
         "confirm": "Denegar y desmantelar"

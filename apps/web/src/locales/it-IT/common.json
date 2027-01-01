@@ -1092,7 +1092,7 @@
         "script": "Nuovo script"
       },
       "charKeysOn": "Le scorciatoie a tasto singolo sono attive.",
-      "charKeysOff": "Le scorciatoie a tasto singolo sono disattivate. Funzionano solo le scorciatoie con Ctrl/Cmd.",
+      "charKeysOff": "Le scorciatoie a tasto singolo sono disattivate. Le scorciatoie con Ctrl/Cmd, le frecce, Home, Fine e Invio funzionano ancora.",
       "charKeysManage": "Modifica nelle impostazioni del profilo",
       "queueTitle": "Coda ticket",
       "queueHint": "Nella pagina dei ticket, fuori da un campo di testo.",
