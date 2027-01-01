@@ -304,7 +304,7 @@ export default function OrgSwitcher() {
   };
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative max-sm:static" ref={dropdownRef}>
       <button
         ref={triggerRef}
         data-testid="org-switcher-trigger"
@@ -358,7 +358,9 @@ export default function OrgSwitcher() {
         <div
           ref={panelRef}
           data-testid="org-switcher-panel"
-          className="absolute left-0 top-full z-50 mt-1 w-80 lg:w-[36rem] rounded-md border bg-popover p-2 shadow-lg"
+          // On a phone it is placed from the edge of the window (the header is `max-md:relative`),
+          // not from the trigger: 20rem from there ended outside of it.
+          className="absolute left-0 top-full z-50 mt-1 w-80 rounded-md border bg-popover p-2 shadow-lg max-sm:left-2 max-sm:-mt-2 max-sm:w-[min(20rem,calc(100vw-1rem))] lg:w-[36rem]"
         >
           {showFleetOption && (
             <>
