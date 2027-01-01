@@ -216,7 +216,7 @@ describe('SSO providers', () => {
     cleanup();
     signIn(['sso:admin'], false);
     render(<SsoProvidersPage />);
-    fireEvent.click(within((await screen.findByText('wide')).closest('tr')!).getByRole('button', { name: 'Test' }));
+    fireEvent.click(within((await screen.findByText('wide')).closest('tr')!).getByRole('button', { name: 'Test: wide' }));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/sso/providers/wide/test', { method: 'POST' }));
   });
 });

@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 const openEdit = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Edit:/ }));
   return screen.findByRole('dialog', { name: 'Edit SSO Provider' });
 };
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -98,8 +98,8 @@ describe('the lockout question', () => {
       ? new Promise((resolve) => { late = resolve; })
       : json({ data: PREFLIGHT });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit:/ })[0]!);
     fireEvent.click(await screen.findByLabelText(/Enforce SSO-only login/));
     save();
     fireEvent.click(await screen.findByTestId('enforce-lockout-ack'));
@@ -114,15 +114,15 @@ describe('the lockout question', () => {
     answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true }), row({ id: 'p-2', name: 'Second', enforceSSO: true })] });
     const answer = pending('POST /sso/providers/enforcement-preflight');
     render(<SsoProvidersPage />);
-    const [first, second] = await screen.findAllByRole('button', { name: 'Activate' });
+    const [first, second] = await screen.findAllByRole('button', { name: /^Activate:/ });
     fireEvent.click(first!);
     fireEvent.click(second!);
     expect(calls('POST /sso/providers/enforcement-preflight')).toHaveLength(1);
-    expect(second).toBeDisabled();
+    expect(second).toHaveAttribute('aria-disabled', 'true');
     await answer({ data: PREFLIGHT });
     fireEvent.click(await screen.findByTestId('enforce-lockout-ack'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(second).toBeEnabled());
+    await waitFor(() => expect(second).toHaveAttribute('aria-disabled', 'false'));
   });
 });
 
@@ -233,7 +233,7 @@ describe('a write that ends after another organization was selected', () => {
     rerender(<SsoProvidersPage />);
   };
   const startDelete = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete:/ }));
     fireEvent.click(await screen.findByTestId('sso-delete-confirm'));
     await waitFor(() => expect(calls('DELETE /sso/providers/org-p')).toHaveLength(1));
   };
@@ -276,14 +276,14 @@ describe('a write that ends after another organization was selected', () => {
     await waitFor(() => expect(calls('PATCH /sso/providers/org-2-p')).toHaveLength(1));
     await answer({ data: {} });
     expect(toasts()).toEqual([expect.stringMatching(/^success: .*Contoso New.*updated/)]);
-    expect(screen.getByTestId('provider-save')).toBeDisabled();
+    expect(screen.getByTestId('provider-save')).toHaveAttribute('aria-disabled', 'true');
     await second({ data: {} });
   });
 
   it('names the provider of a failed activation', async () => {
     const answer = pending('POST /sso/providers/org-p/status');
     const { rerender } = render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('POST /sso/providers/org-p/status')).toHaveLength(1));
     switchOrg(rerender);
     await answer({ error: 'Provider not found' }, 404);
@@ -293,7 +293,7 @@ describe('a write that ends after another organization was selected', () => {
   it('does not ask for a confirmation that cannot be given any more', async () => {
     const answer = pending('POST /sso/providers/org-p/status');
     const { rerender } = render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('POST /sso/providers/org-p/status')).toHaveLength(1));
     switchOrg(rerender);
     await answer({ error: 'x', code: 'sso_enforcement_lockout_confirmation_required', preflight: PREFLIGHT }, 409);
@@ -306,7 +306,7 @@ describe('a write that ends after another organization was selected', () => {
     await screen.findByText('Contoso Okta');
     const answer = pending('GET /sso/providers');
     answers['POST /sso/providers/org-p/status'] = () => json({ data: {} });
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('GET /sso/providers')).toHaveLength(2));
     // The selection has changed, the page has not been drawn with it yet.
     scopeRef.current = org('org-2');
