@@ -20,7 +20,7 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => ({
   resolveBackupConfigForDevice: vi.fn(),
 }));
 
-import { backupConfigs, backupJobs, configPolicyFeatureLinks, configurationPolicies, devices } from '../../db/schema';
+import { backupConfigs, backupJobs, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies, devices } from '../../db/schema';
 import { __testOnly } from '../../jobs/backupWorker';
 import { backupRoutes } from '../../routes/backup';
 import { registerBackupTools } from '../../services/aiToolsBackup';
@@ -45,10 +45,11 @@ describe('a backup job whose queue entry could not be made', () => {
     configId = (await getTestDb().insert(backupConfigs).values({ orgId, name: 'Primary', type: 'file', provider: 'local', providerConfig: {} }).returning())[0]!.id;
     const [policy] = await getTestDb().insert(configurationPolicies).values({ orgId, name: 'Backup', status: 'active' }).returning();
     const [link] = await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' }).returning();
-    const time = new Date().toISOString().slice(11, 16);
+    const schedule = { frequency: 'daily', time: new Date().toISOString().slice(11, 16) };
+    await getTestDb().insert(configPolicyBackupSettings).values({ featureLinkId: link!.id, orgId, schedule });
     const assigned = {
       deviceId, configId, featureLinkId: link!.id, selectionSpecs: null, selectionError: null, resolvedTimezone: 'UTC',
-      settings: { schedule: { frequency: 'daily', time }, backupProfileId: null, backupMode: 'file' },
+      settings: { schedule, backupProfileId: null, backupMode: 'file' },
     };
     vi.mocked(resolveAllBackupAssignedDevices).mockReset().mockResolvedValue([assigned] as never);
     vi.mocked(resolveBackupConfigForDevice).mockReset().mockResolvedValue(assigned as never);
