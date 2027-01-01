@@ -113,7 +113,9 @@ function problems(entry: PaletteEntry): string[] {
   while (above && !listedAt(above)) above = above.slice(0, above.lastIndexOf('/'));
   const owner = above ? listedAt(above) : undefined;
   if (hasGate(owner) && !hasGate(entry) && !hasGate(parent)) found.push(`${entry.href}: ${above} has a gate, the entry has none`);
-  if (route.startsWith('/admin/') && !entry.gate.platformAdminOnly && !parent?.gate.platformAdminOnly) {
+  // Approve and Deny of a quarantined device ask for devices:write, not for a platform admin.
+  const ownGate = route === '/admin/quarantined' && entry.gate.requiredPermission?.resource === 'devices' && entry.gate.requiredPermission.action === 'write';
+  if (route.startsWith('/admin/') && !ownGate && !entry.gate.platformAdminOnly && !parent?.gate.platformAdminOnly) {
     found.push(`${entry.href}: a platform admin page without that gate`);
   }
   const feature = /isFeatureVisibleForPage\('(\w+)'/.exec(page)?.[1];
@@ -145,6 +147,7 @@ describe('every address the palette can open', () => {
     ['a page behind a feature flag', { href: '/devices/compare', parent: '/devices', gate: {} }, 'behind device_compare'],
     ['a page whose area has a gate', { href: '/reports/new', gate: {} }, 'has a gate'],
     ['a platform admin page', { href: '/admin/trust-queue', gate: {} }, 'platform admin'],
+    ['the quarantined devices for everybody', { href: '/admin/quarantined', gate: { requiredPermission: { resource: 'devices', action: 'read' } } }, 'platform admin'],
     ['an old address', { href: '/alerts/rules', parent: '/alerts', gate: {} }, 'only redirects'],
   ])('is refused for %s', (_what, entry, problem) => {
     expect(problems(entry).join('\n')).toContain(problem);
