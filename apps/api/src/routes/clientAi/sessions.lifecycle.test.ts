@@ -110,7 +110,9 @@ function selectChain(rows: unknown[]) {
   const limit = vi.fn(() => Promise.resolve(rows));
   const orderBy = vi.fn(() => ({ limit }));
   const where = vi.fn(() => ({ limit, orderBy }));
-  return { from: vi.fn(() => ({ where })) };
+  // The stored outcomes of the tool rows (toolStatus.ts) are read through a join.
+  const innerJoin = vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) }));
+  return { from: vi.fn(() => ({ where, innerJoin })) };
 }
 
 function buildApp() {
@@ -284,6 +286,40 @@ describe('GET /client-ai/sessions/:id', () => {
     res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
     expect((await res.json()).writeApproval).toBe('allow_auto');
   });
+});
+
+describe('GET /client-ai/sessions/:id — is an answer being made', () => {
+  /** The signal every API copy shares: this session holds an unsettled reservation. */
+  function storedTurn(unsettled: boolean) {
+    let call = 0;
+    dbSelectMock.mockImplementation(() => selectChain(
+      [[SESSION_ROW], unsettled ? [] : [{ id: SESSION_ID }], []][Math.min(call++, 2)]!,
+    ));
+  }
+  const running = async () =>
+    (await (await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED })).json()).running;
+
+  it('true when this copy holds the turn, without asking the database', async () => {
+    managerMock.get.mockReturnValue({ state: 'processing' });
+    dbSelectMock.mockImplementation(() => selectChain([SESSION_ROW]));
+    expect(await running()).toBe(true);
+    // session, messages, outcomes
+    expect(dbSelectMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([[undefined], [{ state: 'idle' }], [{ state: 'initializing' }]])(
+    'false when no turn is held here (%o) and none is unsettled anywhere', async (live) => {
+      managerMock.get.mockReturnValue(live);
+      storedTurn(false);
+      expect(await running()).toBe(false);
+    });
+
+  it.each([[undefined], [{ state: 'idle' }]])(
+    'null, never false, when a turn may run elsewhere (%o)', async (live) => {
+      managerMock.get.mockReturnValue(live);
+      storedTurn(true);
+      expect(await running()).toBeNull();
+    });
 });
 
 describe('POST /client-ai/sessions/:id/close', () => {

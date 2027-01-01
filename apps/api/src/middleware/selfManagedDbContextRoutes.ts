@@ -829,7 +829,8 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // runs its read phase and its dispatch phase in two short contexts and does
   // the settle wait — and the AI budget reservation, which opens its own system
   // transaction — between them, with no context held. clientAiAuth and
-  // helperAuth consult this registry too; only the send POST opts out.
+  // helperAuth consult this registry too; of the sibling routes only the attach
+  // stream and the add-in's Stop (both below) opt out as well.
   { method: 'POST', pattern: /^\/api\/v1\/ai\/sessions\/[^/]+\/messages\/?$/ },
   // #9427 — the AI chat attach stream stays open for a whole turn. It reads the
   // owner-bound session in one short withAuthDbAccessContext before streaming
@@ -839,6 +840,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/ai\/script-builder\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/client-ai\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/helper\/chat\/sessions\/[^/]+\/messages\/?$/ },
+  // AI for Office: Stop waits (bounded, INTERRUPT_WAIT_MS) for the assistant to
+  // confirm. It reads the session in one short context and does everything after
+  // that, the wait included, with no context held.
+  { method: 'POST', pattern: /^\/api\/v1\/client-ai\/sessions\/[^/]+\/stop\/?$/ },
   // Assist thread and console presence release their scoped connection before contacting Redis.
   { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
   { method: 'HEAD', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },

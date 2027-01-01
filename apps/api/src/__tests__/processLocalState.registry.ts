@@ -810,6 +810,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/routes/backup/store.ts#verificationOrgById': { kind: 'cluster-shared', store: 'Postgres (backup verification and recovery readiness rows)', reason: 'org tag of the in-memory twin written beside each Postgres row; the twin is read only for non-UUID seed orgs or when the Postgres read fails, so a process shows only its own records in that degraded path' },
   'apps/api/src/routes/backup/verificationScheduled.ts#reportedIntegrityFailures': LOG_DEDUPE,
   'apps/api/src/routes/billingProfiles.ts#labelOnlyWorkTypeReads': { kind: 'per-process-ok', reason: 'per-request WeakSet keyed by the request Context; garbage collected with the request' },
+  'apps/api/src/routes/clientAi/sessionTurn.ts#stops': aiPinned('WeakMap keyed by the in-memory ActiveSession object, which exists only on the process that owns that AI session'),
   'apps/api/src/routes/clientAi/sessions.ts#setInterval@<module>': { kind: 'per-process-ok', reason: 'SSE keepalive ping for one subscribed client stream on this process; cleared on abort' },
   'apps/api/src/routes/desktopWs.ts#activeDesktopSessions': { kind: 'owner-routed', wave: 'W3a2', reason: 'live desktop viewer sockets exist only on the process that accepted the viewer connection' },
   'apps/api/src/routes/desktopWs.ts#desktopFrameCallbacks': { kind: 'owner-routed', wave: 'W3a2', reason: 'frame callbacks deliver agent frames to a viewer socket held by this process' },
