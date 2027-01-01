@@ -23,27 +23,32 @@ export async function saveTopologyLayout(ctx: TopologyRequestContext, view: Topo
     if (!ids.length) return { siteId: ctx.scope.siteId, view, layoutRevision: layout.revision.toString(), positions: [] };
     const [updated] = await db.update(topologyLayouts).set({ revision: sql`${topologyLayouts.revision}+1`, updatedAt: new Date() }).where(and(scopedWrite(ctx.scope, topologyLayouts), eq(topologyLayouts.id, layout.id), eq(topologyLayouts.revision, BigInt(patch.expectedRevision)))).returning();
     if (!updated) throw new TopologyWriteError('topology_revision_conflict', 409, 'Topology layout changed');
-    const accepted: LayoutWriteResult['positions'] = [];
-    for (const p of patch.positions) {
-      const [saved] = await db.insert(topologyNodePositions).values({ ...ctx.scope, layoutId: layout.id, ...p, positionSource: 'user', revision: 1n, updatedBy: ctx.auth.user.id })
-        .onConflictDoUpdate({ target: [topologyNodePositions.layoutId, topologyNodePositions.nodeId], set: { x: p.x, y: p.y, pinned: p.pinned, positionSource: 'user', revision: sql`${topologyNodePositions.revision}+1`, updatedBy: ctx.auth.user.id, deletedAt: null, updatedAt: new Date() } }).returning();
-      if (!saved) throw missingTopologyEntity();
-      accepted.push({ nodeId: p.nodeId, x: p.x, y: p.y, pinned: p.pinned, source: 'user', rowRevision: saved.revision.toString() });
-      // The legacy canvas has one coordinate set. It is Overview only; other
-      // views cannot overwrite its arrangement during rollback.
-      if (view === 'overview') {
-        const bindings = await db.select().from(topologyNodeBindings).where(and(scopedWrite(ctx.scope, topologyNodeBindings), eq(topologyNodeBindings.nodeId, p.nodeId)));
-        for (const binding of bindings) {
-          const nodeId = binding.manualNodeId ?? binding.discoveredAssetId;
-          if (!nodeId) continue;
-          const nodeType = binding.manualNodeId ? 'manual_node' : 'discovered_asset';
-          await lockLegacyTopologySourceRows(ctx.scope, 'topology_layout', and(eq(topologyLayout.nodeType, nodeType), eq(topologyLayout.nodeId, nodeId))!);
-          await db.insert(topologyLayout).values({ ...ctx.scope, nodeType, nodeId, x: p.x, y: p.y, pinned: p.pinned, updatedBy: ctx.auth.user.id })
-            .onConflictDoUpdate({ target: [topologyLayout.siteId, topologyLayout.nodeType, topologyLayout.nodeId], set: { x: p.x, y: p.y, pinned: p.pinned, updatedBy: ctx.auth.user.id, updatedAt: new Date() } });
-        }
+    // Postgres returns lowercase UUIDs; the request may not use them.
+    const order = new Map(ids.map((id, index) => [id.toLowerCase(), index]));
+    const inRequestOrder = <T extends { nodeId: string }>(rows: T[]) => rows.sort((a, b) => order.get(a.nodeId)! - order.get(b.nodeId)!);
+    const saved = inRequestOrder(await db.insert(topologyNodePositions).values(patch.positions.map(p => ({ ...ctx.scope, layoutId: layout.id, ...p, positionSource: 'user' as const, revision: 1n, updatedBy: ctx.auth.user.id })))
+      .onConflictDoUpdate({ target: [topologyNodePositions.layoutId, topologyNodePositions.nodeId], set: { x: sql`excluded.x`, y: sql`excluded.y`, pinned: sql`excluded.pinned`, positionSource: 'user', revision: sql`${topologyNodePositions.revision}+1`, updatedBy: ctx.auth.user.id, deletedAt: null, updatedAt: new Date() } })
+      .returning({ nodeId: topologyNodePositions.nodeId, revision: topologyNodePositions.revision }));
+    if (saved.length !== ids.length) throw missingTopologyEntity();
+    // The legacy canvas has one coordinate set. It is Overview only; other
+    // views cannot overwrite its arrangement during rollback.
+    if (view === 'overview') {
+      const bindings = await db.select().from(topologyNodeBindings).where(and(scopedWrite(ctx.scope, topologyNodeBindings), inArray(topologyNodeBindings.nodeId, ids)));
+      // A source row binds to one node only (unique indexes), so no legacy row
+      // repeats in the upsert. Row order is the capture trigger's event order.
+      const legacy = inRequestOrder(bindings).flatMap(binding => {
+        const nodeId = binding.manualNodeId ?? binding.discoveredAssetId;
+        if (!nodeId) return [];
+        const { x, y, pinned } = patch.positions[order.get(binding.nodeId)!]!;
+        return [{ ...ctx.scope, nodeType: binding.manualNodeId ? 'manual_node' : 'discovered_asset', nodeId, x, y, pinned, updatedBy: ctx.auth.user.id }];
+      });
+      if (legacy.length) {
+        await lockLegacyTopologySourceRows(ctx.scope, 'topology_layout', inArray(topologyLayout.nodeId, legacy.map(row => row.nodeId)));
+        await db.insert(topologyLayout).values(legacy)
+          .onConflictDoUpdate({ target: [topologyLayout.siteId, topologyLayout.nodeType, topologyLayout.nodeId], set: { x: sql`excluded.x`, y: sql`excluded.y`, pinned: sql`excluded.pinned`, updatedBy: ctx.auth.user.id, updatedAt: new Date() } });
       }
     }
     await auditTopologyWrite(ctx, 'layout.saved', layout.id, { view, revision: updated.revision.toString(), nodeIds: ids });
-    return { siteId: ctx.scope.siteId, view, layoutRevision: updated.revision.toString(), positions: accepted };
+    return { siteId: ctx.scope.siteId, view, layoutRevision: updated.revision.toString(), positions: patch.positions.map((p, index) => ({ ...p, source: 'user', rowRevision: saved[index]!.revision.toString() })) };
   });
 }
