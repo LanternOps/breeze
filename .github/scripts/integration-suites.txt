@@ -566,6 +566,7 @@ suite ticket sources apps/api/src/services/portal/reportsSelfService.ts
 suite ticket sources apps/api/src/services/reportGenerationService.ts
 suite ticket sources apps/api/src/services/reportScope.ts
 suite ticket sources apps/api/src/services/orgLinkAccess.ts
+suite ticket sources apps/api/src/services/portalAccessPolicy.ts
 
 # ── topology ──
 suite topology tests apps/api/src/__tests__/integration/topology[!a-z0-9]*
