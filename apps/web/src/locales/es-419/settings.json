@@ -3965,6 +3965,38 @@
         "empty": "No hay borradores de IA ni aprobaciones de tickets en este período.",
         "truncated": "Se muestran las 100 filas con más actividad.",
         "unknownOrganization": "Organización desconocida"
+      },
+      "spend": {
+        "title": "En qué se gastó",
+        "scope": "Solo ejecuciones de agentes. Las conversaciones con Breeze AI y las herramientas de scripts no están en esta cifra.",
+        "usageLink": "Ver todo el uso de IA",
+        "error": "No se pudo cargar el desglose del gasto",
+        "empty": "Ningún agente se ejecutó en este período.",
+        "columns": {
+          "work": "Tipo de trabajo",
+          "runs": "Ejecuciones",
+          "cost": "Costo",
+          "share": "Parte del gasto"
+        },
+        "work": {
+          "assessment": "Evaluaciones de Wisp",
+          "alertInvestigation": "Investigaciones de alertas",
+          "full": "Otras investigaciones",
+          "verdict": "Veredictos de alertas",
+          "patch": "Planificación de parches",
+          "analysis": "Análisis de datos",
+          "fixResearch": "Búsqueda de soluciones",
+          "deviceTroubleshooting": "Diagnóstico de dispositivos"
+        },
+        "wispHeading": "Qué produjeron las evaluaciones de Wisp",
+        "concernsRaised": "Asuntos señalados",
+        "nudgesSent": "Avisos enviados",
+        "noResult": "Evaluaciones que no registraron nada",
+        "noResultValue": "{{none}} de {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Omitidas sin costo porque nada había cambiado",
+        "wispControl": "Puede pausar Wisp o reducir su presupuesto diario en su propia página.",
+        "wispLink": "Abrir Wisp",
+        "pdfRow": "Gasto en LLM: {{work}} (ejecuciones: {{runs}})"
       }
     },
     "wispTrust": {

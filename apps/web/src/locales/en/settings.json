@@ -3965,6 +3965,38 @@
         "empty": "No AI drafts or ticket approvals in this period.",
         "truncated": "Showing the 100 busiest rows.",
         "unknownOrganization": "Unknown organization"
+      },
+      "spend": {
+        "title": "Where the spend went",
+        "scope": "Agent runs only. Breeze AI conversations and the script tools are not in this figure.",
+        "usageLink": "See all AI usage",
+        "error": "The spend breakdown could not be loaded",
+        "empty": "No agent ran in this period.",
+        "columns": {
+          "work": "Kind of work",
+          "runs": "Runs",
+          "cost": "Cost",
+          "share": "Share of spend"
+        },
+        "work": {
+          "assessment": "Wisp assessments",
+          "alertInvestigation": "Alert investigations",
+          "full": "Other investigations",
+          "verdict": "Alert verdicts",
+          "patch": "Patch planning",
+          "analysis": "Data analysis",
+          "fixResearch": "Fix research",
+          "deviceTroubleshooting": "Device troubleshooting"
+        },
+        "wispHeading": "What the Wisp assessments led to",
+        "concernsRaised": "Concerns raised",
+        "nudgesSent": "Nudges sent",
+        "noResult": "Assessments that recorded nothing",
+        "noResultValue": "{{none}} of {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Skipped at no cost, nothing had changed",
+        "wispControl": "You can pause Wisp or lower its daily budget on its own page.",
+        "wispLink": "Open Wisp",
+        "pdfRow": "LLM spend: {{work}} (runs: {{runs}})"
       }
     },
     "wispTrust": {

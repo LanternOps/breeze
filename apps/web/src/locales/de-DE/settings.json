@@ -3965,6 +3965,38 @@
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
         "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",
         "unknownOrganization": "Unbekannte Organisation"
+      },
+      "spend": {
+        "title": "Wofür das Geld ausgegeben wurde",
+        "scope": "Nur Agentenläufe. Unterhaltungen mit Breeze AI und die Skript-Werkzeuge sind in diesem Betrag nicht enthalten.",
+        "usageLink": "Gesamte KI-Nutzung ansehen",
+        "error": "Die Aufschlüsselung der Ausgaben konnte nicht geladen werden",
+        "empty": "In diesem Zeitraum lief kein Agent.",
+        "columns": {
+          "work": "Art der Arbeit",
+          "runs": "Läufe",
+          "cost": "Kosten",
+          "share": "Anteil an den Ausgaben"
+        },
+        "work": {
+          "assessment": "Wisp-Prüfungen",
+          "alertInvestigation": "Alarmuntersuchungen",
+          "full": "Andere Untersuchungen",
+          "verdict": "Alarmbewertungen",
+          "patch": "Patch-Planung",
+          "analysis": "Datenanalyse",
+          "fixResearch": "Recherche zu Lösungen",
+          "deviceTroubleshooting": "Gerätefehlersuche"
+        },
+        "wispHeading": "Was die Wisp-Prüfungen ergeben haben",
+        "concernsRaised": "Gemeldete Anliegen",
+        "nudgesSent": "Gesendete Hinweise",
+        "noResult": "Prüfungen ohne Ergebnis",
+        "noResultValue": "{{none}} von {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ohne Kosten übersprungen, da sich nichts geändert hatte",
+        "wispControl": "Auf der Wisp-Seite können Sie Wisp pausieren oder das Tagesbudget senken.",
+        "wispLink": "Wisp öffnen",
+        "pdfRow": "LLM-Ausgaben: {{work}} (Läufe: {{runs}})"
       }
     },
     "wispTrust": {
