@@ -368,6 +368,23 @@ describe('C2CConnectionWizard: what is chosen or open is said, not only coloured
     await user.click(provider(/Google/));
     await user.click(screen.getByRole('button', { name: /Next/ }));
     expect(currentStep()).toEqual(['2Credentials']);
+    // The check of a finished step is a picture: its number is still said.
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('1Provider');
+  });
+
+  it.each([
+    ['with the own credentials', false, 'Select what to back up.'],
+    ['with Grant Access', true, 'Select what to back up'],
+  ])('puts what is backed up in a group with a name, %s', async (_name, platform, name) => {
+    const user = await open(platform);
+    await user.click(provider(/Microsoft/));
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    if (!platform) {
+      await user.type(screen.getByLabelText('Client ID'), 'app');
+      await user.type(screen.getByLabelText('Client Secret'), 'secret');
+      await user.click(screen.getByRole('button', { name: /Next/ }));
+    }
+    expect(within(screen.getByRole('group', { name })).getAllByRole('checkbox')).toHaveLength(4);
   });
 
   it('says whether the way with an own app registration is unfolded', async () => {

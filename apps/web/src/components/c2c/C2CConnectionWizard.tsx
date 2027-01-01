@@ -299,7 +299,12 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                         : 'bg-muted text-muted-foreground'
                   )}
                 >
-                  {step > stepNum ? <CheckCircle2 className="h-3.5 w-3.5" /> : stepNum}
+                  {step > stepNum ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="sr-only">{stepNum}</span>
+                    </>
+                  ) : stepNum}
                 </div>
                 <span className={cn('text-xs', step === stepNum ? 'font-medium' : 'text-muted-foreground')}>
                   {label}
@@ -372,8 +377,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 />
               </div>
 
-              <div className="space-y-2">
-                <p className="text-sm font-medium">{t('longTail.c2c.C2CConnectionWizard.selectBackupScope')}</p>
+              <div role="group" aria-labelledby="c2c-wizard-scope-label" className="space-y-2">
+                <p id="c2c-wizard-scope-label" className="text-sm font-medium">{t('longTail.c2c.C2CConnectionWizard.selectBackupScope')}</p>
                 {provider && SCOPES[provider].map((scope) => (
                   <label
                     key={scope}
@@ -499,8 +504,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
           {/* Step 3: Manual mode — Scope selection */}
           {step === 3 && !isPlatformMode && provider && (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">{t('longTail.c2c.C2CConnectionWizard.selectBackupScopeSentence')}</p>
-              <div className="space-y-2">
+              <p id="c2c-wizard-scope-label" className="text-sm text-muted-foreground">{t('longTail.c2c.C2CConnectionWizard.selectBackupScopeSentence')}</p>
+              <div role="group" aria-labelledby="c2c-wizard-scope-label" className="space-y-2">
                 {SCOPES[provider].map((scope) => (
                   <label
                     key={scope}

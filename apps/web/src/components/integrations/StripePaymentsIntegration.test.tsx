@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -190,7 +191,7 @@ describe('StripePaymentsIntegration: the field for the key has a label (#14905)'
     render(<StripePaymentsIntegration />);
     const field = await screen.findByTestId('stripe-key-input');
     expect(screen.getByLabelText('Stripe key')).toBe(field);
-    fireEvent.click(screen.getByText('Stripe key'));
-    expect(field).toHaveAttribute('type', 'password');
+    await userEvent.setup().click(screen.getByText('Stripe key'));
+    expect(document.activeElement).toBe(field);
   });
 });

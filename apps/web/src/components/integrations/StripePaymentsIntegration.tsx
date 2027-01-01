@@ -380,7 +380,7 @@ export default function StripePaymentsIntegration() {
             {connectionActions}
           </div>
         ) : (
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <form
               className="flex flex-wrap items-center gap-3"
               aria-describedby={state.status === "reconnect_required" ? "stripe-connect-reconnect-required" : undefined}
