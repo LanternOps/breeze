@@ -816,7 +816,8 @@ function RunItem({
       {confirmingCancel && (
         <ConfirmDialog
           open={true}
-          onClose={() => setConfirmingCancel(false)}
+          // What could not be stopped is told in this window only: it stays until the answer is there.
+          onClose={() => { if (!cancelling) setConfirmingCancel(false); }}
           onConfirm={() => void handleConfirmCancelRun()}
           title={t('automationRunHistory.actions.confirmCancelRunTitle')}
           message={t('automationRunHistory.actions.confirmCancelRunMessage')}
