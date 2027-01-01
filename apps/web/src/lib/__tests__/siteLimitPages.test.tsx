@@ -341,6 +341,8 @@ describe('the limit becomes known after something was opened', () => {
     // Another answer, as after a new sign-in: what was open before stays closed.
     act(() => runLogoutHooks());
     await waitFor(() => expect(notices()).toHaveLength(0));
+    // A form that reads something first comes up later.
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
     expect(isOpen(testId)).toBe(false);
   });
 
