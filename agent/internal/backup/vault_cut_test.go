@@ -82,7 +82,7 @@ func readObject(t *testing.T, store *providers.LocalProvider, key string) string
 func keyOf(t *testing.T, snap *Snapshot, name string) string {
 	t.Helper()
 	for _, f := range snap.Files {
-		if path.Base(f.SourcePath) == name {
+		if filepath.Base(f.SourcePath) == name {
 			return f.BackupPath
 		}
 	}
