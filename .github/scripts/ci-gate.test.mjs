@@ -491,6 +491,20 @@ const contextOf = (f, over = {}) => ({
   flags: f.flags, mobile: f.mobile, event: 'merge_group', thinSkip: f.thin_skip ?? [],
   aggregator: gate.extractAggregator(snapshot(f.base_ci)), headCi: applyHeadEdit(snapshot(f.head_ci), f.head_ci_edit), ...over });
 const judgeIo = gate.createGateIO({ cwd: REPO_ROOT, env: { PATH: process.env.PATH } });
+// The aggregator reads only its script and environment, and the replays judge the
+// same few hundred pairs some 20,000 times: run each pair once.
+const judged = new Map();
+const { runIsolated: runChild } = judgeIo;
+judgeIo.runIsolated = (command, args, options) => {
+  if (!args.includes('-c')) return runChild(command, args, options);
+  const key = JSON.stringify([command, args, options.childEnv]);
+  if (!judged.has(key)) {
+    try { judged.set(key, { stdout: runChild(command, args, options) }); } catch (error) { judged.set(key, { error }); }
+  }
+  const { stdout, error } = judged.get(key);
+  if (error) throw error;
+  return stdout;
+};
 const judge = (f, jobs = f.jobs, over = {}) => gate.judge(judgeIo, contextOf(f, over), jobs);
 const setJobs = (jobs, pattern, conclusion) => jobs.map(job => pattern.test(job.name) ? { ...job, conclusion } : job);
 

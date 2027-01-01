@@ -163,6 +163,8 @@ export const CommandTypes = {
   // #8729: immediate reboot that force-closes running apps (/f on Windows).
   // Queued only by POST /devices/:id/force-reboot (step-up, interactive session).
   FORCE_REBOOT: 'force_reboot',
+  // Stops a restart booked on the device (#12848: POST /devices/:id/cancel-restart).
+  CANCEL_REBOOT: 'cancel_reboot',
   // Vendor updates (#11065): runs the hardware vendor's own update tool. Queued
   // only through services/oemUpdates/dispatch.ts (oemUpdateExposure.contract.test.ts).
   OEM_UPDATE_RUN: 'oem_update_run',

@@ -99,7 +99,9 @@ const inheritedFeatureResponse = {
 // The tab reads JWT scope to decide which policy names link (#12306); these
 // cases do not exercise links, so the scope stays unresolved.
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(),
+ 
   fetchWithAuth: vi.fn(async (url: string) => {
     const body = url.includes('dev-5')
       ? inheritedFeatureResponse

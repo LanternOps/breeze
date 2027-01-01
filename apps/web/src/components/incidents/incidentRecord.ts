@@ -1,7 +1,8 @@
 import type { TFunction } from 'i18next';
+import type { IncidentFindingLink } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
-import type { IncidentSeverity, IncidentStatus } from '@/lib/incidents';
+import type { CreateIncidentInput, IncidentSeverity, IncidentStatus } from '@/lib/incidents';
 
 export interface Incident {
   id: string;
@@ -19,6 +20,9 @@ export interface Incident {
   closedAt: string | null;
   /** Device ids only; the answer does not carry their names. */
   affectedDevices?: string[];
+  /** The finding it was promoted from: which provider's, and the id by which that one is known. */
+  sourceType?: CreateIncidentInput['sourceType'] | null;
+  sourceRef?: string | null;
 }
 
 export interface TimelineEntry {
@@ -56,6 +60,11 @@ export interface IncidentRecord {
   timeline: TimelineEntry[];
   actions: ActionEntry[];
   evidence: EvidenceEntry[];
+  /**
+   * The finding it was promoted from. Null when there is none, when it is gone or
+   * when the viewer may not see it; absent from a server that does not say.
+   */
+  finding?: IncidentFindingLink | null;
 }
 
 export type T = TFunction<'common'>;

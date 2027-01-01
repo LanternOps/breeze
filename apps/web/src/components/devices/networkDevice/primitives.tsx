@@ -3,7 +3,7 @@
 // so section modules don't each redefine the same two-line wrapper.
 
 import type { ReactNode, RefObject } from 'react';
-import { useTranslation } from 'react-i18next';
+import { MissingValue } from '../../shared/states/MissingValue';
 import { isBlank } from './format';
 
 export function Section({
@@ -31,10 +31,9 @@ export function Section({
   );
 }
 
-/** Announce missing values instead of reading or skipping a bare dash. */
+/** A fact the scan or the poller could have sent, and did not. */
 export function UnknownValue() {
-  const { t } = useTranslation('common');
-  return <span aria-label={t('states.unknown')}>—</span>;
+  return <MissingValue reason="notReported" />;
 }
 
 export function Field({ label, value }: { label: string; value: ReactNode }) {

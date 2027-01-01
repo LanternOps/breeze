@@ -47,9 +47,11 @@ async function openDeleteDialog() {
   render(<AutomationsPage />);
   await screen.findByText('Nightly cleanup');
   fireEvent.click(screen.getByTestId('automation-menu-automation-1'));
+  // As in a browser: the press takes the focus to the item, which then goes with its menu.
+  screen.getByTestId('automation-delete-automation-1').focus();
   fireEvent.click(screen.getByTestId('automation-delete-automation-1'));
-  const heading = await screen.findByRole('heading', { name: 'Delete job' });
-  const dialog = heading.parentElement as HTMLElement;
+  await screen.findByRole('heading', { name: 'Delete job' });
+  const dialog = screen.getByRole('dialog', { name: 'Delete job' });
   return within(dialog).getByRole('button', { name: 'Delete' });
 }
 
@@ -94,6 +96,32 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
     );
     expect(screen.getByRole('heading', { name: 'Delete job' })).toBeInTheDocument();
     expect(listFetches()).toBe(1);
+  });
+
+  it('names the job; Escape deletes nothing and gives the focus back', async () => {
+    routeFetch({ status: 200, payload: { success: true } });
+    const confirm = await openDeleteDialog();
+    expect(screen.getByRole('dialog', { name: 'Delete job' })).toHaveTextContent('Delete “Nightly cleanup”? This action cannot be undone.');
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    fireEvent.keyDown(confirm, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('automation-menu-automation-1')).toHaveFocus();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  });
+
+  it('stays open, and sends once, while the job is being deleted', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'DELETE'
+      ? new Promise<Response>((done) => { answer = done; })
+      : jsonResponse({ data: [AUTOMATION] })));
+    const confirm = await openDeleteDialog();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Delete job' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
+    await act(async () => answer(jsonResponse({ success: true })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('delete success: refetches and closes the modal', async () => {
@@ -149,6 +177,15 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/automations/runs/run-7'));
       expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/automations/runs/run-6');
       expect(await screen.findByText('Device Results')).toBeInTheDocument();
+    });
+
+    it('no device to run on: says so, and links to the skipped run (#14024)', async () => {
+      const toast = await runNow(() => jsonResponse({ run: { ...RUN, status: 'skipped', devicesTargeted: 0 } }));
+      expect(toast).toMatchObject({
+        type: 'warning',
+        message: '“Nightly cleanup” ran on no device: its target has none right now.',
+        action: { label: 'View run' },
+      });
     });
 
     it.each(['started', 'no answer'])('its link still works from another page (%s)', async (outcome) => {

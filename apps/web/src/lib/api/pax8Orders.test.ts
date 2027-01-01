@@ -4,7 +4,9 @@ import {
   addPax8OrderLine,
   type AddPax8OrderLineRequest,
   listPax8Orders,
+  listPax8Products,
   readData,
+  readListPage,
   updatePax8OrderLine,
   type UpdatePax8OrderLineRequest,
 } from './pax8Orders';
@@ -26,8 +28,23 @@ describe('Pax8 ordering API client', () => {
   });
   it('scopes the order list to the selected organization', () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response());
-    void listPax8Orders('org/one');
-    expect(fetchWithAuth).toHaveBeenCalledWith('/pax8/orders?orgId=org%2Fone');
+    void listPax8Orders('org/one', 3);
+    expect(fetchWithAuth).toHaveBeenCalledWith('/pax8/orders?orgId=org%2Fone&limit=50&page=3');
+  });
+
+  it('sends the product search as it is typed, and named products as one parameter', () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response());
+    void listPax8Products({ search: '50% & more', page: 2, limit: 50 });
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/pax8/products?search=50%25+%26+more&page=2&limit=50');
+    void listPax8Products({ productIds: ['a', 'b'], limit: 100 });
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/pax8/products?productIds=a%2Cb&limit=100');
+  });
+
+  it('does not take a page without its total for a whole list', async () => {
+    const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    await expect(readListPage(answer({ data: [1], pagination: { total: 9 } }), 'x')).resolves.toEqual({ rows: [1], total: 9 });
+    await expect(readListPage(answer({ data: [1] }), 'Malformed')).rejects.toThrow('Malformed');
+    await expect(readListPage(answer({ error: 'boom' }, 500), 'x')).rejects.toThrow('boom');
   });
 
   it('sends only the staged-line editable fields through PATCH', () => {

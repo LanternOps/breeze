@@ -337,3 +337,23 @@ describe('on a page with a filter wider than its devices (Alerts, #14888)', () =
     expect(save).toHaveAttribute('title', 'Leaves the rest out');
   });
 });
+
+describe('on a page with a filter of its own (#15696)', () => {
+  const siteRule = { label: 'Site: Main', filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: 's-1' }] } as FilterConditionGroup };
+  const save = async () => {
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    return screen.findByTestId('device-group-menu-save-as-group');
+  };
+
+  it('offers Save as group for the page\'s filter alone', async () => {
+    render(<DeviceGroupMenu value={null} pageRule={siteRule} onApply={vi.fn()} onSaveAsGroup={vi.fn()} />);
+    expect(await save()).toBeEnabled();
+  });
+
+  it('says why a page\'s filter cannot be saved, not to build a filter first', async () => {
+    render(<DeviceGroupMenu value={null} pageRule={{ label: 'Members', filter: null }} ruleBlockedReason="Members cannot be saved" onApply={vi.fn()} onSaveAsGroup={vi.fn()} />);
+    const button = await save();
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'Members cannot be saved');
+  });
+});

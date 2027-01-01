@@ -67,7 +67,8 @@ async function dispatchNotice(c: RenewalCandidate, kind: 'advance' | 'renewed', 
     await sendInAppNotification({
       alertId: `contract-renewal-${c.id}-${endDate}-${kind}`,
       alertName: kind === 'advance' ? 'Contract renewal upcoming' : 'Contract renewed',
-      severity: 'info', message: summary, orgId: c.orgId, link: `/contracts/${c.id}`
+      severity: 'info', message: summary, orgId: c.orgId, link: `/contracts/${c.id}`,
+      notAboutAlert: true,
     });
 
     const emailService = getEmailService();

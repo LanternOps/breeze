@@ -461,9 +461,9 @@ Rollback is the reverse: stop, `mv data/postgres data/postgres-18-failed`, `mv d
 
 #### Download a fresh Compose file
 
-`guided-setup.sh --download` replaces the local-storage `docker-compose.yml` with the one of the release, which uses Docker volumes. So does a `yes` to its question about fresh files. Choose local storage again in the same run. With `-y` there is no question, and the script takes Docker volumes unless you set `BREEZE_SETUP_STORAGE_MODE=local` for that run.
+`guided-setup.sh --download` replaces the local-storage `docker-compose.yml` with the one of the release, which uses Docker volumes. So does a `yes` to its question about fresh files. Choose local storage again in the same run. With `-y` there is no question, and the script keeps the storage that the install has.
 
-If you forget this and `.env` sets `COMPOSE_FILE`, the script stops before it starts anything, and puts the old files back. Without `COMPOSE_FILE` it does not notice: Postgres starts on the Docker volume, and Breeze does not show your data. The data is still in `./data/postgres`. Run the script again and choose local storage.
+If you choose Docker volumes by mistake, the script stops before it starts anything and puts the old files back, as long as the container `breeze-postgres` still exists: it compares where that container has its data. Scripts of Breeze 0.134 and older do not do this without `COMPOSE_FILE` in `.env`, and take Docker volumes with `-y`. Postgres then starts on an empty volume, and Breeze does not show your data. The data is still in `./data/postgres`. Run the script again and choose local storage.
 
 ### Managed Postgres
 
@@ -539,6 +539,15 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
+### Unreleased: index for automatic disk scans
+
+The server upgrade adds one index to `device_commands`, in `2027-03-05-110000-device-commands-filesystem-scan-idx.sql`:
+
+| Change | Required action |
+|---|---|
+| The index is built with `CREATE INDEX CONCURRENTLY`. Command inserts and updates continue, but the build waits for transactions that are already open, and the new API does not start until it has finished. | Do not upgrade while a `pg_dump` or another long transaction is running. |
+| If the build is interrupted, the next start stops with `idx_device_commands_filesystem_scan build left an INVALID index`. | Run `DROP INDEX CONCURRENTLY public.idx_device_commands_filesystem_scan;`, then start the API again. |
+
 ### Unreleased: `guided-setup.sh` and the boot service read `COMPOSE_FILE`
 
 The script changes apply as soon as you fetch the current `guided-setup.sh` from `main`, also on v0.134.0. The monitoring files in the last row come with the release after v0.134.0.
@@ -550,6 +559,15 @@ The script changes apply as soon as you fetch the current `guided-setup.sh` from
 | With `COMPOSE_FILE` set, the script stops before it starts anything if Postgres would change its volume or folder. The boot service does not start Breeze with `docker-compose.yml` alone if the list keeps the database somewhere else. | Nothing, unless you see one of the messages in [Environment Variables](/deploy/environment/#how-guided-setupsh-uses-compose_file). |
 | In `.env`, a comment after a closing quote (`KEY="value" # comment`) now ends the value for `guided-setup.sh`, as it did for Compose. | Nothing. |
 | New optional file `deploy/docker-compose.multi-api.monitoring.yml`, and a change in `monitoring/prometheus.yml` that goes with it. | Only for the monitoring stack with several API containers; see [Scaling](/deploy/scaling/#monitoring-several-api-containers). |
+
+### Unreleased: network asset tables join the row-security policy pass
+
+| Change | Required action |
+|---|---|
+| The start-up pass over the row-security policies also converts the discovered asset, SNMP device, network monitor, discovery job, discovery profile and site tables, so their policies evaluate the caller's tenant context once per statement (for network monitors, the organization part of the policy). Which rows a caller can read or write does not change. The pass works as before: a brief exclusive lock on one table at a time, a table in use is skipped and retried at the next start, and statements that use the table, including inserts of rows that refer to a site, wait while the pass waits for or holds its lock. `DB_POLICY_STATEMENT_CONTEXT_DISABLED=true` still turns it off. | Nothing. |
+| The pass also converts the alert, ticket and device vulnerability tables, in the same way. Inserts of rows that refer to an alert or a ticket, such as notifications and ticket comments, also wait while the pass waits for or holds that table's lock. | Nothing. |
+| The pass also converts the device hardware, device network address, device group membership, remote session, security status, script execution and device reliability tables, and the organization part of the user notification policy, in the same way. Inserts of rows that refer to a script execution, a remote session or a user notification, such as remediation suggestions, file transfers and Wisp thread posts, also wait while the pass waits for or holds that table's lock. | Nothing. |
+| With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the [`CALL` command](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement) once, also if you ran it for an earlier release. |
 
 ### v0.134.0: several API containers on one host (Beta)
 

@@ -348,7 +348,7 @@ Restoring is the undo, available any time before the purge runs.
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/orgs/organizations/:id/archive` | Archive the organisation. Accepts the retention choice. |
-| `POST` | `/orgs/organizations/:id/restore` | Restore an archived organisation to `active`. |
+| `POST` | `/orgs/organizations/:id/restore` | Restore an archived organisation to `active`. Also withdraws an erasure of it that has not begun; refused once one has (`409`, `ERASURE_BEGUN` or `PARTLY_ERASED`). |
 
 Both require partner scope, `organizations:write`, **and a satisfied MFA challenge** — an API key or session without MFA is rejected.
 
@@ -401,7 +401,7 @@ A **Site** represents a physical or logical location within an organisation -- f
 
 ### The Sites list
 
-**Fleet → Sites** (`/settings/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. The search finds a site by name, address or contact, and by organisation in the cross-organisation view. Columns can be sorted, hidden and reordered. The page address carries the search and sorting, so a copied link opens the same view. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab has the same list for one organisation.
+**Fleet → Sites** (`/sites`, v0.125.0+) lists sites in one place. With no organisation selected in the header it lists every site you can see, across organisations, with an **Organization** column; with an organisation selected it lists that organisation's sites. Each row's device count opens the device list filtered to that site. The search finds a site by name, address or contact, and by organisation in the cross-organisation view. Columns can be sorted, hidden and reordered. The page address carries the search and sorting, so a copied link opens the same view. Anyone with `sites:read` sees the page; **Add**, **Edit** and **Delete** need `sites:write`, and adding a site from the cross-organisation view asks which organisation it belongs to. The organisation record's **Sites** tab has the same list for one organisation.
 
 To move devices between sites, see [Moving devices to another site](/features/devices/#moving-devices-to-another-site).
 
@@ -701,7 +701,7 @@ These endpoints allow partner-scoped users to view and update their own partner 
 
 | Method | Path | Scope | Description |
 |---|---|---|---|
-| `GET` | `/orgs/organizations/:id/contacts` | `organization`, `partner`, `system` | List an organisation's contacts. Supports `siteId` (a site UUID, or the literal `none` for organisation-level contacts only), `role`, `page`, and `limit`. |
+| `GET` | `/orgs/organizations/:id/contacts` | `organization`, `partner`, `system` | List an organisation's contacts. Supports `siteId` (a site UUID, or the literal `none` for organisation-level contacts only), `role`, `page`, `limit`, `sort` (`name`, `email`, or `title`), and `order` (`asc`, the default, or `desc`). Contacts without a value come last in both directions. |
 | `POST` | `/orgs/organizations/:id/contacts` | `organization`, `partner`, `system` | Create a contact. Returns the created record with a `201` status. |
 | `PATCH` | `/orgs/contacts/:contactId` | `organization`, `partner`, `system` | Update a contact. No organisation in the path. An explicit `null` clears a field; an omitted key leaves it alone. |
 | `DELETE` | `/orgs/contacts/:contactId` | `organization`, `partner`, `system` | Delete a contact. Returns `{ success: true }`. |

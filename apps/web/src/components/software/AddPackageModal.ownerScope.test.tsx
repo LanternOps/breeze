@@ -72,7 +72,7 @@ describe('AddPackageModal owner scope (#2135)', () => {
   it('partner-wide keeps the file source and uploads through the chunked API', () => {
     render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
 
-    expect(screen.getByRole('tab', { name: /upload file/i })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: /upload file/i })).toBeEnabled();
     expect(screen.queryByText(/file upload is not available/i)).not.toBeInTheDocument();
   });
 
@@ -80,14 +80,14 @@ describe('AddPackageModal owner scope (#2135)', () => {
     render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
 
     fireEvent.click(screen.getByTestId('software-package-owner-org'));
-    fireEvent.click(screen.getByRole('tab', { name: /upload file/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /upload file/i }));
     const file = new File([new Uint8Array(8)], 'bigapp.msi');
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(fileInput, { target: { files: [file] } });
 
     fireEvent.click(screen.getByTestId('software-package-owner-partner'));
     expect(screen.queryByTestId('pkg-file-dropped-notice')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /upload file/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('radio', { name: /upload file/i })).toBeChecked();
     expect(screen.getByText('bigapp.msi')).toBeInTheDocument();
   });
 
@@ -103,7 +103,7 @@ describe('AddPackageModal owner scope (#2135)', () => {
     };
 
     const pickPackage = async () => {
-      fireEvent.click(screen.getByRole('tab', { name: /package manager/i }));
+      fireEvent.click(screen.getByRole('radio', { name: /package manager/i }));
       fireEvent.change(screen.getByLabelText('Search packages'), { target: { value: 'chrome' } });
       fireEvent.click(await screen.findByRole('button', { name: /Google Chrome/ }));
     };

@@ -47,7 +47,7 @@ describe('the OneDrive page saves list preferences under its list id', () => {
     });
     render(<OneDriveFleetPage />);
     const table = await screen.findByTestId('onedrive-list-table');
-    const header = within(table).getByRole('columnheader', { name: /^Drift/ });
+    const header = within(table).getByRole('columnheader', { name: /^Library drift/ });
     fireEvent.click(within(header).getByRole('button'));
 
     await waitFor(() => expect(server.calls.some((c) => c.url.startsWith(PREFS_PATH))).toBe(true), { timeout: 3_000 });

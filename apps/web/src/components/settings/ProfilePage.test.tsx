@@ -143,8 +143,9 @@ describe('ProfilePage — password, passkeys and email', () => {
     expect(screen.getByText('Never used')).toBeTruthy();
   });
 
-  it('does not send the person to support for the email address', () => {
-    expect(screen.getByText('Your email address cannot be changed on this page.')).toBeTruthy();
+  it('offers to change the email address beside it', () => {
+    expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('casey@example.com');
+    expect(screen.getByRole('button', { name: 'Change email address' })).toBeTruthy();
   });
 });
 

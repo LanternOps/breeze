@@ -83,10 +83,18 @@ describe('policy predicate checks over the real catalog', () => {
 
   it('a table list limits the sweep to those tables', async () => {
     const report = await roundTripEveryPolicy(owner, {
-      tables: ['public.devices', 'public.organizations', 'public.device_custom_field_values', 'public.device_patches'],
+      tables: [
+        'public.devices', 'public.organizations', 'public.device_custom_field_values', 'public.device_patches',
+        'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors', 'public.discovery_jobs',
+        'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets', 'public.device_vulnerabilities',
+        'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
+        'public.security_status', 'public.script_executions', 'public.device_reliability',
+        'public.user_notifications',
+      ],
     });
-    expect(report.tables).toBe(4);
-    expect(report.policies).toBe(16);
+    expect(report.tables).toBe(21);
+    // Four policies on each table call the helper, on network_monitors and user_notifications one.
+    expect(report.policies).toBe(19 * 4 + 2);
     expect(report.failures).toEqual([]);
     expect(report.converted).toBe(report.policies);
   });
@@ -102,6 +110,11 @@ describe('policy predicate checks over the real catalog', () => {
     const listed = rows.map((r) => r.t);
     expect(listed).toEqual(expect.arrayContaining([
       'public.organizations', 'public.device_custom_field_values', 'public.device_patches',
+      'public.discovered_assets', 'public.snmp_devices', 'public.network_monitors', 'public.discovery_jobs',
+      'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets', 'public.device_vulnerabilities',
+      'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
+      'public.security_status', 'public.script_executions', 'public.device_reliability',
+      'public.user_notifications',
     ]));
     const report = await roundTripEveryPolicy(owner, { tables: listed });
     expect(report.tables).toBe(listed.length);

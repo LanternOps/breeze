@@ -7,14 +7,18 @@ import { showToast } from '../shared/Toast';
 // TicketChecklistCard (mounted lazily by OccurrenceDrawer's checklist expansion,
 // #5808 W03) reaches the ambient `fetchWithAuth` directly rather than through
 // the `fetcher` prop the drawer itself uses, so it needs its own mock here.
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // TicketChecklistCard reads the JWT scope (#13578); no token = unresolved = fetch as before.
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ tokens: null }), { getState: () => ({ tokens: null }) }),
 }));
+const signIn = (...permissions: string[]) => useAuthStore.setState({
+  tokens: null,
+  user: { id: 'u1', permissions: permissions.map((key) => ({ resource: key.split(':')[0], action: key.split(':')[1] })) } as never,
+});
 
 const checklistFetchMock = vi.mocked(fetchWithAuth);
 
@@ -87,6 +91,45 @@ const occurrence: Occurrence = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  signIn('contracts:read', 'contracts:write', 'documents:read', 'documents:write', 'agreements:read');
+});
+
+describe('OccurrenceDrawer offers what the routes take from this person', () => {
+  const CHANGES = ['occurrence-deliver', 'occurrence-waive', 'occurrence-reschedule', 'evidence-remove', 'occurrence-evidence-link'];
+  const idOf = (name: string) => (name === 'evidence-remove' ? 'evidence-remove-ev-1' : `${name}-oc-1`);
+  const openDrawer = async (status: Occurrence['status'] = 'open') => {
+    const fetcher = vi.fn(async () => jsonResp(200, { data: [{ ...occurrence, status }] }));
+    render(<OccurrenceDrawer fetcher={fetcher} orgId="org-1" deliverable={deliverable} onClose={vi.fn()} />);
+    await screen.findByTestId('occurrence-row-oc-1');
+  };
+  const offered = (name: string) => screen.queryByTestId(idOf(name)) !== null;
+
+  it.each<[string, string[], { changes: boolean; upload: boolean; agreement: boolean }]>([
+    ['may only read contracts', ['contracts:read', 'documents:read', 'documents:write', 'agreements:read'], { changes: false, upload: false, agreement: false }],
+    ['may change contracts', ['contracts:read', 'contracts:write'], { changes: true, upload: false, agreement: false }],
+    ['may change contracts and documents', ['contracts:write', 'documents:write'], { changes: true, upload: true, agreement: false }],
+    ['may change contracts and read agreements', ['contracts:write', 'agreements:read'], { changes: true, upload: false, agreement: true }],
+  ])('a person who %s', async (_who, permissions, { changes, upload, agreement }) => {
+    signIn(...permissions);
+    await openDrawer();
+    for (const name of CHANGES) expect(offered(name), name).toBe(changes);
+    for (const name of ['occurrence-evidence-file', 'occurrence-evidence-upload']) expect(offered(name), name).toBe(upload);
+    expect(offered('occurrence-evidence-link-agreement')).toBe(agreement);
+    // What was cited stays readable.
+    expect(screen.getByTestId('evidence-chip-ev-1')).toBeInTheDocument();
+  });
+
+  it.each([['contracts:read', false], ['contracts:write', true]])('Reopen with %s: %s', async (permission, there) => {
+    signIn(permission);
+    await openDrawer('delivered');
+    expect(offered('occurrence-reopen')).toBe(there);
+  });
+
+  it('offers no change while the permissions are not known yet', async () => {
+    useAuthStore.setState({ user: { id: 'u1' } as never });
+    await openDrawer();
+    for (const name of CHANGES) expect(offered(name), name).toBe(false);
+  });
 });
 
 describe('OccurrenceDrawer awaiting-evidence hint (#9310)', () => {

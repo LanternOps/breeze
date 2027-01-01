@@ -91,6 +91,7 @@ import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/sha
 import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
+import { pollWhileVisible } from '../../lib/pollWhileVisible';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
@@ -334,7 +335,7 @@ export const navSections: NavSection[] = [
     },
     items: [
       { name: 'Device Groups', labelKey: 'nav.deviceGroups', href: '/devices/groups', icon: LayoutGrid, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'Sites', labelKey: 'nav.sites', href: '/settings/sites', icon: MapPin, testId: 'nav-sites', requiredPermission: { resource: 'sites', action: 'read' } },
+      { name: 'Sites', labelKey: 'nav.sites', href: '/sites', icon: MapPin, testId: 'nav-sites', requiredPermission: { resource: 'sites', action: 'read' } },
       // Parked devices waiting for assignment — full partner admins only; the
       // pre-assignment routes also require devices:write and organizations:write.
       { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } },
@@ -744,10 +745,10 @@ function usePendingApprovalsBadge(): { count: number | undefined; failed: boolea
       }
     };
     void load();
-    const interval = window.setInterval(() => void load(), 30_000);
+    const stopPolling = pollWhileVisible(() => void load(), 30_000);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      stopPolling();
     };
   }, []);
   return { count, failed: lastReadFailed && !count };

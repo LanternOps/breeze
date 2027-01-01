@@ -179,6 +179,7 @@ vi.mock('../../services/patchScanEvidence', () => ({
   loadPatchScannedDevices: vi.fn(async (ids: readonly string[]) => new Set(ids)),
 }));
 vi.mock('../../services/patchOutstandingDevices', () => ({
+  outstandingDeviceRow: vi.fn(() => ({})),
   resolveOutstandingDeviceScope: vi.fn(() => OUTSTANDING_SCOPE),
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),
   listOutstandingDevices: vi.fn(async () => ({ visible: true, devices: [], total: 0 }))

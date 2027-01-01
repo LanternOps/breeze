@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import CreateScanModal from './CreateScanModal';
+import { useAuthStore } from '../../stores/auth';
 import DashboardTab from './DashboardTab';
 import FindingsTab from './FindingsTab';
 import PoliciesTab from './PoliciesTab';
@@ -20,31 +21,31 @@ beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
 const finding = { id: 'f1', deviceId: 'd1', deviceName: 'host-1', filePath: '/home/a.txt', dataType: 'credential', patternId: 'p', risk: 'high', confidence: 0.9, status: 'open', lastSeenAt: null, createdAt: null };
 const page = (rows: unknown[]) => () => answer({ data: rows, pagination: { page: 1, limit: 25, total: rows.length, totalPages: 1 } });
-const scan = (status: string) => ({ id: 'scan-0001', orgId: 'o', deviceId: 'd1', deviceName: 'host-1', policyId: null, status, startedAt: null, completedAt: null, createdAt: null });
+const scan = (status: string) => ({ id: 'scan-0001', orgId: 'o', deviceId: 'd1', deviceName: 'host-1', policyId: null, status, startedAt: null, completedAt: null, createdAt: null, summary: { agentSummary: { filesScanned: 10, filesSkipped: 0 } } as object });
 const scans = (...rows: unknown[]) => () => answer({ data: rows });
 const policy = { id: 'p1', name: 'Cards', orgId: 'o', detectionClasses: ['pci'], isActive: true, schedule: null, scope: {} };
 
-interface Tab { name: string; Tab: ComponentType; url: string; id: string; full: Handler; shown: string; empty: RegExp }
+interface Tab { name: string; Tab: ComponentType; url: string; /** Of the failure and its Retry. */ error: string; retry: string; full: Handler; shown: string; empty: RegExp }
 const TABS: Tab[] = [
-  { name: 'Findings', Tab: FindingsTab, url: '/sensitive-data/report', id: 'sensitive-findings', full: page([finding]), shown: '/home/a.txt', empty: /No findings|No matching|not been scanned/ },
-  { name: 'Scans', Tab: ScansTab, url: '/sensitive-data/scans', id: 'sensitive-scans', full: scans(scan('completed')), shown: 'scan-000', empty: /No scans yet/ },
-  { name: 'Policies', Tab: PoliciesTab, url: '/sensitive-data/policies', id: 'sensitive-policies', full: scans(policy), shown: 'Cards', empty: /No policies yet/ },
-  { name: 'Dashboard', Tab: DashboardTab, url: '/sensitive-data/dashboard', id: 'sensitive-dashboard', full: () => answer({ data: { totals: { findings: 41, open: 7, criticalOpen: 2, remediated24h: 1 }, byDataType: {}, byRisk: {} } }), shown: '41', empty: /No data yet/ },
+  { name: 'Findings', Tab: FindingsTab, url: '/sensitive-data/report', error: 'sensitive-findings-state-error', retry: 'sensitive-findings-state-retry', full: page([finding]), shown: '/home/a.txt', empty: /No findings|No matching|not been scanned/ },
+  { name: 'Scans', Tab: ScansTab, url: '/sensitive-data/scans', error: 'sensitive-scans-error', retry: 'sensitive-scans-error-retry', full: scans(scan('completed')), shown: 'scan-000', empty: /No scans yet/ },
+  { name: 'Policies', Tab: PoliciesTab, url: '/sensitive-data/policies', error: 'sensitive-policies-error', retry: 'sensitive-policies-error-retry', full: scans(policy), shown: 'Cards', empty: /No policies yet/ },
+  { name: 'Dashboard', Tab: DashboardTab, url: '/sensitive-data/dashboard', error: 'sensitive-dashboard-error', retry: 'sensitive-dashboard-error-retry', full: () => answer({ data: { totals: { findings: 41, open: 7, criticalOpen: 2, remediated24h: 1 }, byDataType: {}, byRisk: {} } }), shown: '41', empty: /No data yet/ },
 ];
 
-describe.each(TABS)('$name tab', ({ Tab, url, id, full, shown, empty }) => {
+describe.each(TABS)('$name tab', ({ Tab, url, error, retry: retryId, full, shown, empty }) => {
   it.each(FAULTS)('shows only the failure after %s; Retry reads again and keeps the focus', async (_name, fault) => {
     const routes: Record<string, Handler> = { [url]: fault };
     serve(fetchWithAuth, routes);
     render(<Tab />);
-    const retry = await screen.findByTestId(`${id}-error-retry`);
+    const retry = await screen.findByTestId(retryId);
     expect(screen.queryByText(empty)).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
     routes[url] = full;
     retry.focus();
     fireEvent.click(retry);
-    expect(await screen.findByText(shown)).toBeInTheDocument();
-    expect(screen.queryByTestId(`${id}-error`)).toBeNull();
+    expect((await screen.findAllByText(shown)).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId(error)).toBeNull();
     expect(reads(fetchWithAuth, url)).toBe(2);
     await waitFor(() => expect(document.body).not.toHaveFocus());
   });
@@ -80,13 +81,25 @@ describe('Findings: why there are none', () => {
     expect(await screen.findByTestId('sensitive-findings-clean')).toHaveTextContent('No sensitive data found');
   });
 
+  it.each([
+    ['read nothing', { agentSummary: { filesScanned: 0, filesSkipped: 3 } }],
+    ['skipped files', { agentSummary: { filesScanned: 10, filesSkipped: 3 } }],
+    ['stopped early', { agentSummary: { filesScanned: 10, filesSkipped: 0, timedOut: true } }],
+    ['did not say how much it read', {}],
+  ])('is not clean when a finished scan %s', async (_name, summary) => {
+    serve(fetchWithAuth, { '/sensitive-data/report': page([]), '/sensitive-data/scans': scans(scan('completed'), { ...scan('completed'), id: 'scan-0002', summary }) });
+    render(<FindingsTab />);
+    expect(await screen.findByTestId('sensitive-findings-partly')).toHaveTextContent('Nothing found in the files that were read');
+    expect(screen.queryByTestId('sensitive-findings-clean')).toBeNull();
+  });
+
   it('no match, with Clear', async () => {
     serve(fetchWithAuth, { '/sensitive-data/report': (url) => (url.includes('risk=low') ? page([])() : page([finding])()), '/sensitive-data/scans': scans(scan('completed')) });
     render(<FindingsTab />);
-    await screen.findByText('/home/a.txt');
+    await screen.findAllByText('/home/a.txt');
     fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'low' } });
     fireEvent.click(await screen.findByTestId('sensitive-findings-no-match-clear-filters'));
-    expect(await screen.findByText('/home/a.txt')).toBeInTheDocument();
+    expect((await screen.findAllByText('/home/a.txt')).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('combobox')[1]).toHaveValue('');
   });
 
@@ -108,11 +121,33 @@ describe('Findings: why there are none', () => {
     serve(fetchWithAuth, { '/sensitive-data/report': (url) => (url.includes('risk=low') ? page([{ ...finding, id: 'f2', filePath: '/new.txt' }])() : slow.promise) });
     render(<FindingsTab />);
     fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'low' } });
-    await screen.findByText('/new.txt');
+    await screen.findAllByText('/new.txt');
     slow.resolve(page([finding])());
     await settle();
-    expect(screen.getByText('/new.txt')).toBeInTheDocument();
+    expect(screen.getAllByText('/new.txt').length).toBeGreaterThan(0);
     expect(screen.queryByText('/home/a.txt')).toBeNull();
+  });
+});
+
+describe.each([
+  ['Scans', ScansTab, '/sensitive-data/scans', 'No scans yet.', 'devices:execute'],
+  ['Policies', PoliciesTab, '/sensitive-data/policies', 'No policies yet.', 'devices:write'],
+] as const)('%s: an empty list', (_name, Tab, url, none, permission) => {
+  const signIn = (...permissions: string[]) => useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map((p) => ({ resource: p.split(':')[0], action: p.split(':')[1] })) } } as never);
+
+  it('says only that there are none to a person who may not create one', async () => {
+    signIn('devices:read');
+    serve(fetchWithAuth, { [url]: scans() });
+    render(<Tab />);
+    expect(await screen.findByText(none)).toBeInTheDocument();
+    expect(screen.queryByText(/to get started/)).toBeNull();
+  });
+
+  it('tells a person who may to create one', async () => {
+    signIn(permission);
+    serve(fetchWithAuth, { [url]: scans() });
+    render(<Tab />);
+    expect(await screen.findByText(/to get started/)).toBeInTheDocument();
   });
 });
 

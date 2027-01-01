@@ -92,6 +92,53 @@ func TestDefaultGraphicalLoginServicesAreAdmitted(t *testing.T) {
 	}
 }
 
+// The Plasma Login Manager opens a user's session as plasmalogin, or as
+// plasmalogin-autologin for an automatic login. Its login screen runs under
+// another name, which stays out whatever Class the session reports and even
+// when that name is listed.
+func TestPlasmaLoginManagerSessions(t *testing.T) {
+	resolve := func(t *testing.T, class, service string, services []string) GraphicalSessionUsers {
+		t.Helper()
+		s := logindSession{id: "3", uid: "1000", typ: "wayland", class: class, remote: "no", state: "active", service: service}
+		got, err := ResolveLogindSessionUsers(&fakeLogindSystem{sessions: []logindSession{s}}, services)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, svc := range []string{"plasmalogin", "plasmalogin-autologin"} {
+		t.Run(svc+" is added", func(t *testing.T) {
+			got := resolve(t, "user", svc, DefaultGraphicalLoginServices)
+			if !reflect.DeepEqual(got.Usernames, []string{"alice"}) {
+				t.Errorf("users = %q, want alice", got.Usernames)
+			}
+			if len(got.UnlistedServices) != 0 {
+				t.Errorf("unlisted = %+v, want none", got.UnlistedServices)
+			}
+		})
+		t.Run(svc+" with the greeter class is not added", func(t *testing.T) {
+			if got := resolve(t, "greeter", svc, DefaultGraphicalLoginServices); len(got.Usernames) != 0 {
+				t.Errorf("users = %q, want none", got.Usernames)
+			}
+		})
+	}
+	const greeter = "plasmalogin-greeter"
+	for name, services := range map[string][]string{
+		"the greeter is not added by default":  DefaultGraphicalLoginServices,
+		"the greeter is not added when listed": append([]string{greeter}, DefaultGraphicalLoginServices...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := resolve(t, "user", greeter, services)
+			if len(got.Usernames) != 0 {
+				t.Errorf("users = %q, want none", got.Usernames)
+			}
+			if want := []UnlistedLoginService{{UID: 1000, Service: greeter}}; !reflect.DeepEqual(got.UnlistedServices, want) {
+				t.Errorf("unlisted = %+v, want %+v", got.UnlistedServices, want)
+			}
+		})
+	}
+}
+
 func TestReconcileLinuxReportsUnlistedServices(t *testing.T) {
 	sys := &fakeLogindSystem{sessions: []logindSession{
 		gnomeWayland,

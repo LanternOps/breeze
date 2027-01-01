@@ -106,14 +106,16 @@ func newWallpaperBackend() wallpaperBackend {
 }
 
 func (b *darwinWallpaperBackend) GetCurrent() (*WallpaperState, error) {
-	cPath := C.getWallpaperPath()
-	if cPath == nil {
-		return &WallpaperState{}, nil
+	var path string
+	if cPath := C.getWallpaperPath(); cPath != nil {
+		defer C.free(unsafe.Pointer(cPath))
+		path = C.GoString(cPath)
 	}
-	defer C.free(unsafe.Pointer(cPath))
-	return &WallpaperState{
-		WallpaperPath: C.GoString(cPath),
-	}, nil
+	// An error here makes Suppress return before it touches the desktop.
+	if err := checkMacOSWallpaperRestorable(path); err != nil {
+		return nil, err
+	}
+	return &WallpaperState{WallpaperPath: path}, nil
 }
 
 func (b *darwinWallpaperBackend) SetSolidBlack() error {

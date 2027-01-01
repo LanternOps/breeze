@@ -221,6 +221,8 @@ export function DeviceGroupMenuConfirm({ confirmation, notSaved = [], onClose, o
       variant="warning"
       // Reload drives isLoading too, so the confirm button's latch releases when its read ends.
       isLoading={busy || reloading}
+      // A read holds nobody back; only the write does.
+      closeWhileLoading={!busy}
       // Wait for the re-read, so a warning is not skipped by a quick click.
       confirmDisabled={isUpdate && storedRule === 'checking'}
       dialogTestId={isUpdate ? 'update-group-confirm' : 'make-partner-wide-confirm'}

@@ -37,6 +37,7 @@ export const remoteAccessInlineSettingsSchema = z
     remoteTools: z.boolean(),
     clipboardHostToViewer: z.boolean(),
     clipboardViewerToHost: z.boolean(),
+    blankWallpaper: z.boolean(),
     enableProxy: z.boolean(),
     defaultAllowedPorts: z.array(z.number().int().min(1).max(65535)).max(100),
     autoEnableProxy: z.boolean(),

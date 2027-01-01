@@ -8,6 +8,7 @@ import { defaultFilterValue } from '../../filters/defaultFilterValue';
 import { operatorLabel } from '../../filters/OperatorSelector';
 import { readDamagedFilter, type DamagedPart } from '../list/listFilterCodec';
 import { conditionIsReady } from './conditionIsReady';
+import { enterInValue } from '../../filters/enterKey';
 import { fieldsAt, type FieldLookup } from './fieldLookup';
 import { isGroup, refusals, rowRefusals } from './filterGroup';
 import type { ConditionEditorSlot, FilterSupports } from './types';
@@ -99,7 +100,8 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
   };
 
   return (
-    <div className="space-y-2" data-testid={testId}>
+    // A value applies as it is typed; Enter only must not submit a form around the filter.
+    <div className="space-y-2" data-testid={testId} onKeyDown={enterInValue}>
       {damaged && <DamagedNotice parts={damaged.parts} lookup={lookup} />}
       <ConditionGroup
         value={rows}
@@ -147,7 +149,7 @@ function DamagedNotice({ parts, lookup }: { parts: readonly DamagedPart[]; looku
     if (part.kind === 'group') return t('filterBar.unreadable.group');
     if (part.field === undefined) return t('filterBar.unreadable.condition');
     const label = lookup.get(part.field)?.label ?? part.field;
-    return part.operator === undefined ? label : `${label} ${operatorLabel(part.operator as FilterOperator)}`;
+    return part.operator === undefined ? label : `${label} ${operatorLabel(part.operator as FilterOperator, part.field)}`;
   };
   return (
     <div role="alert" className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/15 px-3 py-2 text-sm text-warning-ink">
