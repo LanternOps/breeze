@@ -914,11 +914,11 @@ function WeekTimesheet({ active }: { active: boolean }) {
                       tabIndex={-1}
                       data-linked={linkedEntry === entry.id || undefined}
                       data-testid={`timesheet-entry-${entry.id}`}
-                      className={`flex flex-wrap items-start gap-3 px-4 py-3 focus:outline-none lg:flex-nowrap ${linkedEntry === entry.id ? 'ring-2 ring-inset ring-ring' : ''}`}
+                      className={`flex flex-wrap items-start gap-3 px-4 py-3 focus:outline-none ${linkedEntry === entry.id ? 'ring-2 ring-inset ring-ring' : ''}`}
                     >
                       {editingId === entry.id ? (
                         // Inline edit form
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <div className="flex flex-1 flex-wrap items-center gap-2">
                           {/* Off while saving: the answer closes the form, and with it anything typed since. */}
                           <fieldset disabled={saving} className="contents">
                           <input
@@ -991,7 +991,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
                       ) : (
                         // Normal row. Below `lg` the ticket, organization and note have a full line beside the
                         // tick, and the work type, marks, figures and actions follow on the next. From `lg` all
-                        // stand side by side: the middle keeps a readable width, and the work type gives way first.
+                        // stand side by side: the work type gives way first, and the figures go to a line of
+                        // their own before the middle is narrower than its minimum.
                         <>
                           <span className="order-2 max-w-full self-center break-words text-sm text-muted-foreground lg:order-none lg:max-w-32 lg:shrink-0 lg:grow-[99] lg:basis-20 lg:self-auto" data-testid={`timesheet-work-type-${entry.id}`}>
                             {entry.workType ? t('tickets:timesheet.workTypeOf', { name: entry.workType.name }) : t('tickets:workType.none')}
@@ -1032,7 +1033,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
                             )}
                           </div>
-                          <div className="order-3 flex flex-wrap items-center gap-2 lg:order-none lg:justify-end">
+                          <div className="order-3 flex flex-wrap items-center gap-2 lg:order-none lg:ml-auto lg:justify-end">
                             <BillingOutcome stamp={entry} testId={`timesheet-outcome-${entry.id}`} />
                             <span className="text-right text-sm tabular-nums text-muted-foreground">
                               {entry.endedAt ? formatMinutes(entry.durationMinutes) : t('longTail.time.TimesheetPage.running')}
