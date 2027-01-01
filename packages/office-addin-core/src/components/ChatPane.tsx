@@ -91,6 +91,7 @@ export function ChatPane({
   const historyButton = useRef<HTMLButtonElement>(null);
   const changesButton = useRef<HTMLButtonElement>(null);
   const threadArea = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const noun = host.documentNoun ?? 'document';
 
   const state = useSyncExternalStore(
@@ -194,6 +195,10 @@ export function ChatPane({
           onApply={(id) => void controller.approvals.apply(id)}
           onReject={(id) => void controller.approvals.reject(id)}
           onRetry={(id) => void controller.retry(id)}
+          onTakeBack={(id) => {
+            inputRef.current?.focus();
+            controller.takeBack(id);
+          }}
           documentNoun={noun}
           contextLabels={host.contextOptions ?? DEFAULT_CONTEXT_OPTIONS}
         />
@@ -209,6 +214,7 @@ export function ChatPane({
           }}
         />
         <Composer
+          inputRef={inputRef}
           draft={state.draft}
           busy={state.busy}
           contextKind={state.contextKind}

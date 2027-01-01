@@ -251,3 +251,146 @@ describe('a change that was made, but Breeze was not told', () => {
     expect(controller.getState().busy).toBe(false);
   });
 });
+
+describe('cards do not outlive their answer', () => {
+  it.each([
+    ['its end', { type: 'turn_complete' as const, usage: null }],
+    ['an error', { type: 'session_error' as const, message: 'The answer failed.' }],
+  ])('%s takes every open card away, and says so', async (_name, end) => {
+    const { controller, execute } = await withCard();
+    controller.handleEvent(write('tu-2'));
+    await flush();
+    controller.handleEvent(end);
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    expect(controller.getState().busy).toBe(false);
+    expect(controller.getState().banner?.text).toContain('This change was not applied');
+    if (end.type === 'session_error') expect(controller.getState().banner?.text).toContain('The answer failed.');
+    await controller.approvals.apply('tu-1');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('an Apply that still checks its target when the answer ends does not run', async () => {
+    const gate = deferred<string | null>();
+    const { controller, execute } = await withCard({
+      host: {
+        buildPreview: async (toolName) => ({
+          kind: 'summary', toolName, target: 'A1', description: 'Write', targetCheck: () => gate.promise,
+        }),
+      },
+    });
+    const applying = controller.approvals.apply('tu-1');
+    controller.handleEvent({ type: 'session_error', message: 'The answer failed.' });
+    gate.resolve(null);
+    await applying;
+    expect(execute).not.toHaveBeenCalled();
+    expect(controller.getState().banner?.text).toContain('not applied');
+  });
+
+  it('a card whose preview is still being built at the end never appears', async () => {
+    const gate = deferred();
+    const { controller } = setup({
+      host: {
+        buildPreview: async (toolName) => {
+          await gate.promise;
+          return { kind: 'summary', toolName, target: 'A1', description: 'Write' };
+        },
+      },
+    });
+    await controller.send('change it');
+    controller.handleEvent(write('tu-1'));
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    gate.resolve();
+    await flush();
+    expect(controller.approvals.getPending()).toHaveLength(0);
+  });
+
+  it('a history that says that nothing runs takes the card away', async () => {
+    const { controller, streams } = await withCard({
+      api: {
+        getSession: vi.fn(async () => historyOf([
+          historyRow('user', { content: 'change it' }),
+          historyRow('tool_use', { toolName: 'write_range', toolUseId: 'tu-1' }),
+        ], { running: false })),
+      },
+    });
+    await streams[0]!.onReconnect?.();
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    expect(controller.getState()).toMatchObject({ busy: false });
+    expect(controller.getState().banner?.text).toContain('not applied');
+  });
+
+  it('does not mix its sentence with an older message', async () => {
+    const { controller } = await withCard({
+      api: { postToolResult: vi.fn(async () => { throw new TypeError('Failed to fetch'); }) },
+    });
+    controller.handleEvent(write('tu-2'));
+    await flush();
+    await controller.approvals.apply('tu-1');
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    expect(controller.getState().banner).toEqual({
+      kind: 'notice', text: 'This change was not applied: Breeze no longer waits for it.',
+    });
+  });
+
+  it('an end without a card says nothing', async () => {
+    const { controller } = setup();
+    await controller.send('q');
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    expect(controller.getState().banner).toBeNull();
+  });
+
+  it.each([
+    ['the history knows nothing', async () => historyOf([historyRow('user', { content: 'change it' })], { running: null })],
+    ['Breeze cannot be reached', async () => { throw new TypeError('Failed to fetch'); }],
+  ])('a card goes by itself after 5 minutes without a message, and Send comes back (%s)', async (_name, getSession) => {
+    const { controller, api } = await withCard({ api: { getSession: vi.fn(getSession as never) } });
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(controller.approvals.getPending()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    expect(controller.getState().banner?.text).toContain('not applied in time');
+    expect(controller.getState()).toMatchObject({ busy: true, waiting: 'unsure' });
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+    expect(api.postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('a card that was answered has no clock any more', async () => {
+    const { controller, api } = await withCard();
+    await controller.approvals.reject('tu-1');
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect(controller.getState().banner).toBeNull();
+    expect(api.getSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('a pane that is closed', () => {
+  it('keeps no card, no preview and no timer, also when a result fails later', async () => {
+    const posting = deferred();
+    const preview = deferred();
+    const { controller, api } = await withCard({
+      api: { postToolResult: vi.fn(() => posting.promise) },
+      host: {
+        buildPreview: async (toolName, input) => {
+          if (input.slow) await preview.promise;
+          return { kind: 'summary', toolName, target: 'A1', description: 'Write' };
+        },
+      },
+    });
+    controller.handleEvent(write('tu-2'));
+    controller.handleEvent({ ...write('tu-3'), input: { slow: true } });
+    await flush();
+    const applying = controller.approvals.apply('tu-1');
+    await flush();
+    expect(api.postToolResult).toHaveBeenCalledTimes(1);
+    controller.dispose();
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    posting.reject(new TypeError('Failed to fetch'));
+    preview.resolve();
+    await applying;
+    await flush();
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(controller.getState().banner).toBeNull();
+  });
+});

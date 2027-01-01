@@ -64,18 +64,18 @@ describe('after a lost connection (Send must not stay off)', () => {
     expect(controller.getState().busy).toBe(true);
     rows = [question(), answer('One two three')];
     controller.handleEvent({ type: 'turn_complete', usage: null });
-    expect(controller.getState().busy).toBe(false);
     await flush();
+    expect(controller.getState().busy).toBe(false);
     expect(texts(controller.getState().thread)).toEqual(['q1', 'One two three']);
   });
 
   it('the field of a newer Breeze decides, whatever the rows look like', async () => {
-    const getSession = vi.fn(async () => historyOf([question()], { turnRunning: true }));
+    const getSession = vi.fn(async () => historyOf([question()], { running: true }));
     const { controller, streams } = setup({ api: { getSession } });
     await controller.send('q1');
     await streams[0]!.onReconnect?.();
     expect(controller.getState()).toMatchObject({ busy: true, waiting: null });
-    getSession.mockResolvedValueOnce(historyOf([question()], { turnRunning: false }));
+    getSession.mockResolvedValueOnce(historyOf([question()], { running: false }));
     await streams[0]!.onReconnect?.();
     expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
   });
@@ -158,7 +158,7 @@ describe('a turn that is over without an answer', () => {
 
   it.each([
     ['is old', () => historyOf([longAgo()])],
-    ['is over, as Breeze says', () => historyOf([question()], { turnRunning: false })],
+    ['is over, as Breeze says', () => historyOf([question()], { running: false })],
   ])('the question that %s keeps "Ask again", and one press sends it', async (_name, history) => {
     const { controller, streams, api } = setup({ api: { getSession: vi.fn(async () => history()) } });
     await controller.send('q1');
@@ -175,7 +175,7 @@ describe('a turn that is over without an answer', () => {
   it('"Ask again" above the text field sends it with the same press', async () => {
     let over = false;
     const { controller, streams, api } = setup({
-      api: { getSession: vi.fn(async () => historyOf([question()], over ? { turnRunning: false } : {})) },
+      api: { getSession: vi.fn(async () => historyOf([question()], over ? { running: false } : {})) },
     });
     await controller.send('q1');
     await streams[0]!.onReconnect?.();
@@ -197,6 +197,62 @@ describe('a turn that is over without an answer', () => {
     expect(controller.getState().waiting).toBe('unsure');
     await vi.advanceTimersByTimeAsync(80_000);
     expect(controller.getState()).toMatchObject({ busy: false, waiting: null });
+  });
+});
+
+describe('a connection lost in the middle of an answer', () => {
+  it('shows the whole answer once: the half that was heard never enters the thread', async () => {
+    let rows = [question()];
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf(rows)) } });
+    await controller.send('q1');
+    controller.handleEvent({ type: 'message_delta', text: 'First half. ' });
+    await streams[0]!.onReconnect?.();
+    controller.handleEvent({ type: 'message_delta', text: 'Second half.' });
+    const seen = new Set<string>();
+    controller.subscribe(() => {
+      for (const m of controller.getState().thread) if (m.kind === 'assistant') seen.add(`${m.id} ${m.text}`);
+    });
+    rows = [question(), answer('First half. Second half.')];
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect([...seen].map((s) => s.replace(/^\d+ /, ''))).toEqual(['First half. Second half.']);
+    expect(controller.getState()).toMatchObject({ busy: false, streamingText: '' });
+  });
+
+  it('an action in between does not put the half into the thread either', async () => {
+    const { controller, streams } = setup({ api: { getSession: vi.fn(async () => historyOf([question()])) } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    controller.handleEvent({ type: 'message_delta', text: 'Second half.' });
+    controller.handleEvent({ type: 'tool_completed', toolUseId: 'r', toolName: 'read_range', status: 'success', redactions: [], blockReason: null });
+    expect(controller.getState().thread.some((m) => m.kind === 'assistant')).toBe(false);
+    expect(controller.getState().streamingText).toContain('Second half.');
+  });
+
+  it.each([
+    ['cannot be read', async () => { throw new TypeError('Failed to fetch'); }],
+    ['does not have the answer', async () => historyOf([question()])],
+  ])('keeps the half when the history %s', async (_name, getSession) => {
+    const { controller, streams } = setup({ api: { getSession: vi.fn(getSession as never) } });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    controller.handleEvent({ type: 'message_delta', text: 'Second half.' });
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+    await flush();
+    expect(texts(controller.getState().thread)).toEqual(['q1', 'Second half.']);
+    expect(controller.getState()).toMatchObject({ busy: false, waiting: null, streamingText: '' });
+  });
+
+  it('a sign-in that ended marks the question, and "Try again" opens the stream anew', async () => {
+    const { controller, streams, api } = setup({ api: { getSession: vi.fn(async () => historyOf([question()], { running: false })) } });
+    await controller.send('q1');
+    streams[0]!.onPermanentError?.(new ApiError(401, 'unauthorized'));
+    expect(controller.getState().banner?.text).toContain('Sign in again, then press Try again.');
+    const asked = controller.getState().thread[0]!;
+    expect(asked).toMatchObject({ delivery: 'unanswered' });
+    await controller.retry(asked.id);
+    expect(api.streamEvents).toHaveBeenCalledTimes(2);
+    expect(api.sendMessage).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -401,6 +457,70 @@ describe('the typed question', () => {
     expect(api.sendMessage).toHaveBeenCalledWith('sess-1', { content: 'q1' });
   });
 
+  it('a file name that never comes does not hold the first question back for good', async () => {
+    const { controller, api } = setup({ host: { captureName: () => new Promise(() => {}) } });
+    void controller.send('q1');
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.createSession).toHaveBeenCalledWith({ host: 'excel' });
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a question without an answer keeps the subject of its email when the history is read again', async () => {
+    const { controller, streams } = setup({
+      api: { getSession: vi.fn(async () => historyOf([question()], { running: false })) },
+      host: { captureContext: async () => ({ kind: 'selection', text: 'body', title: 'Invoice', itemId: 'a' }) },
+    });
+    await controller.send('q1');
+    await streams[0]!.onReconnect?.();
+    await streams[0]!.onReconnect?.();
+    expect(controller.getState().thread[0]).toMatchObject({ delivery: 'unanswered', sent: { title: 'Invoice' } });
+  });
+
+  it('a question that is too long is not sent, and its text goes back into the field', async () => {
+    const { controller, api } = setup();
+    const long = 'x'.repeat(20_001);
+    await controller.send(long);
+    expect(api.createSession).not.toHaveBeenCalled();
+    expect(controller.getState().banner?.text).toMatch(/too long.*shorter/i);
+    const item = controller.getState().thread[0]!;
+    expect(item).toMatchObject({ delivery: 'failed', tooLong: true });
+    await controller.retry(item.id);
+    expect(api.sendMessage).not.toHaveBeenCalled();
+
+    controller.setDraft('my next words');
+    controller.takeBack(item.id);
+    expect(controller.getState()).toMatchObject({ thread: [], draft: `${long}\n\nmy next words`, banner: null });
+  });
+
+  it('the same when only Breeze finds it too long', async () => {
+    const { controller } = setup({
+      api: { sendMessage: vi.fn(async () => { throw new ApiError(400, 'content: Too big: expected string to have <=10 characters'); }) },
+    });
+    await controller.send('eleven chars');
+    expect(controller.getState().thread[0]).toMatchObject({ delivery: 'failed', tooLong: true });
+    expect(controller.getState().banner?.text).toMatch(/too long.*shorter/i);
+  });
+
+  it('says which email goes when another one is open at "Try again"', async () => {
+    let open = { title: 'Invoice', itemId: 'a' };
+    const { controller, api } = setup({
+      host: { captureContext: async () => ({ kind: 'selection', text: 'body', ...open }), documentNoun: 'email' },
+    });
+    vi.mocked(api.sendMessage).mockRejectedValue(new ApiError(429, 'rate_limited'));
+    await controller.send('q1');
+    const first = () => controller.getState().thread[0]!;
+    expect(first()).toMatchObject({ sent: { title: 'Invoice' } });
+    await controller.retry(first().id);
+    expect(first()).not.toHaveProperty('sent.another');
+
+    open = { title: 'Invoice', itemId: 'b' }; // the next message of the same conversation
+    vi.mocked(api.sendMessage).mockResolvedValue(undefined);
+    await controller.retry(first().id);
+    expect(first()).toMatchObject({ sent: { title: 'Invoice', another: true } });
+    expect(controller.getState().banner?.text).toBe('Another email is open now: "Invoice". It goes with your question.');
+    expect(api.sendMessage).toHaveBeenLastCalledWith('sess-1', { content: 'q1', workbookContext: { kind: 'selection', text: 'body' } });
+  });
+
   it('an answer that is complete before the send is confirmed does not leave Send off', async () => {
     const going = deferred<SendMessageAccepted>();
     const { controller } = setup({ api: { sendMessage: vi.fn(() => going.promise) } });
@@ -440,8 +560,8 @@ describe('a chat opened from the history', () => {
   });
 
   it('whose answer ends between the history and the stream is free', async () => {
-    const getSession = vi.fn(async () => historyOf([question(), answer()], { turnRunning: false }));
-    getSession.mockResolvedValueOnce(historyOf([question()], { turnRunning: true }));
+    const getSession = vi.fn(async () => historyOf([question(), answer()], { running: false }));
+    getSession.mockResolvedValueOnce(historyOf([question()], { running: true }));
     const { controller } = setup({ api: { getSession } });
     await controller.resumeSession('past-1');
     expect(controller.getState().busy).toBe(false);
@@ -471,7 +591,7 @@ describe('what comes after the end of a turn', () => {
 
   it('a history that still says "running" right after the end does not either', async () => {
     const { controller, streams } = setup({
-      api: { getSession: vi.fn(async () => historyOf([question()], { turnRunning: true })) },
+      api: { getSession: vi.fn(async () => historyOf([question()], { running: true })) },
     });
     await controller.send('q1');
     await streams[0]!.onReconnect?.();

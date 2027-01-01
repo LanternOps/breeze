@@ -15,6 +15,11 @@ export type SentContext = {
   kind: WorkbookContextKind;
   address?: string;
   sheetName?: string;
+  /** Which email it was. */
+  title?: string;
+  itemId?: string;
+  /** Not the one that went with the first try of this question. */
+  another?: boolean;
 };
 
 /** Notes what a captured context sends; undefined means that it could not be read. */
@@ -27,7 +32,15 @@ export function noteSent(kind: WorkbookContextKind, context: WorkbookContext | u
     kind: context.kind,
     ...(context.address ? { address: context.address } : {}),
     ...(context.sheetName ? { sheetName: context.sheetName } : {}),
+    ...(context.title ? { title: context.title } : {}),
+    ...(context.itemId ? { itemId: context.itemId } : {}),
   };
+}
+
+/** Whether both notes name their item and it is not the same one (a pinned pane, another email). */
+export function isAnotherItem(before: SentContext | undefined, now: SentContext): boolean {
+  if (!before?.itemId || !now.itemId) return false;
+  return before.itemId !== now.itemId;
 }
 
 /** The same note from a stored question; undefined when the history does not say. */
@@ -47,7 +60,12 @@ export function sentFromHistory(contentBlocks: unknown): SentContext | undefined
 }
 
 /** "Sheet1 A1:C20" for a range, else the host's own label ("This email"). */
-function placeOf(sent: SentContext, labels: ReadonlyArray<{ value: WorkbookContextKind; label: string }>): string {
+function placeOf(
+  sent: SentContext,
+  noun: string,
+  labels: ReadonlyArray<{ value: WorkbookContextKind; label: string }>,
+): string {
+  if (sent.title) return `the ${noun} "${sent.title}"${sent.another ? ' (not the one from your first try)' : ''}`;
   if (sent.address) return [sent.sheetName, stripSheet(sent.address)].filter(Boolean).join(' ');
   return sent.sheetName ?? labels.find((l) => l.value === sent.kind)?.label ?? 'Selection';
 }
@@ -59,11 +77,11 @@ export function sentLine(
 ): string {
   switch (sent.what) {
     case 'content':
-      return `Sent with: ${placeOf(sent, labels)}`;
+      return `Sent with: ${placeOf(sent, noun, labels)}`;
     case 'address_only':
-      return `${placeOf(sent, labels)} is too large, only the address was sent`;
+      return `${placeOf(sent, noun, labels)} is too large, only the address was sent`;
     case 'empty':
-      return `Sent with: ${placeOf(sent, labels)} (nothing in it)`;
+      return `Sent with: ${placeOf(sent, noun, labels)} (nothing in it)`;
     case 'nothing':
       return `Sent with: ${labels.find((l) => l.value === 'none')?.label ?? '(none)'}`;
     case 'unreadable':

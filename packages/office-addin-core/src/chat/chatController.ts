@@ -17,9 +17,18 @@ import {
   type StreamHandle,
 } from '../api/client';
 import { ApprovalStore } from '../approval/approvalStore';
-import { errorSentence, isBareCode, withLocalTimes } from './chatErrors';
+import {
+  errorSentence,
+  isBareCode,
+  isSignInError,
+  isTooLong,
+  MAX_QUESTION_LENGTH,
+  SIGN_IN_AGAIN,
+  TOO_LONG,
+  withLocalTimes,
+} from './chatErrors';
 import { ResultSender } from './resultSender';
-import { noteSent, type SentContext } from './sentContext';
+import { isAnotherItem, noteSent, type SentContext } from './sentContext';
 import { answeredToolIds, HISTORY_LIMIT, markUnanswered, stillUnsent, threadFromHistory, turnOf } from './threadHistory';
 import type { HostAdapter } from '../host/types';
 import type {
@@ -51,7 +60,7 @@ type ToolRequest = Extract<ClientAiStreamEvent, { type: 'tool_request' }>;
 const STREAM_OPEN_TIMEOUT_MS = 2000;
 
 /**
- * Max time a question waits for the document to be read. Office can hold a read
+ * Max time a question waits for the document, and for its name, to be read. Office can hold a read
  * back for as long as it likes (a cell in edit mode, an open window).
  */
 const CAPTURE_LIMIT_MS = 10_000;
@@ -79,19 +88,20 @@ const READ_NOT_TOLD = 'Breeze could not be reached.';
 
 /** Whether Breeze may have taken the question although sending it failed: only the confirmation was lost. */
 function mayHaveArrived(err: unknown): boolean {
+  if (isSignInError(err)) return false;
   if (!(err instanceof ApiError)) return true;
   // Without a code of Breeze (`http_504`) it was a proxy that answered.
   return err.status === 408 || (err.status >= 500 && err.code.startsWith('http_'));
 }
 
-/** Rejects when `promise` takes longer. */
+/** Rejects when `promise` takes longer, as fetch does for a lost connection. */
 async function within<T>(ms: number, promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('timeout')), ms);
+        timer = setTimeout(() => reject(new TypeError('timeout')), ms);
       }),
     ]);
   } finally {
@@ -152,6 +162,8 @@ export type ThreadMessage =
        * connection broke, and Breeze did not say what became of the answer.
        */
       delivery?: 'sending' | 'failed' | 'unanswered';
+      /** It was not sent and cannot be: the person has to shorten it. */
+      tooLong?: boolean;
     }
   | { kind: 'assistant'; id: number; text: string }
   | {
@@ -161,9 +173,10 @@ export type ThreadMessage =
       toolName: string;
       /**
        * From the history also 'open' (no result yet) and 'not_done' (rejected or
-       * failed: the history of an older Breeze does not say which).
+       * failed: the history of an older Breeze does not say which) and 'unknown'
+       * (Breeze itself does not know how it ended).
        */
-      status: ToolCompletedStatus | 'open' | 'not_done';
+      status: ToolCompletedStatus | 'open' | 'not_done' | 'unknown';
       redactions: number;
       blockReason: string | null;
     };
@@ -263,6 +276,8 @@ export class ChatController {
   private missed = false;
   /** Questions marked "Not sent" that may have arrived (only the confirmation was lost). */
   private maybeSent = new Set<number>();
+  /** Why the history could not be read the last time. */
+  private historyError: unknown = null;
   private unsureTimer: ReturnType<typeof setTimeout> | undefined;
   private results: ResultSender;
   private api: ChatApi;
@@ -299,7 +314,11 @@ export class ChatController {
       reportPostError: (err, result) => {
         if (this.sessionId) this.results.failed(err, this.sessionId, result);
       },
-      onExpired: () => this.update({ banner: { kind: 'notice', text: NOT_IN_TIME } }),
+      onExpired: () => {
+        this.update({ banner: { kind: 'notice', text: NOT_IN_TIME } });
+        // Breeze did not say so itself: its turn may be gone, and nothing else would end it here.
+        if (this.state.busy && !this.sending) void this.settle();
+      },
       onTargetMoved: (reason) =>
         this.update({ banner: { kind: 'notice', text: `Change not applied. ${reason}` } }),
     });
@@ -395,10 +414,17 @@ export class ChatController {
 
   /** The session of this chat; null when the pane moved to another chat meanwhile. */
   private async ensureSession(chat: number): Promise<string | null> {
-    if (this.sessionId) return this.sessionId;
+    if (this.sessionId) {
+      // The stream is gone after a sign-in that ended; without one no answer would show.
+      if (!this.stream) {
+        this.openStream(this.sessionId);
+        await this.streamReady;
+      }
+      return chat === this.chat ? this.sessionId : null;
+    }
     let workbookName: string | undefined;
     try {
-      workbookName = await this.captureName();
+      workbookName = await within(CAPTURE_LIMIT_MS, this.captureName());
     } catch {
       workbookName = undefined; // workbook-name capture must never block session creation
     }
@@ -446,12 +472,12 @@ export class ChatController {
       onPermanentError: () => {
         markReady(); // unblock any pending first send so it can surface the error
         if (chat !== this.chat) return;
-        this.stopUnsure();
-        this.update({
-          busy: false,
-          waiting: null,
-          banner: { kind: 'error', text: 'Connection to Breeze lost. Reload the task pane.' },
-        });
+        this.stream?.stop();
+        this.stream = null;
+        // A question still on its way ends with an error of its own.
+        const waited = this.state.busy && !this.sending;
+        this.endTurn({ banner: { kind: 'error', text: `The connection to Breeze was lost. ${SIGN_IN_AGAIN}` } });
+        if (waited) this.update({ thread: markUnanswered(this.state.thread) });
       },
     });
   }
@@ -523,7 +549,7 @@ export class ChatController {
   }
 
   /** Changes one question of the thread. */
-  private patchQuestion(id: number, patch: Pick<Question, 'delivery' | 'sent'>): void {
+  private patchQuestion(id: number, patch: Pick<Question, 'delivery' | 'sent' | 'tooLong'>): void {
     this.update({
       thread: this.state.thread.map((m) => (m.id === id && m.kind === 'user' ? { ...m, ...patch } : m)),
     });
@@ -561,7 +587,7 @@ export class ChatController {
     const item = this.state.thread.find((m) => m.id === id);
     if (this.state.busy || item?.kind !== 'user') return;
     const { delivery } = item;
-    if (delivery !== 'failed' && delivery !== 'unanswered') return;
+    if ((delivery !== 'failed' && delivery !== 'unanswered') || item.tooLong) return;
     const chat = this.chat;
     this.update({ busy: true, banner: null });
     const mayBeThere = delivery === 'failed' ? this.maybeSent.has(id) : this.lastQuestion()?.id === id;
@@ -570,7 +596,7 @@ export class ChatController {
       const turn = await this.resync();
       if (chat !== this.chat) return;
       if (turn === 'failed') {
-        this.update({ busy: false, banner: { kind: 'error', text: 'Breeze could not be reached. Check your connection.' } });
+        this.update({ busy: false, banner: { kind: 'error', text: errorSentence(this.historyError) } });
         return;
       }
       if (delivery === 'failed' && !this.state.thread.some((m) => m.id === id)) {
@@ -599,7 +625,7 @@ export class ChatController {
     if (chat !== this.chat || !(this.isAsking() || (turn === 'done' && this.isUnanswered()))) return;
     if (turn === 'failed') {
       this.becomeUnsure();
-      this.update({ banner: { kind: 'error', text: 'Breeze could not be reached. Check your connection.' } });
+      this.update({ banner: { kind: 'error', text: errorSentence(this.historyError) } });
       return;
     }
     const question = this.lastQuestion();
@@ -617,7 +643,19 @@ export class ChatController {
         m.kind === 'user' && m.delivery === 'unanswered' ? { ...m, delivery: undefined } : m,
       ),
     });
-    await this.submit(question.text, question.sent?.kind ?? 'none', again);
+    await this.submit(question.text, question.sent?.kind ?? 'none', { again, before: question.sent });
+  }
+
+  /** Takes a question that is too long out of the thread, back into the text field. */
+  takeBack(id: number): void {
+    const item = this.state.thread.find((m) => m.id === id);
+    if (item?.kind !== 'user' || item.delivery !== 'failed') return;
+    this.removeItem(id);
+    const { draft, banner } = this.state;
+    this.update({
+      draft: draft.trim() ? `${item.text}\n\n${draft}` : item.text,
+      banner: banner?.text === TOO_LONG ? null : banner,
+    });
   }
 
   private isUnanswered(): boolean {
@@ -638,21 +676,42 @@ export class ChatController {
   /**
    * Puts a question into the thread and sends it. The caller has set `busy`.
    * `again`: an answer to it may still be running, so a 409 means "wait".
+   * `before`: what went with its first try.
    */
-  private async submit(text: string, kind: WorkbookContextKind, again = false): Promise<void> {
+  private async submit(
+    text: string,
+    kind: WorkbookContextKind,
+    { again = false, before }: { again?: boolean; before?: SentContext } = {},
+  ): Promise<void> {
     const chat = this.chat;
     const id = this.nextId++;
+    if (text.length > MAX_QUESTION_LENGTH) {
+      this.update({
+        thread: [...this.state.thread, { kind: 'user', id, text, delivery: 'failed', tooLong: true }],
+        busy: false,
+        banner: { kind: 'error', text: TOO_LONG },
+      });
+      return;
+    }
     this.sending = true;
     this.endedWhileSending = false;
     this.epoch += 1;
     this.update({ thread: [...this.state.thread, { kind: 'user', id, text, delivery: 'sending' }] });
     const context = await this.readContext(kind);
     if (chat !== this.chat) return;
-    this.patchQuestion(id, { sent: noteSent(kind, context) });
+    const sent = noteSent(kind, context);
+    const another = isAnotherItem(before, sent);
+    this.patchQuestion(id, { sent: another ? { ...sent, another } : sent });
+    if (another) {
+      const name = sent.title ? `: "${sent.title}"` : '';
+      this.update({
+        banner: { kind: 'notice', text: `Another ${this.host.documentNoun ?? 'document'} is open now${name}. It goes with your question.` },
+      });
+    }
     try {
       const sessionId = await this.ensureSession(chat);
       if (sessionId === null) return;
-      const { tooLarge: _note, ...workbookContext } = context ?? {};
+      const { tooLarge: _large, title: _title, itemId: _itemId, ...workbookContext } = context ?? {};
       const accepted = await this.api.sendMessage(sessionId, {
         content: text,
         ...(context ? { workbookContext: workbookContext as WorkbookContext } : {}),
@@ -673,7 +732,7 @@ export class ChatController {
         return;
       }
       if (mayHaveArrived(err)) this.maybeSent.add(id);
-      this.patchQuestion(id, { delivery: 'failed' });
+      this.patchQuestion(id, { delivery: 'failed', ...(isTooLong(err) ? { tooLong: true } : {}) });
       // A data rule is also told over the stream, with the full sentence: keep that one.
       const told = this.state.banner && isBareCode(err, 'dlp_blocked');
       this.update({
@@ -699,12 +758,55 @@ export class ChatController {
     });
   }
 
+  /**
+   * The answer is over. Its open cards go: the next answer may propose the same
+   * change again, and both could be applied.
+   */
   private endTurn(patch: Partial<ChatState>): void {
     this.epoch += 1;
     this.stopUnsure();
     if (this.sending) this.endedWhileSending = true;
+    this.update(patch);
+    this.closeCards(patch.banner?.text);
     this.flushStreaming();
-    this.update({ ...patch, busy: this.sending, waiting: null });
+    this.update({ busy: this.sending, waiting: null });
+  }
+
+  /** `error`: what ended the answer; both sentences stand together then. */
+  private closeCards(error?: string): void {
+    if (!this.approvals.withdrawAll()) return;
+    this.update({
+      banner: error
+        ? { kind: 'error', text: `${error.replace(/([^.!?…])$/, '$1.')} ${CLOSED_BY_BREEZE}` }
+        : { kind: 'notice', text: CLOSED_BY_BREEZE },
+    });
+  }
+
+  /**
+   * The same when events were missed: what was streamed since is only the rest
+   * of the answer. The history is read first, so that the whole enters the
+   * thread once (a screen reader would read the rest and then all of it).
+   */
+  private async endTurnAfterGap(patch: Partial<ChatState>): Promise<void> {
+    if (this.sending) {
+      this.endTurn(patch);
+      return;
+    }
+    const chat = this.chat;
+    const rest = this.state.streamingText;
+    this.epoch += 1;
+    this.stopUnsure();
+    this.update({ ...patch, waiting: null });
+    this.closeCards(patch.banner?.text);
+    await this.resync();
+    if (chat !== this.chat) return;
+    // The history came, but not with the answer: the rest is better than nothing.
+    const last = this.state.thread.filter((m) => m.kind !== 'tool').at(-1);
+    if (rest && !this.state.streamingText && last?.kind === 'user') {
+      this.patchQuestion(last.id, { delivery: undefined });
+      this.update({ streamingText: rest });
+    }
+    this.endTurn({});
   }
 
   private stopUnsure(): void {
@@ -754,9 +856,8 @@ export class ChatController {
         this.update({ streamingText: this.state.streamingText + event.text });
         break;
       case 'turn_complete':
-        this.endTurn({ usage: event.usage });
-        // Part of this answer may have been written while the connection was gone.
-        if (this.missed) void this.resync();
+        if (this.missed) void this.endTurnAfterGap({ usage: event.usage });
+        else this.endTurn({ usage: event.usage });
         break;
       case 'tool_request':
         this.signOfLife();
@@ -781,6 +882,9 @@ export class ChatController {
               m.kind === 'tool' && m.toolUseId === event.toolUseId ? { ...row, id: m.id } : m,
             ),
           });
+        else if (this.missed && this.state.streamingText)
+          // The beginning of this text is missing: it waits for the history (see endTurnAfterGap).
+          this.update({ thread: [...this.state.thread, row], streamingText: `${this.state.streamingText}\n\n` });
         else this.flushStreaming(row);
         if (event.status === 'success') this.wasToldAfterAll();
         // Breeze no longer waits for this change: its card must not stay.
@@ -797,10 +901,13 @@ export class ChatController {
           });
         break;
       }
-      case 'session_error':
+      case 'session_error': {
         // Also closes the half sentence, or the next answer would be glued to it.
-        this.endTurn({ banner: { kind: 'error', text: withLocalTimes(event.message) } });
+        const patch = { banner: { kind: 'error' as const, text: withLocalTimes(event.message) } };
+        if (this.missed) void this.endTurnAfterGap(patch);
+        else this.endTurn(patch);
         break;
+      }
       case 'ping':
         break; // server keepalive — nothing to do
     }
@@ -887,7 +994,8 @@ export class ChatController {
     let history: SessionHistory;
     try {
       history = await within(HISTORY_TIMEOUT_MS, this.api.getSession(sessionId));
-    } catch {
+    } catch (err) {
+      this.historyError = err;
       return 'failed'; // keep the local thread — better stale than empty
     }
     if (chat !== this.chat) return 'failed';
@@ -902,6 +1010,7 @@ export class ChatController {
     if (closed) this.update({ banner: { kind: 'notice', text: CLOSED_BY_BREEZE } });
 
     const turn = turnOf(history);
+    if (turn === 'done') this.closeCards();
     const known = this.state.thread;
     // A full page holds the oldest rows: it must not replace a thread that has the newest.
     if (history.messages.length < HISTORY_LIMIT || known.length === 0) {
@@ -932,6 +1041,7 @@ export class ChatController {
     this.chat += 1;
     this.stopUnsure();
     this.results.stop();
+    this.approvals.discardPending();
     this.stream?.stop();
     this.stream = null;
   }

@@ -128,9 +128,11 @@ describe('Composer', () => {
   });
 
   it('puts an explanatory tooltip on the context picker and chip', () => {
-    render(<Composer {...baseProps} {...selectionProps(undefined)} />);
+    render(<Composer {...baseProps} {...selectionProps(undefined)} documentNoun="email" />);
     const title = screen.getByTestId('context-select').getAttribute('title');
-    expect(title).toMatch(/assistant can see/i);
+    expect(title).toBe(
+      'Choose what goes with your question. With "(none)" nothing of this email is added to it. The assistant can still read the open email when it needs it.',
+    );
     expect(screen.getByTestId('context-chip').getAttribute('title')).toBe(title);
   });
 

@@ -27,6 +27,7 @@ const TOOL_STATUS_LABEL: Record<Extract<ThreadMessage, { kind: 'tool' }>['status
   timeout: 'timed out',
   not_done: 'not done',
   open: 'no result',
+  unknown: 'result not known',
 };
 
 function ToolRow({ item }: { item: Extract<ThreadMessage, { kind: 'tool' }> }) {
@@ -54,12 +55,14 @@ function Question({
   noun,
   labels,
   onRetry,
+  onTakeBack,
 }: {
   item: Extract<ThreadMessage, { kind: 'user' }>;
   busy: boolean;
   noun: string;
   labels: ContextLabels;
   onRetry: () => void;
+  onTakeBack: () => void;
 }) {
   const failed = item.delivery === 'failed';
   return (
@@ -70,11 +73,11 @@ function Question({
           <span>{failed ? 'Not sent' : 'No answer came'}</span>
           <button
             type="button"
-            onClick={onRetry}
-            disabled={busy}
+            onClick={item.tooLong ? onTakeBack : onRetry}
+            disabled={busy && !item.tooLong}
             className="font-semibold underline disabled:opacity-50"
           >
-            {failed ? 'Try again' : 'Ask again'}
+            {item.tooLong ? 'Put it back to shorten it' : 'Try again'}
           </button>
         </div>
       ) : item.sent ? (
@@ -101,6 +104,7 @@ export function ChatThread({
   onApply,
   onReject,
   onRetry,
+  onTakeBack,
   documentNoun,
   contextLabels,
   areaRef,
@@ -109,8 +113,10 @@ export function ChatThread({
   approvals: readonly PendingApproval[];
   onApply: (toolUseId: string) => void;
   onReject: (toolUseId: string) => void;
-  /** "Try again" on a question that was not sent, "Ask again" on one without an answer. */
+  /** "Try again" on a question that was not sent, or that has no answer. */
   onRetry: (id: number) => void;
+  /** A question that is too long goes back into the text field, and the focus with it. */
+  onTakeBack: (id: number) => void;
   /** What is open: "workbook", "document", "presentation", "email". */
   documentNoun: string;
   /** The names of the choices in the context picker, for the line under a question. */
@@ -206,6 +212,7 @@ export function ChatThread({
                     keepFocus();
                     onRetry(item.id);
                   }}
+                  onTakeBack={() => onTakeBack(item.id)}
                 />
               ) : item.kind === 'assistant' ? (
                 <MarkdownMessage

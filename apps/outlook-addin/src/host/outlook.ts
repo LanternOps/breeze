@@ -3,7 +3,7 @@
  * `Office.context.mailbox` surface. It wires up the Outlook modules — it does not
  * reimplement the core:
  *   - tools/dispatcher      → OUTLOOK_TOOL_EXECUTORS / OUTLOOK_MUTATING_TOOLS
- *   - chat/captureContext   → captureOutlookContext / captureOutlookSubject
+ *   - chat/captureContext   → captureOutlookContext (plus which email it is) / captureOutlookSubject
  *   - approval/buildPreview → buildOutlookPreview
  *   - host/outlookSelection → captureOutlookSelectionLabel / subscribeOutlookItemChanged
  *
@@ -19,11 +19,26 @@ import { captureOutlookContext, captureOutlookSubject } from '../chat/captureCon
 import { OUTLOOK_MUTATING_TOOLS, OUTLOOK_TOOL_EXECUTORS } from '../tools/dispatcher';
 import { captureOutlookSelectionLabel, subscribeOutlookItemChanged } from './outlookSelection';
 import { outlookQuickActions } from './outlookQuickActions';
-import type { HostAdapter } from '@breeze/office-addin-core';
+import { getMailboxItemOrNull } from '../tools/mailbox';
+import type { HostAdapter, WorkbookContext, WorkbookContextKind } from '@breeze/office-addin-core';
+
+/**
+ * The email, with a note of which one it is: a pinned pane stays open while the
+ * person moves to another email. Both are read in the same step, before the
+ * body is fetched. The note stays in the pane.
+ */
+async function captureOpenEmail(kind: WorkbookContextKind): Promise<WorkbookContext | undefined> {
+  const item = getMailboxItemOrNull();
+  const title = item?.subject?.trim();
+  const itemId = item && (item.internetMessageId ?? [item.conversationId, item.dateTimeCreated?.toISOString(), title].join(' '));
+  const context = await captureOutlookContext(kind);
+  if (!context || context.kind === 'none') return context;
+  return { ...context, ...(title ? { title } : {}), ...(itemId ? { itemId } : {}) };
+}
 
 export const outlookHostAdapter: HostAdapter = {
   documentNoun: 'email',
-  captureContext: captureOutlookContext,
+  captureContext: captureOpenEmail,
   captureName: captureOutlookSubject,
   toolExecutors: OUTLOOK_TOOL_EXECUTORS,
   mutatingTools: OUTLOOK_MUTATING_TOOLS,

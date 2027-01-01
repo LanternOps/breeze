@@ -108,6 +108,18 @@ describe('ChatPane — messages stand above the text field', () => {
   });
 });
 
+describe('ChatPane — a question that is too long', () => {
+  it('goes back into the text field, and the focus with it', async () => {
+    render(<ChatPane session={SESSION} host={fakeHost()} clientHost="outlook" />);
+    const field = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'x'.repeat(20_001) } });
+    fireEvent.click(screen.getByTestId('composer-send'));
+    fireEvent.click(await screen.findByText('Put it back to shorten it'));
+    expect(field.value).toHaveLength(20_001);
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe('ChatPane — suggestions', () => {
   it('keeps the focus in the chat when a pressed suggestion goes away', async () => {
     const send = vi.spyOn(ChatController.prototype, 'send').mockResolvedValue();

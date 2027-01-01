@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
+import { AuthBlockedError, InvalidEntraTokenError } from '../auth/session';
 import { completed, historyOf, historyRow, setup, texts } from './chatTestStubs';
 
 const refusedWith = async (err: unknown) => {
@@ -34,6 +35,32 @@ describe('a refusal is a sentence', () => {
     },
   );
 
+  it.each([
+    new AuthBlockedError('retryable', 'http_503'),
+    new InvalidEntraTokenError(),
+    new ApiError(401, 'no_session'),
+    new ApiError(401, 'unauthorized'),
+  ])('a sign-in that ended says what to do: %s', async (err) => {
+    const text = await refusedWith(err);
+    expect(text).toContain('Sign in again, then press Try again.');
+    expect(text).not.toMatch(/blocked|token|reload/i);
+  });
+
+  it('a person without access is not sent to sign in again', async () => {
+    const text = await refusedWith(new AuthBlockedError('disabled' as never, 'disabled'));
+    expect(text).toMatch(/turned off.*IT provider/);
+  });
+
+  it.each([
+    new ApiError(400, 'workbookContext.address: Too big: expected string to have <=100 characters'),
+    new ApiError(400, 'Unrecognized key: "x"'),
+    new Error('No active session for tool result'),
+  ])('never shows the words of a check: %s', async (err) => {
+    const text = await refusedWith(err);
+    expect(text).not.toMatch(/Too big|Unrecognized|active session/);
+    expect(text).toMatch(/^[A-Z].*\.$/);
+  });
+
   it('a lost connection is told as one', async () => {
     const text = await refusedWith(new TypeError('Failed to fetch'));
     expect(text).not.toContain('fetch');
@@ -66,13 +93,17 @@ describe('one row for each action', () => {
           ...pair('t2', { error: 'The user rejected this action' }),
           ...pair('t3', { error: 'x' }, { toolStatus: 'rejected' }),
           ...pair('t4', { error: 'x' }, { toolStatus: 'failed' }),
+          ...pair('t5', { error: 'x' }, { toolStatus: 'timed_out' }),
+          ...pair('t6', { written: true }, { toolStatus: null }),
+          ...pair('t7', { error: 'x' }, { toolStatus: null }),
           historyRow('assistant', { content: 'done' }),
         ])),
       },
     });
     await controller.resumeSession('past-1');
     expect(texts(controller.getState().thread)).toEqual([
-      'q', '[write_range:success]', '[write_range:not_done]', '[write_range:rejected]', '[write_range:error]', 'done',
+      'q', '[write_range:success]', '[write_range:not_done]', '[write_range:rejected]', '[write_range:error]',
+      '[write_range:timeout]', '[write_range:unknown]', '[write_range:unknown]', 'done',
     ]);
   });
 

@@ -35,6 +35,7 @@ function thread(state: ChatState, approvals = NO_APPROVALS, onRetry: (id: number
       onApply={() => {}}
       onReject={() => {}}
       onRetry={onRetry}
+      onTakeBack={() => {}}
       areaRef={createRef<HTMLDivElement>()}
       documentNoun="email"
       contextLabels={[{ value: 'selection', label: 'This email' }]}
@@ -202,13 +203,35 @@ describe('ChatThread shows what happens', () => {
     const { rerender } = renderThread(baseState({ thread: [question] }));
     expect(screen.getByTestId('question-not-sent').textContent).toContain('No answer');
     rerender(thread(baseState({ thread: [question], busy: true })));
-    expect((screen.getByText('Ask again') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Try again') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a question that is too long can be taken back, not sent again', () => {
+    const onTakeBack = vi.fn();
+    render(
+      <ChatThread
+        state={baseState({ thread: [asked(7, { delivery: 'failed', tooLong: true })] })}
+        approvals={NO_APPROVALS}
+        onApply={() => {}}
+        onReject={() => {}}
+        onRetry={() => {}}
+        onTakeBack={onTakeBack}
+        areaRef={createRef<HTMLDivElement>()}
+        documentNoun="email"
+        contextLabels={[]}
+      />,
+    );
+    expect(screen.queryByText('Try again')).toBeNull();
+    fireEvent.click(screen.getByText('Put it back to shorten it'));
+    expect(onTakeBack).toHaveBeenCalledWith(7);
   });
 
   it.each([
     [{ what: 'content', kind: 'selection', address: 'Sheet1!A1:C20', sheetName: 'Sheet1' }, 'Sent with: Sheet1 A1:C20'],
     [{ what: 'address_only', kind: 'selection', address: "'My!Sheet'!A1:Z900", sheetName: 'My!Sheet' }, 'My!Sheet A1:Z900 is too large, only the address was sent'],
     [{ what: 'content', kind: 'selection' }, 'Sent with: This email'],
+    [{ what: 'content', kind: 'selection', title: 'Re: Urgent!' }, 'Sent with: the email "Re: Urgent!"'],
+    [{ what: 'content', kind: 'selection', title: 'Re: Urgent!', another: true }, 'Sent with: the email "Re: Urgent!" (not the one from your first try)'],
     [{ what: 'empty', kind: 'selection' }, 'Sent with: This email (nothing in it)'],
     [{ what: 'nothing', kind: 'none' }, 'Sent with: (none)'],
     [{ what: 'unreadable', kind: 'selection' }, 'The email could not be read, only your question was sent'],
@@ -218,12 +241,12 @@ describe('ChatThread shows what happens', () => {
   });
 
   it('actions have plain names and a true ending', () => {
-    const tool = (id: number, status: 'success' | 'not_done' | 'open'): ThreadMessage => ({
+    const tool = (id: number, status: 'success' | 'not_done' | 'open' | 'unknown'): ThreadMessage => ({
       kind: 'tool', id, toolUseId: `t${id}`, toolName: 'find_replace', status, redactions: 0, blockReason: null,
     });
-    renderThread(baseState({ thread: [tool(1, 'success'), tool(2, 'not_done'), tool(3, 'open')] }));
+    renderThread(baseState({ thread: [tool(1, 'success'), tool(2, 'not_done'), tool(3, 'open'), tool(4, 'unknown')] }));
     expect(screen.getAllByTestId('tool-activity').map((row) => row.textContent)).toEqual([
-      'Find replacedone', 'Find replacenot done', 'Find replaceno result',
+      'Find replacedone', 'Find replacenot done', 'Find replaceno result', 'Find replaceresult not known',
     ]);
   });
 });

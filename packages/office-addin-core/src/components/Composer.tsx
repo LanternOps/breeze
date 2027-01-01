@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type RefObject } from 'react';
 import { useSelectionAddress } from '../hooks/useSelectionAddress';
 import { parseAddress, stripSheet } from '../lib/address';
 import type { WorkbookContextKind } from '../api/types';
@@ -13,9 +13,10 @@ export const DEFAULT_CONTEXT_OPTIONS: Array<{ value: WorkbookContextKind; label:
 ];
 const DEFAULT_COMPOSER_PLACEHOLDER = 'Ask anything about this workbook…';
 
-// Tooltip on the context picker and the chip: explains what the control does.
+// Tooltip on the context picker and the chip. The read tools of every host work
+// whatever is chosen here, so it must not promise that "(none)" hides anything.
 const contextPickerHint = (noun: string): string =>
-  `Choose how much of this ${noun} the assistant can see for your next message, or "(none)" for a general question.`;
+  `Choose what goes with your question. With "(none)" nothing of this ${noun} is added to it. The assistant can still read the open ${noun} when it needs it.`;
 
 // Excel-flavored chip: the selection label is a sheet-qualified range, so we
 // strip the sheet for the selection chip (`Selection B2`) and surface the sheet
@@ -59,6 +60,7 @@ export function Composer({
   composerPlaceholder = DEFAULT_COMPOSER_PLACEHOLDER,
   formatContextChip,
   documentNoun = 'document',
+  inputRef: givenRef,
 }: {
   draft: string;
   busy: boolean;
@@ -79,13 +81,16 @@ export function Composer({
   formatContextChip?: (kind: WorkbookContextKind, selectionLabel: string | undefined) => string;
   // OPTIONAL: what is open ("workbook", "email"), for the tooltip.
   documentNoun?: string;
+  // OPTIONAL: the text field, for a caller that moves the focus there.
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const selection = useSelectionAddress({
     captureSelectionAddress,
     subscribeSelectionChanged,
   });
   const inputId = useId();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = givenRef ?? ownRef;
   const hint = contextPickerHint(documentNoun);
   const chip = (formatContextChip ?? excelContextChip)(contextKind, selection ?? undefined);
   return (
