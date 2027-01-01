@@ -33,7 +33,7 @@ afterEach(() => {
 const page = (
   <>
     <button type="button">Row</button>
-    <main id="main-content" tabIndex={-1}>Devices</main>
+    <main id="main-content">Devices</main>
     <ToastContainer />
   </>
 );
@@ -266,7 +266,7 @@ describe('the keyboard', () => {
     screen.getByRole('button', { name: 'Row' }).focus();
     await user.keyboard('{F8}');
     screen.getByRole('button', { name: 'Row' }).hidden = true;
-    view.rerender(<>{null}<main id="main-content" tabIndex={-1}>Devices</main><ToastContainer /></>);
+    view.rerender(<>{null}<main id="main-content">Devices</main><ToastContainer /></>);
     await user.keyboard('{Enter}');
     expect(screen.getByRole('main')).toHaveFocus();
   });
@@ -287,3 +287,9 @@ describe('the keyboard', () => {
 function undoButtonOf(message: string): HTMLElement {
   return screen.getAllByRole('button', { name: 'Undo' }).find((button) => button.closest('[data-testid="toast"]')?.textContent?.includes(message))!;
 }
+
+it('the description of a button is the message and its detail, without the buttons', () => {
+  render(page);
+  act(() => showToast({ type: 'success', message: 'Done', detail: '2 of 3', copyValue: 'x', action: { label: 'Show all', onClick: () => {} } }));
+  expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveAccessibleDescription(/^Done\s*2 of 3$/);
+});

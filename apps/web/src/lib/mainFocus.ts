@@ -3,11 +3,36 @@ import { focusLost } from '../components/shared/overlayFocus';
 /** The `<main>` of the dashboard frame (DashboardLayout.astro). */
 export const MAIN_ID = 'main-content';
 
-/** Puts the focus at the start of the page's content; an open dialog keeps it. */
+/**
+ * Puts the focus at the start of the page's content; an open dialog keeps it.
+ *
+ * `<main>` can take the focus only from here until it loses it, or until a
+ * press. With a lasting `tabindex` each press on nothing (in Safari on any
+ * button) would focus it, and lists and dialogs that look whether the focus
+ * went nowhere would close, or not give it back.
+ */
 export function focusMain(): void {
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+  const main = document.getElementById(MAIN_ID);
+  if (!main) return;
+  if (!main.hasAttribute('tabindex')) {
+    const end = () => {
+      main.removeAttribute('tabindex');
+      main.removeEventListener('blur', onBlur);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+    // Another window took the focus: the person comes back to it here.
+    const onBlur = () => { if (document.activeElement !== main) end(); };
+    const onPointerDown = () => {
+      main.blur();
+      end();
+    };
+    main.setAttribute('tabindex', '-1');
+    main.addEventListener('blur', onBlur);
+    document.addEventListener('pointerdown', onPointerDown, true);
+  }
   // The page's scroll position is the router's, or the person's.
-  document.getElementById(MAIN_ID)?.focus({ preventScroll: true });
+  main.focus({ preventScroll: true });
 }
 
 /**

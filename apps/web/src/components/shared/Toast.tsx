@@ -257,11 +257,13 @@ function ToastItem({ toast, onClose, onPressed, onLeaveWithFocus }: ToastItemPro
       ) : (
         <CheckCircle className="h-4 w-4 shrink-0 text-success" />
       )}
-      <span id={messageId} className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
-        {toast.message}
-        {toast.detail && (
-          <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
-        )}
+      <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
+        <span id={messageId}>
+          {toast.message}
+          {toast.detail && (
+            <span className="mt-0.5 block text-xs opacity-80">{toast.detail}</span>
+          )}
+        </span>
         {toast.copyValue && (
           <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
         )}
@@ -383,6 +385,8 @@ export default function ToastContainer() {
         right: 'var(--breeze-toast-right, 1.5rem)',
         top: 'var(--breeze-toast-top, auto)',
         left: 'var(--breeze-toast-left, auto)',
+        // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
+        ...(toasts.length > 4 ? { maxHeight: 'calc(100dvh - 8rem)', overflowY: 'auto' } : {}),
       }}
       data-testid="toast-container"
       onFocus={(event) => { if (cameFrom.current === undefined) cameFrom.current = event.relatedTarget; }}

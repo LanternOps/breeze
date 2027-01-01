@@ -30,7 +30,14 @@ export function startUndoClock(ms: number): UndoClock {
     if (ended) return false;
     ended = { undone };
     clearTimeout(timer);
-    for (const listener of listeners) listener(undone);
+    for (const listener of listeners) {
+      try {
+        listener(undone);
+      } catch (err) {
+        // The others still hear it: a message that stayed would offer an Undo that is too late.
+        console.error('[undo] A listener failed:', err);
+      }
+    }
     return true;
   };
   const run = () => {

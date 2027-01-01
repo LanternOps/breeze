@@ -7,7 +7,7 @@ const frame = (
   <>
     <SkipLink />
     <nav><a href="/devices">Devices</a></nav>
-    <main id="main-content" tabIndex={-1}><button type="button">Add device</button></main>
+    <main id="main-content"><button type="button">Add device</button></main>
   </>
 );
 
