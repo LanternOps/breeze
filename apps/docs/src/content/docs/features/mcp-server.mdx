@@ -16,7 +16,7 @@ The MCP server reuses the same tools, guardrails, and audit infrastructure as th
 
 The [Model Context Protocol](https://modelcontextprotocol.io/) is an open standard that defines how AI applications discover and invoke tools and resources hosted by external servers. A single MCP connection gives the AI client a live catalogue of everything it can do inside Breeze -- no custom plugin code required.
 
-Breeze implements the **2024-11-05** protocol version with three capabilities:
+Breeze supports protocol versions **2025-11-25**, **2025-06-18**, **2025-03-26** and **2024-11-05**, agreed with the client on `initialize`. The server has three capabilities:
 
 | Capability | Description |
 |---|---|
@@ -113,7 +113,7 @@ Batch requests are not supported for any negotiated protocol version. Send one J
 
 ## Finding your MCP URL
 
-Your tenant's MCP SSE endpoint is surfaced in two places in the dashboard so you can copy it without having to construct it by hand:
+Your MCP endpoint is `https://<your Breeze API host>/api/v1/mcp/sse`. While [OAuth](#oauth-21) is on, the dashboard also shows it in two places, ready to copy. While OAuth is off, neither card is shown.
 
 - **Login page** — a compact "Connecting an AI agent?" card sits below the sign-in form, so you can grab the URL before you authenticate.
 - **Settings → Connected Apps** — a full card above the apps list with a one-click copy button, ready to paste into Claude.ai, ChatGPT, Cursor, or any other MCP-compatible client.
@@ -128,7 +128,7 @@ Both cards resolve the URL from the tenant you're connecting to, so what's shown
 
 ## Authentication
 
-All MCP endpoints require an API key with `ai:*` scopes. Authentication is performed via the `X-API-Key` header.
+All MCP endpoints require a credential: an API key with `ai:*` scopes in the `X-API-Key` header or, when [OAuth 2.1](#oauth-21) is on, an OAuth access token in the `Authorization: Bearer` header.
 
 ### Creating an API key
 
@@ -136,11 +136,11 @@ All MCP endpoints require an API key with `ai:*` scopes. Authentication is perfo
 
 1. Navigate to **Settings > API Keys** in the Breeze dashboard.
 
-2. Click **Create API Key**.
+2. Click **Create Key**. The **Create API Key** window opens.
 
-3. Enter a descriptive name (e.g., "Claude Desktop MCP").
+3. Enter a descriptive **Name** (e.g., "Claude Desktop MCP"). If the form shows **Organization**, pick the organization the key belongs to. **Expiration** and **Rate Limit (requests per hour)** are optional; an empty rate limit means 1000 requests an hour.
 
-4. Select the scopes you need (see [Scope-based access control](#scope-based-access-control) below).
+4. Under **Scopes**, select **AI: Read**, and **AI: Write** or **AI: Execute** if you need them (see [Scope-based access control](#scope-based-access-control) below). The form does not offer `ai:execute_admin`; that scope is set only through the API. Click **Create Key**.
 
 5. Copy the generated key (it starts with `brz_`). You will not be able to see it again.
 
@@ -158,9 +158,9 @@ API keys follow the format `brz_<random>`. The server stores only a SHA-256 hash
 
 <BetaNote feature="mcp_oauth" />
 
-For AI clients that implement OAuth 2.1 with Dynamic Client Registration (DCR) or Client ID Metadata Documents (CIMD) and PKCE — including **Claude.ai** and **ChatGPT** — Breeze can authorize MCP connections through a real OAuth handshake instead of pasted API keys. The user pastes the tenant's `/mcp/sse` URL into the client, signs in to Breeze, grants the AI client a scoped session, and the assistant receives a refreshable access token bound to that user and organization. No API key is created or copied.
+For AI clients that implement OAuth 2.1 with Dynamic Client Registration (DCR) or Client ID Metadata Documents (CIMD) and PKCE — including **Claude.ai** and **ChatGPT** — Breeze can authorize MCP connections through a real OAuth handshake instead of pasted API keys. The user pastes the tenant's `/mcp/sse` URL into the client, signs in to Breeze, grants the AI client a scoped session, and the assistant receives a refreshable access token bound to that user and the partner they chose on the consent screen. No API key is created or copied.
 
-OAuth is enabled with the `MCP_OAUTH_ENABLED=true` server setting. Once enabled, Breeze acts as a standards-compliant authorization server and advertises the following endpoints (all discoverable automatically by the client — there is nothing to configure by hand):
+OAuth is enabled with the `MCP_OAUTH_ENABLED=true` server setting. Clients that register themselves, such as Claude.ai and ChatGPT, also need `OAUTH_DCR_ENABLED=true`, and in production `OAUTH_DCR_ALLOW_ANONYMOUS=true` (see [Environment variables](#environment-variables)). Once enabled, Breeze acts as a standards-compliant authorization server and advertises the following endpoints (all discoverable automatically by the client — there is nothing to configure by hand):
 
 | Endpoint | Purpose |
 |---|---|
@@ -207,7 +207,7 @@ Grace-window hits are logged once per client per 10 minutes as `OAUTH_REFRESH_GR
 When OAuth is enabled, the MCP endpoints accept an `Authorization: Bearer <access_token>` header and return a `WWW-Authenticate` challenge pointing OAuth-capable clients at the protected-resource metadata.
 
 <Aside>
-  OAuth is opt-in. It is off by default, and the `/oauth/*` and `/.well-known/oauth-*` routes only mount when `MCP_OAUTH_ENABLED=true`. In production, enabling it also requires `OAUTH_JWKS_PRIVATE_JWK` (token-signing key) and `OAUTH_COOKIE_SECRET` (session cookie secret) — the API refuses to boot without them. See [Environment variables](#environment-variables).
+  OAuth is opt-in. It is off by default, and the `/oauth/*` and `/.well-known/oauth-*` routes only mount when `MCP_OAUTH_ENABLED=true`. In production, enabling it also requires `OAUTH_JWKS_PRIVATE_JWK` (token-signing key), `OAUTH_COOKIE_SECRET` (session cookie secret) and `OAUTH_AUTH_EPOCH_ENFORCE_AFTER` (an ISO timestamp) — the API refuses to boot without them. See [Environment variables](#environment-variables).
 </Aside>
 
 API key authentication via the `X-API-Key` header continues to work for every client, and remains the only option for self-hosted MCP clients (Claude Desktop, Cursor) that don't implement OAuth.
@@ -374,7 +374,7 @@ This URL is the Streamable HTTP endpoint; the client negotiates the protocol ver
 
 ## Available tools
 
-Tools are the primary way AI clients interact with Breeze. Each tool maps to one or more fleet operations and is classified into a tier that determines how it executes. The MCP server filters the tool list based on the scopes attached to your API key -- you only see tools you are authorized to use.
+Tools are the primary way AI clients interact with Breeze. Each tool maps to one or more fleet operations and is classified into a tier that determines how it executes. The MCP server filters the tool list based on the scopes attached to your API key -- you only see tools you are authorized to use. Some tools work only in the web app: no MCP connection carries full partner access, so `get_partner_settings_inheritance`, `get_pax8_status`, `manage_pax8_subscriptions`, `manage_accounting_sync`, `manage_known_guests`, `get_unifi_status`, `trigger_unifi_sync`, `manage_ticket_inbox`, `manage_ticket_response_templates` and `sync_edr_data` are never listed and a call is refused. Most billing, contract and timesheet tools need a partner-scoped connection and are not listed for an organization API key (`PARTNER_SCOPE_REQUIRED`).
 
 List tools return `hasMore` and `nextCursor` in their result; when `hasMore` is `true`, call the same tool again with `cursor` set to the previous `nextCursor` and the same filters to get the next page. A result whose payload was too large to return in full is stored as an artifact and comes back with an `artifact.handle` instead -- `read_artifact` pages through that stored copy by byte offset. `read_artifact` only reads an artifact captured by your own chat session or agent run, and capture itself only happens on hosted deployments with the AI workspace enabled or, since v0.117.0, on a self-hosted deployment that opts in with `BREEZE_AI_ARTIFACT_CAPTURE_ENABLED` (see [Environment → AI](/deploy/environment/#ai)); otherwise an oversized result is truncated; an MCP `tools/call` has no session to anchor a capture to, so `read_artifact` over MCP usually returns `no_capture_anchor` today. It is listed for forward compatibility while MCP-side capture anchoring is designed.
 
@@ -398,7 +398,7 @@ By default `tools/list` returns every tool the connection can call. A client wit
 | Tool | Tier | Description |
 |---|---|---|
 | `manage_alerts` | 1/2 | List, get, acknowledge, or resolve alerts. List/get are Tier 1; acknowledge/resolve are Tier 2. |
-| `manage_alert_rules` | 1/2/3 | Full alert rule lifecycle: list, get, create, update, delete rules; test rules; list notification channels; alert summary. Create/update are Tier 2; delete is Tier 3. |
+| `manage_alert_rules` | 1 | Read alert rules: list, get and test rules, list notification channels, alert summary. To create or change a monitor, use `manage_monitor_definitions`. |
 | `list_incidents` | 1 | List incidents by organization, status, severity, classification, assignee, or date range. |
 | `list_remediation_suggestions` | 1 | List remediation suggestions by organization, source, device, or status, limited to accessible devices. |
 | `find_proven_fixes` | 1 | Find fixes proven by observed outcomes on the same alert, anomaly episode, or a device plus a structured alert condition (`deviceId` + `problem`, never free text) across your clients, with track records (counts only — never another client's details). |
@@ -474,7 +474,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 | `manage_patches` | 1/2/3 | Patch management. List and compliance are Tier 1. Scan, approve/decline/defer, and bulk approve are Tier 2. Install and rollback are Tier 3. |
 | `manage_groups` | 1/3 | Device group lifecycle: list, get, preview dynamic filters, membership log, a reviewed group's review list (`review_state`, Tier 1), create, update, delete, add/remove devices. No tool admits, dismisses or removes a device in a reviewed group. An update may confirm moving groups into review (`confirmReviewChange`), stated in its approval, but never out of review (`REVIEW_EXIT_REQUIRES_PERSON`). The approval for a create or update shows the whole rule; a rule over the size limits, or a rule on a static group create, is refused before approval. When an approved update runs, it is refused, and nothing is written, if it sends `filterConditions` (`null` included) for a static group, or leaves it out for a dynamic group that has no rule. See [AI tools: Device groups](/features/ai-tools/#device-groups). |
 | `manage_maintenance_windows` | 1 | Read maintenance windows: list, get, check active. Configuration policy windows, and legacy standalone windows, which suppress nothing. Create, update and delete are disabled; use `manage_policy_feature_link`. |
-| `manage_automations` | 1/2/3 | Automations: list, get, history, enable, disable. It cannot create, change or delete one (use `manage_policy_feature_link`), and it cannot start a run: a person does that on the **Jobs** page. |
+| `manage_automations` | 1/2 | Automations: list, get, history, enable, disable. It cannot create, change or delete one (use `manage_policy_feature_link`), and it cannot start a run: a person does that on the **Jobs** page. |
 | `generate_report` | 1/2 | Reports: list, generate, get report data, create/update/delete definitions, view history. `generate` and `data` need `reports:export`. Does not change a report's email recipients (see `manage_report_recipients`). |
 | `list_org_contacts` | 1 | List an organization's contacts by site or role, respecting organization and site access. |
 | `list_sites` | 1 | List accessible sites with device counts, optionally filtered by organization or name. |
@@ -524,7 +524,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 
 | Tool | Tier | Description |
 |---|---|---|
-| `manage_tickets` | 1/2/3 | Full ticket lifecycle. List/get are Tier 1. Create, internal notes, assign, status changes to a base status other than `resolved`, field updates (subject, description, category, priority, due date, tags, device), link/unlink alerts, create a ticket from an alert, time tracking (log or update a time entry, start/stop timer), and `bulk_update` (assign, a status other than `resolved`, or priority over up to 50 tickets of one organization) are Tier 2. A public comment (`isPublic: true`), resolving a ticket or setting any custom `statusName`, changing the requester (`submittedBy`, `submitterName`, `submitterEmail`), editing or deleting a comment, and moving a ticket to a different organization are Tier 3, so they are not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. |
+| `manage_tickets` | 1/2/3 | Full ticket lifecycle. List/get are Tier 1. Create, internal notes, assign, status changes to a base status other than `resolved`, field updates (subject, description, category, priority, due date, tags, device), link/unlink alerts, create a ticket from an alert, time tracking (log or update a time entry, start/stop timer), and `bulk_update` (assign, a status other than `resolved`, or priority over up to 50 tickets of one organization; a ticket that already has that status or priority is skipped) are Tier 2. A public comment (`isPublic: true`), resolving a ticket or setting any custom `statusName`, changing the requester (`submittedBy`, `submitterName`, `submitterEmail`), editing or deleting a comment, and moving a ticket to a different organization are Tier 3, so they are not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. |
 | `manage_ticket_checklist` | 1/2 | Ticket checklist steps and checklist templates. Listing steps and listing or reading templates are Tier 1. Adding, editing (label and detail), deleting and reordering steps, and applying a template, are Tier 2. Requires partner or system scope. Ticking a step done is not available to tools, and a step that is already ticked cannot be edited or deleted through the tool. |
 | `manage_ticket_config` | 1/3 | Ticket statuses, priorities, SLA overrides, categories and customer email domains. The four reads (`get_config`, `get_org_settings`, `list_categories`, `list_domains`) are Tier 1; every write is Tier 3 (not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`), and `delete_domain` is four-eyes. Requires `tickets:read`/`tickets:write` (`organizations:read`/`organizations:write` for `get_org_settings`/`update_org_settings`), full partner access, and an admin role for statuses, priorities and domains. |
 | `manage_ticket_checklist_templates` | 1/2/3 | Checklist template and step authoring. `list`/`get` are Tier 1; `create` of an organization template is Tier 2 and of a partner-wide template Tier 3; `update` and the step actions are Tier 3; `delete` is four-eyes. Requires partner or system scope. |
@@ -616,7 +616,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 | `search_catalog` | 2 | Search the partner product catalog (hardware, software, services, bundles) by name or type. Returns `prices` as `{currencyCode, unitPrice}` entries; optional `currencyCode` filters to items with a price in that currency. |
 | `get_catalog_item` | 2 | Full detail for one catalog item, including bundle components and `prices` per currency. |
 | `lookup_distributor_product` | 2 | Live TD SYNNEX (EC Express) price &amp; availability lookup for a single distributor SKU or manufacturer part number that isn't in your catalog yet — returns reseller cost, MSRP, currency, total stock, and per-warehouse availability. Partner-scoped: organization-scoped callers get availability but reseller cost is redacted, and a caller with no partner in context receives an error with no outbound call made. |
-| `manage_billing_catalog` | 2/3 | Billing price book (renamed from `manage_catalog`; the old name is still accepted over MCP for one release, as a deprecated alias that `tools/list` does not advertise). Creating an item is Tier 2. Updating or archiving items, managing bundle components, setting or removing currency-specific organization overrides, and `set_price`/`remove_price` (price-book rows with `catalogId` and `currencyCode`; `set_price` also takes `price: { unitPrice }`) are Tier 3, because contract renewals bill the live catalog price, so they are not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. |
+| `manage_billing_catalog` | 2/3 | Billing price book (over MCP the name `manage_catalog` is also accepted, as a deprecated alias that `tools/list` does not advertise). Creating an item is Tier 2. Updating or archiving items, managing bundle components, setting or removing currency-specific organization overrides, and `set_price`/`remove_price` (price-book rows with `catalogId` and `currencyCode`; `set_price` also takes `price: { unitPrice }`) are Tier 3, because contract renewals bill the live catalog price, so they are not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. |
 | `list_contracts` | 2 | List recurring contracts across accessible organizations, newest first, with optional filters. |
 | `get_contract` | 2 | Full contract view — header, lines, and billing-period history. |
 | `manage_contracts` | 2/3 | Contract lifecycle. Draft create/update/delete and line management are Tier 2. Lifecycle state changes — activate, pause, resume, cancel — are Tier 3. |
@@ -636,7 +636,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 
 ### Backup and disaster recovery tools
 
-These write tools follow the same per-action tiers as in-product chat. Every Tier 3 action below is refused with `MCP_APPROVAL_REQUIRED` unless `MCP_TIER3_INTENTS_ENABLED=true` (the call is then filed for approval) or the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. A tool whose every action is Tier 3 (every row below except `manage_backup_profiles`, `configure_backup_sla` and `manage_dr_plan`) is also left out of `tools/list` unless one of those two paths applies.
+These write tools follow the same per-action tiers as in-product chat. Every Tier 3 action below is refused with `MCP_APPROVAL_REQUIRED` unless `MCP_TIER3_INTENTS_ENABLED=true` (the call is then filed for approval) or the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. A tool whose every action is Tier 3 (the rows below that show only tier 3) is also left out of `tools/list` unless one of those two paths applies.
 
 | Tool | Tier | Description |
 |---|---|---|
@@ -654,8 +654,10 @@ These write tools follow the same per-action tiers as in-product chat. Every Tie
 | `manage_hyperv_vm`, `manage_hyperv_checkpoints` | 3 | Hyper-V power actions and checkpoints. When filed for approval, deleting or applying a checkpoint needs a second approver. |
 | `restore_snapshot`, `restore_as_vm`, `instant_boot_vm`, `restore_hyperv_vm`, `restore_mssql_database`, `restore_c2c_items`, `execute_dr_plan` | 3 | Restores and DR execution. When filed for approval, each needs a second approver. |
 
+`instant_boot_vm`, `manage_c2c_configs`, `trigger_c2c_sync` and `restore_c2c_items` belong to features that are hidden by default. Until the feature is switched on for your deployment, they are not listed.
+
 <Aside type="caution">
-  **Changed in this release.** `trigger_vault_sync`, `trigger_c2c_sync` and `verify_mssql_backup` were Tier 2, and `configure_vault`, `manage_hyperv_checkpoints` `create`, and `manage_backup_profiles` `update`/`delete` and partner-wide `create` were Tier 2 actions. They are now Tier 3, so an MCP client that called them directly needs the approval flow above.
+  `trigger_vault_sync`, `trigger_c2c_sync`, `verify_mssql_backup`, `configure_vault`, `manage_hyperv_checkpoints` `create`, and `manage_backup_profiles` `update`/`delete` and partner-wide `create` are Tier 3, so an MCP client needs the approval flow above to call them.
 </Aside>
 
 ---
@@ -919,11 +921,11 @@ The tools visible and callable through MCP are determined by the scopes on your 
 | Scope | Access level | Tools exposed |
 |---|---|---|
 | `ai:read` | Read-only fleet data | All Tier 1 tools (query devices, analyze metrics, list alerts, etc.) and all resources. Required for SSE connection. Reads that send a live command to a device (listing its processes, services, scheduled tasks or files, a fresh disk scan) are Tier 2 and need `ai:write`. |
-| `ai:write` | Low-risk mutations | All Tier 1 + Tier 2 tools (acknowledge alerts, set device context, apply configuration policies, etc.) |
+| `ai:write` | Low-risk mutations | All Tier 1 + Tier 2 tools (acknowledge alerts, set device context, etc.) |
 | `ai:execute` | Destructive operations | All Tier 1 + 2 + 3 tools (execute commands, run scripts, security scans, etc.) |
 | `ai:execute_admin` | Production-hardened execute | Same as `ai:execute`, but required when the `MCP_REQUIRE_EXECUTE_ADMIN` flag is enabled in production. |
 
-A wildcard scope (`*`) grants access to all tools.
+There is no wildcard scope: `*` is refused when you create or change a key.
 
 ### How scope filtering works
 
@@ -931,7 +933,7 @@ When a client calls `tools/list`, the server filters the full tool catalogue:
 
 1. **Tier 1** tools (read-only) are always included if the key has `ai:read`.
 2. **Tier 2** tools are included if the key has `ai:write` (or `ai:execute`, which implies write).
-3. **Tier 3+** tools are included only when *some* action of them is below Tier 3 and the key has `ai:execute`; a wholly Tier 3 tool is never listed — except for a principal named in `MCP_UNATTENDED_TIER3_PRINCIPALS` that also passes the `ai:execute` / `ai:execute_admin` / production-allowlist gates for that tool.
+3. **Tier 3+** tools are included only when *some* action of them is below Tier 3 and the key has `ai:execute`; a wholly Tier 3 tool is not listed — except when [`MCP_TIER3_INTENTS_ENABLED`](#approvals-over-mcp) is on and this connection could file the call for approval, or for a principal named in `MCP_UNATTENDED_TIER3_PRINCIPALS` that also passes the `ai:execute` / `ai:execute_admin` / production-allowlist gates for that tool.
 4. Unless [`MCP_TIER3_INTENTS_ENABLED`](#approvals-over-mcp) is on, a Tier 3 **action** is refused over MCP regardless of scope — see the caution above — unless the caller is a principal named in `MCP_UNATTENDED_TIER3_PRINCIPALS`. For every other principal, `MCP_REQUIRE_EXECUTE_ADMIN` and `MCP_EXECUTE_TOOL_ALLOWLIST` only affect which *tools* a key may see and reach, never whether a Tier 3 action executes; for a named principal they gate its Tier 3 calls as well.
 
 When a client calls `tools/call`, the server re-checks scopes before execution. Attempting to call a tool your key lacks permission for returns a JSON-RPC error:
@@ -942,7 +944,8 @@ When a client calls `tools/call`, the server re-checks scopes before execution. 
   "id": 1,
   "error": {
     "code": -32603,
-    "message": "Tool \"execute_command\" requires ai:execute scope"
+    "message": "Tool \"set_device_context\" requires ai:write scope",
+    "data": { "reason": "insufficient_scope", "requiredScope": "ai:write" }
   }
 }
 ```
@@ -1012,7 +1015,7 @@ The areas are chosen on the consent screen, under **Tool access**, for each conn
 
 ### API keys
 
-When you check an `ai:*` scope in **Settings > API Keys > Create API Key**, a **Tool access** picker appears with the same choices. The picker is hidden when no `ai:*` scope is selected, and the key is stored with `mcpDomains: null`.
+When you check an `ai:*` scope in **Settings > API Keys > Create Key**, a **Tool access** picker appears with the same choices. The picker is hidden when no `ai:*` scope is selected, and the key is stored with `mcpDomains: null`.
 
 To change the areas later, call `PATCH /api/v1/api-keys/:id` with `{ "mcpDomains": ["tickets", "devices"] }`, or `{ "mcpDomains": null }` for all tools. Widening a key needs the same delegation rights as granting the key's scopes. Rotating a key keeps its setting. See [API keys](/reference/api-keys/#mcp-tool-areas-mcpdomains).
 
@@ -1054,7 +1057,7 @@ These apply in production (`NODE_ENV=production`) and are backed by Redis slidin
 | Endpoint | Default limit | Window | Env override |
 |---|---|---|---|
 | `GET /api/v1/mcp/sse` | 30 connections | 60 seconds | `MCP_SSE_RATE_LIMIT_PER_MINUTE` |
-| `POST /api/v1/mcp/message` | 120 requests | 60 seconds | `MCP_MESSAGE_RATE_LIMIT_PER_MINUTE` |
+| `POST /api/v1/mcp/sse` and `POST /api/v1/mcp/message` (one shared counter) | 120 requests | 60 seconds | `MCP_MESSAGE_RATE_LIMIT_PER_MINUTE` |
 
 When a rate limit is exceeded, the server returns HTTP 429 with a `Retry-After` header.
 
@@ -1086,7 +1089,7 @@ Each tool has its own sliding-window rate limit, enforced per user:
 | `set_device_context` | 20 | 5 min |
 | `resolve_device_context` | 20 | 5 min |
 
-Tools without an entry in this table (e.g., `query_devices`, `get_device_details`) have no per-tool rate limit.
+This table is not complete: many other tools have a limit of their own. The **Rate Limits** tab of the **AI governance** page lists every limit. A tool that is not in that list (e.g., `query_devices`, `get_device_details`) has no per-tool rate limit.
 
 `set_device_context` runs over MCP with no approval step, so a note written this way has limits of its own. `details` can be at most 200 characters as 2-space JSON, `expiresInDays` can be at most 30 (a note that sets none expires in 30 days), and a device with 8 active notes takes no more until one is resolved or expires. A call past a limit saves nothing and returns an error that names the limit.
 
@@ -1104,7 +1107,9 @@ The MCP server supports concurrent SSE sessions with the following constraints:
 | Max SSE sessions per API key | 5 | `MCP_MAX_SSE_SESSIONS_PER_KEY` |
 | Session TTL | 30 minutes | -- |
 
-Stale sessions are cleaned up automatically when they exceed the 30-minute TTL. Each SSE session is owned by the API key that created it; the server verifies ownership before delivering responses to prevent cross-key session hijacking.
+This table is about the legacy SSE transport. A Streamable HTTP session lasts 11 minutes from `initialize` (`MCP_SESSION_TTL_SECONDS`) and is not renewed by use; after that the server answers HTTP 404 (`Mcp-Session-Id not found`) and the client must call `initialize` again.
+
+Stale SSE sessions are cleaned up automatically when they exceed the 30-minute TTL. Each SSE session is owned by the API key that created it; the server verifies ownership before delivering responses to prevent cross-key session hijacking.
 
 When the session limit is reached, the server returns HTTP 503 ("Too many active MCP sessions") for server-wide limits, or HTTP 429 ("Too many active MCP sessions for this API key") for per-key limits.
 
@@ -1120,20 +1125,21 @@ API keys are always scoped to a single organization. The MCP server constructs a
 
 Every `tools/call` request passes through the guardrail system before execution:
 
-1. **Scope check** -- verifies the API key has the required scope for the tool's effective tier.
-2. **Guardrail check** -- evaluates action-level tier escalation (e.g., `file_operations` with `action: "delete"` escalates from Tier 1 to Tier 3).
-3. **RBAC permission check** -- verifies the API key creator has the required role-based permission.
-4. **Per-tool rate limit** -- enforces the sliding-window rate limit for the specific tool.
-5. **Production allowlist** -- for Tier 3+ tools in production, the tool must appear in the `MCP_EXECUTE_TOOL_ALLOWLIST` environment variable.
+1. **Guardrail check** -- evaluates action-level tier escalation (e.g., `file_operations` with `action: "delete"` escalates from Tier 1 to Tier 3).
+2. **Approval check** -- refuses a Tier 3 action with `MCP_APPROVAL_REQUIRED`, unless it can be filed for approval or the principal is exempt (see [Approvals over MCP](#approvals-over-mcp)).
+3. **Scope check** -- verifies the API key has the required scope for the tool's effective tier.
+4. **Production allowlist** -- for Tier 3+ tools in production, the tool must appear in the `MCP_EXECUTE_TOOL_ALLOWLIST` environment variable.
+5. **RBAC permission check** -- verifies the API key creator has the required role-based permission.
+6. **Per-tool rate limit** -- enforces the sliding-window rate limit for the specific tool.
 
 If any check fails, the request is rejected with an appropriate error before the tool handler executes.
 
 ### Step-up approval (out-of-band)
 
-Beyond scope and RBAC checks, a sensitive tool call can require an explicit **out-of-band approval** before it executes. When step-up is required, Breeze creates an approval request, pushes it to the user's trusted mobile device, and blocks the action until the user decides on their phone:
+Beyond scope and RBAC checks, a Tier 3 call needs an explicit **out-of-band approval**. By default it is refused. With `MCP_TIER3_INTENTS_ENABLED=true`, Breeze files an approval request and the call returns `pending_approval` at once; a person decides in the Breeze mobile or web app. See [Approvals over MCP](#approvals-over-mcp). `get_action_status` then reports the outcome:
 
-- **Approved** — the tool call proceeds.
-- **Denied** or **expired** — the tool call fails with the recorded reason.
+- **Approved** — the action runs (`in_progress`, then `completed` or `failed`).
+- **Denied** or **expired** — the action does not run (`rejected` or `expired`).
 - **Reported** — the user flagged the request as unrecognised; the requesting OAuth client's access is revoked immediately.
 
 This makes the mobile app a second factor for high-risk automation: even a valid API key cannot complete a step-up-gated action without a live approval from a trusted device. See [Approval Mode](/features/mobile/#approval-mode) for the full request lifecycle, risk tiers, and trusted-device management.
@@ -1166,7 +1172,7 @@ Every JSON-RPC request is recorded in the Breeze audit log with:
 
 Each new legacy HTTP+SSE stream is also recorded as the audit event `mcp.transport.http_sse.open`.
 
-You can query MCP audit events using the `query_audit_log` tool or the Audit Log page in the dashboard.
+You can query MCP audit events using the `query_audit_log` tool or the **Audit Trail** page in the dashboard.
 
 ### Input validation
 
@@ -1194,14 +1200,15 @@ All tool inputs are validated against Zod schemas before execution. Invalid inpu
 | `MCP_MESSAGE_RATE_LIMIT_PER_MINUTE` | `120` | Maximum JSON-RPC messages per API key per minute. |
 | `MCP_MESSAGE_MAX_BODY_BYTES` | `65536` | Maximum accepted JSON-RPC request body size, in bytes (64 KB). Larger requests are rejected. |
 | `MCP_TOOLS_LIST_PAGE_SIZE` | `0` (unset) | Experimental pagination: 0/unset returns a single page. Set to e.g. `50` only when every connected client follows `nextCursor`. Cursors are offsets; a catalog change mid-enumeration can skip tools. |
-| `MCP_SESSION_TTL_SECONDS` | `660` | Idle lifetime, in seconds, of a minted streamable-HTTP session principal in Redis (11 minutes). |
+| `MCP_SESSION_TTL_SECONDS` | `660` | Lifetime, in seconds, of a Streamable HTTP session, counted from `initialize` (11 minutes). Use does not extend it. |
+| `MCP_TOOL_LIST_DEFAULT` | `full` | Tool list mode for connections that set none: `full` or `progressive`. See [Tool list modes](#tool-list-modes). |
 | `MCP_INSUFFICIENT_SCOPE_HTTP_403` | `false` | When `true`, an OAuth bearer's `tools/call` refused only for a missing tier scope (`ai:write` or `ai:execute`) returns HTTP 403 with an `insufficient_scope` `WWW-Authenticate` challenge instead of HTTP 200. Never applies to API-key callers, domain, approval, MFA or RBAC denials, or the legacy HTTP+SSE transport. See [Authentication challenges](#authentication-challenges). |
 | `MCP_STATELESS_ENABLED` | `false` | When `true`, `POST /api/v1/mcp/sse` also speaks the stateless `2026-07-28` protocol alongside the legacy `initialize` + `Mcp-Session-Id` era. Off by default; a stateless request is then refused with HTTP 400 (`-32600`) and dual-era clients fall back to `initialize`. The API refuses to boot on a non-boolean value. See [Protocol 2026-07-28 (stateless)](#protocol-2026-07-28-stateless). |
 | `MCP_HEADER_MISMATCH_ALERT_THRESHOLD` | `50` | Stateless requests whose `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name` header is missing or disagrees with the request body are refused with `-32020`. Per API process and per 60-second window: when this many true header/body mismatches occur within one window, one Sentry warning is raised for that window. Read at startup. |
 
 ### OAuth 2.1
 
-These apply only when OAuth is enabled. When `MCP_OAUTH_ENABLED=true` in production, `OAUTH_JWKS_PRIVATE_JWK` and `OAUTH_COOKIE_SECRET` are required — the API refuses to boot without them.
+These apply only when OAuth is enabled. When `MCP_OAUTH_ENABLED=true` in production, `OAUTH_JWKS_PRIVATE_JWK`, `OAUTH_COOKIE_SECRET` and `OAUTH_AUTH_EPOCH_ENFORCE_AFTER` are required — the API refuses to boot without them.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -1211,6 +1218,8 @@ These apply only when OAuth is enabled. When `MCP_OAUTH_ENABLED=true` in product
 | `OAUTH_JWKS_PRIVATE_JWK` | (empty) | EdDSA private signing key (JWK JSON) for access tokens. Required in production when OAuth is enabled. |
 | `OAUTH_JWKS_PUBLIC_JWK` | (empty) | Matching public key, advertised at `/.well-known/jwks.json`. Derived from the private key if unset. |
 | `OAUTH_COOKIE_SECRET` | (empty) | Secret used to sign sign-in / consent session cookies. Required in production when OAuth is enabled. |
+| `OAUTH_AUTH_EPOCH_ENFORCE_AFTER` | (empty) | ISO timestamp with `Z` or a UTC offset (e.g. `2026-08-06T00:30:00Z`). After this time, older access tokens without an `auth_epoch` claim are refused. Required in production when OAuth is enabled. Choose it once, at least 30 minutes after the first start with OAuth on, and do not move it later. |
+| `OAUTH_REFRESH_ROTATION_GRACE_MS` | `10000` | Grace window for a repeated refresh, in milliseconds. At most `30000`; `0` turns it off. See [Refresh-token rotation](#refresh-token-rotation). |
 | `OAUTH_DCR_ENABLED` | `false` | Allow Dynamic Client Registration at `POST /oauth/reg`. Off by default. When `true` in production you must also set **one** of the two posture flags below, or the API refuses to boot. |
 | `OAUTH_DCR_REQUIRE_IAT` | `false` | Gate DCR behind an initial access token issued out-of-band. Closes the public-spam vector, but is **incompatible with public MCP clients** (Claude.ai / ChatGPT) — they register anonymously and cannot supply an IAT. Use `OAUTH_DCR_ALLOW_ANONYMOUS` instead for a public server. |
 | `OAUTH_DCR_ALLOW_ANONYMOUS` | `false` | Deliberately permit anonymous DCR. **This is the required posture for connecting Claude.ai / ChatGPT** (see above). Spam risk is bounded by the controls on `/oauth/reg`: per-IP rate limit, forced public clients, mandatory PKCE S256, `software_id` rejection, and a daily stale-client GC. |
@@ -1230,14 +1239,14 @@ Returns server capabilities and metadata.
 
 ```json
 // Request
-{ "jsonrpc": "2.0", "id": 1, "method": "initialize" }
+{ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "my-client", "version": "1.0.0" } } }
 
 // Response
 {
   "jsonrpc": "2.0",
   "id": 1,
   "result": {
-    "protocolVersion": "2024-11-05",
+    "protocolVersion": "2025-11-25",
     "capabilities": {
       "tools": { "listChanged": false },
       "resources": { "subscribe": false, "listChanged": false },
@@ -1245,7 +1254,8 @@ Returns server capabilities and metadata.
     },
     "serverInfo": {
       "name": "breeze-rmm",
-      "version": "1.0.0"
+      "title": "Breeze RMM",
+      "version": "<Breeze release>"
     },
     "instructions": "You are connected to Breeze RMM — a multi-tenant RMM platform for MSPs. ..."
   }
@@ -1400,11 +1410,15 @@ Redis is not available. The MCP server requires Redis for rate limiting in produ
 
 ### Tool returns "requires ai:execute scope"
 
-The API key does not have the `ai:execute` scope. Regenerate the key with the required scope, or use a key that already has it.
+The API key does not have the `ai:execute` scope. Create a new key with the required scope, or use a key that already has it. Rotating a key keeps its scopes.
 
 ### Tool returns "not in MCP_EXECUTE_TOOL_ALLOWLIST"
 
 In production, Tier 3+ tools must be explicitly allowlisted. Add the tool name to the `MCP_EXECUTE_TOOL_ALLOWLIST` environment variable.
+
+### Tool returns "MCP_APPROVAL_REQUIRED"
+
+The action is Tier 3 and cannot run over this connection without approval. Run it from the Breeze web app AI assistant, or set `MCP_TIER3_INTENTS_ENABLED=true` so the call is filed for approval. See [Approvals over MCP](#approvals-over-mcp).
 
 ### Tools not appearing in Claude Desktop
 
@@ -1415,11 +1429,11 @@ In production, Tier 3+ tools must be explicitly allowlisted. Add the tool name t
 
 ### "Unknown tool" errors
 
-The tool name in `tools/call` does not match any registered tool. Use `tools/list` to see the current catalogue. Tool names are case-sensitive.
+The tool name in `tools/call` does not match any registered tool, or the tool belongs to a feature that is switched off on this deployment. Use `tools/list` to see the current catalogue. Tool names are case-sensitive.
 
 ### Stale SSE session
 
-SSE sessions expire after 30 minutes. If you see errors about missing sessions, the client should reconnect to `/api/v1/mcp/sse` to obtain a new session.
+SSE sessions expire after 30 minutes and Streamable HTTP sessions after 11 minutes. If you see errors about missing sessions (for example `Mcp-Session-Id not found`), the client should reconnect to `/api/v1/mcp/sse`, or send `initialize` again, to obtain a new session.
 
 Pax8 tools require `billing:manage` and partner or system scope (system callers pass `partnerId`). Device-bound sessions are refused. Supervised actions return `MCP_APPROVAL_REQUIRED` by default over MCP. `manage_pax8_orders:submit` creates a four-eyes intent with a mandatory pinned digest; it is never offered to headless agents. Preview first and copy `submitWith` unchanged. A timeout requires `reconcile`, never a blind retry. Reconciliation records vendor evidence, preserves conflicting billing edits as `billing_conflict`, and leaves ambiguous outcomes unknown. Credential save/test and company mapping remain in the web app.
 

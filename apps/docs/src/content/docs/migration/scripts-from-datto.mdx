@@ -23,7 +23,7 @@ For the rest of the migration — tenancy tree, UDF values, agent deployment, de
 | Read a UDF (`$env:UDF_7`) | Parameter with source **From a device custom field**, bound to the field key. |
 | Write a UDF (`<-Start Result->key=value<-End Result->`, or the `HKLM:\SOFTWARE\CentraStage` `Custom1`…`Custom300` registry values) | Print `::breeze:custom-fields:: {"key":"value"}` to stdout. The field must have **Allow scripts to write this field** on. See [Writing custom fields from a script](/features/custom-fields/#writing-custom-fields-from-a-script). |
 | Component exit-code alerting | [`exitCodeSeverityMapping`](/features/scripts/#severity-by-exit-code) on the script: `0` never alerts, map `1`…`n` to `low`, `medium`, `high` or `critical`. |
-| Monitor → response component | [Automation](/features/automations/) with trigger **Event → `alert.triggered`** and action **Run script**. See the caution below. |
+| Monitor → response component | [Automation](/features/automations/) with trigger **Event → Alert Triggered** and action **Run a script**, or a **Respond** action on the [monitor](/features/monitors/) itself. |
 | ComStore component | Check the Breeze [system script library](/features/scripts/#importing-from-the-system-library) first. |
 | Bulk component export | **Import bundle** from loose `.ps1` / `.sh` / `.py` / `.bat` / `.cmd` files (200 per bundle), or a Breeze `.json` bundle. |
 
@@ -112,9 +112,9 @@ Secret parameters require system-context execution and an agent at **v0.106.0 or
 
 2. Go to **Scripts → Import bundle** and drop the loose files. A bundle holds at most 200 scripts, so a 1,326-component library is seven batches.
 
-3. Review the preview. Each script shows as **New** or **Name conflict**; for conflicts choose skip, import under a new name, or add as a new version of the existing script.
+3. Review the preview. Each script shows as **New**, **Name conflict**, **Exists partner-wide** or **Invalid**. For conflicts choose **Skip it**, **Import with a new name**, or **Add as a new version of the existing script**.
 
-4. Set availability to **All organizations** so one copy serves every customer.
+4. Select **Make available to all organizations (partner-wide)** so one copy serves every customer.
 
 5. Open each imported script and add its parameters, variables and `exitCodeSeverityMapping`. Loose-file import carries only the body; a Breeze `.json` bundle carries the metadata too, so once one instance is configured you can export it and import into another.
 
@@ -128,10 +128,12 @@ The same flow is available as `POST /api/v1/scripts/bundle/preview` and `POST /a
 
 ## Alert-driven components
 
-A Datto monitor that fires a response component becomes an automation: trigger **Event → `alert.triggered`**, filtered to the alert type, with action **Run script**. The monitor itself is rebuilt on the Breeze side; see [Monitors and alerting](/migration/datto-rmm/#monitors-and-alerting).
+A Datto monitor that fires a response component is rebuilt as a Breeze [monitor](/features/monitors/) with a **Run Script** action in its **Respond** section. A monitor takes up to ten responses and runs them in order on the device that breached. See [Monitors and alerting](/migration/datto-rmm/#monitors-and-alerting).
 
-<Aside type="caution">
-  An event-triggered automation currently runs its actions across every device in the automation's scope, not only the device that raised the alert ([#5240](https://github.com/LanternOps/breeze/issues/5240)). Until that lands, scope such automations to a device group narrow enough that running the script on every member is acceptable, or prefer a scheduled script.
+To run one script for alerts from several monitors, use an automation instead: trigger **Event → Alert Triggered** with action **Run a script**.
+
+<Aside type="note">
+  An automation started by **Alert Triggered** runs its actions on the device that raised the alert. If an alert arrives without a device, no run starts.
 </Aside>
 
 ## What does not carry over

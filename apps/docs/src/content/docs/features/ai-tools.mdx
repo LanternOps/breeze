@@ -21,7 +21,7 @@ Read the target before sending `execute_command`. These are command **payloads**
 | `event_logs_query` | `{"page":1,"limit":100,"logName":"System","level":"error","source":"Service Control Manager","eventId":7031}`; Windows only, page maximum 20, limit maximum 500. |
 | `file_list` | `{"path":"C:\\Logs","limit":100}`; maximum 5000, no paging. Narrow the path to see more. |
 | `start_service`, `stop_service`, `restart_service` | `{"serviceName":"wuauserv"}`; `name` is an alias. The agent receives `name`. |
-| `kill_process` | `{"processName":"notepad.exe","pid":1234}`. |
+| `kill_process` | `{"processName":"notepad.exe","pid":1234}`; `pid` is required and selects the process. `processName` is only a label for the reviewer. |
 | `file_read` | `{"path":"C:\\Logs\\app.log"}`. |
 
 If a response includes `stdoutTruncation` or `_chat`, page or narrow the filters instead of repeating the same call. Include the process name from a prior read when requesting a kill through `manage_processes`: PIDs can be reused. The name helps the reviewer verify intent but is not rechecked against the live process list at dispatch.
@@ -72,6 +72,7 @@ Run context `system` uses LocalSystem/root privileges. Context `user` uses the l
 | `bulk_approve` | `patchIds` |
 | `install` | Both `patchIds` and `deviceIds` |
 | `rollback` | Both `patchId` and `deviceIds` |
+| `device_history` | `deviceId`; optional `since`, `until`, and `resultStatus` |
 
 `patchName` matches a title, KB, or external ID present in the organization's fleet. Ambiguous matches return candidates instead of guessing. `ringId` scopes approval, decline, or deferral to one ring; omission uses the partner-wide blanket. For decline only, `allRings` revokes approval in every ring and cannot be combined with `ringId`.
 
@@ -111,7 +112,7 @@ A change that makes a policy uninstall more software by itself, with `autoUninst
 
 Create monitor definitions through `manage_monitor_definitions` before attaching their IDs to a configuration policy's `monitors` feature. A definition compiles into managed alert templates, rules, and automations; do not edit those compiled rows directly.
 
-On create, the full definition requires `name`, `kind`, a matching `condition`, `severity`, `enabled`, `cooldownMinutes`, `autoResolve`, `responses`, `deliveryMode`, `deliveryChannelIds`, `escalationPolicyId`, `recurrenceThreshold`, `recurrenceWindowHours`, `recurrenceActions`, `pauseResponsesOnEscalation`, and `aiAgentId`. Consult the tool schema for the supported kinds and matching conditions. `ownerScope` and `orgId` are optional; organization ownership is the default and partner ownership requires full partner access. Updates accept a subset; ownership cannot change after creation.
+On create, the definition requires `name`, `kind`, a matching `condition`, and `severity`. Optional fields are `enabled` (default true), `cooldownMinutes` and `autoResolve` (omit to inherit the organization or partner default), `responses`, `deliveryMode` (`none`, `inherit`, or `channels`; default `inherit`), `deliveryChannelIds` (required for `channels`), `escalationPolicyId`, `recurrenceThreshold` with `recurrenceWindowHours`, `recurrenceActions`, `pauseResponsesOnEscalation` (default true), and `aiAgentId` (required for an `ai_triage` response). Call the tool with `action: "describe"` to list the kinds, and add `kind` to get that kind's condition fields. `ownerScope` and `orgId` are optional; organization ownership is the default and partner ownership requires full partner access. Updates accept a subset; ownership cannot change after creation.
 
 Use `manage_delivery` to resolve delivery and manage routing/escalation. Set ownership with `orgId`/`ownerScope`, write fields in `data`, and identify update/delete targets with `id`. Its `set_default` action edits the “Everything else” fallback; empty `channelIds` means inbox only. Use `manage_notification_channels` for channel management. Use monitor definitions for both agent service/process checks and server-evaluated conditions, then attach them on the policy **Monitors** tab. The retired `alert_rule` and `monitoring` feature links are rejected; use `manage_monitor_definitions` and the `monitors` feature instead.
 
@@ -201,7 +202,7 @@ SQL backup types are `full`, `differential`, or `log`; Hyper-V consistency is `a
 
 Omitting the destination uses each device organization's default. Partner-wide policies can link partner-wide profiles, but destinations resolve per device organization. Schedule and retention must be nested objects. Compression, encryption, and notification flags are not persisted in configuration-policy backup settings.
 
-Use `query_backups` for existing jobs and `trigger_backup` for an approved on-demand backup. For `restore_as_vm`, `engine: "hyperv"` (default) creates a VM on a Windows target. `engine: "rebuild"` rebuilds a Linux whole-machine snapshot with a disk-layout manifest into a VHDX on a Linux rebuild host. It gives the image a new machine identity; attach the VHDX to a Hyper-V VM manually.
+Use `query_backups` for existing jobs and `trigger_backup` for an approved on-demand backup. For `restore_as_vm`, send `engine: "rebuild"` with `snapshotId`, `rebuildHostDeviceId`, and `outputPath`. It rebuilds a whole-machine snapshot with a disk layout into a VHDX on a rebuild host of the same platform: Linux on Linux, Windows on Windows. It gives the image a new machine identity. Attach the VHDX to a Hyper-V VM manually, or, on a Windows host, send the `hyperv` object with `vmName` to create the VM. `engine: "hyperv"`, which is used when `engine` is omitted, is refused on servers where that engine is not available.
 
 ## Tickets & time
 
@@ -244,7 +245,7 @@ For a large quote, first request `includeBlockContent: false` to inspect block t
 
 ### Assemble and issue invoices
 
-`manage_invoices` supports `create_draft`, `add_manual_line`, `add_catalog_line`, `add_bundle_line`, `add_contract_line`, `update_line`, `remove_line`, `update_header`, `delete_draft`, `assemble_from_org`, `assemble_from_ticket`, `issue`, `void`, `record_payment`, `void_payment`, and `create_pay_link`. Build and inspect a draft before issuing it. Issue, void, and payment actions finalize financial state and require approval.
+`manage_invoices` supports `create_draft`, `add_manual_line`, `add_catalog_line`, `add_bundle_line`, `add_contract_line`, `update_line`, `remove_line`, `update_header`, `refresh_time_lines` (drafts only; updates time-entry lines and keeps their amounts), `delete_draft`, `assemble_from_org`, `assemble_from_ticket`, `issue`, `void`, `record_payment`, `void_payment`, and `create_pay_link`. Build and inspect a draft before issuing it. Issue, void, and payment actions finalize financial state and require approval.
 
 Assembly defaults to the organization's currency. A `blockedByCurrency` response lists unbilled work in other currencies; assemble a separate draft with the appropriate `currencyCode` for each. Line `unitPrice` and payment `amount` are in the invoice currency.
 
@@ -264,6 +265,7 @@ For `manage_contracts`, use `line` with `add_line`, header `patch` with `update`
 | `per_device_group` | `deviceGroupId` in the contract organization. Static groups use current members; dynamic groups evaluate their filter live at estimate/invoice time, except a filter's `groupId` condition reads the referenced group's cached membership. Do not supply `siteId`; the group's own site narrows membership. |
 | `per_seat` | Seat-based recurring charge. |
 | `manual` | Requires `manualQuantity`. |
+| `hour_block` | Prepaid hours. Requires `includedQuantity` (hours per period, decimals allowed), `overageMode: "bill"`, `overageUnitPrice` (price per extra hour), and `rolloverPolicy` (`none` or `carry_forward`). Optional: `rolloverCapHours` (only with `carry_forward`) and `hourBlockAlertPct` (1–100). |
 
 `per_device`, `per_device_role`, `per_device_group`, and `per_seat` may include an allowance: positive whole-number `includedQuantity` together with `overageMode`. The included quantity is billed every period even when the live count is lower. `bill` adds a second invoice line for excess units at the required `overageUnitPrice`, in the contract currency. `flag` charges no excess; the estimate, generation result, and billing log report it for human review. Supply `overageUnitPrice` only with `bill`.
 
@@ -313,7 +315,8 @@ Use `manage_quotes` to create a draft, edit its header, add blocks and lines, in
 | --- | --- |
 | `create_draft` | `input` |
 | `update` | `quoteId`, `patch` |
-| `delete_draft`, `send`, `decline`, `create_pay_link` | `quoteId` |
+| `delete_draft`, `send`, `create_pay_link` | `quoteId` |
+| `decline` | `quoteId`, `method` (`verbal`, `email`, `signed_document`, `purchase_order`, or `other`), `reference`; optional `reason`. Records the customer's decision. |
 | `add_block` | `quoteId`, `block` |
 | `update_block` | `quoteId`, `blockId`, `block` |
 | `delete_block` | `quoteId`, `blockId` |
@@ -338,7 +341,7 @@ The create `input` requires organization UUID `orgId`. Optional fields are `site
 }
 ```
 
-Header `patch` supports `depositType` (`none`, `percent`, `selected_lines`), and `depositPercent` strictly between 0 and 100 with two decimal places, used only for `percent`. Omit to preserve values; `depositPercent: null` clears it. `coverPage` is an object with required boolean `enabled` and optional `title`, `coverImageId`, `preparedForName`, and `showPreparedBy` (default true). Its image UUID must belong to this same quote; `coverImageId: null` clears the image. `coverPage: null` clears the cover, while omission preserves it. For line updates, `depositEligible` controls inclusion in a `selected_lines` deposit.
+Header `patch` supports `depositType` (`none`, `percent`, `selected_lines`), and `depositPercent` strictly between 0 and 100 with two decimal places, used only for `percent`. Omit to preserve values; `depositPercent: null` clears it. `coverPage` is an object with required boolean `enabled` and optional `title`, `coverImageId`, `preparedForName`, `showPreparedBy` (default true), and `showContents` (a contents list in the PDF). Its image UUID must belong to this same quote; `coverImageId: null` clears the image. `coverPage: null` clears the cover, while omission preserves it. For line updates, `depositEligible` controls inclusion in a `selected_lines` deposit.
 
 ### Quote blocks
 
@@ -349,7 +352,7 @@ Both `add_block` and `update_block` take a `blockType` and matching `content` ob
 | `heading` | `text`, optional `level` (1–3). |
 | `rich_text` | `html`. |
 | `image` | Quote-image UUID `imageId`, `caption?`, `width?`. |
-| `line_items` | `label?`. |
+| `line_items` | `label?`, `showSubtotal?`. |
 | `contract` | `templateId`, `templateVersionId`, `variableValues?` (manual fill-ins keyed by variable name), `label?`. Version must be published, belong to that template, and be visible to the quote's organization/partner; otherwise `INVALID_CONTRACT_TEMPLATE`. |
 | `table` | `columns` (1–8 objects containing `label`, `align?`, `weight?`), `rows` (1–100 objects with string-array `cells` matching the column count), `caption?`, `zebra?`, `headerStyle?` (`accent` or `plain`). |
 | `callout` | `variant` (`info`, `accent`, `warn`), `title?`, `html`. |
@@ -465,7 +468,7 @@ The eight actions beyond reset and disable are new in v0.124.0 and are **four-ey
 
 `get_invite_funnel` measures deployment invites sent, clicked, enrolled, and currently online, with up to ten recent enrollments including device ID, hostname, OS, invited email, and enrollment time. Devices enrolled without invites can produce zero counts here. Use fleet tools for device counts; a zero invite funnel does not mean an empty fleet.
 
-`export_dataset` pages a dataset to completion without the ordinary 8,000-character response compaction. Use the returned artifact handle with `workspace_stage`. Supported datasets are `event_logs`, `agent_logs`, `device_inventory`, `software_inventory`, `metrics`, `vulnerabilities`, `custom_fields`, `reliability_scores`, `reliability_history`, `reliability_events`, `boot_performance`, `hardware_events`, `service_checks`, `alerts`, `patch_state`, `patch_attempts`, and `change_log`.
+`export_dataset` works only inside an AI agent run, such as an [analysis run](/features/ai-analysis-runs/); a direct chat or MCP call is refused with `export_requires_run`. It exports a dataset without the ordinary 8,000-character response compaction. The default is 200,000 rows and `maxRows` can raise it to 1,000,000; an export that reaches its row or 120-second limit is marked `truncated`. Use the returned artifact handle with `workspace_stage`. Supported datasets are `event_logs`, `agent_logs`, `device_inventory`, `software_inventory`, `metrics`, `vulnerabilities`, `custom_fields`, `reliability_scores`, `reliability_history`, `reliability_events`, `boot_performance`, `hardware_events`, `service_checks`, `alerts`, `patch_state`, `patch_attempts`, and `change_log`.
 
 The six reliability datasets read only the devices fixed into the analysis run when it started, and never the whole organization. Their `filters.timeRange` takes ISO `start` and `end`; the default is the last 30 days and the maximum span is 180 days. `reliability_scores` is current state, so it ignores the time range and says so. `service_checks` lists checks that were not running (stopped, not found, or in error); running checks are not exported. `reliability_events` can list one event more than once, because agents re-send overlapping windows, so drop duplicates on its `eventKey` column. `reliability_events` selects each event by its own time. It also reads history rows posted up to 26 hours after `end`, so an event that happened inside the range but was reported later is included. An event reported more than 26 hours after `end` (for example, from a device that was offline) is not. Agent-reported enumerated columns (`eventType`, `severity`, and the startup item `type` in `boot_performance`) hold a known value or `other`. `boot_performance` startup items carry an `itemKey`, a stable hash of the item's identifier, in place of the identifier itself, because that identifier embeds the item's path. `metrics`, `vulnerabilities` and `custom_fields` page through the whole device set in a single keyset-ordered read, not one query per device. Like every export dataset, any of them can still end truncated (`truncated: true`) when it reaches the row cap, the byte cap or the time limit.
 
