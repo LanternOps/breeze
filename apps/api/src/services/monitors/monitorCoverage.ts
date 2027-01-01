@@ -30,6 +30,7 @@ import {
 import type { AuthContext } from '../../middleware/auth';
 import { alertRuleOwnedBy, liveAlertRuleConditions } from '../alertSweepScope';
 import { admittedGroupIdsAggregate } from '../executionGroupMembers';
+import { notHiddenOrgType } from '../unassignedPool/visibility';
 import { BACKUP_CONTINUITY_BUILTIN_KEYS } from './builtInBackupMonitorAttach';
 import { resolveMonitorsForDevices } from './monitorBatchResolver';
 import { notSystemManagedRule } from './systemManagedRules';
@@ -64,7 +65,7 @@ function devicesInView(auth: AuthContext, { orgId, siteId }: MonitorCoverageQuer
     siteId ? eq(devices.siteId, siteId) : undefined,
     ne(devices.status, 'decommissioned'),
     // A support session and a device that waits for its organization take no policy of the partner.
-    notInArray(organizations.type, ['quick_support', 'unassigned_pool']),
+    notHiddenOrgType(),
   )!;
 }
 
