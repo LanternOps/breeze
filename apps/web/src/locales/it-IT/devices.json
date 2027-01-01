@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "Eliminare {{count}} elemento per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile.",
     "confirmMessage_other": "Eliminare {{count}} elementi per un totale di {{size}} da {{volume}}? L’operazione ignora il cestino ed è irreversibile.",
     "needsPermission": "Per analizzare o pulire questo disco serve il permesso di eseguire comandi sui dispositivi. L'ultima scansione è riportata sotto.",
-    "noSnapshotYet": "Nessuna istantanea per questo volume."
+    "noSnapshotYet": "Nessuna istantanea per questo volume.",
+    "coverage": {
+      "fullScan": "Scansione completa",
+      "nextWhole": "Analizza ora legge tutto {{volume}}.",
+      "nextResumes": "Analizza ora continua la scansione completa di {{volume}} che si è fermata prima della fine.",
+      "nextFolders_one": "Analizza ora legge solo la cartella più grande trovata in precedenza su {{volume}} e il risultato sostituisce quanto mostrato qui. Scansione completa legge tutto il volume.",
+      "nextFolders_other": "Analizza ora legge solo le {{count}} cartelle più grandi trovate in precedenza su {{volume}} e il risultato sostituisce quanto mostrato qui. Scansione completa legge tutto il volume.",
+      "runningWhole": "Viene letto tutto {{volume}}.",
+      "runningFolders": "Vengono lette solo le cartelle più grandi di {{volume}}.",
+      "runningOther": "Era già in corso una scansione di {{volume}}, quindi non ne è stata avviata un'altra.",
+      "pictureWhole": "Scansionato {{when}}: tutto {{volume}}.",
+      "pictureIncomplete": "Scansionato {{when}}: {{volume}}, ma non è stato possibile leggere tutto.",
+      "pictureFolders": "Scansionato {{when}}: solo le cartelle più grandi di {{volume}}, non tutto il volume. L'anteprima della pulizia riguarda solo queste cartelle.",
+      "pictureUnknown": "Scansionato {{when}}: {{volume}}.",
+      "lastFull": "Ultima scansione completa: {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi"

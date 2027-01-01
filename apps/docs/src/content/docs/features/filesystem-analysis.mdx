@@ -53,7 +53,8 @@ A scan targets one **volume** at a time. `GET /devices/:id/filesystem/volumes` l
         "capturedAt": "2026-10-20T09:31:00.000Z",
         "partial": false,
         "cleanupEstimateBytes": 12884901888
-      }
+      },
+      "nextScan": { "mode": "incremental", "resumes": false, "directories": 12 }
     }
   ]
 }
@@ -67,12 +68,13 @@ A scan targets one **volume** at a time. `GET /devices/:id/filesystem/volumes` l
 | `isOsRoot` | `true` for the OS volume (`C:\` on Windows, `/` elsewhere). |
 | `scanState` | The volume's own last run mode, last baseline time and whether a resumable checkpoint exists; `null` if it has never been scanned. |
 | `latestSnapshot` | The newest snapshot **for this volume**, with its cleanup estimate; `null` if none. |
+| `nextScan` | What a scan with the strategy `auto` would read now: `mode` (`baseline` or `incremental`), `resumes` (`true` when it continues a full scan that stopped) and `directories` (how many folders an `incremental` scan reads; `null` for a `baseline`). |
 
 Only **fixed local volumes** are offered. The following filesystem types are never listed (`NON_SCANNABLE_FS_TYPES`): read-only media `cdfs`, `udf`, `iso9660`, `squashfs`; memory filesystems `tmpfs`, `devtmpfs`; kernel filesystems `proc`, `sysfs`; container and network mounts `overlay`, `nfs`, `nfs4`, `cifs`, `smbfs`, `9p`, `autofs` and every `fuse*` variant. Windows UNC paths (`\\server\share`) are excluded as well. Deleting through a network mount frees space on a machine that is not the one being cleaned, which is the cross-volume mistake this design exists to stop. A volume whose `fsType` is blank is still offered, because the agent reported a real mount point. At most 24 volumes are listed per device.
 
 The device's OS volume is always listed, even on a device that has not yet reported a disk inventory, so a fresh endpoint can still be scanned.
 
-In the tab, the volumes appear as chips under **Volumes** (space used, date of the last scan or **Never scanned**, an **OS** badge). Selecting a chip re-keys every panel below it -- scan controls, snapshot panels and the file-cleanup panel all show that volume's state. The chip selection is not part of the URL. **Analyze Now** scans the selected volume, **Cleanup Preview** builds the list of files to delete from its latest snapshot, and **Refresh** reads the stored data again. Scans and previews in the tab need the device to be online; **Analyze Now**, **Cleanup Preview**, the file cleanup and the OS cleaners are shown only with `devices.execute`; without it, a line under the title says so and the last scan stays readable. The **Storage history** link beside the **Volumes** label opens the device's Storage card on the Performance tab.
+In the tab, the volumes appear as chips under **Volumes** (space used, date of the last scan or **Never scanned**, an **OS** badge). Selecting a chip re-keys every panel below it -- scan controls, snapshot panels and the file-cleanup panel all show that volume's state. The chip selection is not part of the URL. **Analyze Now** scans the selected volume; the line under the title says before you start whether it reads the whole volume or only the largest folders found earlier. In the second case **Full scan** is there too and reads the whole volume. Above the results the tab says how old they are and what they cover, and for a scan of some folders also when the last full scan was. **Cleanup Preview** builds the list of files to delete from the volume's latest snapshot, and **Refresh** reads the stored data again. Scans and previews in the tab need the device to be online; **Analyze Now**, **Cleanup Preview**, the file cleanup and the OS cleaners are shown only with `devices.execute`; without it, a line under the title says so and the last scan stays readable. The **Storage history** link beside the **Volumes** label opens the device's Storage card on the Performance tab.
 
 <Aside type="caution">
   **Every volume keeps its own state.** Scan checkpoints, the incremental baseline, the hot-directory list and the "latest snapshot" a cleanup preview reads are all keyed on `(device, scan path)`. A scan of `D:\` neither resets nor is read by anything belonging to `C:\`.
@@ -274,7 +276,7 @@ GET /api/v1/devices/:deviceId/filesystem?path=D:\
 
 The steps of one `baseline` scan are merged into one result: summary counts accumulate, max depth takes the maximum, largest files and directories deduplicate by path keeping the larger size, temp accumulation sums per category, cleanup candidates, old downloads, unrotated logs and trash entries deduplicate by path, and error lists concatenate up to 200.
 
-An `incremental` scan is not merged. Its snapshot covers only the directories it scanned and becomes the volume's latest snapshot, so the tab and the cleanup preview then show only those. **Run Mode** in the tab says which kind the last scan was.
+An `incremental` scan is not merged. Its snapshot covers only the directories it scanned and becomes the volume's latest snapshot, so the tab and the cleanup preview then show only those. The tab says so above the results.
 
 ---
 
@@ -647,7 +649,7 @@ Per-path status explains it: the file was already gone, it is locked by a runnin
 
 ### Incremental scan returns minimal results
 
-Incremental scans traverse only the volume's hot directories, and their snapshot holds nothing else. For a full view, start a scan through the API with `"strategy": "baseline"`. **Analyze Now** lets Breeze choose the strategy.
+Incremental scans traverse only the volume's hot directories, and their snapshot holds nothing else. For a full view, choose **Full scan** on the **Disk Cleanup** tab, or start a scan through the API with `"strategy": "baseline"`. **Analyze Now** lets Breeze choose, and the line under the title says what it will read.
 
 ### Scan shows "partial: true" in the snapshot
 

@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "Excluir {{count}} item somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
     "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
     "needsPermission": "Você precisa de permissão para executar comandos em dispositivos para verificar ou limpar este disco. A última varredura aparece abaixo.",
-    "noSnapshotYet": "Ainda não há snapshot deste volume."
+    "noSnapshotYet": "Ainda não há snapshot deste volume.",
+    "coverage": {
+      "fullScan": "Varredura completa",
+      "nextWhole": "Analisar agora lê {{volume}} por completo.",
+      "nextResumes": "Analisar agora continua a varredura completa de {{volume}} que parou antes do fim.",
+      "nextFolders_one": "Analisar agora lê apenas a maior pasta encontrada antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
+      "nextFolders_other": "Analisar agora lê apenas as {{count}} maiores pastas encontradas antes em {{volume}}, e o resultado substitui o que é mostrado aqui. Varredura completa lê o volume inteiro.",
+      "runningWhole": "{{volume}} é lido por completo.",
+      "runningFolders": "Somente as maiores pastas de {{volume}} são lidas.",
+      "runningOther": "Uma varredura de {{volume}} já estava em andamento, então nenhuma outra foi iniciada.",
+      "pictureWhole": "Verificado {{when}}: {{volume}} por completo.",
+      "pictureIncomplete": "Verificado {{when}}: {{volume}}, mas nem tudo pôde ser lido.",
+      "pictureFolders": "Verificado {{when}}: somente as maiores pastas de {{volume}}, não o volume inteiro. A prévia de limpeza abrange somente essas pastas.",
+      "pictureUnknown": "Verificado {{when}}: {{volume}}.",
+      "lastFull": "Última varredura completa: {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos"

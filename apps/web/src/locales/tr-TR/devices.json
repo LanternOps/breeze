@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
     "confirmMessage_other": "{{volume}} biriminden toplam {{size}} boyutundaki {{count}} öğe silinsin mi? Bu işlem çöp kutusunu atlar ve geri alınamaz.",
     "needsPermission": "Bu diski taramak veya temizlemek için cihazlarda komut çalıştırma izniniz olmalıdır. Son tarama aşağıda gösterilir.",
-    "noSnapshotYet": "Bu birim için henüz anlık görüntü yok."
+    "noSnapshotYet": "Bu birim için henüz anlık görüntü yok.",
+    "coverage": {
+      "fullScan": "Tam Tarama",
+      "nextWhole": "Şimdi Analiz Edin, {{volume}} biriminin tamamını okur.",
+      "nextResumes": "Şimdi Analiz Edin, {{volume}} biriminin tamamlanmadan duran tam taramasını sürdürür.",
+      "nextFolders_one": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
+      "nextFolders_other": "Şimdi Analiz Edin yalnızca {{volume}} üzerinde daha önce bulunan en büyük {{count}} klasörü okur ve sonucu burada gösterilenin yerini alır. Tam Tarama birimin tamamını okur.",
+      "runningWhole": "{{volume}} biriminin tamamı okunuyor.",
+      "runningFolders": "Yalnızca {{volume}} biriminin en büyük klasörleri okunuyor.",
+      "runningOther": "{{volume}} için zaten bir tarama çalışıyordu; yenisi başlatılmadı.",
+      "pictureWhole": "{{when}} tarandı: {{volume}} biriminin tamamı.",
+      "pictureIncomplete": "{{when}} tarandı: {{volume}}, ancak her şey okunamadı.",
+      "pictureFolders": "{{when}} tarandı: birimin tamamı değil, yalnızca {{volume}} biriminin en büyük klasörleri. Temizleme Önizlemesi de yalnızca bu klasörleri kapsar.",
+      "pictureUnknown": "{{when}} tarandı: {{volume}}.",
+      "lastFull": "Son tam tarama: {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"

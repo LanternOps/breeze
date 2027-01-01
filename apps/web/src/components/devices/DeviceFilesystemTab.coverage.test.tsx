@@ -1,0 +1,133 @@
+// What a scan will read, what is being read, and what the picture on the tab is of.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import DeviceFilesystemTab from './DeviceFilesystemTab';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const perms = vi.hoisted(() => ({ execute: true }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (_r: string, a: string) => a !== 'execute' || perms.execute }),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const json = (body: unknown, status = 200) =>
+  ({ ok: status < 400, status, statusText: '', json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+let nextScan: unknown;
+let snapshot: Record<string, unknown> | null;
+let scanAnswer: Record<string, unknown>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  perms.execute = true;
+  nextScan = { mode: 'incremental', resumes: false, directories: 12 };
+  snapshot = { scanMode: 'baseline', partial: false };
+  scanAnswer = { commandId: 'cmd-1', scanMode: 'incremental', scanPath: 'C:\\' };
+  fetchMock.mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (init?.method === 'POST') return json({ success: true, data: scanAnswer }, 202);
+    if (url.includes('/filesystem/volumes')) {
+      return json({ data: [{
+        mountPoint: 'C:\\', scanPath: 'C:\\', fsType: 'NTFS', totalGb: 500, usedGb: 400, freeGb: 100, usedPercent: 80, isOsRoot: true,
+        scanState: { lastRunMode: 'incremental', lastBaselineCompletedAt: hoursAgo(72), hasCheckpoint: false },
+        latestSnapshot: null, ...(nextScan ? { nextScan } : {}),
+      }] });
+    }
+    if (url.includes('/commands/cmd-1')) return json({ data: { id: 'cmd-1', status: 'pending' } });
+    if (url.includes('/filesystem?path=')) {
+      return json({ data: snapshot && { id: 's', capturedAt: hoursAgo(3), trigger: 'on_demand', scanPath: 'C:\\', summary: {}, ...snapshot } });
+    }
+    return json({ data: [] });
+  });
+});
+
+const open = async () => {
+  render(<DeviceFilesystemTab deviceId="dev-1" osType="windows" />);
+  await screen.findByTestId('volume-picker');
+};
+const sent = () => JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!.body));
+
+describe('before the start', () => {
+  it('says that Analyze Now reads only some folders, and offers a full scan', async () => {
+    await open();
+    const line = screen.getByTestId('filesystem-next-scan');
+    expect(line).toHaveTextContent('Analyze Now reads only the 12 largest folders found earlier on C:\\');
+    expect(screen.getByTestId('filesystem-analyze-button')).toHaveAttribute('aria-describedby', line.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Full scan' }));
+    await waitFor(() => expect(sent()).toMatchObject({ path: 'C:\\', strategy: 'baseline' }));
+  });
+
+  it('leaves the choice to the API when it said that it reads only some folders', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('filesystem-analyze-button'));
+    await waitFor(() => expect(sent()).not.toHaveProperty('strategy'));
+  });
+
+  it('says that everything is read, asks for exactly that, and offers no second button for it', async () => {
+    nextScan = { mode: 'baseline', resumes: false, directories: null };
+    await open();
+    expect(screen.getByTestId('filesystem-next-scan')).toHaveTextContent('Analyze Now reads the whole of C:\\.');
+    expect(screen.queryByRole('button', { name: 'Full scan' })).toBeNull();
+    fireEvent.click(screen.getByTestId('filesystem-analyze-button'));
+    // The disk can have changed since the tab was read; what was said still holds.
+    await waitFor(() => expect(sent()).toMatchObject({ strategy: 'baseline' }));
+  });
+
+  it('says that a scan that stopped is continued', async () => {
+    nextScan = { mode: 'baseline', resumes: true, directories: null };
+    await open();
+    expect(screen.getByTestId('filesystem-next-scan')).toHaveTextContent('continues the full scan of C:\\');
+  });
+
+  it('claims nothing when the server does not say it, and still offers the full scan', async () => {
+    nextScan = null;
+    await open();
+    expect(screen.queryByTestId('filesystem-next-scan')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Full scan' })).toBeInTheDocument();
+  });
+
+  it('offers neither to a person who may not scan', async () => {
+    perms.execute = false;
+    await open();
+    expect(screen.queryByTestId('filesystem-next-scan')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Full scan' })).toBeNull();
+  });
+});
+
+describe('while it runs', () => {
+  it.each([
+    [{ scanMode: 'incremental' }, 'Only the largest folders of C:\\ are read.'],
+    [{ scanMode: 'baseline' }, 'The whole of C:\\ is read.'],
+    [{ scanMode: undefined, scanPath: 'D:\\', requestedScanPath: 'C:\\', inFlight: true }, 'A scan of D:\\ was running already, so no new one was started.'],
+  ])('says what is read: %o', async (answer, text) => {
+    scanAnswer = { ...scanAnswer, ...answer };
+    await open();
+    fireEvent.click(screen.getByTestId('filesystem-analyze-button'));
+    expect(await screen.findByTestId('filesystem-scan-banner')).toHaveTextContent(text);
+  });
+});
+
+describe('after it', () => {
+  it('a picture of some folders is never shown as the whole volume', async () => {
+    snapshot = { scanMode: 'incremental', partial: false };
+    await open();
+    const line = await screen.findByTestId('filesystem-picture');
+    expect(line).toHaveTextContent(/Scanned 3 hours ago: only the largest folders of C:\\, not the whole volume\./);
+    expect(line).toHaveTextContent('Cleanup Preview covers only these folders.');
+    expect(line).toHaveTextContent('Last full scan: 3 days ago.');
+  });
+
+  it.each([
+    [{ scanMode: 'baseline', partial: false }, 'Scanned 3 hours ago: the whole of C:\\.'],
+    [{ scanMode: 'baseline', partial: true }, 'Scanned 3 hours ago: C:\\, but not everything could be read.'],
+    [{ scanMode: null, partial: false }, 'Scanned 3 hours ago: C:\\.'],
+  ])('says how old the picture is and of what: %o', async (of, text) => {
+    snapshot = of;
+    await open();
+    expect((await screen.findByTestId('filesystem-picture')).textContent).toBe(text);
+  });
+});

@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "Delete {{count}} item totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
     "confirmMessage_other": "Delete {{count}} items totalling {{size}} from {{volume}}? This bypasses the recycle bin and cannot be undone.",
     "needsPermission": "You need permission to run commands on devices to scan or clean up this disk. The last scan is shown below.",
-    "noSnapshotYet": "No snapshot for this volume yet."
+    "noSnapshotYet": "No snapshot for this volume yet.",
+    "coverage": {
+      "fullScan": "Full scan",
+      "nextWhole": "Analyze Now reads the whole of {{volume}}.",
+      "nextResumes": "Analyze Now continues the full scan of {{volume}} that stopped before it was complete.",
+      "nextFolders_one": "Analyze Now reads only the largest folder found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
+      "nextFolders_other": "Analyze Now reads only the {{count}} largest folders found earlier on {{volume}}, and its result replaces what is shown here. Full scan reads the whole volume.",
+      "runningWhole": "The whole of {{volume}} is read.",
+      "runningFolders": "Only the largest folders of {{volume}} are read.",
+      "runningOther": "A scan of {{volume}} was running already, so no new one was started.",
+      "pictureWhole": "Scanned {{when}}: the whole of {{volume}}.",
+      "pictureIncomplete": "Scanned {{when}}: {{volume}}, but not everything could be read.",
+      "pictureFolders": "Scanned {{when}}: only the largest folders of {{volume}}, not the whole volume. Cleanup Preview covers only these folders.",
+      "pictureUnknown": "Scanned {{when}}: {{volume}}.",
+      "lastFull": "Last full scan: {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices"

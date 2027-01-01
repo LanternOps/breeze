@@ -1,0 +1,68 @@
+// What a scan of a volume covers: said before it starts, while it runs, and
+// of the picture that it left. A scan of some folders replaces the picture of
+// the whole volume, so none of the three may look like the other kind.
+import { useTranslation } from 'react-i18next';
+import { formatTimeAgo } from '@/lib/formatTime';
+import '@/lib/i18n';
+import type { FilesystemSnapshot } from './filesystemTabUtils';
+import type { FilesystemVolume } from './useFilesystemVolumes';
+
+/** `nextScan` of `GET /devices/:id/filesystem/volumes`; an older server does not send it. */
+export interface NextScan {
+  mode: 'baseline' | 'incremental';
+  resumes: boolean;
+  directories: number | null;
+}
+
+export const nextScanOf = (volume: FilesystemVolume | null): NextScan | null =>
+  (volume as (FilesystemVolume & { nextScan?: NextScan }) | null)?.nextScan ?? null;
+
+/** What the answer to `POST …/filesystem/scan` says about the scan that runs now. */
+export interface RunningScan {
+  scanMode?: string;
+  scanPath?: string;
+  /** A scan that was there already; it can be of another volume. */
+  inFlight?: boolean;
+}
+
+export function NextScanLine({ id, next, volume }: { id: string; next: NextScan; volume: string }) {
+  const { t } = useTranslation('devices');
+  return (
+    <p id={id} data-testid="filesystem-next-scan" className="mt-2 max-w-prose text-sm text-muted-foreground">
+      {next.mode === 'incremental'
+        ? t('deviceFilesystemTab.coverage.nextFolders', { count: next.directories ?? 0, volume })
+        : t(next.resumes ? 'deviceFilesystemTab.coverage.nextResumes' : 'deviceFilesystemTab.coverage.nextWhole', { volume })}
+    </p>
+  );
+}
+
+export function RunningScanText({ scan, volume }: { scan: RunningScan; volume: string }) {
+  const { t } = useTranslation('devices');
+  if (scan.inFlight) return <>{t('deviceFilesystemTab.coverage.runningOther', { volume: scan.scanPath ?? volume })}</>;
+  if (scan.scanMode === 'incremental') return <>{t('deviceFilesystemTab.coverage.runningFolders', { volume })}</>;
+  if (scan.scanMode === 'baseline') return <>{t('deviceFilesystemTab.coverage.runningWhole', { volume })}</>;
+  return null;
+}
+
+export function PictureLine({ snapshot, volume, lastFullScanAt }: {
+  snapshot: FilesystemSnapshot;
+  volume: string;
+  lastFullScanAt: string | null;
+}) {
+  const { t } = useTranslation('devices');
+  const values = { when: formatTimeAgo(snapshot.capturedAt), volume };
+  const folders = snapshot.scanMode === 'incremental';
+  return (
+    <p
+      data-testid="filesystem-picture"
+      className={folders ? 'rounded-md border border-warning/30 bg-warning/15 px-3 py-2 text-sm text-warning-ink' : 'text-sm text-muted-foreground'}
+    >
+      {folders
+        ? t('deviceFilesystemTab.coverage.pictureFolders', values)
+        : snapshot.partial
+          ? t('deviceFilesystemTab.coverage.pictureIncomplete', values)
+          : t(snapshot.scanMode === 'baseline' ? 'deviceFilesystemTab.coverage.pictureWhole' : 'deviceFilesystemTab.coverage.pictureUnknown', values)}
+      {folders && lastFullScanAt && <> {t('deviceFilesystemTab.coverage.lastFull', { when: formatTimeAgo(lastFullScanAt) })}</>}
+    </p>
+  );
+}

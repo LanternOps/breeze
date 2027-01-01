@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "¿Eliminar {{count}} elemento que suma {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
     "confirmMessage_other": "¿Eliminar {{count}} elementos que suman {{size}} de {{volume}}? Esto omite la papelera y no se puede deshacer.",
     "needsPermission": "Necesitas permiso para ejecutar comandos en dispositivos para escanear o limpiar este disco. Abajo se muestra el último escaneo.",
-    "noSnapshotYet": "Aún no hay una instantánea de este volumen."
+    "noSnapshotYet": "Aún no hay una instantánea de este volumen.",
+    "coverage": {
+      "fullScan": "Escaneo completo",
+      "nextWhole": "Analizar ahora lee {{volume}} por completo.",
+      "nextResumes": "Analizar ahora continúa el escaneo completo de {{volume}} que se detuvo antes de terminar.",
+      "nextFolders_one": "Analizar ahora lee solo la carpeta más grande encontrada antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
+      "nextFolders_other": "Analizar ahora lee solo las {{count}} carpetas más grandes encontradas antes en {{volume}}, y su resultado reemplaza lo que se muestra aquí. Escaneo completo lee todo el volumen.",
+      "runningWhole": "Se lee {{volume}} por completo.",
+      "runningFolders": "Solo se leen las carpetas más grandes de {{volume}}.",
+      "runningOther": "Ya había un escaneo de {{volume}} en curso, así que no se inició otro.",
+      "pictureWhole": "Escaneado {{when}}: {{volume}} por completo.",
+      "pictureIncomplete": "Escaneado {{when}}: {{volume}}, pero no se pudo leer todo.",
+      "pictureFolders": "Escaneado {{when}}: solo las carpetas más grandes de {{volume}}, no todo el volumen. La vista previa de limpieza abarca solo estas carpetas.",
+      "pictureUnknown": "Escaneado {{when}}: {{volume}}.",
+      "lastFull": "Último escaneo completo: {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos"

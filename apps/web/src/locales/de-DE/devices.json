@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "{{count}} Element mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
     "confirmMessage_other": "{{count}} Elemente mit insgesamt {{size}} aus {{volume}} löschen? Dies umgeht den Papierkorb und kann nicht rückgängig gemacht werden.",
     "needsPermission": "Um diesen Datenträger zu scannen oder zu bereinigen, benötigen Sie die Berechtigung, Befehle auf Geräten auszuführen. Der letzte Scan steht unten.",
-    "noSnapshotYet": "Noch kein Snapshot für diesen Datenträger."
+    "noSnapshotYet": "Noch kein Snapshot für diesen Datenträger.",
+    "coverage": {
+      "fullScan": "Vollständiger Scan",
+      "nextWhole": "„Jetzt analysieren“ liest {{volume}} ganz.",
+      "nextResumes": "„Jetzt analysieren“ setzt den vollständigen Scan von {{volume}} fort, der vorzeitig endete.",
+      "nextFolders_one": "„Jetzt analysieren“ liest nur den größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
+      "nextFolders_other": "„Jetzt analysieren“ liest nur die {{count}} größten früher gefundenen Ordner auf {{volume}}; das Ergebnis ersetzt die Anzeige hier. „Vollständiger Scan“ liest den ganzen Datenträger.",
+      "runningWhole": "{{volume}} wird ganz gelesen.",
+      "runningFolders": "Nur die größten Ordner von {{volume}} werden gelesen.",
+      "runningOther": "Es lief schon ein Scan von {{volume}}; es wurde kein neuer gestartet.",
+      "pictureWhole": "Gescannt {{when}}: {{volume}} ganz.",
+      "pictureIncomplete": "Gescannt {{when}}: {{volume}}, aber nicht alles konnte gelesen werden.",
+      "pictureFolders": "Gescannt {{when}}: nur die größten Ordner von {{volume}}, nicht der ganze Datenträger. Auch die Bereinigungsvorschau umfasst nur diese Ordner.",
+      "pictureUnknown": "Gescannt {{when}}: {{volume}}.",
+      "lastFull": "Letzter vollständiger Scan: {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen"

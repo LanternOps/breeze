@@ -1513,7 +1513,22 @@
     "confirmMessage_one": "Supprimer {{count}} élément totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
     "confirmMessage_other": "Supprimer {{count}} éléments totalisant {{size}} depuis {{volume}} ? Cette action contourne la corbeille et est irréversible.",
     "needsPermission": "Vous devez être autorisé à exécuter des commandes sur les appareils pour analyser ou nettoyer ce disque. Le dernier scan figure ci-dessous.",
-    "noSnapshotYet": "Aucun instantané pour ce volume."
+    "noSnapshotYet": "Aucun instantané pour ce volume.",
+    "coverage": {
+      "fullScan": "Scan complet",
+      "nextWhole": "« Analysez maintenant » lit la totalité de {{volume}}.",
+      "nextResumes": "« Analysez maintenant » poursuit le scan complet de {{volume}} qui s'est arrêté avant la fin.",
+      "nextFolders_one": "« Analysez maintenant » lit seulement le plus gros dossier trouvé auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
+      "nextFolders_other": "« Analysez maintenant » lit seulement les {{count}} plus gros dossiers trouvés auparavant sur {{volume}}, et son résultat remplace ce qui est affiché ici. « Scan complet » lit tout le volume.",
+      "runningWhole": "La totalité de {{volume}} est lue.",
+      "runningFolders": "Seuls les plus gros dossiers de {{volume}} sont lus.",
+      "runningOther": "Un scan de {{volume}} était déjà en cours ; aucun autre n'a été lancé.",
+      "pictureWhole": "Analysé {{when}} : la totalité de {{volume}}.",
+      "pictureIncomplete": "Analysé {{when}} : {{volume}}, mais tout n'a pas pu être lu.",
+      "pictureFolders": "Analysé {{when}} : seulement les plus gros dossiers de {{volume}}, pas tout le volume. L'aperçu du nettoyage ne couvre que ces dossiers.",
+      "pictureUnknown": "Analysé {{when}} : {{volume}}.",
+      "lastFull": "Dernier scan complet : {{when}}."
+    }
   },
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils"

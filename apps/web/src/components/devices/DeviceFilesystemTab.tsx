@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, FolderOpen, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { AlertCircle, FolderOpen, HardDrive, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { osRootScanPath } from '@breeze/shared';
 import { showToast } from '@/components/shared/Toast';
@@ -13,6 +13,7 @@ import VolumePicker from './filesystem/VolumePicker';
 import { useFilesystemVolumes } from './filesystem/useFilesystemVolumes';
 import { useFilesystemSnapshot } from './filesystem/useFilesystemSnapshot';
 import { CommandPollAbortedError, useCommandPoll } from './filesystem/useCommandPoll';
+import { nextScanOf, NextScanLine, PictureLine, RunningScanText, type RunningScan } from './filesystem/ScanCoverage';
 import SnapshotPanels from './filesystem/SnapshotPanels';
 import CleanupPanel from './filesystem/CleanupPanel';
 import SystemCleanupPanel from './filesystem/SystemCleanupPanel';
@@ -64,6 +65,9 @@ export default function DeviceFilesystemTab({
   }, [volumes.volumes, selectedScanPath]);
   const selectedVolume = volumes.volumes.find((volume) => volume.scanPath === selectedScanPath) ?? null;
   const scanPath = selectedScanPath;
+  const volumeName = selectedVolume?.mountPoint ?? scanPath;
+  const nextScan = nextScanOf(selectedVolume);
+  const nextScanId = useId();
   const selectedScanPathRef = useRef(scanPath);
   selectedScanPathRef.current = scanPath;
   const snapshotState = useFilesystemSnapshot(deviceId, scanPath);
@@ -73,6 +77,7 @@ export default function DeviceFilesystemTab({
   const [actionError, setActionError] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilesystemCleanupPreview | null>(null);
   const [historyToken, setHistoryToken] = useState(0);
+  const [runningScan, setRunningScan] = useState<RunningScan | null>(null);
   // A unique scope also rejects C: → D: → C: continuations from the first scan.
   const scopeRef = useRef<object | null>(null);
   useEffect(() => {
@@ -84,19 +89,22 @@ export default function DeviceFilesystemTab({
     return () => { scopeRef.current = null; scanPoll.reset(); };
   }, [deviceId, scanPath, scanPoll.reset]);
 
-  const runAnalyze = useCallback(async () => {
+  const runAnalyze = useCallback(async (whole: boolean) => {
     if (!scanPath) return;
     const scope = scopeRef.current;
     const isCurrent = () => scope !== null && scopeRef.current === scope;
     setBusy('scan');
     setActionError(null);
+    setRunningScan(null);
     scanPoll.reset();
     try {
-      const commandId = await runAction<string>({
+      const started = await runAction<RunningScan & { commandId: string }>({
         request: () => fetchWithAuth(`/devices/${deviceId}/filesystem/scan`, {
           method: 'POST',
           body: JSON.stringify({
             path: scanPath,
+            // Left out, the API decides; it can then read only some folders.
+            ...(whole ? { strategy: 'baseline' } : {}),
             maxDepth: 32,
             topFiles: 50,
             topDirs: 30,
@@ -107,14 +115,16 @@ export default function DeviceFilesystemTab({
         }),
         errorFallback: t('deviceFilesystemTab.filesystemScanFailed'),
         parseSuccess: (body) => {
-          const id = (body as { data?: { commandId?: unknown } })?.data?.commandId;
-          if (typeof id !== 'string' || !id) throw new Error('missing commandId');
-          return id;
+          const data = (body as { data?: RunningScan & { commandId?: unknown } })?.data;
+          const commandId = data?.commandId;
+          if (typeof commandId !== 'string' || !commandId) throw new Error('missing commandId');
+          return { ...data, commandId };
         },
       });
 
       if (!isCurrent()) return;
-      await scanPoll.poll(commandId, Math.max(120_000, (SCAN_TIMEOUT_SECONDS + 90) * 1000));
+      setRunningScan(started);
+      await scanPoll.poll(started.commandId, Math.max(120_000, (SCAN_TIMEOUT_SECONDS + 90) * 1000));
       if (!isCurrent()) return;
       // Issue #6376: Analyze Now toasted on failure only, so a completed scan
       // was indistinguishable from one that silently did nothing. The toast
@@ -209,13 +219,28 @@ export default function DeviceFilesystemTab({
               <button
                 type="button"
                 data-testid="filesystem-analyze-button"
-                onClick={() => { void runAnalyze(); }}
+                // What was said below the title holds, also if the disk changed since.
+                onClick={() => { void runAnalyze(nextScan?.mode === 'baseline'); }}
                 disabled={busy !== null || !scanPath || isOffline}
                 title={offlineTitle}
+                aria-describedby={nextScan ? nextScanId : undefined}
                 className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
               >
                 {busy === 'scan' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 {t('deviceFilesystemTab.analyzeNow')}
+              </button>
+            )}
+            {canReachDevice && nextScan?.mode !== 'baseline' && (
+              <button
+                type="button"
+                data-testid="filesystem-full-scan-button"
+                onClick={() => { void runAnalyze(true); }}
+                disabled={busy !== null || !scanPath || isOffline}
+                title={offlineTitle}
+                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              >
+                <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('deviceFilesystemTab.coverage.fullScan')}
               </button>
             )}
             {canReachDevice && <button
@@ -253,6 +278,7 @@ export default function DeviceFilesystemTab({
           </div>
         </div>
 
+        {canReachDevice && nextScan && <NextScanLine id={nextScanId} next={nextScan} volume={volumeName} />}
         {!canReachDevice && (
           <p data-testid="filesystem-needs-permission" className="mt-2 text-sm text-muted-foreground">
             {t('deviceFilesystemTab.needsPermission')}
@@ -291,7 +317,10 @@ export default function DeviceFilesystemTab({
           >
             <div className="flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{t('deviceFilesystemTab.scanRunning', { status: scanPoll.status })}</span>
+              <span>
+                {t('deviceFilesystemTab.scanRunning', { status: scanPoll.status })}{' '}
+                {runningScan && <RunningScanText scan={runningScan} volume={volumeName} />}
+              </span>
             </div>
           </div>
         )}
@@ -306,7 +335,12 @@ export default function DeviceFilesystemTab({
             </div>
           </div>
         ) : snapshotState.snapshot ? (
-          <div className="mt-4">
+          <div className="mt-4 space-y-4">
+            <PictureLine
+              snapshot={snapshotState.snapshot}
+              volume={volumeName}
+              lastFullScanAt={selectedVolume?.scanState?.lastBaselineCompletedAt ?? null}
+            />
             <SnapshotPanels
               snapshot={snapshotState.snapshot}
               thresholdEvents={snapshotState.thresholdEvents}
