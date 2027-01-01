@@ -748,7 +748,8 @@ export async function mutateAlerts(alertRows: AlertRow[], action: 'acknowledge' 
       console.error(`[AlertCorrelationRoute] Failed to publish alert.${action}d event:`, error);
     });
 
-    void emitAlertStateFeedback({
+    // Emit sequentially inside the request transaction; each emitter uses a savepoint.
+    await emitAlertStateFeedback({
       orgId: alert.orgId,
       alertId: alert.id,
       eventType: action === 'acknowledge' ? 'alert.acknowledged' : 'alert.resolved',
@@ -810,16 +811,16 @@ export async function mutateCorrelationGroup(
   return { result, groupAlerts, groupAlertIds };
 }
 
-/** The `correlation.accepted` label a group ack/resolve emits (fire-and-forget, as the route did). */
-export function emitGroupAcceptedFeedback(
+/** Best-effort group label; callers await its write attempt before returning. */
+export async function emitGroupAcceptedFeedback(
   auth: Pick<AuthContext, 'user'>,
   groupId: string,
   action: 'acknowledge' | 'resolve',
   mutation: CorrelationGroupMutation,
-): void {
+): Promise<void> {
   const first = mutation.groupAlerts[0];
   if (!first) return;
-  void emitCorrelationFeedback({
+  await emitCorrelationFeedback({
     orgId: first.orgId,
     correlationId: groupId,
     eventType: 'correlation.accepted',
@@ -855,7 +856,7 @@ export async function acknowledgeAlertWithRelated(auth: AuthContext, alertId: st
   const relatedAlerts = await filterAlertsBySiteScope(auth, relatedAlertsRaw);
   const result = await mutateAlerts([alert, ...relatedAlerts], 'acknowledge', auth.user.id);
 
-  void emitCorrelationFeedback({
+  await emitCorrelationFeedback({
     orgId: alert.orgId,
     correlationId: alert.id,
     eventType: 'correlation.accepted',
@@ -1249,7 +1250,7 @@ alertCorrelationRoutes.post(
       details: { alertIds: mutation.groupAlertIds, ...mutation.result },
     });
 
-    emitGroupAcceptedFeedback(auth, groupId, 'acknowledge', mutation);
+    await emitGroupAcceptedFeedback(auth, groupId, 'acknowledge', mutation);
 
     return c.json(mutation.result);
   }
@@ -1276,7 +1277,7 @@ alertCorrelationRoutes.post(
       details: { alertIds: mutation.groupAlertIds, ...mutation.result },
     });
 
-    emitGroupAcceptedFeedback(auth, groupId, 'resolve', mutation);
+    await emitGroupAcceptedFeedback(auth, groupId, 'resolve', mutation);
 
     return c.json(mutation.result);
   }
