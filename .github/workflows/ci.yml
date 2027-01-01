@@ -3246,18 +3246,21 @@ jobs:
 
       # Back up a file over 2 GiB to a local store, check it and restore it
       # (about a minute), and stop an object that is larger than its entry.
+      # A vault copy that an earlier version cut at 2 GiB is replaced.
       - name: Run Windows large file tests for the local backup store (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^TestLocalStore_' -v 2>&1
+          $out = go test ./internal/backup -run '^TestLocalStore_|^TestVaultSync_Replaces' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
-          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: TestLocalStore').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test(LocalStore|VaultSync)').Count
           if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $vault = @($out | Select-String -Pattern '^--- PASS: TestVaultSync_ReplacesACopyCutAt2GiB ').Count
+          if ($vault -ne 1) { throw "the vault copy test over 2 GiB did not run" }
           $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
           if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
 
