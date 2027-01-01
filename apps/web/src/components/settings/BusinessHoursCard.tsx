@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { BusinessCalendarDto } from '@breeze/shared';
@@ -9,6 +9,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { runAction, ActionError } from '@/lib/runAction';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { useHashState } from '@/lib/useHashState';
 import BusinessHoursForm from './BusinessHoursForm';
 import BusinessHoursHolidays from './BusinessHoursHolidays';
@@ -45,24 +46,29 @@ function BusinessHoursCardContent() {
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [busy, setBusy] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  // The calendar the question is about, also when the list is read again.
+  const [deleting, setDeleting] = useState<BusinessCalendarDto | null>(null);
   // Selected calendar lives in the URL hash (`#priorities/<id>`), alongside the tab id.
   const [selectedId, setSelectedId] = useHashState<string | null>(null, (hash) =>
     hash.startsWith(HASH_PREFIX) ? hash.slice(HASH_PREFIX.length) || undefined : undefined,
   );
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   const load = useCallback(async () => {
+    const read = ++readRef.current;
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/business-calendars?includeArchived=true');
       if (!res.ok) throw new Error(`business calendars load failed: ${res.status}`);
       const body = (await res.json()) as { data: BusinessCalendarDto[] };
-      setCalendars(body.data ?? []);
+      if (read === readRef.current) setCalendars(body.data ?? []);
     } catch (err) {
+      if (read !== readRef.current) return;
       console.warn('[BusinessHoursCard] load failed', err);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, []);
 
@@ -87,8 +93,11 @@ function BusinessHoursCardContent() {
     return undefined;
   };
 
-  /** One mutation through runAction with the standard catch pattern. Resolves true on success. */
-  const perform = async (url: string, method: string, body: unknown, successMessage: string, errorFallback: string): Promise<boolean> => {
+  /**
+   * One mutation through runAction with the standard catch pattern. `onDone` runs
+   * when the server has confirmed it, and the list is then read behind it.
+   */
+  const perform = async (url: string, method: string, body: unknown, successMessage: string, errorFallback: string, onDone?: () => void): Promise<void> => {
     setBusy(true);
     try {
       await runAction({
@@ -98,16 +107,22 @@ function BusinessHoursCardContent() {
         friendly,
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      await load();
-      return true;
+      if (onDone) {
+        onDone();
+        void load();
+      } else {
+        await load();
+      }
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return false;
+      if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
-      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const notePressed = useDialogReturnFocus(deleting !== null, deleting !== null, headingRef);
 
   const hoursLines = (calendar: BusinessCalendarDto) => {
     const week = weekFromCalendar(calendar);
@@ -118,10 +133,10 @@ function BusinessHoursCardContent() {
   };
 
   return (
-    <section className="mt-10 max-w-3xl" data-testid="business-hours-card">
+    <section className="mt-10 max-w-3xl" data-testid="business-hours-card" onClickCapture={notePressed}>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold">{t('businessHoursCard.title')}</h2>
+          <h2 ref={headingRef} className="text-lg font-semibold">{t('businessHoursCard.title')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t('businessHoursCard.description')}</p>
           <p className="mt-1 text-xs text-muted-foreground" data-testid="business-hours-new-tickets-banner">
             {t('businessHoursCard.newTicketsOnly')}
@@ -259,7 +274,7 @@ function BusinessHoursCardContent() {
                   >
                     {selected.archivedAt ? t('businessHoursCard.unarchive') : t('businessHoursCard.archive')}
                   </button>
-                  <button type="button" disabled={busy} onClick={() => setDeleteOpen(true)} className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive" data-testid="business-hours-delete">
+                  <button type="button" disabled={busy} onClick={() => setDeleting(selected)} className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive" data-testid="business-hours-delete">
                     {t('businessHoursCard.delete')}
                   </button>
                 </div>
@@ -280,14 +295,17 @@ function BusinessHoursCardContent() {
         />
       )}
       <ConfirmDialog
-        open={deleteOpen && !!selected}
-        onClose={() => setDeleteOpen(false)}
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
         onConfirm={() => {
-          if (!selected) return;
-          void perform(`/business-calendars/${selected.id}`, 'DELETE', undefined, t('businessHoursCard.toasts.deleted'), t('businessHoursCard.errors.delete'))
-            .then((ok) => { setDeleteOpen(false); if (ok) select(null); });
+          if (!deleting) return;
+          void perform(`/business-calendars/${deleting.id}`, 'DELETE', undefined, t('businessHoursCard.toasts.deleted'), t('businessHoursCard.errors.delete'), () => {
+            setDeleting(null);
+            setCalendars((shown) => shown.filter((c) => c.id !== deleting.id));
+            if (selectedId === deleting.id) select(null);
+          });
         }}
-        title={t('businessHoursCard.deleteTitle', { name: selected?.name ?? '' })}
+        title={t('businessHoursCard.deleteTitle', { name: deleting?.name ?? '' })}
         message={t('businessHoursCard.deleteMessage')}
         confirmLabel={t('businessHoursCard.delete')}
         isLoading={busy}

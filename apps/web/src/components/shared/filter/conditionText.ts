@@ -34,6 +34,6 @@ function valueText(field: FilterFieldDefinition, value: unknown): string {
 
 /** "Status is Open": what a condition reads as. */
 export function conditionText(field: FilterFieldDefinition, condition: FilterCondition): string {
-  const start = `${field.label} ${operatorLabel(condition.operator)}`;
+  const start = `${field.label} ${operatorLabel(condition.operator, condition.field)}`;
   return NO_VALUE.includes(condition.operator) ? start : `${start} ${valueText(field, condition.value)}`;
 }

@@ -152,15 +152,15 @@ function TicketList({ deviceId, orgId, onChanged }: DeviceTicketsProps) {
           {t('ticketsPage.title')}
         </h2>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:basis-full sm:justify-end">
-          <div className="flex min-w-0 rounded-md border bg-background px-3 py-1.5 focus-within:ring-2 focus-within:ring-ring max-sm:w-full [&>div]:max-sm:w-full sm:max-w-sm sm:grow">
-            <SearchBox
-              value={filters.ticketSearch}
-              onChange={(next) => setFilters({ ticketSearch: next, ticketRows: '' })}
-              scope={t('deviceTicketsTab.searchLabel')}
-              maxLength={SEARCH_MAX}
-              testId="device-tickets-search"
-            />
-          </div>
+          <SearchBox
+            value={filters.ticketSearch}
+            onChange={(next) => setFilters({ ticketSearch: next, ticketRows: '' })}
+            scope={t('deviceTicketsTab.searchLabel')}
+            maxLength={SEARCH_MAX}
+            testId="device-tickets-search"
+            framed
+            className="sm:h-9 sm:max-w-sm sm:grow"
+          />
           <FilterSelect
             label={t('common:labels.status')}
             value={status}

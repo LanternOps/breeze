@@ -947,7 +947,7 @@ describe('search routes', () => {
           title: 'Main Office',
           orgId: ORG_B,
           orgName: 'Vega Corp',
-          href: '/settings/sites/site-1',
+          href: '/sites/site-1',
         },
       ]);
       const index = siteSelectIndex(captured);

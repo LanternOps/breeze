@@ -26,10 +26,11 @@ import { aiCallerExecutableRulesRefusal } from './softwarePolicyExecutableRulesA
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
-import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
+import { cleanupSoftwarePolicyElevations, markPolicyOutOfForce, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
 import { carriedRuleListsRefusal, carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { lockComplianceRowsOfPolicy } from './softwareComplianceRowLock';
 import {
   auditSoftwarePolicyToolEvent,
   auditToolDisarmCancel,
@@ -415,7 +416,8 @@ registerTool({
       // Locked for the rest of the tool call: the PAM check below and the
       // executable[] carried into the write both judge this exact row, so a
       // concurrent executable-rule change waits instead of being overwritten.
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+      // As the REST PATCH locks it.
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Partner-wide templates are administrable only with the partner-wide
@@ -563,6 +565,8 @@ registerTool({
             policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
           }));
         }
+        // #15435: as the REST PATCH, off or on again, its wait starts anew.
+        if (typeof input.isActive === 'boolean' && input.isActive !== existing.isActive) await markPolicyOutOfForce(tx, existing.id);
         return rows;
       });
       if (!updated) {
@@ -617,8 +621,9 @@ registerTool({
         );
       }
 
-      // Locked: the uninstalls cancelled below are judged on this row.
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
+      // Locked: the uninstalls cancelled below are judged on this row. As the
+      // saves, not FOR UPDATE: the cancel waits for status rows (settlePolicyForce).
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('no key update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Same partner-wide administration gate as update.
@@ -654,6 +659,7 @@ registerTool({
           }));
         }
 
+        await lockComplianceRowsOfPolicy(existing.id, tx);
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, existing.id));

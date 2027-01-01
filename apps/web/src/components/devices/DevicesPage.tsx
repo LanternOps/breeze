@@ -303,6 +303,7 @@ export interface HostedDeviceListProps {
     | 'scopeGroupIds'
     | 'agentOnly'
     | 'include'
+    | 'ownFacts'
     | 'extraColumns'
     | 'defaultColumns'
     | 'defaultSort'
