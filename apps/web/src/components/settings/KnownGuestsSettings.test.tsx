@@ -107,6 +107,28 @@ describe('KnownGuestsSettings (list kind; mutations via runAction)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('a first read that failed is tried again once per press, and the press is seen', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ error: 'down' }, 500));
+    render(<KnownGuestsSettings />);
+    const retry = await screen.findByTestId('known-guests-error-retry');
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockClear();
+    fetchWithAuth.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(retry);
+    fireEvent.click(screen.getByTestId('known-guests-error-retry'));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    answer(json({ data: [GUEST] }));
+    await loaded();
+  });
+
+  it('a refused list offers neither the form nor Retry', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ error: 'no' }, 403));
+    render(<KnownGuestsSettings />);
+    await screen.findByTestId('known-guests-error');
+    expect(screen.queryByTestId('known-guests-add')).toBeNull();
+    expect(screen.queryByTestId('known-guests-error-retry')).toBeNull();
+  });
+
   it('client-side validation still blocks a malformed MAC without a request', async () => {
     route({});
     render(<KnownGuestsSettings />);

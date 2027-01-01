@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
@@ -60,11 +60,11 @@ const MAX_MOVE = 200;
 const NO_ROWS: Deliverable[] = [];
 const deliverableId = (row: Deliverable) => row.id;
 
-function matches(row: Deliverable, { filter, search }: ListQueryState): boolean {
+function matches(row: Deliverable, { filter, search }: ListQueryState, byContract: boolean): boolean {
   const status = valueOfField(filter, 'status');
   if (status !== null && row.status !== status) return false;
   const wanted = search.trim().toLowerCase();
-  return wanted === '' || [row.name, row.description, row.contractName].some((text) => text?.toLowerCase().includes(wanted));
+  return wanted === '' || [row.name, row.description, byContract ? row.contractName : null].some((text) => text?.toLowerCase().includes(wanted));
 }
 
 /** A bulk action that is being asked about, with the deliverables it was opened for. */
@@ -218,6 +218,8 @@ export default function DeliverableTable({
     if (now.read.loading) now.read.reload();
   };
 
+  // On a contract's own page its name would match every row.
+  const matchesRow = useCallback((row: Deliverable, state: ListQueryState) => matches(row, state, groupByContract), [groupByContract]);
   const [editing, setEditing] = useState<{ scope: string; row: Deliverable } | null>(null);
   const [deactivating, setDeactivating] = useState<{ scope: string; row: Deliverable } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -327,7 +329,7 @@ export default function DeliverableTable({
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
         defaultSort={groupByContract ? CONTRACT_ORDER : undefined}
-        source={{ kind: 'static', rows, whole: true, matches, supports, loading: read.loading, error: read.data ? null : read.error, onRetry: reload }}
+        source={{ kind: 'static', rows, whole: true, matches: matchesRow, supports, loading: read.loading, error: read.data ? null : read.error, onRetry: reload }}
         sourceKey={scope}
         settledRows={settledRows}
         getRowId={deliverableId}
@@ -379,7 +381,8 @@ export default function DeliverableTable({
               initial={editing.row}
               onSaved={(next) => {
                 replaceRow(next, scope);
-                setEditing(null);
+                // Another deliverable may be open by now, with typed text.
+                setEditing((open) => (open === editing ? null : open));
                 reload();
               }}
               onCancel={() => setEditing(null)}

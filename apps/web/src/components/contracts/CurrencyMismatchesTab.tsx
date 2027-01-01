@@ -87,13 +87,15 @@ export default function CurrencyMismatchesTab() {
       setLoading(true);
       setFailed(null);
       const data = await fetchPage();
+      // An ended session stays "loading" until the sign-in page: "no mismatches" would be untrue.
       if (!data || read !== readRef.current) return;
       setItems(data.items);
       setNextCursor(data.nextCursor);
+      setLoading(false);
     } catch {
-      if (read === readRef.current) setFailed('report');
-    } finally {
-      if (read === readRef.current) setLoading(false);
+      if (read !== readRef.current) return;
+      setFailed('report');
+      setLoading(false);
     }
   }, [fetchPage]);
 

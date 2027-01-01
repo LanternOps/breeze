@@ -8,6 +8,8 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '../../stores/auth';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { isGroup } from '../shared/filter/filterGroup';
+import type { FilterSupports } from '../shared/filter/types';
 import { CHIP_TONE } from '../shared/chipTones';
 import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState } from '../shared/list';
@@ -156,6 +158,11 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
 
   const columns = useMemo(() => connectionColumns(t), [t]);
   const { fields, supports } = useMemo(() => {
+    // Each system names its states itself. One that no connection is in any more finds nothing; it is no unknown filter.
+    const supports: FilterSupports = (filter) => {
+      const asked = filter.conditions.flatMap((c) => (!isGroup(c) && typeof c.value === 'string' && c.value ? [c.value] : []));
+      return oneValuePerField({ protocol: asked, state: asked }, t('deviceNetworkConnections.oneValue'))(filter);
+    };
     const protocols = present(rows.map((row) => row.protocol));
     const states = present(rows.map((row) => row.state));
     const category = { category: 'connection', categoryLabel: t('deviceNetworkConnections.title'), type: 'enum' as const, operators: ['equals' as const] };
@@ -165,7 +172,7 @@ export default function DeviceNetworkConnections({ deviceId }: DeviceNetworkConn
     ];
     return {
       fields: offered,
-      supports: oneValuePerField({ protocol: [...PROTOCOLS, ...protocols], state: [...STATES, ...states] }, t('deviceNetworkConnections.oneValue')),
+      supports,
     };
   }, [rows, t]);
 

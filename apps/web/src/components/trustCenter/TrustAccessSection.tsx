@@ -80,8 +80,8 @@ export default function TrustAccessSection({ orgId, orgFetch, state, canWrite, o
       setRefreshToken((n) => n + 1);
     } catch (err) {
       handleActionError(err, tr(failKey));
-      // Somebody else decided it meanwhile: the row on screen is old.
-      if (err instanceof ActionError && err.status === 409) setRefreshToken((n) => n + 1);
+      // Somebody else decided it meanwhile, or it is gone: the row on screen is old.
+      if (err instanceof ActionError && (err.status === 409 || err.status === 404)) setRefreshToken((n) => n + 1);
     } finally {
       sending.current.delete(id);
       setActing((current) => (current === id ? null : current));

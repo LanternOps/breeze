@@ -74,10 +74,10 @@ function ContractRecord({ contractId }: Props) {
   const [refreshFailed, setRefreshFailed] = useState(false);
   // Active contracts are read-mostly; an explicit toggle reveals the editor.
   // `#edit=1`, so a reload and a link keep it. An anchor of this page
-  // (`#signed-agreements`) is no change of state: the editor stays as it is.
+  // (`#signed-agreements`, with or without the keys of a list) is no change of state: the editor stays as it is.
   const editingRef = useRef(false);
   const [editing, setEditing] = useHashState(false, (hash) => (
-    hash === 'signed-agreements' ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
+    hash.split('&')[0] === 'signed-agreements' ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
   ));
   editingRef.current = editing;
   const toggleEditing = () => {

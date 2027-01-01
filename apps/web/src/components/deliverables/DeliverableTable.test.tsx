@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeliverableTable from './DeliverableTable';
@@ -210,12 +210,15 @@ describe('DeliverableTable', () => {
     const fetcher = makeFetcher(many);
     const { rerender } = render(<DeliverableTable fetcher={fetcher} orgId="org-1" />);
     await screen.findByTestId('deliverables-table-row-d-0');
+    fireEvent.change(screen.getByTestId('deliverables-filter-search'), { target: { value: 'deliverable' } });
+    await waitFor(() => expect(window.location.hash).toContain('q=deliverable'));
     fireEvent.click(screen.getByTestId('deliverables-pager-next'));
     await screen.findByTestId('deliverables-table-row-d-50');
     rerender(<DeliverableTable fetcher={fetcher} orgId="org-1" refreshKey={1} />);
     expect(screen.getByTestId('deliverables-table-row-d-50')).toBeInTheDocument();
     await waitFor(() => expect(listReads(fetcher)).toBe(2));
     expect(screen.getByTestId('deliverables-table-row-d-50')).toBeInTheDocument();
+    expect(screen.getByTestId('deliverables-filter-search')).toHaveValue('deliverable');
     fetcher.mockImplementation(async () => jsonResp(500, { error: 'down' }));
     rerender(<DeliverableTable fetcher={fetcher} orgId="org-1" refreshKey={2} />);
     expect(await screen.findByTestId('deliverables-stale')).toBeInTheDocument();
@@ -239,9 +242,32 @@ describe('DeliverableTable', () => {
     await waitFor(() => expect(late).toBeDefined());
     rerender(<DeliverableTable fetcher={fetcher} orgId="org-1" contractId="ct-2" />);
     await screen.findByTestId('deliverables-table-row-d-2');
-    late(jsonResp(200, { data: [base] }));
-    await Promise.resolve();
+    await act(async () => { late(jsonResp(200, { data: [base] })); await new Promise((r) => setTimeout(r, 0)); });
     expect(rowIds()).toEqual(['d-2']);
+  });
+
+  it('on a contract the search does not look at the name of that contract', async () => {
+    render(<DeliverableTable fetcher={makeFetcher([base, { ...base, id: 'd-3', name: 'Acme review' }])} orgId="org-1" contractId="ct-1" />);
+    await screen.findByTestId('deliverables-table-row-d-1');
+    fireEvent.change(screen.getByTestId('deliverables-filter-search'), { target: { value: 'acme' } });
+    await waitFor(() => expect(rowIds()).toEqual(['d-3']));
+  });
+
+  it('a save answered late does not close the deliverable opened meanwhile', async () => {
+    const plain = makeFetcher([base, standalone]);
+    let saved!: (r: Response) => void;
+    const fetcher = vi.fn((path: string, init?: RequestInit) => (init?.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { saved = resolve; }) : plain(path, init)));
+    render(<DeliverableTable fetcher={fetcher} orgId="org-1" />);
+    fireEvent.click(await inRow('d-1', 'deliverables-inline-edit-d-1'));
+    fireEvent.click(await screen.findByTestId('deliverable-form-save'));
+    await waitFor(() => expect(saved).toBeDefined());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(await inRow('d-2', 'deliverables-inline-edit-d-2'));
+    fireEvent.change(await screen.findByDisplayValue('Quarterly business review'), { target: { value: 'Typed' } });
+    await act(async () => { saved(jsonResp(200, { data: base })); await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByDisplayValue('Typed')).toBeInTheDocument();
   });
 
   it('offers Deactivate for an active deliverable only', async () => {

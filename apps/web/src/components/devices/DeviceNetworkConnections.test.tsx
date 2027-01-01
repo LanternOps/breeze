@@ -7,6 +7,7 @@ vi.mock('../../stores/auth', async (original) => ({ ...(await original<typeof im
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import { useAuthStore } from '../../stores/auth';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import DeviceNetworkConnections from './DeviceNetworkConnections';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -92,6 +93,14 @@ describe('the network connections of a device', () => {
     fireEvent.click(screen.getByTestId('device-connections-table-sort-pid'));
     expect(processes()[0]).toBe('p-119');
     expect(processes()[9]).toBe('p-110');
+  });
+
+  it('a filter on a state no connection is in finds nothing, and can be cleared', async () => {
+const filter = encodeListFilter({ operator: 'AND', conditions: [{ field: 'state', operator: 'equals', value: 'FIN_WAIT_1' }] });
+    window.history.replaceState(null, '', `/devices/d-1#connections&connections.filters=${filter}`);
+    render(<DeviceNetworkConnections deviceId="d-1" />);
+    fireEvent.click(await screen.findByTestId('device-connections-state-clear-filters'));
+    await table();
   });
 
   it('tells no match from no connection', async () => {

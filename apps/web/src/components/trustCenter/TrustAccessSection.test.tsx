@@ -199,6 +199,41 @@ describe('TrustAccessSection', () => {
     await waitFor(() => expect(api.pageTrustAccessRequests).toHaveBeenCalledTimes(2));
   });
 
+  it('a request that is gone leaves the list', async () => {
+    api.approveTrustAccessRequest.mockResolvedValueOnce(fail(404, 'NOT_FOUND'));
+    mount();
+    await screen.findByTestId('trust-access-table-row-r1');
+    answer([row('r2', 'approved')]);
+    await press('approve', 'r1');
+    await waitFor(() => expect(screen.queryByTestId('trust-access-table-row-r1')).toBeNull());
+  });
+
+  it('after an answer the row shows its new state, on the same page with the same search and order', async () => {
+    const many = (status: string) => [row('r1', status), ...Array.from({ length: 49 }, (_, i) => row(`x${i}`, 'pending_approval'))];
+    answer(many('pending_approval'), 120);
+    mount();
+    fireEvent.change(await screen.findByTestId('trust-access-filter-search'), { target: { value: 'ins' } });
+    await waitFor(() => expect(asked()).toMatchObject({ search: 'ins' }));
+    fireEvent.click(screen.getByTestId('trust-access-table-sort-requester'));
+    await waitFor(() => expect(asked()).toMatchObject({ sort: 'requester' }));
+    fireEvent.click(screen.getByTestId('trust-access-pager-next'));
+    await waitFor(() => expect(asked()).toMatchObject({ offset: 50 }));
+    await screen.findByTestId('trust-access-table-row-r1');
+    const before = asked();
+    answer(many('approved'), 120);
+    await press('approve', 'r1');
+    await waitFor(() => expect(screen.getByTestId('trust-access-table-row-r1')).toHaveTextContent('Approved'));
+    expect(asked()).toEqual(before);
+  });
+
+  it('when the last request of the last page is gone, the page before it is shown', async () => {
+    window.location.hash = '#trust&access.page=2';
+    api.pageTrustAccessRequests.mockImplementation(async (_f: unknown, _o: unknown, q: { offset: number }) => (
+      q.offset > 0 ? { requests: [], total: 1 } : { requests: [row('r1', 'pending_approval')], total: 1 }));
+    mount();
+    expect(await screen.findByTestId('trust-access-table-row-r1')).toBeInTheDocument();
+  });
+
   it('a refused denial keeps the note for the next try', async () => {
     api.denyTrustAccessRequest.mockResolvedValueOnce(fail(500, 'X'));
     mount();

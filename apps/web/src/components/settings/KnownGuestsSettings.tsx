@@ -45,10 +45,13 @@ const toLogin = () => { void navigateTo('/login', { replace: true }); };
 export default function KnownGuestsSettings() {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
-  const canWrite = can('organizations', 'write');
+  const mayWrite = can('organizations', 'write');
   /** Null until the list was read once; it stays on screen while it is read again. */
   const [guests, setGuests] = useState<KnownGuest[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [reading, setReading] = useState(false);
+  // The list needs more than the permission: the server's answer says so.
+  const [refused, setRefused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mac, setMac] = useState('');
   const [label, setLabel] = useState('');
@@ -60,8 +63,10 @@ export default function KnownGuestsSettings() {
   const readRef = useRef(0);
   const fetchGuests = useCallback(async () => {
     const read = ++readRef.current;
+    setReading(true);
     try {
       const response = await fetchWithAuth('/partner/known-guests');
+      if (read === readRef.current) setRefused(response.status === 403);
       if (!response.ok) throw new Error(`GET /partner/known-guests failed (${response.status})`);
       const data = await response.json();
       if (read !== readRef.current) return;
@@ -71,6 +76,8 @@ export default function KnownGuestsSettings() {
       if (read !== readRef.current) return;
       setLoadFailed(true);
       setGuests(unlessEmpty);
+    } finally {
+      if (read === readRef.current) setReading(false);
     }
   }, []);
 
@@ -138,6 +145,7 @@ export default function KnownGuestsSettings() {
     }
   };
 
+  const canWrite = mayWrite && !refused;
   const columnLabel: Record<(typeof COLUMNS)[number], string> = {
     mac: t('knownGuestsSettings.columns.macAddress'),
     label: t('knownGuestsSettings.columns.label'),
@@ -202,7 +210,7 @@ export default function KnownGuestsSettings() {
         )}
         {guests === null ? (
           loadFailed
-            ? <ErrorState title={t('knownGuestsSettings.errors.load')} onRetry={() => void fetchGuests()} testId="known-guests-error" />
+            ? <ErrorState title={t('knownGuestsSettings.errors.load')} onRetry={refused ? undefined : () => void fetchGuests()} busy={reading} testId="known-guests-error" />
             : <LoadingState layout="rows" columns={4} testId="known-guests-loading" />
         ) : guests.length === 0 ? (
           <EmptyState title={t('knownGuestsSettings.empty')} variant="plain" size="sm" testId="known-guests-empty" />

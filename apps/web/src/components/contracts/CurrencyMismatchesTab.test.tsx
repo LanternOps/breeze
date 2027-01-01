@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { navigateTo } from '@/lib/navigation';
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const api = vi.hoisted(() => ({ listContractCurrencyMismatches: vi.fn() }));
 vi.mock('../../lib/api/contracts', async (orig) => ({ ...(await orig<typeof import('../../lib/api/contracts')>()), ...api }));
@@ -54,6 +55,15 @@ describe('CurrencyMismatchesTab when the report could not be read', () => {
     expect(screen.getByTestId('currency-mismatch-row-ct-1')).toBeInTheDocument();
     expect(api.listContractCurrencyMismatches).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'c2' }));
     await waitFor(() => expect(screen.queryByTestId('currency-mismatches-error')).toBeNull());
+  });
+
+  it('an ended session goes to the sign-in page and never reads as "no mismatches"', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValue(resp({}, 401));
+    render(<CurrencyMismatchesTab />);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByTestId('currency-mismatches-empty')).toBeNull();
+    expect(screen.queryByTestId('currency-mismatches-error')).toBeNull();
   });
 
   it('says that there are no mismatches after an empty answer', async () => {
