@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
-      "ringCreated": "Anel de atualização criado",
+      "ringCreatedNoPolicy": "Anel de atualização criado. Ele não instala nada até que uma política de configuração o use como anel de aprovação.",
       "ringDeleted": "Anel de atualização excluído",
       "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação.",
       "bulkApproved_one": "{{count}} patch aprovado",
@@ -673,6 +673,10 @@
     "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)",
     "unknownRing": "Anel selecionado (nome não carregado)"
   },
+  "ringWithoutPolicy": {
+    "message": "Nenhuma política usa este anel, portanto ele não instala nada.",
+    "link": "Escolher uma política"
+  },
   "updateRingForm": {
     "discardChanges": {
       "title": "Descartar as alterações não salvas?",
@@ -790,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Anéis de atualização",
-    "summary": "{{shown}} de {{total}} anéis",
     "searchPlaceholder": "Pesquisar anéis...",
     "empty": "Nenhum anel de atualização encontrado.",
-    "emptyValue": "—",
     "none": "Nenhum",
     "days": "{{count}} dias",
     "editRing": "Editar {{name}}",
     "deleteRing": "Excluir {{name}}",
-    "pageStatus": "Página {{current}} de {{total}}",
     "table": {
       "order": "Ordem",
       "ring": "Anel",
@@ -806,7 +807,6 @@
       "deadline": "Prazo",
       "devices": "Dispositivos",
       "updated": "Atualizado",
-      "actions": "Ações",
       "autoApprove": "Aprovação automática",
       "heldIndefinitely": "Retidos indefinidamente"
     },
@@ -1000,7 +1000,8 @@
       "version": "Versão",
       "why": "Motivo",
       "until": "Até",
-      "actions": "Ações"
+      "actions": "Ações",
+      "type": "Tipo"
     },
     "why": {
       "removesApp_one": "Removeu o aplicativo em {{count}} dos seus dispositivos",
@@ -1016,7 +1017,7 @@
     },
     "releaseConfirm": {
       "title": "Liberar esta versão?",
-      "message": "{{packageId}} {{version}} poderá ser instalada novamente em todos os dispositivos da sua conta de parceiro."
+      "message": "{{packageId}} {{version}} poderá ser instalada novamente em todos os seus dispositivos, em todas as organizações."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} agora está retida para todas as organizações até que você a libere.",
@@ -1041,7 +1042,12 @@
       "notePlaceholder": "Por que esta versão está retida",
       "submit": "Reter versão"
     },
-    "releaseRow": "Liberar {{packageId}} {{version}}"
+    "releaseRow": "Liberar {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automática",
+      "manual": "Por um técnico",
+      "advisory": "Aviso da Breeze"
+    }
   },
   "missingPatch": {
     "heading": "Dispositivos sem {{patch}}",

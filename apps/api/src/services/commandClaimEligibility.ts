@@ -440,6 +440,8 @@ export type PolicyRemovals = {
     catalogId: string;
     rule: RemovalRule | null | undefined;
   }) => boolean;
+  /** Whether a title that is still removed has to wait first, as the policy, its rules and the finding are now. */
+  mustWait: PolicyRemovals['stillRemoves'];
 };
 /** `permissions` null: no membership to judge the requester on. */
 export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
@@ -564,6 +566,7 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // (services/deviceActionCommandRevalidation.ts). A lost registration cancels
   // rather than delivering on stale authority.
   'reboot',
+  'cancel_reboot',
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',

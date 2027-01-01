@@ -23,6 +23,7 @@
     "hasIncident": "Tiene un incidente",
     "disconnected": "Incluir fuentes desconectadas"
   },
+  "lastFailure": "El último intento falló: {{action}}, {{when}}",
   "blocks": {
     "disconnected": "{{source}} está desconectado",
     "already_contained": "Ya está en cuarentena",

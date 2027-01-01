@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Update ring saved",
-      "ringCreated": "Update ring created",
+      "ringCreatedNoPolicy": "Update ring created. It installs nothing until a configuration policy uses it as its Approval Ring.",
       "ringDeleted": "Update ring deleted",
       "chooseDevicesForInstall": "Choose the devices for this installation.",
       "bulkApproved_one": "{{count}} patch approved",
@@ -673,6 +673,10 @@
     "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
     "unknownRing": "Selected ring (name not loaded)"
   },
+  "ringWithoutPolicy": {
+    "message": "No policy uses this ring, so it does not install anything.",
+    "link": "Choose a policy"
+  },
   "updateRingForm": {
     "discardChanges": {
       "title": "Discard unsaved changes?",
@@ -790,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Update Rings",
-    "summary": "{{shown}} of {{total}} rings",
     "searchPlaceholder": "Search rings...",
     "empty": "No update rings found.",
-    "emptyValue": "—",
     "none": "None",
     "days": "{{count}} days",
     "editRing": "Edit {{name}}",
     "deleteRing": "Delete {{name}}",
-    "pageStatus": "Page {{current}} of {{total}}",
     "table": {
       "order": "Order",
       "ring": "Ring",
@@ -806,7 +807,6 @@
       "deadline": "Deadline",
       "devices": "Devices",
       "updated": "Updated",
-      "actions": "Actions",
       "autoApprove": "Auto-approve",
       "heldIndefinitely": "Held indefinitely"
     },
@@ -1000,7 +1000,8 @@
       "version": "Version",
       "why": "Why",
       "until": "Until",
-      "actions": "Actions"
+      "actions": "Actions",
+      "type": "Type"
     },
     "why": {
       "removesApp_one": "Removed the app on {{count}} of your devices",
@@ -1016,7 +1017,7 @@
     },
     "releaseConfirm": {
       "title": "Release this version?",
-      "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
+      "message": "{{packageId}} {{version}} can be installed again on all of your devices, in every organization."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} is now held for all organizations until you release it.",
@@ -1041,7 +1042,12 @@
       "notePlaceholder": "Why this version is held",
       "submit": "Hold version"
     },
-    "releaseRow": "Release {{packageId}} {{version}}"
+    "releaseRow": "Release {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automatic",
+      "manual": "Manual",
+      "advisory": "Breeze advisory"
+    }
   },
   "missingPatch": {
     "heading": "Devices missing {{patch}}",

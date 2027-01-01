@@ -7,6 +7,7 @@
  * ones. So a transaction takes its other locks first and the rows of this table last,
  * and a writer of several rows locks them in the order of `device_id`
  * (`lockComplianceRows`). The worker's claim skips locked rows, so it never waits.
+ * The changes that mark many devices do it after their commit (affectedDevices.ts).
  */
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { db, type Database } from '../../db';
@@ -26,10 +27,10 @@ export const PATCH_COMPLIANCE_CLAIM_MS = 15 * 60_000;
  * The first change sets the time, so changes that keep coming cannot put the
  * evaluation off. On a claimed row it takes the place of the claim's future time.
  */
-const MARK = {
+const mark = () => ({
   dirtyAt: sql`LEAST(${devicePatchCompliance.dirtyAt}, now())`,
   dirtySeq: sql`${devicePatchCompliance.dirtySeq} + 1`,
-};
+});
 
 const seconds = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
@@ -53,9 +54,16 @@ export async function recordPatchReport(executor: Executor, deviceId: string, sc
     .set({
       ...(scanned.os ? { osScannedAt: sql`now()` } : {}),
       ...(scanned.thirdParty ? { thirdPartyScannedAt: sql`now()` } : {}),
-      ...MARK,
+      ...mark(),
     })
     .where(eq(devicePatchCompliance.deviceId, deviceId));
+}
+
+/** Marks up to a batch of devices to be judged again. One without a row is judged when it gets one. */
+export async function markDevicesForEvaluation(deviceIds: readonly string[]): Promise<void> {
+  if (deviceIds.length === 0) return;
+  await lockComplianceRows(db, deviceIds);
+  await db.update(devicePatchCompliance).set(mark()).where(inArray(devicePatchCompliance.deviceId, [...deviceIds]));
 }
 
 /**

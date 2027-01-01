@@ -251,6 +251,7 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
     holdFailingVersions: raw.holdFailingVersions !== false,
     restorePreviousOnMissing: raw.restorePreviousOnMissing !== false,
     deviceCount: raw.deviceCount != null ? Number(raw.deviceCount) : undefined,
+    usedByPolicy: typeof raw.usedByPolicy === 'boolean' ? raw.usedByPolicy : undefined,
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
   };
 }

@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
-      "ringCreated": "Updatering erstellt",
+      "ringCreatedNoPolicy": "Updatering erstellt. Er installiert nichts, bis eine Konfigurationsrichtlinie ihn als Genehmigungsring verwendet.",
       "ringDeleted": "Updatering gelöscht",
       "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus.",
       "bulkApproved_one": "{{count}} Patch freigegeben",
@@ -673,6 +673,10 @@
     "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
     "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
   },
+  "ringWithoutPolicy": {
+    "message": "Keine Richtlinie verwendet diesen Ring, daher installiert er nichts.",
+    "link": "Richtlinie auswählen"
+  },
   "updateRingForm": {
     "discardChanges": {
       "title": "Nicht gespeicherte Änderungen verwerfen?",
@@ -790,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Updateringe",
-    "summary": "{{shown}} von {{total}} Ringen",
     "searchPlaceholder": "Ringe suchen...",
     "empty": "Keine Updateringe gefunden.",
-    "emptyValue": "—",
     "none": "Keine",
     "days": "{{count}} Tage",
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
-    "pageStatus": "Seite {{current}} von {{total}}",
     "table": {
       "order": "Reihenfolge",
       "ring": "Updatering",
@@ -806,7 +807,6 @@
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",
       "heldIndefinitely": "Unbegrenzt zurückgehalten"
     },
@@ -1000,7 +1000,8 @@
       "version": "Version",
       "why": "Grund",
       "until": "Bis",
-      "actions": "Aktionen"
+      "actions": "Aktionen",
+      "type": "Art"
     },
     "why": {
       "removesApp_one": "Hat die App auf {{count}} Ihrer Geräte entfernt",
@@ -1016,7 +1017,7 @@
     },
     "releaseConfirm": {
       "title": "Diese Version freigeben?",
-      "message": "{{packageId}} {{version}} kann auf allen Geräten Ihres Partnerkontos wieder installiert werden."
+      "message": "{{packageId}} {{version}} kann auf allen Ihren Geräten in jeder Organisation wieder installiert werden."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} ist jetzt für alle Organisationen gesperrt, bis Sie die Version freigeben.",
@@ -1041,7 +1042,12 @@
       "notePlaceholder": "Warum diese Version gesperrt ist",
       "submit": "Version sperren"
     },
-    "releaseRow": "{{packageId}} {{version}} freigeben"
+    "releaseRow": "{{packageId}} {{version}} freigeben",
+    "type": {
+      "auto": "Automatisch",
+      "manual": "Manuell",
+      "advisory": "Breeze-Hinweis"
+    }
   },
   "missingPatch": {
     "heading": "Geräte, denen {{patch}} fehlt",

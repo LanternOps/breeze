@@ -107,6 +107,8 @@ export type AttentionItem = {
   destinationName?: string;
   failureCategory?: BackupFailureCategory;
   failureCause?: BackupFailureCause | null;
+  /** #11781: no single cause, but every device was refused or told the bucket is missing. */
+  destinationRefusing?: boolean;
   failingDevices?: number;
   totalDevices?: number;
 };

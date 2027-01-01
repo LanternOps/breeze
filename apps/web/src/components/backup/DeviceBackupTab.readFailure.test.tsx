@@ -59,6 +59,23 @@ describe('DeviceBackupTab, failed read', () => {
     expect([readsOf('status'), readsOf('jobs'), readsOf('snapshots'), readsOf('series')]).toEqual([2, 1, 1, 1]);
   });
 
+  it('a failed status and only skipped jobs in the history: the last backup is unknown, never "none finished"', async () => {
+    const skipped = { ...job, status: 'cancelled', startedAt: null, errorLog: 'Skipped: the previous backup of this selection was still running' };
+    const history = [...Array.from({ length: 20 }, (_, i) => ({ ...skipped, id: `skipped-${i}` })), job];
+    fetchMock.mockImplementation((url: string) => {
+      if (nameOf(url) === 'status') return Promise.resolve(respond(500));
+      if (nameOf(url) !== 'jobs') return Promise.resolve(respond(200, GOOD[nameOf(url)]));
+      const limit = Number(new URL(url, 'http://localhost').searchParams.get('limit') ?? history.length);
+      return Promise.resolve(respond(200, { data: history.slice(0, limit) }));
+    });
+    render(<DeviceBackupTab deviceId="d1" />);
+    const chip = await screen.findByTestId('device-backup-last-backup');
+    expect(chip).toHaveTextContent('Unknown');
+    expect(chip).not.toHaveTextContent('No finished backup yet');
+    expect(screen.getAllByTestId('device-backup-job-status')).toHaveLength(20);
+    expect(fetchMock).toHaveBeenCalledWith('/backup/jobs?deviceId=d1&limit=20');
+  });
+
   it.each(FAILURES)('%s of the jobs: the error stands in place of "no jobs", and Retry reads only the jobs', async (_name, fail) => {
     failing = { jobs: fail };
     render(<DeviceBackupTab deviceId="d1" />);

@@ -46,8 +46,7 @@
       "agentsFailed": "Les agents n’ont pas pu être lus, ce filtre est donc incomplet."
     },
     "detail": {
-      "notFoundDescription": "Cette exécution a peut-être été supprimée, ou le lien est obsolète.",
-      "pageTitle": "{{agent}} · {{started}} · Exécution | Breeze RMM",
+      "object": "exécution de l'agent",
       "header": {
         "title": "Exécution de {{agent}}",
         "startedLabel": "Démarré",
@@ -1956,7 +1955,7 @@
     "addressViaMailbox": "Aucune adresse entrante native n’est configurée, mais les e-mails arrivent toujours par la boîte aux lettres Microsoft 365 connectée ci-dessous — cette voie ne nécessite aucun domaine entrant.",
     "triageOrganization": "Organisation par défaut du triage",
     "unknownSenders": "Expéditeurs inconnus",
-    "unknownDescription": "Que faire avec un courrier dont l’expéditeur n’est pas un utilisateur du portail, un domaine client mappé, ou une réponse à un ticket existant ?",
+    "unknownDescription": "Que faire avec un courrier dont l’expéditeur n’est pas un utilisateur du portail, un domaine client mappé, un contact d’une seule organisation, ou une réponse à un ticket existant ?",
     "quarantine": "Quarantaine pour révision",
     "default": "Par défaut",
     "quarantineDescription": "Maintenu dans la file d’attente des tickets → révision pour conversion manuelle ou annulation.",
@@ -2628,12 +2627,14 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Utilisateurs du portail de chargement...",
     "title": "Utilisateurs du portail",
     "description": "Contacts clients ayant accès au portail de cette organisation.",
+    "object": "utilisateurs du portail",
+    "searchPlaceholder": "Rechercher par e-mail ou nom",
     "invitePending": "Invitation en attente ({{count}})",
     "inviteUser": "Inviter l’utilisateur",
     "empty": "Aucun utilisateur du portail pour l’instant.",
+    "refreshFailed": "Impossible d’actualiser les utilisateurs du portail : cette liste n’est peut-être plus à jour. Rien ne peut y être modifié tant qu’elle n’est pas actualisée.",
     "columns": {
       "email": "E-mail",
       "lastLogin": "Dernière connexion"
@@ -2999,7 +3000,9 @@
     "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
     "noFlaggedSessions": "Aucune session d’IA signalée",
     "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
+    "sessionsTruncatedSorted": "Les {{count}} premières conversations dans cet ordre sont affichées.",
     "loadOlder": "Charger les plus anciennes",
+    "loadMore": "Charger la suite",
     "olderLoadFailed": "Impossible de charger les conversations plus anciennes.",
     "sessionStatus": {
       "active": "En cours",
@@ -3194,6 +3197,8 @@
       "noPatchAgent": "Aucun agent de correctifs ne s'applique à cette organisation.",
       "actRecipientsUnreachable": "Les rôles de notification sélectionnés n'ont aucun membre actif, personne ne pourrait donc être sollicité. Choisissez un rôle comptant des membres avant d'activer le mode Agir.",
       "invalidScriptIds": "Un ou plusieurs scripts ne peuvent pas être autorisés pour cet agent.",
+      "unknownAllowlistEntry": "Certains des outils ajoutés n'existent pas ou n'ont pas besoin d'autorisation.",
+      "allowlistEntryRejected": "{{entry}} : cet outil n'existe pas, ou il ne fait que lire et n'a pas besoin d'autorisation. Retirez-le pour enregistrer.",
       "toolAllowlistTooLong": "Cet agent peut avoir au plus {{max}} autorisations d'outils. Vous en avez sélectionné {{selected}}. Décochez les capacités dont cet agent n'a pas besoin.",
       "scriptRejected": "Script {{id}} : {{reason}}",
       "scriptReject": {
@@ -3591,11 +3596,8 @@
       "detail": {
         "title": "Détail de l'exécution",
         "back": "Retour aux exécutions",
-        "notFound": "Exécution introuvable.",
-        "loading": "Chargement de l'exécution…",
         "errors": {
-          "load": "Impossible de charger cette exécution.",
-          "notFound": "Exécution introuvable."
+          "load": "Impossible de charger cette exécution."
         },
         "labels": {
           "agent": "Agent",
@@ -5747,8 +5749,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API Clés",
-    "countSummary": "{{shown}} sur {{total}} clés",
-    "pageSummary": "Page {{current}} sur {{total}}",
+    "object": "clés d’API",
     "searchByName": "Rechercher par nom",
     "name": "Nom",
     "keyPrefix": "Préfixe de tonalité",
@@ -5756,16 +5757,12 @@
     "created": "Création",
     "lastUsed": "Dernière utilisation",
     "status": "Statut",
-    "actions": "Actions",
     "noAPIKeysFound": "Aucune clé API trouvée",
     "mintedByTheMCPAgentBootstrapFlow": "Émise par le flux d’amorçage de l’agent MCP",
     "mCPProvisioning": "Approvisionnement MCP",
     "view": "Afficher",
     "rotate": "Renouveler",
     "revoke": "Révoquer",
-    "previous": "Précédent",
-    "next": "Suivant",
-    "allStatuses": "Tous les statuts",
     "createYourFirstAPIKeyToGetStarted": "Créez votre première clé API pour commencer.",
     "active": "Active",
     "revoked": "Révoquée",
@@ -5776,8 +5773,6 @@
     "organizationUnknown": "Nom de l'organisation non disponible"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "Chargement des API des clés...",
-    "tryAgain": "Réessayer",
     "aPIKeys": "API Clés",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Gérez API les clés pour l’accès programmatique à votre compte.",
     "createKey": "Créer une clé",
@@ -5807,7 +5802,6 @@
     "noOrganizationSelected": "Aucune organisation sélectionnée",
     "failedToRotateAPIKey": "Impossible de faire pivoter clé API",
     "failedToRevokeAPIKey": "Impossible de révoquer API clé",
-    "anErrorOccurred": "Une erreur s’est produite",
     "failedToCreateAPIKey": "Impossible de créer API clé",
     "createANewAPIKeyWithSpecificPermissions": "Créez une nouvelle clé API avec des permissions spécifiques.",
     "never": "Jamais",
@@ -6022,7 +6016,6 @@
     "choicesNotRead": "Les articles que vous pouvez ajouter n'ont pas pu être lus"
   },
   "catalogItemsTab": {
-    "viewActive": "Actifs",
     "viewArchived": "Archivés",
     "typeLabel": {
       "hardware": "Matériel",
@@ -6033,14 +6026,9 @@
     "itemRestored": "élément restauré",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Le catalogue de produits est disponible uniquement pour les comptes partenaires.",
     "searchNameOrSKU": "Rechercher par nom ou SKU",
-    "searchCatalog": "Rechercher dans le catalogue",
-    "filterByType": "Filtrer par type",
-    "activeOrArchived": "Actif ou archivé",
     "importFromTDSYNNEX": "Importation depuis TD SYNNEX",
     "importFromPax8": "Importation depuis Pax8",
     "addItem": "Ajouter un élément",
-    "catalogFailedToLoad": "Le catalogue n’a pas réussi à se charger.",
-    "noArchivedItems": "Aucun élément archivé.",
     "buildYourCatalog": "Créez votre catalogue",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Ajoutez le matériel, les logiciels et les services que vous vendez. Les articles de catalogue fournissent des devis d’énergie, des contrats et des factures.",
     "addYourFirstItem": "Ajoutez votre premier élément",
@@ -6057,14 +6045,12 @@
     "componentCost": "Coût des composants",
     "bundleMargin": "Marge de fibré",
     "archiveItem": "Élément d’archive",
-    "rowActions": "Actions en rangée",
     "edit": "Modifier",
     "archive": "Archiver",
     "restore": "Restaurer",
     "archiveConfirm": "Archive « {{name}} » ? Elle sera cachée aux sélectionneurs actifs (devis, factures, bundles). Vous pouvez le restaurer depuis la vue Archivée.",
     "archiveFailedRetry": "Archive échouée. Réessayez.",
     "restoreFailedRetry": "Échec de la restauration. Réessayez.",
-    "all": "Tous",
     "name": "Nom",
     "unitPrice": "Prix unitaire",
     "margin": "Marge",
@@ -6078,7 +6064,8 @@
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",
     "marginUnknownMissingCost_one": "Marge inconnue — {{count}} composant n’a pas de coût",
     "marginUnknownMissingCost_other": "Marge inconnue — {{count}} composants n’ont pas de coût",
-    "listLabel": "Articles du catalogue"
+    "listLabel": "Articles du catalogue",
+    "oneValue": "Cette liste accepte un seul type à la fois, et des articles actifs ou archivés."
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogue de produits",
@@ -6132,9 +6119,11 @@
     "idpVerifyFailed": "Breeze n’a pas pu vérifier la connexion renvoyée par votre fournisseur d’identité. Veuillez réessayer."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Chargement des applications connectées...",
     "redirectingToSignIn": "Redirection pour se connecter...",
     "noConnectedAppsYet": "Aucune application connectée pour l’instant",
+    "listLabel": "Applications connectées",
+    "object": "applications connectées",
+    "searchPlaceholder": "Rechercher par application ou personne",
     "emptyHint": "Lorsque quelqu’un autorise un client MCP (Claude.ai, ChatGPT, Cursor, …) à accéder aux données de votre partenaire, il apparaît ici afin que vous puissiez révoquer l’accès à tout moment.",
     "app": "Application",
     "registered": "Enregistré",
@@ -6147,7 +6136,6 @@
     "peopleNotNamed_other": "et {{count}} autres personnes",
     "lastUsed": "Dernière utilisation",
     "never": "Jamais",
-    "actions": "Actions",
     "requestFailed": "Demande échouée ({{status}})",
     "notEnabledTitle": "Les applications connectées ne sont pas activées sur ce serveur",
     "notEnabledBody": "MCP OAuth est désactivé sur ce serveur. Définissez MCP_OAUTH_ENABLED=true et redémarrez l'API pour autoriser les applications connectées.",
@@ -6306,7 +6294,37 @@
     "name": "Nom",
     "yourName": "Votre nom",
     "email": "E-mail",
-    "emailCannotBeChangedHere": "Votre adresse e-mail ne peut pas être modifiée sur cette page.",
+    "emailChange": {
+      "change": "Modifier",
+      "title": "Modifier l’adresse e-mail",
+      "intro": "Un lien est envoyé à la nouvelle adresse. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}.",
+      "newAddress": "Nouvelle adresse e-mail",
+      "submit": "Envoyer le lien",
+      "sending": "Envoi du lien…",
+      "invalidAddress": "Saisissez une adresse e-mail valide.",
+      "sameAddress": "C’est déjà votre adresse e-mail. Il n’y a rien à modifier.",
+      "passwordRequired": "Saisissez votre mot de passe actuel.",
+      "codeRequired": "Saisissez le code à 6 chiffres.",
+      "passkeyNote": "Vous confirmerez avec votre clé d’accès à l’envoi du lien.",
+      "useTextMessage": "Utiliser plutôt un SMS",
+      "smsNotAllowed": "Votre organisation n’autorise plus les codes par SMS ; aucun ne peut donc être envoyé pour confirmer le changement. Demandez à un administrateur de réinitialiser votre connexion à deux facteurs. Configurez ensuite ici un autre second facteur.",
+      "factorConfirmed": "Votre second facteur est confirmé.",
+      "linkSent": "Un lien a été envoyé à {{newEmail}}. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}.",
+      "linkOpen": "Le changement vers {{newEmail}} n’est pas terminé. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}. Si aucun e-mail n’est arrivé, envoyez un nouveau lien.",
+      "requestedAt": "Demandé : {{date}}",
+      "linkNotSent": "L’e-mail contenant le lien n’a pas pu être envoyé à {{newEmail}}. Vérifiez l’adresse. Si elle est exacte, un administrateur doit configurer l’envoi d’e-mails. Le changement prend effet quand le lien est ouvert et confirmé sur la page affichée. Vous serez alors déconnecté partout. D’ici là, connectez-vous avec {{oldEmail}}.",
+      "sendNewLink": "Envoyer un nouveau lien",
+      "wrongPassword": "Le mot de passe actuel est incorrect. Saisissez-le de nouveau.",
+      "confirmAgain": "La confirmation de votre second facteur a été refusée ou a expiré. Confirmez de nouveau.",
+      "tooManyTries": "Trop de tentatives. Réessayez dans {{minutes}} min.",
+      "managedBySso": "Votre organisation gère les adresses e-mail auprès de son fournisseur d’authentification unique. Demandez à un administrateur d’y modifier la vôtre.",
+      "setUpFactorFirst": "Configurez d’abord votre second facteur. Vous pourrez ensuite modifier votre adresse e-mail.",
+      "setUpFactor": "Configurer le second facteur",
+      "cannotChangeHere": "Ce compte n’a ni mot de passe ni second facteur ; son adresse e-mail ne peut donc pas être modifiée ici. Configurez d’abord un second facteur ou adressez-vous à un administrateur.",
+      "unclear": "Cela n’a pas fonctionné. À notre connaissance, rien n’a changé. Réessayez.",
+      "noConnection": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
+      "failed": "Votre adresse e-mail n’a pas pu être modifiée. Réessayez."
+    },
     "passkeys": "Clés d’accès",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Gérez les clés d’accès qui peuvent servir d’authentification multi-facteurs pour votre compte.",
     "loadingPasskeys": "Chargement des clés d’accès...",
@@ -7360,7 +7378,6 @@
     "description": "Vérifiez les quantités facturables, préparez les changements et envoyez les commandes Pax8.",
     "actions": {
       "newOrder": "Nouvelle commande",
-      "showMore": "Afficher plus",
       "retry": "Réessayer"
     },
     "states": {
@@ -7418,13 +7435,13 @@
       "title": "Registre des abonnements",
       "description": "Les quantités Breeze font foi pour la facturation. Les valeurs Pax8 sont les dernières observations.",
       "empty": "Aucun abonnement Pax8 observé pour cette organisation.",
-      "shown": "{{shown}} abonnements affichés sur {{total}}",
+      "object": "abonnements",
+      "search": "Rechercher par produit, fournisseur ou société",
       "product": "Produit",
       "breeze": "Quantité Breeze",
       "pax8": "Valeur Pax8",
       "status": "État",
       "observed": "Dernière observation",
-      "actions": "Opérations",
       "unknownProduct": "Produit inconnu",
       "unknownStatus": "Inconnu",
       "neverObserved": "Jamais",
@@ -7432,6 +7449,8 @@
       "notReported": "Non communiqué",
       "drift": "Écart",
       "targetQuantity": "Quantité cible pour {{product}}",
+      "target": "Quantité cible",
+      "typeQuantity": "Saisissez d'abord une autre quantité.",
       "stageChange": "Préparer le changement",
       "cancel": "Résilier",
       "actionUnavailable": "Liez cet abonnement à une ligne de contrat manuelle avant de le modifier.",
@@ -8331,6 +8350,8 @@
       "label": "Libellé",
       "notes": "Notes"
     },
+    "object": "invités connus",
+    "search": "Rechercher par adresse MAC, libellé ou notes",
     "empty": "Aucun invité connu pour l’instant.",
     "removeConfirm": {
       "title": "Retirer l’invité connu ?",
@@ -8393,6 +8414,7 @@
   },
   "userList": {
     "title": "Utilisateurs",
+    "object": "utilisateurs",
     "description": "Gérez les accès et les rôles.",
     "actions": {
       "invite": "Inviter l’utilisateur",
@@ -8401,9 +8423,7 @@
       "mobileDevices": "Appareils mobiles",
       "resetMfa": "Réinitialiser la MFA"
     },
-    "searchLabel": "Rechercher des utilisateurs",
     "searchPlaceholder": "Rechercher par nom, e-mail ou rôle",
-    "count": "{{filtered}} d’utilisateurs {{total}}",
     "siteAccess": {
       "all": "Tous les sites",
       "count_one": "{{count}} site",
@@ -8434,7 +8454,6 @@
       "invited": "Invité",
       "disabled": "Désactivé"
     },
-    "empty": "Aucun utilisateur ne correspond à votre recherche.",
     "partnerTitle": "Personnel du partenaire",
     "partnerDescription": "Les personnes de votre propre équipe, quel que soit le client sélectionné. Les utilisateurs d'un client ne figurent pas ici.",
     "organizationTitle": "Utilisateurs de l'organisation",
@@ -8627,6 +8646,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Les variables propres à une organisation sont répertoriées sous celle-ci.",
     "title": "Variables",
+    "object": "variables",
     "description": "Définissez une valeur une seule fois — jeton de site d'un fournisseur, URL d'un dépôt interne — et référencez-la dans vos scripts au lieu de la coder en dur pour chaque client.",
     "loading": "Chargement des variables…",
     "valueUnreadable": "La valeur enregistrée est illisible. Saisissez-la à nouveau.",
@@ -8634,9 +8654,7 @@
     "actions": {
       "add": "Nouvelle variable",
       "save": "Enregistrer",
-      "cancel": "Annuler",
-      "edit": "Modifier la variable",
-      "delete": "Supprimer la variable"
+      "cancel": "Annuler"
     },
     "fields": {
       "key": "Clé",
@@ -8669,14 +8687,7 @@
       "description": "Créez-en une pour ne plus coller le même jeton dans les scripts de chaque client."
     },
     "filters": {
-      "searchLabel": "Rechercher des variables",
-      "searchPlaceholder": "Rechercher par clé ou description",
-      "scopeGroupLabel": "Filtrer par portée",
-      "scopeAll": "Toutes les portées"
-    },
-    "noMatches": {
-      "title": "Aucune variable ne correspond à vos filtres",
-      "description": "Essayez un autre terme de recherche ou effacez le filtre de portée."
+      "searchPlaceholder": "Rechercher par clé ou description"
     },
     "errors": {
       "load": "Impossible de charger les variables."
@@ -9869,6 +9880,8 @@
     },
     "selectAll": "Sélectionner toutes les demandes",
     "selectOne": "Sélectionner la demande de {{email}}",
+    "selectedElsewhere": "Sélectionnées sur d'autres pages : {{count}}",
+    "failedElsewhere": "Non traitées, sur d'autres pages : {{people}}",
     "accountExists": "Possède déjà un compte — Refusez pour fermer la demande",
     "domainUnverified": "Le domaine n’est plus vérifié",
     "domainUnverifiedReason": "Approbation impossible : invitez directement cette personne si elle doit avoir accès.",

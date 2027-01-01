@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setUiContext } from '../i18n/uiContext';
 import { helperRequest } from '../lib/helperFetch';
@@ -49,6 +49,20 @@ describe('request opening', () => {
     expect(await useRequestsStore.getState().pollThread(id)).toEqual({ kind: 'ok' });
     expect(useRequestsStore.getState().thread).toBe(shown);
     expect(useRequestsStore.getState().requests).toBe(list);
+  });
+
+  it('says that the text in the reply box was not sent, until the reply is emptied (#13460)', () => {
+    const view = thread();
+    useRequestsStore.setState({
+      replyDrafts: { [view.request.id]: { body: 'Scanner', clientNonce: '55555555-5555-4555-8555-555555555555', earlierSent: true } },
+    });
+    show(view);
+    expect(screen.getByText(/has not been sent yet/)).toBeTruthy();
+    expect(screen.getByDisplayValue('Scanner')).toBeTruthy();
+    act(() => useRequestsStore.getState().setReplyDraft(view.request.id, 'Scanner, room 4'));
+    expect(screen.getByText(/has not been sent yet/)).toBeTruthy();
+    act(() => useRequestsStore.getState().setReplyDraft(view.request.id, ''));
+    expect(screen.queryByText(/has not been sent yet/)).toBeNull();
   });
 
   it('keeps the original opening without startedBy', () => {

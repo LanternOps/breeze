@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { formatDate } from '../../lib/dateTimeFormat';
@@ -14,17 +14,21 @@ import HashLink from '../shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
 import { BulkBar } from '../shared/list/BulkBar';
 import { lastPage, ListPager } from '../shared/list/ListPager';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import type { ObjectAction } from '../shared/list/types';
+import { useListSelection } from '../shared/list/useListSelection';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { readBody, useRead } from '../shared/states/useRead';
 import BillingOutcome from './BillingOutcome';
 import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
-import { SelectAll, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 
 const PAGE_SIZE = 50;
 const NO_ENTRIES: TsEntry[] = [];
+const entryId = (entry: TsEntry) => entry.id;
 
 interface EntriesAnswer { data: TsEntry[]; total: number }
 function parseAnswer(body: unknown): EntriesAnswer | null {
@@ -80,24 +84,27 @@ export default function UnapprovedEntries() {
   useEffect(() => { if (pastTheEnd) setPageParam(pageToHash(last)); }, [pastTheEnd, last, setPageParam]);
 
   // Only what is on screen can be approved, as it was when it was ticked. A
-  // tick ends with its page and technician: dropped during render, so that
-  // going back brings none of them back.
-  const [ticked, setTicked] = useState<ReadonlyMap<string, TsEntry>>(new Map());
-  const choice = `${tech}|${page}`;
-  const [tickedOn, setTickedOn] = useState(choice);
-  if (tickedOn !== choice) {
-    setTickedOn(choice);
-    setTicked(new Map());
-  }
-  const listed = entries.map((e) => e.id);
-  const chosen = tickedOn !== choice ? [] : entries.filter((e) => {
-    const then = ticked.get(e.id);
-    return then !== undefined && isSameEntry(then, e);
-  });
-  const selected = new Set(chosen.map((e) => e.id));
-  const tick = (ids: string[], on: boolean) => setTicked(new Map(entries
-    .filter((e) => (ids.includes(e.id) ? on : selected.has(e.id)))
-    .map((e) => [e.id, e])));
+  // tick ends with its page and technician: going back brings none of them back.
+  const listedIds = useMemo(() => data && new Set(data.data.map(entryId)), [data]);
+  const selection = useListSelection<TsEntry>({ getRowId: entryId, resetKey: `${tech}|${page}`, presentIds: listedIds ?? undefined });
+  const ticked = selection.tickedRows();
+  const asTicked = (entry: TsEntry) => {
+    const then = ticked.get(entry.id)?.row;
+    return then !== undefined && isSameEntry(then, entry);
+  };
+  const chosen = entries.filter(asTicked);
+  // For requests that settle later.
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  // A new read shows another content for an entry: it is not the one that was ticked.
+  useEffect(() => {
+    const now = selectionRef.current.tickedRows();
+    selectionRef.current.untickRows((data?.data ?? []).filter((e) => {
+      const then = now.get(e.id)?.row;
+      return then !== undefined && !isSameEntry(then, e);
+    }));
+  }, [data]);
+  const ticks = listRowSelection(selection, { rows: entries, getRowId: entryId, rowLabel: (e) => entryName(t, e) });
 
   const approveEntries = useApproveEntries();
   const approve: ObjectAction<TsEntry, never> = {
@@ -106,9 +113,8 @@ export default function UnapprovedEntries() {
     appliesTo: () => true,
     surfaces: ['bulk'],
     run: async () => {
-      const sent = selected;
       const outcome = await approveEntries(chosen, true);
-      if (outcome === 'done') setTicked((prev) => new Map([...prev].filter(([id]) => !sent.has(id))));
+      if (outcome === 'done') selectionRef.current.settle({ rowIds: chosen.map(entryId) });
       if (outcome === 'done' || outcome === 'notKnown') reload();
     },
   };
@@ -137,13 +143,14 @@ export default function UnapprovedEntries() {
         )}
       </div>
 
-      {selected.size > 0 && (
+      <span role="status" className="sr-only">{selection.announcement}</span>
+      {chosen.length > 0 && (
         <BulkBar
-          selectedLabel={t('longTail.time.TimesheetPage.selectedCount', { count: selected.size })}
+          selectedLabel={t('longTail.time.TimesheetPage.selectedCount', { count: chosen.length })}
           actions={[approve]}
-          gateFor={() => ({ eligible: selected.size, selected: selected.size, reason: null })}
+          gateFor={() => ({ eligible: chosen.length, selected: chosen.length, reason: null })}
           onRun={(action) => action.run(undefined as never)}
-          onClear={() => setTicked(new Map())}
+          onClear={selection.clear}
           testId="unapproved-bulk"
         />
       )}
@@ -158,22 +165,13 @@ export default function UnapprovedEntries() {
         ) : (
           <div className="rounded-lg border">
             <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2 text-sm font-medium">
-              {canApprove && data && <SelectAll ids={listed} selected={selected} onChange={tick} label={t('longTail.time.TimesheetPage.unapproved.selectPage')} testId="unapproved-select-all" />}
+              {canApprove && data && <SelectPageBox selection={ticks} hideLabel label={t('longTail.time.TimesheetPage.unapproved.selectPage')} testId="unapproved-select-all" />}
               <span data-testid="unapproved-count">{t('longTail.time.TimesheetPage.unapproved.count', { count: total, shown: formatNumber(total) })}</span>
             </div>
             {!data ? <LoadingState layout="rows" testId="unapproved-loading" /> : <ul className="divide-y">
               {entries.map((entry) => (
                 <li key={entry.id} className="flex items-start gap-3 px-4 py-3 text-sm" data-testid={`unapproved-entry-${entry.id}`}>
-                  {canApprove && (
-                    <input
-                      type="checkbox"
-                      checked={selected.has(entry.id)}
-                      onChange={(e) => tick([entry.id], e.target.checked)}
-                      aria-label={t('longTail.time.TimesheetPage.selectEntry', { entry: entryName(t, entry) })}
-                      data-testid={`unapproved-select-${entry.id}`}
-                      className="mt-1"
-                    />
-                  )}
+                  {canApprove && <SelectRowBox row={entry} id={entry.id} selection={ticks} testId={`unapproved-select-${entry.id}`} />}
                   <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-4 gap-y-1">
                     <div className="w-40 shrink-0">
                       <div className="break-words font-medium">{entry.userName}</div>

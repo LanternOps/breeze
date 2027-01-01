@@ -12,6 +12,7 @@ import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useOrgStore } from '@/stores/orgStore';
 import { fetchWithAuth } from '../../stores/auth';
 import IncidentIsolation from '../devices/networkIsolation/IncidentIsolation';
+import { findingSourceLabel, isKnownFindingSource } from '../security/threats/findingLabels';
 import { openFindingHref } from '../security/threats/findingLinks';
 import { RecordPage, useRecordSource, type RecordTab } from '../shared/record';
 import { readBody } from '../shared/states';
@@ -153,7 +154,7 @@ function IncidentOverview({ record: { incident, timeline, finding } }: { record:
   );
 }
 
-/** Product names are the same in every language. A framework detection can be of several products. */
+/** What the type alone says, for a server that does not name the source. A framework detection can be of several products. */
 const FOUND_BY: Record<string, string | null> = { security_threat: 'Breeze', s1_threat: 'SentinelOne', huntress_incident: 'Huntress', edr_detection: null };
 
 /** Which product found it, as the server says, with a link to the finding in the threat list. */
@@ -161,7 +162,7 @@ function IncidentFoundBy({ incident: { sourceType, orgId }, finding }: { inciden
   const { t } = useTranslation(['common', 'threatIncident']);
   const chosenOrgId = useOrgStore((s) => s.currentOrgId);
   if (!sourceType || !Object.hasOwn(FOUND_BY, sourceType)) return null;
-  const source = FOUND_BY[sourceType] ?? t('threatIncident:edrProduct');
+  const source = isKnownFindingSource(finding?.source) ? findingSourceLabel(finding.source) : FOUND_BY[sourceType] ?? t('threatIncident:edrProduct');
   // The threat list shows the chosen organization only, and would not find it.
   const elsewhere = Boolean(finding && chosenOrgId && orgId && chosenOrgId !== orgId);
   const text = finding ? t('threatIncident:foundByTitle', { source, title: finding.title }) : t('threatIncident:foundBy', { source });

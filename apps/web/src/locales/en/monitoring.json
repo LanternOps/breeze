@@ -837,6 +837,7 @@
           "sync_disabled": "Time synchronization is disabled",
           "sync_stale": "No recent successful synchronization",
           "correction_refused": "Time correction was refused",
+          "clock_offset": "Device clock is wrong",
           "timezone_mismatch": "Timezone differs from expected",
           "policy_not_applied": "Time policy was not applied",
           "policy_conflict_gpo": "Group Policy controls time settings"
@@ -884,21 +885,12 @@
     },
     "filters": {
       "allSites": "All sites",
-      "allStates": "All printers",
-      "search": "Search printers",
       "clear": "Clear filters",
-      "site": "Filter by site",
-      "state": "Filter by state"
+      "site": "Filter by site"
     },
     "columns": {
       "printer": "Printer",
-      "organization": "Organization",
-      "site": "Site",
-      "supplies": "Supplies",
-      "lowest": "Lowest",
-      "runsOut": "Runs out",
-      "pages30d": "Pages, 30 days",
-      "lastReading": "Last reading"
+      "site": "Site"
     },
     "state": {
       "notMonitored": "Not monitored",

@@ -488,7 +488,7 @@
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",
-      "ringCreated": "Anello di aggiornamento creato",
+      "ringCreatedNoPolicy": "Anello di aggiornamento creato. Non installa nulla finché un criterio di configurazione non lo usa come anello di approvazione.",
       "ringDeleted": "Anello di aggiornamento eliminato",
       "chooseDevicesForInstall": "Scegli i dispositivi per questa installazione.",
       "bulkApproved_one": "{{count}} patch approvata",
@@ -673,6 +673,10 @@
     "ringOption": "{{name}} (Ordine {{order}}, +{{days}}g)",
     "unknownRing": "Anello selezionato (nome non caricato)"
   },
+  "ringWithoutPolicy": {
+    "message": "Nessun criterio usa questo anello, quindi non installa nulla.",
+    "link": "Scegli un criterio"
+  },
   "updateRingForm": {
     "discardChanges": {
       "title": "Scartare le modifiche non salvate?",
@@ -790,15 +794,12 @@
   },
   "updateRingList": {
     "title": "Anelli di aggiornamento",
-    "summary": "{{shown}} di {{total}} anelli",
     "searchPlaceholder": "Cerca anelli...",
     "empty": "Nessun anello di aggiornamento trovato.",
-    "emptyValue": "—",
     "none": "Nessuno",
     "days": "{{count}} giorni",
     "editRing": "Modifica {{name}}",
     "deleteRing": "Elimina {{name}}",
-    "pageStatus": "Pagina {{current}} di {{total}}",
     "table": {
       "order": "Ordine",
       "ring": "Anello",
@@ -806,7 +807,6 @@
       "deadline": "Scadenza",
       "devices": "Dispositivi",
       "updated": "Aggiornato",
-      "actions": "Azioni",
       "autoApprove": "Approvazione automatica",
       "heldIndefinitely": "Trattenute a tempo indeterminato"
     },
@@ -1000,7 +1000,8 @@
       "version": "Versione",
       "why": "Motivo",
       "until": "Fino a",
-      "actions": "Azioni"
+      "actions": "Azioni",
+      "type": "Tipo"
     },
     "why": {
       "removesApp_one": "Ha rimosso l'app su {{count}} dei tuoi dispositivi",
@@ -1016,7 +1017,7 @@
     },
     "releaseConfirm": {
       "title": "Sbloccare questa versione?",
-      "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i dispositivi del tuo account partner."
+      "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i tuoi dispositivi, in ogni organizzazione."
     },
     "toasts": {
       "heldForAll": "{{packageId}} {{version}} è ora bloccata per tutte le organizzazioni finché non la sblocchi.",
@@ -1041,7 +1042,12 @@
       "notePlaceholder": "Perché questa versione è bloccata",
       "submit": "Blocca versione"
     },
-    "releaseRow": "Sblocca {{packageId}} {{version}}"
+    "releaseRow": "Sblocca {{packageId}} {{version}}",
+    "type": {
+      "auto": "Automatico",
+      "manual": "Manuale",
+      "advisory": "Avviso Breeze"
+    }
   },
   "missingPatch": {
     "heading": "Dispositivi a cui manca {{patch}}",

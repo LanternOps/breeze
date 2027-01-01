@@ -89,6 +89,19 @@ describe('scheduleBlock', () => {
     expect(scheduleBlock(script, devices(ORG_A), { ...ALL, mayChooseIdentity: false })).toBeNull();
   });
 
+  it('identity: another one than the saved one, only for a person who cannot choose', () => {
+    const none = { ...ALL, mayChooseIdentity: false };
+    expect(scheduleBlock(script, devices(ORG_A), none, 'user')).toBe('identity');
+    expect(scheduleBlock({ ...script, runAs: 'user' }, groups(ORG_A), none, 'system')).toBe('identity');
+    expect(scheduleBlock(script, devices(ORG_A), none, 'system')).toBeNull();
+    expect(scheduleBlock({ ...script, runAs: 'user' }, devices(ORG_A), none, 'user')).toBeNull();
+    expect(scheduleBlock(script, devices(ORG_A), ALL, 'user')).toBeNull();
+    // Nothing chosen yet: no reason to claim.
+    expect(scheduleBlock(script, devices(ORG_A), none)).toBeNull();
+    // An elevated script keeps its own reason, whatever the dialog shows.
+    expect(scheduleBlock({ ...script, runAs: 'elevated' }, devices(ORG_A), none, 'system')).toBe('elevated');
+  });
+
   it('gives the first reason in the order permission, owner, partner-wide right, partner-wide script, elevated', () => {
     const worst: ScheduleScript = { ...script, orgId: 'org-a', runAs: 'elevated' };
     const none: ScheduleRights = { mayWrite: false, managesPartnerWide: false, mayChooseIdentity: false };

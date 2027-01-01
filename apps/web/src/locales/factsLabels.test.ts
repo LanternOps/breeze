@@ -11,6 +11,8 @@ import { ANTIVIRUS_PROVIDERS } from '../components/security/antivirusProviders';
  * `columns.provider` and `fields.provider`. `columns` lists the fields that
  * have a column; every field has a name in the filter.
  */
+/** The encryption methods the filter lists: an agent's four and the server's `none` (`unknown` is a common value). */
+const ENCRYPTION_METHODS = ['bitlocker', 'filevault', 'luks', 'zfs', 'none'];
 const COMMON_VALUES = ['on', 'off', 'yes', 'no', 'notReported', 'unknown', 'noneReported'];
 const FACTS = {
   factsSecurity: {
@@ -25,6 +27,7 @@ const FACTS = {
       ...ANTIVIRUS_PROVIDERS.map((provider) => provider.id),
       'protected', 'unprotected',
       'encrypted', 'partial', 'unencrypted',
+      ...ENCRYPTION_METHODS,
     ],
   },
   factsOnedrive: {
@@ -90,6 +93,14 @@ it.each(locales)('%s: antivirus products keep the names the API gives them', (lo
   for (const { id, name } of ANTIVIRUS_PROVIDERS) {
     if (id !== 'other' && id !== 'unknown') expect(values[id], id).toBe(name);
   }
+});
+
+it.each(locales)('%s: an encryption method is named in the filter as the cells and the volumes name it', (locale) => {
+  const { values } = read(locale, 'factsSecurity');
+  const { securityEncryptionPage: cells } = JSON.parse(readFileSync(join(here, locale, 'security.json'), 'utf8')) as { securityEncryptionPage: Record<string, string> };
+  for (const method of [...ENCRYPTION_METHODS, 'unknown']) expect(values[method], method).toBe(cells[method]);
+  // Product names are the same in every language.
+  expect([values.bitlocker, values.filevault, values.luks, values.zfs]).toEqual(['BitLocker', 'FileVault', 'LUKS', 'ZFS']);
 });
 
 it.each(locales)('%s: On, Off, Yes, No and the three answers read the same in both files', (locale) => {

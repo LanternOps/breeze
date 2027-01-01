@@ -36,6 +36,7 @@ import { emitInvoiceEvent } from './invoiceEvents';
 import { portalBase } from './portalUrl';
 import { InvoiceServiceError, assertAppendixChoosable } from './invoiceTypes';
 import type { InvoiceActor } from './invoiceTypes';
+import type { InvoiceTimeChange } from './invoiceTimeLineRefresh';
 import { buildSellerSnapshot, type SellerSnapshot } from './sellerSnapshot';
 import { computeChargeNow, formatMoney, resolveInvoiceLineDetail, type InvoiceLineDetail } from '@breeze/shared';
 import {
@@ -660,6 +661,8 @@ export interface SendInvoiceResult {
   recipients: string[];
   /** With `send_failed`: the mail server said no, so nothing can have arrived. */
   refused?: boolean;
+  /** This send issued the draft, and these lines differ from their time entries (#15335). */
+  timeEntryChanges?: InvoiceTimeChange[];
 }
 
 /**
@@ -934,8 +937,10 @@ export async function sendInvoiceEmail(
     throw new InvoiceServiceError('This invoice was already emailed — use re-send to email it again', 409, 'ALREADY_EMAILED');
   }
 
+  let atIssue: Pick<SendInvoiceResult, 'timeEntryChanges'> = {};
   if (invoice.status === 'draft') {
-    await issueInvoice(invoiceId, actor, issueOpts);
+    const { timeEntryChanges } = await issueInvoice(invoiceId, actor, issueOpts);
+    if (timeEntryChanges) atIssue = { timeEntryChanges };
     [invoice] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
     if (!invoice) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
   }
@@ -945,9 +950,9 @@ export async function sendInvoiceEmail(
     const [notice] = autopay.noticeOutboxId ? await db.select().from(billingNoticeOutbox)
       .where(eq(billingNoticeOutbox.id, autopay.noticeOutboxId)).limit(1) : [];
     if (notice?.status === 'sent') {
-      return { invoice, emailed: true, recipients: [notice.toEmail] };
+      return { invoice, emailed: true, recipients: [notice.toEmail], ...atIssue };
     }
-    return { invoice, emailed: false, recipients: [],
+    return { invoice, emailed: false, recipients: [], ...atIssue,
       reason: notice && ['pending','sending'].includes(notice.status) ? 'notice_queued' : 'send_failed' };
   }
 
@@ -975,7 +980,7 @@ export async function sendInvoiceEmail(
   } catch (err) {
     throw emailed ? new EmailSentNotRecordedError(err) : err;
   }
-  return { invoice: updated!, emailed, reason, recipients };
+  return { invoice: updated!, emailed, reason, recipients, ...atIssue };
 }
 
 /** The automatic payment whose notice brings this invoice to the client, so that no invoice email goes out beside it.

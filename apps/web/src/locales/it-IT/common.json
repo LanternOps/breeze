@@ -151,8 +151,12 @@
     "bulletList": "Elenco puntato",
     "orderedList": "Elenco numerato",
     "link": "Collegamento",
-    "linkPrompt": "Inserisci un URL (http:// o https://)",
+    "linkAdd": "Aggiungi un collegamento",
+    "linkChange": "Modifica il collegamento",
+    "linkAddress": "Indirizzo",
+    "linkRemove": "Rimuovi collegamento",
     "linkInvalid": "Sono consentiti solo i collegamenti http:// e https://",
+    "linkTooLong": "Con questo indirizzo il testo è troppo lungo. Usane uno più breve.",
     "insertTable": "Tabella",
     "addRow": "Aggiungi riga",
     "deleteRow": "Elimina riga",
@@ -619,6 +623,8 @@
       "isNotEmpty": "non è vuoto",
       "isNull": "è nullo",
       "isNotNull": "non è nullo",
+      "isUnknown": "è sconosciuto",
+      "isKnown": "è noto",
       "before": "prima di",
       "after": "dopo",
       "between": "tra",
@@ -844,7 +850,7 @@
         "noneOnline": "nessuno online",
         "openCount": "{{count}} aperti",
         "criticalCount": "{{count}} critici",
-        "noCritical": "nessuno",
+        "noCritical": "nessuno critico",
         "hint": "Clicca un nome per cambiare · clicca una pagina per cambiare e aprirla"
       }
     },
@@ -1178,10 +1184,13 @@
       "NetworkMonitorList": {
         "actions": {
           "runCheckNow": "Esegui il controllo adesso",
+          "runCheckNowNamed": "Esegui il controllo adesso: {{name}}",
           "viewDetails": "Visualizza i dettagli",
           "newCheck": "Nuovo controllo"
         },
         "assetFilter": "Filtraggio dei monitor in base alla risorsa selezionata.",
+        "searchPlaceholder": "Cerca per nome, obiettivo o risorsa",
+        "filterNotHere": "Questo elenco può essere filtrato solo per un tipo e uno stato alla volta.",
         "empty": {
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
@@ -1194,10 +1203,6 @@
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
           "triggerCheck": "Impossibile attivare il controllo"
-        },
-        "filters": {
-          "allStatus": "Tutti gli stati",
-          "allTypes": "Tutti i tipi"
         },
         "headers": {
           "interval": "Intervallo",
@@ -1420,29 +1425,23 @@
         "actions": {
           "pause": "Pausa",
           "resume": "Riprendi",
-          "syncNow": "Sincronizza ora",
           "importCompanies": "Importa aziende"
         },
-        "connectionCount": "{{filtered}} di {{total}} connessioni",
         "empty": {
           "noConnections": "Collega un provider PSA per testarlo e importarne le aziende.",
-          "noMatches": "Nessuna connessione corrisponde alla tua ricerca o ai tuoi filtri.",
           "title": "Nessuna connessione PSA configurata"
-        },
-        "filters": {
-          "allStatuses": "Tutti gli stati",
-          "statusFilterLabel": "Stato della connessione"
         },
         "headers": {
           "connection": "Connessione",
-          "lastSync": "Ultima sincronizzazione",
           "provider": "Fornitore"
         },
-        "never": "Mai",
+        "object": "connessioni PSA",
+        "cut": "Sono mostrate le prime {{shown}} di {{total}} connessioni. La ricerca e i filtri considerano solo queste.",
+        "sortCut": "L’elenco non contiene tutte le connessioni, quindi non può essere ordinato.",
+        "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
         "searchPlaceholder": "Cerca connessioni",
         "status": {
-          "paused": "In pausa",
-          "syncing": "Sincronizzazione"
+          "paused": "In pausa"
         },
         "title": "Connessioni PSA",
         "allOrgs": "Tutte le org",
@@ -1504,26 +1503,21 @@
       },
       "PsaTicketList": {
         "empty": {
-          "noMatches": "Nessun ticket corrisponde alla tua ricerca o ai tuoi filtri.",
           "noMatchesOnPage": "Nessun ticket di questa pagina corrisponde alla ricerca. I ticket delle altre pagine non vengono cercati.",
           "noTickets": "Nessun ticket di avviso. Abilita i ticket degli avvisi nella connessione ConnectWise Manage associata.",
           "title": "Nessun ticket PSA"
-        },
-        "filters": {
-          "allStatuses": "Tutti gli stati",
-          "statusFilterLabel": "Stato del ticket"
         },
         "headers": {
           "linkedAlert": "Avviso collegato",
           "ticket": "Ticket",
           "updated": "Aggiornato"
         },
+        "sortNotHere": "I ticket con le modifiche più recenti sono i primi. Questo elenco non può ancora essere ordinato in altro modo.",
+        "filterNotHere": "Questo elenco può essere filtrato solo per uno stato alla volta.",
         "searchPlaceholder": "Cerca ticket",
         "searchPagePlaceholder": "Cerca in questa pagina",
         "ticketCount": "{{filtered}} di {{total}} ticket",
         "ticketCountOnPage": "{{filtered}} di {{shown}} ticket in questa pagina",
-        "ticketTotal_one": "{{count}} ticket",
-        "ticketTotal_other": "{{count}} ticket",
         "title": "Ticket degli avvisi",
         "unlinked": "Scollegato",
         "notCreated": "Non creato",
@@ -2216,7 +2210,6 @@
         "noEntries": "Nessuna voce",
         "billable": "Fatturabile",
         "rate": "Tariffa",
-        "selectEntry": "Seleziona la voce {{entry}}",
         "selectDay": "Seleziona tutto di {{day}}",
         "selectWeek": "Seleziona tutte le voci della settimana che si possono approvare",
         "selectRunning": "Questo timer è ancora in corso. Fermalo per approvare la voce.",
@@ -2336,7 +2329,12 @@
           "templateDeleted": "Modello \"{{name}}\" eliminato"
         },
         "builtIn": "Integrato",
-        "loading": "Caricamento dei modelli SNMP in corso...",
+        "custom": "Personalizzato",
+        "source": "Origine",
+        "builtInNote": "I modelli integrati non possono essere modificati né eliminati. Aprirne uno per vedere che cosa legge.",
+        "object": "modelli SNMP",
+        "searchPlaceholder": "Cerca per nome, venditore o tipo di dispositivo",
+        "filterNotHere": "Questo elenco può essere filtrato solo per un’origine alla volta.",
         "title": "Modelli SNMP",
         "templatesAvailable": "{{count}} modelli disponibili",
         "addTemplate": "Aggiungi modello",
@@ -2356,126 +2354,13 @@
     },
     "monitoring": {
       "MonitoringAssetsDashboard": {
-        "status": {
-          "online": "Online",
-          "warning": "Avviso",
-          "offline": "Offline",
-          "maintenance": "Manutenzione",
-          "unknown": "Sconosciuto"
-        },
-        "errors": {
-          "fetchAssets": "Impossibile recuperare le risorse di monitoraggio",
-          "loadDetails": "Impossibile caricare i dettagli del monitoraggio",
-          "update": "Impossibile aggiornare",
-          "disableMonitoring": "Impossibile disattivare il monitoraggio",
-          "communityRequired": "La stringa community è obbligatoria per SNMP v1/v2c",
-          "usernameRequired": "Il nome utente è richiesto per SNMP v3",
-          "saveSettings": "Impossibile salvare le impostazioni di monitoraggio"
-        },
-        "configuredPaused": "Configurato (in pausa)",
-        "notConfigured": "Non configurato",
-        "paused": "In pausa",
-        "everyInterval": "ogni {{interval}}",
-        "lastPolled": "Ultimo polling {{time}}",
-        "configureMonitoring": "Configura il monitoraggio",
         "needsOrgSelection": "Le risorse di monitoraggio della rete hanno come ambito una singola organizzazione.",
         "loadingAssets": "Caricamento delle risorse di monitoraggio...",
-        "showingAllDiscoveredAssets": "Visualizzazione di tutte le risorse scoperte",
-        "showingMonitoredAssets": "Visualizzazione delle risorse monitorate",
         "manageNetworkChecks": "Gestisci controlli di rete",
-        "summary": {
-          "configured": "Configurato",
-          "snmpWarnings": "Avvisi SNMP",
-          "shown": "Senza filtri"
-        },
-        "assets": "Risorse",
-        "assetsDescription": "Visualizzazione unificata del polling SNMP e dei controlli di rete per risorsa rilevata.",
-        "search": "Cerca per nome o indirizzo IP",
-        "allTypes": "Tutti i tipi",
-        "allStates": "Tutti gli stati",
-        "table": {
-          "asset": "Risorsa",
-          "overall": "Stato complessivo",
-          "reachability": "Raggiungibilità",
-          "collection": "Raccolta"
-        },
-        "ip": "IP",
-        "snmp": "SNMP",
-        "networkChecks": "Controlli di rete",
-        "emptyAssets": "Nessuna risorsa trovata.",
         "emptySite": {
           "allTitle": "Nessuna risorsa di rete in questa sede",
           "monitoredHint": "Le risorse trovate in questa sede ma non monitorate non sono incluse. Mostra tutte le risorse scoperte per vederle.",
           "monitoredTitle": "Nessuna risorsa monitorata in questa sede"
-        },
-        "lastSeen": "Visto l'ultima volta {{time}}",
-        "activeRatio": "{{active}}/{{total}} attivo",
-        "loadingDetails": "Caricamento dei dettagli del monitoraggio...",
-        "statusLine": "Stato: {{status}}",
-        "createManageChecks": "Crea e gestisci controlli per risorsa.",
-        "addNetworkCheck": "Aggiungi controllo di rete",
-        "openChecks": "Controlli aperti",
-        "snmpPolling": "SNMP Polling",
-        "snmpPollingDescription": "Configurare il polling SNMP per risorsa. I segreti non vengono mostrati; lasciare vuoto per mantenere i valori esistenti.",
-        "snmpVersion": "Versione SNMP",
-        "snmpVersions": {
-          "v1": "v1",
-          "v2c": "v2c",
-          "v3": "v3"
-        },
-        "pollingIntervalSeconds": "Intervallo di polling (secondi)",
-        "communityString": "Community string",
-        "leaveBlankToKeepCurrent": "(lascia vuoto per mantenere il valore corrente)",
-        "communityPlaceholder": "pubblico",
-        "username": "Nome utente",
-        "authProtocol": "Protocollo di autenticazione",
-        "authProtocols": {
-          "md5": "MD5",
-          "sha": "SHA",
-          "sha256": "SHA-256"
-        },
-        "authPassword": "Password di autenticazione",
-        "leaveBlankToKeep": "Lascia vuoto per mantenere",
-        "privacyProtocol": "Protocollo di privacy",
-        "privacyProtocols": {
-          "des": "DES",
-          "aes": "AES",
-          "aes256": "AES-256"
-        },
-        "privacyPassword": "Password privacy",
-        "template": "Modello",
-        "noTemplate": "Nessun modello",
-        "recentSnmpMetrics": "Metriche recenti SNMP",
-        "oid": "OID",
-        "value": "Valore",
-        "time": "Tempo",
-        "disableActiveMonitoring": "Disabilita il monitoraggio attivo",
-        "areYouSure": "Sei sicuro?",
-        "disabling": "Disabilitazione...",
-        "yesDisable": "Sì, disabilita",
-        "monitoringNotActive": "Il monitoraggio non è attivo per questa risorsa.",
-        "saving": "Salvataggio...",
-        "reachability": {
-          "responding": "Risponde",
-          "notResponding": "Non risponde",
-          "unverified": "Non verificato",
-          "sources": {
-            "networkCheck": "controllo di rete",
-            "probe": "controlla ora",
-            "scan": "scansione",
-            "unifi": "controller UniFi",
-            "snmp": "interrogazione SNMP"
-          }
-        },
-        "collectionState": {
-          "collecting": "Raccolta in corso",
-          "partial": "Parziale",
-          "no_template": "Nessun modello",
-          "no_agent": "Nessun agente nella sede",
-          "failing": "Non riuscita",
-          "paused": "In pausa",
-          "never_polled": "Mai interrogato",
-          "not_configured": "Non configurato"
         }
       },
       "MonitoringPage": {
@@ -2667,8 +2552,6 @@
         "serviceNamePlaceholder": "es. Spooler",
         "rebootWarning": "I dispositivi selezionati si riavviano subito non appena questa esecuzione viene inviata. Le sessioni attive terminano e il lavoro non salvato va perso.",
         "targetsHeading": "Dispositivi da correggere",
-        "selectAll": "Seleziona tutti",
-        "selectNone": "Azzera la selezione",
         "selectedCount": "{{selected}} di {{total}} dispositivi selezionati",
         "noTargets": "Seleziona almeno un dispositivo per continuare.",
         "osIncompatibleNotice": "{{count}} dispositivi non possono eseguire questo script e sono stati esclusi. Supporta solo {{os}}.",
@@ -3299,8 +3182,7 @@
           "upstreamInvalidResponse": "Il servizio di assistenza ha restituito una risposta imprevista. Riprova.",
           "rateLimited": "Troppe richieste. Attendi qualche minuto e riprova.",
           "invalidBody": "Inserisci oggetto e messaggio.",
-          "sendFailed": "Impossibile inviare la richiesta di assistenza. Riprova.",
-          "requestFailed": "Richiesta di assistenza non riuscita"
+          "sendFailed": "Impossibile inviare la richiesta di assistenza. Riprova."
         },
         "title": "Contatta l'assistenza",
         "sendingAs": "Invio come",
@@ -3528,6 +3410,7 @@
   },
   "list": {
     "selection": {
+      "selectAll": "Seleziona tutto",
       "selectPage": "Seleziona tutto in questa pagina",
       "selectRow": "Seleziona {{name}}",
       "selectAllMatching": "Seleziona tutti i {{formatted}} risultati corrispondenti",
@@ -3732,6 +3615,7 @@
     "notApplied": "{{field}}: ancora nessun valore",
     "unknownField": "Campo sconosciuto: {{field}}",
     "noValue": "Questa condizione non ha un valore",
+    "implied": "L'elenco si apre con questo filtro.",
     "refused": "Non disponibile qui:",
     "announce": {
       "added": "Filtro aggiunto: {{filter}}",

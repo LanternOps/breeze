@@ -837,6 +837,7 @@
           "sync_disabled": "Saat eşitleme devre dışı",
           "sync_stale": "Yakın zamanda başarılı eşitleme yok",
           "correction_refused": "Saat düzeltmesi reddedildi",
+          "clock_offset": "Cihazın saati yanlış",
           "timezone_mismatch": "Saat dilimi beklenenden farklı",
           "policy_not_applied": "Saat ilkesi uygulanmadı",
           "policy_conflict_gpo": "Grup İlkesi saat ayarlarını denetliyor"
@@ -884,21 +885,12 @@
     },
     "filters": {
       "allSites": "Tüm konumlar",
-      "allStates": "Tüm yazıcılar",
-      "search": "Yazıcı ara",
       "clear": "Filtreleri temizle",
-      "site": "Konuma göre filtrele",
-      "state": "Duruma göre filtrele"
+      "site": "Konuma göre filtrele"
     },
     "columns": {
       "printer": "Yazıcı",
-      "organization": "Kuruluş",
-      "site": "Konum",
-      "supplies": "Sarf malzemeleri",
-      "lowest": "En düşük",
-      "runsOut": "Bitiş",
-      "pages30d": "Sayfa, 30 gün",
-      "lastReading": "Son okuma"
+      "site": "Konum"
     },
     "state": {
       "notMonitored": "İzlenmiyor",

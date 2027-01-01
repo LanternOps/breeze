@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup, PrinterState } from '@breeze/shared';
-import { matchesStateFilter, sortPrinters, type PrinterStateFilter } from '../monitoring/printers/printerFilters';
+import { matchesStateFilter, sortPrinters } from '../monitoring/printers/oldPrinterRules';
+import type { PrinterStateFilter } from '../monitoring/printers/printerFilters';
 import { row, supply } from '../monitoring/printers/printerTestFixtures';
 import { PRINTER_LEGACY_KEYS } from './legacyPrinterKeys';
 import { matchesPrinterRow, toPrinterRows } from './printerRows';

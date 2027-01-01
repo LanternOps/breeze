@@ -479,7 +479,9 @@ describe('the keyboard focus', () => {
     await press(user, menu);
     await press(user, menuItem(action, 'Zoom'));
     await waitFor(() => expect(listUrls().length).toBeGreaterThan(reads));
-    await waitFor(() => expect(menu).not.toBeInTheDocument());
+    await pause(50);
+    // Read in place: the row and its button are the ones from before.
+    expect(menu).toBeInTheDocument();
     await waitFor(() => expect(inRow('Zoom')).toContainElement(document.activeElement as HTMLElement));
   });
 
@@ -501,6 +503,7 @@ describe('the keyboard focus', () => {
     await tick('Slack');
     const reads = listUrls().length;
     await press(user, await screen.findByTestId('software-titles-bulk-action-deny'));
+    await press(user, await screen.findByTestId('software-titles-ticked-confirm-submit'));
     await waitFor(() => expect(listUrls().length).toBeGreaterThan(reads));
     await waitFor(() => expect(screen.queryByTestId('software-titles-bulk')).toBeNull());
     await waitFor(() => expect(search()).toHaveFocus());

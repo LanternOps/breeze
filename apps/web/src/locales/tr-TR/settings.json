@@ -46,8 +46,7 @@
       "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik."
     },
     "detail": {
-      "notFoundDescription": "Bu çalıştırma silinmiş olabilir veya bağlantı güncel olmayabilir.",
-      "pageTitle": "{{agent}} · {{started}} · Çalıştırma | Breeze RMM",
+      "object": "aracı çalıştırması",
       "header": {
         "title": "{{agent}} çalıştırması",
         "startedLabel": "Başlatıldı",
@@ -1956,7 +1955,7 @@
     "addressViaMailbox": "Yerel bir gelen adres yapılandırılmadı, ancak e-postalar aşağıdaki bağlı Microsoft 365 posta kutusu üzerinden gelmeye devam ediyor — bu yol için gelen etki alanı gerekmez.",
     "triageOrganization": "Varsayılan triyaj organizasyonu",
     "unknownSenders": "Bilinmeyen gönderenler",
-    "unknownDescription": "Göndereni portal kullanıcısı olmayan, eşlenen müşteri alanı olmayan veya mevcut bir destek bildirimine yanıt olmayan postalarla ne yapılmalı?",
+    "unknownDescription": "Göndereni portal kullanıcısı olmayan, eşlenen müşteri alanı olmayan, tek bir kuruluşun kişisi olmayan veya mevcut bir destek bildirimine yanıt olmayan postalarla ne yapılmalı?",
     "quarantine": "İnceleme için karantinaya alın",
     "default": "varsayılan",
     "quarantineDescription": "Biletlerde tutulur → Manuel dönüştürme veya kapatma için inceleme kuyruğu.",
@@ -2628,12 +2627,14 @@
     }
   },
   "orgPortalUsersEditor": {
-    "loading": "Portal kullanıcıları yükleniyor…",
     "title": "Portal kullanıcıları",
     "description": "Bu kuruluşun portalına erişimi olan müşteri kişileri.",
+    "object": "portal kullanıcıları",
+    "searchPlaceholder": "E-postaya veya ada göre arayın",
     "invitePending": "Davet bekleniyor ({{count}})",
     "inviteUser": "Kullanıcıyı davet et",
     "empty": "Henüz portal kullanıcısı yok.",
+    "refreshFailed": "Portal kullanıcıları yenilenemedi; bu liste güncel olmayabilir. Yenilenene kadar listede hiçbir şey değiştirilemez.",
     "columns": {
       "email": "E-posta",
       "lastLogin": "Son giriş"
@@ -2999,7 +3000,9 @@
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
     "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
     "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "sessionsTruncatedSorted": "Bu sıralamadaki ilk {{count}} konuşma listelenir.",
     "loadOlder": "Daha eskileri yükle",
+    "loadMore": "Daha fazla yükle",
     "olderLoadFailed": "Daha eski konuşmalar yüklenemedi.",
     "sessionStatus": {
       "active": "Etkin",
@@ -3194,6 +3197,8 @@
       "noPatchAgent": "Bu kuruluş için geçerli bir yama aracısı yok.",
       "actRecipientsUnreachable": "Seçilen bildirim rollerinin etkin üyesi yok, bu nedenle kimseye sorulamaz. Uygula modunu etkinleştirmeden önce üyesi olan bir rol seçin.",
       "invalidScriptIds": "Bir veya daha fazla betik bu aracı için yetkilendirilemiyor.",
+      "unknownAllowlistEntry": "Eklediğiniz araçların bazıları yok ya da izin gerektirmiyor.",
+      "allowlistEntryRejected": "{{entry}}: Böyle bir araç yok ya da yalnızca okuma yapıyor ve izin gerektirmiyor. Kaydetmek için kaldırın.",
       "toolAllowlistTooLong": "Bu aracı en fazla {{max}} araç iznine sahip olabilir. {{selected}} tane seçtiniz. Bu aracının ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "scriptRejected": "Betik {{id}}: {{reason}}",
       "scriptReject": {
@@ -3591,11 +3596,8 @@
       "detail": {
         "title": "Çalıştırma ayrıntısı",
         "back": "Çalıştırmalara dön",
-        "notFound": "Çalıştırma bulunamadı.",
-        "loading": "Çalıştırma yükleniyor…",
         "errors": {
-          "load": "Bu çalıştırma yüklenemedi.",
-          "notFound": "Çalıştırma bulunamadı."
+          "load": "Bu çalıştırma yüklenemedi."
         },
         "labels": {
           "agent": "Aracı",
@@ -5747,8 +5749,7 @@
   },
   "apiKeyList": {
     "aPIKeys": "API Anahtarlar",
-    "countSummary": "{{total}} anahtardan {{shown}} tanesi",
-    "pageSummary": "Sayfa {{current}} / {{total}}",
+    "object": "API anahtarları",
     "searchByName": "Ada göre ara",
     "name": "Ad",
     "keyPrefix": "Tuş Öneki",
@@ -5756,16 +5757,12 @@
     "created": "Oluşturuldu",
     "lastUsed": "Son Kullanılan",
     "status": "Durum",
-    "actions": "Eylemler",
     "noAPIKeysFound": "API anahtar bulunamadı",
     "mintedByTheMCPAgentBootstrapFlow": "MCP aracısı-önyükleme akışı tarafından basıldı",
     "mCPProvisioning": "MCP Sağlama",
     "view": "Görüntüle",
     "rotate": "Döndür",
     "revoke": "İptal Et",
-    "previous": "Önceki",
-    "next": "Sonraki",
-    "allStatuses": "Tüm durumlar",
     "createYourFirstAPIKeyToGetStarted": "Başlamak için ilk API anahtarınızı oluşturun.",
     "active": "Aktif",
     "revoked": "İptal edildi",
@@ -5776,8 +5773,6 @@
     "organizationUnknown": "Kuruluş adı bilinmiyor"
   },
   "apiKeysPage": {
-    "loadingAPIKeys": "API anahtarlar yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "aPIKeys": "API Anahtarlar",
     "manageAPIKeysForProgrammaticAccessToYourAccount": "Hesabınıza programlı erişim için API anahtarlarını yönetin.",
     "createKey": "Anahtar Oluştur",
@@ -5807,7 +5802,6 @@
     "noOrganizationSelected": "Hiçbir kuruluş seçilmedi",
     "failedToRotateAPIKey": "API anahtarı döndürülemedi",
     "failedToRevokeAPIKey": "API anahtarı iptal edilemedi",
-    "anErrorOccurred": "Bir hata oluştu",
     "failedToCreateAPIKey": "API anahtarı oluşturulamadı",
     "createANewAPIKeyWithSpecificPermissions": "Belirli izinlere sahip yeni bir API anahtarı oluşturun.",
     "never": "Hiçbir zaman",
@@ -6022,7 +6016,6 @@
     "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
   },
   "catalogItemsTab": {
-    "viewActive": "Etkin",
     "viewArchived": "Arşivlenmiş",
     "typeLabel": {
       "hardware": "Donanım",
@@ -6033,14 +6026,9 @@
     "itemRestored": "Öğe geri yüklendi",
     "theProductCatalogIsAvailableToPartnerAccountsOnly": "Ürün kataloğu yalnızca iş ortağı hesaplarına açıktır.",
     "searchNameOrSKU": "Adı veya SKU'yu arayın",
-    "searchCatalog": "Katalogda ara",
-    "filterByType": "Türe göre filtrele",
-    "activeOrArchived": "Aktif veya arşivlenmiş",
     "importFromTDSYNNEX": "TD SYNNEX'ten içe aktar",
     "importFromPax8": "Pax8'den içe aktar",
     "addItem": "Öğe ekle",
-    "catalogFailedToLoad": "Katalog yüklenemedi.",
-    "noArchivedItems": "Arşivlenmiş öğe yok.",
     "buildYourCatalog": "Kataloğunuzu oluşturun",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Sattığınız donanım, yazılım ve hizmet öğelerini ekleyin. Katalog öğeleri fiyat tekliflerini, sözleşmeleri ve faturaları destekler.",
     "addYourFirstItem": "İlk öğenizi ekleyin",
@@ -6057,14 +6045,12 @@
     "componentCost": "Bileşen maliyeti",
     "bundleMargin": "Paket marjı",
     "archiveItem": "Öğeyi arşivle",
-    "rowActions": "Satır işlemleri",
     "edit": "Düzenle",
     "archive": "Arşiv",
     "restore": "Geri Yükle",
     "archiveConfirm": "Arşiv \"{{name}}\"? Aktif toplayıcılardan (teklifler, faturalar, paketler) gizlenecektir. Arşivlenmiş görünümden geri yükleyebilirsiniz.",
     "archiveFailedRetry": "Arşivleme başarısız oldu. Tekrar dene.",
     "restoreFailedRetry": "Geri yükleme başarısız oldu. Tekrar dene.",
-    "all": "Hepsi",
     "name": "İsim",
     "unitPrice": "Birim fiyatı",
     "margin": "Marj",
@@ -6078,7 +6064,8 @@
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "marginUnknownMissingCost_one": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
     "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
-    "listLabel": "Katalog öğeleri"
+    "listLabel": "Katalog öğeleri",
+    "oneValue": "Bu liste aynı anda tek bir tür ve etkin ya da arşivlenmiş öğeleri alır."
   },
   "catalogSettingsPage": {
     "productCatalog": "Ürün Kataloğu",
@@ -6132,9 +6119,11 @@
     "idpVerifyFailed": "Breeze, kimlik sağlayıcınızın döndürdüğü oturum açmayı doğrulayamadı. Lütfen tekrar deneyin."
   },
   "connectedAppsList": {
-    "loadingConnectedApps": "Bağlı uygulamalar yükleniyor…",
     "redirectingToSignIn": "Oturum açmaya yönlendiriliyorsunuz…",
     "noConnectedAppsYet": "Henüz bağlı uygulama yok",
+    "listLabel": "Bağlı uygulamalar",
+    "object": "bağlı uygulamalar",
+    "searchPlaceholder": "Uygulamaya veya kişiye göre arayın",
     "emptyHint": "Birisi bir MCP istemcisine (Claude.ai, ChatGPT, Cursor, …) iş ortağınızın verilerine erişim yetkisi verdiğinde burada görünür; erişimi istediğiniz zaman iptal edebilirsiniz.",
     "app": "Uygulama",
     "registered": "Kayıtlı",
@@ -6147,7 +6136,6 @@
     "peopleNotNamed_other": "ve {{count}} kişi daha",
     "lastUsed": "Son kullanılan",
     "never": "Hiçbir zaman",
-    "actions": "Eylemler",
     "requestFailed": "İstek başarısız oldu ({{status}})",
     "notEnabledTitle": "Bağlı uygulamalar bu sunucuda etkin değil",
     "notEnabledBody": "MCP OAuth bu sunucuda devre dışı. Bağlı uygulamalara izin vermek için MCP_OAUTH_ENABLED=true ayarlayın ve API'yi yeniden başlatın.",
@@ -6306,7 +6294,37 @@
     "name": "İsim",
     "yourName": "Adınız",
     "email": "E-posta",
-    "emailCannotBeChangedHere": "E-posta adresiniz bu sayfada değiştirilemez.",
+    "emailChange": {
+      "change": "Değiştir",
+      "title": "E-posta adresini değiştir",
+      "intro": "Yeni adrese bir bağlantı gönderilir. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın.",
+      "newAddress": "Yeni e-posta adresi",
+      "submit": "Bağlantıyı gönder",
+      "sending": "Bağlantı gönderiliyor…",
+      "invalidAddress": "Geçerli bir e-posta adresi girin.",
+      "sameAddress": "Bu zaten sizin e-posta adresiniz. Değiştirilecek bir şey yok.",
+      "passwordRequired": "Mevcut şifrenizi girin.",
+      "codeRequired": "6 haneli kodu girin.",
+      "passkeyNote": "Bağlantıyı gönderirken geçiş anahtarınızla onaylayacaksınız.",
+      "useTextMessage": "Bunun yerine kısa mesaj kullanın",
+      "smsNotAllowed": "Kuruluşunuz artık SMS kodlarına izin vermiyor, bu yüzden değişikliği onaylamak için kod gönderilemez. Bir yöneticiden iki adımlı oturum açmanızı sıfırlamasını isteyin. Ardından burada başka bir ikinci faktör ayarlayın.",
+      "factorConfirmed": "İkinci faktörünüz onaylandı.",
+      "linkSent": "{{newEmail}} adresine bir bağlantı gönderildi. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın.",
+      "linkOpen": "{{newEmail}} adresine geçiş tamamlanmadı. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın. E-posta gelmediyse yeni bir bağlantı gönderin.",
+      "requestedAt": "İstendi: {{date}}",
+      "linkNotSent": "Bağlantıyı içeren e-posta {{newEmail}} adresine gönderilemedi. Adresi kontrol edin. Adres doğruysa bir yöneticinin e-posta gönderimini yapılandırması gerekir. Değişiklik, bağlantı açılıp orada onaylandığında geçerli olur. Bu işlem tüm oturumlarınızı kapatır. O zamana kadar {{oldEmail}} ile oturum açın.",
+      "sendNewLink": "Yeni bağlantı gönder",
+      "wrongPassword": "Mevcut şifre yanlış. Yeniden girin.",
+      "confirmAgain": "İkinci faktörünüzün onayı reddedildi veya süresi doldu. Yeniden onaylayın.",
+      "tooManyTries": "Çok fazla deneme. {{minutes}} dk. sonra tekrar deneyin.",
+      "managedBySso": "Kuruluşunuz e-posta adreslerini tek oturum açma sağlayıcısı üzerinden yönetiyor. Bir yöneticiden adresinizi orada değiştirmesini isteyin.",
+      "setUpFactorFirst": "Önce ikinci faktörünüzü ayarlayın. Ardından e-posta adresinizi değiştirebilirsiniz.",
+      "setUpFactor": "İkinci faktörü ayarla",
+      "cannotChangeHere": "Bu hesabın şifresi ve ikinci faktörü yok, bu nedenle e-posta adresi burada değiştirilemez. Önce bir ikinci faktör ayarlayın veya bir yöneticiye başvurun.",
+      "unclear": "Bu işe yaramadı. Bildiğimiz kadarıyla hiçbir şey değişmedi. Tekrar deneyin.",
+      "noConnection": "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+      "failed": "E-posta adresiniz değiştirilemedi. Tekrar deneyin."
+    },
     "passkeys": "Geçiş Anahtarları",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Hesabınız için çok faktörlü kimlik doğrulama olarak kullanılabilecek geçiş anahtarlarını yönetin.",
     "loadingPasskeys": "Geçiş anahtarları yükleniyor...",
@@ -7426,7 +7444,6 @@
     "description": "Faturalandırılabilir miktarları, aşama değişikliklerini inceleyin ve Pax8 siparişlerini gönderin.",
     "actions": {
       "newOrder": "Yeni sipariş",
-      "showMore": "Daha fazla göster",
       "retry": "Tekrar deneyin"
     },
     "states": {
@@ -7484,13 +7501,13 @@
       "title": "Abonelik defteri",
       "description": "Breeze miktarları faturalandırma için geçerlidir. Pax8 değerleri bilinen son gözlemlerdir.",
       "empty": "Bu kuruluş için hiçbir Pax8 aboneliği gözlemlenmedi.",
-      "shown": "{{total}} abonelikten {{shown}} tanesi gösteriliyor",
+      "object": "abonelik",
+      "search": "Ürün, satıcı veya şirkete göre ara",
       "product": "Ürün",
       "breeze": "Breeze miktar",
       "pax8": "Pax8 bildirildi",
       "status": "Durum",
       "observed": "Son gözlemlenme",
-      "actions": "Eylemler",
       "unknownProduct": "Bilinmeyen ürün",
       "unknownStatus": "Bilinmiyor",
       "neverObserved": "Hiçbir zaman",
@@ -7498,6 +7515,8 @@
       "notReported": "Bildirilmedi",
       "drift": "Sürüklenme",
       "targetQuantity": "{{product}} için hedef miktar",
+      "target": "Hedef miktar",
+      "typeQuantity": "Önce farklı bir miktar yazın.",
       "stageChange": "Sahne değişikliği",
       "cancel": "İptal",
       "actionUnavailable": "Bu aboneliği değiştirmeden önce manuel bir sözleşme hattına bağlayın.",
@@ -8397,6 +8416,8 @@
       "label": "Etiket",
       "notes": "Notlar"
     },
+    "object": "bilinen konuk",
+    "search": "MAC adresi, etiket veya notlarda ara",
     "empty": "Henüz bilinen misafir yok.",
     "removeConfirm": {
       "title": "Bilinen misafir kaldırılsın mı?",
@@ -8459,6 +8480,7 @@
   },
   "userList": {
     "title": "Kullanıcılar",
+    "object": "kullanıcılar",
     "description": "Erişimi ve rolleri yönetin.",
     "actions": {
       "invite": "Kullanıcıyı davet et",
@@ -8467,9 +8489,7 @@
       "mobileDevices": "Mobil cihazlar",
       "resetMfa": "MFA'yı sıfırla"
     },
-    "searchLabel": "Kullanıcıları arayın",
     "searchPlaceholder": "Ada, e-postaya veya role göre arayın",
-    "count": "{{filtered}} / {{total}} kullanıcı",
     "siteAccess": {
       "all": "Tüm siteler",
       "count_one": "{{count}} site",
@@ -8500,7 +8520,6 @@
       "invited": "Davet edildi",
       "disabled": "Devre dışı"
     },
-    "empty": "Aramanızla eşleşen kullanıcı yok.",
     "partnerTitle": "İş ortağı personeli",
     "partnerDescription": "Hangi müşteri seçili olursa olsun kendi ekibinizdeki kişiler. Bir müşterinin kullanıcıları burada listelenmez.",
     "organizationTitle": "Kuruluş kullanıcıları",
@@ -8627,6 +8646,7 @@
   "tenantVariablesPage": {
     "orgOwnedNote": "Kuruluşa ait değişkenler ilgili kuruluşun altında listelenir.",
     "title": "Değişkenler",
+    "object": "değişkenler",
     "description": "Bir satıcı site belirteci, dahili bir depo URL'si gibi bir değeri bir kez tanımlayın ve bunu müşteri başına sabit kodlamak yerine komut dosyalarından referans alın.",
     "loading": "Değişkenler yükleniyor…",
     "valueUnreadable": "Kayıtlı değer okunamıyor. Yeniden girin.",
@@ -8634,9 +8654,7 @@
     "actions": {
       "add": "Yeni değişken",
       "save": "Kaydet",
-      "cancel": "İptal",
-      "edit": "Değişkeni düzenle",
-      "delete": "Değişkeni sil"
+      "cancel": "İptal"
     },
     "fields": {
       "key": "Anahtar",
@@ -8669,14 +8687,7 @@
       "description": "Aynı jetonu her müşterinin komut dosyalarına yapıştırmayı durdurmak için bir tane oluşturun."
     },
     "filters": {
-      "searchLabel": "Değişkenleri ara",
-      "searchPlaceholder": "Anahtar veya açıklamaya göre ara",
-      "scopeGroupLabel": "Kapsama göre filtrele",
-      "scopeAll": "Tüm kapsamlar"
-    },
-    "noMatches": {
-      "title": "Filtrelerinize uyan değişken yok",
-      "description": "Farklı bir arama terimi deneyin veya kapsam filtresini temizleyin."
+      "searchPlaceholder": "Anahtar veya açıklamaya göre ara"
     },
     "errors": {
       "load": "Değişkenler yüklenemedi."
@@ -9869,6 +9880,8 @@
     },
     "selectAll": "Tüm talepleri seç",
     "selectOne": "{{email}} kişisinin talebini seç",
+    "selectedElsewhere": "Diğer sayfalarda seçili: {{count}}",
+    "failedElsewhere": "Karar verilemeyenler, diğer sayfalarda: {{people}}",
     "accountExists": "Zaten bir hesabı var — Kapatmak için reddedin",
     "domainUnverified": "Alan adı artık doğrulanmış değil",
     "domainUnverifiedReason": "Onaylanamaz: Bu kişinin erişimi olması gerekiyorsa onu doğrudan davet edin.",

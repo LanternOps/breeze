@@ -18,7 +18,7 @@ import { RowActions } from '../../shared/list/RowActions';
 import { ReadRegion, useRead } from '../../shared/states';
 import { ThreatDetailParts } from '../ThreatDetail';
 import { useFindingActions } from './findingActions';
-import { findingCategoryLabel, findingSeverityLabel, findingSourceLabel, findingStateLabel, findingStatusLabel } from './findingLabels';
+import { findingCategoryLabel, findingFailureLabel, findingSeverityLabel, findingSourceLabel, findingStateLabel, findingStatusLabel } from './findingLabels';
 import { useIncidentAction } from './incidentAction';
 import { offeredActions } from './offeredActions';
 import { readFinding } from './readFinding';
@@ -90,6 +90,8 @@ export function FindingDrawer({ findingKey, onClose, onChanged }: FindingDrawerP
                   finding={data}
                   allOrgs={scope.scope === 'all'}
                   incidentId={incident.incidentOf(data)?.id ?? null}
+                  // The failure of the try before the one under way.
+                  hideFailure={pending !== null && pending === data.lastActionFailure?.action}
                   pending={pending && (
                     <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-muted-foreground" data-testid={`${TEST_ID}-pending`}>
                       {t(/* i18n-dynamic */ `sent.${pending}`)}
@@ -121,13 +123,14 @@ interface FindingBodyProps {
   finding: FindingDetail;
   allOrgs: boolean;
   incidentId: string | null;
+  hideFailure: boolean;
   pending: ReactNode;
   menu: ReactNode;
 }
 
-function FindingBody({ finding, allOrgs, incidentId, pending, menu }: FindingBodyProps) {
+function FindingBody({ finding, allOrgs, incidentId, hideFailure, pending, menu }: FindingBodyProps) {
   const { t } = useTranslation(['threatDrawer', 'threatFilters', 'security']);
-  const { device, severity, state, status } = finding;
+  const { device, severity, state, status, lastActionError, lastActionFailure } = finding;
   const source = findingSourceLabel(finding.source);
   const stateText = findingStateLabel(state, t);
   const statusText = findingStatusLabel(status, t);
@@ -176,10 +179,10 @@ function FindingBody({ finding, allOrgs, incidentId, pending, menu }: FindingBod
       </div>
       {pending}
       <WhereToWork finding={finding} source={source} />
-      {finding.lastActionError && (
+      {(lastActionError || lastActionFailure) && !hideFailure && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2" data-testid={`${TEST_ID}-last-failure`}>
-          <p className="font-medium text-destructive-ink">{t('lastActionFailed')}</p>
-          <p className="wrap-anywhere">{finding.lastActionError}</p>
+          <p className="font-medium text-destructive-ink">{lastActionFailure ? findingFailureLabel(lastActionFailure, t) : t('lastActionFailed')}</p>
+          {lastActionError && <p className="wrap-anywhere">{lastActionError}</p>}
         </div>
       )}
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
