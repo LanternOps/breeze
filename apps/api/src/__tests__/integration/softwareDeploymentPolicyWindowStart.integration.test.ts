@@ -79,8 +79,8 @@ import {
   auditLogs, configPolicyFeatureLinks, configPolicyMaintenanceSettings, configurationPolicies, deploymentResults, deviceCommands, devices,
   maintenanceWindows, organizations, partnerUsers, softwareCatalog, softwareDeployments, softwareVersions, users,
 } from '../../db/schema';
-import { sweepPolicyWindowRows } from '../../jobs/policyWindowRowSweep';
-import { NO_WINDOW_REACHED, OPENS_AFTER_THE_WAIT, runPolicyWindowStep } from '../../jobs/policyWindowStarts';
+import { rowsToSweep, sweepPolicyWindowRows } from '../../jobs/policyWindowRowSweep';
+import { dueRows, NO_WINDOW_REACHED, OPENS_AFTER_THE_WAIT, runPolicyWindowStep } from '../../jobs/policyWindowStarts';
 import { resetDueCursorForTests, runSoftwareDeploymentSchedulerTick } from '../../jobs/softwareDeploymentScheduler';
 import { reapStaleSoftwareInstallCommands } from '../../jobs/staleCommandReaper';
 import type { AuthContext } from '../../middleware/auth';
@@ -939,6 +939,41 @@ describe('a merge of the organization beside a start: neither is aborted', () =>
     await due(row);
     await runPolicyWindowStep();
     expect((await expectStarted(row)).command.submittedOrgId).toBe(second.orgId);
+  }, 60_000);
+});
+
+// ── Many devices ────────────────────────────────────────────────────────────
+
+describe('with many waiting devices', () => {
+  runDb('neither the step nor the sweep reads the rows of the other schedules', async () => {
+    const MANY = 2000;
+    const { id, rows } = await deploy('waiting');
+    const model = rows[0]!.deviceId;
+    await getTestDb().transaction(async (tx) => {
+      // Devices without what their triggers make of them: only their number matters here.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        INSERT INTO devices SELECT copy.* FROM devices d CROSS JOIN generate_series(1, ${MANY}) n
+          CROSS JOIN LATERAL jsonb_populate_record(d, jsonb_build_object('id', gen_random_uuid(), 'hostname', 'many-' || n,
+            'agent_id', md5('a' || n) || md5('b' || n), 'agent_token_hash', md5('t' || n))) copy
+         WHERE d.id = ${model}::uuid`);
+      await tx.execute(sql`
+        WITH other AS (
+          INSERT INTO software_deployments (org_id, name, software_version_id, deployment_type, target_type, schedule_type)
+          SELECT org_id, 'other', software_version_id, deployment_type, target_type, 'scheduled' FROM software_deployments WHERE id = ${id}::uuid RETURNING id)
+        INSERT INTO deployment_results (deployment_id, device_id, status)
+        SELECT other.id, devices.id, 'pending' FROM other, devices WHERE devices.id <> ${model}::uuid`);
+      await tx.execute(sql`
+        INSERT INTO deployment_results (deployment_id, device_id, status, window_next_check_at, window_wait_until)
+        SELECT ${id}::uuid, id, 'pending', now() + interval '9 minutes', now() + interval '35 days' FROM devices WHERE id <> ${model}::uuid`);
+    });
+    for (const table of ['deployment_results', 'devices', 'software_deployments']) await getTestDb().execute(sql.raw(`ANALYZE ${table}`));
+    for (const [read, most] of [[dueRows(null, 500), 10], [rowsToSweep(null, 500), MANY + 1]] as const) {
+      const plan = Array.from(await withSystemDbAccessContext(() => db.execute<Record<string, string>>(sql`EXPLAIN (ANALYZE, TIMING OFF) ${read}`)))
+        .map((line) => Object.values(line)[0]!).join('\n');
+      expect(plan).not.toContain('Seq Scan on deployment_results');
+      expect(Math.max(0, ...[...plan.matchAll(/Rows Removed by Filter: (\d+)/g)].map(([, count]) => Number(count))), plan).toBeLessThanOrEqual(most);
+    }
   }, 60_000);
 });
 

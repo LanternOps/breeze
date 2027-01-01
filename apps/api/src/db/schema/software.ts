@@ -196,6 +196,10 @@ export const deploymentResults = pgTable('deployment_results', {
   windowNextCheckIdx: index('deployment_results_window_next_check_idx')
     .on(table.windowNextCheckAt)
     .where(sql`${table.status} = 'pending' AND ${table.windowNextCheckAt} IS NOT NULL`),
+  // The open rows of 'policy_window' deployments, in the order of the sweep.
+  openWindowRowsIdx: index('deployment_results_open_window_rows_idx')
+    .on(table.id)
+    .where(sql`${table.status} = 'pending' AND ${table.windowWaitUntil} IS NOT NULL`),
   deploymentIdx: index('deployment_results_deployment_id_idx').on(table.deploymentId),
   deviceIdx: index('deployment_results_device_id_idx').on(table.deviceId),
   statusIdx: index('deployment_results_status_idx').on(table.status),

@@ -69,6 +69,18 @@ describe('the step', () => {
   });
 });
 
+describe('a tick with more than its minute can hold', () => {
+  it('begins no start and no round after 40 seconds; what is left stays due', async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    state.rounds = [[row('a', 'one'), row('b', 'two'), row('c', 'three')], [row('d', 'four')]];
+    const between = async () => { now += 20_000; };
+    expect(await runPolicyWindowStep({ limit: 3, between })).toEqual({ read: 3, started: 2, ended: 0 });
+    expect(state.events).toEqual(['read', 'start one 1', 'start two 1', 'gave way']);
+    clock.mockRestore();
+  });
+});
+
 describe('why a wait ends', () => {
   const over = { ...waits, waitIsOver: true };
   it.each([

@@ -25,6 +25,13 @@ export const DUE_ROWS_PER_ROUND = 500;
 export const MAX_ROUNDS = 4;
 /** Devices of one start transaction. */
 export const DEVICES_PER_START = 100;
+/**
+ * No start and no round begins after this much of the minute. What is left is
+ * due, and the oldest in the next one. Many windows can open at the same minute,
+ * and each install takes about twenty statements: a tick that runs on for longer
+ * would hold up the other schedules.
+ */
+export const LAST_BEGIN_AFTER_MS = 40_000;
 
 /** The other two ends of a wait (§4 of the spec). The first one is for a device whose install was queued at least once. */
 export const NO_WINDOW_REACHED = 'No maintenance window reached this device in 35 days. The software was not installed.';
@@ -165,8 +172,11 @@ export async function runPolicyWindowStep(
 ): Promise<StepReport> {
   const limit = options.limit ?? DUE_ROWS_PER_ROUND;
   const total: StepReport = { read: 0, started: 0, ended: 0 };
+  // A monotonic clock, compared only with itself.
+  const begun = performance.now();
+  const isLate = () => performance.now() - begun >= LAST_BEGIN_AFTER_MS;
   let after: Cursor | null = null;
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  for (let round = 0; round < MAX_ROUNDS && !isLate(); round++) {
     const rows: FoundRow[] = Array.from(
       await withSystemDbAccessContext(() => db.execute<FoundRow & Record<string, unknown>>(dueRows(after, limit)), 'policyWindowStarts.read'),
     );
@@ -183,6 +193,7 @@ export async function runPolicyWindowStep(
     }
     total.ended += await endRows(ends);
     for (const devices of startsOf(await checkWindows(waiting))) {
+      if (isLate()) break;
       try {
         const { started, ended } = await startDueDevices(devices[0]!.deploymentId, devices);
         total.started += started;

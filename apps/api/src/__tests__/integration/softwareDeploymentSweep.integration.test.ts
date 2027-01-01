@@ -1090,7 +1090,7 @@ describe('the read of a run', () => {
       for (const row of await db.execute<Record<string, string>>(sql`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) ${rowsToSweep(null, 500)}`)) plan.push(Object.values(row)[0]!);
     });
     const text = plan.join('\n');
-    expect(text).toContain('deployment_results_window_next_check_idx');
+    expect(text).toContain('deployment_results_open_window_rows_idx');
     expect(text).not.toMatch(/Seq Scan on (deployment_results|software_deployments)/);
     // None of the 10,000 pending rows of the other schedules is read to be thrown away.
     const thrownAway = [...text.matchAll(/Rows Removed by [A-Za-z ]+: (\d+)/g)].map(([, count]) => Number(count));
