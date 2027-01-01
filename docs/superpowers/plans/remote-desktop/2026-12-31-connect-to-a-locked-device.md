@@ -41,7 +41,7 @@ With `Proceed`, and the picked session confirmed locked, the technician chooses 
 **Ask first is the default** and is today's behavior. Anything that sends no choice (an older web app, the AI tools)
 asks.
 
-## Todd's four points
+## How it works
 
 ### 1. Which lock counts
 
@@ -51,7 +51,7 @@ ahead only if all of these hold:
 - the bound setting is `Proceed` and the start carries "connect now";
 - the start names the session the technician chose (a switch to another session asks);
 - Windows says that session is locked and not disconnected;
-- its helper is connected, so that the banner and the notice can be shown.
+- where the policy shows the banner, its helper is connected, so that the banner can be sent.
 
 Anything else, including an unreadable state, behaves as today. Another user's session is never read for this. An
 untargeted start never qualifies.
@@ -64,26 +64,14 @@ which are locked, and opens the picker if more than one user is signed in.
 - The agent reads the lock **a second time, just before it releases the connection answer** (where
   `consentBindingDetail` runs today). If the session is no longer locked, it stops the capture and refuses with "the
   user came back". Connecting again finds an unlocked session and asks.
-- The banner is sent to the helper **before** that second read, whatever the policy says about showing it. If it
-  cannot be sent, the start is refused.
-- A user who unlocks after the answer is released, but before the first picture, finds the banner already there.
+- The banner follows the policy, as in any other session. Where the policy shows it, it is sent to the helper
+  **before** that second read, and the start is refused if it cannot be sent. A user who unlocks after the answer is
+  released, but before the first picture, then finds the banner already there.
 - A reconnect runs the same checks, so an unlocked session asks again.
 
 The WebRTC path and the WebSocket fallback both do this.
 
-### 3. The notice after unlocking
-
-- Written to the agent's data folder **before** the answer is released: technician, organization, start time, and the
-  user it is for. If it cannot be written, the start is refused.
-- Shown when that user's session is next unlocked, also after the session has ended. The agent checks on the unlock
-  event, when a helper connects, and at startup, so a missed event or a restart does not lose it.
-- Kept until the helper confirms it was shown, with no time limit. At most 50 are stored per user, as for endpoint
-  messages (`internal/inbox`); a new one past that drops the oldest.
-- Bound to the user, not the Windows session number, which can be reused.
-
-It reads: "*Name* from *Organization* connected while this computer was locked, on *date* at *time*."
-
-### 4. Older agents
+### 3. Older agents
 
 They do not read the new field and keep refusing. The server also protects itself:
 
@@ -104,22 +92,24 @@ An explicit Deny still blocks: a prompt that was shown and answered is never ove
 Two pull requests, agent first so that the server never offers what no agent can do. Failing test first in each.
 
 **PR 1 — agent.** Locked rows in `list_sessions`; parse the setting and choice; the gate and both lock reads; the
-banner requirement, also when the policy hides it; the stored notice; the protocol version. Tests: each condition in point 1 missing in turn, unknown
-lock state, another session locked, banner turned off by policy, unlock between the two reads, restart before unlock, unlock after more than 168 hours, more than 50 notices, setting absent.
+banner requirement where the policy shows it; the protocol version. Tests: each condition in point 1 missing in turn, unknown
+lock state, another session locked, banner turned off by policy, banner on but not sendable, unlock between the two reads, setting absent.
 
 **PR 2 — server and web.** Migration (the setting; setting and choice on `remote_sessions`) with its export-policy
 entries; validators, restriction merge, effective-config notice, AI tool description; activation and audit; policy tab,
 picker and the choice; docs.
 
 **Lab, on a Windows 11 VM.** Lock and connect now; lock and ask first; unlock while connecting; two users, one locked;
-restart the agent before unlocking; sign out before unlocking; an older agent.
+banner on and off; an older agent.
 
 ## Decisions
 
-1. **The banner is shown after "Connect now" even if the policy turns it off.** Nobody was asked, so it is how the
-   person learns of the session when they come back. Other sessions follow the policy as before.
+1. **The banner follows the policy**, after "Connect now" as in any other session. Where it is shown and cannot be
+   sent, the start is refused.
 2. **No cool-off after a Deny.** A technician who was denied can use "Connect now" once the PC is locked, because an
    admin has turned the setting on for that. Both the Deny and the later session are in the audit log.
+3. **No notice after unlocking**, and nothing is stored for one. An admin turns "Connect now" on deliberately, and the
+   audit log records every session.
 
 ## Not in this plan
 
