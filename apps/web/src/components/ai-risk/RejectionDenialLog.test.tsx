@@ -65,7 +65,7 @@ describe('RejectionDenialLog error codes', () => {
     expect(screen.queryByText(/device_offline|no_sweep_schedule/)).toBeNull();
 
     // The search finds what the row shows.
-    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'is offline' } });
+    fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: 'is offline' } });
     expect(screen.getByText('The device is offline.')).toBeTruthy();
     expect(screen.queryByText('Denied by approver')).toBeNull();
   });
@@ -119,6 +119,30 @@ describe('RejectionDenialLog platform refusals (#10411)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Denied' }));
     expect(screen.queryByText('Rate limit exceeded for query_devices')).toBeNull();
     expect(screen.getByText('Denied by approver')).toBeTruthy();
+  });
+});
+
+describe('RejectionDenialLog search', () => {
+  const log = (completeSince: number | null) => (
+    <RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} completeSince={completeSince} />
+  );
+
+  it('says what it looks in', () => {
+    render(log(null));
+    const box = screen.getByRole('textbox', { name: 'Search tool, error or conversation' });
+    fireEvent.change(box, { target: { value: 'no such tool' } });
+    expect(screen.getByTestId('ai-risk-denials-no-match')).toHaveTextContent(/^No entry matches your search\.$/);
+  });
+
+  it('says that it looks only in the newest entries while the log is cut', () => {
+    render(log(0));
+    const box = screen.getByRole('textbox', { name: 'Search the newest entries by tool, error or conversation' });
+    fireEvent.change(box, { target: { value: 'no such tool' } });
+    expect(screen.getByTestId('ai-risk-denials-no-match')).toHaveTextContent('Only the newest entries were searched.');
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).toHaveValue('');
+    expect(screen.queryByTestId('ai-risk-denials-no-match')).toBeNull();
   });
 });
 

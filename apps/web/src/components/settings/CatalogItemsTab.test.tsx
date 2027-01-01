@@ -207,6 +207,22 @@ describe('CatalogItemsTab', () => {
     expect(screen.getByText('Widget Service')).toBeInTheDocument();
   });
 
+  it('asks the server once after a pause in typing, and Escape clears the search', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Widget Service');
+    const before = catalogCalls().length;
+    const box = screen.getByRole('textbox', { name: 'Search name or SKU' });
+    for (const value of ['L', 'LA', 'LAP']) fireEvent.change(box, { target: { value } });
+    expect(catalogCalls()).toHaveLength(before);
+    await waitFor(() => expect(screen.queryByText('Widget Service')).not.toBeInTheDocument());
+    expect(catalogCalls()).toHaveLength(before + 1);
+    expect(catalogCalls().at(-1)).toContain('search=LAP');
+
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(await screen.findByText('Widget Service')).toBeInTheDocument();
+    expect(box).toHaveValue('');
+  });
+
   it('no match offers to clear the search and the filter', async () => {
     render(<CatalogItemsTab />);
     await screen.findByText('Laptop');

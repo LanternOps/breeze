@@ -11,6 +11,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigat
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login?next=/integrations' }));
 
 import TdSynnexSftpPanel from './TdSynnexSftpPanel';
+import { SEARCH_DEBOUNCE_MS } from '../shared/filter/SearchBox';
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -306,6 +307,28 @@ describe('TdSynnexSftpPanel', () => {
     fireEvent.click(screen.getByTestId('td-synnex-sftp-search-button'));
   };
   const productCalls = () => fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/td-synnex-sftp/products'));
+
+  it('sends the search on Enter only: not while typing, on leaving the box or on clearing it', async () => {
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    const sent = () => fetchWithAuth.mock.calls.map((c) => String(c[0])).filter((url) => url.includes('/td-synnex-sftp/products'));
+    const box = screen.getByRole('textbox', { name: 'Search by SKU, mfg part #, or name' });
+    expect(box).toBe(screen.getByTestId('td-synnex-sftp-search'));
+    fireEvent.change(box, { target: { value: 'do' } });
+    fireEvent.change(box, { target: { value: 'dock' } });
+    fireEvent.blur(box);
+    // Longer than the pause after which the shared box sends elsewhere.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 50)); });
+    expect(sent()).toEqual([]);
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toContain('q=dock');
+
+    await act(async () => { fireEvent.keyDown(box, { key: 'Escape' }); });
+    expect(box).toHaveValue('');
+    expect(sent()).toHaveLength(1);
+  });
 
   it('names the search that found nothing when the price file is loaded, and does not ask for a sync', async () => {
     render(<TdSynnexSftpPanel />);

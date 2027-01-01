@@ -1,5 +1,4 @@
 components/admin/ThirdPartyCatalog.tsx
-components/ai-risk/RejectionDenialLog.tsx
 components/automations/AutomationList.tsx
 components/backup/SnapshotBrowser.tsx
 components/billing/InvoicesPage.tsx
@@ -25,11 +24,8 @@ components/remote/SessionHistory.tsx
 components/scripts/ExecutionHistory.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/ApiKeyList.tsx
-components/settings/CatalogItemsTab.tsx
 components/settings/OrgRemoteAccessSettings.tsx
 components/settings/SsoProviderList.tsx
 components/settings/TdSynnexCatalogPanel.tsx
-components/settings/TdSynnexSftpPanel.tsx
 components/settings/TenantVariablesPage.tsx
 components/settings/UserList.tsx
-components/webhooks/WebhookList.tsx
