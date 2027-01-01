@@ -33,6 +33,7 @@ vi.mock("../../lib/authScope", () => ({
 
 import AccountingConnectionPanel from "./AccountingConnectionPanel";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -60,6 +61,8 @@ const connected = {
   pullPayments: true,
   lastReconcileAt: null,
 };
+
+giveTabsRoom();
 
 describe("AccountingConnectionPanel", () => {
 it('mounts the fee form in the connected accounting card',async()=>{

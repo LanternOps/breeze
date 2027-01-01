@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
+import { giveTabsRoom } from "../../testUtils/tabWidths";
 
 // Every mutating control here is gated on
 // `accounting:manage`. This suite covers the workbench's own behaviour, so it
@@ -13,6 +14,10 @@ vi.mock("../../lib/permissions", () => ({
 const fetchWithAuthMock = vi.fn();
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
+}));
+
+vi.mock("../../lib/authScope", () => ({
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
 }));
 
 // runAction surfaces success/error toasts via showToast from ../shared/Toast.
@@ -100,6 +105,8 @@ beforeEach(() => {
   fetchWithAuthMock.mockReset();
   window.location.hash = "";
 });
+
+giveTabsRoom();
 
 describe("AccountingMappingWorkbench", () => {
   it("loads customer proposals and marks ambiguous rows for manual selection", async () => {
@@ -1786,5 +1793,102 @@ describe("AccountingMappingWorkbench — decision racing the worker's sync (#738
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("AccountingMappingWorkbench tab strip", () => {
+  const show = () =>
+    render(<AccountingMappingWorkbench provider="quickbooks" onUnauthorized={vi.fn()} defaultIncomeAccountRef={null} />);
+  const tabOf = (id: "customers" | "items") => screen.getByTestId(`quickbooks-mapping-tab-${id}`);
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    window.location.hash = "";
+  });
+
+  it("moves with the arrow keys, Home and End, and each panel carries the name of its tab", () => {
+    show();
+    expect(screen.getByRole("tablist", { name: "Customer and item mapping" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: tabOf("customers").textContent! })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
+    expect(tabOf("items")).toHaveFocus();
+    expect(window.location.hash).toBe("#quickbooks-items");
+    expect(screen.getByRole("tabpanel", { name: tabOf("items").textContent! })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf("items"), { key: "Home" });
+    expect(tabOf("customers")).toHaveFocus();
+    fireEvent.keyDown(tabOf("customers"), { key: "End" });
+    expect(tabOf("items")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps the loaded mappings when Home is pressed on the open tab", async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [] }));
+    show();
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId("quickbooks-mapping-empty");
+    fireEvent.keyDown(tabOf("customers"), { key: "Home" });
+    expect(screen.getByTestId("quickbooks-mapping-empty")).toBeInTheDocument();
+  });
+
+  it("shows no rows of the tab before after Back", async () => {
+    fetchWithAuthMock.mockImplementation(async () => jsonResponse({ data: [] }));
+    show();
+    fireEvent.click(tabOf("items"));
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    await screen.findByTestId("quickbooks-mapping-empty");
+    act(() => {
+      window.location.hash = "#quickbooks-customers";
+      fireEvent(window, new HashChangeEvent("hashchange"));
+    });
+    expect(tabOf("customers")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
+
+  it("drops the answer for a tab that was left while it loaded", async () => {
+    let answer!: (r: Response) => void;
+    fetchWithAuthMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    show();
+    fireEvent.click(screen.getByTestId("quickbooks-mapping-load"));
+    fireEvent.keyDown(tabOf("customers"), { key: "ArrowRight" });
+    await act(async () => { answer(await jsonResponse({ data: [] })); });
+    await waitFor(() => expect(screen.getByTestId("quickbooks-mapping-load")).toBeEnabled());
+    expect(screen.queryByTestId("quickbooks-mapping-empty")).toBeNull();
+  });
+
+  it("there and back: the old answer writes no rows, and each tab can load meanwhile", async () => {
+    const asked: { url: string; answer: (r: Response) => void }[] = [];
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      url.includes("income-accounts")
+        ? jsonResponse({ data: [] })
+        : new Promise<Response>((answer) => { asked.push({ url, answer }); }));
+    const load = () => screen.getByTestId("quickbooks-mapping-load");
+    const answer = async (i: number, data: unknown[], status = 200) => {
+      await act(async () => { asked[i]!.answer(await jsonResponse(status === 200 ? { data } : { error: "late" }, status)); });
+    };
+    show();
+    fireEvent.click(load());
+    expect(load()).toBeDisabled();
+
+    fireEvent.click(tabOf("items"));
+    expect(load()).toBeEnabled();
+    fireEvent.click(load());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]!.url).toContain("entityType=catalog_item");
+
+    fireEvent.click(tabOf("customers"));
+    expect(load()).toBeEnabled();
+    await answer(0, [suggestedOrgProposal]);
+    expect(screen.queryByTestId("quickbooks-mapping-table")).toBeNull();
+
+    fireEvent.click(load());
+    expect(asked).toHaveLength(3);
+    // The late failure of Items neither ends the mark of this load nor speaks up.
+    showToastMock.mockClear();
+    await answer(1, [], 500);
+    expect(load()).toBeDisabled();
+    expect(showToastMock).not.toHaveBeenCalled();
+
+    await answer(2, [{ ...suggestedOrgProposal, breezeDisplayName: "Newest" }]);
+    expect(screen.getByText("Newest")).toBeInTheDocument();
+    expect(load()).toBeEnabled();
   });
 });

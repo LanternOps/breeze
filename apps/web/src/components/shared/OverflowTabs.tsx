@@ -333,6 +333,8 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
         case 'End': next = items.length - 1; break;
         case 'Escape':
           event.preventDefault();
+          // The menu takes this Escape: a dialog around the strip stays open.
+          event.stopPropagation();
           closeMenu(true);
           return;
         case 'Tab':
@@ -357,6 +359,20 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     }
   });
 
+  // The host may refuse a change, or ask first (unsaved text): until it shows
+  // another tab, the focus is on the open one. A question that opens notes that
+  // tab as the place to return to.
+  const focusOpenTab = useCallback(() => {
+    tabButtonRefs.current[activeTab]?.focus({ preventScroll: true });
+  }, [activeTab]);
+
+  // Focus that is in the strip follows the open tab, whenever the host accepts.
+  // Not a layout effect: a dialog that closes with the change gives the focus
+  // back in the cleanup of its effect, which runs before this.
+  useEffect(() => {
+    if (navRef.current?.contains(document.activeElement)) tabButtonRefs.current[activeTab]?.focus();
+  }, [activeTab]);
+
   // Roving tabindex across the VISIBLE tabs only (ARIA tabs pattern, "automatic
   // activation" variant): arrowing changes both focus and selection, matching
   // the click behavior the hash-driven pages already have. Overflow tabs sit
@@ -377,10 +393,10 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
       else if (event.key === 'End') nextIndex = count - 1;
       const nextTab = visibleTabs[nextIndex];
       if (!nextTab) return;
+      focusOpenTab();
       onTabChange(nextTab.id);
-      tabButtonRefs.current[nextTab.id]?.focus();
     },
-    [visibleTabs, onTabChange, disabled],
+    [visibleTabs, onTabChange, disabled, focusOpenTab],
   );
 
   const tabClass = (isActive: boolean) =>
@@ -431,7 +447,11 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   title={tab.title}
                   data-testid={tab.testId ?? (testIdPrefix ? `${testIdPrefix}${tab.id}` : undefined)}
                   ref={(el) => { tabButtonRefs.current[tab.id] = el; }}
-                  onClick={() => { if (!disabled) onTabChange(tab.id); }}
+                  onClick={(e) => {
+                    if (disabled) return;
+                    if (document.activeElement === e.currentTarget) focusOpenTab();
+                    onTabChange(tab.id);
+                  }}
                   onKeyDown={(e) => handleTabKeyDown(e, index)}
                   className={`${tabClass(isActive)} ${scrollMode ? 'shrink-0 snap-start focus-visible:ring-inset' : ''} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
                 >
@@ -459,7 +479,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               onClick={() => (moreOpen ? closeMenu(false) : openMenu())}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' && !moreOpen) { e.preventDefault(); openMenu(); }
-                if (e.key === 'Escape' && moreOpen) { e.preventDefault(); closeMenu(true); }
+                if (e.key === 'Escape' && moreOpen) { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
               }}
               className={`${tabClass(activeInOverflow)} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
             >
