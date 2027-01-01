@@ -666,6 +666,25 @@ describe('AgreementTemplateEditor', () => {
       expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Typed</p>');
     });
 
+    it.each([
+      ['Cancel', () => fireEvent.click(within(screen.getByTestId('agreement-template-details-dialog')).getByRole('button', { name: 'Cancel' }))],
+      ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
+      ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+    ])('asks before %s drops a changed name, and closes at once without a change', async (_way, close) => {
+      await edit();
+      close();
+      await waitFor(() => expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull());
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      fireEvent.click(screen.getByTestId('agreement-template-edit-details'));
+      fireEvent.change(await screen.findByTestId('agreement-template-details-name'), { target: { value: 'Other' } });
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(screen.getByTestId('agreement-template-details-name')).toHaveValue('Other');
+      fireEvent.click(yes);
+      await waitFor(() => expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull());
+      expect(api.updateContractTemplate).not.toHaveBeenCalled();
+    });
+
     it('says that the name is missing', async () => {
       await edit();
       fireEvent.change(screen.getByTestId('agreement-template-details-name'), { target: { value: '  ' } });

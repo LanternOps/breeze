@@ -469,7 +469,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
-              onClick={() => setDialogOpen(false)}
+              onClick={requestClose}
               disabled={submitting}
               className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
             >
