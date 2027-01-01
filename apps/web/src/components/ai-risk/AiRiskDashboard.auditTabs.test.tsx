@@ -6,9 +6,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Grant = { resource: string; action: string };
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+const readAccount = vi.hoisted(() => vi.fn(async () => undefined));
 const session = vi.hoisted(() => ({ state: { user: { id: 'viewer', permissions: undefined as Grant[] | undefined } } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchWithAuthMock,
+  fetchAndApplyPreferences: readAccount,
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((select: (s: typeof session.state) => unknown) => select(session.state), { getState: () => session.state, subscribe: () => () => {} }),
 }));
@@ -60,7 +62,7 @@ describe('AiRiskDashboard - tabs of the AI session audit', () => {
     render(<AiRiskDashboard />);
     await act(async () => undefined);
     expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
-    expect(note()).toHaveAttribute('role', 'status');
+    expect(note()!.closest('[role="status"]')).toBeInTheDocument();
     expect(note()).toHaveTextContent(name);
     expect(note()).toHaveTextContent(/your role/i);
     expect(screen.queryByTestId(`${id}-panel`)).toBeNull();
@@ -110,6 +112,39 @@ describe('AiRiskDashboard - tabs of the AI session audit', () => {
     expect(note()).toHaveTextContent('Analytics');
     expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
     expect(screen.queryByTestId('analytics-panel')).toBeNull();
+  });
+
+  it('announces the line: the live region is there before its text', () => {
+    as(TECHNICIAN);
+    render(<AiRiskDashboard />);
+    const region = screen.getByTestId('ai-risk-tab-refused-live');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    act(() => {
+      window.location.hash = '#denials';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(region).toContainElement(note());
+  });
+
+  it('asks once whether the stored permissions are out of date before the refusal stands', () => {
+    as(TECHNICIAN);
+    const { rerender } = render(<AiRiskDashboard />);
+    expect(readAccount).not.toHaveBeenCalled();
+    act(() => {
+      window.location.hash = '#approvals';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(readAccount).toHaveBeenCalledTimes(1);
+    // The same answer comes as a new list.
+    as([...TECHNICIAN]);
+    rerender(<AiRiskDashboard />);
+    expect(readAccount).toHaveBeenCalledTimes(1);
+
+    as(AUDITOR);
+    rerender(<AiRiskDashboard />);
+    expect(note()).toBeNull();
+    expect(tab('Approvals')).toBeInTheDocument();
   });
 
   it('a switch of the organization keeps the address, also of a refused tab', () => {

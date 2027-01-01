@@ -30,6 +30,13 @@ describe.each(Object.entries(CLONE))('remote access refused by the role, %s', (l
     expect(sentence).toMatch(clone);
   });
 
+  it('calls the permission what the role editor calls it', () => {
+    const settings = JSON.parse(readFileSync(join(__dirname, locale, 'settings.json'), 'utf8')) as {
+      permissionLabels: { resources: { remote: string } };
+    };
+    expect(sentence.toLocaleLowerCase(locale)).toContain(settings.permissionLabels.resources.remote.toLocaleLowerCase(locale));
+  });
+
   it('reads the same at Connect and in the browser session', () => {
     expect(remote.browserDesktop.failed.permission).toBe(sentence);
   });

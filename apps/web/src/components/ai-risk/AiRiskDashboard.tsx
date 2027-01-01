@@ -13,7 +13,7 @@ import {
   AlertTriangle,
   Search,
 } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchAndApplyPreferences, fetchWithAuth } from "../../stores/auth";
 import { AccessDenied, ErrorState, LoadingState, OrgRequiredState, ReadRegion, StateRegion, readBody, useRead, type Read } from "../shared/states";
 import { TierOverviewMatrix } from "./TierOverviewMatrix";
 import { ToolExecutionAnalytics } from "./ToolExecutionAnalytics";
@@ -225,6 +225,11 @@ export default function AiRiskDashboard() {
     ? TABS.find((tab) => tab.id === addressTab)
     : undefined;
   const activeTab = refusedTab ? FIRST_TAB : addressTab;
+  // The stored permissions can be older than the role: ask once before the refusal stands.
+  const refused = refusedTab !== undefined;
+  useEffect(() => {
+    if (refused) void fetchAndApplyPreferences();
+  }, [refused]);
   const visibleTabs = TABS.filter((tab) => mayAudit || !AUDIT_TABS.includes(tab.id) || tab.id === activeTab);
   // Choosing an organization keeps the tab, and leaves an open conversation behind.
   const addressTabRef = useRef(addressTab);
@@ -489,13 +494,16 @@ export default function AiRiskDashboard() {
         </nav>
       </div>
 
-      {refusedTab && (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="ai-risk-tab-refused">
-          {t("aiRiskAiRiskDashboard.tabRefused", {
-            tab: t(/* i18n-dynamic */ refusedTab.labelKey),
-          })}
-        </p>
-      )}
+      {/* In the page before its text, so that a screen reader reads the line. */}
+      <div role="status" className={refusedTab ? undefined : "sr-only"} data-testid="ai-risk-tab-refused-live">
+        {refusedTab && (
+          <p className="text-sm text-muted-foreground" data-testid="ai-risk-tab-refused">
+            {t("aiRiskAiRiskDashboard.tabRefused", {
+              tab: t(/* i18n-dynamic */ refusedTab.labelKey),
+            })}
+          </p>
+        )}
+      </div>
 
       {/* The guardrails and rate-limit tabs are static reference data and stay
           available to anyone who can open the page. */}
