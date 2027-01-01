@@ -756,9 +756,9 @@ Each row of the results of such a deployment also has:
 |---|---|
 | `waiting` | `true` while the device waits for its window; nothing is queued for it. `counts.waiting` of the deployment is a part of `counts.pending` |
 | `windowOpensAt`, `windowClosesAt` | The window found at the last check. Both are `null` when the window was not looked up yet, or there is none to show |
-| `windowTimezone` | The IANA time zone of the window of a waiting device. `null` when no policy gives the device a window, and when the device does not wait |
+| `windowTimezone` | The IANA time zone of the window of a waiting device. `null` when no policy gives the device a window now, and when the device does not wait |
 | `waitUntil` | When the device stops waiting: 35 days after the create or the last retry |
-| `windowReason` | `none`: no Configuration Policy gives the device a window. `opens_too_late`: its window opens after `waitUntil`. `earlier_install_may_run`: the window is open, but an install that was sent before may still run. A device that failed because no window came keeps `none` or `opens_too_late`. `null` in every other case, also when the window was not looked up yet |
+| `windowReason` | `none`: no Configuration Policy gives the device a window, or only a one-time window that is over. `opens_too_late`: its window opens after `waitUntil`. `earlier_install_may_run`: the window had opened at the last check, and the device waits because an install that was sent before may still run. A device that failed because no window came keeps `none` or `opens_too_late`. `null` in every other case, also while the window of a waiting device was not looked up yet |
 | `missedWindow` | `true` when the device waits again because its install was not begun while the last window was open; `false` after a retry |
 | `cancelRequested` | `true` when the deployment was cancelled after the install had been handed to the device, until the outcome is known |
 

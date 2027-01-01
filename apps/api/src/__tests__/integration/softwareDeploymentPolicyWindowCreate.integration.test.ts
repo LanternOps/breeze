@@ -17,6 +17,18 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pushes = vi.hoisted(() => ({ sent: [] as string[] }));
+/** The devices of each read of the windows. */
+const windowReads = vi.hoisted(() => ({ of: [] as Array<readonly string[]> }));
+vi.mock('../../services/deviceWindows', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/deviceWindows')>();
+  return {
+    ...actual,
+    readDeviceWindows: (...args: Parameters<typeof actual.readDeviceWindows>) => {
+      windowReads.of.push(args[0]);
+      return actual.readDeviceWindows(...args);
+    },
+  };
+});
 /** What the check of the running servers says. Null: the real check, on real Redis. */
 const servers = vi.hoisted(() => ({ ready: { ok: true } as object | null }));
 vi.mock('../../services/serverFeatures', async (importOriginal) => {
@@ -521,8 +533,13 @@ describe('the results of a deployment that waits', () => {
     const all = await resultsOf(everyone, deploymentId, '?waiting=true');
     expect(all.total).toBe(3);
     expect(all.data.map((row) => row.deviceId).sort()).toEqual([...waiting, rows[3]!.deviceId].sort());
+    windowReads.of = [];
     const page = await resultsOf(everyone, deploymentId, '?waiting=true&limit=1&offset=1');
     expect(page).toEqual({ data: [all.data[1]], total: 3 });
+    expect(windowReads.of, 'the windows of the page only').toEqual([[all.data[1]!.deviceId]]);
+    windowReads.of = [];
+    await resultsOf(everyone, deploymentId, '?status=failed');
+    expect(windowReads.of, 'and none when no device waits').toEqual([]);
     expect(await resultsOf(everyone, deploymentId, '?waiting=true&status=failed')).toEqual({ data: [], total: 0 });
     expect((await resultsOf(everyone, deploymentId)).total).toBe(6);
     expect((await everyone.get(`/${deploymentId}/results?waiting=maybe`)).status).toBe(400);

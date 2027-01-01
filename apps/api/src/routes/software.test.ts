@@ -1941,6 +1941,21 @@ describe('software routes', () => {
       }
       expect(db.insert).not.toHaveBeenCalled();
     });
+
+    it('does not know policy_window: it deploys at once', async () => {
+      const res = await app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          softwareId: '11111111-1111-4111-8111-111111111111',
+          version: '1.0.0',
+          targets: { deviceIds: ['22222222-2222-4222-8222-222222222222'] },
+          configuration: { scheduleType: 'policy_window' },
+        })
+      });
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
   });
 
   // -------------------------------------------------------------------------

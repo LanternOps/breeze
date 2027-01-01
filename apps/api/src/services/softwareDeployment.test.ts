@@ -232,6 +232,12 @@ let updateSetCalls: Record<string, unknown>[] = [];
 // ---------------------------------------------------------------------------
 
 describe('createSoftwareDeployment', () => {
+  it('refuses policy_window at runtime too: without its check of the servers and its waiting rows it must not exist', async () => {
+    await expect(createSoftwareDeployment({
+      orgId: 'org-1', softwareVersionId: 'ver-1', deploymentType: 'install', deviceIds: ['dev-1'], scheduleType: 'policy_window' as never, createdBy: null,
+    })).rejects.toThrow("does not take the schedule type 'policy_window'");
+  });
+
   beforeEach(() => {
     dispatchDeviceCommandMock.mockReset();
     selectMock.mockReset();
