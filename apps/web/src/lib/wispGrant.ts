@@ -1,6 +1,7 @@
 // Wisp W04 (web): grant handshake + thread read shared by the step-up modal
 // (create / refresh) and the thread header. Server contracts: W02
 // `routes/wisp.ts` (grants) and W04a `routes/wispThreads.ts` (thread).
+import { i18n } from '@/lib/i18n';
 import {
   ASSESSMENT_AUTONOMY_LEVELS,
   ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
@@ -64,12 +65,12 @@ export async function mintWispGrantStepUp(input: {
   const body = (await res.json().catch(() => null)) as { ceilingHash?: unknown; code?: unknown } | null;
   if (!res.ok) {
     throw new WispPreviewError(
-      extractApiError(body, 'Could not prepare the Wisp grant.'),
+      extractApiError(body, i18n.t('ai:wisp.modal.prepareError')),
       res.status,
       typeof body?.code === 'string' ? body.code : undefined,
     );
   }
-  if (typeof body?.ceilingHash !== 'string') throw new WispPreviewError('Could not prepare the Wisp grant.', res.status);
+  if (typeof body?.ceilingHash !== 'string') throw new WispPreviewError(i18n.t('ai:wisp.modal.prepareError'), res.status);
   return mintStepUpGrant({
     operation: 'wisp_grant',
     resource: { partnerId: input.partnerId, orgId: input.orgId, requestedCeilingHash: body.ceilingHash },
@@ -204,7 +205,7 @@ export async function fetchWispThread(orgId: string | null): Promise<NonNullable
     res = await fetchWithAuth(orgId ? `/wisp/thread?orgId=${encodeURIComponent(orgId)}` : '/wisp/thread', { skipOrgIdInjection: true });
   } catch (err) {
     // No response at all: status null, so a caller reads it as no answer, not "no grant" (#10142).
-    throw new WispThreadReadError(err instanceof Error ? err.message : 'Could not open the Wisp thread.', null);
+    throw new WispThreadReadError(err instanceof Error ? err.message : i18n.t('ai:wisp.modal.threadOpenError'), null);
   }
   const body = (await res.json().catch(() => null)) as { code?: unknown; data?: unknown } | null;
   // No grant for this scope (#10200): still a rejection, so every caller keeps
@@ -214,13 +215,13 @@ export async function fetchWispThread(orgId: string | null): Promise<NonNullable
   }
   if (!res.ok) {
     throw new WispThreadReadError(
-      extractApiError(body, 'Could not open the Wisp thread.'),
+      extractApiError(body, i18n.t('ai:wisp.modal.threadOpenError')),
       res.status,
       typeof body?.code === 'string' ? body.code : undefined,
     );
   }
   const state = wispStateFromThread(body);
   // A 2xx the panel cannot read is no answer, not "no grant".
-  if (!state) throw new WispThreadReadError('Could not open the Wisp thread.', res.status);
+  if (!state) throw new WispThreadReadError(i18n.t('ai:wisp.modal.threadOpenError'), res.status);
   return state;
 }

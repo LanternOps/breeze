@@ -1041,7 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Cihaz yalıtılamadı",
     "failedToRemoveIsolation": "Yalıtım kaldırılamadı",
-    "failedToCreateIncident": "Olay oluşturulamadı",
+    "incidentCreateError": "Olay oluşturulamadı",
     "endpointProtectionEdr": "Uç Nokta Koruması (EDR)",
     "isolateDevice": "Cihazı izole edin",
     "removeIsolation": "İzolasyonu kaldır",

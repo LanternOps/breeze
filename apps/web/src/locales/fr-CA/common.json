@@ -3473,6 +3473,21 @@
     "description": "Une erreur d’affichage a empêché cette page de s’afficher. Réessayez et, si le problème persiste, incluez le message ci-dessous dans votre signalement.",
     "retry": "Réessayer"
   },
+  "listReadErrors": {
+    "partners": "Impossible de charger les partenaires",
+    "organizations": "Impossible de charger les organisations",
+    "sites": "Impossible de charger les sites",
+    "devices": "Impossible de charger les appareils",
+    "devicesStatus": "Impossible de charger les appareils (HTTP {{status}})",
+    "devicesMalformed": "La réponse contenant les appareils était incomplète"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} sur {{count}} appareil dans {{org}} ?",
+    "oneOrg_other": "{{action}} sur {{count}} appareils dans {{org}} ?",
+    "severalOrgs_one": "{{action}} sur {{count}} appareil dans {{orgs}} organisations ({{names}}) ?",
+    "severalOrgs_other": "{{action}} sur {{count}} appareils dans {{orgs}} organisations ({{names}}) ?",
+    "selectedOrg": "l’organisation sélectionnée"
+  },
   "extensionHost": {
     "unavailable": "Cette extension est indisponible pour le moment.",
     "pageNotFound": "Page introuvable",

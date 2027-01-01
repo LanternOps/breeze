@@ -3473,6 +3473,21 @@
     "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuche es erneut und gib bei wiederholtem Auftreten die folgende Meldung in deiner Fehlermeldung an.",
     "retry": "Erneut versuchen"
   },
+  "listReadErrors": {
+    "partners": "Die Partner konnten nicht geladen werden",
+    "organizations": "Die Organisationen konnten nicht geladen werden",
+    "sites": "Die Standorte konnten nicht geladen werden",
+    "devices": "Die Geräte konnten nicht geladen werden",
+    "devicesStatus": "Die Geräte konnten nicht geladen werden (HTTP {{status}})",
+    "devicesMalformed": "Die Antwort mit den Geräten war unvollständig"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} auf {{count}} Gerät in {{org}}?",
+    "oneOrg_other": "{{action}} auf {{count}} Geräten in {{org}}?",
+    "severalOrgs_one": "{{action}} auf {{count}} Gerät in {{orgs}} Organisationen ({{names}})?",
+    "severalOrgs_other": "{{action}} auf {{count}} Geräten in {{orgs}} Organisationen ({{names}})?",
+    "selectedOrg": "der ausgewählten Organisation"
+  },
   "extensionHost": {
     "unavailable": "Diese Erweiterung ist derzeit nicht verfügbar.",
     "pageNotFound": "Seite nicht gefunden",

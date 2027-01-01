@@ -3473,6 +3473,21 @@
     "description": "Un errore di rendering ha impedito la visualizzazione di questa pagina. Riprova e, se il problema persiste, includi il messaggio qui sotto nella segnalazione.",
     "retry": "Riprova"
   },
+  "listReadErrors": {
+    "partners": "Impossibile caricare i partner",
+    "organizations": "Impossibile caricare le organizzazioni",
+    "sites": "Impossibile caricare i siti",
+    "devices": "Impossibile caricare i dispositivi",
+    "devicesStatus": "Impossibile caricare i dispositivi (HTTP {{status}})",
+    "devicesMalformed": "La risposta con i dispositivi era incompleta"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} su {{count}} dispositivo in {{org}}?",
+    "oneOrg_other": "{{action}} su {{count}} dispositivi in {{org}}?",
+    "severalOrgs_one": "{{action}} su {{count}} dispositivo in {{orgs}} organizzazioni ({{names}})?",
+    "severalOrgs_other": "{{action}} su {{count}} dispositivi in {{orgs}} organizzazioni ({{names}})?",
+    "selectedOrg": "l’organizzazione selezionata"
+  },
   "extensionHost": {
     "unavailable": "Questa estensione non è disponibile al momento.",
     "pageNotFound": "Pagina non trovata",

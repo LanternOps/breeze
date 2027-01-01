@@ -4,6 +4,7 @@
 // the singleton aiStore. GET only - this never mutates.
 //
 // Loads on the topology island: use a narrow validator import, not the shared runtime barrel.
+import { i18n } from '@/lib/i18n';
 import { aiPageContextSchema } from '@breeze/shared/validators/ai';
 import type { AiPageContext, AiTurnModel } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
@@ -59,7 +60,7 @@ export async function openAiSession(sessionId: string): Promise<OpenAiSessionRes
   try {
     const res = await fetchWithAuth(`/ai/sessions/${sessionId}`);
     if (res.status === 404) return { kind: 'not_found' };
-    if (!res.ok) return { kind: 'error', message: 'Failed to load session' };
+    if (!res.ok) return { kind: 'error', message: i18n.t('ai:workspaceChatPanel.errors.sessionLoad') };
     const data = await res.json();
     const session = data?.session as Record<string, unknown> | undefined;
     if (!session || !isChatSessionType(session.type)) return { kind: 'not_found' };
@@ -83,6 +84,6 @@ export async function openAiSession(sessionId: string): Promise<OpenAiSessionRes
     };
     return { kind: 'ok', view, messages: mapMessagesFromApi(data.messages || []) };
   } catch (err) {
-    return { kind: 'error', message: err instanceof Error ? err.message : 'Failed to load session' };
+    return { kind: 'error', message: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.sessionLoad') };
   }
 }

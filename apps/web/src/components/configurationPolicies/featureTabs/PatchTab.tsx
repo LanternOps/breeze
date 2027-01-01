@@ -480,8 +480,8 @@ export default function PatchTab({
           extractApiError(
             body,
             editing
-              ? i18n.t("policies:configurationPolicies.featureTabs.patchTab.failedToUpdateRing")
-              : i18n.t("policies:configurationPolicies.featureTabs.patchTab.failedToCreateRing"),
+              ? i18n.t("policies:configurationPolicies.featureTabs.patchTab.ringUpdateError")
+              : i18n.t("policies:configurationPolicies.featureTabs.patchTab.ringCreateError"),
           ),
         );
       }
@@ -502,7 +502,7 @@ export default function PatchTab({
       setRingEditorOpen(false);
     } catch (err) {
       setRingEditorError(
-        err instanceof Error ? err.message : i18n.t("policies:configurationPolicies.featureTabs.patchTab.failedToSaveRing"),
+        err instanceof Error ? err.message : i18n.t("policies:configurationPolicies.featureTabs.patchTab.ringSaveError"),
       );
     } finally {
       setRingSubmitting(false);

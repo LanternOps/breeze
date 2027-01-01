@@ -1041,7 +1041,7 @@
   "deviceEdrPanel": {
     "failedToIsolateDevice": "Failed to isolate device",
     "failedToRemoveIsolation": "Failed to remove isolation",
-    "failedToCreateIncident": "Failed to create incident",
+    "incidentCreateError": "Failed to create incident",
     "endpointProtectionEdr": "Endpoint Protection (EDR)",
     "isolateDevice": "Isolate device",
     "removeIsolation": "Remove isolation",

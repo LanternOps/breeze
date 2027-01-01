@@ -3473,6 +3473,21 @@
     "description": "Um erro de renderização impediu a exibição desta página. Tente novamente e, se continuar acontecendo, inclua a mensagem abaixo ao relatar o problema.",
     "retry": "Tentar novamente"
   },
+  "listReadErrors": {
+    "partners": "Falha ao carregar os parceiros",
+    "organizations": "Falha ao carregar as organizações",
+    "sites": "Falha ao carregar os locais",
+    "devices": "Falha ao carregar os dispositivos",
+    "devicesStatus": "Falha ao carregar os dispositivos (HTTP {{status}})",
+    "devicesMalformed": "A resposta com os dispositivos estava incompleta"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} em {{count}} dispositivo de {{org}}?",
+    "oneOrg_other": "{{action}} em {{count}} dispositivos de {{org}}?",
+    "severalOrgs_one": "{{action}} em {{count}} dispositivo de {{orgs}} organizações ({{names}})?",
+    "severalOrgs_other": "{{action}} em {{count}} dispositivos de {{orgs}} organizações ({{names}})?",
+    "selectedOrg": "a organização selecionada"
+  },
   "extensionHost": {
     "unavailable": "Esta extensão não está disponível no momento.",
     "pageNotFound": "Página não encontrada",

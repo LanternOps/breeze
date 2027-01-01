@@ -1,3 +1,5 @@
+import { i18n } from '@/lib/i18n';
+
 // apps/web/src/lib/scopeConfirmMessage.ts
 //
 // Composes a confirmation message that always names the target scope and count,
@@ -13,10 +15,9 @@ export function scopeConfirmMessage({
   deviceCount: number;
   orgNames: string[];
 }): string {
-  const devices = `${deviceCount} device${deviceCount === 1 ? '' : 's'}`;
   if (orgNames.length <= 1) {
-    const org = orgNames[0] ?? 'the selected organization';
-    return `${action} on ${devices} in ${org}?`;
+    const org = orgNames[0] ?? i18n.t('common:scopeConfirm.selectedOrg');
+    return i18n.t('common:scopeConfirm.oneOrg', { action, count: deviceCount, org });
   }
-  return `${action} on ${devices} across ${orgNames.length} organizations (${orgNames.join(', ')})?`;
+  return i18n.t('common:scopeConfirm.severalOrgs', { action, count: deviceCount, orgs: orgNames.length, names: orgNames.join(', ') });
 }

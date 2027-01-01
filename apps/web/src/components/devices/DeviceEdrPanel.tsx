@@ -159,11 +159,11 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
     setPromotingId(key);
     try {
       const { id } = await promoteToIncident(input, {
-        errorFallback: t("deviceEdrPanel.failedToCreateIncident"),
+        errorFallback: t("deviceEdrPanel.incidentCreateError"),
       });
       navigateTo(`/incidents/${id}`);
     } catch (err) {
-      handleActionError(err, t("deviceEdrPanel.failedToCreateIncident"));
+      handleActionError(err, t("deviceEdrPanel.incidentCreateError"));
     } finally {
       setPromotingId(null);
     }

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 vi.mock('./auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -471,5 +472,25 @@ describe('org store', () => {
       useOrgStore.getState().setPartner('partner-2');
       expect(useOrgStore.getState().recentOrgIds).toEqual([]);
     });
+  });
+});
+
+describe('lists that cannot be read, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it.each([
+    ['fetchPartners', 'Die Partner konnten nicht geladen werden'],
+    ['fetchOrganizations', 'Die Organisationen konnten nicht geladen werden'],
+    ['fetchSites', 'Die Standorte konnten nicht geladen werden'],
+  ] as const)('%s says so in that language', async (action, text) => {
+    const { fetchWithAuth } = await import('./auth');
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as Response);
+    useOrgStore.setState({ currentPartnerId: 'p1', currentOrgId: 'o1' });
+    await useOrgStore.getState()[action]();
+    expect(useOrgStore.getState().error).toBe(text);
   });
 });

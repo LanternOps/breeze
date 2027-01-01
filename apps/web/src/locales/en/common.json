@@ -3476,6 +3476,21 @@
     "description": "A rendering error stopped this page from displaying. Try again, and if it keeps happening, include the message below when you report it.",
     "retry": "Try again"
   },
+  "listReadErrors": {
+    "partners": "Failed to fetch partners",
+    "organizations": "Failed to fetch organizations",
+    "sites": "Failed to fetch sites",
+    "devices": "Device options request failed",
+    "devicesStatus": "Device options request failed ({{status}})",
+    "devicesMalformed": "Device options response was malformed"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} on {{count}} device in {{org}}?",
+    "oneOrg_other": "{{action}} on {{count}} devices in {{org}}?",
+    "severalOrgs_one": "{{action}} on {{count}} device across {{orgs}} organizations ({{names}})?",
+    "severalOrgs_other": "{{action}} on {{count}} devices across {{orgs}} organizations ({{names}})?",
+    "selectedOrg": "the selected organization"
+  },
   "extensionHost": {
     "unavailable": "This extension is unavailable right now.",
     "pageNotFound": "Page not found",

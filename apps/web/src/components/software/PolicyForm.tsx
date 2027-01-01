@@ -28,7 +28,7 @@ const softwareRuleSchema = z.object({
   literalName: z.boolean().optional(),
 });
 const policyFormSchema = z.object({
-  name: z.string().min(1, { error: () => i18n.t("policies:software.policyForm.policyNameIsRequired") }).max(200),
+  name: z.string().min(1, { error: () => i18n.t("policies:software.policyForm.nameMissing") }).max(200),
   description: z.string().max(4000).optional().or(z.literal("")),
   mode: z.enum(["allowlist", "blocklist", "audit"]),
   // Ownership axis (#2126, mirrors config policies #1724): 'partner' =
