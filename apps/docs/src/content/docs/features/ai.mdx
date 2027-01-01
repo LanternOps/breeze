@@ -78,7 +78,7 @@ The assistant and background agents can author a script mid-conversation, have i
 </Aside>
 
 <Aside type="note">
-  When a partner-scoped agent lists configuration policies (`list_configuration_policies`), the results now include **partner-wide ("All orgs") policies** — those that belong to the partner rather than a single organization — alongside org-owned ones. Previously partner-wide policies were invisible to the AI, so a policy defined once for every customer wouldn't show up in a fleet-wide question; it now appears as expected.
+  When a partner-scoped agent lists configuration policies (`list_configuration_policies`), the results include **partner-wide ("All orgs") policies** — those that belong to the partner rather than a single organization — alongside org-owned ones.
 </Aside>
 
 ### Approval workflow
@@ -285,7 +285,7 @@ The Tool discovery tab shows four figures for the selected time range: the numbe
 ## AI attribution on the device page
 
 Scripts and commands that an AI assistant or an autonomous AI agent dispatches to a
-device are now recorded as such. Each `script_executions` and `device_commands` row
+device are recorded as such. Each `script_executions` and `device_commands` row
 carries who *decided* the work — `ai_assistant` (a person asked, in chat or over MCP),
 `ai_agent` (an autonomous agent run decided, with no human in the loop) or `flow` (a flow
 ran it) — plus the conversation or agent run it came from, and an `ai.command.executed` / `ai.script.executed`
@@ -445,7 +445,7 @@ Alerts are delivered to active users with the `billing:manage` permission, wheth
 
 The threshold ladder is configured in two places:
 
-- **Organisation**: **Organizations → (organization) → Settings → AI** (v0.114.0+; previously on the AI Usage page). The **AI Usage** page itself is now usage-only, and shows a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
+- **Organisation**: **Organizations → (organization) → Settings → AI** (v0.114.0+). The **AI Usage** page shows usage only, and a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
 - **Partner**: the **AI Budgets & Limits** tab of Partner Settings, which can set a value that applies across every organisation under the partner.
 
 A partner-set value locks the corresponding field in **Organizations → (organization) → Settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **Partner AI budgets** link from the locked field straight to the Partner Settings AI Budgets & Limits tab.
@@ -987,7 +987,7 @@ Two tools start AI work, the same work as the **Run now** buttons. Both need one
 - **`apply` and `rollback` are bound to what the approver saw.** If what they touch changes after approval, they refuse and change nothing. `apply` bills through role corrections, reaches devices and can install automatic service restarts. `rollback` removes monitoring from devices and restores roles; items changed since the apply stay as they are. `run` uses AI credits, may notify people and applies nothing. Enabling the designer agent stays on the Fleet Design page.
 - **Neither tool is offered to AI agents, and both refuse a session limited to some sites or devices.**
 
-All seven tools are now available in the assistant chat, not just over MCP. AI agents get the read actions by default and the write actions only when the agent's tool allowlist names them; tag changes are never available to agents. Public ticket comments, resolving a ticket, and changing a ticket's requester need approval, while internal notes do not. The billing price book tool is `manage_billing_catalog` (renamed from `manage_catalog`; the old name keeps working over MCP for one release).
+All seven tools are available in the assistant chat, not just over MCP. AI agents get the read actions by default and the write actions only when the agent's tool allowlist names them; tag changes are never available to agents. Public ticket comments, resolving a ticket, and changing a ticket's requester need approval, while internal notes do not. The billing price book tool is `manage_billing_catalog` (renamed from `manage_catalog`; the old name keeps working over MCP for one release).
 
 #### Organization, user and role reads
 

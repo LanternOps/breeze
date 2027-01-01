@@ -616,7 +616,7 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 | `search_catalog` | 2 | Search the partner product catalog (hardware, software, services, bundles) by name or type. Returns `prices` as `{currencyCode, unitPrice}` entries; optional `currencyCode` filters to items with a price in that currency. |
 | `get_catalog_item` | 2 | Full detail for one catalog item, including bundle components and `prices` per currency. |
 | `lookup_distributor_product` | 2 | Live TD SYNNEX (EC Express) price &amp; availability lookup for a single distributor SKU or manufacturer part number that isn't in your catalog yet — returns reseller cost, MSRP, currency, total stock, and per-warehouse availability. Partner-scoped: organization-scoped callers get availability but reseller cost is redacted, and a caller with no partner in context receives an error with no outbound call made. |
-| `manage_billing_catalog` | 2/3 | Billing price book (renamed from `manage_catalog`; the old name is still accepted over MCP for one release, as a deprecated alias that `tools/list` does not advertise). Creating an item is Tier 2. Updating or archiving items, managing bundle components, setting or removing currency-specific organization overrides, and `set_price`/`remove_price` (price-book rows with `catalogId` and `currencyCode`; `set_price` also takes `price: { unitPrice }`) are Tier 3, because contract renewals bill the live catalog price, so they are not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. |
+| `manage_billing_catalog` | 2/3 | Billing price book (over MCP the name `manage_catalog` is also accepted, as a deprecated alias that `tools/list` does not advertise). Creating an item is Tier 2. Updating or archiving items, managing bundle components, setting or removing currency-specific organization overrides, and `set_price`/`remove_price` (price-book rows with `catalogId` and `currencyCode`; `set_price` also takes `price: { unitPrice }`) are Tier 3, because contract renewals bill the live catalog price, so they are not callable over MCP unless the principal is listed in `MCP_UNATTENDED_TIER3_PRINCIPALS`. |
 | `list_contracts` | 2 | List recurring contracts across accessible organizations, newest first, with optional filters. |
 | `get_contract` | 2 | Full contract view — header, lines, and billing-period history. |
 | `manage_contracts` | 2/3 | Contract lifecycle. Draft create/update/delete and line management are Tier 2. Lifecycle state changes — activate, pause, resume, cancel — are Tier 3. |
@@ -657,7 +657,7 @@ These write tools follow the same per-action tiers as in-product chat. Every Tie
 `instant_boot_vm`, `manage_c2c_configs`, `trigger_c2c_sync` and `restore_c2c_items` belong to features that are hidden by default. Until the feature is switched on for your deployment, they are not listed.
 
 <Aside type="caution">
-  **Changed in this release.** `trigger_vault_sync`, `trigger_c2c_sync` and `verify_mssql_backup` were Tier 2, and `configure_vault`, `manage_hyperv_checkpoints` `create`, and `manage_backup_profiles` `update`/`delete` and partner-wide `create` were Tier 2 actions. They are now Tier 3, so an MCP client that called them directly needs the approval flow above.
+  `trigger_vault_sync`, `trigger_c2c_sync`, `verify_mssql_backup`, `configure_vault`, `manage_hyperv_checkpoints` `create`, and `manage_backup_profiles` `update`/`delete` and partner-wide `create` are Tier 3, so an MCP client needs the approval flow above to call them.
 </Aside>
 
 ---
