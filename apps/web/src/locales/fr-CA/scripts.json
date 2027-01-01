@@ -334,8 +334,8 @@
       "confirmCancelRunTitle": "Annuler cette exécution ?",
       "confirmCancelRunMessage": "Breeze arrêtera chaque exécution de script que cette exécution attend encore. Les actions déjà en cours peuvent se terminer avant de pouvoir être arrêtées.",
       "cancelRunDone": "Exécution annulée.",
-      "uncancellableActions_one": "{{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
-      "uncancellableActions_other": "{{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
+      "uncancellableActions_one": "Exécution commencée le {{date}} : {{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
+      "uncancellableActions_other": "Exécution commencée le {{date}} : {{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
       "loadMore": "Charger plus"
     },
     "timestamps": {
@@ -744,6 +744,7 @@
     "errors": {
       "fetch": "Impossible de récupérer le script",
       "save": "Impossible d’enregistrer le script",
+      "noOwner": "Le script n’a pas été enregistré. Sélectionnez une organisation sous « {{picker}} ».",
       "duplicate": "Impossible de dupliquer le script"
     },
     "toast": {
@@ -1354,7 +1355,8 @@
     },
     "empty": {
       "title": "Aucun script pour l’instant",
-      "description": "Créez votre premier script pour automatiser les tâches sur votre parc."
+      "description": "Importez un script prêt à l’emploi depuis la bibliothèque ou écrivez le vôtre.",
+      "askAdmin": "Demandez à un administrateur d’en ajouter un."
     },
     "deletion": {
       "title_one": "Supprimer le script",

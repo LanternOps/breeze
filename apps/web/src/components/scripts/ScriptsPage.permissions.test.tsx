@@ -1,10 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-const h = vi.hoisted(() => ({ granted: new Set<string>() }));
+const h = vi.hoisted(() => ({ granted: new Set<string>(), known: true }));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => h.granted.has(`${r}:${a}`) }),
+  usePermissions: () => ({ permissions: h.known ? [] : undefined, can: (r: string, a: string) => h.granted.has(`${r}:${a}`) }),
   hasPermission: (_p: unknown, r: string, a: string) => h.granted.has(`${r}:${a}`),
 }));
 
@@ -58,6 +58,7 @@ function mockScripts(data: unknown[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.granted.clear();
+  h.known = true;
 });
 
 describe('ScriptsPage write actions are permission-gated (#7215)', () => {
@@ -82,10 +83,37 @@ describe('ScriptsPage write actions are permission-gated (#7215)', () => {
     expect(screen.getByRole('link', { name: /new script/i })).toBeInTheDocument();
   });
 
-  it('hides the empty-state Create Script link without scripts:write', async () => {
+  it('without scripts:write the empty page says whom to ask, and offers nothing', async () => {
+    h.granted.add('scripts:execute');
     mockScripts([]);
     render(<ScriptsPage />);
-    expect(await screen.findByTestId('bundle-export-open')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /create/i })).toBeNull();
+    const empty = await screen.findByTestId('scripts-empty');
+    expect(empty).toHaveTextContent('No scripts yetAsk an administrator to add one.');
+    expect(within(empty).queryByRole('link')).toBeNull();
+    expect(within(empty).queryByRole('button')).toBeNull();
+  });
+
+  it('with scripts:write the empty page offers the library first, then a script of one\'s own', async () => {
+    h.granted.add('scripts:write');
+    mockScripts([]);
+    render(<ScriptsPage />);
+    const empty = await screen.findByTestId('scripts-empty');
+    expect(empty).not.toHaveTextContent('administrator');
+    const library = within(empty).getByRole('button', { name: 'Import from Library' });
+    const create = within(empty).getByRole('link', { name: 'Create script' });
+    expect(library.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(create).toHaveAttribute('href', '/scripts/new');
+    fireEvent.click(library);
+    expect(await screen.findByTestId('scripts-library-dialog')).toBeInTheDocument();
+  });
+
+  it('while the permissions are not known the empty page sends nobody to an administrator', async () => {
+    h.known = false;
+    mockScripts([]);
+    render(<ScriptsPage />);
+    const empty = await screen.findByTestId('scripts-empty');
+    expect(empty).toHaveTextContent(/^No scripts yet$/);
+    expect(within(empty).queryByRole('button')).toBeNull();
+    expect(within(empty).queryByRole('link')).toBeNull();
   });
 });

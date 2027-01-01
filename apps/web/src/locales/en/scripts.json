@@ -339,8 +339,8 @@
       "confirmCancelRunTitle": "Cancel this run?",
       "confirmCancelRunMessage": "Breeze will stop every execution this run is still waiting on. Actions already in progress may finish before they can be stopped.",
       "cancelRunDone": "Run cancelled.",
-      "uncancellableActions_one": "{{count}} action could not be stopped and may still be running on its own.",
-      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own.",
+      "uncancellableActions_one": "Run started {{date}}: {{count}} action could not be stopped and may still be running on its own.",
+      "uncancellableActions_other": "Run started {{date}}: {{count}} actions could not be stopped and may still be running on their own.",
       "loadMore": "Load more"
     },
     "timestamps": {
@@ -744,6 +744,7 @@
     "errors": {
       "fetch": "Failed to fetch script",
       "save": "Failed to save script",
+      "noOwner": "The script was not saved. Choose an organization under “{{picker}}”.",
       "duplicate": "Failed to duplicate script"
     },
     "toast": {
@@ -1354,7 +1355,8 @@
     },
     "empty": {
       "title": "No scripts yet",
-      "description": "Create your first script to automate tasks across your fleet."
+      "description": "Import a ready script from the library, or write your own.",
+      "askAdmin": "Ask an administrator to add one."
     },
     "deletion": {
       "title_one": "Delete script",

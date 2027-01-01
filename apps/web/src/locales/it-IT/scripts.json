@@ -334,8 +334,8 @@
       "confirmCancelRunTitle": "Annullare questa esecuzione?",
       "confirmCancelRunMessage": "Breeze interromperà ogni esecuzione di script che questa esecuzione sta ancora attendendo. Le azioni già in corso potrebbero terminare prima di poter essere interrotte.",
       "cancelRunDone": "Esecuzione annullata.",
-      "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
-      "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
+      "uncancellableActions_one": "Esecuzione avviata il {{date}}: {{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
+      "uncancellableActions_other": "Esecuzione avviata il {{date}}: {{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
       "loadMore": "Carica altro"
     },
     "timestamps": {
@@ -744,6 +744,7 @@
     "errors": {
       "fetch": "Impossibile recuperare lo script",
       "save": "Impossibile salvare lo script",
+      "noOwner": "Lo script non è stato salvato. Seleziona un'organizzazione in “{{picker}}”.",
       "duplicate": "Impossibile duplicare lo script"
     },
     "toast": {
@@ -1354,7 +1355,8 @@
     },
     "empty": {
       "title": "Ancora nessuno script",
-      "description": "Crea il tuo primo script per automatizzare attività su tutto il parco dispositivi."
+      "description": "Importa uno script pronto dalla libreria o scrivine uno tuo.",
+      "askAdmin": "Chiedi a un amministratore di aggiungerne uno."
     },
     "deletion": {
       "title_one": "Elimina script",

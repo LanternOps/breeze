@@ -334,8 +334,8 @@
       "confirmCancelRunTitle": "Bu çalıştırma iptal edilsin mi?",
       "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası yürütmesini durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
       "cancelRunDone": "Çalıştırma iptal edildi.",
-      "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
-      "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
+      "uncancellableActions_one": "{{date}} tarihinde başlayan çalıştırma: {{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
+      "uncancellableActions_other": "{{date}} tarihinde başlayan çalıştırma: {{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
@@ -744,6 +744,7 @@
     "errors": {
       "fetch": "Komut dosyası getirilemedi",
       "save": "Komut dosyası kaydedilemedi",
+      "noOwner": "Komut dosyası kaydedilmedi. “{{picker}}” altında bir kuruluş seçin.",
       "duplicate": "Komut dosyası çoğaltılamadı"
     },
     "toast": {
@@ -1354,7 +1355,8 @@
     },
     "empty": {
       "title": "Henüz komut dosyası yok",
-      "description": "Filonuzdaki görevleri otomatikleştirmek için ilk komut dosyanızı oluşturun."
+      "description": "Kütüphaneden hazır bir komut dosyası içe aktarın veya kendinizinkini yazın.",
+      "askAdmin": "Bir yöneticiden eklemesini isteyin."
     },
     "deletion": {
       "title_one": "Komut dosyasını sil",
