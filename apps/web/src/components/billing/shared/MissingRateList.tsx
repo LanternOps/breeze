@@ -39,6 +39,8 @@ export function MissingRateList({ entries, testIdPrefix }: {
 }) {
   const { t } = useTranslation('billing');
   const maySetRate = useMaySetRate();
+  // An entry without a day comes last; entries of one day keep their order.
+  const byDay = [...entries].sort((a, b) => Number(!a.day) - Number(!b.day) || Number((a.day ?? '') > (b.day ?? '')) - Number((a.day ?? '') < (b.day ?? '')));
   return (
     <div className="space-y-2">
       <ul
@@ -48,7 +50,7 @@ export function MissingRateList({ entries, testIdPrefix }: {
         className="max-h-48 space-y-2 overflow-y-auto rounded-md border bg-muted/30 p-2 text-sm"
         data-testid={`${testIdPrefix}-missing-rate`}
       >
-        {entries.map((entry) => (
+        {byDay.map((entry) => (
           <li
             key={entry.timeEntryId}
             className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { formatNumber } from '../../lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
@@ -320,7 +321,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       // Entries inside a block-hours window are held until the block period closes (#4547).
       const held = result?.data?.heldForHourBlock;
       if (held && held.count > 0) {
-        notes.push(t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }));
+        notes.push(t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: formatNumber(Number(held.hours), { maximumFractionDigits: 2 }) }));
       }
       const missingRate = result?.data?.missingRate ?? [];
       if (missingRate.length > 0) {
@@ -344,7 +345,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         // runAction already toasted the server's message; say WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: HeldForHourBlock } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
-          showToast({ type: 'warning', message: t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+          showToast({ type: 'warning', message: t('invoicesPage.dialog.heldForHourBlock', { count: held.count, hours: formatNumber(Number(held.hours), { maximumFractionDigits: 2 }) }) });
           return;
         }
       }
@@ -894,6 +895,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         onClose={() => setLeftOut(null)}
         title={t('invoicesPage.leftOut.title', { count: leftOut?.missingRate.length ?? 0 })}
         labelledBy="invoices-left-out-title"
+        // The list exists only here, and assembling again would make a second draft.
+        dismissOnBackdrop={false}
         className="max-h-[90vh] overflow-y-auto p-6"
       >
         {leftOut && (

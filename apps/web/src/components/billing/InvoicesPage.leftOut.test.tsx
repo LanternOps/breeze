@@ -93,6 +93,38 @@ describe('InvoicesPage — work that the draft left out', () => {
     expect(screen.getByTestId('invoices-page')).toBeInTheDocument();
   });
 
+  it('a click beside the dialog does not close it, since the list exists only here', async () => {
+    await openAndAssemble();
+    await screen.findByTestId('invoices-left-out');
+    const beside = document.querySelector('.dialog-backdrop') as HTMLElement;
+    expect(beside).not.toBeNull();
+    fireEvent.click(beside);
+    expect(screen.getByTestId('invoices-left-out')).toBeInTheDocument();
+  });
+
+  it('lists the oldest day first, and entries without a day at the end', async () => {
+    const noDay = { ...MINE, timeEntryId: 'te-3', description: 'Phone call', day: undefined };
+    assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [noDay, THEIRS, MINE] } });
+    await openAndAssemble();
+    const list = await screen.findByTestId('invoices-left-out-missing-rate');
+    expect(within(list).getAllByRole('listitem').map((row) => row.getAttribute('data-testid')))
+      .toEqual(['te-1', 'te-2', 'te-3'].map((id) => `invoices-left-out-missing-rate-${id}`));
+  });
+
+  it.each([
+    ['the draft exists', () => json({ data: { ...DRAFT, missingRate: [], heldForHourBlock: { count: 2, hours: 1.5 } } })],
+    ['there is nothing else to invoice', () => json({ error: 'No work', code: 'NOTHING_TO_INVOICE', details: { heldForHourBlock: { count: 2, hours: 1.5 } } }, false, 409)],
+  ])('writes held hours the way numbers are written here: %s', async (_case, answer) => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    try {
+      assembleAnswer = async () => answer();
+      await openAndAssemble();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'warning', message: expect.stringContaining('1,5'),
+      })));
+    } finally { localStorage.removeItem('breeze.locale'); }
+  });
+
   it('moves the keyboard into the list, and back to "New invoice" when it closes', async () => {
     render(<InvoicesPage />);
     const opener = await screen.findByTestId('invoices-assemble-open');

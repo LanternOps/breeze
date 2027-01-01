@@ -446,7 +446,8 @@ export default function InvoiceSendComposer({
             <Trans
               i18nKey="invoiceActions.composer.connectPayments"
               t={t}
-              components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:text-foreground" /> }}
+              // A tab of its own: what is typed here is stored nowhere.
+              components={{ integrationsLink: <a href="/integrations#stripe" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground" /> }}
             />
           ) : t('invoiceActions.composer.connectPaymentsAsk')}
         </p>

@@ -108,6 +108,8 @@ describe('InvoiceSendComposer — what it says about paying online', () => {
     expect(note()).toHaveTextContent('view and download this invoice');
     expect(note()).not.toHaveTextContent('and pay this invoice');
     expect(screen.getByRole('link', { name: /Integrations/ })).toHaveAttribute('href', '/integrations#stripe');
+    // The recipients, the subject and the message typed here must still be there afterwards.
+    expect(screen.getByRole('link', { name: /Integrations/ })).toHaveAttribute('target', '_blank');
   });
 
   it('without the right to connect one, says who can and shows no link', () => {
