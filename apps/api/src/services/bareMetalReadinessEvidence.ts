@@ -9,6 +9,12 @@ import { db, withSystemDbAccessContext } from '../db';
 import { bareMetalRecoveries } from '../db/schema';
 import type { RecoveryRiskFactor } from '../routes/backup/types';
 
+/**
+ * A risk factor with the number of its `message` in a field of its own, so that the page can say the sentence in
+ * another language: how many, how many days, or how many minutes. Stored factors from before have none of them.
+ */
+export type NumberedRiskFactor = RecoveryRiskFactor & { count?: number; days?: number; minutes?: number };
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 export const BARE_METAL_EVIDENCE_WINDOW = 10;
@@ -41,7 +47,7 @@ export type BareMetalEvidenceSummary = {
   /** Slowest measured rebuild (restoring → validated) among recent successes, whole minutes; null with no measurement. */
   measuredRtoMinutes: number | null;
   lastSuccessAt: Date | null;
-  riskFactors: RecoveryRiskFactor[];
+  riskFactors: NumberedRiskFactor[];
 };
 
 /** Rebuild-host / DR runs are rehearsals; boot-media recoveries have neither. */
@@ -74,7 +80,7 @@ export function summarizeBareMetalEvidence(rows: BareMetalEvidenceRow[], now: nu
   const lastSuccess = successes[0];
   const lastSuccessAt = lastSuccess ? (lastSuccess.completedAt ?? lastSuccess.validatedAt ?? lastSuccess.createdAt) : null;
 
-  const riskFactors: RecoveryRiskFactor[] = [];
+  const riskFactors: NumberedRiskFactor[] = [];
   if (latestFailed) {
     riskFactors.push({
       code: 'bare_metal_recovery_failed',
@@ -86,13 +92,16 @@ export function summarizeBareMetalEvidence(rows: BareMetalEvidenceRow[], now: nu
       code: 'bare_metal_recovery_failed',
       severity: 'medium',
       message: `${failures.length} recent bare-metal rebuild(s) failed before the latest success.`,
+      count: failures.length,
     });
   }
   if (lastSuccessAt && (now - lastSuccessAt.getTime()) > BARE_METAL_STALE_DAYS * DAY_MS) {
+    const days = Math.floor((now - lastSuccessAt.getTime()) / DAY_MS);
     riskFactors.push({
       code: 'bare_metal_rehearsal_stale',
       severity: 'medium',
-      message: `The last successful bare-metal rebuild is ${Math.floor((now - lastSuccessAt.getTime()) / DAY_MS)} day(s) old.`,
+      message: `The last successful bare-metal rebuild is ${days} day(s) old.`,
+      days,
     });
   }
   if (measuredRtoMinutes !== null && measuredRtoMinutes > BARE_METAL_RTO_TARGET_MINUTES) {
@@ -100,6 +109,7 @@ export function summarizeBareMetalEvidence(rows: BareMetalEvidenceRow[], now: nu
       code: 'bare_metal_rto_above_target',
       severity: 'medium',
       message: `The slowest recent bare-metal rebuild took ${measuredRtoMinutes} minute(s).`,
+      minutes: measuredRtoMinutes,
     });
   }
 

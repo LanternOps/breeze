@@ -1,30 +1,42 @@
 import type { TFunction } from 'i18next';
-import { i18n } from '@/lib/i18n';
+import { formatNumber } from '@/lib/i18n/format';
 
-type RiskFactor = { code: string; severity: string; message?: string | null };
+/** `count`, `days`, `minutes`: the number in the sentence of the server. A factor that was stored before these were sent has none. */
+export type ReadinessRiskFactor = {
+  code: string; severity: string; message?: string | null; count?: number | null; days?: number | null; minutes?: number | null;
+};
+type Numbers = { count: number; value: string };
+type T = TFunction<'backup'>;
 
-/** The risks that `readinessCalculator.ts` and `bareMetalReadinessEvidence.ts` name. */
-const TEXT: ReadonlyMap<string, (t: TFunction<'backup'>, severity: string) => string> = new Map([
+/** The risks that `readinessCalculator.ts` and `bareMetalReadinessEvidence.ts` name without a number. */
+const PLAIN: ReadonlyMap<string, (t: T) => string> = new Map([
   ['no_verification_history', (t) => t('backup:backupVerificationTab.riskNoHistory')],
-  ['recent_verification_failure', (t) => t('backup:backupVerificationTab.riskRecentFailure')],
-  ['stale_verification', (t) => t('backup:backupVerificationTab.riskStale')],
-  ['rto_above_target', (t) => t('backup:backupVerificationTab.riskRtoAboveTarget')],
   ['restore_test_missing', (t) => t('backup:backupVerificationTab.riskRestoreTestMissing')],
   ['bare_metal_evidence_unavailable', (t) => t('backup:backupVerificationTab.riskBareMetalUnread')],
-  // One code for two cases: only a failure of the latest rebuild is severe.
-  ['bare_metal_recovery_failed', (t, severity) => (severity === 'high'
-    ? t('backup:backupVerificationTab.riskBareMetalLatestFailed')
-    : t('backup:backupVerificationTab.riskBareMetalEarlierFailed'))],
-  ['bare_metal_rehearsal_stale', (t) => t('backup:backupVerificationTab.riskBareMetalStale')],
-  ['bare_metal_rto_above_target', (t) => t('backup:backupVerificationTab.riskBareMetalRtoAboveTarget')],
+]);
+
+/** Those with one, and the field that holds it. */
+const NUMBERED: ReadonlyMap<string, readonly ['count' | 'days' | 'minutes', (t: T, numbers: Numbers) => string]> = new Map([
+  ['recent_verification_failure', ['count', (t, n) => t('backup:backupVerificationTab.riskRecentFailure', n)]],
+  ['stale_verification', ['days', (t, n) => t('backup:backupVerificationTab.riskStale', n)]],
+  ['rto_above_target', ['minutes', (t, n) => t('backup:backupVerificationTab.riskRtoAboveTarget', n)]],
+  ['bare_metal_recovery_failed', ['count', (t, n) => t('backup:backupVerificationTab.riskBareMetalEarlierFailed', n)]],
+  ['bare_metal_rehearsal_stale', ['days', (t, n) => t('backup:backupVerificationTab.riskBareMetalStale', n)]],
+  ['bare_metal_rto_above_target', ['minutes', (t, n) => t('backup:backupVerificationTab.riskBareMetalRtoAboveTarget', n)]],
 ]);
 
 /**
- * A risk in the language of the person. The sentence of the server is English and holds a number
- * that stands nowhere else: a person who reads English gets it, and everybody does for a code that is not known here.
+ * A risk in the language of the person, with its number. Where the number was not sent, and for a code that
+ * is not known here, everybody gets the sentence of the server: a text without the number would say less.
  */
-export function readinessRiskText({ code, severity, message }: RiskFactor, t: TFunction<'backup'>): string {
-  const sentence = message?.trim();
-  if (sentence && i18n.language.startsWith('en')) return sentence;
-  return TEXT.get(code)?.(t, severity) ?? (sentence || code.replace(/_/g, ' '));
+export function readinessRiskText(factor: ReadinessRiskFactor, t: T): string {
+  const { code, severity, message } = factor;
+  // One code for two cases: only a failure of the latest rebuild is severe, and that one has no number.
+  if (code === 'bare_metal_recovery_failed' && severity === 'high') return t('backup:backupVerificationTab.riskBareMetalLatestFailed');
+  const plain = PLAIN.get(code);
+  if (plain) return plain(t);
+  const numbered = NUMBERED.get(code);
+  const number = numbered && factor[numbered[0]];
+  if (numbered && typeof number === 'number') return numbered[1](t, { count: number, value: formatNumber(number) });
+  return message?.trim() || code.replace(/_/g, ' ');
 }

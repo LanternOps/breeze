@@ -11,7 +11,7 @@ import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { friendlyFetchError } from '../../lib/utils';
-import { readinessRiskText } from './readinessRiskText';
+import { readinessRiskText, type ReadinessRiskFactor } from './readinessRiskText';
 import { useTranslation } from 'react-i18next';
 import { ErrorState } from '../shared/states/ErrorState';
 import { showToast } from '../shared/Toast';
@@ -22,11 +22,7 @@ import { saidOnlyWhile, startedInOrg } from './orgOfAction';
 import { readWhileVisible, type ReadPace } from './readWhileVisible';
 import '../../lib/i18n';
 
-type RiskFactor = {
-  code: string;
-  severity: 'low' | 'medium' | 'high';
-  message: string;
-};
+type RiskFactor = ReadinessRiskFactor & { severity: 'low' | 'medium' | 'high' };
 
 type Readiness = {
   deviceId: string;
