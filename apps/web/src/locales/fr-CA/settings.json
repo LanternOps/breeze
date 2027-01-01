@@ -2680,7 +2680,7 @@
       "inviteResent": "Invitation renvoyée",
       "reactivated": "Utilisateur réactivé",
       "disabled": "Utilisateur désactivé",
-      "removed": "Utilisateur supprimé",
+      "removed": "Utilisateur retiré",
       "browserAccessGranted": "Accès par navigateur accordé",
       "resendEmailFailed": "Le courriel d’invitation n’a pas pu être envoyé.",
       "pendingInvitedPartly": "Invitations envoyées : {{sent}}. Courriel non envoyé : {{failed}}. Ignorées : {{skipped}}."

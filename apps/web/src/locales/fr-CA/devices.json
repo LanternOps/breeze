@@ -1077,7 +1077,7 @@
     "refresh": "Actualiser",
     "from": "De :",
     "notEnforced": "Non appliqué",
-    "usingBreezeDefaults": "— utilise Breeze Defaults",
+    "usingBreezeDefaults": "— utilise les valeurs par défaut de Breeze",
     "inheritanceChain": "Préséance",
     "priority": "Priorité",
     "level": "Niveau",
@@ -1593,7 +1593,7 @@
     "loadingGroupMembership": "Chargement des membres du groupe...",
     "failedToLoadGroupMembership": "Impossible de charger les membres du groupe",
     "failedToUpdateGroupMembership": "Impossible de mettre à jour les membres du groupe",
-    "loadingDeviceGroups": "Groupes d'appareils de chargement...",
+    "loadingDeviceGroups": "Chargement des groupes d'appareils...",
     "tryAgain": "Réessayer",
     "deviceGroups2": "Groupes d'appareils",
     "organizeDevicesIntoStaticAndDynamic": "Organisez les appareils en groupes statiques et dynamiques pour des actions ciblées.",
@@ -6114,7 +6114,7 @@
       "dismiss": "Ignorer",
       "remove": "Retirer",
       "keep": "Garder admis",
-      "undismiss": "Annuler le rejet",
+      "undismiss": "Ne plus ignorer",
       "notInState": "Cette décision ne s’applique pas à l’état de révision de l’appareil.",
       "confirmAdmitTitle_one": "Admettre {{count}} appareil dans {{group}} ?",
       "confirmAdmitTitle_other": "Admettre {{count}} appareils dans {{group}} ?",
@@ -6129,8 +6129,8 @@
       "outcome": {
         "admit_one": "{{count}} admis",
         "admit_other": "{{count}} admis",
-        "dismiss_one": "{{count}} rejeté",
-        "dismiss_other": "{{count}} rejetés",
+        "dismiss_one": "{{count}} ignoré",
+        "dismiss_other": "{{count}} ignorés",
         "remove_one": "{{count}} retiré",
         "remove_other": "{{count}} retirés",
         "keep_one": "{{count}} conservé",
@@ -6143,8 +6143,8 @@
         "noAccess_other": "{{count}} hors de votre accès",
         "notAdmitted_one": "{{count}} non admis",
         "notAdmitted_other": "{{count}} non admis",
-        "notDismissed_one": "{{count}} non rejeté",
-        "notDismissed_other": "{{count}} non rejetés"
+        "notDismissed_one": "{{count}} non ignoré",
+        "notDismissed_other": "{{count}} non ignorés"
       },
       "partial": "Certains appareils ont été traités avant l'échec : {{summary}}."
     },

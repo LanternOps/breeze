@@ -30,7 +30,7 @@
       "order": "Le premier jour est après le dernier. Choisissez un premier jour antérieur.",
       "tooLong": "Au plus {{days}} jours peuvent être affichés à la fois. Choisissez une période plus courte."
     },
-    "empty": "Aucune activité périphérique trouvée.",
+    "empty": "Aucune activité de périphérique trouvée.",
     "sortNotHere": "Les événements les plus récents viennent en premier. Cette liste ne peut pas encore être triée autrement.",
     "filterNotHere": "Cette liste ne peut être filtrée que par un type d’événement, un type de périphérique et une période à la fois.",
     "columns": {
@@ -60,7 +60,7 @@
     },
     "classes": {
       "storage": "Stockage",
-      "all_usb": "Tout en USB",
+      "all_usb": "Tous les périphériques USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
@@ -88,7 +88,7 @@
     "sortCut": "La liste ne contient pas toutes les politiques et ne peut donc pas être triée.",
     "search": "Rechercher des politiques par nom",
     "searchCut": "Rechercher parmi les politiques affichées ici",
-    "filterNotHere": "Cette liste ne peut être filtrée que par une classe d’appareil, une action et un état à la fois.",
+    "filterNotHere": "Cette liste ne peut être filtrée que par une classe de périphérique, une action et un état à la fois.",
     "viewOnly": "Lecture seule. Votre rôle permet de consulter cette politique, mais pas de la modifier.",
     "partnerWideOnly": "« {{policy}} » s’applique à toutes les organisations. Seule une personne qui gère les politiques de toutes les organisations peut la modifier.",
     "openFailed": "Impossible d’ouvrir la politique",
@@ -99,7 +99,7 @@
     },
     "partnerWideTitle": "Politique à l’échelle du partenaire — appliquée aux appareils de chaque organisation",
     "allOrgs": "À l’échelle du partenaire",
-    "classFilterLabel": "Classe d'appareil",
+    "classFilterLabel": "Classe de périphérique",
     "actionFilterLabel": "Type d'action",
     "statusFilterLabel": "État"
   },
@@ -133,10 +133,10 @@
     "targetMissing": "Choisissez au moins une cible. Sans cible, la politique ne s’applique à aucun appareil.",
     "targetLinkHint": "Si une politique de configuration utilise cette politique, c’est elle qui décide quels appareils la reçoivent, et non les cibles choisies ici. Le type de cible décide toujours quelle politique l’emporte lorsque plusieurs atteignent un appareil : les appareils, puis les groupes d’appareils, les sites et tous les appareils. Ce formulaire ne peut pas savoir si une politique de configuration l’utilise.",
     "targetReadOnlyHint": "Les cibles d’une politique pour toutes les organisations ne peuvent pas être modifiées ici. L’enregistrement les conserve.",
-    "deviceClass": "Classe d’appareils",
+    "deviceClass": "Classe de périphérique",
     "classes": {
       "storage": "Stockage",
-      "all_usb": "Tout en USB",
+      "all_usb": "Tous les périphériques USB",
       "bluetooth": "Bluetooth",
       "thunderbolt": "Thunderbolt"
     },
@@ -151,7 +151,7 @@
     "addException": "Ajouter une exception",
     "noExceptions": "Aucune exception configurée.",
     "exceptionNumber": "Exception {{number}}",
-    "removeException": "Supprimer l’exception {{number}}",
+    "removeException": "Retirer l’exception {{number}}",
     "exceptionBlank": "L’exception {{number}} doit avoir un fournisseur, un produit ou un numéro de série. Sans cela, elle ne correspond à rien.",
     "fromEvent": {
       "filled": "L’exception {{number}} a été remplie à partir de l’événement. Rien ne change avant l’enregistrement.",

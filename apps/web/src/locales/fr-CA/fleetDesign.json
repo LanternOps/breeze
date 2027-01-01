@@ -39,8 +39,8 @@
       "noDesignerAgent": "Aucun agent Fleet Designer n'existe encore pour le partenaire de cette organisation."
     },
     "fileAsDocument": "Classer comme document",
-    "fileAsDocumentSuccess": "Design classé dans la bibliothèque de documents.",
-    "fileAsDocumentError": "Impossible de classer le design comme document.",
+    "fileAsDocumentSuccess": "Conception classée dans la bibliothèque de documents.",
+    "fileAsDocumentError": "Impossible de classer la conception comme document.",
     "designerSetup": {
       "status": {
         "missing": "Aucun agent Fleet Designer n'existe encore.",
@@ -48,9 +48,9 @@
         "disabled": "L'agent Fleet Designer est désactivé au niveau du compte.",
         "killSwitchOff": "Les agents IA sont actuellement désactivés sur toute la plateforme."
       },
-      "enableHint": "Activez-le ici. Le designer ne fait que lire votre parc et rédiger un design ; il ne modifie jamais un appareil.",
+      "enableHint": "Activez-le ici. Le concepteur ne fait que lire votre parc et rédiger une conception ; il ne modifie jamais un appareil.",
       "askPartnerAdmin": "Demandez à un administrateur partenaire d'activer l'agent Fleet Designer dans Paramètres → Agents IA.",
-      "killSwitchHint": "C'est un réglage de la plateforme ; rien sur cette page ne peut le changer.",
+      "killSwitchHint": "C'est un paramètre de la plateforme ; rien sur cette page ne peut le changer.",
       "enableButton": "Activer Fleet Designer",
       "enableSuccess": "Fleet Designer activé.",
       "enableError": "Impossible d'activer Fleet Designer.",
@@ -58,9 +58,9 @@
         "partnerScopeRequired": "Seul un administrateur partenaire peut activer l'agent Fleet Designer.",
         "partnerAdminRequired": "Seul un administrateur partenaire peut activer l'agent Fleet Designer.",
         "killSwitchOff": "Les agents IA sont actuellement désactivés sur toute la plateforme.",
-        "agentKindExists": "Un agent designer existe déjà. Actualisez la page et réessayez.",
-        "actPrerequisitesNotMet": "L'agent designer a besoin d'un destinataire avant de pouvoir s'exécuter. Ajoutez-en un dans Paramètres → Agents IA.",
-        "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du designer. Ajoutez-en un dans Paramètres → Agents IA."
+        "agentKindExists": "Un agent concepteur existe déjà. Actualisez la page et réessayez.",
+        "actPrerequisitesNotMet": "L'agent concepteur a besoin d'un destinataire avant de pouvoir s'exécuter. Ajoutez-en un dans Paramètres → Agents IA.",
+        "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du concepteur. Ajoutez-en un dans Paramètres → Agents IA."
       }
     },
     "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc.",
@@ -182,7 +182,7 @@
     "needsScriptsWrite": "l'autorisation d'écriture Scripts est requise"
   },
   "drift": {
-    "banner": "Dérive depuis le design appliqué le {{date}} : {{missing}} manquants, {{extra}} en trop, {{changed}} modifiés.",
+    "banner": "Dérive depuis la conception appliquée le {{date}} : {{missing}} manquants, {{extra}} en trop, {{changed}} modifiés.",
     "deviceCount_one": "{{count}} appareil",
     "deviceCount_other": "{{count}} appareils",
     "rows": {

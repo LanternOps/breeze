@@ -65,7 +65,7 @@
   "reloadLayout": "Abandonner l'aperçu et recharger la disposition partagée",
   "layout_fallback": "L'organisation automatique a atteint sa limite. Les nœuds restants utilisent une grille locale ; les positions enregistrées sont conservées.",
   "pinned_overlap": "Des appareils épinglés se chevauchent. Désépinglez-les et réorganisez pour séparer leurs étiquettes.",
-  "empty": "Aucune topologie n'est encore disponible. Ajoutez un agent, un profil de détection ou un réseau manuel pour ce site.",
+  "empty": "Aucune topologie n'est encore disponible. Ajoutez un agent, un profil de découverte ou un réseau manuel pour ce site.",
   "legend": "Les cartes regroupent les appareils qui signalent le même réseau · Plein : physique · Tirets : logique · Pointillés : déduit, non vérifié ou schématique. Un état de santé inconnu n'est pas une vérification réussie.",
   "legendToggle": "Légende",
   "maximizeMap": "Agrandir la carte",
@@ -91,7 +91,7 @@
   "noIcmpResponse": "Aucune réponse ICMP",
   "diagnosticReasons": {
     "subject_not_observed": "Cet appareil ou cette connexion n'a pas été observé sur le réseau et ne peut pas encore être diagnostiqué.",
-    "no_eligible_collector": "Aucun agent n'est éligible pour exécuter cette vérification sur ce site.",
+    "no_eligible_collector": "Aucun agent n'est admissible pour exécuter cette vérification sur ce site.",
     "collector_not_eligible": "L'agent sélectionné ne peut pas exécuter cette vérification.",
     "collector_selection_required": "Choisissez un agent pour exécuter cette vérification.",
     "diagnostic_not_plannable": "Cette vérification ne peut pas être planifiée pour l'élément sélectionné.",
@@ -145,7 +145,7 @@
   "organization": "Modèle de l'organisation",
   "inheritWithoutTemplate": "Aucun modèle épinglé — hériter du repli",
   "moreVersions": "Charger plus de versions publiées",
-  "siteOverrides": "Substitutions du site",
+  "siteOverrides": "Dérogations du site",
   "passiveInterval": "Intervalle de collecte passive (secondes)",
   "outboundEnabled": "Autoriser les vérifications sur des cibles sortantes explicitement configurées",
   "explicitTargets": "Cibles de diagnostic explicites",
@@ -155,7 +155,7 @@
   "addTargetDraft": "Ajouter au brouillon",
   "unsavedConfiguration": "Le brouillon de configuration comporte des modifications non enregistrées.",
   "configurationConflict": "La configuration a changé ailleurs. Votre brouillon est conservé ; comparez-le à la révision actuelle avant de réessayer.",
-  "saveConfiguration": "Enregistrer les substitutions du site",
+  "saveConfiguration": "Enregistrer les dérogations du site",
   "targetFields": {
     "key": "Clé de cible stable",
     "hostname": "Nom d'hôte",
@@ -183,14 +183,14 @@
     },
     "unavailable": {
       "title": "Topologie indisponible",
-      "body": "La vue topologie ne peut pas être affichée pour ce site pour le moment. Réessayez plus tard ou contactez le support si le problème persiste.",
+      "body": "La vue topologie ne peut pas être affichée pour ce site pour le moment. Réessayez plus tard ou contactez le soutien si le problème persiste.",
       "details": "Détails techniques"
     }
   },
   "physicalView": {
     "meaning": {
       "physical_link": "Connexion physique",
-      "attachment": "Association",
+      "attachment": "Rattachement",
       "network_member": "Appartenance au réseau",
       "default_route": "Route par défaut",
       "egress_path": "Chemin de sortie"
@@ -450,8 +450,8 @@
       "chooseCollector": "Choisir un collecteur",
       "noCollector": "Aucun agent de ce site ne peut interroger cet appareil.",
       "credential": "Identifiants SNMP",
-      "chooseCredential": "Choisir un profil de détection",
-      "noCredential": "Aucun profil de détection activé de ce site ne possède d'identifiants SNMP.",
+      "chooseCredential": "Choisir un profil de découverte",
+      "noCredential": "Aucun profil de découverte activé de ce site ne possède d'identifiants SNMP.",
       "interval": "Intervalle",
       "ttl": "Expire après",
       "days": "{{count}} jours",
@@ -482,12 +482,12 @@
       "notReached": "Destination non atteinte",
       "hop": "Saut {{ttl}}",
       "unknownHop": "Inconnu (aucune réponse)",
-      "unreachable": "Inaccessible signalé par {{address}}",
+      "unreachable": "Inaccessibilité signalée par {{address}}",
       "unsupported": "Non pris en charge par l'origine",
       "alternatives": "Plusieurs répondants",
       "omitted": "{{count}} sauts omis",
       "truncated": "Le résultat a été tronqué",
-      "routeChanged": "L'itinéraire a changé pendant le tracé"
+      "routeChanged": "L'itinéraire a changé pendant la trace"
     },
     "impact": {
       "heading": "Impact possible",
@@ -497,14 +497,14 @@
       "noMeasured": "Aucun échec mesuré récent au cours des {{minutes}} dernières minutes.",
       "hypothetical": "Rien n'est mesuré comme étant en échec ici; il s'agit d'une analyse hypothétique.",
       "potential": "Possiblement affecté",
-      "noPotential": "Rien n'est connu pour en dépendre.",
+      "noPotential": "Aucune dépendance connue.",
       "hops": "à {{count}} sauts",
       "basis": {
         "dependency_path": "En dépend par une connexion connue",
         "group_membership": "Membre d'un groupe affecté (possible seulement)"
       },
       "pathReason": {
-        "alternative_path_unverified": "Un autre chemin existe; s'il achemine du trafic n'est pas vérifié",
+        "alternative_path_unverified": "Un autre chemin existe, mais rien ne confirme qu'il achemine du trafic",
         "no_known_alternative_path": "Aucun autre chemin n'est connu",
         "group_member_possible": "L'appartenance à un groupe ne prouve pas une dépendance câblée"
       },
@@ -543,7 +543,7 @@
         "configuration_change": "Configuration modifiée"
       },
       "categories": {
-        "attachment": "Association",
+        "attachment": "Rattachement",
         "physical_link": "Connexion physique",
         "route": "Routage",
         "membership": "Appartenance",
@@ -590,7 +590,7 @@
     },
     "citation": {
       "label": "Preuve {{n}}",
-      "expired": "Détail plus disponible",
+      "expired": "Ce détail n'est plus disponible",
       "observed": "observé {{time}}",
       "notObserved": "aucune heure d'observation",
       "resource": {
@@ -639,7 +639,7 @@
     "os": "Système d'exploitation",
     "gateway": "Passerelle",
     "networks": "Réseau",
-    "lastSeen": "vu pour la dernière fois {{when}}",
+    "lastSeen": "dernière activité : {{when}}",
     "presence": {
       "agent": {
         "online": "Agent en ligne",
@@ -647,8 +647,8 @@
         "unknown": "État de l'agent inconnu"
       },
       "scan": {
-        "online": "A répondu à la dernière analyse de détection",
-        "offline": "N'a pas répondu à la dernière analyse de détection",
+        "online": "A répondu à la dernière analyse de découverte",
+        "offline": "N'a pas répondu à la dernière analyse de découverte",
         "unknown": "Non analysé"
       }
     },

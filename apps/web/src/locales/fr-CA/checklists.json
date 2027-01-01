@@ -7,8 +7,8 @@
     "add": "Ajouter",
     "internalOnly": "Interne — jamais visible du client",
     "detailPlaceholder": "Note facultative pour cette étape",
-    "start": "Ajouter une liste de contrôle",
-    "createTemplate": "Créer un modèle de liste de contrôle pour réutiliser des étapes"
+    "start": "Ajouter une liste de vérification",
+    "createTemplate": "Créer un modèle de liste de vérification pour réutiliser des étapes"
   },
   "actions": {
     "moveUp": "Monter",

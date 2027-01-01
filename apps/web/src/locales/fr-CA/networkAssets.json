@@ -15,7 +15,7 @@
     "collection": "Collecte",
     "reachability": "Joignabilité",
     "snmp": "SNMP",
-    "checks": "Contrôles réseau",
+    "checks": "Vérifications réseau",
     "lastSeen": "Dernière activité",
     "linkedDevice": "Appareil associé",
     "profile": "Profil",
@@ -31,7 +31,7 @@
     "nameInOrg": "{{name}}, {{organization}}",
     "neverSeen": "Jamais vu. Ajouté : {{when}}",
     "never": "Jamais",
-    "checksOf": "{{active}} sur {{total}} actifs",
+    "checksOf": "{{active}} sur {{total}} actives",
     "snmpLine": "SNMP {{version}}, toutes les {{interval}}",
     "lastPoll": "Dernière interrogation : {{when}}",
     "historyMissing": "L’historique des consommables est trop long pour être lu : aucune date d’épuisement n’est connue",
@@ -44,8 +44,8 @@
     "unverified": "Non vérifié",
     "sources": {
       "network_check": "vérification réseau",
-      "probe": "vérifier maintenant",
-      "scan": "balayage",
+      "probe": "vérification immédiate",
+      "scan": "analyse",
       "unifi": "contrôleur UniFi",
       "snmp": "interrogation SNMP"
     }
@@ -74,7 +74,7 @@
     "category": "Actifs réseau",
     "network": "Réseau",
     "noAddress": "Sans adresse",
-    "outside": "En dehors des réseaux balayés",
+    "outside": "En dehors des réseaux analysés",
     "linked": "Associé à un appareil",
     "unknownProfile": "Profil inconnu",
     "networkOfOrg": "{{range}}, {{organization}}",
@@ -119,7 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Choisissez une organisation pour voir cet onglet",
     "chooseOrgToAdd": "Choisissez une organisation pour ajouter un actif réseau",
-    "chooseOrgToScan": "Choisissez une organisation pour lancer un balayage",
+    "chooseOrgToScan": "Choisissez une organisation pour lancer une analyse",
     "chooseOrgForUse": "Choisissez une organisation pour le voir",
     "useUnknown": "Choisissez une organisation pour voir qui utilise ce modèle avant de le supprimer",
     "monitored": "Surveillés",

@@ -129,7 +129,7 @@
     "bindingSource": {
       "directory_sync": "Synchronisation du répertoire",
       "technician_attested": "Lié par un technicien",
-      "observed_login": "Ouverture de session observée"
+      "observed_login": "Connexion observée"
     },
     "revoked": "Révoqué",
     "unbind": "Dissocier",
@@ -138,12 +138,12 @@
     "searchPlaceholder": "Nom ou courriel",
     "search": "Rechercher",
     "directoryUnavailable": "Le répertoire n’est pas offert pour cette organisation.",
-    "directorySearchFailed": "La recherche dans l’annuaire a échoué. Réessayez.",
+    "directorySearchFailed": "La recherche dans le répertoire a échoué. Réessayez.",
     "directoryTruncated": "Seuls les premiers résultats sont affichés. Précisez la recherche.",
     "noDirectoryResults": "Aucun compte correspondant.",
     "linkUser": "Lier",
     "syncTitle": "Synchroniser les comptes liés",
-    "syncHelp": "Relit le répertoire et supprime les liens vers des comptes qui n’existent plus.",
+    "syncHelp": "Relit le répertoire et retire les liens vers des comptes qui n’existent plus.",
     "sync": "Synchroniser maintenant",
     "destinations": "Coordonnées utilisées pour les liens",
     "noDestinations": "Aucune coordonnée au dossier.",
@@ -161,7 +161,7 @@
   "policy": {
     "title": "Politique de vérification de l’appelant",
     "partnerHelp": "Base de référence pour toutes les organisations. Les organisations ne peuvent que la renforcer.",
-    "orgHelp": "Remplacement pour cette organisation. Vous ne pouvez que renforcer la base de référence du partenaire.",
+    "orgHelp": "Dérogation pour cette organisation. Vous ne pouvez que renforcer la base de référence du partenaire.",
     "allOrgs": "Toutes les organisations",
     "inherited": "Hérité : {{value}}",
     "inherit": "Hériter",
@@ -245,7 +245,7 @@
     "administrative_disabled": "L’approbation administrative est désactivée.",
     "destination_changed": "La coordonnée a changé. Examinez-la, puis réessayez.",
     "device_required": "Choisissez d’abord un poste et un utilisateur.",
-    "invalid_reason": "Le motif doit contenir au moins 20 caractères.",
+    "invalid_reason": "La raison doit contenir au moins 20 caractères.",
     "stepup_invalidated": "L’approbation n’est plus valide. Recommencez.",
     "subject_unmatched": "Le compte n’est pas lié à un contact connu.",
     "target_rebound": "Le lien du compte a changé. Recommencez.",

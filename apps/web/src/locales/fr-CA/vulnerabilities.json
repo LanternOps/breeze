@@ -22,18 +22,18 @@
   },
   "cveDrawer": {
     "errors": {
-      "load": "Impossible de charger CVE",
+      "load": "Impossible de charger la CVE",
       "reopen": "Impossible de rouvrir le constat",
-      "scheduleRemediation": "Impossible de programmer une remédiation",
+      "scheduleRemediation": "Impossible de planifier la correction",
       "acceptRisk": "Impossible d’accepter le risque",
-      "mitigate": "Impossible de compenser",
+      "mitigate": "Impossible d’atténuer le constat",
       "createTicket": "Impossible de créer un billet"
     },
     "meta": {
       "cvss": "CVSS {{version}}",
       "vector": "Vecteur",
       "epss": "EPSS",
-      "knownExploited": "Exploités connus",
+      "knownExploited": "Exploitation connue",
       "published": "Publié",
       "modified": "Modifié"
     },
@@ -66,11 +66,11 @@
       "createTicket": "Créer un billet"
     },
     "ticket": {
-      "defaultTitle": "Remédier {{cveId}}"
+      "defaultTitle": "Corriger {{cveId}}"
     }
   },
   "findingStatus": {
-    "acceptedUntil": "Accepté jusqu’à {{date}}",
+    "acceptedUntil": "Accepté jusqu’au {{date}}",
     "status": {
       "open": "Ouvert",
       "accepted": "Accepté",
@@ -110,7 +110,7 @@
       "queue_failed": "échec de la mise en file de l’installation",
       "tenant_inactive": "organisation ou partenaire inactif",
       "restore_point_policy_failed": "impossible de déterminer la politique de points de restauration du système",
-      "held_version": "version retenue",
+      "held_version": "version mise en attente",
       "ticket_create_failed": "échec de la création du billet",
       "unknown": "inconnu"
     }
@@ -133,9 +133,9 @@
     "errors": {
       "load": "Impossible de charger le groupe logiciel",
       "reopen": "Impossible de rouvrir le constat",
-      "scheduleRemediation": "Impossible de programmer une remédiation",
+      "scheduleRemediation": "Impossible de planifier la correction",
       "acceptRisk": "Impossible d’accepter le risque",
-      "mitigate": "Impossible de compenser",
+      "mitigate": "Impossible d’atténuer le constat",
       "createTicket": "Impossible de créer un billet"
     },
     "summary": {
@@ -146,7 +146,7 @@
       "view": "Voir le billet"
     },
     "sections": {
-      "cves": "CVEs ({{count}})",
+      "cves": "CVE ({{count}})",
       "devicesHeading": "Appareils ({{count}})",
       "versions": "Versions installées"
     },
@@ -179,16 +179,16 @@
       "createTicket": "Créer un billet"
     },
     "ticket": {
-      "defaultTitle": "Remédier {{name}}"
+      "defaultTitle": "Corriger {{name}}"
     },
     "headline": {
       "needUpdating_one": "{{count}} appareil doit être mis à jour",
       "needUpdating_other": "{{count}} appareils doivent être mis à jour",
       "nothingOpen": "Aucun appareil n’a de constat ouvert",
       "scope_one": "{{count}} CVE sur {{devices}} appareils",
-      "scope_other": "{{count}} CVEs sur {{devices}} appareils",
+      "scope_other": "{{count}} CVE sur {{devices}} appareils",
       "scopeSingleDevice_one": "{{count}} CVE sur 1 appareil",
-      "scopeSingleDevice_other": "{{count}} CVEs sur 1 appareil"
+      "scopeSingleDevice_other": "{{count}} CVE sur 1 appareil"
     },
     "versions": {
       "deviceCount_one": "{{count}} appareil",
@@ -196,7 +196,7 @@
     },
     "device": {
       "openOf_one": "{{open}} ouvert sur {{count}} CVE",
-      "openOf_other": "{{open}} ouverts sur {{count}} CVEs",
+      "openOf_other": "{{open}} ouverts sur {{count}} CVE",
       "accepted": "{{count}} acceptés",
       "mitigated": "{{count}} atténués",
       "patched": "{{count}} corrigés",
@@ -211,7 +211,7 @@
   },
   "softwareGroupTable": {
     "errors": {
-      "load": "Impossible de charger des groupes logiciels"
+      "load": "Impossible de charger les groupes logiciels"
     },
     "table": {
       "software": "Logiciels",
@@ -240,7 +240,7 @@
     "devices_one": "{{count}} appareil",
     "devices_other": "{{count}} appareils",
     "cves_one": "{{count}} CVE",
-    "cves_other": "{{count}} CVEs"
+    "cves_other": "{{count}} CVE"
   },
   "vulnBulkActionModal": {
     "headings": {
@@ -260,7 +260,7 @@
       "findings_other": "{{count}} constats"
     },
     "selection": {
-      "more": "et {{count}} encore"
+      "more": "et {{count}} de plus"
     },
     "consequence": {
       "remediate": "Installe le correctif approuvé pour chaque CVE sur {{deviceText}} ({{findingText}}). Les constats sans correctif approuvé applicable sont ignorés.",
@@ -286,14 +286,14 @@
     },
     "clean": {
       "title": "Aucune vulnérabilité ouverte dans votre parc",
-      "description": "Tous les constats détectés ont été corrigés, atténués ou acceptés. Les nouveaux constats apparaîtront ici à mesure de l’exécution des analyses.",
+      "description": "Tous les constats détectés ont été corrigés, atténués ou acceptés. Les nouveaux constats apparaîtront ici au fil des analyses.",
       "lastDetected": "Dernier constat détecté le {{date}}"
     },
     "unscanned": {
       "title": "Aucun constat de vulnérabilité pour le moment",
-      "description": "Breeze vérifie l’inventaire logiciel et OS de chaque appareil par rapport aux CVE connus et met en file tout ce qui nécessite des correctifs, des mitigations ou une acceptation de risque ici.",
-      "setupHint": "Le balayage est désactivé par défaut — activez-la dans l’onglet Vulnérabilité d’une politique de configuration.",
-      "setupAction": "Configurez l’analyse des vulnérabilités"
+      "description": "Breeze compare l’inventaire des logiciels et du système d’exploitation de chaque appareil aux CVE connues et met ici en file d’attente tout ce qui nécessite un correctif, une atténuation ou une acceptation du risque.",
+      "setupHint": "L’analyse est désactivée par défaut — activez-la dans l’onglet Vulnérabilité d’une politique de configuration.",
+      "setupAction": "Configurer l’analyse des vulnérabilités"
     },
     "unknown": {
       "message": "Aucune vulnérabilité à montrer."
@@ -323,7 +323,7 @@
       "clearAria_one": "Effacer le filtre d’expiration dans {{count}} jour",
       "clearAria_other": "Effacer le filtre d’expiration dans {{count}} jours",
       "label": "Expirant dans les {{count}} jours",
-      "label_one": "Expirant dans les {{count}} jours",
+      "label_one": "Expirant d’ici {{count}} jour",
       "label_other": "Expirant dans les {{count}} jours"
     }
   },
@@ -339,9 +339,9 @@
       "loadFailed": "Impossible de charger les totaux des vulnérabilités.",
       "kev": {
         "label": "Exposition aux KEV",
-        "detail": "{{count}} CVE connus et exploités · {{deviceText}}",
+        "detail": "{{count}} CVE connues comme exploitées · {{deviceText}}",
         "detail_one": "{{count}} CVE connue comme exploitée · {{deviceText}}",
-        "detail_other": "{{count}} CVE connus et exploités · {{deviceText}}",
+        "detail_other": "{{count}} CVE connues comme exploitées · {{deviceText}}",
         "devices": "{{count}} appareils",
         "devices_one": "{{count}} appareil",
         "devices_other": "{{count}} appareils"
@@ -378,7 +378,7 @@
       "patch": "Correctif",
       "affectedDevices": "Appareils affectés",
       "kev": "KEV",
-      "knownExploited": "Exploités connus"
+      "knownExploited": "Exploitation connue"
     },
     "help": {
       "cvssAria": "À propos du score CVSS",

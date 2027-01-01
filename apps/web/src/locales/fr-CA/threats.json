@@ -17,7 +17,7 @@
     "remove": "Suppression envoyée",
     "restore": "Restauration envoyée",
     "kill": "Arrêt envoyé",
-    "rollback": "Retour arrière envoyé",
+    "rollback": "Retour en arrière envoyé",
     "create_incident": "Incident en cours de création"
   },
   "disconnected": "Déconnectée",

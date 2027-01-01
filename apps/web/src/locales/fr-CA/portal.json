@@ -2,7 +2,7 @@
   "assetCheckout": {
     "expectedReturnDate": "Date de retour prévue",
     "notes": "Notes (facultatives)",
-    "notesPlaceholder": "Ajoutez tous les détails de la collecte ou de la livraison",
+    "notesPlaceholder": "Ajoutez des détails sur la collecte ou la livraison",
     "requesting": "Demande d’emprunt : {{assetName}}",
     "submit": "Demander l’emprunt",
     "submitting": "Envoi de la demande...",
@@ -29,7 +29,7 @@
     "title": "Mes appareils"
   },
   "deviceStatus": {
-    "lastSeen": "Vu pour la dernière fois {{lastSeen}}",
+    "lastSeen": "Dernière activité : {{lastSeen}}",
     "status": {
       "maintenance": "Maintenance",
       "offline": "hors ligne",

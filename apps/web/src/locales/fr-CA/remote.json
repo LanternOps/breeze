@@ -21,13 +21,13 @@
   },
   "connectDesktopButton": {
     "connectDesktop": "Se connecter au bureau",
-    "connecting": "En connexion...",
+    "connecting": "Connexion en cours...",
     "creatingSession": "Création de la session...",
     "denied": {
       "description": "L’utilisateur a refusé la connexion à distance.",
       "title": "Connexion refusée"
     },
-    "desktopUnavailable": "Ordinateur de bureau indisponible",
+    "desktopUnavailable": "Bureau indisponible",
     "dismiss": "Fermer",
     "downloadFor": "Télécharger pour {{platform}}",
     "ending": {
@@ -54,11 +54,11 @@
     },
     "fallback": {
       "openInBrowser": "Ouvrir dans le navigateur",
-      "linuxLimitation": "Le visualiseur Linux ne peut pas encore ouvrir un bureau à distance sur un appareil dont l'agent s'exécute comme service, ce qui inclut tous les appareils Windows.",
+      "linuxLimitation": "La visionneuse Linux ne peut pas encore ouvrir un bureau à distance sur un appareil dont l'agent s'exécute comme service, ce qui inclut tous les appareils Windows.",
       "linuxFirstRun": "Sous Linux, rendez le fichier téléchargé exécutable (chmod +x) et lancez-le une fois. Cela enregistre la visionneuse ; les sessions s'ouvriront ensuite automatiquement.",
       "linuxFuse": "S'il se ferme sans ouvrir de fenêtre, il lui faut FUSE 2 : installez libfuse2t64 (Debian 13 / Ubuntu 24.04+) ou libfuse2 sur les versions antérieures, ou lancez-le avec --appimage-extract-and-run.",
       "title": "La visionneuse ne s'est pas ouverte ?",
-      "viewerDescription": "Si la visionneuse s'est ouverte, vous pouvez ignorer ce message. Sinon, téléchargez-la ci-dessous.",
+      "viewerDescription": "Si la visionneuse s'est ouverte, vous pouvez fermer ce message. Sinon, téléchargez-la ci-dessous.",
       "vncDescription": "Ouvrez plutôt la session VNC dans votre navigateur."
     },
     "launcherSkip": {
@@ -68,7 +68,7 @@
       "providerDisabled": "L’outil distant configuré par le partenaire pour cet appareil est actuellement désactivé. Retour au bureau à distance intégré."
     },
     "launching": "Lancement...",
-    "launchingViewer": "Lancement du visionnement...",
+    "launchingViewer": "Lancement de la visionneuse...",
     "loginWindow": {
       "connectVnc": "Se connecter avec le relais VNC",
       "description": "macOS bloque la saisie clavier et souris à distance dans la fenêtre de connexion : le Bureau à distance n’a donc pas été lancé.",
@@ -89,7 +89,7 @@
         "epoch_baseline_missing": "Vos autorisations n'ont pas pu être vérifiées. Essayez de vous reconnecter.",
         "permissions_changed": "Vos autorisations ont changé depuis le début de cette session. Reconnectez-vous pour continuer avec votre accès actuel.",
         "membership_removed": "Vous n'avez plus accès à cette organisation ou à cet appareil.",
-        "site_scope_lost": "Cet appareil se trouve en dehors de votre périmètre de site assigné.",
+        "site_scope_lost": "Cet appareil se trouve en dehors de la portée de sites qui vous est attribuée.",
         "mfa_required": "L'authentification multifacteur est désormais exigée pour l'accès au bureau à distance.",
         "hard_deadline": "Cette session a atteint sa durée maximale autorisée.",
         "default": "La session a été terminée par une politique de sécurité. Reconnectez-vous pour réessayer."
@@ -100,11 +100,11 @@
       "title": "Le Bureau à distance n’a pas pu démarrer"
     },
     "unavailable": {
-      "default": "Le mode de bureau n’est pas disponible sur cet appareil",
+      "default": "Le bureau à distance n’est pas disponible sur cet appareil",
       "headless": "Cet appareil n’a pas d’affichage — le bureau à distance n’est pas disponible",
       "helperNotConnected": "L’assistant de bureau macOS n’est pas encore connecté. Activez le relais VNC pour vous connecter au moyen du partage d’écran macOS.",
       "manualInstall": "Le bureau de la fenêtre de connexion n’est pris en charge que pour les installations gérées",
-      "missingEntitlement": "Le bureau de la fenêtre de connexion est bloqué jusqu’à ce que le droit requis Apple soit approuvé",
+      "missingEntitlement": "Le bureau de la fenêtre de connexion est bloqué jusqu’à ce que le droit Apple requis soit approuvé",
       "missingPermission": "Les autorisations macOS requises pour l’accès au bureau sans surveillance sont toujours manquantes",
       "noDisplaySession": "Aucune session graphique active — ouvrez d’abord une session de bureau à la console de l’appareil",
       "remoteAccessPermission": "Le bureau à distance requiert l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
@@ -163,17 +163,17 @@
     "auto": "Auto",
     "categories": "Catégories",
     "clearAll": "Tout effacer",
-    "copyMessage": "Copie du message",
+    "copyMessage": "Copier le message",
     "dateRange": "Plage de dates",
     "detailsTitle": "Détails de l’événement",
     "eventCount": "Nombre d’événements",
     "eventIdPlaceholder": "p. ex., 7036",
     "eventLogs": "Journaux d’événements",
-    "eventsTitle": "{{name}} Événements",
+    "eventsTitle": "Événements {{name}}",
     "fields": {
       "category": "Catégorie",
       "computer": "Ordinateur",
-      "dateTime": "Date Heure",
+      "dateTime": "Date et heure",
       "details": "Détails",
       "eventId": "Identifiant de l’événement",
       "keywords": "Mots-clés",
@@ -184,7 +184,7 @@
       "rawXml": "XML brut",
       "source": "Source",
       "taskCategory": "Catégorie de tâche",
-      "threadId": "Identifiant de fil"
+      "threadId": "ID du fil d’exécution"
     },
     "filters": "Filtres",
     "levels": {
@@ -195,20 +195,20 @@
       "verbose": "Détaillé",
       "warning": "Avertissement"
     },
-    "logTitle": "{{name}} Journal",
-    "lookupEventId": "Identifiant d’événement de recherche",
+    "logTitle": "Journal {{name}}",
+    "lookupEventId": "Rechercher l’ID d’événement",
     "noEvents": "Aucun journal d'événements disponible.",
     "noHandler": "Aucun journal d'événements disponible. Connectez un gestionnaire de requêtes pour récupérer les événements de cet appareil.",
     "noMatches": "Aucun événement trouvé. Essayez de modifier vos filtres.",
     "page": "Page {{current}} de {{total}}",
     "ranges": {
-      "allTime": "Tous les temps",
-      "last24Hours": "Dernières 24 heures",
+      "allTime": "Depuis le début",
+      "last24Hours": "24 dernières heures",
       "last30Days": "30 derniers jours",
-      "last7Days": "Derniers 7 jours",
+      "last7Days": "7 derniers jours",
       "lastHour": "Dernière heure"
     },
-    "recordId": "Enregistrement ID : {{id}}",
+    "recordId": "ID de l’enregistrement : {{id}}",
     "searchPlaceholder": "Rechercher des événements...",
     "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
     "time": {
@@ -250,7 +250,7 @@
     "clear": "Effacer",
     "empty": "Vide",
     "hideActivity": "Masquer l’activité",
-    "operationFailed": "Opération Échec",
+    "operationFailed": "L’opération a échoué",
     "results": {
       "failed": "Échec",
       "success": "Succès",
@@ -267,12 +267,12 @@
     "unverifiedHint": "L'appareil n'a pas répondu à temps — actualisez pour vérifier"
   },
   "fileManager": {
-    "absolutePathHint": "Saisir le chemin absolu du dossier",
+    "absolutePathHint": "Saisissez le chemin absolu du dossier",
     "activeCount": "{{count}} actif",
     "activity": "Activité",
     "cancelled": "Annulé",
-    "cancelledUploadNote": "L’envoi s’est arrêté dans ce navigateur. Si la commande d’écriture a déjà atteint le périphérique, le fichier peut toujours y être enregistré.",
-    "copyTo": "Copier pour",
+    "cancelledUploadNote": "Le téléversement s’est arrêté dans ce navigateur. Si la commande d’écriture a déjà atteint l’appareil, le fichier peut toujours y être enregistré.",
+    "copyTo": "Copier vers",
     "disk": {
       "title": "Nettoyage du disque",
       "openTab": "Ouvrir le nettoyage du disque",
@@ -302,7 +302,7 @@
       "uploadUnknown": "On ne sait pas si le fichier a été écrit, et il peut encore l'être. Vérifiez le dossier avant de réessayer."
     },
     "folderPath": "Chemin du dossier",
-    "freeOf": "{{free}} libre de {{total}}",
+    "freeOf": "{{free}} libres sur {{total}}",
     "goUp": "Remonter",
     "home": "Accueil",
     "modified": "Modifié",
@@ -332,7 +332,7 @@
       "linksLeftOut": "Les liens ne sont pas copiés. Omis : {{links}}."
     },
     "truncated_one": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Un fichier absent ici peut quand même exister.",
-    "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut quand même exister.",
+    "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre particulier. Un fichier absent ici peut quand même exister.",
     "selectAll": "Tout sélectionner",
     "selectItem": "Sélectionner {{name}}"
   },
@@ -357,23 +357,23 @@
       "parentPid": "PID parent",
       "priority": "Priorité",
       "startTime": "Heure de début",
-      "threads": "Fils de filage"
+      "threads": "Fils d’exécution"
     },
     "errors": {
       "handlerNotConfigured": "Le gestionnaire d'arrêt de processus n'est pas configuré",
       "killFailed": "Échec de l'arrêt du processus"
     },
-    "killConfirm": "Kill Confirmer",
+    "killConfirm": "Confirmer l’arrêt",
     "killProcess": "Arrêter le processus",
-    "killing": "Tuer",
-    "loadingDetails": "Détails de chargement",
+    "killing": "Arrêt en cours...",
+    "loadingDetails": "Chargement des détails",
     "noData": "Aucune donnée",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucun résultat",
     "processMemory": "Mémoire de processus",
     "processes": "Processus",
     "searchPlaceholder": "Rechercher par nom ou PID...",
     "showing": "Affichage de {{shown}} processus sur {{total}}",
-    "title": "Responsable de processus",
+    "title": "Gestionnaire de processus",
     "totalCpu": "CPU total",
     "pid": "PID",
     "cpu": "CPU",
@@ -389,7 +389,7 @@
       "closeFailed": "Impossible de fermer le tunnel",
       "invalidProxyUrl": "Le serveur a renvoyé une adresse de proxy non valide.",
       "invalidTicket": "Ce lien n'est plus valide ou a expiré.",
-      "obtainTicket": "Impossible d'obtenir le billet du tunnel",
+      "obtainTicket": "Impossible d'obtenir le jeton du tunnel",
       "popupBlocked": "Votre navigateur a bloqué le nouvel onglet. Autorisez les fenêtres contextuelles pour ce site et réessayez.",
       "prepareConnection": "Impossible de préparer la connexion du proxy",
       "tlsUntrusted": "Cet appareil a présenté un certificat non fiable ou auto-signé.",
@@ -401,8 +401,8 @@
       "storageBody": "Il bloque le stockage du site dans les pages intégrées, dont la page de l'appareil a besoin. Un nouvel onglet fonctionne."
     },
     "openInNewTab": "Ouvrir dans un nouvel onglet",
-    "preparingConnection": "Préparation de la connexion par procuration...",
-    "proxiedService": "Service par procuration",
+    "preparingConnection": "Préparation de la connexion proxy...",
+    "proxiedService": "Service relayé par proxy",
     "reconnectSelfSigned": "Se reconnecter en autorisant le certificat auto-signé",
     "sessionExpired": {
       "title": "Session expirée",
@@ -411,7 +411,7 @@
     },
     "status": {
       "connected": "Connecté",
-      "connecting": "En connexion...",
+      "connecting": "Connexion en cours...",
       "disconnected": "Déconnecté",
       "failed": "Échec",
       "unread": "État impossible à lire"
@@ -541,20 +541,20 @@
     "lastSeen": "Dernière apparition",
     "modes": {
       "files": {
-        "action": "Fichiers ouverts",
+        "action": "Ouvrir les fichiers",
         "description": "Choisissez un appareil en ligne pour ouvrir le gestionnaire de fichiers distant.",
         "title": "Démarrer le transfert de fichiers"
       },
       "terminal": {
-        "action": "Terminal ouvert",
+        "action": "Ouvrir le terminal",
         "description": "Choisissez un appareil en ligne pour ouvrir un terminal distant.",
-        "title": "Démarrer la session terminale"
+        "title": "Démarrer une session de terminal"
       }
     },
     "noOnlineDevices": "Aucun appareil en ligne n'est disponible.",
     "noSearchMatches": "Aucun appareil ne correspond à votre recherche.",
-    "openDeviceList": "Liste des appareils ouverts",
-    "os": "SE",
+    "openDeviceList": "Ouvrir la liste des appareils",
+    "os": "OS",
     "searchPlaceholder": "Rechercher des appareils en ligne..."
   },
   "remoteFilesPage": {
@@ -586,20 +586,20 @@
       "closedUnexpectedly": "La connexion s'est fermée de manière inattendue",
       "connection": "Erreur de connexion",
       "createSession": "Impossible de créer une session",
-      "createTicket": "Impossible de créer le billet de connexion",
+      "createTicket": "Impossible de créer le jeton de connexion",
       "endSession": "Impossible de mettre fin à la session",
       "failed": "Échec de la connexion",
       "initialize": "Impossible d’initialiser",
-      "invalidTicket": "Réponse de billet de connexion invalide",
+      "invalidTicket": "Réponse de jeton de connexion invalide",
       "webSocket": "Erreur de connexion WebSocket"
     },
-    "exitFullscreen": "Sortie plein écran",
+    "exitFullscreen": "Quitter le plein écran",
     "fullscreen": "Plein écran",
     "reconnect": "Reconnecter",
     "sessionEnded": "Fin de la session",
     "status": {
       "connected": "Connecté",
-      "connecting": "En connexion...",
+      "connecting": "Connexion en cours...",
       "disconnected": "Déconnecté",
       "failed": "Échec",
       "reconnecting": "Reconnexion",
@@ -639,8 +639,8 @@
       "eventDetails": "Impossible de récupérer les détails de l'événement",
       "fetchEventLogs": "Impossible de récupérer les journaux d’événements",
       "fetchProcesses": "Impossible de récupérer les processus",
-      "fetchServices": "Impossible de récupérer des services",
-      "fetchTasks": "Impossible de récupérer des tâches",
+      "fetchServices": "Impossible de récupérer les services",
+      "fetchTasks": "Impossible de récupérer les tâches",
       "killProcess": "Impossible d’arrêter le processus",
       "otherTask": "L’appareil a répondu pour une autre tâche. Actualisez la liste et réessayez.",
       "processDetails": "Impossible d'obtenir les détails du processus",
@@ -689,12 +689,12 @@
     "adjustSearch": "Essayez de modifier votre recherche",
     "arguments": "Arguments",
     "author": "Auteur",
-    "deviceId": "Appareil ID : {{id}}",
+    "deviceId": "ID de l’appareil : {{id}}",
     "inFolder": " dans {{folder}}",
     "lastResult": "Dernier résultat",
     "lastRun": "Dernière exécution",
-    "matching": " Assorti « {{query}} »",
-    "nextRun": "Prochaine série",
+    "matching": " correspondant à « {{query}} »",
+    "nextRun": "Prochaine exécution",
     "noActions": "Aucune action configurée",
     "noDescription": "Aucune description",
     "noHistory": "Aucun historique disponible",
@@ -768,11 +768,11 @@
     "cannotStartMasked": "Les unités masquées ne peuvent pas être démarrées. Démasquez d’abord l’unité sur l’appareil.",
     "cannotStopAgent": "Impossible d’arrêter l’agent",
     "cannotStopWatchdog": "Le watchdog Breeze ne peut pas être arrêté. Utilisez plutôt « Redémarrer le service ».",
-    "changeStartupType": "Changement de type de démarrage",
+    "changeStartupType": "Modifier le type de démarrage",
     "confirmAction": "Confirmer l’action",
     "dependencies": "Dépendances",
     "displayName": "Nom d’affichage",
-    "executablePath": "Chemin exécutable",
+    "executablePath": "Chemin de l’exécutable",
     "loading": "Chargement",
     "noDescription": "Aucune description disponible",
     "noServicesAvailable": "Aucun service disponible",
@@ -796,7 +796,7 @@
       "unknown": "Inconnu"
     },
     "stopService": "Arrêter le service",
-    "summary": "{{shown}} de {{total}} services sur {{device}}",
+    "summary": "{{shown}} sur {{total}} services sur {{device}}",
     "title": "Services",
     "monitorThis": "Surveiller ceci",
     "startupTypes": {
@@ -817,7 +817,7 @@
       "started": "Démarré"
     },
     "filters": {
-      "allTime": "Tous les temps",
+      "allTime": "Depuis le début",
       "allTypes": "Tous types",
       "allUsers": "Tous les utilisateurs",
       "lastSevenDays": "Sept derniers jours",
@@ -838,7 +838,7 @@
     },
     "status": {
       "active": "Active",
-      "connecting": "En connexion...",
+      "connecting": "Connexion en cours...",
       "disconnected": "Déconnecté",
       "failed": "Échec",
       "pending": "En attente",
@@ -848,7 +848,7 @@
     "title": "Historique des sessions",
     "todayAt": "Aujourd’hui {{time}}",
     "types": {
-      "desktop": "Ordinateur de bureau",
+      "desktop": "Bureau à distance",
       "fileTransfer": "Transfert de fichiers",
       "terminal": "Terminal"
     },
@@ -901,7 +901,7 @@
       "hostname": "Nom d’hôte",
       "sessionId": "Identifiant de la session",
       "started": "Démarré",
-      "userId": "Utilisateur ID",
+      "userId": "ID de l’utilisateur",
       "os": "OS",
       "email": "Courriel",
       "error": "Erreur"
@@ -911,21 +911,21 @@
       "sessionInformation": "Informations sur la session",
       "timeline": "Chronologie"
     },
-    "subtitle": "Consulter les sessions à distance terminées",
+    "subtitle": "Consultez les sessions à distance terminées",
     "teardownPending": "En attente de la confirmation de l’appareil",
     "title": "Historique des sessions",
-    "viewDevice": "Appareil de vue",
+    "viewDevice": "Voir l’appareil",
     "viewRecording": "Voir l’enregistrement",
     "exportPartial": "Le fichier ne contient que {{shown}} sessions sur {{total}}. Exportez de nouveau pour les obtenir toutes."
   },
   "trashView": {
     "columns": {
-      "deletedAt": "Supprimé à",
+      "deletedAt": "Supprimé le",
       "deletedBy": "Supprimé par",
       "originalPath": "Chemin d’origine",
       "size": "Taille"
     },
-    "deleteConfirm": "Supprimer définitivement {{count}} l’élément ? Cela ne peut pas être annulé.",
+    "deleteConfirm": "Supprimer définitivement {{count}} élément(s) ? Cela ne peut pas être annulé.",
     "deletePermanently": "Supprimer définitivement",
     "deleteSelected": "Supprimer définitivement ({{count}})",
     "empty": "Vide",
@@ -978,13 +978,13 @@
       "securityFailure": "Échec de sécurité : {{reason}}",
       "securityType": "Type de sécurité non pris en charge : {{reason}}"
     },
-    "exitFullscreen": "Sortie plein écran",
+    "exitFullscreen": "Quitter le plein écran",
     "fullscreen": "Plein écran",
     "scalingFit": "Ajustement à l’échelle",
     "scalingNative": "Échelle native",
     "status": {
       "connected": "Connectée",
-      "connecting": "En connexion...",
+      "connecting": "Connexion en cours...",
       "disconnected": "Déconnectée",
       "error": "Erreur",
       "passwordRequired": "Mot de passe requis"
@@ -1000,12 +1000,12 @@
   },
   "vncViewerPage": {
     "agentMoved": "La connexion à l'appareil a été interrompue. Ouverture d'une nouvelle session...",
-    "connecting": "En connexion...",
+    "connecting": "Connexion en cours...",
     "disconnect": "Déconnecter",
     "errors": {
       "connect": "Impossible de se connecter",
-      "invalidTicket": "Réponse de billet de tunnel invalide",
-      "obtainTicket": "Impossible d'obtenir le billet du tunnel VNC"
+      "invalidTicket": "Réponse de jeton de tunnel invalide",
+      "obtainTicket": "Impossible d'obtenir le jeton du tunnel VNC"
     },
     "sessionTitle": "Session VNC",
     "ended": {
@@ -1127,7 +1127,7 @@
     },
     "disabled": {
       "title": "Le bureau à distance dans le navigateur est désactivé",
-      "body": "Il n’est pas activé sur ce serveur Breeze, ou Breeze n’a pas pu lire le réglage. Rechargez la page pour vérifier à nouveau, ou utilisez Breeze Viewer."
+      "body": "Il n’est pas activé sur ce serveur Breeze, ou Breeze n’a pas pu lire le paramètre. Rechargez la page pour vérifier à nouveau, ou utilisez Breeze Viewer."
     },
     "unsupported": {
       "title": "Ce navigateur ne peut pas afficher le bureau à distance",

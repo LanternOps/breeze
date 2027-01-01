@@ -5,9 +5,9 @@
     "offlineFor": "hors ligne {{duration}}",
     "sessionStates": {
       "active": "Actif",
-      "idle": "Ralenti",
+      "idle": "inactif",
       "locked": "verrouillé",
-      "away": "Partir",
+      "away": "absent",
       "disconnected": "déconnecté",
       "unknown": "Inconnu"
     },
@@ -51,7 +51,7 @@
     "memory": {
       "heading": "Wisp retiendra",
       "subjectKey": "Clé : {{key}} (remplace tout souvenir antérieur ayant cette clé)",
-      "moreInParameters": "D'autres champs se trouvent seulement sous Paramètres de présentation.",
+      "moreInParameters": "D'autres champs se trouvent seulement sous « Afficher les paramètres ».",
       "scope": {
         "user": "Vous seulement",
         "org": "Ce client",
@@ -62,7 +62,7 @@
         "standing_instruction": "Instruction permanente",
         "fact": "Fait",
         "decision": "Décision",
-        "concern_outcome": "Résultat de préoccupation",
+        "concern_outcome": "Issue d’une préoccupation",
         "work_summary": "Résumé du travail"
       }
     },
@@ -81,7 +81,7 @@
     "expired": "Cette demande a expiré avant qu'une décision soit prise.",
     "notSoleApprover": "Un autre approbateur est désormais requis — vous ne pouvez plus approuver votre propre demande.",
     "siteCeiling": "Cette approbation accorde une autorité à l'échelle de l'organisation. Votre accès est limité à des sites spécifiques, donc un autre approbateur doit décider de cette demande.",
-    "mfaRequired": "L'approbation de cette action nécessite un deuxième facteur. Fermez la session et rouvrez-la avec votre deuxième facteur, ou approuvez l'action sur la page Approbations d'actions avec un code de votre application d'authentification.",
+    "mfaRequired": "L'approbation de cette action nécessite un deuxième facteur. Déconnectez-vous et reconnectez-vous avec votre deuxième facteur, ou approuvez l'action sur la page Approbations d'actions avec un code de votre application d'authentification.",
     "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations d'actions.",
     "openInApprovals": "Ouvrir dans Approbations d'actions",
     "codeRejected": "Ce code n'a pas été accepté. Chaque code ne fonctionne qu'une seule fois; attendez le prochain code de votre application d'authentification et réessayez.",
@@ -105,7 +105,7 @@
   },
   "aiChatInput": {
     "waiting": "En attente de réponse...",
-    "placeholder": "Demandez à propos de vos appareils...",
+    "placeholder": "Posez une question sur vos appareils...",
     "stopResponse": "Arrêter la réponse",
     "send": "Envoyer le message",
     "armed": "Sera envoyé à la fin de cette réponse. Échap pour le retenir."
@@ -116,18 +116,18 @@
     "stopped": "Arrêté",
     "unknownTool": "Outil inconnu",
     "toolResult": "Résultat de l’outil",
-    "unattendedRelease": "Vérifié par le réviseur de scripts de l'IA et publié sans carte d'approbation.",
+    "unattendedRelease": "Vérifié par le réviseur de scripts de l'IA et autorisé sans carte d'approbation.",
     "openScriptProposal": "Ouvrir la proposition pour voir ses exécutions ou l’enregistrer dans la bibliothèque",
-    "pauseAi": "Pause IA",
+    "pauseAi": "Mettre l’IA en pause",
     "paused": "Ce clavardage est en pause. Chaque modification demande d'abord une approbation.",
     "resumeAi": "Reprendre",
     "quickActions": {
       "serverHealth": {
         "label": "Vérifier l’état du serveur",
-        "prompt": "Vérifiez l’état de santé de tous les serveurs Windows — affichez CPU, RAM, l’utilisation du disque et toutes alertes"
+        "prompt": "Vérifiez l’état de santé de tous les serveurs Windows — affichez l’utilisation du CPU, de la RAM et du disque, ainsi que toute alerte"
       },
       "criticalAlerts": {
-        "label": "Afficher des alertes critiques",
+        "label": "Afficher les alertes critiques",
         "prompt": "Listez toutes les alertes critiques et de gravité élevée des dernières 24 heures avec les détails de l’appareil"
       },
       "offlineDevices": {
@@ -136,11 +136,11 @@
       },
       "securityOverview": {
         "label": "Aperçu de la sécurité",
-        "prompt": "Donnez-moi un aperçu de la sécurité — toutes menaces actives, scans récents, ou appareils nécessitant une attention"
+        "prompt": "Donnez-moi un aperçu de la sécurité — toute menace active, les analyses récentes et les appareils qui requièrent une attention"
       },
       "diskSpace": {
         "label": "Rapport d’espace disque",
-        "prompt": "Quels appareils manquent d’espace disque ? Afficher les appareils avec plus de 80 % d’utilisation disque"
+        "prompt": "Quels appareils manquent d’espace disque ? Affichez les appareils avec plus de 80 % d’utilisation disque"
       },
       "recentActivity": {
         "label": "Activité récente",
@@ -171,7 +171,7 @@
     "newConversation": "Nouvelle conversation",
     "unflagConversation": "Retirer le signalement de la conversation",
     "flagConversation": "Signaler la conversation pour examen",
-    "closeShortcut": "Fermeture (Cmd+Shift+A)",
+    "closeShortcut": "Fermer (Cmd+Shift+A)",
     "searchPlaceholder": "Rechercher des conversations...",
     "noResults": "Aucun résultat trouvé",
     "untitledConversation": "Conversation sans titre",
@@ -204,7 +204,7 @@
     "tabMenu": "Options de l'onglet",
     "anotherOrg": "Autre organisation",
     "device": "Appareil",
-    "newChat": "Nouvelle discussion"
+    "newChat": "Nouvelle conversation"
   },
   "aiContextBadge": {
     "record": "Fiche",
@@ -265,16 +265,16 @@
       "notProvisioned": "Non provisionné"
     },
     "errors": {
-      "removeMapping": "Impossible de supprimer l’association du locataire",
+      "removeMapping": "Impossible de retirer l’association du locataire",
       "saveMapping": "Impossible d’enregistrer l’association du locataire",
       "copyConsent": "Impossible de copier — sélectionnez manuellement l’URL",
       "enableAi": "Impossible d’activer l’IA pour Office",
-      "loadConsent": "Impossible de charger l’URL de consentement. Fermer et réessayer."
+      "loadConsent": "Impossible de charger l’URL de consentement. Fermez et réessayez."
     },
     "messages": {
-      "mappingRemoved": "Cartographie des locataires supprimée pour {{orgName}}",
-      "mappingSaved": "Cartographie des locataires enregistrée",
-      "consentCopied": "Consentement URL copié",
+      "mappingRemoved": "Association du locataire retirée pour {{orgName}}",
+      "mappingSaved": "Association du locataire enregistrée",
+      "consentCopied": "URL de consentement copiée",
       "aiEnabled": "AI for Office activé pour {{orgName}}"
     },
     "notEnabled": {
@@ -288,17 +288,17 @@
     "columns": {
       "aiEnabled": "IA activée",
       "entraTenant": "Locataire Entra",
-      "costMtd": "Coût (MTD)",
+      "costMtd": "Coût (mois en cours)",
       "messagesMtd": "Messages (mois en cours)"
     },
     "manage": "Gérer",
-    "setUp": "Mise en place",
+    "setUp": "Configurer",
     "policy": "Politique",
     "unmap": "Dissocier",
     "noOrganizations": "Aucune organisation",
     "removeMapping": {
-      "title": "Supprimer l’association du locataire",
-      "message": "Les utilisateurs du locataire Entra de {{orgName}} ne pourront plus ouvrir une session dans Breeze AI for Office. La politique de l’organisation et l’historique d’utilisation sont conservés.",
+      "title": "Retirer l’association du locataire",
+      "message": "Les utilisateurs du locataire Entra de {{orgName}} ne pourront plus se connecter à Breeze AI for Office. La politique de l’organisation et l’historique d’utilisation sont conservés.",
       "confirm": "Supprimer l’association"
     },
     "wizard": {
@@ -308,31 +308,31 @@
         "enable": "Activer",
         "deploy": "Déployer"
       },
-      "title": "Configurez l’IA pour Office — {{orgName}}",
-      "mapDescription": "Associez cette organisation à son locataire Microsoft Entra (ID d’annuaire). Cette association est essentielle à l’isolation des locataires : chaque ouverture de session Excel provenant de ce locataire est rattachée à cette organisation.",
+      "title": "Configurer l’IA pour Office — {{orgName}}",
+      "mapDescription": "Associez cette organisation à son locataire Microsoft Entra (ID d’annuaire). Cette association est essentielle à l’isolation des locataires : chaque connexion Excel provenant de ce locataire est rattachée à cette organisation.",
       "prefilled": " Prérempli depuis la connexion existante Microsoft 365 de l’org.",
       "entraTenantId": "ID du locataire Entra",
       "guidError": "Ce champ doit contenir un GUID (Centre d’administration Microsoft Entra → Vue d’ensemble → ID du locataire).",
       "saveContinue": "Enregistrer et continuer",
-      "consentDescription": "Un administrateur Microsoft 365 du locataire client doit accorder son consentement administrateur à l’application Breeze AI for Office. Envoyez-leur ce lien (ou ouvrez-le vous-même si vous détenez l’option Administrateur Global dans le locataire client) :",
-      "loadingConsent": "Chargement du consentement URL...",
+      "consentDescription": "Un administrateur Microsoft 365 du locataire client doit accorder son consentement administrateur à l’application Breeze AI for Office. Envoyez-lui ce lien (ou ouvrez-le vous-même si vous détenez le rôle d’administrateur général dans le locataire client) :",
+      "loadingConsent": "Chargement de l’URL de consentement...",
       "copyUrl": "Copier l’URL",
       "openNewTab": "Ouvrir dans un nouvel onglet",
-      "afterConsent": "Après avoir accordé, Microsoft redirige vers une page de confirmation Breeze. Le consentement apparaît comme accordé ici une fois que le premier utilisateur se connecte depuis Excel — il n’y a pas de sondage en direct contre Microsoft (décision Plan-4 1).",
+      "afterConsent": "Une fois le consentement accordé, Microsoft redirige vers une page de confirmation Breeze. Le consentement apparaît ici comme accordé une fois que le premier utilisateur se connecte depuis Excel — Microsoft n’est pas interrogé en direct (Plan-4, décision 1).",
       "consentGranted": "J’ai donné mon consentement",
       "enableDescription": "Activez Breeze AI for Office pour cette organisation. Cela inscrit <code>enabled: true</code> dans la politique de l’organisation avec des valeurs par défaut sûres (tous les utilisateurs, accès en lecture/écriture avec approbation de l’utilisateur final et masquage DLP des données financières et d’identification). Ajustez ensuite tous les paramètres dans l’éditeur de politiques.",
-      "enabling": "Facilitant...",
+      "enabling": "Activation...",
       "alreadyEnabled": "Déjà activé — continuer",
       "enableAi": "Activer l’IA pour Office",
-      "deployTitle": "Déploie l’extension Excel via un déploiement centralisé Microsoft 365",
+      "deployTitle": "Déployer le complément Excel par déploiement centralisé Microsoft 365",
       "deploySteps": {
-        "signIn": "Ouvrez une session dans le <strong>Centre d’administration Microsoft 365</strong> du locataire client → Paramètres → Applications intégrées.",
+        "signIn": "Connectez-vous au <strong>Centre d’administration Microsoft 365</strong> du locataire client → Paramètres → Applications intégrées.",
         "upload": "Choisissez <strong>Téléverser des applications personnalisées</strong> → Complément Office, puis indiquez l’URL du manifeste Breeze AI for Office de votre instance Breeze.",
         "assign": "Attribuez le module complémentaire à tous ou aux groupes d’utilisateurs couverts par la politique d’accès de cette organisation.",
-        "wait": "Le déploiement peut prendre jusqu’à 24 heures pour apparaître dans le ruban Excel des utilisateurs (modules complémentaires → maison).",
+        "wait": "Le déploiement peut prendre jusqu’à 24 heures pour apparaître dans le ruban Excel des utilisateurs (Accueil → Compléments).",
         "signInAutomatically": "Les utilisateurs se connectent automatiquement avec leur compte professionnel Microsoft — sans identifiants supplémentaires."
       },
-      "openPolicyEditor": "Rédacteur en chef politique d’Open"
+      "openPolicyEditor": "Ouvrir l’éditeur de politiques"
     }
   },
   "policyEditor": {
@@ -355,48 +355,48 @@
     "sections": {
       "general": "Général",
       "userAccess": "Accès utilisateur",
-      "budgets": "Budgets et limites tarifaires",
+      "budgets": "Budgets et limites de débit",
       "branding": "Image de marque",
       "dlp": "Prévention de la perte de données"
     },
     "assistant": "Assistant",
-    "workbookAccess": "Accès à un cahier d’exercices",
+    "workbookAccess": "Accès au classeur",
     "workbookAccessOptions": {
       "readWrite": "Lire et écrire (écriture sous contrôle d’approbation par l’utilisateur final)",
       "readOnly": "Lecture seule (outils d’écriture retirés du modèle)"
     },
-    "workbookWrites": "Écrit dans le cahier d’exercices",
+    "workbookWrites": "Écritures dans le classeur",
     "writeOptions": {
-      "ask": "Demandez à chaque fois (l’utilisateur final approuve chaque écriture)",
-      "allowAuto": "Autoriser l’application automatique (l’utilisateur final peut choisir en automatique)"
+      "ask": "Demander à chaque fois (l’utilisateur final approuve chaque écriture)",
+      "allowAuto": "Autoriser l’application automatique (l’utilisateur final peut choisir le mode automatique)"
     },
     "autoApplyHint": "L’application automatique est désactivée par défaut et n’est possible que lorsqu’elle est autorisée ici.",
     "aiModel": "Modèle IA",
     "whoCanUse": "Qui peut utiliser l’assistant",
     "userAccessOptions": {
       "all": "Tous les utilisateurs du locataire associé",
-      "selected": "Seuls certains utilisateurs sélectionnés"
+      "selected": "Uniquement les utilisateurs sélectionnés"
     },
-    "noUsersHint": "Aucun utilisateur n’a encore ouvert une session à partir d’Excel — les utilisateurs apparaissent ici après leur première ouverture de session. D’ici là, laissez l’accès à « Tous les utilisateurs ».",
+    "noUsersHint": "Aucun utilisateur ne s’est encore connecté à partir d’Excel — les utilisateurs apparaissent ici après leur première connexion. D’ici là, laissez l’accès à « Tous les utilisateurs ».",
     "dailyBudget": "Budget quotidien ($)",
     "monthlyBudget": "Budget mensuel ($)",
     "noLimit": "Aucune limite",
     "messagesPerMinute": "Messages/min par utilisateur",
     "messagesPerHour": "Messages/heure par organisation",
     "retentionDays": "Conservation des transcriptions de l’IA client (jours)",
-    "keepForever": "Garde pour toujours",
+    "keepForever": "Conserver indéfiniment",
     "retentionScope": "S’applique aux conversations de l’IA client (AI for Office). Vide = conservation illimitée. Les conversations de l’IA des techniciens ont leur propre durée.",
     "retentionTechnicianLink": "Paramètres de conservation de l’IA des techniciens",
-    "brandingDescription": "Illustré dans le pied de page : « Gouverné par votre fournisseur informatique » — le crochet en marque blanche (spec §11).",
+    "brandingDescription": "Affiché dans le pied de page du complément : « Gouverné par votre fournisseur informatique » — l’élément en marque blanche (spec §11).",
     "displayName": "Nom d’affichage",
-    "mspNamePlaceholder": "Votre nom MSP",
+    "mspNamePlaceholder": "Nom de votre MSP",
     "logoUrl": "URL du logo",
-    "dlpDescription": "Chaque charge utile quittant Breeze pour le modèle est balayée (spécification §6). Les valeurs expurgées sont stockées en version expurgée — la trace d’audit ne conserve jamais le formulaire sensible.",
+    "dlpDescription": "Chaque charge utile quittant Breeze pour le modèle est analysée (spec §6). Les valeurs expurgées sont stockées en version expurgée — la piste d’audit ne conserve jamais la forme sensible.",
     "builtins": {
       "creditCard": "Numéros de carte de crédit (validés par Luhn)",
-      "ssn": "Numéro de sécurité sociale / cartes d’identité nationales",
+      "ssn": "Numéros de sécurité sociale (SSN) / numéros d’identité nationaux",
       "iban": "Numéros de compte IBAN",
-      "apiKey": "API clés & jetons",
+      "apiKey": "Clés API et jetons",
       "email": "Adresses courriel",
       "phone": "Numéros de téléphone"
     },
@@ -411,10 +411,10 @@
     "testSample": "Échantillon de test (coller des données représentatives de cellules — évaluées localement, jamais envoyées nulle part)",
     "ruleName": "Nom de la règle",
     "regexPlaceholder": "Expression régulière, par exemple PRJ-\\d{4}",
-    "removeRule": "Supprimer la règle",
-    "matchCount": "{{count}} correspondance dans l’échantillon",
+    "removeRule": "Retirer la règle",
+    "matchCount": "{{count}} correspondances dans l’échantillon",
     "matchCount_one": "{{count}} correspondance dans l’échantillon",
-    "matchCount_other": "{{count}} correspondance dans l’échantillon",
+    "matchCount_other": "{{count}} correspondances dans l’échantillon",
     "patternCompiles": "Le motif est valide — ajoutez un échantillon de test ci-dessus pour afficher les correspondances",
     "patternError": "Erreur de motif : {{error}}",
     "savePolicy": "Enregistrer la politique",
@@ -428,7 +428,7 @@
     "toolStatus": {
       "pending": "En attente",
       "approved": "Approuvé",
-      "rejected": "Refusé",
+      "rejected": "refusé",
       "stopped": "arrêté",
       "completed": "terminé",
       "failed": "Échec"
@@ -466,10 +466,10 @@
     "flagReason": "Motif du signalement : {{reason}}",
     "unflag": "Retirer le signalement",
     "flag": "Signaler",
-    "redacted": "Censuré : {{type}} ×{{count}}",
+    "redacted": "expurgé : {{type}} ×{{count}}",
     "noMessages": "Aucun message enregistré pour cette session.",
     "approvalTrail": "Parcours d’approbation des outils",
-    "tokenCounts": "{{input}} dedans / {{output}} dehors",
+    "tokenCounts": "{{input}} en entrée / {{output}} en sortie",
     "requestedAt": "demandé {{time}}",
     "approvedAt": "approuvé {{time}}",
     "rejectedAt": "refusé {{time}}",
@@ -494,7 +494,7 @@
       "delete": "Impossible de supprimer le modèle",
       "organizations": "Impossible de charger les organisations : elles ne peuvent donc pas toutes être choisies ici.",
       "update": "Impossible de mettre à jour le modèle",
-      "create": "Impossible de créer un modèle"
+      "create": "Impossible de créer le modèle"
     },
     "messages": {
       "deleted": "Modèle « {{name}} » supprimé",
@@ -502,7 +502,7 @@
       "created": "Modèle créé"
     },
     "title": "Modèles de prompts",
-    "description": "Affiché dans le sélecteur de chat vide de l’add-in. Les modèles « Toutes les organisations » atteignent toutes les organisations clientes ; Les modèles d’organisation ne sont qu’à eux.",
+    "description": "Affiché dans le sélecteur du complément lorsque la conversation est vide. Les modèles « Toutes les organisations » atteignent toutes les organisations clientes ; les modèles d’organisation n’atteignent que la leur.",
     "newTemplate": "Nouveau modèle",
     "object": "modèles",
     "search": "Rechercher par nom, description, catégorie ou organisation",
@@ -516,16 +516,16 @@
     "empty": "Pas encore de modèles — créez le premier",
     "deleteDialog": {
       "title": "Supprimer le modèle",
-      "message": "Supprimer « {{name}} » ? Il disparaît immédiatement du sélecteur de modèles de l’add-in."
+      "message": "Supprimer « {{name}} » ? Il disparaît immédiatement du sélecteur de modèles du complément."
     },
     "editTemplate": "Modifier le modèle",
     "viewTemplate": "Voir le modèle",
     "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
-    "categoryPlaceholder": "Par exemple, la finance",
+    "categoryPlaceholder": "p. ex. finance",
     "promptBody": "Corps du prompt",
     "partnerWide": "Toutes les organisations (à l’échelle du partenaire)",
-    "scopeImmutable": "Le scope ne peut pas changer après création — supprimez et recréez pour le déplacer.",
-    "appsHint": "Laissez tout non coché pour afficher ce modèle dans chaque application.",
+    "scopeImmutable": "La portée ne peut pas changer après la création — supprimez et recréez le modèle pour le déplacer.",
+    "appsHint": "Ne cochez rien pour afficher ce modèle dans toutes les applications.",
     "saveChanges": "Enregistrer les modifications",
     "createTemplate": "Créer un modèle"
   },
@@ -541,7 +541,7 @@
     "allOrganizations": "Toutes les organisations",
     "exporting": "Exportation en cours...",
     "exportCsv": "Exporter en CSV",
-    "rangeError": "Du mois doit être ≤ par mois",
+    "rangeError": "Le mois de début doit être ≤ au mois de fin",
     "columns": {
       "orgUser": "Organisation / utilisateur",
       "month": "Mois",
@@ -558,7 +558,7 @@
   },
   "workspaceChatPanel": {
     "errors": {
-      "autoDraft": "Je ne pouvais pas faire de draft automatique à partir de cette conversation — vous pouvez remplir le billet manuellement.",
+      "autoDraft": "Impossible de créer un brouillon automatiquement à partir de cette conversation — vous pouvez remplir le billet manuellement.",
       "createTicket": "Impossible de créer le billet.",
       "restore": "Impossible de charger cette conversation.",
       "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire.",
@@ -584,7 +584,7 @@
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
-    "description": "Faites plusieurs conversations simultanément. Enquêtez sur un problème de périphérique dans un onglet tout en configurant une politique dans un autre.",
+    "description": "Menez plusieurs conversations simultanément. Examinez un appareil dans un onglet tout en configurant une politique dans un autre.",
     "newConversation": "Nouvelle conversation",
     "limit": "Jusqu’à 5 conversations simultanées"
   },
@@ -604,7 +604,7 @@
     "open": "Ouvrir",
     "resolved": "Résolu",
     "resolution": "Résolution",
-    "resolutionRequired": "Une note de résolution est nécessaire pour résoudre le processus.",
+    "resolutionRequired": "Une note de résolution est requise pour résoudre le billet.",
     "timeMinutes": "Temps (min)",
     "timeMinutesAria": "Temps (minutes)",
     "billable": "Facturable",
@@ -622,7 +622,7 @@
     "rollback": "Annulation",
     "findings": "Constats du réviseur",
     "blastRadius": "Portée de l'impact (à titre indicatif)",
-    "touches": "Touche",
+    "touches": "Éléments touchés",
     "devices": "Appareils visés",
     "showCode": "Afficher le script",
     "hideCode": "Masquer le script",
@@ -677,15 +677,15 @@
   "aiRunCard": {
     "title": "Exécution d’analyse",
     "openRun": "Ouvrir l’exécution complète",
-    "resultOnRunPage": "Ceci s’est terminé après que la conversation ait avancé — le résultat complet est conservé sur la page de l’exécution.",
+    "resultOnRunPage": "L’exécution s’est terminée après que la conversation a avancé — le résultat complet est conservé sur la page de l’exécution.",
     "status": {
       "queued": "en attente",
       "running": "en cours",
-      "completed": "terminé",
-      "failed": "échoué",
+      "completed": "terminée",
+      "failed": "échouée",
       "cancelled": "annulé",
       "expired": "expiré",
-      "skipped": "ignoré",
+      "skipped": "ignorée",
       "awaiting_approval": "en attente d'approbation"
     },
     "approvals": {
@@ -1158,7 +1158,7 @@
       "switchFocus": "Wisp se concentre sur {{from}}. Passer à {{to}}?"
     },
     "plainChat": {
-      "new": "Nouvelle discussion simple",
+      "new": "Nouvelle conversation simple",
       "newDescription": "Breeze AI avec tous les outils auxquels vous avez accès. Pas Wisp.",
       "wispDescription": "Wisp, selon votre autorisation",
       "label": "Breeze AI · pas Wisp"
@@ -1204,8 +1204,8 @@
     "discuss": "Discuter",
     "discussDraft": "Travaillons sur cette préoccupation : {{summary}}",
     "resolveOutcomePlaceholder": "Qu'est-il arrivé?",
-    "resolveSubmit": "Marquer comme résolu",
-    "snoozed": "Reporté",
+    "resolveSubmit": "Marquer comme résolue",
+    "snoozed": "Reportée",
     "dismissed": "Ignoré",
     "resolved": "Résolu",
     "quietUntil": "en sourdine jusqu'à {{when}}",
@@ -1228,7 +1228,7 @@
       "integration": "Intégration",
       "run": "Exécution",
       "task": "Tâche",
-      "incident": "Événement",
+      "incident": "Incident",
       "quote": "Devis",
       "invoice": "Facture",
       "contract": "Contrat",
@@ -1248,7 +1248,7 @@
       "device": "Ouvrir l’appareil",
       "alert": "Ouvrir l’alerte",
       "site": "Ouvrir le site",
-      "quote": "Ouvrir la soumission",
+      "quote": "Ouvrir le devis",
       "invoice": "Ouvrir la facture",
       "contract": "Ouvrir le contrat"
     },
@@ -1269,7 +1269,7 @@
       "failed": "Échec : {{target}}",
       "not_run": {
         "service_running": "Non exécuté : {{target}}. Le service était en cours d’exécution au moment de l’approbation.",
-        "unconfirmed": "Non exécuté : {{target}}. La supervision n’a pas pu confirmer que le service était arrêté juste avant l’exécution.",
+        "unconfirmed": "Non exécuté : {{target}}. La surveillance n’a pas pu confirmer que le service était arrêté juste avant l’exécution.",
         "other": "Non exécuté : {{target}}. Breeze l’a arrêté avant l’exécution, donc rien n’a été envoyé.",
         "withdrawn": "Non exécuté : {{target}}. Wisp l’a retiré avant l’envoi, donc rien n’a été envoyé.",
         "not_sent": "Non exécuté : {{target}}. Il n’a pas pu être livré, donc rien n’a été envoyé."
@@ -1379,7 +1379,7 @@
     "timedOut": "Cette réponse a expiré",
     "disconnected": "La connexion a été interrompue avant la fin de la réponse.",
     "tryAgain": "Réessayer",
-    "conversationGone": "Cette conversation n’est plus disponible. Démarrez une nouvelle discussion pour continuer."
+    "conversationGone": "Cette conversation n’est plus disponible. Démarrez une nouvelle conversation pour continuer."
   },
   "aiNotifications": {
     "responseReady": "Réponse prête",

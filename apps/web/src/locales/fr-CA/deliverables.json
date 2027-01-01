@@ -105,7 +105,7 @@
     "awaitingEvidenceHint": "Billet résolu — joignez une preuve pour terminer",
     "rescheduledFrom": "Reportée depuis le {{date}}",
     "deliveryNote": "Note de livraison",
-    "waivedReason": "Motif de l'exemption",
+    "waivedReason": "Raison de l'exemption",
     "newDueDate": "Nouvelle date d'échéance",
     "uploadEvidence": "Téléverser un fichier comme preuve",
     "uploadEvidenceHint": "PDF, JPEG, PNG ou WebP, jusqu'à 10 Mo. Le fichier est classé dans la bibliothèque de documents de cette organisation.",
@@ -203,7 +203,7 @@
   },
   "templates": {
     "pageTitle": "Modèles de livrables",
-    "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles valables pour tout le partenaire sont disponibles pour chaque organisation que vous gérez.",
+    "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles à l'échelle du partenaire sont disponibles pour chaque organisation que vous gérez.",
     "empty": "Aucun ensemble de modèles pour l'instant. Créez-en un pour définir un niveau de service réutilisable pour vos clients.",
     "allOrganizations": "Toutes les organisations",
     "actions": {
@@ -264,7 +264,7 @@
       "duplicateSetName": "Un ensemble de modèles portant ce nom existe déjà.",
       "duplicateItemName": "Un élément portant ce nom existe déjà dans l'ensemble.",
       "daysRange": "Entrez un nombre entier de jours de 0 à 365.",
-      "partnerWideDenied": "La gestion des modèles valables pour tout le partenaire nécessite un accès complet à l'organisation partenaire.",
+      "partnerWideDenied": "La gestion des modèles à l'échelle du partenaire nécessite un accès complet à l'organisation partenaire.",
       "loadFailed": "Impossible de charger les ensembles de modèles.",
       "saveFailed": "Impossible d'enregistrer l'ensemble de modèles.",
       "deleteFailed": "Impossible de supprimer l'ensemble de modèles.",

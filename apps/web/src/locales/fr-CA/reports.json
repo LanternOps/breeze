@@ -19,7 +19,7 @@
         "sla": "Conformité au SLA"
       },
       "dateRanges": {
-        "customRange": "Gamme personnalisée",
+        "customRange": "Plage personnalisée",
         "last24Hours": "Dernières 24 heures",
         "last30Days": "30 derniers jours",
         "last7Days": "Les 7 derniers jours"
@@ -52,7 +52,7 @@
           "asOfNow": "Alertes ouvertes en ce moment. La plage de dates ne change pas ces chiffres.",
           "count": "Nombre",
           "severity": "Gravité",
-          "title": "Statistiques d’alerte"
+          "title": "Statistiques des alertes"
         },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} politiques évaluées",
@@ -60,16 +60,16 @@
         },
         "osBreakdown": {
           "subtitle": "Part des appareils gérés",
-          "title": "Distribution du système d’exploitation"
+          "title": "Répartition des systèmes d’exploitation"
         },
         "performance": {
           "cpu": "CPU",
           "memory": "Mémoire",
-          "subtitle": "CPU et utilisation de la mémoire",
+          "subtitle": "Utilisation du CPU et de la mémoire",
           "title": "Tendance de performance"
         },
         "remoteSessions": {
-          "label": "Sessions en tessiture",
+          "label": "Sessions dans la période",
           "title": "Sessions à distance"
         },
         "uptime": {
@@ -86,16 +86,16 @@
       "readFailed": "Ces données n'ont pas pu être chargées"
     },
     "dashboardGrid": {
-      "drag": "Traînée",
+      "drag": "Glisser",
       "errors": {
         "failedToLoadDashboard": "Impossible de charger le tableau de bord"
       },
       "retry": "Réessayer"
     },
     "executiveSummary": {
-      "alertSummary": "Résumé de l’alerte",
+      "alertSummary": "Résumé des alertes",
       "critical": "Critique",
-      "criticalAndWarningAlerts": "Alertes critiques et d’alerte",
+      "criticalAndWarningAlerts": "Alertes critiques et avertissements",
       "deviceOverview": "Aperçu des appareils",
       "fleetAvailabilitySummary": "Résumé de la disponibilité du parc",
       "last12Weeks": "Les 12 dernières semaines",
@@ -112,7 +112,7 @@
       "loadFailed": "Le taux de conformité n'a pas pu être chargé",
       "noData": "Aucun contrôle de conformité à évaluer",
       "warnBelow": "Avertissement en dessous de {{value}}",
-      "warnValue": "Avertir {{value}}"
+      "warnValue": "Avertissement {{value}}"
     },
     "queryBuilder": {
       "aggregations": {
@@ -129,14 +129,14 @@
       "customRangeIncomplete": "Choisissez une date de début et une date de fin, le début d'abord, pour lancer la requête.",
       "description": "Choisissez une métrique et une agrégation pour interroger vos appareils en ligne",
       "errors": {
-        "failedToExecuteQuery": "Impossible d’exécuter une requête",
+        "failedToExecuteQuery": "Impossible d’exécuter la requête",
         "noDevicesSelected": "Aucun appareil sélectionné pour la requête"
       },
       "labels": {
         "aggregation": "Agrégation",
         "endDate": "Date de fin",
-        "metricName": "Nom métrique",
-        "metricType": "Type métrique",
+        "metricName": "Nom de la métrique",
+        "metricType": "Type de métrique",
         "startDate": "Date de début",
         "timeRange": "Période"
       },
@@ -152,7 +152,7 @@
       "runQuery": "Exécuter la requête",
       "running": "En cours…",
       "timeRanges": {
-        "customRange": "Gamme personnalisée",
+        "customRange": "Plage personnalisée",
         "last1Hour": "Dernière heure",
         "last24Hours": "Dernières 24 heures",
         "last30Days": "30 derniers jours",
@@ -161,14 +161,14 @@
       "title": "Constructeur de requêtes"
     },
     "slaAgreements": {
-      "label": "Accord",
-      "loadFailed": "Le chiffre de cet accord n'a pas pu être chargé",
-      "shown": "1 accord affiché sur {{total}}",
-      "shownCut": "1 accord affiché sur {{total}}. La liste propose les {{shown}} modifiés en dernier."
+      "label": "Entente",
+      "loadFailed": "Le chiffre de cette entente n'a pas pu être chargé",
+      "shown": "1 entente affichée sur {{total}}",
+      "shownCut": "1 entente affichée sur {{total}}. La liste propose les {{shown}} modifiées en dernier."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "30 derniers jours",
-      "downtime": "Temps mort {{value}}",
+      "downtime": "Temps d'arrêt {{value}}",
       "exclusions": {
         "maintenanceApplied": "Fenêtres d'entretien des politiques de configuration exclues",
         "maintenanceSkipped": "Fenêtres d'entretien non exclues : trop d'appareils à vérifier",
@@ -184,7 +184,7 @@
         "breach": "Dépassement",
         "compliant": "Conforme"
       },
-      "targetUptime": "Target {{target}} % de disponibilité",
+      "targetUptime": "Objectif de {{target}} % de disponibilité",
       "title": "Conformité au SLA"
     },
     "slaEmptyState": {
@@ -247,7 +247,7 @@
     },
     "tableWidget": {
       "filterPlaceholder": "Filtrer",
-      "noMatchingRecords": "Aucun record correspondant"
+      "noMatchingRecords": "Aucun enregistrement correspondant"
     },
     "widgetRenderer": {
       "unsupportedWidget": "Widget non pris en charge"
@@ -273,9 +273,9 @@
       "onlinePercent": "{{percent}} en ligne",
       "refresh": "Actualiser",
       "retry": "Réessayer",
-      "topCpuUsage": "Top CPU Utilisation",
-      "topDiskUsage": "Utilisation principale du disque",
-      "topMemoryUsage": "Utilisation principale de la mémoire",
+      "topCpuUsage": "Utilisation du CPU la plus élevée",
+      "topDiskUsage": "Utilisation du disque la plus élevée",
+      "topMemoryUsage": "Utilisation de la mémoire la plus élevée",
       "totalDevices": "Nombre total d’appareils"
     },
     "postureOptions": {
@@ -292,7 +292,7 @@
       "includeOtherEquipment": "Lister les autres équipements",
       "includeOtherEquipmentHelp": "Imprimantes, matériel réseau et IoT sont listés sans calendrier de remplacement.",
       "replaceAgeYears": "Planifier le remplacement après (années)",
-      "replaceAgeYearsHelp": "Un appareil est à remplacer ce nombre d’années après l’achat, ou à la fin de la garantie active si elle est plus tardive.",
+      "replaceAgeYearsHelp": "Un ordinateur est à remplacer ce nombre d’années après l’achat, ou à la fin de la garantie active si elle est plus tardive.",
       "serverReplaceAgeYears": "Planifier le remplacement des serveurs après (années)",
       "serverReplaceAgeYearsHelp": "Les serveurs suivent leur propre calendrier et figurent dans une section distincte du rapport."
     },
@@ -300,7 +300,7 @@
       "cancel": "Annuler",
       "createReport": "Créer le rapport",
       "includeDevicesWithoutBackup": "Inclure les appareils sans aucune sauvegarde",
-      "includeDevicesWithoutBackupHelp": "Désactivé, le rapport ne liste que les appareils disposant d’une preuve de sauvegarde, comme l’e-mail récapitulatif du fournisseur.",
+      "includeDevicesWithoutBackupHelp": "Désactivé, le rapport ne liste que les appareils disposant d’une preuve de sauvegarde, comme le courriel récapitulatif du fournisseur.",
       "sources": "Sources de sauvegarde",
       "sourcesHelp": "Choisissez les sources de sauvegarde à inclure dans le rapport.",
       "sourceBreeze": "Sauvegarde Breeze",
@@ -324,7 +324,7 @@
     },
     "reportBuilderPage": {
       "configurationTitle": "Configuration du rapport",
-      "description": "Générez un rapport unique sans le enregistrer.",
+      "description": "Générez un rapport unique sans l’enregistrer.",
       "errors": {
         "exportFailed": "L’exportation a échoué. Veuillez réessayer.",
         "generatePreview": "Impossible de générer une prévisualisation",
@@ -347,7 +347,7 @@
         "error": "Impossible de générer l’aperçu.",
         "empty": "Aucun ordinateur ni autre équipement ne correspond à ce rapport."
       },
-      "description": "Mettre à jour la configuration pour « {{name}} ».",
+      "description": "Mettez à jour la configuration pour « {{name}} ».",
       "errors": {
         "fetchReport": "Impossible de récupérer le rapport",
         "generic": "Une erreur s’est produite"
@@ -383,14 +383,14 @@
     "reportPreview": {
       "charts": {
         "alertsBySeverity": "Alertes par gravité",
-        "avgCpu": "Moyenne CPU",
-        "avgDisk": "Disque moyen",
-        "avgMemory": "Mémoire moyenne",
+        "avgCpu": "CPU (moy.)",
+        "avgDisk": "Disque (moy.)",
+        "avgMemory": "Mémoire (moy.)",
         "complianceIssues": "Problèmes de conformité",
         "complianceScore": "Score de conformité",
         "offline": "Hors ligne",
         "online": "En ligne",
-        "topAlertingRules": "Règles principales d’alerte",
+        "topAlertingRules": "Règles générant le plus d’alertes",
         "topCpuConsumers": "Principaux consommateurs de CPU",
         "totalDevices": "Nombre total d’appareils"
       },
@@ -401,8 +401,8 @@
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "generated": "Généré {{date}}",
-      "generatedWithRecords": "Enregistrements générés {{date}} - {{count}}",
+      "generated": "Généré le {{date}}",
+      "generatedWithRecords": "Généré le {{date}} - {{count}} enregistrements",
       "generating": "Génération d’un aperçu du rapport...",
       "noDataMatches": "Aucune donnée ne correspond aux filtres actuels.",
       "pagination": {
@@ -433,7 +433,7 @@
           "within180": "Plein prévu dans 91 à 180 jours",
           "within90": "Plein prévu d’ici 90 jours"
         },
-        "unknownAge": "Âge inconnu"
+        "unknownAge": "Date d’achat inconnue"
       },
       "backupStatus": {
         "healthy": "Sain",
@@ -453,7 +453,7 @@
       "reportTypes": {
         "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
-        "alert_summary": "Résumé de l’alerte",
+        "alert_summary": "Résumé des alertes",
         "compliance": "Rapport de conformité",
         "device_inventory": "Inventaire des appareils",
         "executive_summary": "Résumé exécutif",
@@ -464,13 +464,13 @@
         "security_compliance_posture": "Posture de sécurité et de conformité",
         "software_inventory": "Inventaire logiciel",
         "threat_detection_review": "Revue de la détection des menaces",
-        "endpoint_management_review": "Revue de gestion des postes",
+        "endpoint_management_review": "Revue de la gestion des terminaux",
         "ticket_sla_attainment": "Respect des SLA des billets",
         "technician_time_billability": "Temps et facturabilité des techniciens",
         "ar_aging": "Balance âgée des comptes clients",
         "ai_usage_by_client": "Utilisation de l'IA par client",
         "mrr_renewals": "MRR et renouvellements",
-        "quote_win_rate": "Taux de réussite des soumissions",
+        "quote_win_rate": "Taux de réussite des devis",
         "client_profitability": "Rentabilité client",
         "ticket_sla_performance": "Performance des SLA",
         "backup_status": "État des sauvegardes"
@@ -491,7 +491,7 @@
         "yes": "Oui"
       },
       "viewModes": {
-        "chart": "Classement",
+        "chart": "Graphique",
         "table": "Tableau"
       },
       "endpointManagement": {
@@ -529,9 +529,9 @@
       "identityAccess": {
         "notMeasured": "S. O.",
         "coverage": "Limites de ce rapport",
-        "signins": "Ouvertures de session interactives",
-        "distinctUsers": "Comptes ayant ouvert une session",
-        "failures": "Ouvertures de session échouées",
+        "signins": "Connexions interactives",
+        "distinctUsers": "Comptes qui se sont connectés",
+        "failures": "Connexions échouées",
         "admins": "Comptes avec rôle d’administrateur",
         "adminsWithoutMfa": "Administrateurs sans MFA",
         "mfaUnknown": "État de la MFA inconnu",
@@ -546,11 +546,11 @@
       "actions": {
         "delete": "Supprimer",
         "edit": "Modifier",
-        "generateNow": "Générez maintenant"
+        "generateNow": "Générer maintenant"
       },
       "adhocReport": "Rapport ad hoc",
       "aiNarrative": {
-        "managedBySchedule": "Géré par l’horaire IA",
+        "managedBySchedule": "Géré par la planification de l’IA",
         "openLatest": "Ouvrir le plus récent"
       },
       "createReport": "Créer un rapport",
@@ -560,11 +560,11 @@
       "emptyReportsDescription": "Créez votre premier rapport pour commencer.",
       "emptyReportsTitle": "Aucun rapport pour l’instant",
       "emptyRunsDescription": "Générez un rapport pour le voir ici.",
-      "emptyRunsTitle": "Aucune série récente",
+      "emptyRunsTitle": "Aucune exécution récente",
       "errors": {
         "deleteReport": "Impossible de supprimer le rapport",
         "downloadFailed": "Téléchargement échoué",
-        "fetchReports": "Impossible de récupérer des rapports",
+        "fetchReports": "Impossible de récupérer les rapports",
         "fetchRuns": "Les exécutions récentes n'ont pas pu être chargées",
         "generateReport": "Impossible de générer un rapport",
         "generic": "Une erreur s’est produite",
@@ -595,7 +595,7 @@
       "reportTypes": {
         "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
-        "alert_summary": "Résumé de l’alerte",
+        "alert_summary": "Résumé des alertes",
         "compliance": "Rapport de conformité",
         "device_inventory": "Inventaire des appareils",
         "executive_summary": "Résumé exécutif",
@@ -606,13 +606,13 @@
         "security_compliance_posture": "Posture de sécurité et de conformité",
         "software_inventory": "Inventaire logiciel",
         "threat_detection_review": "Revue de la détection des menaces",
-        "endpoint_management_review": "Revue de gestion des postes",
+        "endpoint_management_review": "Revue de la gestion des terminaux",
         "ticket_sla_attainment": "Respect des SLA des billets",
         "technician_time_billability": "Temps et facturabilité des techniciens",
         "ar_aging": "Balance âgée des comptes clients",
         "ai_usage_by_client": "Utilisation de l'IA par client",
         "mrr_renewals": "MRR et renouvellements",
-        "quote_win_rate": "Taux de réussite des soumissions",
+        "quote_win_rate": "Taux de réussite des devis",
         "client_profitability": "Rentabilité client",
         "ticket_sla_performance": "Performance des SLA",
         "backup_status": "État des sauvegardes"
@@ -640,14 +640,14 @@
       "table": {
         "actions": "Actions",
         "format": "Format",
-        "lastGenerated": "Dernier généré",
+        "lastGenerated": "Dernière génération",
         "name": "Nom",
         "schedule": "Planification",
         "type": "Type",
         "covers": "Couvre"
       },
       "tabs": {
-        "recentRuns": "Séries récentes",
+        "recentRuns": "Exécutions récentes",
         "savedReports": "Rapports enregistrés"
       },
       "templates": "Modèles",
@@ -687,7 +687,7 @@
         "generateReport": "Générer un rapport",
         "preview": "Prévisualiser",
         "saveReport": "Enregistrer le rapport",
-        "updateReport": "Rapport de mise à jour"
+        "updateReport": "Mettre à jour le rapport"
       },
       "addRecipient": "Ajouter le destinataire",
       "blocked": {
@@ -713,7 +713,7 @@
           "label": "CSV"
         },
         "excel": {
-          "description": "Tableur de travail",
+          "description": "Classeur de feuilles de calcul",
           "label": "Excel",
           "scheduled": "Envoyé par courriel au format CSV"
         },
@@ -727,7 +727,7 @@
         "activity": {
           "action": "Action",
           "duration_seconds": "Durée (sec)",
-          "ip_address": "IP adresse",
+          "ip_address": "Adresse IP",
           "location": "Emplacement",
           "resource": "Ressource",
           "result": "Résultat",
@@ -736,15 +736,15 @@
           "user": "Utilisateur"
         },
         "alerts": {
-          "alert_id": "Alerte ID",
+          "alert_id": "ID de l’alerte",
           "device": "Appareil",
           "duration_minutes": "Durée (min)",
-          "resolved_at": "Résolu à",
+          "resolved_at": "Résolue le",
           "rule": "Règle",
           "severity": "Gravité",
           "source": "Source",
           "status": "Statut",
-          "triggered_at": "Déclenché à"
+          "triggered_at": "Déclenchée le"
         },
         "compliance": {
           "control_family": "Famille de contrôle",
@@ -756,21 +756,21 @@
           "status": "Statut"
         },
         "devices": {
-          "cpu": "CPU Utilisation",
+          "cpu": "Utilisation du CPU",
           "disk_usage": "Utilisation du disque",
           "hostname": "Nom d’hôte",
           "last_seen": "Dernière activité",
           "memory": "Utilisation de la mémoire",
           "os": "OS",
           "owner": "Propriétaire",
-          "patch_level": "Niveau de patch",
+          "patch_level": "Niveau de correctifs",
           "product_number": "Numéro de produit",
           "serial": "N° de série",
           "site": "Site",
           "status": "Statut"
         },
         "patches": {
-          "approved_at": "Approuvé à",
+          "approved_at": "Approuvé le",
           "device_count": "Appareils",
           "missing_count": "Manquants",
           "patch_id": "ID du correctif",
@@ -840,7 +840,7 @@
           "description": "Utilisation moyenne et maximale du processeur, de la mémoire et du disque par appareil pendant la période"
         }
       },
-      "runTime": "Durée de fonctionnement",
+      "runTime": "Heure d’exécution",
       "runTimeZone": {
         "org": "L’heure est celle du fuseau horaire de l’organisation. Si elle n’en a pas, celui de votre entreprise s’applique, et à défaut UTC.",
         "series": "L’heure est celle du fuseau horaire de chaque organisation. Si elle n’en a pas, celui de votre entreprise s’applique, et à défaut UTC.",
@@ -869,7 +869,7 @@
       "sections": {
         "delivery": {
           "description": "Définissez la fréquence, le format et les destinataires.",
-          "title": "Calendrier et livraison"
+          "title": "Planification et livraison"
         },
         "reportDetails": {
           "description": "Nommez le rapport.",
@@ -939,7 +939,7 @@
         "body": "L’aperçu montrait des lignes filtrées, mais le rapport a toujours contenu toutes les lignes. Ces règles ont été enregistrées avec lui :",
         "later": "Un filtre fonctionnel sera offert dans une version ultérieure.",
         "series": "Cela vaut pour toutes les organisations de la série.",
-        "remove": "Supprimer ces règles",
+        "remove": "Retirer ces règles",
         "removed": "Le rapport reste tel quel : toutes les lignes.",
         "platform": "Plateforme",
         "operators": {
@@ -968,20 +968,20 @@
       "custom": "Personnalisé",
       "description": "Commencez par des modèles sélectionnés et adaptez les détails avant de publier.",
       "errors": {
-        "createReport": "Impossible de créer un rapport",
+        "createReport": "Impossible de créer le rapport",
         "fetchTemplates": "Impossible de récupérer les modèles de rapport",
-        "loadTemplates": "Impossible de charger des modèles"
+        "loadTemplates": "Impossible de charger les modèles"
       },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",
         "pdf": "PDF"
       },
-      "previewAlt": "{{name}} aperçu",
+      "previewAlt": "Aperçu de {{name}}",
       "reportTypes": {
         "ai_fleet_design": "Conception du parc",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
-        "alert_summary": "Résumé de l’alerte",
+        "alert_summary": "Résumé des alertes",
         "compliance": "Rapport de conformité",
         "device_inventory": "Inventaire des appareils",
         "executive_summary": "Résumé exécutif",
@@ -992,13 +992,13 @@
         "security_compliance_posture": "Posture de sécurité et de conformité",
         "software_inventory": "Inventaire logiciel",
         "threat_detection_review": "Revue de la détection des menaces",
-        "endpoint_management_review": "Revue de gestion des postes",
+        "endpoint_management_review": "Revue de la gestion des terminaux",
         "ticket_sla_attainment": "Respect des SLA des billets",
         "technician_time_billability": "Temps et facturabilité des techniciens",
         "ar_aging": "Balance âgée des comptes clients",
         "ai_usage_by_client": "Utilisation de l'IA par client",
         "mrr_renewals": "MRR et renouvellements",
-        "quote_win_rate": "Taux de réussite des soumissions",
+        "quote_win_rate": "Taux de réussite des devis",
         "client_profitability": "Rentabilité client",
         "ticket_sla_performance": "Performance des SLA",
         "backup_status": "État des sauvegardes"
@@ -1028,14 +1028,14 @@
         },
         "device_health": {
           "description": "Utilisation moyenne et maximale du processeur, de la mémoire et du disque par appareil pendant la période.",
-          "name": "Rapport sur l’état de l’appareil"
+          "name": "Rapport sur l’état des appareils"
         },
         "executive_summary": {
-          "description": "KPI de haut niveau, posture de risque et tendances stratégiques pour le leadership.",
+          "description": "Indicateurs clés de haut niveau, posture de risque et tendances stratégiques pour la direction.",
           "name": "Résumé exécutif"
         },
         "hardware_lifecycle": {
-          "description": "Plan de remplacement des appareils prêt pour le client : âge, garantie, dates de remplacement et statut de support du système, avec une recommandation par étapes.",
+          "description": "Plan de remplacement des appareils prêt pour le client : âge, garantie, dates de remplacement et état de prise en charge du système d’exploitation, avec une recommandation par étapes.",
           "name": "Rapport de cycle de vie du matériel"
         },
         "vulnerability_management": {
@@ -1044,10 +1044,10 @@
         },
         "identity_access_review": {
           "name": "Revue des identités et des accès",
-          "description": "Les ouvertures de session interactives Microsoft 365 d’une période, avec l’inventaire des identités, les comptes dormants, l’état de l’accès conditionnel et la présence de clients d’accès à distance — la fenêtre réellement couverte étant indiquée à même le rapport."
+          "description": "Les connexions interactives à Microsoft 365 d’une période, avec l’inventaire des identités, les comptes dormants, l’état de l’accès conditionnel et la présence de clients d’accès à distance — la fenêtre réellement couverte étant indiquée à même le rapport."
         },
         "security_compliance_posture": {
-          "description": "Preuves prêtes à l’assurance ou à la vérification : couverture EDR, chiffrement, pare-feu, correctifs, vulnérabilités, accès privilégié et intégrations de sécurité avec des rollups en pourcentage.",
+          "description": "Preuves prêtes pour l’assurance ou la vérification : couverture EDR, chiffrement, pare-feu, correctifs, vulnérabilités, accès privilégié et intégrations de sécurité, avec des synthèses du pourcentage de mise en œuvre.",
           "name": "Posture de sécurité et conformité (Assurance)"
         },
         "threat_detection_review": {
@@ -1056,7 +1056,7 @@
         },
         "endpoint_management_review": {
           "description": "Preuve tirée de Microsoft Intune : couverture des inscriptions, répartition de la conformité avec une tendance sur 30 jours, inscriptions périmées et sièges de licence, avec la fraîcheur de chaque synchronisation.",
-          "name": "Revue de gestion des postes Intune"
+          "name": "Revue de la gestion des terminaux Intune"
         },
         "ticket_sla_attainment": {
           "name": "Respect des SLA des billets",
@@ -1079,8 +1079,8 @@
           "description": "Revenus récurrents mensuels et annuels des contrats actifs, mesurés le jour où le rapport est exécuté, avec les contrats qui se renouvellent dans l'horizon choisi et ce qui a réellement été facturé comme récurrent. Un jeu de totaux par devise, sans conversion."
         },
         "quote_win_rate": {
-          "name": "Taux de réussite des soumissions",
-          "description": "La proportion des soumissions envoyées qui ont été gagnées, comptée par occasion d'affaires, de sorte qu'une soumission révisée et renvoyée ne compte qu'une fois. Le taux principal ne couvre que les occasions réglées, avec le nombre de celles encore ouvertes à côté. Les valeurs sont avant taxes, un ensemble par devise, sans conversion."
+          "name": "Taux de réussite des devis",
+          "description": "La proportion des devis envoyés qui ont été gagnés, comptée par occasion d'affaires, de sorte qu'un devis révisé et renvoyé ne compte qu'une fois. Le taux principal ne couvre que les occasions réglées, avec le nombre de celles encore ouvertes à côté. Les valeurs sont avant taxes, un ensemble par devise, sans conversion."
         },
         "ticket_sla_performance": {
           "name": "Performance des SLA",
@@ -1097,7 +1097,7 @@
       },
       "title": "Modèles de rapports",
       "useTemplate": "Utiliser le modèle",
-      "useTemplateTitle": "Utilisez {{name}}",
+      "useTemplateTitle": "Utiliser {{name}}",
       "savedReport": "Rapport enregistré",
       "linkGone": "Impossible d’ouvrir le modèle de ce lien. Il a peut-être été supprimé, appartient à une autre organisation ou ne vous est pas accessible.",
       "groups": {
@@ -1122,7 +1122,7 @@
       "includeCarriedIn": "Inclure les détections reportées",
       "includeCarriedInHelp": "Les détections ouvertes avant cette période et toujours non résolues sont listées avec celles de la période.",
       "topIncidents": "Lister au plus (détections)",
-      "topIncidentsHelp": "Limite le tableau des détections pour qu’un mois chargé ne produise pas un PDF de cent pages. Le rapport indique combien ont été retenues au lieu de tronquer en silence."
+      "topIncidentsHelp": "Limite le tableau des détections pour qu’un mois chargé ne produise pas un PDF de cent pages. Le rapport indique combien ont été écartées au lieu de tronquer en silence."
     },
     "endpointManagementOptions": {
       "cancel": "Annuler",
@@ -1139,12 +1139,12 @@
       "createReport": "Créer le rapport",
       "orgWideNote": "Ce rapport porte sur toute l’organisation. Les données d’identité Microsoft 365 n’ont pas de dimension de site : elles ne peuvent pas être restreintes à certains sites, et un compte limité à des sites précis ne peut pas le produire.",
       "dormantDays": "Considérer un compte comme dormant après (jours)",
-      "dormantDaysHelp": "Les comptes actifs sans ouverture de session réussie depuis ce nombre de jours sont listés. Un compte jamais vu ouvrir de session apparaît comme « jamais observé », ce qui n’équivaut pas à une longue absence.",
-      "homeCountries": "Pays d’ouverture de session attendus (codes ISO)",
-      "homeCountriesHelp": "Codes de pays à deux lettres séparés par des virgules, par exemple US, CA. Les ouvertures de session hors de la liste sont comptées. Laissez le champ vide et la section affiche « non configuré », jamais « aucune ouverture de session de l’étranger ».",
-      "adminDetail": "Inclure le détail des ouvertures de session d’administrateur",
-      "adminDetailHelp": "Liste chaque ouverture de session interactive d’un compte doté d’un rôle d’administrateur, y compris l’adresse d’origine. C’est la section qu’un vérificateur lit en premier.",
-      "coverageNote": "Le rapport ne couvre que les ouvertures de session interactives et imprime la fenêtre qu’il couvre réellement. Microsoft conserve les journaux environ 30 jours et exige une licence Entra ID P1 ou P2 pour les livrer : le premier rapport après l’activation de la collecte est donc partiel et le dit."
+      "dormantDaysHelp": "Les comptes actifs sans connexion réussie depuis ce nombre de jours sont listés. Un compte dont aucune connexion n’a jamais été vue apparaît comme « jamais observé », ce qui n’équivaut pas à une longue absence.",
+      "homeCountries": "Pays de connexion attendus (codes ISO)",
+      "homeCountriesHelp": "Codes de pays à deux lettres séparés par des virgules, par exemple US, CA. Les connexions hors de la liste sont comptées. Laissez le champ vide et la section affiche « non configuré », jamais « aucune connexion de l’étranger ».",
+      "adminDetail": "Inclure le détail des connexions d’administrateur",
+      "adminDetailHelp": "Liste chaque connexion interactive d’un compte doté d’un rôle d’administrateur, y compris l’adresse d’origine. C’est la section qu’un vérificateur lit en premier.",
+      "coverageNote": "Le rapport ne couvre que les connexions interactives et imprime la fenêtre qu’il couvre réellement. Microsoft conserve les journaux de connexion environ 30 jours et exige une licence Entra ID P1 ou P2 pour les livrer : le premier rapport après l’activation de la collecte est donc partiel et le dit."
     },
     "reportPeriod": {
       "label": "Période du rapport",
@@ -1170,10 +1170,10 @@
       "groupByValues": {
         "organization": "Organisation",
         "priority": "Priorité",
-        "technician": "Technicien (assigné actuel)",
+        "technician": "Technicien (attribution actuelle)",
         "category": "Catégorie"
       },
-      "technicianNote": "Les billets sont regroupés par leur assigné actuel. L'historique des réassignations n'est pas conservé : ce n'est donc pas forcément le technicien qui a répondu.",
+      "technicianNote": "Les billets sont regroupés selon le technicien auquel ils sont actuellement attribués. L'historique des réattributions n'est pas conservé : ce n'est donc pas forcément le technicien qui a répondu.",
       "includeNoSla": "Lister les billets sans objectif de SLA",
       "includeNoSlaHelp": "Les billets sans objectif de SLA sont toujours comptés à part et n'influencent jamais le respect. Cette option détermine seulement s'ils figurent dans les lignes de détail.",
       "cancel": "Annuler",
@@ -1240,7 +1240,7 @@
         "author": "Auteur",
         "currency": "Devise"
       },
-      "periodNote": "La période s'applique à la date du premier envoi de la soumission. Une soumission révisée et renvoyée ne compte qu'une fois, comme une seule occasion d'affaires.",
+      "periodNote": "La période s'applique à la date du premier envoi du devis. Un devis révisé et renvoyé ne compte qu'une fois, comme une seule occasion d'affaires.",
       "cancel": "Annuler",
       "createReport": "Créer le rapport"
     },
@@ -1486,7 +1486,7 @@
         "seriesNotFound": "Ce rapport multi-organisation n’existe plus.",
         "seriesWriteDenied": "Seuls les utilisateurs du partenaire ayant accès à toutes les organisations peuvent modifier les rapports multi-organisation.",
         "seriesTargetOrgInaccessible": "Une des organisations choisies ne vous est pas accessible.",
-        "seriesTargetOrgHidden": "Quick Support et l’organisation d’attente des appareils non attribués ne peuvent pas être couverts par un rapport multi-organisation.",
+        "seriesTargetOrgHidden": "Soutien rapide et l’organisation d’attente des appareils non attribués ne peuvent pas être couverts par un rapport multi-organisation.",
         "reportNotSeriesChild": "Ce rapport ne fait plus partie d’un rapport multi-organisation.",
         "recipientModeRequiresSeries": "« Ne jamais envoyer » ne s’applique qu’à une copie d’un rapport multi-organisation.",
         "recipientsNeedExportAndMfa": "L’envoi de rapports à des destinataires exige l’autorisation d’exportation et l’authentification multifacteur.",

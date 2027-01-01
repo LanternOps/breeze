@@ -30,7 +30,7 @@
       "schedule": "Planification",
       "anomaly": "Anomalie",
       "sweep": "Balayage",
-      "chat": "Chat"
+      "chat": "Conversation"
     },
     "state": {
       "label": "État"
@@ -130,7 +130,7 @@
     "orgLabel": "Organisation",
     "deviceLabel": "Appareil",
     "serviceNameLabel": "Nom du service",
-    "serviceNamePlaceholder": "p. ex. Spouleur",
+    "serviceNamePlaceholder": "p. ex. Spooler",
     "serviceNameError": "Entrez le nom du service pour démarrer cette tâche IA.",
     "workflowLabel": "Recette",
     "workflowName": "Récupération de service",
@@ -144,7 +144,7 @@
     "googleAddMailDelegate": "Donner à l'héritier l'accès à la boîte Gmail",
     "googleRemoveFromGroup": "Retirer des groupes Google",
     "googleRemoveLicense": "Retirer les licences Google Workspace",
-    "googleAccountWipeMobileDevice": "Retirer le compte professionnel des téléphones enregistrés",
+    "googleAccountWipeMobileDevice": "Retirer le compte professionnel des téléphones inscrits",
     "googleSignout": "Fermer les sessions Google",
     "googleSuspendUser": "Suspendre le compte Google",
     "m365SetAutoReply": "Définir la réponse automatique d'Outlook",
@@ -215,7 +215,7 @@
       "allowToolsScope": "Cela modifie {{agent}} partout où il est utilisé, pas seulement pour cette recette.",
       "allowToolsScopeAllOrgs": "Cela modifie {{agent}} partout où il est utilisé, dans toutes les organisations qu'il dessert, pas seulement pour cette recette.",
       "allowToolsList": "Outils à autoriser :",
-      "agentFallback": "l'agent du support",
+      "agentFallback": "l'agent du centre d'assistance",
       "allowToolsSuccess": "Outils autorisés pour {{agent}}.",
       "allowToolsFailed": "Impossible d'autoriser les outils.",
       "mfaRequired": "Modifier les outils d'un agent nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous, reconnectez-vous avec la MFA, puis réessayez.",
@@ -296,7 +296,7 @@
       "revokeSessions": "Déconnecter partout",
       "revokeSessionsHelp": "Met fin aux sessions de connexion actives de la personne.",
       "wipeMobile": "Retirer le compte professionnel des téléphones",
-      "wipeMobileHelp": "Retire le compte professionnel des téléphones enregistrés. L'appareil lui-même n'est pas effacé.",
+      "wipeMobileHelp": "Retire le compte professionnel des téléphones inscrits. L'appareil lui-même n'est pas effacé.",
       "disableAccount": "Bloquer la connexion",
       "disableAccountHelp": "Désactive le compte. Cette étape vient en dernier, une fois le courrier redirigé."
     },
@@ -365,7 +365,7 @@
       "googlePrimaryEmail": "Adresse courriel principale",
       "givenName": "Prénom",
       "familyName": "Nom",
-      "orgUnitPath": "Unité organisationnelle (facultatif)",
+      "orgUnitPath": "Unité organisationnelle (facultative)",
       "orgUnitPathHelp": "Commence par une barre oblique, par exemple /Staff/Sales.",
       "googleLicenses": "Licences Google Workspace",
       "googleProductId": "ID de produit",
@@ -377,7 +377,7 @@
       "managerHelp": "Enregistré sur le nouveau contact et mentionné dans la remise. Breeze ne modifie jamais les comptes du supérieur.",
       "managerPrefilled": "Prérempli à partir du billet : la personne qui l'a ouvert est définie comme supérieur immédiat, et non comme la nouvelle personne.",
       "nobody": "Personne",
-      "startAt": "Date de début (facultatif)",
+      "startAt": "Date de début (facultative)",
       "startNow": "Laissez vide pour créer les comptes et effectuer la remise maintenant",
       "startScheduled": "Les comptes sont créés maintenant ; la remise attend cette échéance.",
       "startBeyondDeadline_one": "Cette tâche doit se terminer dans un délai de {{count}} jour. Choisissez une date de début dans ce délai de {{count}} jour, ou lancez l'intégration plus près de l'échéance.",
