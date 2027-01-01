@@ -162,17 +162,19 @@ export default function WebhookForm({
     control,
     name: 'headers'
   });
-  // The bin that was pressed goes with its header. The focus goes to the key of
-  // the header in its place and not to its bin: a second Enter would remove that one too.
-  const addHeaderRef = useRef<HTMLButtonElement>(null);
+  // The bin that was pressed goes with its header. The focus goes to the row in
+  // its place as a whole: a second Enter on a bin would remove that one too, and
+  // in a field it would save the webhook.
+  const headersRef = useRef<HTMLDivElement>(null);
   const removedHeader = useRef<number | null>(null);
   useEffect(() => {
     const index = removedHeader.current;
     if (index === null) return;
     removedHeader.current = null;
-    if (fields.length === 0) addHeaderRef.current?.focus();
-    else setFocus(`headers.${Math.min(index, fields.length - 1)}.key`);
-  }, [fields, setFocus]);
+    const rows = headersRef.current?.querySelectorAll<HTMLElement>('[role="group"]');
+    const next = rows?.[Math.min(index, rows.length - 1)] ?? headersRef.current?.querySelector('h3');
+    next?.focus();
+  }, [fields]);
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const authType = watch('authType');
@@ -474,14 +476,13 @@ export default function WebhookForm({
         )}
       </div>
 
-      <div className="space-y-3 rounded-md border bg-muted/20 p-4">
+      <div ref={headersRef} className="space-y-3 rounded-md border bg-muted/20 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold">{t('longTail.webhooks.WebhookForm.headers.title')}</h3>
+            <h3 tabIndex={-1} className="text-sm font-semibold">{t('longTail.webhooks.WebhookForm.headers.title')}</h3>
             <p className="text-xs text-muted-foreground">{t('longTail.webhooks.WebhookForm.headers.subtitle')}</p>
           </div>
           <button
-            ref={addHeaderRef}
             type="button"
             onClick={() => append({ key: '', value: '' })}
             className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -496,7 +497,13 @@ export default function WebhookForm({
         ) : (
           <div className="space-y-2">
             {fields.map((field, index) => (
-              <div key={field.id} className="flex items-center gap-2">
+              <div
+                key={field.id}
+                role="group"
+                aria-label={t('integrations:webhookForm.header', { number: index + 1 })}
+                tabIndex={-1}
+                className="flex items-center gap-2"
+              >
                 <input
                   aria-label={t('integrations:webhookForm.headerKey', { number: index + 1 })}
                   placeholder={t('longTail.webhooks.WebhookForm.placeholders.headerKey')}

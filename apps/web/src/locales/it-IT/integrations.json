@@ -447,6 +447,7 @@
     "leave": "Una mappatura non è salvata. Lasciare questa pagina e scartarla?"
   },
   "webhookForm": {
+    "header": "Header {{number}}",
     "headerKey": "Header {{number}}: chiave",
     "headerValue": "Header {{number}}: valore",
     "removeHeader": "Rimuovi header {{number}}",

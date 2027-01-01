@@ -517,6 +517,7 @@ export default function SecurityIntegration() {
       syncAbortRef.current?.abort(); // nothing left to wait for
       setSyncState({ status: "idle" });
       setIntegration(null);
+      setSites([]);
       await load(true);
     } catch (err) {
       setDisconnectOpen(false);
@@ -567,6 +568,7 @@ export default function SecurityIntegration() {
     [integrationId, fetchSites, fetchStatus],
   );
 
+  const mappingDrafts = useMappingDrafts(sites, asThing, orgOptions);
   const mappingMove = useMappingMove({
     current: (id) => {
       const site = sites.find((row) => row.s1SiteId === id);
@@ -575,12 +577,15 @@ export default function SecurityIntegration() {
     orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
     isSaving: (id) => !!mappingSaving[id],
     read: async () => (await fetchSites())?.map(asThing) ?? null,
-    send: handleMap,
+    send: async (id, orgId) => {
+      const done = await handleMap(id, orgId);
+      if (done) mappingDrafts.drop(id);
+      return done;
+    },
     moveText: (names) => t("mappingMove.sentineloneMove", { ...names }),
     unmapText: (names) => t("mappingMove.sentineloneUnmap", { ...names }),
     testId: "s1-site",
   });
-  const mappingDrafts = useMappingDrafts(sites, asThing);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("securityIntegration.siteMapping"));
 

@@ -447,6 +447,7 @@
     "leave": "Um mapeamento não foi salvo. Sair desta página e descartá-lo?"
   },
   "webhookForm": {
+    "header": "Cabeçalho {{number}}",
     "headerKey": "Cabeçalho {{number}}: chave",
     "headerValue": "Cabeçalho {{number}}: valor",
     "removeHeader": "Remover o cabeçalho {{number}}",

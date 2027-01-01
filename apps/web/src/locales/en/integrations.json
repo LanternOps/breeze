@@ -426,6 +426,7 @@
     "leave": "A mapping is not saved. Leave this page and discard it?"
   },
   "webhookForm": {
+    "header": "Header {{number}}",
     "headerKey": "Header {{number}}: key",
     "headerValue": "Header {{number}}: value",
     "removeHeader": "Remove header {{number}}",

@@ -444,9 +444,10 @@
     "saveFor": "Kaydet: {{name}}",
     "discardFor": "Vazgeç: {{name}}",
     "unmapFor": "Haritayı kaldır: {{name}}",
-    "leave": "Bir eşleme kaydedilmedi. Bu sayfadan çıkıp eşlemeyi silmek istiyor musunuz?"
+    "leave": "Bir eşleme değişikliği kaydedilmedi. Bu sayfadan çıkılsın ve değişiklik atılsın mı?"
   },
   "webhookForm": {
+    "header": "Başlık {{number}}",
     "headerKey": "Başlık {{number}}: anahtar",
     "headerValue": "Başlık {{number}}: değer",
     "removeHeader": "Başlık {{number}} öğesini kaldır",

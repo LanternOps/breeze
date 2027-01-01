@@ -447,6 +447,7 @@
     "leave": "Une association n’est pas enregistrée. Quitter cette page et l’abandonner ?"
   },
   "webhookForm": {
+    "header": "En-tête {{number}}",
     "headerKey": "En-tête {{number}} : clé",
     "headerValue": "En-tête {{number}} : valeur",
     "removeHeader": "Retirer l’en-tête {{number}}",

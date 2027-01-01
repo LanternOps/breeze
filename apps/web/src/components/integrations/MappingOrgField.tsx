@@ -10,7 +10,7 @@ import type { MappedThing } from "./useMappingMove";
  * Kept beside the list and not in the row: a search or another page takes the
  * row away, not what was chosen in it.
  */
-export function useMappingDrafts<T>(rows: readonly T[], asThing: (row: T) => MappedThing) {
+export function useMappingDrafts<T>(rows: readonly T[], asThing: (row: T) => MappedThing, organizations: readonly { id: string }[]) {
   const { t } = useTranslation("integrations");
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
 
@@ -22,20 +22,25 @@ export function useMappingDrafts<T>(rows: readonly T[], asThing: (row: T) => Map
       return next;
     });
 
-  // Saved, here or by a colleague, or no longer in the list: nothing is left to save.
+  /** Saved: also when the list could not be read after it and still shows the old organization. */
+  const drop = (id: string) =>
+    setDrafts((open) => (open.has(id) ? new Map([...open].filter(([other]) => other !== id)) : open));
+
+  // Done by a colleague, no longer in the list, or no longer to choose: nothing is left to save.
   useEffect(() => {
     setDrafts((open) => {
       if (open.size === 0) return open;
       const now = new Map(rows.map(asThing).map((thing) => [thing.id, thing.orgId ?? ""]));
-      const kept = [...open].filter(([id, orgId]) => now.has(id) && now.get(id) !== orgId);
+      const kept = [...open].filter(([id, orgId]) =>
+        now.has(id) && now.get(id) !== orgId && (orgId === "" || organizations.some((org) => org.id === orgId)));
       return kept.length === open.size ? open : new Map(kept);
     });
     // `asThing` is a function of the module.
-  }, [rows]);
+  }, [rows, organizations]);
 
   useUnsavedGuard(drafts.size > 0, t("mappingDraft.leave"));
 
-  return { of: (thing: MappedThing) => drafts.get(thing.id), choose };
+  return { of: (thing: MappedThing) => drafts.get(thing.id), choose, drop };
 }
 
 interface Props {

@@ -576,6 +576,7 @@ export default function HuntressIntegration() {
       syncPollRef.current += 1; // nothing left to wait for
       setSyncState({ status: "idle" });
       setIntegration(null);
+      setHuntressOrgs([]);
       await load(true);
     } catch (err) {
       setDisconnectOpen(false);
@@ -756,6 +757,7 @@ export default function HuntressIntegration() {
     }
   };
 
+  const mappingDrafts = useMappingDrafts(huntressOrgs, asThing, orgOptions);
   const mappingMove = useMappingMove({
     current: (id) => {
       const row = huntressOrgs.find((org) => org.huntressOrgId === id);
@@ -764,12 +766,15 @@ export default function HuntressIntegration() {
     orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
     isSaving: (id) => !!mappingSaving[id],
     read: async () => (await fetchHuntressOrgs())?.map(asThing) ?? null,
-    send: handleMap,
+    send: async (id, orgId) => {
+      const done = await handleMap(id, orgId);
+      if (done) mappingDrafts.drop(id);
+      return done;
+    },
     moveText: (names) => t("mappingMove.huntressMove", { ...names }),
     unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
     testId: "huntress-org",
   });
-  const mappingDrafts = useMappingDrafts(huntressOrgs, asThing);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("huntressIntegration.organizationMapping"));
 

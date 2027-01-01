@@ -447,6 +447,7 @@
     "leave": "Hay una asignación sin guardar. ¿Salir de esta página y descartarla?"
   },
   "webhookForm": {
+    "header": "Encabezado {{number}}",
     "headerKey": "Encabezado {{number}}: clave",
     "headerValue": "Encabezado {{number}}: valor",
     "removeHeader": "Eliminar el encabezado {{number}}",

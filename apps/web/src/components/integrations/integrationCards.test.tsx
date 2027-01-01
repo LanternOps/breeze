@@ -111,9 +111,9 @@ afterEach(() => {
 });
 
 const MAPPED = [
-  { vendor: "Huntress", draft: true, Card: HuntressIntegration, map: "/huntress/organizations/map", list: "GET /huntress/organizations", question: "huntress-org-move", body: { huntressOrgId: "v-1" }, says: /From the next sync on.*go to Borealis/ },
-  { vendor: "SentinelOne", draft: true, Card: SecurityIntegration, map: "/s1/organizations/map", list: "GET /s1/sites", question: "s1-site-move", body: { s1SiteId: "v-1" }, says: /next syncs put its agents and threats under Borealis/ },
-  { vendor: "Pax8", draft: false, Card: Pax8Integration, map: "/pax8/companies/map", list: "GET /pax8/companies", question: "pax8-company-move", body: { pax8CompanyId: "v-1" }, says: /subscriptions go to Borealis right away/ },
+  { vendor: "Huntress", draft: true, integration: "GET /huntress/integration", disconnect: "huntress-disconnect", Card: HuntressIntegration, map: "/huntress/organizations/map", list: "GET /huntress/organizations", question: "huntress-org-move", body: { huntressOrgId: "v-1" }, says: /From the next sync on.*go to Borealis/ },
+  { vendor: "SentinelOne", draft: true, integration: "GET /s1/integration", disconnect: "s1-disconnect", Card: SecurityIntegration, map: "/s1/organizations/map", list: "GET /s1/sites", question: "s1-site-move", body: { s1SiteId: "v-1" }, says: /next syncs put its agents and threats under Borealis/ },
+  { vendor: "Pax8", draft: false, integration: "GET /pax8/integration", disconnect: "pax8-disconnect", Card: Pax8Integration, map: "/pax8/companies/map", list: "GET /pax8/companies", question: "pax8-company-move", body: { pax8CompanyId: "v-1" }, says: /subscriptions go to Borealis right away/ },
 ] as const;
 
 describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", ({ draft, Card, map, list, question, body, says }) => {
@@ -266,7 +266,7 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
   });
 });
 
-describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the organizations changes nothing", ({ Card, map, question }) => {
+describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the organizations changes nothing", ({ Card, map, list, question, integration, disconnect }) => {
   const field = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Breeze organization of Contoso" });
   const button = (name: string) => screen.queryByRole("button", { name });
 
@@ -368,6 +368,43 @@ describe.each(MAPPED.filter((card) => card.draft))("$vendor: looking through the
     await waitFor(() => expect(button("Save: Contoso")).toHaveAttribute("aria-disabled", "false"));
     expect(button("Save: Contoso")).toHaveFocus();
     expect((await field()).value).toBe("org-b");
+  });
+
+  it("saved, nothing is left to save, also when the list cannot be read after it", async () => {
+    contoso = null;
+    const user = userEvent.setup();
+    server[`POST ${map}`] = (init) => { server[list] = () => json({ error: "busy" }, 500); return remap(init); };
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.click(button("Save: Contoso")!);
+    await waitFor(() => expect(button("Save: Contoso")).toBeNull());
+    expect(sent("POST", map)).toHaveLength(1);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("disconnected, nothing is left to save, also when nothing can be read after it", async () => {
+    const user = userEvent.setup();
+    server[integration.replace("GET", "DELETE")] = () => {
+      server[integration] = () => json({ error: "busy" }, 500);
+      return json({ success: true, data: {} });
+    };
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    await user.click(screen.getByTestId(disconnect));
+    await user.click(await screen.findByTestId(`${disconnect}-confirm`));
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: /Contoso/ })).toBeNull());
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+  });
+
+  it("an organization that is no longer there to choose is no change to save", async () => {
+    contoso = null;
+    const user = userEvent.setup();
+    render(<Card />);
+    await user.selectOptions(await field(), "org-b");
+    server["GET /orgs/organizations"] = () => json({ data: ORGS.filter((org) => org.id !== "org-b") });
+    await user.click(screen.getByRole("button", { name: /^Update$/ }));
+    await waitFor(() => expect(button("Save: Contoso")).toBeNull());
+    expect((await field()).value).toBe("");
   });
 });
 
