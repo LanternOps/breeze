@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Breeze · Critical patching and incident response demos</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1a2133;background:#f5f7fa;--line:#dce1e9;--muted:#526075;--primary:#2e54c6;--danger:#b5261c;font-variant-numeric:tabular-nums}
+body,h1,h2,h3,p,dl,dd{margin:0}
+::selection{background:#cbdafe}
+button,a,select{font:inherit;cursor:pointer}
+button,a{touch-action:manipulation}
+button,.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid #bec7d5;border-radius:7px;background:white;color:#23324b;font-size:14px;font-weight:600;padding:9px 15px;min-height:40px}
+button:hover,.button:hover{background:#eff3f8}
+button:active,.button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #4e86eb;outline-offset:3px}
+.primary,.danger,.mail .button{color:white;background:var(--primary);border-color:transparent}
+.danger{background:var(--danger)}
+.mail .button{background:#155e75;padding:12px 21px}
+.primary:hover,.danger:hover,.mail .button:hover{filter:brightness(.89)}
+nav,.row,.actions,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{background:#192337;color:#dde5ef;padding:10px max(16px,calc(50vw - 524px));font-size:13px;gap:6px}
+nav a,nav button{color:#e5ebf5;background:transparent;font-size:13px;font-weight:500;padding:7px 12px;min-height:34px;text-decoration:none;border:0;border-radius:6px}
+nav a:hover,nav button:hover,nav [aria-current="true"]{background:#384861;color:white}
+nav span{margin-right:auto}
+nav strong{color:white}
+main{width:min(100% - 36px,1048px);margin:36px auto 60px}
+h1{font-size:28px;letter-spacing:-.025em;line-height:1.2;font-weight:650;text-wrap:balance}
+h2{font-size:18px;line-height:1.35;font-weight:630}
+h3{font-size:15px}
+p{max-width:69ch}
+p+p{margin-top:10px}
+small,.muted,.meta,dt{font-size:13px;color:var(--muted)}
+.meta{margin-top:6px}
+.row{justify-content:space-between}
+.actions{margin-top:22px}
+.context{color:var(--muted);margin-bottom:22px;font-size:14px}
+.context b{color:#1d2941}
+.context a{color:var(--primary);text-underline-offset:3px}
+.mail{max-width:600px;margin:46px auto;background:white;border-radius:12px;box-shadow:0 12px 30px #0f172a0f;padding:28px 32px 30px;border-top:3px solid #155e75}
+.brand{font-size:14px;color:#155e75;justify-content:space-between}
+.mail h1{font-size:23px;line-height:1.32;margin:26px 0 14px}
+.mail p{font-size:15px;color:#334155}
+.mail small{display:block;margin-top:12px}
+.breakdown{margin:18px 0;border-top:1px solid var(--line)}
+.breakdown div{display:flex;align-items:baseline;gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}
+.breakdown b{min-width:24px;text-align:right;font-size:18px}
+.mail .button{margin-top:22px}
+section{margin-top:28px}
+.panel,dialog{background:white;border:1px solid var(--line);border-radius:12px}
+.panel{margin-top:12px}
+.entry{padding:18px 20px}
+.entry+.entry{border-top:1px solid var(--line)}
+.customer{display:grid;grid-template-columns:1fr 1.5fr 145px;align-items:center;gap:16px}
+.customer button{justify-self:end}
+.good,.alert,.warn,.info{font-size:14px;font-weight:600}
+.good{color:#137447}.alert{color:#aa231a}.warn{color:#8b4b00}.info{color:#2e54bc}
+.note{margin-top:18px;background:#eaf0fb;color:#243e72;padding:14px 16px;border-radius:8px;font-size:14px}
+.note.hot{background:#fceae7;color:#93251e}
+.note.ok{background:#e5f5ee;color:#18583d}
+.grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr);gap:24px}
+dl{display:grid;grid-template-columns:1fr 1.35fr;gap:13px;font-size:14px}
+dt{align-self:baseline}
+details{margin-top:18px;font-size:14px}
+summary{cursor:pointer;color:var(--primary);font-weight:550}
+ul{padding-left:20px}li+li{margin-top:8px}
+dialog{width:min(520px,95vw);padding:26px;color:inherit;box-shadow:0 18px 50px #10192b30}
+dialog.permissions{width:min(620px,95vw);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;font-size:14px}
+.permissions h3{margin-bottom:3px}
+.permissions .term{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.permissions .note{margin-top:14px}
+.permissions .actions{margin-top:14px;padding-top:14px}
+.review{padding:0;border:0;background:transparent;color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+dialog::backdrop{background:#13234466}
+dialog h2{font-size:21px;margin-bottom:12px}
+dialog dl,dialog .actions{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+dialog .actions{justify-content:flex-end}
+.event{display:grid;grid-template-columns:70px 1fr;gap:14px;font-size:14px}
+.event time{color:var(--muted);font-size:13px;padding-top:2px}
+.event p{margin-top:3px;color:#48566a}
+.handoff{display:grid;grid-template-columns:1fr 1.3fr 1.5fr;gap:14px;font-size:14px}
+.handoff small{display:block;margin-top:3px}
+.drill{padding-top:16px;border-top:1px solid var(--line);margin-top:16px;display:flex;align-items:baseline;gap:8px;font-size:14px;cursor:pointer}
+.drill input{accent-color:var(--primary);margin:0}
+.count{font-size:23px;font-weight:620}
+meter{display:block;width:100%;height:14px;margin:6px 0}
+[hidden]{display:none!important}
+@media(max-width:750px){
+  nav span{width:100%}nav{gap:2px}nav a,nav button{padding:7px 9px}
+  main{margin-top:22px}h1{font-size:24px}
+  .mail{padding:22px;margin:22px auto}
+  .grid{grid-template-columns:1fr;gap:0}
+  .handoff{grid-template-columns:1fr;gap:6px}
+  .customer{grid-template-columns:1fr;gap:10px}
+  .customer button{justify-self:start}
+  .entry{padding:16px}.event{grid-template-columns:1fr;gap:3px}
+  dialog.permissions{padding:16px;max-height:96dvh}
+  .permissions h2{font-size:19px;margin-bottom:8px}
+  .permissions .term,.permissions .actions{margin-top:10px;padding-top:10px}
+  dialog{padding:20px}.actions{gap:8px}
+  .actions button{flex-grow:1}
+}
+</style>
+</head>
+<body>
+<nav aria-label="Offline scenarios">
+  <span><strong>Breeze</strong> · Offline demo · Fictional fleet</span>
+  <a href="#email" id="patchDemo">Patch alert</a>
+  <a href="#incident" id="responseDemo">Active incident</a>
+  <button id="reset">Reset</button>
+</nav>
+<main id="page" tabindex="-1"></main>
+<dialog id="confirm" aria-labelledby="title"></dialog>
+<script>
+const page = document.querySelector('#page')
+const modal = document.querySelector('dialog')
+let patchStarted = false
+let patchStopped = false
+let state = 'ready'
+let elapsed = 0
+const log = []
+let lostReport = false
+let declaredAt = 0
+const devices = ['07','12','18'].map((id,index) => ({id, detectedAt:-60 + 8 * index, status:'Unassessed'}))
+// The drill starts at 14:03 UTC, one minute after the first detection.
+const incidentTime = seconds => new Date(Date.UTC(2026,11,14,14,3,seconds)).toISOString()
+function affected(status) {
+  return devices.filter(device => device.status === status).length
+}
+function setStatus(device,status) {
+  device.status = status
+  if (status === 'Pending') device.requestedAt = elapsed
+  if (status === 'Verified') device.verifiedAt = elapsed
+}
+function evidenceRow(device) {
+  const steps = {
+    Unassessed: ['On-call analyst', 'Review detection now. No request sent.'],
+    Pending: ['On-call analyst', 'Confirm enforcement before retrying.'],
+    Unknown: ['Incident commander', 'Check device reachability now. Isolation is unconfirmed.'],
+    Verified: ['Recovery lead', 'Investigate before release. Review 12 hours before expiry.'],
+    Excluded: ['Server owner', 'Review the protected server separately.']
+  }
+  const [owner,followUp] = steps[device.status]
+  return {
+    device: device.status === 'Excluded' ? 'Protected server' : 'Workstation ' + device.id,
+    status:device.status,
+    signal:device.status === 'Excluded' ? 'Related signal' : 'Endpoint detection',
+    detected:incidentTime(device.detectedAt),
+    requested:device.requestedAt == null ? null : incidentTime(device.requestedAt),
+    verified:device.verifiedAt == null ? null : incidentTime(device.verifiedAt),
+    expires:device.verifiedAt == null ? null : incidentTime(device.requestedAt + 72*3600),
+    owner,followUp
+  }
+}
+function handoff() {
+  const rows = devices.map(evidenceRow)
+  const items = rows.map(row => {
+    const style = row.status === 'Verified' ? 'good' : row.status === 'Unknown' ? 'alert' : 'warn'
+    const stamp = value => value.slice(5,19).replace('T',' ') + ' UTC'
+    return `<div class="entry handoff"><div><h3>${row.device}</h3><span class="${style}">${row.status}</span></div>
+      <div>${row.signal} · ${row.detected.slice(11,19)} UTC
+        <small>${row.verified ? 'Agent verified at ' + row.verified.slice(11,19) + ' UTC' : row.requested ? 'No confirmation received' : 'No isolation requested'}</small>
+        ${row.expires ? '<small>Expires ' + stamp(row.expires) + '</small>' : ''}</div>
+      <div><b>${row.owner}</b><small>${row.followUp}</small></div></div>`
+  }).join('')
+  return `<div class="row"><h2>Containment handoff</h2>
+    <button data-do="export" data-testid="outbreak-export-button">Download report</button></div>
+    <p class="meta">Grove Dental · ${affected('Verified')} verified isolated · ${rows.length - affected('Verified')} unresolved · Investigation open</p>
+    <div class="panel">${items}</div>
+    <p class="meta">Snapshot of known signals only. Remediation and recovery require separate authorization.</p>`
+}
+function exportReport() {
+  const snapshot = {
+    simulation:true, customer:'Grove Dental', incident:'Suspicious activity across workstations',
+    response:state, investigation:'open', asOf:incidentTime(elapsed),
+    authorization:{durationMinutes:30,eligibleWorkstations:48,excludedServers:2,limit:10,concurrent:5,
+      actions:['Read incident telemetry','Preserve incident evidence','Breeze Network Isolation'], isolationHours:72},
+    devices:devices.map(evidenceRow), events:[...log].reverse()
+  }
+  const link = document.createElement('a')
+  link.download = 'grove-dental-containment-drill.json'
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}))
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+const customers = [
+  ['Grove Dental', '10 affected', 'Ready for approval', 'Both updates and one restart per server', 'Review plan'],
+  ['Alder Studio', '6 affected', 'Scheduled', 'Existing ring starts at 10:00', 'View schedule'],
+  ['Cedar Books', '2 affected · 4 unassessed', 'Needs review', 'Two protected servers and four stale inventories', 'View exceptions']
+]
+function email() {
+  return `<article class="mail">
+    <div class="brand"><strong>Breeze Security</strong><small style="margin:0">Dec 10, 2026 · 09:04</small></div>
+    <h1>IIS and ASP.NET under active exploitation · 18 affected servers across 3 customers</h1>
+    <p>Microsoft released an emergency Windows update. Some servers also need a separate .NET Framework fix. Breeze checked your fleet and prepared a plan for each customer.</p>
+    <div class="breakdown">
+      <div><b>10</b>Ready for your approval</div>
+      <div><b>6</b>Already scheduled by update rings</div>
+      <div><b>2</b>Need manual review</div>
+    </div>
+    <p>Four more servers need fresh inventory. The proposed rollout tests one server first and combines both updates into one restart where supported.</p>
+    <a class="button" href="#plans">Fix my fleet now</a>
+    <small>Review each customer’s plan in Breeze before starting any changes.</small>
+  </article>`
+}
+function plans() {
+  return `<div class="context"><a href="#email">Email</a> / Vulnerabilities / <b>Fleet remediation</b></div>
+    <h1>IIS, ASP.NET and HTTP.sys updates</h1>
+    <p class="meta">18 affected · 4 unassessed · 3 customers · Dec 10, 2026</p>
+    <div class="note ${patchStarted && !patchStopped ? 'ok' : ''}" role="status">${patchStopped
+      ? 'Grove Dental rollout stopped before the first install. All 10 servers still need attention. Other customer schedules are unchanged.'
+      : patchStarted
+      ? 'Grove Dental approved. The canary is queued. The other nine servers will wait for restart and health verification.'
+      : 'Two updates may be needed. The Windows cumulative update does not include the .NET Framework fix. Existing patch and restart policies apply.'}</div>
+    <section><h2>Customer plans</h2><div class="panel">${customers.map(([name,count,status,detail,action],i) => {
+      const stopped = i === 0 && patchStopped
+      const queued = i === 0 && patchStarted && !stopped
+      return `<div class="entry customer">
+        <div><h3>${name}</h3><small>${count}</small></div>
+        <div><div class="${queued || i === 1 ? 'good' : i === 2 || stopped ? 'warn' : 'info'}">${stopped ? 'Stopped' : queued ? 'Canary queued' : status}</div>
+        <small>${stopped ? '10 affected · Reassess before restarting' : queued ? '1 queued · 9 waiting · 0 verified' : detail}</small></div>
+        <button class="${i === 0 && !queued && !stopped ? 'primary' : ''}" data-plan="${i}">${stopped ? 'View status' : queued ? 'View rollout' : action}</button>
+      </div>`
+    }).join('')}</div></section>
+    <details open><summary>Advisory evidence</summary>
+      <ul><li><b>IIS · CVE-2026-105519</b> · Critical. December 10 out-of-band Windows update.</li>
+      <li><b>ASP.NET · CVE-2026-142748</b> · Critical. December 8 .NET Framework update.</li>
+      <li><b>HTTP.sys · CVE-2026-145705</b> · High. Check Windows fix coverage per build.</li></ul>
+      <p class="muted">Microsoft guidance and CERT-EU advisory 2026-024. Investigate previously exposed servers separately.</p>
+    </details>`
+}
+function showDialog(title,body,action='',label='') {
+  modal.classList.toggle('permissions',action === 'start' || action === 'receipt')
+  if (action === 'receipt') action = ''
+  modal.innerHTML = `<h2 id="title">${title}</h2>${body}<div class="actions">
+    <button data-do="close">${action ? 'Cancel' : 'Close'}</button>
+    ${action ? `<button class="${action === 'start' || action === 'stop-plan' ? 'danger' : 'primary'}" data-do="${action}" data-testid="demo-${action}-button">${label}</button>` : ''}
+  </div>`
+  modal.showModal()
+  modal.scrollTop = 0
+}
+function plan(i) {
+  if (i === 1) return showDialog('Alder Studio · Scheduled',
+    '<p>All six servers are in the 10:00 update ring. Breeze will follow the existing job and verify each fix after restart.</p><div class="note">No duplicate installs scheduled.</div>')
+  if (i === 2) return showDialog('Cedar Books · Needs review',
+    '<p>Two affected servers are protected. The service owner needs to approve downtime.</p><p>Four additional servers have stale inventory. Reassess them on their next check-in.</p><div class="note">No changes scheduled. The on-call technician owns follow-up.</div>')
+  if (patchStopped) return showDialog('Grove Dental · Stopped',
+    '<p>The first install was canceled before dispatch. All 10 servers still need the fixes. The patch owner must recheck eligibility and approve a new plan.</p>')
+  if (patchStarted) return showDialog('Grove Dental · Canary queued',
+    '<p>One server is queued. Nine are waiting. No installation has been verified.</p><div class="note">Stopping now cancels all 10 scheduled installs.</div>',
+    'stop-plan','Stop rollout')
+  showDialog('Grove Dental · 10 servers',
+    `<p>Start in the current approved maintenance window. Each server will be briefly unavailable during its restart.</p>
+    <dl><dt>Updates</dt><dd>Dec 10 Windows cumulative and Dec 8 .NET Framework</dd>
+    <dt>Canary</dt><dd>1 server, then 9 in stages</dd>
+    <dt>Restart</dt><dd>Once per server</dd>
+    <dt>Verify</dt><dd>Installed fixes, new boot and application health</dd>
+    <dt>If a check fails</dt><dd>Halt and notify the owner</dd></dl>
+    <div class="note">Simulated step-up for this plan only. Other customers and standing policies stay unchanged.</div>`,
+    'approve','Approve and schedule')
+}
+function permissions(review = false) {
+  showDialog(review ? 'Authorized scope · Grove Dental' : 'Declare outbreak at Grove Dental?',
+    `<p>${review ? 'You authorized' : 'You’re authorizing'} Breeze AI to act for <strong>30 minutes</strong> without further approval. Two protected servers are excluded.</p>
+    <div class="term">
+      <h3>Investigate 48 workstations</h3>
+      <p>Read security alerts, recent process activity and relevant event logs. Save incident evidence in Breeze for the response team.</p>
+    </div>
+    <div class="term">
+      <h3>Isolate up to 10 workstations</h3>
+      <p>Use <strong>Breeze Network Isolation</strong> for current or new high-confidence detections on those devices. Limit 5 simultaneous requests.</p>
+    </div>
+    <div class="term">
+      <h3>Outside this permission</h3>
+      <p>No scripts, patching, restarts, file deletion, account changes or release from isolation. The AI cannot extend either time limit.</p>
+    </div>
+    <div class="note hot"><strong>Users can lose access to apps and shared drives.</strong> Breeze keeps management access. Stop blocks new actions, but pending requests may finish. Each isolation can last <strong>72 hours</strong>, even after Stop.</div>
+    <p class="meta">Simulation only. No real device changes or identity checks.</p>`,
+    review ? 'receipt' : 'start','Verify and declare')
+}
+const sequence = [
+  [0,'Commander','Outbreak declared','30 minutes to investigate 48 Grove Dental workstations and isolate up to 10 through Breeze. Each isolation expires separately after 72 hours.'],
+  [2,'Breeze AI','Requested three isolations','Confirmed endpoint detections on Workstations 07, 12 and 18. All three are in scope.'],
+  [5,'Breeze Network Isolation','Three isolations verified','Agents confirmed enforcement on Workstations 07, 12 and 18. Incident logs saved in Breeze.'],
+  [8,'Breeze AI','Requested a fourth isolation','A new high-confidence detection on Workstation 21 matches the incident. The current delegation covers it.'],
+  [11,'Breeze Network Isolation','Fourth isolation verified','The agent confirmed enforcement on Workstation 21. Its 72-hour isolation has a separate expiry.'],
+  [14,'Policy','Protected server excluded','A related signal appeared on a protected server. The server owner was paged for review. No isolation requested.']
+]
+const clock = seconds => [Math.floor(seconds / 60),seconds % 60].map(n => String(n).padStart(2,'0')).join(':')
+const active = () => state === 'active' || state === 'paused'
+function incident() {
+  const idle = state === 'ready'
+  return `<div class="context">Security / Incidents / <b>Grove Dental</b></div>
+    <div class="row"><div><h1>Suspicious activity across workstations</h1>
+    <p class="meta">Grove Dental · Priority 1 · Detected at 14:02 UTC · No known CVE</p></div>
+    ${idle ? '<button class="danger" data-do="declare" data-testid="outbreak-declare-button">Declare outbreak</button>' : ''}</div>
+    ${idle ? `<div class="grid">
+      <section><h2>Incident timeline</h2><div class="panel">
+      ${event('14:02:16','Breeze','Related activity on three workstations','The same high-confidence detection appeared on Workstations 07, 12 and 18 within 16 seconds.')}
+      ${event('14:02:00','Endpoint protection','First detection received','Workstation 07 reported suspicious activity. The device is online.')}</div></section>
+      <section><h2>Response readiness</h2><div class="panel entry">
+      <dl><dt>Scope</dt><dd>48 workstations</dd><dt>Excluded</dt><dd>2 protected servers</dd>
+      <dt>Isolation</dt><dd>Breeze Network Isolation<br><small>Simulated capability</small></dd>
+      <dt>Authority</dt><dd>Normal approvals</dd></dl>
+      <label class="drill"><input id="lostReport" type="checkbox" data-testid="outbreak-missing-report" ${lostReport ? 'checked' : ''}>Simulate a missing isolation confirmation</label>
+      </div></section></div>` :
+    `<div class="note ${active() ? 'hot' : ''} row">
+      <strong>Outbreak Mode · ${state} <span id="time"></span></strong>
+      ${active() ? `<div class="row">${affected('Unknown') ? '' : '<button data-do="toggle">' + (state === 'paused' ? 'Resume' : 'Pause') + '</button>'}
+      <button class="danger" data-do="stop" data-testid="outbreak-stop-button">Stop response</button></div>` : 'Normal approvals restored'}
+    </div>
+    <section id="handoff" data-testid="outbreak-handoff" hidden></section>
+    <div class="grid">
+      <section><h2>Response timeline</h2><div class="panel" id="timeline" aria-live="polite"></div></section>
+      <section><h2>Operational impact</h2><div class="panel entry">
+        <div id="impact" aria-live="polite"></div>
+        <dl><dt>Commander</dt><dd>You</dd><dt>Scope</dt><dd>48 workstations</dd><dt>Exclusions</dt><dd>2 protected servers</dd>
+        <dt>Concurrent cap</dt><dd>5 isolation requests</dd><dt>Isolation</dt><dd>Breeze · 72 hours per device</dd></dl>
+        <button class="review" data-do="receipt">View authorized scope</button>
+      </div><div class="note" id="summary"></div></section>
+    </div>`}`
+}
+function event(time,actor,title,description) {
+  return `<div class="entry event"><time>${time}</time><div><small>${actor}</small><h3>${title}</h3><p>${description}</p></div></div>`
+}
+function record(actor,title,text) {
+  log.unshift({at:incidentTime(elapsed),offset:elapsed,actor,title,text})
+}
+let next = 0
+function update() {
+  const timeline = document.querySelector('#timeline')
+  if (!timeline) return
+  if (timeline.childElementCount !== log.length) {
+    timeline.innerHTML = log.map(item => event('+' + clock(item.offset),item.actor,item.title,item.text)).join('')
+    const panel = document.querySelector('#handoff')
+    panel.hidden = active() && !affected('Unknown')
+    if (!panel.hidden) panel.innerHTML = handoff()
+  }
+  const verified = affected('Verified')
+  const pending = affected('Pending')
+  const unknown = affected('Unknown')
+  document.querySelector('#time').textContent = active() ? ' · ' + clock(1800-elapsed) + ' left' : ''
+  const impact = document.querySelector('#impact')
+  const counts = [verified,pending,unknown].join('/')
+  if (impact.dataset.counts !== counts) {
+    impact.dataset.counts = counts
+    impact.innerHTML = `<span class="count">${verified}</span> verified isolated · ${pending} pending${unknown ? ' · 1 unknown' : ''}
+      <meter min="0" max="10" value="${verified+pending+unknown}" aria-label="Isolation budget used"></meter>
+      <div class="muted" style="margin-bottom:20px">${verified+pending+unknown} of 10 device slots used</div>`
+  }
+  document.querySelector('#summary').textContent = !active()
+    ? 'No new actions. Each isolation ends at its own expiry or earlier authorized release. Review outstanding requests with the recovery owner.'
+    : unknown ? 'Missing confirmation. Expansion paused. The incident commander must reconcile the unknown outcome before a new declaration.'
+    : state === 'paused' ? 'New actions paused. Existing requests can complete. The deadline still applies.'
+    : next === sequence.length ? 'Monitoring continues. The protected server needs human review. Stop does not release isolated devices.'
+    : 'The AI is following new evidence. Stop prevents further actions. Requests already sent can still complete.'
+}
+function progress() {
+  if (next >= sequence.length) return
+  const [at,...entry] = sequence[next]
+  if (elapsed < at || (!affected('Pending') && state !== 'active')) return
+  if (next === 1) devices.forEach(device => setStatus(device,'Pending'))
+  if (next === 3) devices.push({id:'21',detectedAt:elapsed,status:'Pending',requestedAt:elapsed})
+  if (next === 5) devices.push({id:'server',detectedAt:elapsed,status:'Excluded'})
+  if (next === 2 || next === 4) {
+    for (const device of devices.filter(d => d.status === 'Pending')) {
+      setStatus(device,lostReport && device.id === '18' ? 'Unknown' : 'Verified')
+    }
+    if (affected('Unknown')) {
+      if (active()) state = 'paused'
+      record('Breeze Network Isolation','Two verified · one unconfirmed',
+        'Workstations 07 and 12 confirmed isolation. Workstation 18 stopped reporting. No further requests will be sent.')
+      next = sequence.length
+      render()
+      return
+    }
+  }
+  record(...entry)
+  next++
+}
+function render() {
+  const route = location.hash
+  const response = route === '#incident'
+  document.querySelector('#responseDemo').setAttribute('aria-current',String(response))
+  document.querySelector('#patchDemo').setAttribute('aria-current',String(!response))
+  page.innerHTML = response ? incident() : route === '#plans' ? plans() : email()
+  update()
+  document.querySelector('#responseDemo').textContent = active() ? 'Outbreak ' + state : 'Active incident'
+}
+document.addEventListener('change', e => {
+  if (e.target.id === 'lostReport') lostReport = e.target.checked
+})
+document.addEventListener('click', e => {
+  const button = e.target.closest('button')
+  if (!button) return
+  if (button.id === 'reset') {
+    location.hash = location.hash === '#incident' ? 'incident' : 'email'
+    location.reload()
+    return
+  }
+  if (button.dataset.plan !== undefined) return plan(Number(button.dataset.plan))
+  const action = button.dataset.do
+  if (action === 'export') return exportReport()
+  if (action === 'declare') return permissions()
+  if (action === 'receipt') return permissions(true)
+  if (modal.open) modal.close()
+  if (action === 'close') return
+  if (action === 'approve') patchStarted = true
+  if (action === 'stop-plan') patchStopped = true
+  if (action === 'start') { state = 'active'; declaredAt = Date.now(); progress() }
+  if (action === 'toggle' && active() && !affected('Unknown')) {
+    state = state === 'paused' ? 'active' : 'paused'
+    record('Commander',state === 'active' ? 'Response resumed' : 'Response paused',
+      state === 'active' ? 'Scope and remaining time rechecked.' : 'New requests held. Monitoring continues.')
+  }
+  if (action === 'stop' && active()) {
+    state = 'stopped'
+    record('Commander','Emergency authority revoked','All unstarted actions canceled. Existing containment requires recovery review.')
+  }
+  render()
+  const focusTarget = action === 'toggle' ? document.querySelector('[data-do="toggle"]') : page
+  focusTarget.focus({preventScroll:true})
+})
+window.addEventListener('hashchange', () => {
+  if (modal.open) modal.close()
+  render()
+  page.focus({preventScroll:true})
+  window.scrollTo(0,0)
+})
+setInterval(() => {
+  if (!active() && !affected('Pending')) return
+  elapsed = Math.floor((Date.now() - declaredAt) / 1000)
+  if (elapsed >= 1800 && active()) {
+    state = 'expired'
+    record('System','Authority expired','New actions canceled. Recovery review required.')
+    render()
+  }
+  progress()
+  update()
+},1000)
+render()
+</script>
+</body>
+</html>
