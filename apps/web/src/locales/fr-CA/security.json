@@ -1102,7 +1102,20 @@
     "searchUsers": "Rechercher des utilisateurs",
     "scoringQuality_one": "Qualité du score, dernier {{count}} jour",
     "scoringQuality_other": "Qualité du score, {{count}} derniers jours",
-    "scoresEvidenceAndLabelsWillAppearHere": "Les scores, preuves et labels apparaîtront ici lorsque le producteur v0 de risque utilisateur est activé.",
+    "switchedOff": {
+      "onServer": "Le risque utilisateur est désactivé sur ce serveur Breeze, pour toutes les organisations. La personne qui gère le serveur peut l’activer.",
+      "inSettings": "Le risque utilisateur est désactivé dans les paramètres qui s’appliquent à cette organisation. Aucune page de paramètres ne propose cette option : demandez à la personne qui gère votre serveur Breeze de l’activer."
+    },
+    "judgement": {
+      "last": "Dernière évaluation",
+      "older": "Évaluation plus ancienne",
+      "forScore": "pour le score {{score}}",
+      "noScore": "score non enregistré",
+      "by": "par {{name}}",
+      "byUnknown": "par une personne dont le nom ne peut pas être affiché ici",
+      "change": "Changer en : {{outcome}}",
+      "judgeAgain": "Le risque a changé de niveau depuis. Évaluez le score actuel."
+    },
     "selectAUserToInspectRiskEvidence": "Sélectionnez un utilisateur pour inspecter les preuves de risque.",
     "topDrivers": "Meilleurs pilotes",
     "trainingCompletion": "Fin de formation",

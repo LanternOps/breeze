@@ -1102,7 +1102,20 @@
     "searchUsers": "Kullanıcı ara",
     "scoringQuality_one": "Puanlamanın isabeti, son {{count}} gün",
     "scoringQuality_other": "Puanlamanın isabeti, son {{count}} gün",
-    "scoresEvidenceAndLabelsWillAppearHere": "Kullanıcı riski v0 üreticisi etkinleştirildiğinde puanlar, kanıtlar ve etiketler burada görünecektir.",
+    "switchedOff": {
+      "onServer": "Kullanıcı riski bu Breeze sunucusunda tüm kuruluşlar için kapalı. Sunucuyu işleten kişi açabilir.",
+      "inSettings": "Kullanıcı riski, bu kuruluş için geçerli olan ayarlarda kapalı. Hiçbir ayar sayfasında bu anahtar yok: Breeze sunucunuzu işleten kişiden açmasını isteyin."
+    },
+    "judgement": {
+      "last": "Son değerlendirme",
+      "older": "Daha eski değerlendirme",
+      "forScore": "{{score}} puanı için",
+      "noScore": "puan kaydedilmemiş",
+      "by": "değerlendiren: {{name}}",
+      "byUnknown": "değerlendirenin adı burada gösterilemiyor",
+      "change": "Şuna değiştir: {{outcome}}",
+      "judgeAgain": "Risk o zamandan beri başka bir düzeye geçti. Şimdiki puanı değerlendirin."
+    },
     "selectAUserToInspectRiskEvidence": "Risk kanıtlarını incelemek için bir kullanıcı seçin.",
     "topDrivers": "En iyi sürücüler",
     "trainingCompletion": "Eğitimin tamamlanması",

@@ -24,6 +24,8 @@ vi.mock('../services/userRiskScoring', () => ({
   getUserRiskDetail: vi.fn(),
   getUserRiskOrgMembership: vi.fn(),
   listUserRiskEvents: vi.fn(),
+  readLatestUserRiskJudgements: vi.fn(async () => new Map()),
+  userRiskPersonKey: (person: { orgId: string; userId: string }) => `${person.orgId}:${person.userId}`,
   getOrCreateUserRiskPolicy: vi.fn(),
   updateUserRiskPolicy: vi.fn(),
   assignSecurityTraining: vi.fn(),
@@ -43,6 +45,7 @@ import {
   getUserRiskOrgMembership,
   listUserRiskEvents,
   listUserRiskScores,
+  readLatestUserRiskJudgements,
   updateUserRiskPolicy,
   UserRiskSubjectNotMemberError
 } from '../services/userRiskScoring';
@@ -140,6 +143,28 @@ describe('userRiskRoutes', () => {
     }));
   });
 
+  it('GET /scores asks once for the judgements of all persons of the page, and answers each with its own', async () => {
+    const row = (userId: string) => ({
+      orgId: ORG_ID, userId, userName: 'A', userEmail: 'a@example.com', score: 78, trendDirection: null,
+      calculatedAt: '2026-02-26T00:00:00.000Z', factors: {}
+    });
+    const other = '00000000-0000-0000-0000-000000000011';
+    const judgement = {
+      outcome: 'true_positive' as const, score: 80, judgedAt: '2026-02-27T00:00:00.000Z', judgedBy: 'Tess', outdated: false
+    };
+    vi.mocked(listUserRiskScores).mockResolvedValue({ total: 2, rows: [row(USER_ID), row(other)] });
+    vi.mocked(readLatestUserRiskJudgements).mockResolvedValueOnce(new Map([[`${ORG_ID}:${other}`, judgement]]));
+
+    const res = await buildApp().request('/user-risk/scores');
+
+    expect((await res.json()).data.map((r: any) => r.judgement)).toEqual([null, judgement]);
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledTimes(1);
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith(
+      [row(USER_ID), row(other)],
+      ['00000000-0000-4000-8000-000000000050']
+    );
+  });
+
   it('GET /scores rejects an explicit site outside the authenticated ceiling before querying', async () => {
     const app = buildApp();
     const res = await app.request('/user-risk/scores?siteId=00000000-0000-4000-8000-000000000051');
@@ -221,6 +246,9 @@ describe('userRiskRoutes', () => {
     expect(getUserRiskOrgMembership).toHaveBeenNthCalledWith(1, USER_ID, ORG_ID, siteIds);
     expect(getUserRiskOrgMembership).toHaveBeenNthCalledWith(2, USER_ID, ORG_ID_2, siteIds);
     expect(getUserRiskDetail).toHaveBeenCalledWith(ORG_ID_2, USER_ID, siteIds);
+    // The judgement is read for that organization, under the same ceiling.
+    expect(readLatestUserRiskJudgements).toHaveBeenCalledWith([{ orgId: ORG_ID_2, userId: USER_ID, score: 55 }], siteIds);
+    expect((await res.json()).data.judgement).toBeNull();
   });
 
   it('GET /events returns event history', async () => {

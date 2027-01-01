@@ -1102,7 +1102,20 @@
     "searchUsers": "Benutzer suchen",
     "scoringQuality_one": "Güte der Bewertung, letzter {{count}} Tag",
     "scoringQuality_other": "Güte der Bewertung, letzte {{count}} Tage",
-    "scoresEvidenceAndLabelsWillAppearHere": "Bewertungen, Beweise und Beschriftungen werden hier angezeigt, wenn der User-Risk-v0-Produzent aktiviert ist.",
+    "switchedOff": {
+      "onServer": "Das Benutzerrisiko ist auf diesem Breeze-Server für alle Organisationen ausgeschaltet. Einschalten kann es die Person, die den Server betreibt.",
+      "inSettings": "Das Benutzerrisiko ist in den Einstellungen ausgeschaltet, die für diese Organisation gelten. Keine Einstellungsseite hat diesen Schalter: Bitten Sie die Person, die Ihren Breeze-Server betreibt, es einzuschalten."
+    },
+    "judgement": {
+      "last": "Letzte Beurteilung",
+      "older": "Ältere Beurteilung",
+      "forScore": "für Punktzahl {{score}}",
+      "noScore": "Punktzahl nicht erfasst",
+      "by": "von {{name}}",
+      "byUnknown": "von einer Person, deren Name hier nicht gezeigt werden kann",
+      "change": "Ändern in: {{outcome}}",
+      "judgeAgain": "Das Risiko hat seitdem eine andere Stufe. Beurteilen Sie die jetzige Punktzahl."
+    },
     "selectAUserToInspectRiskEvidence": "Wählen Sie einen Benutzer aus, um Risikonachweise zu prüfen.",
     "topDrivers": "Top-Fahrer",
     "trainingCompletion": "Abschluss der Ausbildung",

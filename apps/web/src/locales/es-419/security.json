@@ -1102,7 +1102,20 @@
     "searchUsers": "Buscar usuarios",
     "scoringQuality_one": "Calidad de la puntuación, último {{count}} día",
     "scoringQuality_other": "Calidad de la puntuación, últimos {{count}} días",
-    "scoresEvidenceAndLabelsWillAppearHere": "Las puntuaciones, la evidencia y las etiquetas aparecerán aquí cuando el productor v0 de riesgo de usuario esté habilitado.",
+    "switchedOff": {
+      "onServer": "El riesgo del usuario está desactivado en este servidor de Breeze para todas las organizaciones. Puede activarlo la persona que administra el servidor.",
+      "inSettings": "El riesgo del usuario está desactivado en la configuración que se aplica a esta organización. Ninguna página de configuración tiene este interruptor: pida a la persona que administra su servidor de Breeze que lo active."
+    },
+    "judgement": {
+      "last": "Última evaluación",
+      "older": "Evaluación anterior",
+      "forScore": "para la puntuación {{score}}",
+      "noScore": "puntuación no registrada",
+      "by": "por {{name}}",
+      "byUnknown": "por una persona cuyo nombre no se puede mostrar aquí",
+      "change": "Cambiar a: {{outcome}}",
+      "judgeAgain": "Desde entonces, el riesgo pasó a otro nivel. Evalúe la puntuación actual."
+    },
     "selectAUserToInspectRiskEvidence": "Seleccione un usuario para inspeccionar la evidencia de riesgo.",
     "topDrivers": "Mejores conductores",
     "trainingCompletion": "Finalización de la formación",

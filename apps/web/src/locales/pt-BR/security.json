@@ -1102,7 +1102,20 @@
     "searchUsers": "Pesquisar usuários",
     "scoringQuality_one": "Qualidade da pontuação, último {{count}} dia",
     "scoringQuality_other": "Qualidade da pontuação, últimos {{count}} dias",
-    "scoresEvidenceAndLabelsWillAppearHere": "Pontuações, evidências e rótulos aparecerão aqui quando o produtor user-risk v0 estiver habilitado.",
+    "switchedOff": {
+      "onServer": "O risco do usuário está desativado neste servidor Breeze, para todas as organizações. A pessoa que administra o servidor pode ativá-lo.",
+      "inSettings": "O risco do usuário está desativado nas configurações que se aplicam a esta organização. Nenhuma página de configurações tem essa opção: peça à pessoa que administra o seu servidor Breeze para ativá-lo."
+    },
+    "judgement": {
+      "last": "Última avaliação",
+      "older": "Avaliação mais antiga",
+      "forScore": "para a pontuação {{score}}",
+      "noScore": "pontuação não registrada",
+      "by": "por {{name}}",
+      "byUnknown": "por uma pessoa cujo nome não pode ser mostrado aqui",
+      "change": "Mudar para: {{outcome}}",
+      "judgeAgain": "Desde então, o risco passou para outro nível. Avalie a pontuação atual."
+    },
     "selectAUserToInspectRiskEvidence": "Selecione um usuário para inspecionar evidências de risco.",
     "topDrivers": "Principais fatores",
     "trainingCompletion": "Conclusão do treinamento",
