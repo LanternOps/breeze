@@ -1,7 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+const session = vi.hoisted(() => ({ grants: [] as string[], org: true }));
+vi.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.grants.includes(`${resource}:${action}`) }),
+}));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
@@ -39,6 +43,7 @@ function route(endpoints: unknown[] = [endpoint]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.grants = ["devices:read", "devices:write"];
   route();
 });
 
@@ -73,6 +78,57 @@ describe("EdrUnlinkedEndpoints", () => {
     expect(screen.getByTestId("edr-endpoint-state-as-of-ep-stale")).toHaveTextContent(/^as of 3 days ago$/);
     expect(screen.getByTestId("edr-endpoint-health-ep-fresh")).toHaveTextContent(/^Healthy/);
     expect(screen.getByTestId("edr-endpoint-state-as-of-ep-fresh")).toHaveTextContent(/^as of 1 hour ago$/);
+  });
+
+  const shown = () => screen.getAllByTestId(/^edr-endpoint-row-/).map((row) => row.getAttribute("data-testid")!.replace("edr-endpoint-row-", ""));
+
+  it("sorts by every column that has an order", async () => {
+    route([
+      { ...endpoint, id: "b", hostname: "b-01", tenantName: "North", osName: "Windows 11", health: "healthy", lastSeenAt: "2026-09-15T11:50:00.000Z" },
+      { ...endpoint, id: "a", hostname: "a-01", tenantName: "South", osName: "Ubuntu", health: "degraded", lastSeenAt: null },
+      { ...endpoint, id: "c", hostname: "c-01", tenantName: "East", osName: "macOS", health: "healthy", stateStale: true, lastSeenAt: "2026-09-14T11:50:00.000Z" },
+    ]);
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sort by Hostname" }));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("edr-endpoints-conn-1-sort-tenant"));
+    expect(shown()).toEqual(["c", "b", "a"]);
+    fireEvent.click(screen.getByTestId("edr-endpoints-conn-1-sort-os"));
+    expect(shown()).toEqual(["c", "a", "b"]);
+    fireEvent.click(screen.getByTestId("edr-endpoints-conn-1-sort-seen"));
+    expect(shown()).toEqual(["c", "b", "a"]);
+    // By the word in the column: Degraded, Healthy, Not recently verified.
+    fireEvent.click(screen.getByTestId("edr-endpoints-conn-1-sort-health"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+  });
+
+  it("has pages, and another filter starts on the first one", async () => {
+    route(Array.from({ length: 60 }, (_, i) => ({ ...endpoint, id: `e${i}` })));
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    fireEvent.click(await screen.findByTestId("edr-endpoints-conn-1-pager-next"));
+    expect(shown()).toHaveLength(10);
+    fireEvent.change(screen.getByTestId("edr-endpoints-state"), { target: { value: "ambiguous" } });
+    expect(await screen.findByTestId("edr-endpoint-row-e0")).toBeInTheDocument();
+    expect(shown()).toHaveLength(50);
+  });
+
+  it("a late answer for the former filter does not replace the present one", async () => {
+    const answers: Record<string, (rows: unknown[]) => void> = {};
+    fetchMock.mockImplementation((input) => new Promise((resolve) => {
+      answers[new URL(String(input), "http://x").searchParams.get("state")!] = (rows) => resolve(res({ data: rows }));
+    }));
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    fireEvent.change(screen.getByTestId("edr-endpoints-state"), { target: { value: "ambiguous" } });
+    await act(async () => answers.ambiguous!([{ ...endpoint, id: "now" }]));
+    await act(async () => answers.unlinked!([{ ...endpoint, id: "late" }]));
+    expect(shown()).toEqual(["now"]);
+  });
+
+  it("offers no Link device without devices:write", async () => {
+    session.grants = ["devices:read"];
+    render(<EdrUnlinkedEndpoints connectionId="conn-1" canManage />);
+    await screen.findByTestId("edr-endpoint-row-ep-1");
+    expect(screen.queryByTestId("edr-endpoint-link-ep-1")).toBeNull();
   });
 
   it("switches to the ambiguous filter", async () => {

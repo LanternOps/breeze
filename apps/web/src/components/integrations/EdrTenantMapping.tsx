@@ -4,8 +4,14 @@ import { useTranslation } from "react-i18next";
 
 import { fetchEdrTenants, mapEdrTenant, type EdrTenantList } from "@/lib/edrProviders";
 import { formatDate, formatRelativeTime } from "@/lib/dateTimeFormat";
+import { usePermissions } from "@/lib/permissions";
 import { handleActionError, mayHaveHappened } from "@/lib/runAction";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
+import { useSortedPages } from "../settings/useSortedPages";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { EntityLink } from "../shared/EntityLink";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
 import { showToast } from "../shared/Toast";
 import "@/lib/i18n";
 
@@ -46,11 +52,12 @@ interface Remap {
 }
 
 type Row = EdrTenantList["rows"][number];
+const NONE: Row[] = [];
 
 export default function EdrTenantMapping({
   connectionId,
   orgs,
-  canManage,
+  canManage: managesProviders,
   onChanged,
 }: {
   connectionId: string;
@@ -59,6 +66,9 @@ export default function EdrTenantMapping({
   onChanged: () => void;
 }) {
   const { t } = useTranslation("integrations");
+  // PUT /edr/tenants/:id/mapping asks for organizations:write as well.
+  const canManage = usePermissions().can("organizations", "write") && managesProviders;
+  const opens = useOpensRecords();
   const [data, setData] = useState<EdrTenantList | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -190,6 +200,22 @@ export default function EdrTenantMapping({
     void handleMap(row.id, tenantName(row), row.orgId, next);
   };
 
+  const list = useSortedPages({
+    rows: data?.rows ?? NONE,
+    testId: `edr-tenants-${connectionId}`,
+    // Every connection has a list of its own, so the address holds none of them.
+    inAddress: false,
+    valueOf: {
+      tenant: tenantName,
+      endpoints: (row) => row.endpointCount ?? 0,
+      detections: (row) => row.openDetectionCount ?? 0,
+      synced: (row) => (row.lastDetectionSyncAt ? Date.parse(row.lastDetectionSyncAt) : null),
+      org: (row) => (row.orgId ? (row.orgName ?? orgName(row.orgId)) : null),
+      // Mapped tenants by how they were mapped, then the ones without an organization.
+      status: (row) => (row.orgId ? (row.mappingSource ? t(/* i18n-dynamic */ `edrProviders.mappingSource.${row.mappingSource}`) : t("edrProviders.keepUnmapped")) : null),
+    },
+  });
+
   return (
     <div data-testid={`edr-mapping-${connectionId}`} className="mt-6 rounded-lg border bg-card p-5 shadow-xs">
       <h4 className="text-sm font-semibold text-foreground">{t("edrProviders.mappingTitle")}</h4>
@@ -216,20 +242,21 @@ export default function EdrTenantMapping({
               {t("edrProviders.mappingEmpty")}
             </p>
           ) : (
+            <>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[820px] text-sm">
                 <thead>
-                  <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                    <th className="pb-2 pr-4">{t("edrProviders.vendorTenant")}</th>
-                    <th className="pb-2 pr-4">{t("edrProviders.endpoints")}</th>
-                    <th className="pb-2 pr-4">{t("edrProviders.openDetections")}</th>
-                    <th className="pb-2 pr-4">{t("edrProviders.lastDetectionSync")}</th>
-                    <th className="pb-2 pr-4">{t("common:labels.organization")}</th>
-                    <th className="pb-2">{t("common:labels.status")}</th>
+                  <tr className="border-b text-left text-xs text-muted-foreground">
+                    <SortableTh {...list.column("tenant", t("edrProviders.vendorTenant"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("endpoints", t("edrProviders.endpoints"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("detections", t("edrProviders.openDetections"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("synced", t("edrProviders.lastDetectionSync"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("org", t("common:labels.organization"))} className="px-0 pb-2 pr-4 pt-0" />
+                    <SortableTh {...list.column("status", t("common:labels.status"))} className="px-0 pb-2 pt-0" />
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.map((row) => {
+                  {list.pageRows.map((row) => {
                     const suggestion = data.suggestions.find((s) => s.tenantId === row.id);
                     const showSuggestion = canManage && !!suggestion && !row.orgId;
                     return (
@@ -271,7 +298,7 @@ export default function EdrTenantMapping({
                             <div className="flex flex-col gap-2">
                               <select
                                 data-testid={`edr-tenant-select-${row.id}`}
-                                aria-label={t("common:labels.organization")}
+                                aria-label={`${t("common:labels.organization")}: ${tenantName(row)}`}
                                 value={row.orgId ?? (row.mappingSource === "manual_unmapped" ? UNMAPPED : "")}
                                 onChange={(e) => onSelect(row, e.target.value)}
                                 disabled={saving[row.id]}
@@ -308,10 +335,10 @@ export default function EdrTenantMapping({
                                 </div>
                               )}
                             </div>
+                          ) : row.orgId ? (
+                            <EntityLink kind="org" id={opens.org ? row.orgId : ""} name={row.orgName ?? orgName(row.orgId)} tone="muted" />
                           ) : (
-                            <span className="text-muted-foreground">
-                              {row.orgId ? (row.orgName ?? orgName(row.orgId)) : t("edrProviders.keepUnmapped")}
-                            </span>
+                            <span className="text-muted-foreground">{t("edrProviders.keepUnmapped")}</span>
                           )}
                         </td>
                         <td className="py-3">
@@ -339,6 +366,8 @@ export default function EdrTenantMapping({
                 </tbody>
               </table>
             </div>
+            {list.pager && <ListPager {...list.pager} />}
+            </>
           )}
         </>
       )}

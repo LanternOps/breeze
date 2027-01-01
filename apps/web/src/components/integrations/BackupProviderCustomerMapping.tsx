@@ -6,7 +6,10 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import "@/lib/i18n";
+import { useSortedPages } from "../settings/useSortedPages";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
 import { showToast } from "../shared/Toast";
 import { SuggestionChip } from "./matching/SuggestionChip";
 import { SuggestedMatchReviewModal } from "./matching/SuggestedMatchReviewModal";
@@ -22,6 +25,7 @@ export type BackupProviderCustomer = {
   vendorLevel: string | null;
   vendorExternalCode: string | null;
   orgId: string | null;
+  orgName?: string | null;
   mappingSource: "manual" | "auto_name" | "auto_external_code" | "manual_unmapped" | null;
   deviceCount: number;
   unmappedDeviceCount: number;
@@ -110,7 +114,8 @@ export default function BackupProviderCustomerMapping({
     }
   };
 
-  const orgName = (id: string) => organizations.find((o) => o.id === id)?.name ?? id;
+  const orgName = (id: string) =>
+    organizations.find((o) => o.id === id)?.name ?? customers.find((c) => c.orgId === id)?.orgName ?? id;
 
   const onSelect = (row: BackupProviderCustomer, value: string) => {
     if (row.orgId && value !== "" && value !== row.orgId) setRemap({ row, value });
@@ -209,6 +214,22 @@ export default function BackupProviderCustomerMapping({
     return <div className="mb-1">{chip}</div>;
   };
 
+  const list = useSortedPages({
+    rows: customers,
+    testId: `backup-customers-${connectionId}`,
+    // Every connection has a list of its own, so the address holds none of them.
+    inAddress: false,
+    valueOf: {
+      customer: (row) => row.vendorCustomerName,
+      level: (row) => row.vendorLevel,
+      // A count that is not current has no number on screen either.
+      count: (row) => (row.countState && row.countState !== "ready" ? null : row.deviceCount),
+      org: (row) => (row.orgId ? orgName(row.orgId) : null),
+      // Mapped, kept without an organization on purpose, not decided.
+      status: (row) => (row.orgId ? 0 : row.mappingSource === "manual_unmapped" ? 1 : 2),
+    },
+  });
+
   return (
     <div data-testid={`backup-mapping-${connectionId}`} className="mt-6 rounded-lg border bg-card p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -271,19 +292,20 @@ export default function BackupProviderCustomerMapping({
           {t("backupProviders.mappingEmpty")}
         </p>
       ) : (
+        <>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm">
             <thead>
-              <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                <th className="pb-2 pr-4">{t("backupProviders.vendorCustomer")}</th>
-                <th className="pb-2 pr-4">{t("backupProviders.level")}</th>
-                <th data-testid="backup-mapping-count-heading" className="pb-2 pr-4">{t(/* i18n-dynamic */ provider === "dropsuite" ? "backupProviders.workloads" : "backupProviders.devices")}</th>
-                <th className="pb-2 pr-4">{t("common:labels.organization")}</th>
-                <th className="pb-2">{t("common:labels.status")}</th>
+              <tr className="border-b text-left text-xs text-muted-foreground">
+                <SortableTh {...list.column("customer", t("backupProviders.vendorCustomer"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("level", t("backupProviders.level"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("count", t(/* i18n-dynamic */ provider === "dropsuite" ? "backupProviders.workloads" : "backupProviders.devices"))} testId="backup-mapping-count-heading" className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("org", t("common:labels.organization"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("status", t("common:labels.status"))} className="px-0 pb-2 pt-0" />
               </tr>
             </thead>
             <tbody>
-              {customers.map((row) => (
+              {list.pageRows.map((row) => (
                 <tr key={row.id} data-testid={`backup-mapping-row-${row.id}`} className="border-b last:border-0">
                   <td className="py-3 pr-4">
                     <div className="font-medium">{row.vendorCustomerName}</div>
@@ -302,6 +324,7 @@ export default function BackupProviderCustomerMapping({
                     <div className="flex items-center gap-2">
                       <select
                         data-testid={`backup-mapping-select-${row.id}`}
+                        aria-label={`${t("common:labels.organization")}: ${row.vendorCustomerName}`}
                         value={row.orgId ?? (row.mappingSource === "manual_unmapped" ? UNMAPPED : "")}
                         onChange={(e) => onSelect(row, e.target.value)}
                         disabled={saving[row.id]}
@@ -309,6 +332,9 @@ export default function BackupProviderCustomerMapping({
                       >
                         <option value="">{t("backupProviders.selectOrganization")}</option>
                         <option value={UNMAPPED}>{t("backupProviders.keepUnmapped")}</option>
+                        {row.orgId && !organizations.some((o) => o.id === row.orgId) && (
+                          <option value={row.orgId}>{orgName(row.orgId)}</option>
+                        )}
                         {optionsFor(row).map((org) => (
                           <option key={org.id} value={org.id}>
                             {org.name}
@@ -344,6 +370,8 @@ export default function BackupProviderCustomerMapping({
             </tbody>
           </table>
         </div>
+        {list.pager && <ListPager {...list.pager} />}
+        </>
       )}
     </div>
   );

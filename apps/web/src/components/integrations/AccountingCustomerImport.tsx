@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction } from "../../lib/runAction";
+import { usePermissions } from "@/lib/permissions";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
+import { useSortedPages } from "../settings/useSortedPages";
 import { showToast } from "../shared/Toast";
+import { EntityLink } from "../shared/EntityLink";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
 import { useBulkSelection } from "../billing/bulk/useBulkSelection";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -44,11 +50,29 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
   const [failures, setFailures] = useState<ImportSummary["errors"]>([]);
   const [showAll, setShowAll] = useState(false);
   const selection = useBulkSelection();
+  const { can } = usePermissions();
+  // What POST /accounting/:provider/customers/import asks for besides what the list itself needs.
+  const canImport = can("organizations", "write") && can("sites", "write");
+  const opens = useOpensRecords();
 
   const all = customers ?? [];
   const supplierOnlyCount = all.filter((c) => c.supplierOnly).length;
   const visible = showAll ? all : all.filter((c) => !c.supplierOnly);
   const importable = visible.filter((c) => !c.alreadyImported);
+  const list = useSortedPages({
+    rows: visible,
+    testId: `${provider}-customers`,
+    // The address of Integrations names the open tab and nothing else.
+    inAddress: false,
+    valueOf: {
+      name: (c) => c.displayName,
+      email: (c) => c.email,
+      // What can still be imported first.
+      status: (c) => (c.alreadyImported ? 1 : 0),
+    },
+  });
+  const onPage = new Set(list.pageRows.map((c) => c.id));
+  const selectedElsewhere = [...selection.selectedIds].filter((id) => !onPage.has(id)).length;
 
   async function load() {
     setLoading(true);
@@ -160,19 +184,21 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                 onChange={(e) => {
                   setShowAll(e.target.checked);
                   selection.clear();
+                  list.resetPage();
                 }}
               />
               {t("accountingCustomerImport.showAllContacts", { count: supplierOnlyCount })}
             </label>
           )}
 
+          <div className="mt-4 overflow-x-auto">
           <table
-            className="mt-4 w-full text-sm"
+            className="w-full text-sm"
             data-testid={`${provider}-import-table`}
           >
             <thead>
               <tr className="text-left text-gray-500">
-                <th className="w-8">
+                {canImport && <th className="w-8">
                   <input
                     type="checkbox"
                     data-testid={`${provider}-import-select-all`}
@@ -183,30 +209,33 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                     }
                     onChange={toggleSelectAll}
                   />
-                </th>
-                <th>{t("common:labels.name")}</th>
-                <th>{t("accountingCustomerImport.email", { provider: providerName })}</th>
-                <th />
+                </th>}
+                <SortableTh {...list.column("name", t("common:labels.name"))} className="px-0 py-1.5 pr-4" />
+                <SortableTh {...list.column("email", t("accountingCustomerImport.email", { provider: providerName }))} className="px-0 py-1.5 pr-4" />
+                <SortableTh {...list.column("status", t("common:labels.status"))} className="px-0 py-1.5" />
               </tr>
             </thead>
             <tbody>
-              {visible.map((c) => (
+              {list.pageRows.map((c) => (
                 <tr
                   key={c.id}
                   data-testid={`${provider}-import-row-${c.id}`}
                   className="border-t border-gray-100"
                 >
-                  <td>
+                  {canImport && <td>
                     <input
                       type="checkbox"
+                      aria-label={c.displayName}
                       data-testid={`${provider}-import-select-${c.id}`}
                       checked={selection.has(c.id)}
                       disabled={c.alreadyImported}
                       onChange={() => selection.toggle(c.id)}
                     />
-                  </td>
-                  <td className="py-1.5 text-gray-900">
-                    {c.displayName}
+                  </td>}
+                  <td className="py-1.5 pr-4 text-gray-900">
+                    {c.organizationId
+                      ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} />
+                      : c.displayName}
                     {c.active === false && (
                       <span
                         data-testid={`${provider}-import-archived-${c.id}`}
@@ -216,7 +245,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                       </span>
                     )}
                   </td>
-                  <td className="py-1.5 text-gray-500">{c.email ?? "—"}</td>
+                  <td className="py-1.5 pr-4 text-gray-500">{c.email ?? "—"}</td>
                   <td className="py-1.5">
                     {c.alreadyImported && (
                       <span
@@ -231,8 +260,10 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
               ))}
             </tbody>
           </table>
+          </div>
+          {list.pager && <ListPager {...list.pager} />}
 
-          <div className="mt-4">
+          {canImport && <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-testid={`${provider}-import-submit`}
@@ -246,7 +277,12 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
                     count: selection.size,
                   })}
             </button>
-          </div>
+            {selectedElsewhere > 0 && (
+              <span className="text-xs text-gray-600" data-testid={`${provider}-import-selected-elsewhere`}>
+                {t("accountingCustomerImport.selectedElsewhere", { count: selectedElsewhere })}
+              </span>
+            )}
+          </div>}
 
           {failures.length > 0 && (
             <div

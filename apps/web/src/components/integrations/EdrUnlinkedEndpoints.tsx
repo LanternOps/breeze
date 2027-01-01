@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
+import { useSortedPages } from "../settings/useSortedPages";
 import { Dialog } from "../shared/Dialog";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { fetchEdrEndpoints, linkEdrEndpoint, type EdrEndpoint } from "@/lib/edrProviders";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
+import { usePermissions } from "@/lib/permissions";
 import { handleActionError } from "@/lib/runAction";
 import "@/lib/i18n";
 
@@ -14,27 +18,34 @@ type EndpointFilter = "unlinked" | "ambiguous";
 
 export default function EdrUnlinkedEndpoints({
   connectionId,
-  canManage,
+  canManage: managesProviders,
 }: {
   connectionId: string;
   canManage: boolean;
 }) {
   const { t } = useTranslation("integrations");
+  // PUT /edr/endpoints/:id/link asks for devices:write.
+  const canManage = usePermissions().can("devices", "write") && managesProviders;
   const [filter, setFilter] = useState<EndpointFilter>("unlinked");
   const [rows, setRows] = useState<EdrEndpoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [linking, setLinking] = useState<EdrEndpoint | null>(null);
 
+  // An older answer, also one for the former filter, never replaces a newer one.
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     setLoadError(false);
     try {
-      setRows(await fetchEdrEndpoints({ connectionId, state: filter }));
+      const next = await fetchEdrEndpoints({ connectionId, state: filter });
+      if (mine === seq.current) setRows(next);
     } catch (err) {
+      if (mine !== seq.current) return;
       console.error("[EdrUnlinkedEndpoints] load:", err);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, [connectionId, filter]);
 
@@ -42,6 +53,23 @@ export default function EdrUnlinkedEndpoints({
     setLoading(true);
     void load();
   }, [load]);
+
+  const healthLabel = (row: EdrEndpoint): string => (row.stateStale
+    ? t("edrProviders.healthStale")
+    : t(/* i18n-dynamic */ `edrProviders.healthValue.${row.health}`));
+  const list = useSortedPages({
+    rows,
+    testId: `edr-endpoints-${connectionId}`,
+    // Every connection has a list of its own, so the address holds none of them.
+    inAddress: false,
+    valueOf: {
+      hostname: (row) => row.hostname ?? row.vendorEndpointId,
+      tenant: (row) => row.tenantName,
+      os: (row) => row.osName,
+      seen: (row) => (row.lastSeenAt ? Date.parse(row.lastSeenAt) : null),
+      health: healthLabel,
+    },
+  });
 
   return (
     <div data-testid={`edr-endpoints-${connectionId}`} className="mt-6 rounded-lg border bg-card p-5 shadow-xs">
@@ -54,7 +82,10 @@ export default function EdrUnlinkedEndpoints({
           data-testid="edr-endpoints-state"
           aria-label={t("edrProviders.endpointsFilter")}
           value={filter}
-          onChange={(e) => setFilter(e.target.value as EndpointFilter)}
+          onChange={(e) => {
+            setFilter(e.target.value as EndpointFilter);
+            list.resetPage();
+          }}
           className="h-9 rounded-md border bg-background px-2 text-sm"
         >
           <option value="unlinked">{t("edrProviders.filterUnlinked")}</option>
@@ -75,20 +106,21 @@ export default function EdrUnlinkedEndpoints({
           {t("edrProviders.endpointsEmpty")}
         </p>
       ) : (
+        <>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
             <thead>
-              <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                <th className="pb-2 pr-4">{t("edrProviders.hostname")}</th>
-                <th className="pb-2 pr-4">{t("edrProviders.vendorTenant")}</th>
-                <th className="pb-2 pr-4">{t("edrProviders.os")}</th>
-                <th className="pb-2 pr-4">{t("edrProviders.lastSeen")}</th>
-                <th className="pb-2 pr-4">{t("edrProviders.health")}</th>
-                {canManage && <th className="pb-2">{t("edrProviders.device")}</th>}
+              <tr className="border-b text-left text-xs text-muted-foreground">
+                <SortableTh {...list.column("hostname", t("edrProviders.hostname"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("tenant", t("edrProviders.vendorTenant"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("os", t("edrProviders.os"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("seen", t("edrProviders.lastSeen"))} className="px-0 pb-2 pr-4 pt-0" />
+                <SortableTh {...list.column("health", t("edrProviders.health"))} className="px-0 pb-2 pr-4 pt-0" />
+                {canManage && <th className="sticky right-0 bg-card pb-2 pl-2 font-medium">{t("edrProviders.device")}</th>}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {list.pageRows.map((row) => {
                 return (
                   <tr key={row.id} data-testid={`edr-endpoint-row-${row.id}`} className="border-b align-top last:border-0">
                     <td className="py-3 pr-4 font-medium">{row.hostname ?? row.vendorEndpointId}</td>
@@ -101,9 +133,7 @@ export default function EdrUnlinkedEndpoints({
                     {/* #12825: as of the last details read; past the freshness bound, not verified. */}
                     <td className="py-3 pr-4 text-muted-foreground">
                       <div data-testid={`edr-endpoint-health-${row.id}`}>
-                        {row.stateStale
-                          ? t("edrProviders.healthStale")
-                          : t(/* i18n-dynamic */ `edrProviders.healthValue.${row.health}`)}
+                        {healthLabel(row)}
                       </div>
                       {row.vendorDetailSyncedAt && (
                         <div data-testid={`edr-endpoint-state-as-of-${row.id}`} className="text-xs">
@@ -112,7 +142,7 @@ export default function EdrUnlinkedEndpoints({
                       )}
                     </td>
                     {canManage && (
-                      <td className="py-3">
+                      <td className="sticky right-0 bg-card py-3 pl-2">
                         <button
                           type="button"
                           data-testid={`edr-endpoint-link-${row.id}`}
@@ -129,6 +159,8 @@ export default function EdrUnlinkedEndpoints({
             </tbody>
           </table>
         </div>
+        {list.pager && <ListPager {...list.pager} />}
+        </>
       )}
       {linking && (
         <LinkDeviceDialog

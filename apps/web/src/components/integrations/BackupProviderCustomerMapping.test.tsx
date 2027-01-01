@@ -5,7 +5,7 @@ import BackupProviderCustomerMapping, { type BackupProviderCustomer } from "./Ba
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (selector: (s: { organizations: Array<{ id: string; name: string }> }) => unknown) =>
@@ -31,6 +31,43 @@ beforeEach(() => {
 });
 
 describe("BackupProviderCustomerMapping", () => {
+  const shown = () => screen.getAllByTestId(/^backup-mapping-row-/).map((row) => row.getAttribute("data-testid")!.replace("backup-mapping-row-", ""));
+
+  it("sorts by every column that has an order; a count that is not current stands last", () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" onChanged={onChanged} customers={[
+      customer({ id: "b", vendorCustomerName: "Bravo", vendorLevel: "Reseller", deviceCount: 2, orgId: "org-2", mappingSource: "manual" }),
+      customer({ id: "a", vendorCustomerName: "Alpha", vendorLevel: "EndCustomer", deviceCount: 10, mappingSource: "manual_unmapped" }),
+      customer({ id: "c", vendorCustomerName: "Charlie", vendorLevel: "Site", deviceCount: 1, countState: "pending_sync", orgId: "org-1", mappingSource: "manual" }),
+    ]} />);
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-sort-customer"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-sort-level"));
+    expect(shown()).toEqual(["a", "b", "c"]);
+    fireEvent.click(screen.getByTestId("backup-mapping-count-heading"));
+    expect(shown()).toEqual(["b", "a", "c"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Organization" }));
+    expect(shown()).toEqual(["c", "b", "a"]);
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-sort-status"));
+    expect(shown().at(-1)).toBe("a");
+  });
+
+  it("has pages; the question for a mapped account stays over a change of page", async () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" onChanged={onChanged}
+      customers={Array.from({ length: 60 }, (_, i) => customer({ id: `c${i}`, vendorCustomerName: `Customer ${i}`, orgId: "org-1", mappingSource: "manual" }))} />);
+    expect(shown()).toHaveLength(50);
+    fireEvent.change(screen.getByTestId("backup-mapping-select-c3"), { target: { value: "org-2" } });
+    fireEvent.click(screen.getByTestId("backup-customers-conn-1-pager-next"));
+    expect(shown()).toHaveLength(10);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Customer 3");
+    fireEvent.click(screen.getByTestId("backup-remap-confirm"));
+    await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/backup/providers/customers/c3/mapping"));
+  });
+
+  it("each select says whose organization it sets", () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer()]} onChanged={onChanged} />);
+    expect(screen.getByRole("combobox", { name: "Organization: Acme North" })).toBeInTheDocument();
+  });
+
   it("PUTs the chosen org for an unmapped customer", async () => {
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer()]} onChanged={onChanged} />);
     fireEvent.change(screen.getByTestId("backup-mapping-select-cust-1"), { target: { value: "org-2" } });
