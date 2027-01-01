@@ -37,6 +37,8 @@ export interface Pax8Subscription {
 }
 
 const DEFAULT_COLUMNS = ["product", "company", "organization", "quantity", "unitCost", "observation"];
+/** The orders the server knows; it refuses a list asked for in another one. */
+const SERVER_SORTS: readonly string[] = ["product", "company", "quantity", "status", "lastSeen"];
 const FILTER_VALUES = { mapping: ["unmapped"] };
 const UNMAPPED = { field: "mapping", operator: "equals" as const, value: "unmapped" };
 const nameOf = (sub: Pax8Subscription) => sub.productName ?? sub.productId ?? sub.pax8SubscriptionId;
@@ -78,7 +80,9 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
   // An action is told the id of its row only: the rows as they were read last.
   const read = useRef(new Map<string, Pax8Subscription>());
   const [leftOut, setLeftOut] = useState<number | null>(null);
+  // False with an older server. Set after the list has said so and fallen back to its own order.
   const [sorts, setSorts] = useState(true);
+  const orderIgnored = useRef(false);
   const toolbar = useRef<HTMLDivElement>(null);
   const supports = useMemo(() => oneValuePerField(FILTER_VALUES, t("pax8Integration.filterNotHere")), [t]);
   const source = useMemo<ListSource<Pax8Subscription, string>>(() => ({
@@ -99,12 +103,13 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
       if (!signal.aborted) {
         if (page.sort === null && new URLSearchParams(query).has("sort")) {
           // The rows are not in the order that was asked for: no header may say so.
-          setSorts(false);
+          orderIgnored.current = true;
           const refusal: ListLoadError = { kind: "invalid", refused: "sort", message: "" };
           throw refusal;
         }
         read.current = new Map(page.rows.map((sub) => [sub.id, sub]));
         setLeftOut(page.leftOut);
+        if (orderIgnored.current) setSorts(false);
       }
       return { rows: page.rows, total: page.total };
     },
@@ -229,14 +234,14 @@ export function Pax8SubscriptionList({ refreshToken, organizations, onLink, onTo
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={source}
-      sortAllowed={() => sorts}
+      sortAllowed={(key) => sorts && SERVER_SORTS.includes(key)}
       refreshToken={refreshToken}
       getRowId={(sub) => sub.id}
       getRowLabel={nameOf}
       rowSelection={false}
       actions={actions}
       toolbar={(list) => (
-        <div ref={toolbar} tabIndex={-1} className="space-y-2 outline-hidden">
+        <div ref={toolbar} tabIndex={-1} className="min-w-0 flex-1 basis-3xl space-y-2 outline-hidden">
           <FilterBar
             state={list}
             fields={fields}

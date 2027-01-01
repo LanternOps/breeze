@@ -68,7 +68,7 @@ import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
-import PermissionFieldset, { ReadOnlyNote, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
+import PermissionFieldset, { ReadOnlyNote, lockedFields, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
 
 type TabKey =
   | 'general' | 'contacts' | 'domains' | 'branding' | 'portal' | 'notifications' | 'security'
@@ -965,7 +965,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return (
           <div className="space-y-6">
             <ReadOnlyNote allowed={mayChangeOrg} className="" />
-            <section className="rounded-lg border bg-card p-6 shadow-xs">
+            <section className={`rounded-lg border bg-card p-6 shadow-xs ${lockedFields(mayChangeOrg)}`}>
               <div className="space-y-2">
                 <h2 className="text-lg font-semibold">{t('orgSettingsPage.overview.title')}</h2>
                 <p className="text-sm text-muted-foreground">

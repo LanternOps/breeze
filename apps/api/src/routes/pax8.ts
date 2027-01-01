@@ -607,8 +607,10 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
   const query = c.req.valid('query');
   const partner = resolvePartnerId(auth, query.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+  // The order that was used, so that a page can tell it from an older server, which ignores the question.
+  const ordered = query.sort ? { sort: query.sort, order: query.order ?? 'asc' } : {};
   const integration = await findActiveIntegration(partner.partnerId, query.integrationId);
-  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 } });
+  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 }, ...ordered });
 
   // What the search finds, whoever may see it; `visible` narrows that to the caller's rows.
   const found: SQL[] = [eq(pax8SubscriptionSnapshots.integrationId, integration.id)];
@@ -709,8 +711,7 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
     integrationId: integration.id,
     pagination: { page: query.page, limit: query.limit, total: Number(counted?.total ?? 0) },
     ...(leftOut ? { unmappedTotal: Number(leftOut.total) } : {}),
-    // The order that was used, so that a page can tell it from an older server, which ignores the question.
-    ...(query.sort ? { sort: query.sort, order: query.order ?? 'asc' } : {}),
+    ...ordered,
   });
 });
 

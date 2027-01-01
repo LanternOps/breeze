@@ -204,7 +204,9 @@ export default function CatalogItemsTab() {
   const canWrite = can('catalog', 'write');
   const canDelete = can('catalog', 'delete');
 
+  // Set after the list has said that the order was refused, and fallen back to the one by name.
   const [olderServer, setOlderServer] = useState(false);
+  const orderRefused = useRef(false);
   const sortAllowed = useCallback((key: string) => !olderServer || !NEWER_SORTS.includes(key), [olderServer]);
 
   // The rows as they were read, for the action of a row: the list hands it an id.
@@ -222,13 +224,14 @@ export default function CatalogItemsTab() {
       if (!signal.aborted) {
         byId.current = new Map(answer.rows.map((item) => [item.id, item]));
         setPartnerCurrency(answer.currency);
+        if (orderRefused.current) setOlderServer(true);
         // The drawers opened from here need it too; spare them a read, unless the partner changed meanwhile.
         if (answer.currency && partnerCurrencyCache.generation === generation) partnerCurrencyCache.value = answer.currency;
       }
       return { rows: answer.rows, total: answer.total };
     } catch (err) {
       if ((err as Partial<ListLoadError> | null)?.refused !== 'sort') throw loadErrorFromThrown(err);
-      if (!signal.aborted) setOlderServer(true);
+      if (!signal.aborted) orderRefused.current = true;
       throw err;
     }
   }, []);

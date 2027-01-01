@@ -131,6 +131,7 @@ describe('InheritanceDrilldown', () => {
     expect(screen.getByTestId('partner-settings-drilldown-shown')).toHaveTextContent('1 of 1 organization');
     type('nobody');
     expect(await screen.findByText('No organization in this list matches the search.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('No organization in this list matches the search.');
     expect(screen.queryByText('No organizations in this list.')).toBeNull();
     type('');
     await row('o-1');
@@ -151,6 +152,16 @@ describe('InheritanceDrilldown', () => {
     await act(async () => { late({ field: 'security.requireMfa', rows: orgs(7, 7), nextCursor: null, total: 1 }); });
     expect(screen.queryByTestId('partner-settings-drilldown-row-o-7')).toBeNull();
     expect(screen.getByTestId('partner-settings-drilldown-row-o-8')).toBeInTheDocument();
+  });
+
+  it('keeps a space at the end of the box while the next word is still to come', async () => {
+    fetchFieldOrgs.mockResolvedValue({ field: 'security.requireMfa', rows: orgs(1, 2), nextCursor: 'cur_1', total: 90 });
+    render(<InheritanceDrilldown fieldId="security.requireMfa" bucket="shadowed" />);
+    await row('o-1');
+    type('dental ');
+    await row('o-1');
+    expect(search()).toHaveValue('dental ');
+    expect(fetchFieldOrgs).toHaveBeenLastCalledWith('security.requireMfa', null, 'shadowed', 'dental');
   });
 
   it('a list on one page has no search box', async () => {

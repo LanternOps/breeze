@@ -300,6 +300,7 @@ describe('CatalogItemsTab', () => {
     render(<CatalogItemsTab />);
     await screen.findByTestId('catalog-table-row-l1');
     expect(catalogCalls().at(-1)).toContain('sort=name&dir=asc');
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
     for (const key of ['type', 'sku', 'cost']) expect(screen.queryByTestId(`catalog-table-sort-${key}`)).toBeNull();
     expect(screen.getByTestId('catalog-table-sort-unitPrice')).toBeInTheDocument();
   });

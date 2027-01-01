@@ -99,6 +99,8 @@ describe('OrgSettingsPage for a person who may read but not change', () => {
     const note = screen.getAllByText('You can view these settings but not change them.');
     expect(note).toHaveLength(1);
     for (const locked of [screen.getByTestId('org-name-input'), defaults]) {
+      // One look for all that is locked here.
+      expect(locked.closest('.locked-fields')).not.toBeNull();
       expect(note[0]!.compareDocumentPosition(locked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
   });

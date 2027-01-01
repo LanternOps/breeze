@@ -80,7 +80,8 @@ export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: str
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const mayOpenChannels = usePermissions().can('alerts', 'read');
   const entry = CATALOG_BY_ID[fieldId];
-  const [search, setSearch] = useState('');
+  const [typed, setTyped] = useState('');
+  const search = typed.trim();
   const { rows, nextCursor, total, searchable, status, retry, loadMore } = useFieldOrgs(fieldId, bucket, search);
   if (!entry) return null;
 
@@ -91,8 +92,8 @@ export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: str
         <SearchBox
           framed
           className="sm:w-full"
-          value={search}
-          onChange={(next) => setSearch(next.trim())}
+          value={typed}
+          onChange={setTyped}
           scope={t('common:longTail.partner.PartnerDashboard.searchOrganizations')}
           maxLength={200}
           testId="partner-settings-drilldown-search"
@@ -135,7 +136,7 @@ export default function InheritanceDrilldown({ fieldId, bucket }: { fieldId: str
         </ul>
       )}
       {status === 'ready' && rows.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${K}.${search ? 'noMatch' : 'empty'}`)}</p>
+        <p role="status" className="text-sm text-muted-foreground">{t(/* i18n-dynamic */ `${K}.${search ? 'noMatch' : 'empty'}`)}</p>
       )}
       {status === 'loading' && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">

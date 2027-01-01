@@ -20,7 +20,8 @@ vi.mock("../../lib/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/permissions")>()),
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
-vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock("../shared/Toast", () => ({ showToast }));
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
@@ -74,6 +75,7 @@ beforeEach(() => {
   subscriptions = [subscription("a")];
   unmappedSubscriptions = [];
   olderServer = false;
+  showToast.mockClear();
   window.localStorage.clear();
   useAuthStore.setState({ user: { id: "u1" } as never, preferencesUnread: false });
   fetchWithAuthMock.mockReset();
@@ -242,11 +244,19 @@ describe("the list of Pax8 subscriptions", () => {
     expect(subscriptionReads().at(-1)).toContain(`sort=${key}&order=${sort.split(".")[1]}`);
   });
 
+  it.each(["unitCost.asc", "pax8Status.desc"])("opens as without an order when the address names %s, which the server does not know", async (sort) => {
+    await open(`#pax8&subscriptions.sort=${sort}`);
+    await rowOf("Product a");
+    expect(subscriptionReads().every((url) => !url.includes("sort="))).toBe(true);
+  });
+
   it("does not claim an order that an older server did not use", async () => {
     olderServer = true;
     await open("#pax8&subscriptions.sort=quantity.desc");
     await rowOf("Product a");
     await waitFor(() => expect(subscriptionReads().at(-1)).toBe("/pax8/subscriptions?page=1&limit=50"));
+    // It says so, and offers no order from then on.
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
     expect(document.querySelector('[data-testid^="pax8-subscriptions-table-sort-"]')).toBeNull();
     expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
   });

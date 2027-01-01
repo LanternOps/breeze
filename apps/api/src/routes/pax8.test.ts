@@ -1426,6 +1426,10 @@ describe('pax8 routes', () => {
     mockSubscriptionSelectOnce([integration], []);
     await expect((await app.request('/pax8/subscriptions?sort=quantity&order=desc')).json())
       .resolves.toMatchObject({ sort: 'quantity', order: 'desc' });
+    // Also when there is no connection to list anything of.
+    mockSubscriptionSelectOnce([], []);
+    await expect((await app.request('/pax8/subscriptions?sort=product')).json())
+      .resolves.toMatchObject({ integrationId: null, data: [], sort: 'product', order: 'asc' });
   });
 
   it('GET /subscriptions with inaccessible orgId returns 403', async () => {
