@@ -167,12 +167,13 @@ async function ringHeldIndefinitely(
   orgId: string | undefined,
   draft?: RingHeldDraft,
 ): Promise<RingHeldIndefinitely> {
-  return loadRingHeldIndefinitely({
+  const read = () => loadRingHeldIndefinitely({
     ring,
     devicesByPolicy: devicesByPolicy ?? new Map(),
     deviceScope: callerDeviceScopeOf(c, orgId),
     draft,
   });
+  return devicesByPolicy?.size ? overWholeRing(read) : read();
 }
 
 /**

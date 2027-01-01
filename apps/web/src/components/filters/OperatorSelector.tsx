@@ -1,12 +1,15 @@
-import type { FilterOperator, FilterFieldType } from '@breeze/shared';
+import { type FilterOperator, type FilterFieldType } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
+import { familyOfField } from '../devices/facts/pageFields';
 
 interface OperatorSelectorProps {
   value: FilterOperator;
   onChange: (operator: FilterOperator) => void;
   operators: FilterOperator[];
   fieldType: FilterFieldType;
+  /** The field's key: a device fact has words of its own (`operatorLabel`). */
+  fieldKey?: string;
   className?: string;
   /** Accessible name, where no visible label names it. */
   label?: string;
@@ -43,8 +46,18 @@ const OPERATOR_LABELS: Record<FilterOperator, () => string> = {
   notWithinLast: () => i18n.t('common:filters.operators.notWithinLast'),
 };
 
-/** The words an operator reads as, in the current language. */
-export function operatorLabel(op: FilterOperator): string {
+/** A device that reported may leave a fact out: the lists call that Unknown (#15690), not null. */
+const FACT_OPERATOR_LABELS: Partial<Record<FilterOperator, () => string>> = {
+  isNull: () => i18n.t('common:filters.operators.isUnknown'),
+  isNotNull: () => i18n.t('common:filters.operators.isKnown'),
+};
+
+/** Whether the field is a device fact or a page field of one's family, wherever its condition is read. */
+const isDeviceFact = (fieldKey: string | undefined): boolean => fieldKey !== undefined && familyOfField(fieldKey) !== undefined;
+
+/** The words an operator reads as, in the current language. `fieldKey` is the field it compares. */
+export function operatorLabel(op: FilterOperator, fieldKey?: string): string {
+  if (isDeviceFact(fieldKey) && Object.hasOwn(FACT_OPERATOR_LABELS, op)) return FACT_OPERATOR_LABELS[op]!();
   return Object.hasOwn(OPERATOR_LABELS, op) ? OPERATOR_LABELS[op]() : String(op);
 }
 
@@ -65,6 +78,7 @@ export function OperatorSelector({
   onChange,
   operators,
   fieldType,
+  fieldKey,
   className = '',
   label
 }: OperatorSelectorProps) {
@@ -74,7 +88,7 @@ export function OperatorSelector({
   const availableOperators = operators.filter(op => {
     // Hide operators that don't make sense for certain types
     if (fieldType === 'boolean') {
-      return ['equals', 'notEquals'].includes(op);
+      return ['equals', 'notEquals'].includes(op) || (isDeviceFact(fieldKey) && Object.hasOwn(FACT_OPERATOR_LABELS, op));
     }
     return true;
   });
@@ -93,7 +107,7 @@ export function OperatorSelector({
       {/* One the field does not take is shown as it is stored, not as the first choice. */}
       {(availableOperators.includes(value) ? availableOperators : [value, ...availableOperators]).map((operator) => (
         <option key={operator} value={operator}>
-          {operatorLabel(operator)}
+          {operatorLabel(operator, fieldKey)}
         </option>
       ))}
     </select>

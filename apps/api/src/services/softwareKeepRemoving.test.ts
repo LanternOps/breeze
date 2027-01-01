@@ -64,6 +64,13 @@ describe('newlyArmedTitles', () => {
 });
 
 describe('planRuleFlags', () => {
+  it('never flags the rule of a name that the evaluator tells apart, and counts it as another title', () => {
+    const rules = { software: [{ name: '\u212aiosk' }, { name: 'Kiosk' }] };
+    const plan = planRuleFlags(rules, [{ name: 'Kiosk', vendor: null }], true);
+    expect(plan.rules.software).toEqual([{ name: '\u212aiosk' }, { name: 'Kiosk', autoRemove: true }]);
+    expect(otherFlaggedTitles({ software: [{ name: '\u212aiosk', autoRemove: true }] }, [{ name: 'Kiosk', vendor: null }])).toHaveLength(1);
+  });
+
   const rules = {
     software: [
       { name: 'Example Toolbar', vendor: 'Example' },
@@ -141,6 +148,25 @@ describe('keepRemovingTitles writes only the row it judged (compare-and-set on a
     expect(mocks.audit).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
     expect(mocks.schedule).not.toHaveBeenCalled();
+  });
+
+  it('a title that the Default Blocklist holds as approved is refused, and nothing is written', async () => {
+    const tx = { execute: vi.fn(async () => []), select: vi.fn(() => chain([])), update: vi.fn() };
+    mocks.db.transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    mocks.db.select.mockImplementation(() => chain([
+      { mode: 'blocklist', rules: { software: [{ name: 'Other' }], approved: [{ name: 'Example Toolbar' }] } },
+    ]));
+    mocks.writeInventoryDefaultLists.mockClear();
+    const ask = (name: string) => keepRemovingTitles({
+      auth: {} as AuthContext, orgId: 'org-1', titles: [{ name, vendor: null }], actorUserId: 'user-1', audit: vi.fn(),
+    });
+    expect(await ask('Example Toolbar')).toMatchObject({
+      ok: false, status: 409, body: { code: 'KEEP_REMOVING_APPROVED', titles: [{ name: 'Example Toolbar', vendor: null }] },
+    });
+    expect(mocks.writeInventoryDefaultLists).not.toHaveBeenCalled();
+    // A denial on the blocklist is no approval.
+    mocks.writeInventoryDefaultLists.mockResolvedValue({ refusal: { status: 403, body: { code: 'STOP' } } });
+    expect(await ask('Other')).toMatchObject({ body: { code: 'STOP' } });
   });
 
   it('a list saved under that name after the check, with other titles set to be removed: 409, nothing written', async () => {

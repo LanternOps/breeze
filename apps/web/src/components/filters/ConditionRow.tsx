@@ -92,6 +92,7 @@ export function ConditionRow({
             operators={selectedField?.operators || []}
             fieldType={selectedField?.type || 'string'}
             label={t('filterBar.operator', { field: fieldName })}
+            fieldKey={value.field}
           />
 
           <div className="flex-1">
