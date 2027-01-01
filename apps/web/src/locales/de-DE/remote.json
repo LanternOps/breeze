@@ -361,11 +361,15 @@
     },
     "errors": {
       "handlerNotConfigured": "Der Handler zum Beenden von Prozessen ist nicht konfiguriert",
-      "killFailed": "Prozess konnte nicht beendet werden"
+      "notChecked": "Es konnte nicht geprüft werden, ob das noch derselbe Prozess ist. Deshalb wurde nichts gesendet. Versuchen Sie es erneut."
     },
-    "killConfirm": "Prozessbeendigung bestätigen",
     "killProcess": "Prozess beenden",
-    "killing": "Prozess wird beendet...",
+    "question": {
+      "title": "Diesen Prozess beenden?",
+      "body": "„{{name}}“ (PID {{pid}}) auf {{device}} wird zum Beenden aufgefordert. Nicht gespeicherte Arbeit geht verloren."
+    },
+    "toldToEnd": "{{name}} (PID {{pid}}) wurde zum Beenden aufgefordert.",
+    "alreadyEnded": "{{name}} (PID {{pid}}) war bereits beendet.",
     "loadingDetails": "Details werden geladen",
     "noData": "Keine Daten",
     "noMatches": "Keine Übereinstimmungen",
@@ -375,8 +379,6 @@
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
     "title": "Prozessmanager",
     "totalCpu": "Insgesamt CPU",
-    "pid": "PID",
-    "cpu": "CPU",
     "monitorThis": "Überwachen",
     "listedOf": "{{listed}} von {{total}}",
     "listedCpu": "CPU der aufgeführten",
@@ -507,6 +509,8 @@
     "hexadecimal": "Hexadezimal",
     "key": "Schlüssel",
     "keyName": "Schlüsselname",
+    "keys": "Registrierungsschlüssel",
+    "keysIn": "Schlüssel in {{name}}",
     "newKey": "Neuer Schlüssel",
     "newValue": "Neuer Wert",
     "noMatchingValues": "Keine passenden Werte",
@@ -628,6 +632,15 @@
     "agentRestartingDescription": "Der Breeze-Agent wird neu gestartet. Das Gerät verbindet sich automatisch wieder...",
     "agentRestartingTitle": "Agent wird neu gestartet",
     "deviceRegion": "Gerät",
+    "done": {
+      "agentRestarting": "Der Breeze-Agent wird neu gestartet.",
+      "serviceRestarted": "{{service}} wurde neu gestartet.",
+      "serviceStarted": "{{service}} wurde gestartet.",
+      "serviceStopped": "{{service}} wurde gestoppt.",
+      "taskDisabled": "{{task}} wurde deaktiviert.",
+      "taskEnabled": "{{task}} wurde aktiviert.",
+      "taskStarted": "{{task}} wurde gestartet."
+    },
     "errors": {
       "actionUnverified": "Es ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "createRegistryKey": "Registrierungsschlüssel konnte nicht erstellt werden",
@@ -673,6 +686,8 @@
       "tasks": "Geplante Aufgaben",
       "terminal": "Terminal"
     },
+    "terminalRunning": "Eine Sitzung läuft",
+    "thisDevice": "diesem Gerät",
     "title": "Remote-Tools",
     "restartGaveUp": {
       "title": "Die Seite wartet nicht mehr auf den Agenten",
@@ -681,11 +696,6 @@
     }
   },
   "scheduledTasks": {
-    "action": {
-      "restart": "Neustart",
-      "start": "Starten",
-      "stop": "Stopp"
-    },
     "adjustSearch": "Versuchen Sie, Ihre Suchanfrage anzupassen",
     "arguments": "Argumente",
     "author": "Autor",
@@ -703,6 +713,12 @@
     "noneInFolder": "In diesem Ordner sind keine geplanten Aufgaben vorhanden",
     "notLoaded": "Für dieses Gerät wurden keine geplanten Aufgaben geladen",
     "programScript": "Programm/Skript",
+    "question": {
+      "runTitle": "Diese Aufgabe jetzt ausführen?",
+      "runBody": "„{{task}}“ auf {{device}} startet sofort, außerhalb des Zeitplans.",
+      "disableTitle": "Diese Aufgabe deaktivieren?",
+      "disableBody": "„{{task}}“ auf {{device}} wird nicht mehr ausgeführt, bis die Aufgabe wieder aktiviert wird."
+    },
     "runNow": "Jetzt ausführen",
     "searchPlaceholder": "Aufgaben suchen...",
     "startProgram": "Programm starten",
@@ -755,21 +771,19 @@
   },
   "servicesManager": {
     "account": "Konto",
-    "action": {
-      "restart": "Neustart",
-      "start": "Starten",
-      "stop": "Stopp"
-    },
-    "actionBlocked": "Aktion blockiert",
     "adjustHint": "Passen Sie Ihre Suche oder Filter an.",
-    "agentRestartConfirm": "Beim Neustart des Breeze-Agenten wird dieses Gerät kurz von Breeze getrennt. Fortfahren?",
+    "agentRestartConfirm": "Der Breeze-Agent auf {{device}} wird neu gestartet. Das Gerät wird kurz von Breeze getrennt und verbindet sich dann von selbst wieder.",
     "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Fernverwaltung dieses Geräts unterbrechen.",
+    "question": {
+      "stopTitle": "Diesen Dienst stoppen?",
+      "stopBody": "„{{service}}“ auf {{device}} bleibt gestoppt, bis der Dienst wieder gestartet wird. Was von ihm abhängt, funktioniert möglicherweise nicht mehr.",
+      "restartTitle": "Diesen Dienst neu starten?",
+      "restartBody": "„{{service}}“ auf {{device}} wird gestoppt und wieder gestartet. Wer den Dienst gerade nutzt, wird unterbrochen."
+    },
     "allStatus": "Alle Status",
     "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
-    "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
     "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Dienst neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
-    "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
     "displayName": "Anzeigename",
     "executablePath": "Ausführbarer Pfad",
@@ -777,12 +791,10 @@
     "noDescription": "Keine Beschreibung verfügbar",
     "noServicesAvailable": "Keine Dienste verfügbar",
     "noServicesFound": "Keine Dienste gefunden",
-    "ok": "Okay",
     "page": "Seite {{current}} von {{total}}",
     "refreshHint": "Aktualisieren, um nach Diensten zu suchen.",
     "restartService": "Dienst neu starten",
     "searchPlaceholder": "Dienste suchen...",
-    "serviceConfirm": "Möchten Sie den Dienst {{service}} wirklich {{action}}?",
     "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
     "startService": "Dienst starten",
     "startup": "Startup",

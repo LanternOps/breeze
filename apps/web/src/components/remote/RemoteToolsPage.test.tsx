@@ -418,9 +418,7 @@ describe('RemoteToolsPage Services tab surfaces failed commands (#5088)', () => 
 
       // Icon-only row button: its accessible name comes from `title`.
       await user.click(screen.getByTitle(buttonTitle));
-      // Confirm dialog button: has visible text, so getByText finds only it —
-      // the row's icon button has no text node, only the same `title`.
-      await user.click(screen.getByText(buttonTitle));
+      if (action !== 'start') await user.click(screen.getByTestId('device-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith(
@@ -570,6 +568,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST' && url.endsWith(mutationSuffix)) return mutation;
       if (url.includes('/processes?')) return statusResponse({ data: [PROCESS] }, 200);
+      if (url.endsWith('/processes/4242')) return statusResponse({ data: PROCESS }, 200);
       if (url.includes('/tasks?')) return statusResponse({ data: [TASK] }, 200);
       return makeResponse();
     });
@@ -579,10 +578,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     renderPage();
     await screen.findByText('rogue.exe');
     await userEvent.click(screen.getByTitle('Kill Process'));
-    const heading = await screen.findByRole('heading', { name: 'Kill Process' });
-    const dialog = heading.closest('div.fixed') as HTMLElement;
-    const confirm = Array.from(dialog.querySelectorAll('button')).filter((b) => b.textContent?.includes('Kill Process')).pop()!;
-    await userEvent.click(confirm);
+    await userEvent.click(await screen.findByTestId('device-question-confirm'));
   }
 
   it('kill failure toasts the server reason, keeps the confirm dialog open, and does not refetch', async () => {
@@ -592,7 +588,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Access is denied' })),
     );
-    expect(screen.getByRole('heading', { name: 'Kill Process' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Kill this process?' })).toBeInTheDocument();
     expect(processListFetches()).toBe(1);
   });
 
@@ -609,7 +605,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     route('/processes/4242/kill', statusResponse({ success: true }, 200));
     await confirmKill();
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Kill Process' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Kill this process?' })).toBeNull());
     expect(processListFetches()).toBe(2);
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
@@ -621,6 +617,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     await screen.findByText('Nightly Backup');
 
     await userEvent.click(screen.getByTitle('Run now'));
+    await userEvent.click(await screen.findByTestId('device-question-confirm'));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
