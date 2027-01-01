@@ -16,7 +16,7 @@ import { devices, organizationUsers, securityPostureOrgSnapshots, securityPostur
 import { authMiddleware } from '../../middleware/auth';
 import { securityRoutes } from '../../routes/security';
 import { clearPermissionCache } from '../../services/permissions';
-import { getSecurityPostureCounts } from '../../services/securityPosture';
+import { getSecurityPostureCounts, listLatestSecurityPosture } from '../../services/securityPosture';
 import { createOrganization, createSite, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -93,6 +93,19 @@ describe('a removed device leaves the security score', () => {
     await measured(env.organization.id, env.site.id, 90, [now()]);
     await measured(env.organization.id, env.site.id, 10, [now()], { isEphemeral: true });
     expect(await read(env.token, 'score-breakdown')).toMatchObject({ overallScore: 90, devicesAudited: 1 });
+  });
+
+  runDb('like a parked device, which belongs to no customer yet', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const pool = (await createOrganization({ partnerId: env.partner.id, type: 'unassigned_pool' })).id;
+    const customer = await measured(env.organization.id, env.site.id, 90, [now()]);
+    await measured(pool, (await createSite({ orgId: pool })).id, 10, [now()]);
+    const orgIds = [env.organization.id, pool];
+    const [counts, rows] = await withSystemDbAccessContext(async () => [
+      await getSecurityPostureCounts({ orgIds }), await listLatestSecurityPosture({ orgIds }),
+    ] as const);
+    expect(counts).toMatchObject({ total: 1, averageScore: 90 });
+    expect(rows.map((row) => row.deviceId)).toEqual([customer]);
   });
 
   runDb('and there is no score when every device was removed', async () => {

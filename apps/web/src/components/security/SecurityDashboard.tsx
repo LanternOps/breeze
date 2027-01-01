@@ -592,44 +592,45 @@ function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon
 interface SecurityDashboardProps {
   timezone?: string;
 }
+type LoadFailures = { overview: LoadErrorKind; vulnerabilities: LoadErrorKind };
+const NO_FAILURES: LoadFailures = { overview: "none", vulnerabilities: "none" };
+
+/** What a read said, with the organization it was about. */
+type Answer<T> = { orgId: string | null; value: T } | null;
+const answerFor = <T,>(answer: Answer<T>, orgId: string | null): T | null =>
+  answer && answer.orgId === orgId ? answer.value : null;
+
 export default function SecurityDashboard({
   timezone,
 }: SecurityDashboardProps) {
   const { t } = useTranslation("security");
-  const [overview, setOverview] = useState<SecurityOverview | null>(null);
-  const [vulnerabilities, setVulnerabilities] =
-    useState<VulnerabilitySummary | null>(null);
-  // Each answer keeps the organization it is about: a failed overview read keeps
-  // the earlier one on screen, and the counts must not be another organization's.
-  const [overviewOrgId, setOverviewOrgId] = useState<string | null>(null);
-  const [adminAnswer, setAdminAnswer] = useState<{
-    orgId: string | null;
-    reporting: AdminReporting;
-  } | null>(null);
-  const adminReporting =
-    adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
-  // The admin counts are a read of their own: only their card waits for it.
-  const [adminPending, setAdminPending] = useState(true);
-  const [loading, setLoading] = useState(true);
-  // Also while the devices on screen are still those of another organization.
-  const adminLoading =
-    !adminReporting &&
-    (adminPending || (loading && adminAnswer?.orgId !== overviewOrgId));
-  // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
-  // the same "failed" bit as a 500 and offered a Retry that could never
-  // succeed (#2429).
-  const [loadFailures, setLoadFailures] = useState<{
-    overview: LoadErrorKind;
-    vulnerabilities: LoadErrorKind;
-  }>({
-    overview: "none",
-    vulnerabilities: "none",
-  });
+  const currentOrgId = useOrgStore((s) => s.currentOrgId) ?? null;
+  // Every answer keeps the organization it is about, and only that of the
+  // organization in view is shown: after a switch nothing of the former one
+  // stays, also when the next read fails. A failed refresh keeps the numbers.
+  const [overviewAnswer, setOverviewAnswer] = useState<Answer<SecurityOverview>>(null);
+  const [vulnerabilityAnswer, setVulnerabilityAnswer] = useState<Answer<VulnerabilitySummary>>(null);
+  const [adminAnswer, setAdminAnswer] = useState<Answer<AdminReporting>>(null);
   // When everything on screen was last read: a refresh that failed, also in
   // part, leaves older numbers there, and the time with them. The cards that
   // count devices by a read of their own say their own failure.
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [settled, setSettled] = useState(false);
+  const [updatedAnswer, setUpdatedAnswer] = useState<Answer<Date>>(null);
+  // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
+  // the same "failed" bit as a 500 and offered a Retry that could never
+  // succeed (#2429).
+  const [failuresAnswer, setFailuresAnswer] = useState<Answer<LoadFailures>>(null);
+  const overview = answerFor(overviewAnswer, currentOrgId);
+  const vulnerabilities = answerFor(vulnerabilityAnswer, currentOrgId);
+  const adminReporting = answerFor(adminAnswer, currentOrgId);
+  const lastUpdated = answerFor(updatedAnswer, currentOrgId);
+  // No outcome yet for this organization: its first read is still running.
+  const outcome = answerFor(failuresAnswer, currentOrgId);
+  const isInitialLoading = outcome === null;
+  const loadFailures = outcome ?? NO_FAILURES;
+  // The admin counts are a read of their own: only their card waits for it.
+  const [adminPending, setAdminPending] = useState(true);
+  const adminLoading = !adminReporting && adminPending;
+  const [loading, setLoading] = useState(true);
   const antivirus = useDeviceCounts("antivirus", ANTIVIRUS_COUNTS);
   const firewall = useDeviceCounts("firewall", FIREWALL_COUNTS);
   const encryption = useEncryptionCounts();
@@ -655,19 +656,16 @@ export default function SecurityDashboard({
         console.warn("[SecurityDashboard] admin audit counts failed:", err);
       }
       if (!isCurrent()) return;
-      setAdminAnswer(reporting && { orgId, reporting });
+      setAdminAnswer(reporting && { orgId, value: reporting });
       setAdminPending(false);
     })();
-    const failures: { overview: LoadErrorKind; vulnerabilities: LoadErrorKind } =
-      { overview: "none", vulnerabilities: "none" };
+    const failures: LoadFailures = { ...NO_FAILURES };
     await Promise.all([
       (async () => {
         try {
           const overviewData = await fetchJson("/security/dashboard");
-          if (isCurrent()) {
-            setOverview(normalizeOverview(overviewData));
-            setOverviewOrgId(orgId);
-          }
+          if (isCurrent())
+            setOverviewAnswer({ orgId, value: normalizeOverview(overviewData) });
         } catch (err) {
           // Keep any previously loaded data on refresh failure rather than
           // clobbering the dashboard with fabricated zeros.
@@ -678,22 +676,20 @@ export default function SecurityDashboard({
         try {
           const vulnerabilityData = await fetchJson("/vulnerabilities/stats");
           if (isCurrent())
-            setVulnerabilities(normalizeVulnerabilities(vulnerabilityData));
+            setVulnerabilityAnswer({ orgId, value: normalizeVulnerabilities(vulnerabilityData) });
         } catch (err) {
           failures.vulnerabilities = errorKindOf(err);
         }
       })(),
     ]);
     if (!isCurrent()) return;
-    setLoadFailures(failures);
+    setFailuresAnswer({ orgId, value: failures });
     const outcomes = Object.values(failures);
-    if (outcomes.includes("none") && !outcomes.includes("other")) setLastUpdated(new Date());
-    setSettled(true);
+    if (outcomes.includes("none") && !outcomes.includes("other")) setUpdatedAnswer({ orgId, value: new Date() });
     setLoading(false);
   }, []);
   // Refetch when the header switcher changes org (#9642). fetchWithAuth reads the
   // selected org at call time, so currentOrgId only needs to drive the effect.
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData, currentOrgId]);
@@ -729,7 +725,6 @@ export default function SecurityDashboard({
       ),
     [ovData.recommendations],
   );
-  const isInitialLoading = loading && !settled;
   // NB: these are LoadErrorKind strings now, so they must be compared against
   // 'none' — a bare truthiness check would treat "none" as a failure.
   const anyLoadFailed =
@@ -1063,7 +1058,7 @@ export default function SecurityDashboard({
                         type="monotone"
                         dataKey="score"
                         name={t("securitySecurityDashboard.securityScore")}
-                        stroke="#22c55e"
+                        stroke={band?.line ?? "hsl(var(--muted-foreground))"}
                         strokeWidth={2}
                         dot={false}
                       />

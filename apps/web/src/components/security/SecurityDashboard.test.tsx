@@ -651,20 +651,20 @@ describe('SecurityDashboard', () => {
       expect(within(el).queryByTestId('security-overview-admin-loading')).toBeNull();
     });
 
-    it('says that it loads, not "not known", when the admin answer of another organization comes first', async () => {
+    it('does not say "not known" while the next organization loads and its admin answer comes first', async () => {
       act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
       routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
-      const el = await card();
+      await card();
       const route = fetchWithAuth.getMockImplementation()!;
       let settle!: () => void;
       fetchWithAuth.mockImplementation((url: string) =>
         url === '/security/dashboard' ? new Promise((resolve) => { settle = () => resolve(route(url)); }) : route(url));
       act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(el).not.toHaveTextContent('It is not known');
-      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      expect(screen.queryByText(/It is not known/)).toBeNull();
+      expect(screen.queryByText('No weak admin accounts detected.')).toBeNull();
       settle();
-      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+      expect(await screen.findByText('No weak admin accounts detected.')).toBeInTheDocument();
     });
 
     it('a tenant with no devices reads "no devices", not "it is not known"', async () => {
@@ -693,6 +693,40 @@ describe('SecurityDashboard', () => {
       await screen.findByText(/couldn't be (loaded|refreshed)/i);
       expect(el).not.toHaveTextContent('37 devices flagged');
       expect(el).not.toHaveTextContent('22');
+    });
+  });
+
+  describe('nothing of the former organization stays after a switch', () => {
+    const former = () => {
+      expect(screen.queryByText('82')).toBeNull();
+      expect(screen.queryByText('2,345')).toBeNull();
+      expect(document.body).not.toHaveTextContent('Non-compliant');
+      expect(screen.queryByText(/^Updated/)).toBeNull();
+    };
+    const shown = async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeSecurity({ ...overviewPayload, securityScore: 82 }, { ...threatsPayload, openBySeverity: { critical: 2345, high: 0, medium: 0, low: 0 } });
+      render(<SecurityDashboard />);
+      expect(await screen.findByText('82')).toBeInTheDocument();
+      expect(screen.getByText('2,345')).toBeInTheDocument();
+      expect(document.body).toHaveTextContent('Non-compliant');
+      expect(screen.getByText(/^Updated/)).toBeInTheDocument();
+    };
+    afterEach(() => act(() => useOrgStore.setState({ currentOrgId: null })));
+
+    it('while the next one is being read', async () => {
+      await shown();
+      fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      former();
+    });
+
+    it('and when the next one cannot be read', async () => {
+      await shown();
+      routeSecurity(new Error('network'), new Error('network'));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await screen.findByTestId('security-dashboard-load-error');
+      former();
     });
   });
 
