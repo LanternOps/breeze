@@ -785,6 +785,6 @@ describe("SecurityIntegration in another language", () => {
     asPartnerAdmin();
     mockPartnerLoad({ integration: existingIntegration, sites: [discoveredSite] });
     render(<SecurityIntegration />);
-    expect(await screen.findByRole("combobox", { name: "Acme Site einer Breeze-Organisation zuordnen" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Breeze-Organisation von Acme Site" })).toBeInTheDocument();
   });
 });

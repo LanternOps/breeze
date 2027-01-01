@@ -617,8 +617,8 @@ describe("what an import of customers brought, in words", () => {
       .mockReturnValue(jsonResponse({ data: [] }));
     render(<AccountingCustomerImport provider="quickbooks" />);
     fireEvent.click(screen.getByTestId("quickbooks-import-load"));
-    fireEvent.click(await screen.findByTestId("quickbooks-import-select-all"));
-    fireEvent.click(screen.getByTestId("quickbooks-import-submit"));
+    fireEvent.click(await screen.findByTestId("quickbooks-import-table-select-page"));
+    fireEvent.click(screen.getByTestId("quickbooks-import-bulk-action-import"));
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
     return showToastMock.mock.calls[0]![0] as { type: string; message: string };
   };
