@@ -53,6 +53,8 @@ export interface ReviewList {
   counts: GroupAdmissionCounts;
   /** A partner-wide group's counts per organization; empty when only part of the list was read. */
   orgCounts: GroupAdmissionOrgCounts[];
+  /** The chosen group is partner-wide: it exists in every scope of the header. */
+  partnerWide: boolean;
   /** The caller may review this partner-wide group, once all organizations are selected. */
   needsAllOrgs: boolean;
   /** With one organization selected, that check failed. */
@@ -196,6 +198,7 @@ export function useReviewList(
     groupRevision: data?.groupRevision ?? 0,
     truncated: data?.truncated ?? false,
     orgCounts,
+    partnerWide: active && (mine?.partnerWide ?? false),
     needsAllOrgs: reviewed && (mine?.needsAllOrgs ?? false),
     checkError: reviewed && scopedOut ? mine?.error ?? null : null,
     hasData: data !== null,

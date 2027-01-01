@@ -119,6 +119,14 @@ describe('pinned pages', () => {
     expect(hrefs()).toEqual(['/vulnerabilities', '/billing/quotes']);
   });
 
+  it('keeps a pin of Sites that was saved under its former address, and can unpin it', async () => {
+    withPins(['/settings/sites', '/scripts']);
+    render(<Sidebar currentPath="/" />);
+    expect(hrefs()).toEqual(['/sites', '/scripts']);
+    unpin('Sites');
+    await waitFor(() => expect(h.account).toEqual(['/scripts']));
+  });
+
   it('drops a pinned page the user has no permission for', () => {
     h.user.permissions = [{ resource: 'scripts', action: 'read' }];
     try {
@@ -168,12 +176,12 @@ describe('pinned pages', () => {
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
     pin('Network Discovery');
     pin('Sites');
-    expect(hrefs()).toEqual(['/scripts', '/vulnerabilities', '/discovery', '/settings/sites']);
+    expect(hrefs()).toEqual(['/scripts', '/vulnerabilities', '/discovery', '/sites']);
     await Promise.resolve();
     expect(h.save).toHaveBeenCalledTimes(1);
     fail(new Error('offline'));
-    await waitFor(() => expect(hrefs()).toEqual(['/scripts', '/discovery', '/settings/sites']));
-    expect(h.account).toEqual(['/scripts', '/discovery', '/settings/sites']);
+    await waitFor(() => expect(hrefs()).toEqual(['/scripts', '/discovery', '/sites']));
+    expect(h.account).toEqual(['/scripts', '/discovery', '/sites']);
   });
 
   it('keeps a saved page that is not in the menu right now', async () => {
@@ -207,7 +215,7 @@ describe('pinned pages', () => {
     }
   });
 
-  const EIGHT = ['/scripts', '/remote', '/patches', '/vulnerabilities', '/discovery', '/settings/sites', '/software', '/pam'];
+  const EIGHT = ['/scripts', '/remote', '/patches', '/vulnerabilities', '/discovery', '/sites', '/software', '/pam'];
 
   it('stops at eight', async () => {
     withPins(EIGHT);

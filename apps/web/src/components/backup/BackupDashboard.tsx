@@ -9,10 +9,11 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { JOB_LIST_KEYS, jobListAcrossOrgSwitch } from './backupJobFilter';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
+import { ALL_TABS, BackupTabPanel, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
 import { useOverdueRun } from './useOverdueRun';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
@@ -27,6 +28,7 @@ import {
   parseUsageHistory,
   statIconMap
 } from './backupDashboardHelpers';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
@@ -113,11 +115,27 @@ function useMayReadTab(): (tab: BackupTab) => boolean {
   return (tab) => !permissions || mayReadTab(tab, can);
 }
 
+/** The tab that a hash opens; the same reading as the tab strip's. */
+const tabOfHash = (hash: string): string => {
+  const base = hash.split(/[?&]/)[0]!;
+  return (ALL_TABS as readonly string[]).includes(base) ? base : 'overview';
+};
+
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
+  const stableT = useStableT(t);
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
-  const { activeTab, ...tabs } = useBackupTab();
+  const { activeTab, selectTab, visibleTabs } = useBackupTab();
+  // A form with unsaved text asks before another tab, Back or a reload drops it.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: tabOfHash });
+  const tabs = {
+    visibleTabs,
+    selectTab: (tab: BackupTab) => {
+      if (tab === activeTab) selectTab(tab);
+      else leaveView(() => selectTab(tab));
+    },
+  };
   const [restoreHashParams] = useHashState<RestoreHashParams | null>(
     null,
     (h) => parseRestoreHash(h)
@@ -172,7 +190,6 @@ function BackupDashboardInner() {
   const [runAllPreview, setRunAllPreview] = useState<RunAllPreview | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
-  const runAllDialogRef = useRef<HTMLDialogElement>(null);
 
   // Once there is something to show, the overview is read again behind it.
   const shown = useRef(false);
@@ -187,7 +204,7 @@ function BackupDashboardInner() {
       const response = await fetchWithAuth('/backup/dashboard');
       if (mine === latest.current) setDenied(response.status === 403);
       if (!response.ok) {
-        throw new Error('Failed to fetch backup overview');
+        throw new Error(`Backup overview: ${response.status}`);
       }
       const payload = await response.json();
       if (mine !== latest.current) return; // a newer read answers for this one
@@ -271,7 +288,7 @@ function BackupDashboardInner() {
       try {
         const usageResponse = await fetchWithAuth('/backup/usage-history?days=14');
         if (!usageResponse.ok) {
-          throw new Error('Usage history is currently unavailable');
+          throw new Error(`Backup usage history: ${usageResponse.status}`);
         }
 
         const usagePayload = await usageResponse.json();
@@ -280,9 +297,8 @@ function BackupDashboardInner() {
       } catch (usageErr) {
         if (mine !== latest.current) return;
         setUsageHistory([]);
-        setUsageHistoryError(
-          usageErr instanceof Error ? usageErr.message : 'Usage history is currently unavailable'
-        );
+        console.error('[BackupDashboard] usage history:', usageErr);
+        setUsageHistoryError(stableT('backupDashboard.usageFailed'));
       }
       shown.current = true;
     } catch (err) {
@@ -291,14 +307,14 @@ function BackupDashboardInner() {
       // What an earlier read found no longer says that all is well now.
       setAttentionUnknown(true);
       setOverdueUnknown(true);
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setError(stableT('backupDashboard.overviewFailed'));
     } finally {
       if (mine === latest.current) {
         setLoading(false);
         setReads((n) => n + 1);
       }
     }
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     fetchOverview();
@@ -311,28 +327,36 @@ function BackupDashboardInner() {
     void fetchOverview();
   }, [fetchOverview]);
 
+  // The question belongs to the press on this tab: leaving the tab drops it, asked or still on its way.
+  const runAllAsked = useRef(0);
+  useEffect(() => {
+    if (activeTab === 'overview') return;
+    runAllAsked.current += 1;
+    setRunAllPreview(null);
+  }, [activeTab]);
+
   const handleRunAllClick = useCallback(async () => {
+    const asked = ++runAllAsked.current;
     try {
       setRunAllLoading(true);
       setRunAllResult(undefined);
       const response = await fetchWithAuth('/backup/jobs/run-all/preview');
-      if (!response.ok) throw new Error('Failed to check backup readiness');
+      if (!response.ok) throw new Error(`Backup readiness: ${response.status}`);
       const payload = await response.json();
       const preview = payload?.data ?? payload;
-      setRunAllPreview(preview);
-      runAllDialogRef.current?.showModal();
+      if (runAllAsked.current === asked) setRunAllPreview(preview);
     } catch (err) {
       console.error('[BackupDashboard] handleRunAllClick:', err);
-      setError(err instanceof Error ? err.message : 'Failed to check backup readiness');
+      setError(stableT('backupDashboard.readinessFailed'));
     } finally {
       setRunAllLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   const handleRunAllConfirm = useCallback(async () => {
     try {
       setRunAllLoading(true);
-      runAllDialogRef.current?.close();
+      setRunAllPreview(null);
       setRunAllResult(undefined);
       const payload = await runAction<{ data?: Record<string, unknown> } & Record<string, unknown>>({
         request: () => fetchWithAuth('/backup/jobs/run-all', { method: 'POST' }),
@@ -349,7 +373,6 @@ function BackupDashboardInner() {
   }, [fetchOverview, t]);
 
   const handleRunAllCancel = useCallback(() => {
-    runAllDialogRef.current?.close();
     setRunAllPreview(null);
   }, []);
 
@@ -423,15 +446,17 @@ function BackupDashboardInner() {
     return (
       <div className="space-y-6">
         <BackupTabStrip activeTab={activeTab} {...tabs} />
-        <AccessDenied testId="backup-access-denied" />
+        <BackupTabPanel activeTab={activeTab}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
       </div>
     );
   }
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
+      <BackupTabPanel activeTab={activeTab}>
       {activeTab === 'overview' && loading && (
         <div className="flex items-center justify-center py-16">
           <div className="text-center">
@@ -475,7 +500,6 @@ function BackupDashboardInner() {
           runAllLoading={runAllLoading}
           runAllPreview={runAllPreview}
           overdueRun={overdueRun}
-          runAllDialogRef={runAllDialogRef}
           handleRunAllClick={handleRunAllClick}
           handleRunAllConfirm={handleRunAllConfirm}
           handleRunAllCancel={handleRunAllCancel}
@@ -489,7 +513,7 @@ function BackupDashboardInner() {
         />
       )}
 
-      {activeTab === 'verification' && <BackupVerificationOverview />}
+      {activeTab === 'verification' && <BackupVerificationOverview key={orgId ?? 'none'} />}
 
       {activeTab === 'snapshots' && (
         <Suspense fallback={<TabFallback />}>
@@ -533,7 +557,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'vault' && (
         <Suspense fallback={<TabFallback />}>
-          <VaultDashboard />
+          <VaultDashboard key={orgId ?? 'none'} />
         </Suspense>
       )}
 
@@ -543,14 +567,17 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === ENCRYPTION_TAB && <EncryptionTab />}
+      {activeTab === ENCRYPTION_TAB && <EncryptionTab key={orgId ?? 'none'} />}
 
       {activeTab === 'recovery-bootstrap' && (
         <Suspense fallback={<TabFallback />}>
           <RecoveryBootstrapTab />
         </Suspense>
       )}
+      </BackupTabPanel>
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }
 
@@ -562,6 +589,7 @@ function BackupAllOrganizations() {
   return (
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
+      <BackupTabPanel activeTab={activeTab}>
       {!mayRead(activeTab) ? (
         <AccessDenied testId="backup-access-denied" />
       ) : activeTab === 'overview' ? (
@@ -577,6 +605,7 @@ function BackupAllOrganizations() {
       ) : (
         <OrgRequiredState description={t('backupDashboard.tabNeedsOrganization', { tab: tabLabel(activeTab, t) })} />
       )}
+      </BackupTabPanel>
     </div>
   );
 }

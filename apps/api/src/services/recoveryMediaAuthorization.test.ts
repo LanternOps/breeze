@@ -49,7 +49,7 @@ describe.each([
     const deps = dependencies();
 
     await expect(authorizeAndClaim(artifact.id, deps as RecoveryMediaAuthorizationDependencies))
-      .resolves.toBe(true);
+      .resolves.toEqual(new Date('2026-08-24T20:00:00.000Z'));
 
     expect(deps.authorize).toHaveBeenCalledWith(artifact);
     expect(deps.authorize.mock.invocationCallOrder[0]).toBeLessThan(deps.claim.mock.invocationCallOrder[0]!);

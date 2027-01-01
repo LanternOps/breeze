@@ -1,14 +1,20 @@
 import { i18n } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 const session = vi.hoisted(() => ({ scope: 'partner' }));
+// Each row is drawn twice, in the table and as a card; these tests read the table.
+vi.mock('../shared/ResponsiveTable', async (orig) => ({
+  ...(await orig<typeof import('../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: ReactNode }) => table,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) =>
-    sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope }))}.s` } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope }))}.s` } }), { getState: () => ({ user: { id: 'me' } }) }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }),
@@ -16,6 +22,7 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import UsersPage from './UsersPage';
+import { openMenu } from './settingsListTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -90,9 +97,11 @@ describe('UsersPage — windows are dialogs', () => {
     ['user-reset-mfa-u-1', 'usersPage.resetMfa.title'],
   ])('%s: takes the focus, closes on Escape and gives the focus back', async (action, title) => {
     await openPage();
-    const opener = screen.getByTestId(action);
-    opener.focus();
-    fireEvent.click(opener);
+    openMenu('user-menu-u-1');
+    const control = screen.getByTestId(action);
+    const opener = control.closest('[role="menu"]') ? screen.getByTestId('user-menu-u-1') : control;
+    control.focus();
+    fireEvent.click(control);
     const dialog = screen.getByRole('dialog', { name: i18n.t(`settings:${title}`) });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     escape(dialog);

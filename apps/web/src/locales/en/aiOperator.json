@@ -13,7 +13,8 @@
     "expired": "Expired"
   },
   "operatorTaskDetail": {
-    "loading": "Loading task...",
+    "object": "AI task",
+    "back": "Back to AI tasks",
     "agent": "Handled by {{name}}",
     "requestedBy": "Requested by",
     "wispFor": "Wisp for {{name}}",
@@ -35,6 +36,7 @@
       "label": "State"
     },
     "phase": {
+      "label": "Phase",
       "investigate": "Investigate",
       "plan": "Plan",
       "execute": "Execute",
@@ -107,7 +109,6 @@
       "numbered": "Run {{number}}"
     },
     "notFound": {
-      "title": "Task not found",
       "description": "This task doesn't exist, or you don't have access to it."
     },
     "errors": {
@@ -410,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Task views",
     "tabs": {
       "steps": "Steps",
       "plan": "Plan",

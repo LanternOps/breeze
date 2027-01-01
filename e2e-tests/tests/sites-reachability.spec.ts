@@ -153,7 +153,7 @@ test.describe('Sites reachability', () => {
       await page.goto('/');
       await expect(sites.navSites()).toBeVisible({ timeout: 20_000 });
       await sites.navSites().click();
-      await page.waitForURL(/\/settings\/sites(#|$)/);
+      await page.waitForURL((url) => url.pathname === '/sites');
       await expect(sites.root()).toBeVisible({ timeout: 15_000 });
       await expect(sites.row(seed.siteAId)).toBeVisible();
       await expect(sites.addButton()).toBeVisible();
@@ -222,17 +222,27 @@ test.describe('Sites reachability', () => {
     });
 
     test('the site opens as a record on Overview, and a reload on #details keeps the Details tab', async () => {
-      await page.goto(`/settings/sites/${seed.siteAId}`);
+      await page.goto(`/sites/${seed.siteAId}`);
       await expect(page.getByTestId('site-record-header')).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId('site-overview-facts')).toBeVisible();
       // The jump-off strip: the organization's tickets are labelled with the organization.
       await expect(page.getByTestId('record-jump-offs')).toBeVisible();
 
-      await page.goto(`/settings/sites/${seed.siteAId}#details`);
+      await page.goto(`/sites/${seed.siteAId}#details`);
       await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
       await page.reload();
       await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
       expect(new URL(page.url()).hash).toBe('#details');
+    });
+
+    test('the former addresses arrive at the list and at the record, with query and tab', async () => {
+      await page.goto('/settings/sites');
+      await page.waitForURL((url) => url.pathname === '/sites');
+      await expect(new SitesPage(page).root()).toBeVisible({ timeout: 15_000 });
+
+      await page.goto(`/settings/sites/${seed.siteAId}?from=bookmark#details`);
+      await page.waitForURL((url) => url.pathname === `/sites/${seed.siteAId}` && url.search === '?from=bookmark' && url.hash === '#details');
+      await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
     });
   });
 
@@ -290,7 +300,7 @@ test.describe('Sites reachability', () => {
     test('network assets open filtered to the site from All organizations; removing the chip and Back', async () => {
       const assetsRead = page.waitForResponse((r) => {
         const url = new URL(r.url());
-        return url.pathname.endsWith('/discovery/assets') && url.searchParams.get('siteId') === seed.siteBId;
+        return url.pathname.endsWith('/network/assets') && url.searchParams.get('siteId') === seed.siteBId;
       });
       await page.goto(`/discovery#assets/site/${seed.siteBId}`);
       expect((await assetsRead).status()).toBe(200);
@@ -299,11 +309,12 @@ test.describe('Sites reachability', () => {
 
       await page.getByTestId('site-scope-chip-remove').click();
       await expect(page.getByTestId('site-scope-chip')).toHaveCount(0);
-      expect(new URL(page.url()).hash).toBe('#assets');
+      // The list adds its own order and size after the tab and the site.
+      expect(new URL(page.url()).hash).toMatch(/^#assets(&|$)/);
 
       await page.goBack();
       await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved', { timeout: 15_000 });
-      expect(new URL(page.url()).hash).toBe(`#assets/site/${seed.siteBId}`);
+      expect(new URL(page.url()).hash.split('&')[0]).toBe(`#assets/site/${seed.siteBId}`);
     });
 
     test('network changes open filtered to the site from All organizations', async () => {
@@ -321,7 +332,7 @@ test.describe('Sites reachability', () => {
       const listReads: string[] = [];
       page.on('request', (req) => {
         const p = new URL(req.url()).pathname;
-        if (p.endsWith('/discovery/assets') || p.endsWith('/discovery/profiles')) listReads.push(p);
+        if (/\/(network|discovery)\/assets(\/summary)?$/.test(p) || p.endsWith('/discovery/profiles')) listReads.push(p);
       });
       await page.goto('/discovery#assets/site/00000000-0000-4000-8000-000000000000');
       await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound', { timeout: 20_000 });

@@ -165,6 +165,16 @@ describe('ConversionPanel', () => {
     expect(flowsApi.getFlow).toHaveBeenCalledWith('f-1');
   });
 
+  it('the switch dialog counts the steps of the draft flow, not of the preview', async () => {
+    const detail = flowDetail();
+    detail.flow.definition = { ...detail.flow.definition, steps: [{ id: 'wait', tool: 'notify', input: {} }, ...detail.flow.definition.steps] } as typeof detail.flow.definition;
+    flowsApi.getFlow.mockResolvedValue(detail);
+    api.getConversion.mockResolvedValue(conversion());
+    render(<ConversionPanel job={JOB} conversionId="c-1" canWrite onClose={vi.fn()} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('conversion-open-switch'));
+    expect(await screen.findByTestId('flow-step-title-a0_run_script')).toHaveTextContent(/^Step 2: /);
+  });
+
   it('revert confirms', async () => {
     api.getConversion.mockResolvedValue(conversion({ state: 'switched', switchAt: OLD }));
     api.revertConversion.mockResolvedValue({ conversion: conversion({ state: 'reverted' }) });

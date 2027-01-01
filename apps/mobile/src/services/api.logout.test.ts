@@ -17,7 +17,8 @@ vi.mock('expo-secure-store', () => ({
   setItemAsync: (...args: Parameters<typeof secureStore.setItemAsync>) => secureStore.setItemAsync(...args),
   deleteItemAsync: (...args: Parameters<typeof secureStore.deleteItemAsync>) => secureStore.deleteItemAsync(...args),
 }));
-vi.mock('@sentry/react-native', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+const sentry = vi.hoisted(() => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+vi.mock('@sentry/react-native', () => sentry);
 vi.mock('./serverConfig', () => ({ getServerUrl: () => serverConfig.getServerUrl() }));
 vi.mock('./installationId', () => ({
   getOrCreateInstallationId: vi.fn(async () => 'install-1'),
@@ -63,16 +64,108 @@ beforeEach(() => {
   });
   csrf.forget.mockClear();
   fetchWithTimeout.mockReset();
+  sentry.captureMessage.mockClear();
+  sentry.captureException.mockClear();
+});
+
+describe('native logout request', () => {
+  const BINDING = 'a'.repeat(64);
+
+  function sentLogout(): { url: string; headers: Record<string, string> } {
+    const call = fetchWithTimeout.mock.calls.find(([url]) => String(url).includes('logout'));
+    if (!call) throw new Error('no sign-out request was sent');
+    return { url: String(call[0]), headers: (call[1] as { headers: Record<string, string> }).headers };
+  }
+
+  it('identifies the session by its binding, which is wiped only after it was read', async () => {
+    secureValues.set('breeze_auth_token', 'access-old');
+    secureValues.set(NATIVE_AUTH_BINDING_KEY, BINDING);
+    // A slow keychain read is the case where the wipe could overtake it.
+    secureStore.getItemAsync.mockImplementation(async (key: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return secureValues.get(key) ?? null;
+    });
+    fetchWithTimeout.mockResolvedValue(response(200, { success: true }));
+
+    await logout();
+    secureStore.getItemAsync.mockImplementation(async (key: string) => secureValues.get(key) ?? null);
+
+    expect(sentLogout().url).toBe('https://api.example.test/api/v1/auth/native/logout');
+    expect(sentLogout().headers[NATIVE_AUTH_BINDING_HEADER]).toBe(BINDING);
+    expect(sentLogout().headers.Authorization).toBeUndefined();
+    expect(secureValues.has(NATIVE_AUTH_BINDING_KEY)).toBe(false);
+    expect(sentry.captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('still wipes the phone when the keychain never answers the binding read', async () => {
+    vi.useFakeTimers();
+    try {
+      secureValues.set('breeze_auth_token', 'access-old');
+      secureStore.getItemAsync.mockImplementation(() => new Promise(() => {}));
+      const done = logout();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await done;
+      expect(secureValues.has('breeze_auth_token')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      secureStore.getItemAsync.mockImplementation(async (key: string) => secureValues.get(key) ?? null);
+    }
+  });
+
+  it('still tells the server when a second sign-out follows at once', async () => {
+    secureValues.set(NATIVE_AUTH_BINDING_KEY, BINDING);
+    secureStore.getItemAsync.mockImplementation(async (key: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return secureValues.get(key) ?? null;
+    });
+    fetchWithTimeout.mockImplementation(async () => response(200, { success: true }));
+
+    const first = logout();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await Promise.all([first, logout()]);
+    secureStore.getItemAsync.mockImplementation(async (key: string) => secureValues.get(key) ?? null);
+
+    expect(sentLogout().headers[NATIVE_AUTH_BINDING_HEADER]).toBe(BINDING);
+    expect(secureValues.has(NATIVE_AUTH_BINDING_KEY)).toBe(false);
+  });
+
+  it('reports a binding that it could not read', async () => {
+    secureStore.getItemAsync.mockRejectedValue(new Error('keychain locked'));
+    await logout();
+    secureStore.getItemAsync.mockImplementation(async (key: string) => secureValues.get(key) ?? null);
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ extra: { stage: 'read-binding' } }),
+    );
+  });
+
+  it('sends nothing when the phone holds no binding', async () => {
+    await logout();
+    expect(fetchWithTimeout).not.toHaveBeenCalled();
+  });
+
+  it('reports a sign-out the server refused, without failing the sign-out', async () => {
+    secureValues.set(NATIVE_AUTH_BINDING_KEY, BINDING);
+    fetchWithTimeout.mockResolvedValue(response(500, { error: 'nope' }));
+    await expect(logout()).resolves.toBeUndefined();
+    expect(sentry.captureMessage).toHaveBeenCalledWith(
+      'server sign-out refused',
+      expect.objectContaining({ extra: { statusCode: 500 } }),
+    );
+  });
 });
 
 describe('native logout generation fencing', () => {
+  // A signed-in phone always holds one; without it no sign-out is sent.
+  beforeEach(() => { secureValues.set(NATIVE_AUTH_BINDING_KEY, 'b'.repeat(64)); });
+
   it('captures generation before server URL resolution and never sends a superseded issuer', async () => {
     let releaseServerUrl!: (value: string) => void;
     serverConfig.getServerUrl
       .mockImplementationOnce(() => new Promise((resolve) => { releaseServerUrl = resolve; }))
       .mockResolvedValue('https://api.example.test');
     fetchWithTimeout.mockImplementation((url: string) => {
-      if (url.endsWith('/auth/logout')) return Promise.resolve(response(204));
+      if (url.endsWith('/auth/native/logout')) return Promise.resolve(response(204));
       throw new Error(`stale issuer was sent: ${url}`);
     });
 
@@ -128,7 +221,7 @@ describe('native logout generation fencing', () => {
           tokens: { accessToken: 'access-b' },
         }));
       }
-      if (url.endsWith('/auth/logout')) return Promise.resolve(response(204));
+      if (url.endsWith('/auth/native/logout')) return Promise.resolve(response(204));
       throw new Error(`unexpected request ${url}`);
     });
 
@@ -159,7 +252,7 @@ describe('native logout generation fencing', () => {
     const delayedMfa = new Promise<Response>((resolve) => { releaseMfa = resolve; });
     fetchWithTimeout.mockImplementation((url: string) => {
       if (url.endsWith('/auth/mfa/verify')) return delayedMfa;
-      if (url.endsWith('/auth/logout')) return Promise.resolve(response(204));
+      if (url.endsWith('/auth/native/logout')) return Promise.resolve(response(204));
       throw new Error(`unexpected request ${url}`);
     });
 
@@ -206,7 +299,7 @@ describe('native logout generation fencing', () => {
     const delayedRefresh = new Promise<Response>((resolve) => { releaseRefresh = resolve; });
     fetchWithTimeout.mockImplementation((url: string) => {
       if (url.endsWith('/auth/refresh')) return delayedRefresh;
-      if (url.endsWith('/auth/logout')) return Promise.resolve(response(204));
+      if (url.endsWith('/auth/native/logout')) return Promise.resolve(response(204));
       throw new Error(`unexpected request ${url}`);
     });
 

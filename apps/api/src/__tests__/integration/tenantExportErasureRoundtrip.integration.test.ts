@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import JSZip from 'jszip';
@@ -688,6 +689,38 @@ describe('tenant export + erasure round-trip (live DB)', () => {
     for (const sentinel of prohibitedSentinels) {
       expect(serializedZip).not.toContain(sentinel);
     }
+  });
+
+  it('exports a partitioned table that is too large for one read row for row like a single read', async () => {
+    const db = getTestDb();
+    const { orgA, orgB } = await seedTwoOrgs();
+    // Two fresh partitions, so both have rows at the same location, and rows of
+    // the other org between those of this one.
+    for (const orgId of [orgA, orgB]) await seedRestore(orgId);
+    await db.execute(sql`
+      INSERT INTO metric_rollups (org_id, source_table, device_id, metric_type, metric_name, bucket_start, bucket_seconds, avg_value)
+      SELECT d.org_id, 'device_metrics', d.id, 'cpu', 'metric "' || (n % 100) || '"',
+             date_trunc('month', now()) + make_interval(months => n % 2, mins => 5 * (n / 100)), 300, n / 7.0
+      FROM generate_series(1, 21000) n
+      CROSS JOIN (SELECT DISTINCT ON (org_id) org_id, id FROM devices WHERE org_id IN (${orgA}, ${orgB}) ORDER BY org_id, id) d
+      ORDER BY n, d.org_id
+    `);
+    const partitions = await db.execute(sql`SELECT DISTINCT tableoid FROM metric_rollups WHERE org_id = ${orgA}`);
+    expect(partitions).toHaveLength(2);
+
+    const { zipBuffer, manifest } = await buildOrgExportZip(orgA, PERFORMED_BY);
+
+    const text = await (await JSZip.loadAsync(zipBuffer)).file('metric_rollups.json')!.async('string');
+    const rows = JSON.parse(text) as Array<Record<string, unknown>>;
+    expect(text).toBe(JSON.stringify(rows, null, 2));
+    expect(manifest.files.find((file) => file.name === 'metric_rollups.json')).toMatchObject({
+      rowCount: 21000, sha256: createHash('sha256').update(text).digest('hex'),
+    });
+    const key = (row: Record<string, unknown>) => [row.org_id, row.metric_name, row.bucket_start, row.avg_value].join('|');
+    const expected = await withSystemDbAccessContext(() => appDb.execute(sql`
+      SELECT org_id, metric_name, bucket_start, avg_value FROM metric_rollups WHERE org_id = ${orgA}
+    `)) as unknown as Array<Record<string, unknown>>;
+    expect(rows.map(key).sort()).toEqual(expected.map(key).sort());
   });
 
   it('detaches a deleted command without deleting its restore job, including after migration replay', async () => {

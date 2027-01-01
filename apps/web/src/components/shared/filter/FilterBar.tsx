@@ -13,7 +13,7 @@ import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
 import { unreadableValue } from '../list/listFilterCodec';
 import { fieldLookup, fieldsToAdd } from './fieldLookup';
-import { dropOrphans, mayOffer, mergeChoices, quickFilterOn, toggleQuickFilter, withCondition } from './filterGroup';
+import { dropOrphans, mayOffer, mergeChoices, ownConditions, quickFilterOn, toggleQuickFilter, withCondition } from './filterGroup';
 import { FilterDrawer } from './FilterDrawer';
 import type { PartId } from './partId';
 import { SearchBox } from './SearchBox';
@@ -32,6 +32,7 @@ export function FilterBar({
   fields,
   deviceFields,
   quickFilters = NO_CHIPS,
+  impliedConditions,
   hiddenFields,
   supports,
   search = false,
@@ -120,7 +121,7 @@ export function FilterBar({
     focusFallback();
   };
 
-  const activeCount = (filter?.conditions.length ?? 0) + (state.unreadable ? 1 : 0);
+  const activeCount = ownConditions(filter, impliedConditions).length + (state.unreadable ? 1 : 0);
   const clearable = activeCount > 0 || state.search !== '' || presetChip?.clearedWithFilters === true;
 
   // A dialog the page opens from here must not have the drawer over it.
@@ -232,6 +233,7 @@ export function FilterBar({
           filterKey={filterKey}
           lookup={lookup}
           supports={supports}
+          impliedConditions={impliedConditions}
           draft={draft}
           presetChip={presetChip}
           unreadable={state.unreadable}

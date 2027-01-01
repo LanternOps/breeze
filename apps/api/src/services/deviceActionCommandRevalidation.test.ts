@@ -4,6 +4,7 @@ import {
   DEVICE_ACTION_REVALIDATED_TYPES,
   revalidateCisRemediation,
   revalidateDeviceActionAuthority,
+  revalidateSoftwareInstall,
   revalidateSoftwareUninstall,
 } from './deviceActionCommandRevalidation';
 import {
@@ -55,14 +56,15 @@ describe('claim-time authority for device actions and software installs', () => 
   it('covers reboot, shutdown, safe-mode reboot, forced reboot, containment, software install, uninstall and update, and service restart', () => {
     expect([...DEVICE_ACTION_REVALIDATED_TYPES].sort()).toEqual(
       [
-        'apply_cis_remediation', 'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
+        'apply_cis_remediation', 'cancel_reboot', 'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
         'shutdown', 'software_install', 'software_uninstall', 'software_update', 'verify_packages',
       ],
     );
     for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
       // An uninstall is also judged by its policy when nobody asked for it (softwareUninstallClaimRecheck.integration.test.ts).
+      // An install is also judged by its deployment (softwareInstallClaimRecheck.integration.test.ts).
       // A CIS fix is also judged by its approver (cisRemediationSettles.integration.test.ts).
-      const own: Record<string, unknown> = { software_uninstall: revalidateSoftwareUninstall, apply_cis_remediation: revalidateCisRemediation };
+      const own: Record<string, unknown> = { software_install: revalidateSoftwareInstall, software_uninstall: revalidateSoftwareUninstall, apply_cis_remediation: revalidateCisRemediation };
       expect(commandRevalidations[type]).toBe(own[type] ?? revalidateDeviceActionAuthority);
       // A lost registration cancels the row instead of delivering it unchecked.
       expect(REVALIDATION_REQUIRED_TYPES.has(type)).toBe(true);
@@ -76,6 +78,8 @@ describe('claim-time authority for device actions and software installs', () => 
 
   it.each([
     'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install', 'restart_service',
+    // #12848: the cancel-restart route queues it on devices:execute.
+    'cancel_reboot',
     'software_uninstall', 'software_update',
     // #14129: the broken-install Repair and Re-check routes queue these on devices:execute.
     'repair_package', 'verify_packages',
@@ -89,7 +93,7 @@ describe('claim-time authority for device actions and software installs', () => 
     },
   );
 
-  it.each(['repair_package', 'verify_packages'])('delivers %s whose requester still holds devices:execute (#14129)', async (type) => {
+  it.each(['repair_package', 'verify_packages', 'cancel_reboot'])('delivers %s whose requester still holds devices:execute (#14129, #12848)', async (type) => {
     const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
     await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBeNull();
   });
@@ -201,5 +205,30 @@ describe('the approver of a CIS fix (#15470)', () => {
     execute.mockResolvedValueOnce([{ active: true, authority: authority(DEVICES_EXECUTE), requesters: {} }] as never)
       .mockRejectedValueOnce(new Error('db down'));
     await expect(revalidateCommandForDelivery(reader, row)).rejects.toThrow('db down');
+  });
+});
+
+describe('an install whose deployment was cancelled', () => {
+  const install = (payload: unknown) => ({ ...rowOf('software_install', null), payload });
+  const deploymentId = '00000000-0000-4000-8000-000000000006';
+  const results = (read: () => Promise<Array<{ id: string }>>) =>
+    ({ select: () => ({ from: () => ({ where: () => ({ limit: read }) }) }) }) as never;
+
+  it('is cancelled at the claim with a reason of its own', async () => {
+    await expect(revalidateSoftwareInstall(results(async () => [{ id: 'r' }]), install({ deploymentId })))
+      .resolves.toMatchObject({ cancel: 'deployment_cancelled', error: expect.stringMatching(/deployment was cancelled/) });
+  });
+
+  it('is delivered when the deployment was not cancelled for the device', async () => {
+    await expect(revalidateSoftwareInstall(results(async () => []), install({ deploymentId }))).resolves.toBeNull();
+  });
+
+  it('does not decide when the read fails, so the claim holds the command', async () => {
+    await expect(revalidateSoftwareInstall(results(async () => { throw new Error('no read'); }), install({ deploymentId })))
+      .rejects.toThrow('no read');
+  });
+
+  it.each([null, {}, { deploymentId: 7 }, { deploymentId: 'not-an-id' }])('reads nothing for the payload %j', async (payload) => {
+    await expect(revalidateSoftwareInstall(results(async () => { throw new Error('read'); }), install(payload))).resolves.toBeNull();
   });
 });

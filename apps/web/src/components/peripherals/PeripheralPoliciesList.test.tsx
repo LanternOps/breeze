@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -15,12 +15,12 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import PeripheralPoliciesList from './PeripheralPoliciesList';
 
-describe('PeripheralPoliciesList filter selects accessible name (#7156)', () => {
-  it('gives the class/action/status filter selects a real accessible name', async () => {
+describe('PeripheralPoliciesList filters (#7156)', () => {
+  it('names the class, the action and the status it can be narrowed by', async () => {
     render(<PeripheralPoliciesList />);
-    expect(await screen.findByRole('combobox', { name: 'Device class' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Action' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('peripheral-policies-filter-add'));
+    const fields = within(await screen.findByTestId('peripheral-policies-filter-fields'));
+    for (const name of ['Device class', 'Action', 'Status']) expect(fields.getByRole('button', { name })).toBeInTheDocument();
   });
 });
 
@@ -42,7 +42,7 @@ describe('PeripheralPoliciesList permission', () => {
 
     serve([policy]);
     render(<PeripheralPoliciesList />);
-    fireEvent.click(await screen.findByText('Block sticks'));
+    fireEvent.click((await screen.findAllByText('Block sticks'))[0]!);
     expect(screen.queryByRole('heading', { name: /Peripheral Policy/ })).toBeNull();
   });
 
@@ -51,7 +51,7 @@ describe('PeripheralPoliciesList permission', () => {
     serve([policy]);
     render(<PeripheralPoliciesList />);
     expect(screen.getByTestId('peripheral-policies-create')).toBeInTheDocument();
-    fireEvent.click(await screen.findByText('Block sticks'));
+    fireEvent.click((await screen.findAllByText('Block sticks'))[0]!);
     expect(await screen.findByRole('heading', { name: /Peripheral Policy/ })).toBeInTheDocument();
   });
 });

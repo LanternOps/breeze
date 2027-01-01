@@ -73,7 +73,7 @@ describe.each(['active', 'draft'])('agreements in the page of a %s contract', (s
 
     fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
     fireEvent.click(await screen.findByTestId('stub-sent'));
-    expect(await screen.findByTestId('agreement-request-row')).toHaveTextContent('MSA');
+    expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
     expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
     expect(api.listAgreementRequests).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending', contractId: 'ct-1' }));
 
@@ -94,8 +94,44 @@ describe.each(['active', 'draft'])('agreements in the page of a %s contract', (s
     await waitFor(() => chosen('signed'));
 
     fireEvent.click(screen.getByTestId('agreements-status-pending'));
-    fireEvent.click(screen.getByTestId('contract-record-signed-open'));
+    // Beside the one button in front, the others stand in the header's menu.
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByTestId('contract-record-signed-open'));
     fireEvent.click(await screen.findByTestId('stub-recorded'));
     await waitFor(() => expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true'));
   });
+});
+
+it('the editor of an active contract stays open when the list behind "Under agreement" is sorted', async () => {
+  show('active');
+  window.location.hash = '#edit=1';
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findByTestId('contract-editor');
+  fireEvent.click(await screen.findByTestId('contract-under-agreement-pill'));
+  await waitFor(() => expect(window.location.hash).toBe('#signed-agreements'));
+  fireEvent.click(await screen.findByRole('button', { name: /^Sort by Signer/ }));
+  expect(window.location.hash).toBe('#signed-agreements&agreements.sort=signer.asc');
+  act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  expect(screen.getByTestId('contract-editor')).toBeInTheDocument();
+});
+
+it('shows a request that was just sent, whatever was searched for among the signed ones', async () => {
+  show('active');
+  window.location.hash = '#agreements.q=nothing-like-it';
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findByTestId('contract-documents-state-no-match');
+  fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
+  fireEvent.click(await screen.findByTestId('stub-sent'));
+  expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
+  expect(window.location.hash).not.toContain('agreements.q');
+});
+
+it('leaves the signed view for another one, also while the address ends in its anchor and holds a search', async () => {
+  show('active');
+  window.location.hash = '#signed-agreements&agreements.q=msa';
+  render(<ContractWorkspace contractId="ct-1" />);
+  await screen.findAllByTestId('contract-document-row');
+  fireEvent.click(screen.getByTestId('agreements-status-pending'));
+  expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
+  expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
 });

@@ -10,6 +10,7 @@ import { ConditionRow } from './ConditionRow';
 import { ConditionGroup } from './ConditionGroup';
 import { FilterPreview } from './FilterPreview';
 import { FILTER_FIELDS } from './filterFields';
+import { enterInValue } from './enterKey';
 import { useFilterPreview } from '../../hooks/useFilterPreview';
 import { useTranslation } from 'react-i18next';
 
@@ -129,7 +130,8 @@ export function FilterBuilder({
           </div>
         </div>
 
-        <div className="space-y-2">
+        {/* A value applies as it is typed; Enter only must not submit a form around the filter. */}
+        <div className="space-y-2" onKeyDown={enterInValue}>
           {value.conditions.map((condition, index) => (
             <div key={index} className="flex items-start gap-2 max-sm:flex-col max-sm:items-stretch">
               {index > 0 && (

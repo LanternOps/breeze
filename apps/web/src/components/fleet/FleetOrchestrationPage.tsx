@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Shield, Rocket, Package, FolderTree, Clock, Zap, Bell,
@@ -12,10 +11,20 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getOrgScope, orgScopeKey, useOrgScope } from '@/hooks/useOrgScope';
 import { useAiStore } from '@/stores/aiStore';
 import { usePermissions } from '@/lib/permissions';
-import { modalAbove, trapTab, useOverlayFocusRecovery } from '../shared/overlayFocus';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
+import { encodeAlertsHash } from '../alerts/alertsHash';
+import { statusOrder, type AlertSeverity } from '../alerts/alertConfig';
+import { DEFAULT_LIST_STATE, serializeListHash } from '../configurationPolicies/policyListQuery';
+import { encodePatchesHash } from '../patches/patchesHash';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import FindingsFeed from './FindingsFeed';
 import FixPickerModal from './FixPickerModal';
 import RunProgressPanel from './RunProgressPanel';
+import { hashWithRun, runIdFromHash } from './findingFilterQuery';
 import type { FleetFindingDetail } from '@/services/fleetFindings';
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -28,13 +37,27 @@ interface FleetStats {
   policies: { total: Figure; active: Figure; nonCompliantDevices: Figure };
   deployments: { total: Figure; active: Figure; pending: Figure; completed: Figure; failed: Figure };
   patches: { pendingPatches: Figure; installedPatches: Figure; failedPatches: Figure };
-  alerts: { critical: number; high: number; medium: number; low: number; total: number } | null;
+  alerts: { critical: number; high: number; medium: number; low: number; total: number; active: Figure } | null;
   automationCount: Figure;
   // Also null in fleet view, where the per-org maintenance endpoint is skipped.
   maintenanceActive: Figure;
   groupCount: Figure;
   reportCount: Figure;
 }
+
+// ─── Where a figure leads ───────────────────────────────────────────────
+
+// Only the lists that show exactly the rows a figure counts. The others have
+// none: deployments and maintenance windows are listed on no page, and patches
+// are counted once for each device.
+const POLICIES_HREF = '/configuration-policies';
+const ACTIVE_POLICIES_HREF = `${POLICIES_HREF}#${serializeListHash({ ...DEFAULT_LIST_STATE, status: 'active' })}`;
+/** The total counts alerts of every status, which the page alone does not list. */
+const ALL_ALERTS_HREF = `/alerts${encodeAlertsHash({ status: statusOrder })}`;
+/** The figures by severity count the active alerts. */
+const activeAlertsHref = (severity: AlertSeverity): string => `/alerts${encodeAlertsHash({ status: ['active'], severity: [severity] })}`;
+/** Without the partner-wide groups, as the figure. */
+const GROUPS_HREF = '/devices/groups#owner=organization';
 
 // ─── Quick Actions ──────────────────────────────────────────────────────
 
@@ -130,6 +153,7 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
       medium: figure(alertBySeverity?.medium) ?? 0,
       low: figure(alertBySeverity?.low) ?? 0,
       total: alertTotal,
+      active: figure(part(alerts, 'byStatus')?.active),
     } : null,
     automationCount: listTotal(automations),
     maintenanceActive: Array.isArray(windows)
@@ -189,36 +213,27 @@ export default function FleetOrchestrationPage() {
   // request, and the progress panel takes over once a run exists. Kept here
   // (not in the drawer) so the progress panel survives closing the drawer.
   const [remediationTarget, setRemediationTarget] = useState<FleetFindingDetail | null>(null);
-  // The run with the organization of the finding it was started for.
-  const [activeRun, setActiveRun] = useState<{ id: string; orgId: string } | null>(null);
-  const activeRunId = activeRun?.id ?? null;
-  const runPanelRef = useRef<HTMLElement>(null);
+  // The open run is in the address, so a reload reads it again. Its organization
+  // is that of the finding it was started for, or what the answer says.
+  const [activeRunId, setActiveRunId] = useHashState<string | null>(null, runIdFromHash);
+  const [runOrg, setRunOrg] = useState<{ runId: string; orgId: string } | null>(null);
+  const [runsRevision, setRunsRevision] = useState(0);
+  usePageHistory();
 
-  // The run-progress panel opens over the finding drawer, whose focus trap
-  // would otherwise keep the keyboard out of it: it takes focus when it opens
-  // and hands it back when it closes (Remediate, inside the drawer), so the
-  // next Escape reaches the drawer however the panel was closed. A return
-  // target that has gone (the drawer closed with it, on an organization
-  // switch) gets nothing.
+  const openRun = useCallback((runId: string) => {
+    setActiveRunId(runId);
+    window.location.hash = hashWithRun(window.location.hash, runId);
+  }, [setActiveRunId]);
+  const closeRun = useCallback(() => {
+    setActiveRunId(null);
+    replaceUrl(window.location.pathname + window.location.search + hashWithRun(window.location.hash, null));
+  }, [setActiveRunId]);
+  // Closed, also by Back: the history of the finding under it has this run, or its latest counts.
+  const shownRunId = useRef(activeRunId);
   useEffect(() => {
-    if (!activeRunId) return;
-    const returnTo = document.activeElement;
-    runPanelRef.current?.focus();
-    return () => {
-      if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
-    };
+    if (shownRunId.current && !activeRunId) setRunsRevision((n) => n + 1);
+    shownRunId.current = activeRunId;
   }, [activeRunId]);
-
-  // The panel's own Tab trap and focus recovery (shared with the Drawer). It
-  // stays a hand-drawn overlay — the shared Drawer would add a second header
-  // over RunProgressPanel's own — so Shift+Tab must be stopped here from
-  // dropping the keyboard into the drawer under its backdrop, and a Retry that
-  // unmounts on success must not leave focus on the page body. Escape needs
-  // nothing: RunProgressPanel hears it on `window`.
-  useOverlayFocusRecovery(runPanelRef, {
-    active: activeRunId !== null,
-    isTopLayer: () => !!runPanelRef.current && !modalAbove(runPanelRef.current, false),
-  });
 
   // The page follows the organization switcher (#13852): the stat strip
   // reloads for the switcher's organization, and an open remediation of
@@ -230,8 +245,11 @@ export default function FleetOrchestrationPage() {
   useEffect(() => {
     if (!switcherOrgId) return;
     setRemediationTarget((cur) => (cur && cur.orgId !== switcherOrgId ? null : cur));
-    setActiveRun((cur) => (cur && cur.orgId !== switcherOrgId ? null : cur));
   }, [switcherOrgId]);
+  const activeRunOrgId = runOrg && runOrg.runId === activeRunId ? runOrg.orgId : null;
+  useEffect(() => {
+    if (switcherOrgId && activeRunOrgId && activeRunOrgId !== switcherOrgId) closeRun();
+  }, [switcherOrgId, activeRunOrgId, closeRun]);
 
   // A monotonic load id: an answer for an organization the switcher has since
   // left is dropped instead of overwriting the current one's stats.
@@ -297,8 +315,7 @@ export default function FleetOrchestrationPage() {
     if (!canUseAi) return;
     // On the tab the user picked: a Wisp thread a Wisp page left bound must
     // not receive a prompt sent from this page.
-    const store = useAiStore.getState();
-    void store.openOnPickedTab().then(() => useAiStore.getState().sendMessage(prompt));
+    void useAiStore.getState().askOnPickedTab(prompt);
   };
 
   // The stat strip is now secondary: a failure or a slow load in the stats
@@ -311,21 +328,20 @@ export default function FleetOrchestrationPage() {
   return (
     <div className="space-y-6 p-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('longTail.fleet.FleetOrchestrationPage.title')}</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {t('longTail.fleet.FleetOrchestrationPage.description')}
-          </p>
-        </div>
-        <button
-          onClick={loadStats}
-          className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted transition-colors"
-        >
-          <RefreshCw className="h-4 w-4" />
-          {t('common:actions.refresh')}
-        </button>
-      </div>
+      <PageHeader
+        title={t('longTail.fleet.FleetOrchestrationPage.title')}
+        description={t('longTail.fleet.FleetOrchestrationPage.description')}
+        actions={
+          <button
+            type="button"
+            onClick={loadStats}
+            className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted transition-colors"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t('common:actions.refresh')}
+          </button>
+        }
+      />
 
       {/* Partial failure warning */}
       {warnings.length > 0 && (
@@ -351,7 +367,7 @@ export default function FleetOrchestrationPage() {
       )}
 
       {/* Summary strip — the former stat cards, demoted to a single compact row
-          above the findings feed. Same data, same AI quick-action targets. */}
+          above the findings feed. Breeze AI is asked below, under the actions. */}
       {isLoading && !error && (
         <div className="flex items-center justify-center rounded-lg border bg-card p-6 shadow-xs" data-testid="fleet-stats-loading">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -368,7 +384,7 @@ export default function FleetOrchestrationPage() {
             icon={Shield}
             value={s.policies.total}
             accent="blue"
-            onClick={canUseAi ? () => handleQuickAction('Show me a compliance summary for all configuration policies') : undefined}
+            href={POLICIES_HREF}
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.deployments')}
@@ -377,7 +393,6 @@ export default function FleetOrchestrationPage() {
             value={s.deployments.active}
             accent={s.deployments.active === null ? 'gray' : some(s.deployments.failed) ? 'red' : 'green'}
             badge={some(s.deployments.failed) ? t('longTail.fleet.FleetOrchestrationPage.cards.failedCount', { count: s.deployments.failed }) : undefined}
-            onClick={canUseAi ? () => handleQuickAction('List all active deployments and their progress') : undefined}
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.patches')}
@@ -386,7 +401,7 @@ export default function FleetOrchestrationPage() {
             value={s.patches.pendingPatches}
             accent={s.patches.pendingPatches === null ? 'gray' : some(s.patches.failedPatches) ? 'red' : 'yellow'}
             badge={some(s.patches.failedPatches) ? t('longTail.fleet.FleetOrchestrationPage.cards.failedCount', { count: s.patches.failedPatches }) : undefined}
-            onClick={canUseAi ? () => handleQuickAction('What critical patches are pending approval?') : undefined}
+            pageHref="/patches"
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.alerts')}
@@ -394,7 +409,7 @@ export default function FleetOrchestrationPage() {
             icon={Bell}
             value={s.alerts?.total ?? null}
             accent={!s.alerts ? 'gray' : s.alerts.critical > 0 ? 'red' : s.alerts.high > 0 ? 'yellow' : 'green'}
-            onClick={canUseAi ? () => handleQuickAction('Give me a summary of active alerts by severity') : undefined}
+            href={ALL_ALERTS_HREF}
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.groups')}
@@ -402,7 +417,7 @@ export default function FleetOrchestrationPage() {
             icon={FolderTree}
             value={s.groupCount}
             accent="blue"
-            onClick={canUseAi ? () => handleQuickAction('Show me all device groups and their member counts') : undefined}
+            href={GROUPS_HREF}
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.automations')}
@@ -410,7 +425,7 @@ export default function FleetOrchestrationPage() {
             icon={Zap}
             value={s.automationCount}
             accent="purple"
-            onClick={canUseAi ? () => handleQuickAction('List all enabled automations and their recent run history') : undefined}
+            pageHref="/jobs"
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.maintenance')}
@@ -418,7 +433,6 @@ export default function FleetOrchestrationPage() {
             icon={Clock}
             value={s.maintenanceActive}
             accent={s.maintenanceActive == null ? 'gray' : s.maintenanceActive > 0 ? 'yellow' : 'green'}
-            onClick={canUseAi ? () => handleQuickAction('What maintenance windows are active right now?') : undefined}
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.reports')}
@@ -426,50 +440,36 @@ export default function FleetOrchestrationPage() {
             icon={FileText}
             value={s.reportCount}
             accent="blue"
-            onClick={canUseAi ? () => handleQuickAction('Generate an executive summary report for the fleet') : undefined}
+            pageHref="/reports"
           />
         </div>
       )}
 
       {/* Findings feed — the primary content of this page. */}
-      <FindingsFeed onRemediate={setRemediationTarget} />
+      <FindingsFeed onRemediate={setRemediationTarget} onOpenRun={openRun} runsRevision={runsRevision} />
 
       {remediationTarget && (
         <FixPickerModal
+          key={remediationTarget.id}
           finding={remediationTarget}
           onClose={() => setRemediationTarget(null)}
           onRunStarted={(runId) => {
-            setActiveRun({ id: runId, orgId: remediationTarget.orgId });
+            setRunOrg({ runId, orgId: remediationTarget.orgId });
+            openRun(runId);
             setRemediationTarget(null);
           }}
         />
       )}
 
-      {/* Into the body like the finding drawer it opens over, and after it:
-          the later layer at the same z-index is the one on top, so the panel
-          and its backdrop cover the drawer (a backdrop click closes the panel
-          alone). */}
-      {activeRunId && typeof document !== 'undefined' && createPortal(
-        <>
-          <div
-            className="fixed inset-0 z-50 bg-black/40"
-            onClick={() => setActiveRun(null)}
-            data-testid="run-progress-backdrop"
-            aria-hidden="true"
-          />
-          <aside
-            ref={runPanelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('longTail.fleet.RunProgress.heading')}
-            tabIndex={-1}
-            onKeyDown={(e) => { if (runPanelRef.current) trapTab(e, runPanelRef.current); }}
-            className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl focus:outline-hidden"
-          >
-            <RunProgressPanel runId={activeRunId} onClose={() => setActiveRun(null)} />
-          </aside>
-        </>,
-        document.body,
+      {/* After the findings feed: of two drawers the later one in the document
+          is on top, so the run covers the finding it belongs to. */}
+      {activeRunId && (
+        <RunProgressPanel
+          key={activeRunId}
+          runId={activeRunId}
+          onClose={closeRun}
+          onLoaded={(run) => setRunOrg({ runId: run.id, orgId: run.orgId })}
+        />
       )}
 
       {/* Quick Actions */}
@@ -521,12 +521,13 @@ export default function FleetOrchestrationPage() {
           <h3 className="text-sm font-semibold mb-4 flex items-center gap-2">
             <Bell className="h-4 w-4" />
             {t('longTail.fleet.FleetOrchestrationPage.alertBreakdown')}
+            <span className="font-normal text-muted-foreground">{t('common:states.active')}</span>
           </h3>
           <div className="space-y-3">
-            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.critical')} value={s.alerts.critical} total={s.alerts.total} color="bg-red-500" />
-            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.high')} value={s.alerts.high} total={s.alerts.total} color="bg-orange-500" />
-            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.medium')} value={s.alerts.medium} total={s.alerts.total} color="bg-yellow-500" />
-            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.low')} value={s.alerts.low} total={s.alerts.total} color="bg-blue-500" />
+            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.critical')} value={s.alerts.critical} total={s.alerts.active ?? s.alerts.total} href={activeAlertsHref('critical')} testId="fleet-alerts-critical" color="bg-red-500" />
+            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.high')} value={s.alerts.high} total={s.alerts.active ?? s.alerts.total} href={activeAlertsHref('high')} testId="fleet-alerts-high" color="bg-orange-500" />
+            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.medium')} value={s.alerts.medium} total={s.alerts.active ?? s.alerts.total} href={activeAlertsHref('medium')} testId="fleet-alerts-medium" color="bg-yellow-500" />
+            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.severity.low')} value={s.alerts.low} total={s.alerts.active ?? s.alerts.total} href={activeAlertsHref('low')} testId="fleet-alerts-low" color="bg-blue-500" />
           </div>
         </div>}
 
@@ -556,6 +557,18 @@ export default function FleetOrchestrationPage() {
               color={some(s.patches.failedPatches) ? 'text-red-500' : 'text-green-500'}
             />
           </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+            {some(s.patches.pendingPatches) && (
+              <a href={`/patches${encodePatchesHash({ status: 'needs-patches' })}`} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
+                {t('dashboard.patch.viewPendingDevices')}
+              </a>
+            )}
+            {some(s.patches.failedPatches) && (
+              <a href={`/patches${encodePatchesHash({ status: 'failed' })}`} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
+                {t('dashboard.patch.viewFailedDevices')}
+              </a>
+            )}
+          </div>
         </div>
 
         {/* Policy Compliance */}
@@ -570,12 +583,16 @@ export default function FleetOrchestrationPage() {
               value={s.policies.total}
               icon={Shield}
               color="text-blue-500"
+              href={POLICIES_HREF}
+              testId="fleet-policies-total"
             />
             <MiniStat
               label={t('common:states.active')}
               value={s.policies.active}
               icon={CheckCircle2}
               color="text-green-500"
+              href={ACTIVE_POLICIES_HREF}
+              testId="fleet-policies-active"
             />
             <MiniStat
               label={t('longTail.fleet.FleetOrchestrationPage.nonCompliant')}
@@ -606,7 +623,7 @@ const accentColors = {
  *  are now context for the findings feed rather than the page's headline, so
  *  each one is icon + number + label on one row instead of a 6-unit card. */
 function StatChip({
-  title, testId, icon: Icon, value, accent, badge, onClick,
+  title, testId, icon: Icon, value, accent, badge, href, pageHref,
 }: {
   title: string;
   /** Stable, locale-independent slug. `title` is translated, so deriving the
@@ -617,33 +634,69 @@ function StatChip({
   value: Figure;
   accent: keyof typeof accentColors;
   badge?: string;
-  onClick?: () => void;
+  /** The list of exactly the rows that `value` counts. */
+  href?: string;
+  /** The page that the title names, for a figure whose rows no list shows as they are counted. */
+  pageHref?: string;
 }) {
+  // A figure that was not read was refused or failed: its list would be, too.
+  const opens = value !== null;
+  const figureText = <span className="text-lg font-semibold leading-none">{value === null ? '—' : formatNumber(value)}</span>;
   return (
-    <button
-      onClick={onClick}
+    <div
       data-testid={`fleet-stat-${testId}`}
-      className="flex flex-1 min-w-[9rem] items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted/50 cursor-pointer"
+      className="flex flex-1 min-w-[9rem] items-center gap-2 rounded-md border px-3 py-2"
     >
       <Icon className={cn('h-4 w-4 shrink-0', accentColors[accent])} />
-      <span className="text-lg font-semibold leading-none">
-        {value === null ? '—' : formatNumber(value)}
-      </span>
-      <span className="truncate text-xs text-muted-foreground">{title}</span>
+      {opens && href ? (
+        <a href={href} onClick={(event) => claimSamePageHashClick(event)} className={cn(ENTITY_LINK_CLASS, 'gap-2')}>
+          {figureText}
+          <span className="truncate text-xs text-muted-foreground">{title}</span>
+        </a>
+      ) : (
+        <>
+          {figureText}
+          {opens && pageHref ? (
+            <a href={pageHref} onClick={(event) => claimSamePageHashClick(event)} className={cn(ENTITY_LINK_CLASS, 'text-xs text-muted-foreground')}>
+              <span className="min-w-0 truncate">{title}</span>
+            </a>
+          ) : (
+            <span className="truncate text-xs text-muted-foreground">{title}</span>
+          )}
+        </>
+      )}
       {badge && (
         <span className="ml-auto shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400">
           {badge}
         </span>
       )}
-    </button>
+    </div>
   );
 }
 
-function StatusBar({ label, value, total, color }: {
+/** A figure on its own, which opens the rows it counts where a list shows them. */
+function FigureLink({ value, label, href, testId, className }: {
+  value: Figure;
+  label: string;
+  href?: string;
+  testId?: string;
+  className: string;
+}) {
+  if (value === null || !href) return <span className={className}>{value === null ? '—' : formatNumber(value)}</span>;
+  return (
+    <a href={href} onClick={(event) => claimSamePageHashClick(event)} data-testid={testId} aria-label={`${formatNumber(value)} ${label}`} className={cn(ENTITY_LINK_CLASS, className)}>
+      {formatNumber(value)}
+    </a>
+  );
+}
+
+function StatusBar({ label, value, total, color, href, testId }: {
   label: string;
   value: Figure;
   total: Figure;
   color: string;
+  href?: string;
+  testId?: string;
 }) {
   const pct = value !== null && some(total) ? Math.round((value / total) * 100) : 0;
   return (
@@ -654,21 +707,25 @@ function StatusBar({ label, value, total, color }: {
           className={cn('h-full rounded-full transition-all', color, widthPercentClass(pct))}
         />
       </div>
-      <span className="text-sm font-medium w-10 text-right">{value === null ? '—' : formatNumber(value)}</span>
+      <span className="flex w-10 justify-end">
+        <FigureLink value={value} label={label} href={href} testId={testId} className="text-sm font-medium" />
+      </span>
     </div>
   );
 }
 
-function MiniStat({ label, value, icon: Icon, color }: {
+function MiniStat({ label, value, icon: Icon, color, href, testId }: {
   label: string;
   value: Figure;
   icon: React.ComponentType<{ className?: string }>;
   color: string;
+  href?: string;
+  testId?: string;
 }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <Icon className={cn('h-5 w-5', color)} />
-      <span className="text-xl font-bold">{value === null ? '—' : formatNumber(value)}</span>
+      <FigureLink value={value} label={label} href={href} testId={testId} className="text-xl font-bold" />
       <span className="text-xs text-muted-foreground">{label}</span>
     </div>
   );

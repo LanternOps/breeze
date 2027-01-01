@@ -1,4 +1,4 @@
-import { deviceLabelWithHostname } from "@/lib/deviceDisplayLabel";
+import { deviceDisplayLabel, deviceLabelWithHostname } from "@/lib/deviceDisplayLabel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { showToast } from "../shared/Toast";
@@ -35,7 +35,17 @@ import { deployDevicesPath } from "@/lib/selectionHandoff";
 import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
+import type { ScheduleTarget } from "../scripts/schedule/scheduleRules";
+import { useScheduleScript } from "../scripts/schedule/useScheduleScript";
 import "../../lib/i18n";
+
+/** What the server has just done to a device, as far as a list has to know at once. */
+export interface DeviceChange {
+  /** The organization it was moved to. */
+  orgId?: string;
+  /** It was removed or deleted. */
+  removed?: boolean;
+}
 
 export interface DeviceRecordActionsHost {
   deviceId: string;
@@ -45,6 +55,8 @@ export interface DeviceRecordActionsHost {
   reload: () => unknown;
   /** The device was removed or deleted and the host still shows it. */
   onRemoved: () => void;
+  /** It was moved or restored. Told before the device is read again, as that read can fail. */
+  onChanged?: (change: DeviceChange) => void;
   /** A script was queued for the device the host still shows. */
   onScriptQueued?: (executionId?: string) => void;
   /** Where the fields of the device are edited; only its record has that place. */
@@ -66,6 +78,7 @@ export function useDeviceRecordActions({
   device,
   reload,
   onRemoved,
+  onChanged,
   onScriptQueued,
   onEditDetails,
   onActed,
@@ -428,6 +441,7 @@ export function useDeviceRecordActions({
               errorFallback: t("deviceRecord.toasts.restoreFailed", { hostname: named(device) }),
               successMessage: t("deviceRecord.toasts.restored", { hostname: named(device) }),
             });
+            onChanged?.({});
             await reload();
             return;
           } catch (err) {
@@ -506,6 +520,35 @@ export function useDeviceRecordActions({
     }
   };
 
+  // **Schedule…** sends nothing to the device, so the page's other actions do not
+  // wait for it: it opens the flow editor with the script and this device filled in.
+  const scheduling = useScheduleScript();
+  // One object for each opening of the picker, so that a late answer finds only its own.
+  const pickerOpening = useRef<object | null>(null);
+  pickerOpening.current = scriptPickerOpen && device ? (pickerOpening.current ?? {}) : null;
+  const scheduleTarget = (device: Device): ScheduleTarget => ({
+    type: "devices",
+    devices: [{
+      id: device.id,
+      name: deviceDisplayLabel(device.displayName, device.hostname, device.id),
+      // The device's own, whatever the header stands on; read on the press when it is not known.
+      orgId: device.orgId || undefined,
+      siteId: device.siteId || undefined,
+    }],
+  });
+  const handleSchedule = async (
+    device: Device,
+    script: Script,
+    runAs: ScriptRunAsSelection,
+    parameters?: Record<string, unknown>,
+  ) => {
+    const opening = pickerOpening.current;
+    const isCurrent = () => opening !== null && pickerOpening.current === opening;
+    const left = await scheduling.schedule({ script, runAs, parameters, target: scheduleTarget(device) }, { isCurrent });
+    // Back shows the page without the dialog.
+    if (left && isCurrent()) setScriptPickerOpen(false);
+  };
+
   const dialogs = device && (
     <RecordOrgProvider value={device.orgId || undefined}>
       {pendingRemove && (
@@ -558,6 +601,7 @@ export function useDeviceRecordActions({
             type: "success",
             message: t("deviceRecord.toasts.movedToSite", { hostname: named(device) }),
           });
+          onChanged?.({});
           void reload();
         }}
       />
@@ -578,7 +622,7 @@ export function useDeviceRecordActions({
           open
           device={{ id: device.id, hostname: named(device), orgId: device.orgId, orgName: device.orgName }}
           onClose={() => setMoveOrgDialogOpen(false)}
-          onCompleted={({ targetOrgName, lost }) => {
+          onCompleted={({ targetOrgId, targetOrgName, lost }) => {
             showToast({
               type: "success",
               message: [
@@ -587,6 +631,7 @@ export function useDeviceRecordActions({
                 lost && lost.staticGroupMemberships > 0 && t("deviceDetailPage.movedLostGroups", { count: lost.staticGroupMemberships }),
               ].filter(Boolean).join(". "),
             });
+            onChanged?.({ orgId: targetOrgId });
             // Refetch rather than trust the echoed row: the route disconnects
             // the agent after commit, so status and org fields settle server-side.
             void reload();
@@ -622,6 +667,12 @@ export function useDeviceRecordActions({
         deviceOs={device.os}
         deviceId={device.id}
         helperLifecycleMode={device.helperLifecycleMode ?? null}
+        schedule={scheduling.available ? {
+          blockFor: (script) => scheduling.blockFor(script, scheduleTarget(device)),
+          onSchedule: (...choice) => void handleSchedule(device, ...choice),
+          busy: scheduling.busy,
+          message: scheduling.message,
+        } : undefined}
       />
     </RecordOrgProvider>
   );

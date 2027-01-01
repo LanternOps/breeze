@@ -44,6 +44,7 @@ const BINDING_CORPUS: Row[] = [
   ['failed', 'publish failed: manifest_over_server_cap', 'configuration'],
   ['failed', 'storage session: manifest_over_server_cap: update the Breeze server', 'configuration'],
   ['failed', 'backup helper exited: manifest_over_server_cap', 'configuration'],
+  ['failed', 'manifest_over_format_limit: this selection has too many files for one backup. The list of its files is larger than the limit of 16 GB. Split the selected folders into two or more backups', 'configuration'],
   ['failed', 'failed to upload file to s3 with multipart upload: AccessDenied: Access Denied', 'storage'],
   ['failed', 'base_retired: late result rejected — the base snapshot was retired before this result arrived', 'storage'],
   ['failed', 'backup helper exited unexpectedly', 'agent'],
@@ -67,6 +68,9 @@ const BINDING_CORPUS: Row[] = [
   ['completed', 'VSS shadow copy could not be created', null],
   ['running', null, null],
 ];
+
+const SHADOW_SPACE_WARNING =
+  'Shadow copies of C: used up to 8.1 GB of the 9.3 GB that Windows allows, and a backup stops if that space runs out, so allow more by running this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB';
 
 // One row per distinct message the writers above can produce.
 const WRITER_CORPUS: Row[] = [
@@ -146,6 +150,16 @@ const WRITER_CORPUS: Row[] = [
   ['failed', '4 file(s) could not be read during collection: open /srv/a: permission denied', 'source_access'],
   ['failed', 'VSS shadow copy could not be created, so every path was read from the live volume, not a point-in-time copy', 'source_access'],
 
+  // The space Windows allows for shadow copies (agent/internal/backup/shadow_space.go): the lost copy, and the
+  // warning, which must not change what a failure of another kind is called.
+  ['failed', 'The VSS shadow copy of C: was lost during the backup, most likely because the space that Windows allows for shadow copies ran out (9.1 GB of 9.3 GB used at the last check). The backup stopped after 120 of 5000 files. To allow more space, run this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB', 'source_access'],
+  ['failed', 'The VSS shadow copy of C: was lost during the backup because the space that Windows allows for shadow copies ran out (9.1 GB of 9.3 GB used at the last check). The backup stopped after 120 of 5000 files. To allow more space, run this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB', 'source_access'],
+  ['failed', 'The VSS shadow copy of C: was lost during the backup because C: was too busy for Windows to make room for the copy in time. The backup stopped after 120 of 5000 files. Plan the backup for a time when C: is less busy', 'source_access'],
+  ['failed', 'The VSS shadow copy of C: was lost during the backup because C: was full and Windows had no space left for the copy. The backup stopped after 120 of 5000 files. Free up space on C: before the next backup', 'source_access'],
+  ['failed', 'The VSS shadow copy of C: was lost during the backup because Windows could not make more room for the copy on C:. The backup stopped after 120 of 5000 files. Check the free space on C: and the errors in the Windows System log', 'source_access'],
+  ['failed', `backup stopped; ${SHADOW_SPACE_WARNING}`, 'cancelled'],
+  ['failed', `something nobody has seen before; ${SHADOW_SPACE_WARNING}`, 'unknown'],
+  ['completed', SHADOW_SPACE_WARNING, null],
   ['failed', 'backup stopped', 'cancelled'],
   ['failed', `backup stopped; ${REPARSE_FRAGMENT}`, 'cancelled'],
   // #13804: a run the agent's own stop ended (update, service stop, shutdown)
@@ -381,6 +395,14 @@ const CAUSE_CORPUS: CauseRow[] = [
   // crash text above keeps helper_stopped, so older agents classify as before.
   ['backup stopped because the agent was updated or restarted; the next run continues from where this one stopped', 'cancelled', 'agent_restarted'],
   [`backup stopped because the agent was updated or restarted; the next run continues from where this one stopped; ${REPARSE_NOTE}`, 'cancelled', 'agent_restarted'],
+  // The shadow copy went away under the backup (agent/internal/backup/shadow_space.go): its own cause, because
+  // the plain category reads as if single files were locked.
+  ['The VSS shadow copy of S: was lost during the backup because the space that Windows allows for shadow copies ran out (180.1 MB of 320.0 MB used at the last check). The backup stopped after 18 of 30 files. To allow more space, run this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=S: /On=S: /MaxSize=7GB', 'source_access', 'shadow_copy_lost'],
+  [`The VSS shadow copy of S: was lost during the backup because S: was full and Windows had no space left for the copy. The backup stopped after 0 of 6 files. Free up space on S: before the next backup; ${REPARSE_NOTE}`, 'source_access', 'shadow_copy_lost'],
+  // A copy that was never made is another problem, and a note behind another failure does not name it.
+  ['VSS shadow copy could not be created, so every path was read from the live volume, not a point-in-time copy', 'source_access', null],
+  ['failed to upload snapshot manifest: storage session: storage answered status 403; The VSS shadow copy of S: was lost during the backup', 'storage', 'storage_access_denied'],
+  ['file upload failed: storage session: storage answered status 418; The VSS shadow copy of S: was lost during the backup', 'storage', null],
   // A plain user stop stays a cancel with no cause.
   ['backup stopped', 'cancelled', null],
   ['backup run never started: the backup helper session ended while the run was queued (keepalive timeout: no reply from the helper for 1m0s); it had already been re-sent to a new helper 2 times', 'agent', 'never_started'],

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
 // Software inventory on one site (#14521): `#inventory&site=<id>` reads nothing
@@ -102,6 +103,7 @@ describe('SoftwareInventory on one site (#14521)', () => {
     window.localStorage.clear();
     navigateMock.mockClear();
     vi.mocked(applyOrgSwitch).mockClear();
+    useAuthStore.setState({ user: { id: 'u1' } as never });
     useOrgStore.setState({
       currentOrgId: ORG_A,
       allOrgs: false,

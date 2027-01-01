@@ -10,6 +10,7 @@ vi.mock('../db/schema', () => ({
     hostname: 'devices.hostname', osType: 'devices.osType', osVersion: 'devices.osVersion',
   },
   sites: { id: 'sites.id', orgId: 'sites.orgId' },
+  deviceSoftwareInventoryState: { deviceId: 'deviceSoftwareInventoryState.deviceId', confirmedAt: 'deviceSoftwareInventoryState.confirmedAt' },
   softwareInventory: {
     id: 'softwareInventory.id', orgId: 'softwareInventory.orgId', deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name', vendor: 'softwareInventory.vendor', version: 'softwareInventory.version',
@@ -77,7 +78,7 @@ function mockDrilldown(whereArgs: unknown[]) {
   };
   vi.mocked(db.select)
     .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) } as never)
-    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where }) }) } as never);
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ leftJoin: () => ({ where }) }) }) } as never);
 }
 
 describe('softwareInventoryReads site filter', () => {
@@ -174,9 +175,9 @@ describe('softwareInventoryReads policy status in SQL', () => {
 
     for (const { text, params } of [countCall(), pageCall()]) {
       expect(text).toContain(
-        'LEFT JOIN policy_title_status ps ON ps.name_key = t.name_key AND ps.vendor_key = t.vendor_key',
+        'LEFT JOIN policy_title_status own ON own.name_key = t.name_key AND own.vendor_key = t.vendor_key',
       );
-      expect(text).toMatch(/WHERE \(ps\.name_key IS NULL OR ps\.policy_status IN \(\$\d+\)\)/);
+      expect(text).toMatch(/WHERE \(ps\.policy_status IS NULL OR ps\.policy_status IN \(\$\d+\)\)/);
       expect(params).toContain('blocked');
       expect(params).not.toContain('no_policy');
     }
@@ -187,8 +188,10 @@ describe('softwareInventoryReads policy status in SQL', () => {
       vi.resetAllMocks();
       mockListReads();
       await listInventory({ auth, perms: undefined, ...listArgs, policyStatus: policyStatus as never });
-      expect(pageCall().text).not.toContain('ps.name_key IS NULL');
+      expect(pageCall().text).not.toContain('ps.policy_status IS NULL');
       expect(pageCall().text).not.toContain('ps.policy_status IN');
+      // The count then needs no status at all.
+      expect(countCall().text).toMatch(/FROM titles t WHERE TRUE$/);
     }
   });
 
@@ -214,10 +217,10 @@ describe('softwareInventoryReads policy status in SQL', () => {
     });
     const { text } = pageCall();
     expect(text).toContain('ps.policy_status AS policy_status');
-    expect(text).toContain('COALESCE(ps.allowed_required, false) AS allowed_required');
+    expect(text).toContain('ps.allowed_required AS allowed_required');
     // An allowlist rule without permittedOnly = true is a required one.
-    expect(text).toMatch(/bool_or\(r\.mode = 'allowlist' AND NOT r\.permitted_only\)/);
-    expect(text).toContain(`COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS permitted_only`);
+    expect(text).toMatch(/bool_or\(r\.answer = 'allowed' AND r\.required\)/);
+    expect(text).toContain(`stored.list = 'software' AND NOT COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS required`);
   });
 
   it('blocked wins over allowed in the CTE', async () => {
@@ -226,10 +229,10 @@ describe('softwareInventoryReads policy status in SQL', () => {
 
     const { text } = pageCall();
     expect(text).toMatch(
-      /CASE WHEN bool_or\(r\.mode = 'blocklist'\) THEN 'blocked' WHEN bool_or\(r\.mode = 'allowlist'\) THEN 'allowed' ELSE 'audit' END AS policy_status/,
+      /CASE WHEN bool_or\(r\.answer = 'blocked'\) THEN 'blocked' WHEN bool_or\(r\.answer = 'allowed'\) THEN 'allowed' ELSE 'audit' END AS policy_status/,
     );
     // A blocked title is never "required" even when an allowlist also names it.
-    expect(text).toMatch(/CASE WHEN bool_or\(r\.mode = 'blocklist'\) THEN false ELSE bool_or/);
+    expect(text).toMatch(/CASE WHEN bool_or\(r\.answer = 'blocked'\) THEN false ELSE bool_or/);
     // One row per key, the key the badge used before.
     expect(text).toMatch(/LOWER\(rule->>'name'\) AS name_key, LOWER\(COALESCE\(rule->>'vendor', ''\)\) AS vendor_key/);
   });
@@ -239,9 +242,30 @@ describe('softwareInventoryReads policy status in SQL', () => {
     await listInventory({ auth, perms: undefined, ...listArgs });
 
     const { text } = pageCall();
-    expect(text).toMatch(/jsonb_array_elements\(CASE WHEN jsonb_typeof\(\$\d+->'software'\) = 'array' THEN \$\d+->'software' ELSE '\[\]'::jsonb END\)/);
+    expect(text).toMatch(/jsonb_array_elements\(CASE WHEN jsonb_typeof\(stored\.items\) = 'array' THEN stored\.items ELSE '\[\]'::jsonb END\)/);
     expect(text).toContain(`jsonb_typeof(rule) = 'object'`);
     expect(text).toContain(`jsonb_typeof(rule->'name') = 'string'`);
+  });
+
+  // The rows themselves: softwareInventoryStatusFilter.integration.test.ts.
+  it('denied reads blocked, approved reads allowed: each only in the mode that has the list', async () => {
+    mockListReads();
+    await listInventory({ auth, perms: undefined, ...listArgs });
+
+    const { text } = pageCall();
+    expect(text).toMatch(/\(VALUES \('software', \$\d+->'software'\), \('approved', \$\d+->'approved'\), \('denied', \$\d+->'denied'\)\) AS stored\(list, items\)/);
+    expect(text).toMatch(/stored\.list = 'approved' AND \$\d+ = 'blocklist'/);
+    expect(text).toMatch(/stored\.list = 'denied' AND \$\d+ = 'allowlist'/);
+  });
+
+  it('a wider denial (a wildcard, or no vendor) makes the row blocked, in the list and its count', async () => {
+    mockListReads();
+    await listInventory({ auth, perms: undefined, ...listArgs, policyStatus: ['blocked'] });
+    for (const { text } of [countCall(), pageCall()]) {
+      expect(text).toContain('wider_denial AS MATERIALIZED');
+      expect(text).toContain(`CASE WHEN c.denied THEN 'blocked' ELSE own.policy_status END AS policy_status`);
+      expect(text).toMatch(/MIN\(\$\d+\) AS raw_name/);
+    }
   });
 
   it('a partner caller also reads partner-wide policies of its partner', async () => {
@@ -266,7 +290,7 @@ describe('softwareInventoryReads policy status in SQL', () => {
     const result = await listInventory({ auth, perms: undefined, ...listArgs, policyStatus: ['audit'] });
 
     expect(result).toMatchObject({ pagination: { total: 7 } });
-    expect(countCall().text).toMatch(/SELECT COUNT\(\*\) AS total FROM titles t LEFT JOIN policy_title_status ps/);
+    expect(countCall().text).toMatch(/SELECT COUNT\(\*\) AS total FROM titles t LEFT JOIN policy_title_status own/);
   });
 });
 
