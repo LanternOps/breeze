@@ -350,7 +350,7 @@ describe('the page size in the address', () => {
 
 describe('a re-read that the server refuses', () => {
   const REFUSAL: ListLoadError = { kind: 'forbidden', message: 'Your role cannot see pears' };
-  const peel = { id: 'peel', label: 'Peel', surfaces: ['bulk' as const], appliesTo: () => true, run: async () => {} };
+  const peel = { id: 'peel', label: 'Peel', surfaces: ['bulk' as const], appliesTo: () => true as const, run: async () => {} };
   /** Three pears on screen, the first ticked. */
   const start = async () => {
     const { source, calls } = serverSource();
