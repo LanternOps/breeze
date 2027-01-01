@@ -18,9 +18,10 @@ interface SelectPageBoxProps<Row> {
 export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false, disabled = false }: SelectPageBoxProps<Row>) {
   const { t } = useTranslation('common');
   const ref = useRef<HTMLInputElement>(null);
+  // After every render: a press takes the mark away in the browser, also when the state stays "some" (a limit).
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = selection.pageState === 'some';
-  }, [selection.pageState]);
+  });
   return (
     <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
       <input

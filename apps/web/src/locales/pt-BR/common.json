@@ -3413,7 +3413,7 @@
   },
   "list": {
     "selection": {
-      "selectAll": "Selecionar todos",
+      "selectAll": "Selecionar tudo",
       "selectPage": "Selecionar tudo nesta página",
       "selectRow": "Selecionar {{name}}",
       "selectAllMatching": "Selecionar todos os {{formatted}} resultados correspondentes",
