@@ -610,6 +610,7 @@
       "editDefault": "Editar “Todo o resto”",
       "priority": "Prioridade (menor executa primeiro)",
       "leaveEmptyForAll": "Deixe vazio para corresponder a todos",
+      "siteMissing": "Escolha pelo menos um dos seus locais.",
       "defaultSaved": "Linha “Todo o resto” salva",
       "failedToSaveDefault": "Falha ao salvar a linha “Todo o resto”",
       "deleteConfirm": "Excluir a regra de roteamento “{{name}}”?",

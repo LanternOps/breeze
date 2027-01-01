@@ -6,6 +6,7 @@ import { errorKindOf, HttpError, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "@/lib/runAction";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
+import { useSiteLimit } from "@/lib/siteLimit";
 import { useAuthStore } from "@/stores/auth";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
@@ -76,6 +77,7 @@ export default function RuleSetEditor({
   const ownerLabel = useOwnerLabel();
   const { can, permissions } = usePermissions();
   const mayWrite = can("devices", "write");
+  const siteLimited = useSiteLimit() === "limited";
   const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
@@ -202,9 +204,11 @@ export default function RuleSetEditor({
     ? t("detectionRules.editor.readOnlyBuiltin")
     : !mayWrite
       ? t("detectionRules.editor.readOnlyPermission")
-      : set.orgId === null && !managesPartnerWide
-        ? t("detectionRules.editor.readOnlyPartnerWide")
-        : null;
+      : siteLimited
+        ? "" // The notice of the page says it.
+        : set.orgId === null && !managesPartnerWide
+          ? t("detectionRules.editor.readOnlyPartnerWide")
+          : null;
   const readOnly = readOnlyReason !== null;
   // Auto-quarantine moves files on devices: switching it on, and changing the rules it acts on, needs more.
   const mayExecute = can("devices", "execute");

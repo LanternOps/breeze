@@ -11,6 +11,7 @@ import AddDnsIntegrationModal from './AddDnsIntegrationModal';
 import DnsCoverage from './DnsCoverage';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
 import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -85,7 +86,10 @@ const NO_ROWS: Integration[] = [];
 export default function DnsSecurityIntegrationsTab() {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
-  const mayChange = can('organizations', 'write');
+  const mayWrite = can('organizations', 'write');
+  // Changing an integration holds for the whole organization; reading it again now does not.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = mayWrite && !siteLimited;
   const showOrg = useShowRowOrganization();
   // `#integrations&integration=<id>`: the row that a policy links to.
   const pointedAt = useHashParams(DNS_TABS)[0]?.integration?.[0];
@@ -348,7 +352,7 @@ export default function DnsSecurityIntegrationsTab() {
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.provider')}</th>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.lastSync')}</th>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.events')}</th>
-                {mayChange && <th className="px-4 py-2 text-right">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</th>}
+                {mayWrite && <th className="px-4 py-2 text-right">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -409,10 +413,10 @@ export default function DnsSecurityIntegrationsTab() {
                     )}
                   </td>
                   <td className="px-4 py-2">{it.totalEventsProcessed ?? 0}</td>
-                  {mayChange && (
+                  {mayWrite && (
                     <td className="sticky right-0 bg-card px-4 py-2 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button
+                        {mayChange && <button
                           type="button"
                           onClick={() => setRetentionTarget(it)}
                           disabled={busyId === it.id || isDeleting(it)}
@@ -421,7 +425,7 @@ export default function DnsSecurityIntegrationsTab() {
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                         >
                           <Clock className="h-4 w-4" />
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           onClick={() => handleSync(it)}
@@ -432,7 +436,7 @@ export default function DnsSecurityIntegrationsTab() {
                         >
                           <RefreshCw className={`h-4 w-4 ${busyId === it.id ? 'animate-spin' : ''}`} />
                         </button>
-                        <button
+                        {mayChange && <button
                           type="button"
                           onClick={() => setDeleteTarget(it)}
                           disabled={busyId === it.id || isDeleting(it)}
@@ -441,7 +445,7 @@ export default function DnsSecurityIntegrationsTab() {
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   )}

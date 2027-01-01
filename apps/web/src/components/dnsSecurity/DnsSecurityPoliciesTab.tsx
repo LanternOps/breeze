@@ -8,6 +8,7 @@ import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { writeHashKeys } from '@/lib/hashParams';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -98,7 +99,8 @@ function PolicySyncState({ policy }: { policy: Policy }) {
 export default function DnsSecurityPoliciesTab() {
   const { t } = useTranslation('security');
   const [showAddModal, setShowAddModal] = useState(false);
-  const mayChange = usePermissions().can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = usePermissions().can('organizations', 'write') && !siteLimited;
   const showOrg = useShowRowOrganization();
   // The open policy is in the address: `#policies&policy=<id>`.
   const [params, setParams] = useHashParams(DNS_TABS);

@@ -42,7 +42,7 @@ export default function PeripheralActivityLog() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { open: openConnect, dialog: connectDialog } = useDeviceConnect();
   // Allowing a blocked peripheral changes its policy, which asks for this permission.
-  const { refused } = useMayChangePolicy();
+  const { refused, siteLimited } = useMayChangePolicy();
   const [allowing, setAllowing] = useState<(BlockedPeripheral & { id: string }) | null>(null);
   const { register, leaveViewDialog } = useUnsavedForms({ view: "activity/", viewOf });
 
@@ -148,7 +148,7 @@ export default function PeripheralActivityLog() {
     permission: "organizations:write",
     primary: true,
     surfaces: ["row"],
-    visibleFor: mayBeAllowed,
+    visibleFor: (event) => !siteLimited && mayBeAllowed(event),
     appliesTo: () => true,
     run: async (targets) => {
       const event = targets.mode === "ids" ? rows.find(({ id }) => id === targets.ids[0]) : undefined;
@@ -162,7 +162,7 @@ export default function PeripheralActivityLog() {
       {/* In sight wherever the event stands in the list: it can say that the policy cannot be opened or changed. */}
       <UnsavedFormsContext.Provider value={register}>
         <div className="sticky top-0 z-10 bg-background py-2 empty:hidden">
-          {allowing && <AllowPeripheral key={allowing.id} event={allowing} onClose={() => setAllowing(null)} />}
+          {allowing && !siteLimited && <AllowPeripheral key={allowing.id} event={allowing} onClose={() => setAllowing(null)} />}
         </div>
       </UnsavedFormsContext.Provider>
 

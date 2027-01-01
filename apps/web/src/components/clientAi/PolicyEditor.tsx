@@ -5,8 +5,10 @@ import { showToast } from "../shared/Toast";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { formatNumber } from "@/lib/i18n/format";
+import { useSiteLimit } from "@/lib/siteLimit";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { ErrorState } from "../shared/states/ErrorState";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import ModelDefaultsLink from "../settings/aiModels/ModelDefaultsLink";
@@ -144,6 +146,8 @@ export default function PolicyEditor({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation("ai");
+  // The policy holds for the whole organization: a person limited to some sites only reads it.
+  const readOnly = useSiteLimit() === "limited";
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -183,7 +187,7 @@ export default function PolicyEditor({
     brandDisplayName, brandLogoUrl,
   ]);
   const [savedForm, setSavedForm] = useState<string | null>(null);
-  const isDirty = !loading && savedForm !== null && savedForm !== form;
+  const isDirty = !readOnly && !loading && savedForm !== null && savedForm !== form;
   useUnsavedGuard(isDirty, t("policyEditor.unsavedConfirm"));
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -289,6 +293,7 @@ export default function PolicyEditor({
     ref: (el: HTMLInputElement | null) => {
       limitInputs.current[key] = el;
     },
+    disabled: readOnly,
     "aria-invalid": limitErrors.has(key) || undefined,
     "aria-describedby": limitErrors.has(key) ? `ai-office-policy-${key}-error` : undefined,
   });
@@ -461,6 +466,7 @@ export default function PolicyEditor({
         </div>
       </div>
 
+      {readOnly && <SiteLimitNotice about="aiForOffice" />}
       {/* General */}
       <section className="rounded-lg border bg-card p-6">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
@@ -475,6 +481,7 @@ export default function PolicyEditor({
               value={enabled ? "true" : "false"}
               onChange={(e) => setEnabled(e.target.value === "true")}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={readOnly}
               data-testid="ai-office-policy-enabled"
             >
               <option value="true">{t("common:states.enabled")}</option>
@@ -491,6 +498,7 @@ export default function PolicyEditor({
                 setWriteMode(e.target.value as "readwrite" | "readonly")
               }
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={readOnly}
               data-testid="ai-office-policy-writemode"
             >
               <option value="readwrite">
@@ -510,7 +518,7 @@ export default function PolicyEditor({
               onChange={(e) =>
                 setWriteApproval(e.target.value as "ask" | "allow_auto")
               }
-              disabled={writeMode === "readonly"}
+              disabled={readOnly || writeMode === "readonly"}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-50"
               data-testid="ai-office-policy-writeapproval"
             >
@@ -549,6 +557,7 @@ export default function PolicyEditor({
               setUserAccess(e.target.value as "all" | "selected")
             }
             className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+            disabled={readOnly}
             data-testid="ai-office-policy-useraccess"
           >
             <option value="all">
@@ -587,6 +596,7 @@ export default function PolicyEditor({
                   checked={selectedUserIds.includes(u.id)}
                   onChange={() => toggleUser(u.id)}
                   className="rounded border-border"
+                  disabled={readOnly}
                   data-testid={`ai-office-policy-user-${u.id}`}
                 />
                 <span>{u.email}</span>
@@ -753,6 +763,7 @@ export default function PolicyEditor({
               onChange={(e) => setBrandDisplayName(e.target.value)}
               placeholder={t("policyEditor.mspNamePlaceholder")}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={readOnly}
               data-testid="ai-office-policy-brand-name"
             />
           </label>
@@ -766,6 +777,7 @@ export default function PolicyEditor({
               onChange={(e) => setBrandLogoUrl(e.target.value)}
               placeholder="https://…/logo.png"
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={readOnly}
               data-testid="ai-office-policy-brand-logo"
             />
           </label>
@@ -796,6 +808,7 @@ export default function PolicyEditor({
                   }))
                 }
                 className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                disabled={readOnly}
                 data-testid={`ai-office-policy-dlp-${b.key}`}
               >
                 {DLP_ACTIONS.map((a) => (
@@ -813,14 +826,14 @@ export default function PolicyEditor({
             <h4 className="text-sm font-medium">
               {t("policyEditor.customRules")}
             </h4>
-            <button
+            {!readOnly && <button
               type="button"
               onClick={addRule}
               className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
               data-testid="ai-office-policy-dlp-add-rule"
             >
               <Plus className="h-3.5 w-3.5" /> {t("policyEditor.addRule")}
-            </button>
+            </button>}
           </div>
           {customRules.length > 0 && (
             <label className="mt-3 block text-sm">
@@ -854,6 +867,7 @@ export default function PolicyEditor({
                       }
                       placeholder={t("policyEditor.ruleName")}
                       className="rounded-md border bg-background px-3 py-2 text-sm"
+                      disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-name-${idx}`}
                     />
                     <input
@@ -864,6 +878,7 @@ export default function PolicyEditor({
                       }
                       placeholder={t("policyEditor.regexPlaceholder")}
                       className="rounded-md border bg-background px-3 py-2 font-mono text-sm"
+                      disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-pattern-${idx}`}
                     />
                     <select
@@ -874,6 +889,7 @@ export default function PolicyEditor({
                         })
                       }
                       className="rounded-md border bg-background px-3 py-2 text-sm"
+                      disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-action-${idx}`}
                     >
                       {DLP_ACTIONS.filter((a) => a.value !== "off").map((a) => (
@@ -883,7 +899,7 @@ export default function PolicyEditor({
                         </option>
                       ))}
                     </select>
-                    <button
+                    {!readOnly && <button
                       type="button"
                       onClick={() => removeRule(rule.id)}
                       className="rounded-md border px-2 py-2 text-destructive hover:bg-destructive/10"
@@ -891,7 +907,7 @@ export default function PolicyEditor({
                       data-testid={`ai-office-policy-dlp-rule-remove-${idx}`}
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </button>}
                   </div>
                   {result && rule.pattern.trim() !== "" && (
                     <p
@@ -916,7 +932,7 @@ export default function PolicyEditor({
         </div>
       </section>
 
-      <div className="flex items-center gap-3">
+      {!readOnly && <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={() => void save()}
@@ -931,7 +947,7 @@ export default function PolicyEditor({
           )}
           {t("policyEditor.savePolicy")}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

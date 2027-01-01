@@ -610,6 +610,7 @@
       "editDefault": "„Alles andere“ bearbeiten",
       "priority": "Priorität (niedriger läuft zuerst)",
       "leaveEmptyForAll": "Leer lassen, um alle zu treffen",
+      "siteMissing": "Wählen Sie mindestens einen Ihrer Standorte aus.",
       "defaultSaved": "Zeile „Alles andere“ gespeichert",
       "failedToSaveDefault": "Zeile „Alles andere“ konnte nicht gespeichert werden",
       "deleteConfirm": "Weiterleitungsregel „{{name}}“ löschen?",

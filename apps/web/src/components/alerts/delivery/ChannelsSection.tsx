@@ -44,8 +44,10 @@ function settingsWithoutField({ type, config }: NotificationChannel): Record<str
     name !== 'headers' && !FORM_SETTINGS[type].includes(name) && !isRedactedSecret(value)));
 }
 
-export default function ChannelsSection({ channels, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+export default function ChannelsSection({ channels, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   channels: NotificationChannel[];
+  /** The person is limited to some sites: they see the channels, and change and test none. */
+  siteLimited?: boolean;
   currentOrgId: string | null;
   isPartnerScope: boolean;
   defaultOwnerScope: 'organization' | 'partner';
@@ -58,7 +60,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
   // The channel whose form is open is in the address, so a link can open it.
   const form = useRecordForm('channel', id => channels.find(channel => channel.id === id));
   const editing = form.record;
-  const formOpen = creating || editing !== null;
+  const formOpen = !siteLimited && (creating || editing !== null);
   const [dirty, setDirty] = useState(false);
   const [askingDiscard, setAskingDiscard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -346,17 +348,19 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
     <section className="space-y-4" data-testid="delivery-channels">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">{t('deliveryPage.sections.channels')}</h2>
-        <button type="button" onClick={handleCreate} data-testid="delivery-new-channel"
+        {!siteLimited && <button type="button" onClick={handleCreate} data-testid="delivery-new-channel"
           className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           <Plus className="h-4 w-4" />{t('notificationChannelsPage.newChannel')}
-        </button>
+        </button>}
       </div>
       <p className="text-sm text-muted-foreground">{t('notificationChannelsPage.newChannelsRequireRouting')}</p>
       {error && !formOpen && !deleting && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
       )}
-      {form.missing && !creating && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
-      <NotificationChannelList channels={channels} onEdit={handleEdit} onDelete={handleDelete} onTest={handleTest} onCreate={handleCreate} />
+      {/* The notice of the page says why a link opens no form for a person limited to some sites. */}
+      {form.missing && !creating && !siteLimited && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
+      <NotificationChannelList channels={channels}
+        {...(siteLimited ? {} : { onEdit: handleEdit, onDelete: handleDelete, onTest: handleTest, onCreate: handleCreate })} />
       <Drawer
         open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
         title={creating ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
@@ -398,7 +402,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
-        open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}
+        open={!siteLimited && deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}
         isLoading={submitting} confirmDisabled={impactResult === 'pending'}
         dialogTestId="channel-delete-dialog" confirmTestId="channel-delete-confirm"
         title={t('notificationChannelsPage.deleteNotificationChannel')} confirmLabel={t('common:actions.delete')}

@@ -610,6 +610,7 @@
       "editDefault": "Modifica «Tutto il resto»",
       "priority": "Priorità (la più bassa viene eseguita per prima)",
       "leaveEmptyForAll": "Lascia vuoto per corrispondere a tutto",
+      "siteMissing": "Scegli almeno una delle tue sedi.",
       "defaultSaved": "Riga «Tutto il resto» salvata",
       "failedToSaveDefault": "Impossibile salvare la riga «Tutto il resto»",
       "deleteConfirm": "Eliminare la regola di instradamento «{{name}}»?",

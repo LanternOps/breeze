@@ -610,6 +610,7 @@
       "editDefault": "\"Diğer her şey\" satırını düzenle",
       "priority": "Öncelik (düşük olan önce çalışır)",
       "leaveEmptyForAll": "Tümüyle eşleşmesi için boş bırakın",
+      "siteMissing": "Sitelerinizden en az birini seçin.",
       "defaultSaved": "\"Diğer her şey\" satırı kaydedildi",
       "failedToSaveDefault": "\"Diğer her şey\" satırı kaydedilemedi",
       "deleteConfirm": "\"{{name}}\" yönlendirme kuralı silinsin mi?",

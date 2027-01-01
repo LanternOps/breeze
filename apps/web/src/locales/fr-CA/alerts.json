@@ -610,6 +610,7 @@
       "editDefault": "Modifier « Tout le reste »",
       "priority": "Priorité (la plus basse s'exécute en premier)",
       "leaveEmptyForAll": "Laisser vide pour tout faire correspondre",
+      "siteMissing": "Choisissez au moins un de vos sites.",
       "defaultSaved": "Ligne « Tout le reste » enregistrée",
       "failedToSaveDefault": "Échec de l'enregistrement de la ligne « Tout le reste »",
       "deleteConfirm": "Supprimer la règle de routage « {{name}} » ?",

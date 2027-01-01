@@ -225,7 +225,7 @@ export default function PeripheralPoliciesList() {
       <UnsavedFormsContext.Provider value={register}>
         {openId
           ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
-          : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
+          : creating && canWrite && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
       </UnsavedFormsContext.Provider>
 
       {/* A failed refresh keeps the rows under it. */}

@@ -610,6 +610,7 @@
       "editDefault": "Edit Everything else",
       "priority": "Priority (lower runs first)",
       "leaveEmptyForAll": "Leave empty to match all",
+      "siteMissing": "Choose at least one of your sites.",
       "defaultSaved": "Everything else row saved",
       "failedToSaveDefault": "Failed to save the Everything else row",
       "deleteConfirm": "Delete routing rule \"{{name}}\"?",

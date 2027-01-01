@@ -610,6 +610,7 @@
       "editDefault": "Editar «Todo lo demás»",
       "priority": "Prioridad (la menor se ejecuta primero)",
       "leaveEmptyForAll": "Déjalo vacío para coincidir con todo",
+      "siteMissing": "Elige al menos uno de tus sitios.",
       "defaultSaved": "Fila «Todo lo demás» guardada",
       "failedToSaveDefault": "No se pudo guardar la fila «Todo lo demás»",
       "deleteConfirm": "¿Eliminar la regla de enrutamiento «{{name}}»?",
