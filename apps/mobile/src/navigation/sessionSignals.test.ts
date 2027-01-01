@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { blockedDeviceText, wireSessionSignals, type DeviceBlock } from './sessionSignals';
+import { createSessionRevalidator } from '../services/sessionRevalidation';
+import { blockedDeviceText, keepSessionOnRefusedAddress, wireSessionSignals, type DeviceBlock } from './sessionSignals';
 import type { SessionEndReason } from '../services/api';
 
 function setup(session: { token: string | null; user: { email: string } | null }) {
@@ -65,5 +66,31 @@ describe('blockedDeviceText', () => {
     for (const reason of [null, '', '  ']) {
       expect(blockedDeviceText({ reason })).toMatch(/revoked access/);
     }
+  });
+});
+
+describe('the check at the start of the app', () => {
+  async function start(error: { code?: string; statusCode: number }) {
+    const onRefused = vi.fn();
+    const states: string[] = [];
+    const fetchUser = keepSessionOnRefusedAddress(async () => {
+      throw Object.assign(new Error('refused'), { name: 'ApiError', ...error });
+    });
+    createSessionRevalidator({
+      fetchUser, onRefused, onUser: vi.fn(), onState: (s) => states.push(s.status),
+    }).start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { onRefused, states };
+  }
+
+  // 401: the refresh refused the address. 403: /auth/me did, with a valid token.
+  it.each([401, 403])('keeps the session when the address is refused (%i)', async (statusCode) => {
+    const t = await start({ code: 'ip_not_allowed', statusCode });
+    expect(t.onRefused).not.toHaveBeenCalled();
+    expect(t.states).toEqual(['checking', 'stopped']);
+  });
+
+  it.each([401, 403])('still signs out on any other refusal (%i)', async (statusCode) => {
+    expect((await start({ statusCode })).onRefused).toHaveBeenCalledTimes(1);
   });
 });

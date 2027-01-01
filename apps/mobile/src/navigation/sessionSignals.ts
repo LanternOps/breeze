@@ -42,3 +42,20 @@ export function wireSessionSignals(deps: SessionSignalDeps): () => void {
     offBlocked();
   };
 }
+
+/**
+ * For the check at the start of the app. A refused address is no verdict on
+ * the session, so the error loses its status: the check then stops quietly and
+ * keeps the session, where a 401 or 403 would sign out.
+ */
+export function keepSessionOnRefusedAddress<T>(fetchUser: () => Promise<T>): () => Promise<T> {
+  return async () => {
+    try {
+      return await fetchUser();
+    } catch (error) {
+      const e = error as { code?: unknown; message?: string } | null;
+      if (e?.code !== 'ip_not_allowed') throw error;
+      throw Object.assign(new Error(e.message), { name: 'ApiError', code: e.code });
+    }
+  };
+}
