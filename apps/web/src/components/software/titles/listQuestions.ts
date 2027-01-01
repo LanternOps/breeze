@@ -125,12 +125,13 @@ function withTitles(message: string, body: unknown): string {
 function wouldArmMessage(body: unknown): string {
   const said = serverText(body);
   if (said?.includes(DEFAULT_ALLOWLIST)) return withTitles(said, body);
-  return withTitles(
-    said?.includes(DEFAULT_BLOCKLIST)
-      ? i18n.t('policies:software.titleRemoval.wouldArmBlocklist', { lists: namedDefaultLists().lists })
-      : i18n.t('errors:KEEP_REMOVING_WOULD_ARM_LIST'),
-    body,
-  );
+  if (!said?.includes(DEFAULT_BLOCKLIST)) return withTitles(i18n.t('errors:KEEP_REMOVING_WOULD_ARM_LIST'), body);
+  const { lists } = namedDefaultLists();
+  const named = fieldsOf(body)?.titles;
+  // The server names the other titles that are set to be removed. Without them the reason is automatic uninstall of the whole list.
+  return Array.isArray(named) && named.length > 0
+    ? withTitles(i18n.t('policies:software.titleRemoval.wouldArmBlocklist', { lists }), body)
+    : i18n.t('policies:software.titleRemoval.wouldArmWholeList', { lists });
 }
 
 function refusalText(code: string, body: unknown): string | undefined {

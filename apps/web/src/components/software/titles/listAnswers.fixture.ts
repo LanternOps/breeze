@@ -71,6 +71,11 @@ export const wouldArmAllowlist = {
   code: 'KEEP_REMOVING_WOULD_ARM_LIST',
   titles: [{ name: 'Example Miner', vendor: 'Example Corp' }],
 };
+/** The whole list has automatic uninstall on: the server names no title, and no other application need be on it. */
+export const wouldArmWholeBlocklist = {
+  error: 'The Default Blocklist has automatic uninstall on with enforcement off. Turning on keep removing would remove every application on it. Edit the list in the policy editor instead.',
+  code: 'KEEP_REMOVING_WOULD_ARM_LIST',
+};
 export const wouldArmBlocklist = {
   error: 'Enforcement is off on the Default Blocklist, and other applications on it are set to be removed. Turning on keep removing would start removing them too. Edit the list in the policy editor instead.',
   code: 'KEEP_REMOVING_WOULD_ARM_LIST',
