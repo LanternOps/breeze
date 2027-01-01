@@ -9,7 +9,6 @@ import {
   assertCategoryInPartner, assignTicket, changeTicketStatus, getAssigneeForValidation, softDeleteTicket,
   TicketServiceError, updateTicketFields,
 } from '../../services/ticketService';
-import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
 import { TicketMergedError } from '../../services/ticketMerge/errors';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { actorFrom, getScopedTicketOr404 } from './tickets';
@@ -159,12 +158,11 @@ ticketsBulkRoutes.post(
           // excludes deleted rows → counted as OUT_OF_SCOPE skip above).
           await softDeleteTicket(ticketId, actor);
         } else if (fieldChange) {
-          // The same call as PATCH /tickets/:id makes for a person's own change.
+          // No device-link source, unlike PATCH /tickets/:id: it is only read
+          // for a new device, and a bulk change never sets one.
           // In a savepoint: a statement that fails for one ticket is caught
           // below, and the changes of the others stay.
-          await withDbTransactionAndItsCommitWork(() => updateTicketFields(
-            ticketId, fieldChange, actor, undefined, { deviceLinkSource: staffRouteDeviceLinkSource(auth) },
-          ));
+          await withDbTransactionAndItsCommitWork(() => updateTicketFields(ticketId, fieldChange, actor));
         } else if (body.action === 'status') {
           // Schema refine guarantees status is present and not 'resolved'.
           await changeTicketStatus(ticketId, { status: body.status! }, {}, actor);

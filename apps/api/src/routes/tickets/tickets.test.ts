@@ -2245,7 +2245,7 @@ describe('POST /tickets/bulk', () => {
       expect(res.status).toBe(200);
       expect((await res.json()).data).toEqual({ updated: 2, skipped: 0, failed: 0, skippedReasons: {}, total: 2 });
       expect(serviceMocks.updateTicketFields.mock.calls).toEqual([T1, T2].map((id) => [
-        id, field, { kind: 'user', userId: 'u-1', name: 'Tess Tech', email: 'tess@msp.example' }, undefined, { deviceLinkSource: 'api' },
+        id, field, { kind: 'user', userId: 'u-1', name: 'Tess Tech', email: 'tess@msp.example' },
       ]));
       expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
       expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
