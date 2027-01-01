@@ -144,6 +144,8 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
   const [timezone, setTimezone] = useState('UTC');
   const [language, setLanguage] = useState<SupportedLocale>('en');
   const [currency, setCurrency] = useState('USD');
+  /** False while the currency on the screen is only a guess, because the company could not be read. */
+  const [currencyKnown, setCurrencyKnown] = useState(true);
   // Echoed back on the billing PATCH because the schema requires them; not edited here.
   const [invoicePrefix, setInvoicePrefix] = useState('INV');
   const [invoiceTermsDays, setInvoiceTermsDays] = useState(30);
@@ -198,7 +200,10 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
       // the language is the whole job of the select below — depending on it
       // would refetch the partner and reset the timezone/currency the user had
       // just picked, on the very interaction that is supposed to be free.
-      if (loadFailed) setError(i18n.t('auth:setup.regional.errors.loadFailed'));
+      if (loadFailed) {
+        setCurrencyKnown(false);
+        setError(i18n.t('auth:setup.regional.errors.loadFailed'));
+      }
       setLoading(false);
     };
 
@@ -277,7 +282,8 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
       });
     }
 
-    if (orgId) {
+    // A guess must not replace what the organization has.
+    if (orgId && currencyKnown) {
       writes.push({
         run: () => changeOrganizationCurrency(orgId, currency),
         errorKey: 'auth:setup.regional.errors.saveOrganizationCurrencyFailed',
@@ -376,7 +382,10 @@ export default function RegionalSetupStep({ orgId, siteId, onNext, onBack }: Reg
           <select
             id="setup-currency"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
+            onChange={(e) => {
+              setCurrency(e.target.value);
+              setCurrencyKnown(true);
+            }}
             data-testid="setup-currency"
             className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
           >

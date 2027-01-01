@@ -345,6 +345,23 @@ describe('RegionalSetupStep: the currency of the first organization', () => {
     expect(onNext).not.toHaveBeenCalled();
   });
 
+  it.each([[false, 'EUR'], [true, 'GBP']])(
+    'when the company could not be read, USD on the screen is a guess: the organization changes only when the person chose (chosen: %s)',
+    async (chosen, expected) => {
+      orgCurrency = 'EUR';
+      const route = authMocks.fetchWithAuth.getMockImplementation()!;
+      authMocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === '/orgs/partners/me' && !init?.method ? jsonRes({}, false, 500) : route(url, init));
+      const onNext = vi.fn();
+      render(<RegionalSetupStep orgId="org-1" siteId="site-1" onNext={onNext} />);
+      const select = await screen.findByTestId('setup-currency');
+      if (chosen) fireEvent.change(select, { target: { value: 'GBP' } });
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+      await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+      expect(orgCurrency).toBe(expected);
+    },
+  );
+
   it('two presses of Save in a row save once', async () => {
     const onNext = vi.fn();
     render(<RegionalSetupStep orgId="org-1" siteId="site-1" onNext={onNext} />);

@@ -104,8 +104,10 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
   const companyTypedRef = useRef(false);
   const companyInputRef = useRef<HTMLInputElement>(null);
   const [companyMissing, setCompanyMissing] = useState(false);
-  /** The server answered 403 to the company's name: the next Save goes on without it. */
-  const [companyDenied, setCompanyDenied] = useState(false);
+  /** The name that was answered with 403: the next Save goes on without it, unless it is another one. */
+  const [deniedCompany, setDeniedCompany] = useState<string | null>(null);
+  /** Whether the error on the screen is that answer. */
+  const [errorIsDeniedCompany, setErrorIsDeniedCompany] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [siteName, setSiteName] = useState('');
 
@@ -122,7 +124,7 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
       const partnerRes = await fetchWithAuth('/partner/me', OWN_SCOPE);
       if (!partnerRes.ok) throw new Error(`partner/me answered ${partnerRes.status}`);
       partner = await partnerRes.json();
-      storedCompany = partner && partner.name !== PLACEHOLDER_COMPANY ? partner.name : '';
+      storedCompany = partner?.name && partner.name !== PLACEHOLDER_COMPANY ? partner.name : '';
       if (!companyTypedRef.current) setCompanyName(storedCompany);
     } catch (err) {
       console.warn('[OrganizationSetupStep] the partner could not be read', err);
@@ -191,7 +193,7 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
     if (savingRef.current) return;
     const typedCompany = companyName.trim();
     // Going on with an empty field would leave the placeholder on every document.
-    if (orgData.partner && !typedCompany && !companyDenied) {
+    if (orgData.partner && !typedCompany && deniedCompany === null) {
       setError(undefined);
       setCompanyMissing(true);
       companyInputRef.current?.focus();
@@ -199,17 +201,21 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
     }
     savingRef.current = true;
     setError(undefined);
+    setErrorIsDeniedCompany(false);
     setSaving(true);
 
     try {
       let written = false;
       let { organization, site } = orgData;
 
-      if (typedCompany && typedCompany !== orgData.partner?.name && !companyDenied) {
+      if (typedCompany && typedCompany !== orgData.partner?.name && typedCompany !== deniedCompany) {
         try {
           await renameRecord('/orgs/partners/me', typedCompany, t('setup.organization.errors.updateCompanyFailed'));
         } catch (err) {
-          if (err instanceof RefusedError && err.status === 403) setCompanyDenied(true);
+          if (err instanceof RefusedError && err.status === 403) {
+            setDeniedCompany(typedCompany);
+            setErrorIsDeniedCompany(true);
+          }
           throw err;
         }
         // Kept, so that a later part that fails does not write it a second time.
@@ -288,11 +294,10 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
               setCompanyName(e.target.value);
               setCompanyMissing(false);
             }}
-            disabled={companyDenied}
             aria-invalid={companyMissing || undefined}
             aria-describedby={companyMissing ? 'setup-company-missing setup-company-hint' : 'setup-company-hint'}
             placeholder={t('setup.organization.companyPlaceholder')}
-            className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary disabled:opacity-50"
+            className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
           {companyMissing && (
             <p id="setup-company-missing" role="alert" className="text-xs text-destructive">
@@ -343,7 +348,7 @@ export default function OrganizationSetupStep({ orgId, siteId, onNext }: Organiz
         {error && (
           <div role="alert" className="space-y-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             <p>{error}</p>
-            {companyDenied && <p>{t('setup.organization.errors.companyDenied')}</p>}
+            {errorIsDeniedCompany && <p>{t('setup.organization.errors.companyDenied')}</p>}
           </div>
         )}
 

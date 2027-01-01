@@ -277,6 +277,32 @@ describe('OrganizationSetupStep: your company', () => {
     expect(sent('/orgs/partners/me')).toHaveLength(1);
   });
 
+  it('after a denied company, a later error of another part does not speak of the company', async () => {
+    replies['PATCH /orgs/partners/me'] = [{ status: 403, body: { error: 'MFA required', code: 'MFA_REQUIRED' } }];
+    replies['PATCH /orgs/sites/site-1'] = [{ status: 400, body: { error: 'Site name taken' } }];
+    render(<OrganizationSetupStep onNext={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    fireEvent.change(screen.getByLabelText(/site name/i), { target: { value: 'HQ' } });
+    await submit();
+    expect(await screen.findByText('MFA required')).toBeInTheDocument();
+    await submit();
+    expect(await screen.findByText('Site name taken')).toBeInTheDocument();
+    expect(screen.queryByText(/go on without/i)).toBeNull();
+  });
+
+  it('a denied company can be tried again with another name', async () => {
+    replies['PATCH /orgs/partners/me'] = [{ status: 403, body: { error: 'Denied' } }, { body: {} }];
+    const onNext = vi.fn();
+    render(<OrganizationSetupStep onNext={onNext} />);
+    fireEvent.change(await screen.findByLabelText(COMPANY), { target: { value: 'Example MSP' } });
+    await submit();
+    await screen.findByText('Denied');
+    fireEvent.change(screen.getByLabelText(COMPANY), { target: { value: 'Example IT' } });
+    await submit();
+    await waitFor(() => expect(onNext).toHaveBeenCalled(), { timeout: 2000 });
+    expect(sent('/orgs/partners/me')).toEqual([{ name: 'Example MSP' }, { name: 'Example IT' }]);
+  });
+
   it('when the company could not be read, an empty field is no reason to stop and a typed name is written', async () => {
     replies['GET /partner/me'] = [{ status: 500 }];
     const onNext = vi.fn();
