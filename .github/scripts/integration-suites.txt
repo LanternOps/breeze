@@ -516,6 +516,8 @@ suite software sources apps/api/src/services/fleetDeployment*
 # import evidence: owned by another suite and imported by a test here
 suite software sources apps/api/src/services/aiToolsCompliance.ts
 suite software sources apps/api/src/services/aiToolsPolicyPrereqs.ts
+# softwareSideBySide.integration.test.ts runs the tool (its deny asks for the same rights as the page)
+suite software sources apps/api/src/services/aiToolsSoftwareInventory.ts
 suite software sources apps/api/src/routes/agentWs.ts
 # softwareRemovalHeldAutomatic.integration.test.ts reads the drawer's list through it
 suite software sources apps/api/src/routes/devices.ts
