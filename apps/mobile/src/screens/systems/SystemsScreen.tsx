@@ -22,7 +22,7 @@ import { haptic } from '../../lib/motion';
 import { track } from '../../lib/analytics';
 import { reportInternalError } from '../../lib/errorReporting';
 
-import { nothingToShow } from './components/alertRowCopy';
+import { emptyIssuesText, nothingToShow } from './components/alertRowCopy';
 import { AlertActionSheet } from './components/AlertActionSheet';
 import {
   beginAck,
@@ -650,10 +650,11 @@ export function SystemsScreen() {
     && !showActiveIssues
     && !showActiveSkeleton;
   const nothingCopy = nothingToShow(filterOrgName, lowerAlertsOpen);
-  // The same for an empty section on a page that has others: without it, a
-  // fleet with low alerts only reads as one without alerts.
+  // An empty section on a page that has others says what it leaves out: without
+  // it, a fleet with low alerts only reads as one without alerts. It tests the
+  // loaded list, not the visible rows, which a swipe hides before it is sent.
   const showLeftOut =
-    lowerAlertsOpen && !error && !showActiveIssues && !showActiveSkeleton && !showNothingState;
+    !loading && !error && activeIssues.length === 0 && !showActiveIssues && !showNothingState;
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg0 }}>
@@ -854,7 +855,7 @@ export function SystemsScreen() {
           <>
             <SectionHeader label="ACTIVE ISSUES" />
             <Text style={[type.meta, { color: theme.textMd, paddingHorizontal: spacing[6] }]}>
-              {`${nothingCopy.title}. ${nothingCopy.detail}`}
+              {emptyIssuesText(lowerAlertsOpen)}
             </Text>
           </>
         ) : null}

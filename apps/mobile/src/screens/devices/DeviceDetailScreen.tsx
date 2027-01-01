@@ -204,12 +204,11 @@ export function DeviceDetailScreen({ route }: Props) {
   // server's own copy lands. Its id is what the page is about.
   const { device: row } = route.params;
   const { record, reading, failure, refresh } = useFreshRecord(row.id, getDevice, 'device-detail');
-  // Both are keyed to the device, so that a reused screen never shows the
+  // All three are keyed to the device, so that a reused screen never shows the
   // numbers of the device before.
   const [counts, setCounts] = useState<Pick<Device, 'id' | 'openAlertCount' | 'openTicketCount'> | null>(null);
   const [metricsRead, setMetricsRead] = useState<{ id: string; metrics: Device['metrics'] } | null>(null);
-  const [loadingMetrics, setLoadingMetrics] = useState(true);
-  const [metricsError, setMetricsError] = useState<string | null>(null);
+  const [metricsState, setMetricsState] = useState({ id: row.id, loading: true, failed: false });
   const [actionLoading, setActionLoading] = useState<PageAction | null>(null);
   // From the question to the answer of the server. A ref, because a second tap
   // can land before the state above is drawn.
@@ -217,6 +216,9 @@ export function DeviceDetailScreen({ route }: Props) {
 
   const device = mergeDevice(mergeDevice(row, record), counts?.id === row.id ? counts : null);
   const metrics = metricsRead?.id === row.id ? metricsRead.metrics : device.metrics;
+  const ownMetricsState = metricsState.id === row.id;
+  const loadingMetrics = !ownMetricsState || metricsState.loading;
+  const metricsError = ownMetricsState && metricsState.failed;
   const phase: ReadPhase = record ? 'read' : failure ? 'failed' : 'reading';
   const problem = deviceReadFailure(failure);
   const actions = problem?.gone
@@ -232,7 +234,16 @@ export function DeviceDetailScreen({ route }: Props) {
     let current = true;
     getDeviceOpenCounts(record)
       .then((read) => {
-        if (current) setCounts({ id: record.id, ...read });
+        if (!current) return;
+        // A count the server could not give this time keeps its last value.
+        setCounts((known) => {
+          const before = known?.id === record.id ? known : null;
+          return {
+            id: record.id,
+            openAlertCount: read.openAlertCount ?? before?.openAlertCount,
+            openTicketCount: read.openTicketCount ?? before?.openTicketCount,
+          };
+        });
       })
       // What was known stays on the page.
       .catch((err: unknown) => reportInternalError(err, 'device-open-counts'));
@@ -245,20 +256,18 @@ export function DeviceDetailScreen({ route }: Props) {
     // After each read of the device, whether it succeeded or not.
     if (!record && !failure) return;
     let current = true;
-    setLoadingMetrics(true);
-    setMetricsError(null);
+    setMetricsState({ id: row.id, loading: true, failed: false });
     getDeviceMetrics(row.id)
       .then((data) => {
-        if (current) setMetricsRead({ id: row.id, metrics: data });
+        if (!current) return;
+        setMetricsRead({ id: row.id, metrics: data });
+        setMetricsState({ id: row.id, loading: false, failed: false });
       })
       .catch((err: unknown) => {
         // The raw message is internal (function name + HTTP status) — report it
-        // to Sentry and keep only a static string in UI state (issue #3141).
+        // to Sentry and keep only the fact in UI state (issue #3141).
         reportInternalError(err, 'device-metrics');
-        if (current) setMetricsError('Could not load metrics.');
-      })
-      .finally(() => {
-        if (current) setLoadingMetrics(false);
+        if (current) setMetricsState({ id: row.id, loading: false, failed: true });
       });
     return () => {
       current = false;

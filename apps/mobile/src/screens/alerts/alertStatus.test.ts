@@ -47,6 +47,10 @@ describe('mergeAlert', () => {
     });
   });
 
+  it('keeps the category, which only the inbox sends', () => {
+    expect(mergeAlert(alert({ category: 'Disk' }), alert()).category).toBe('Disk');
+  });
+
   it('never mixes two alerts or two devices', () => {
     const row = alert();
     expect(mergeAlert(row, alert({ id: 'a2', status: 'resolved' }))).toBe(row);
@@ -63,12 +67,27 @@ describe('applyAnswer', () => {
   });
 });
 
+describe('applyAnswer and the people', () => {
+  it('does not put the name of one person behind the action of another', () => {
+    const before = alert({ acknowledgedBy: 'u2', acknowledgedByName: 'Tech Two' });
+    const mine = applyAnswer(before, alert({ status: 'acknowledged', acknowledgedBy: 'u1' }));
+    expect(mine.acknowledgedByName).toBeUndefined();
+    const resolved = applyAnswer(before, alert({ status: 'resolved', acknowledgedBy: 'u2' }));
+    expect(resolved.acknowledgedByName).toBe('Tech Two');
+  });
+});
+
 describe('actionRefused', () => {
   it('says who was faster', () => {
     const now = alert({ status: 'acknowledged', acknowledged: true, acknowledgedBy: 'u2', acknowledgedByName: 'Tech Two' });
     expect(actionRefused('acknowledge', now, 'Alert is already acknowledged', 'u1')).toEqual({
       title: 'Already acknowledged', message: 'Tech Two has acknowledged this alert.', settled: true,
     });
+  });
+
+  it('names who dismissed it', () => {
+    const now = alert({ status: 'dismissed', dismissedBy: 'u2', dismissedByName: 'Tech Two' });
+    expect(actionRefused('resolve', now, 'x', 'u1').message).toBe('Tech Two has dismissed this alert.');
   });
 
   it('says only that it is handled where the answer has no name', () => {

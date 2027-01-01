@@ -15,7 +15,7 @@ export interface FreshRecordSnapshot<T> {
   /** Null until the first read of this id lands. */
   record: T | null;
   reading: boolean;
-  /** The reason of the last read, where it failed. Cleared by the next one. */
+  /** The reason of the last read, where it failed. Cleared by the next one that succeeds. */
   failure: unknown | null;
 }
 

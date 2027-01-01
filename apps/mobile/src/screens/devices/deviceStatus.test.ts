@@ -64,6 +64,16 @@ describe('the question before a device goes down', () => {
     expect(deviceActionQuestion('reboot', { name: 'X', status: 'quarantined' }).message).toContain('only after somebody approves the device');
   });
 
+  it('says the same of a shutdown, and of every status but online', () => {
+    for (const status of ['maintenance', 'updating', 'pending'] as const) {
+      for (const action of ['reboot', 'shutdown'] as const) {
+        expect(deviceActionQuestion(action, { name: 'X', status }).message).toContain('is queued and runs at its next check-in');
+        expect(deviceActionSent(action, { name: 'X', status }).message).toContain('queued for X');
+      }
+    }
+    expect(deviceActionQuestion('shutdown', { name: 'X', status: 'online' }).message).not.toContain('queued');
+  });
+
   it('names the device in the result', () => {
     expect(deviceActionSent('shutdown', { name: 'Front desk', status: 'online' }).message).toBe('Shut down command sent to Front desk.');
     expect(deviceActionSent('reboot', { name: 'Front desk', status: 'maintenance' }).message).toBe('Reboot queued for Front desk.');

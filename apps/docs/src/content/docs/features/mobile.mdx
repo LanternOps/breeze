@@ -97,14 +97,14 @@ Alerts are listed on the **Systems** tab, under **Active Issues** and **Recent (
 
 VoiceOver and TalkBack read all of this as one sentence. The rows come from `GET /alerts/inbox`, which also accepts a `status` query parameter (`active`, `acknowledged`, `resolved`, `suppressed`).
 
-The alert detail screen reads the alert from the server each time you open it or return to it, so its status, dates and buttons are current. If a colleague has handled the alert, the screen shows who did it and when. Tap the device to open its detail screen.
+The alert detail screen reads the alert from the server each time you open it or return to it, so its status, dates and buttons are current. If a colleague has acknowledged, resolved or dismissed the alert, the screen shows who did it and when. Tap the device to open its detail screen.
 
 From the alert detail screen, technicians can:
 
 - **Acknowledge** an active alert with a single tap (`POST /alerts/:id/acknowledge`).
 - **Resolve** an active, acknowledged or suppressed alert, with an optional resolution note (`POST /alerts/:id/resolve`). The app asks first, because a resolved alert can't be opened again.
 
-If a colleague was faster, the app says so and names them instead of reporting an error.
+If a colleague was faster, the app says so instead of reporting an error, with their name where the server has it.
 
 Both actions publish events (`alert.acknowledged`, `alert.resolved`) through the event bus and write audit log entries. Resolving a monitor alert applies its configured cooldown period. Historical alerts from retired policy rules can still be resolved; they no longer set a policy-rule cooldown.
 
@@ -181,10 +181,10 @@ The device detail screen exposes quick-action buttons that dispatch commands to 
 |--------|-------------|-------------|
 | `reboot` | Sends a reboot command to the device agent, after a confirmation | Not for offline devices |
 | `shutdown` | Sends a shutdown command to the device agent, after a confirmation | Not for offline, quarantined or pending devices |
-| `wake` | Sends a Wake-on-LAN packet via an online peer agent on the target's LAN | Offline devices only; requires another online agent at the same site and subnet |
+| `wake` | Sends a Wake-on-LAN packet via an online peer agent on the target's LAN | Devices that are not online; requires another online agent at the same site and subnet |
 | `run_script` | Executes a script on the device | Online devices only; requires `scriptId` |
 
-**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. **Wake** is sent without a question.
+**Reboot** and **Shut down** ask before anything is sent. The question and the result both name the device. If the device is not online, for example in maintenance, the command is queued and the question says so. **Wake** is sent without a question.
 
 Actions are submitted via the mobile actions endpoint `POST /mobile/devices/:id/actions`, which supports `reboot`, `wake`, and `run_script`. For `run_script`, the API validates that the script exists, the user has organization access to it, and the script's supported OS types include the target device's OS. A `scriptExecution` record is created with `triggerType: 'manual'` and the script content, language, timeout, and `runAs` settings are included in the command payload.
 
@@ -706,7 +706,7 @@ One of the fleet queries behind the Systems tab failed while the others succeede
 
 ### Device actions fail
 
-- The `reboot` and `run_script` actions require the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while its status is not known.
+- The `run_script` action requires the target device to be online. The **Reboot** and **Shut down** buttons are disabled when the device is offline, and while its status is not known.
 - If a restart is already waiting for the device, the app shows the server's message and sends nothing new.
 - For `run_script`, the script must be compatible with the target device's OS type. The API validates `script.osTypes` against `device.osType` and returns a 400 error if they do not match.
 - Decommissioned devices cannot receive actions. The API returns `"Device is decommissioned"` with status 400.

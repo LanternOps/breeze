@@ -426,6 +426,13 @@ export function AlertDetailScreen({ route }: Props) {
           {...text}
         />
       ) : null}
+      {alert.dismissedAt ? (
+        <DetailRow
+          label="DISMISSED"
+          value={handledValue(alert.dismissedByName, formatTimestamp(alert.dismissedAt))}
+          {...text}
+        />
+      ) : null}
       {alert.resolutionNote ? (
         <DetailRow label="RESOLUTION NOTE" value={alert.resolutionNote} {...text} />
       ) : null}

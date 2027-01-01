@@ -110,6 +110,9 @@ export interface Alert {
   resolvedAt?: string;
   resolvedBy?: string;
   resolvedByName?: string;
+  dismissedAt?: string;
+  dismissedBy?: string;
+  dismissedByName?: string;
   resolutionNote?: string;
   createdAt: string;
   updatedAt: string;
@@ -331,6 +334,9 @@ type MobileAlertRecord = {
   resolvedAt?: string | null;
   resolvedBy?: string | null;
   resolvedByName?: string | null;
+  dismissedAt?: string | null;
+  dismissedBy?: string | null;
+  dismissedByName?: string | null;
   resolutionNote?: string | null;
   type?: string;
   /**
@@ -720,6 +726,9 @@ function mapAlert(alert: MobileAlertRecord): Alert {
     resolvedAt: alert.resolvedAt || undefined,
     resolvedBy: alert.resolvedBy || undefined,
     resolvedByName: alert.resolvedByName || undefined,
+    dismissedAt: alert.dismissedAt || undefined,
+    dismissedBy: alert.dismissedBy || undefined,
+    dismissedByName: alert.dismissedByName || undefined,
     resolutionNote: alert.resolutionNote?.trim() || undefined,
     createdAt,
     updatedAt: alert.resolvedAt || alert.acknowledgedAt || createdAt,

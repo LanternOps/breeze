@@ -98,6 +98,11 @@ describe('the alert page follows the server', () => {
     expect(button(tree, 'Resolve')).toBeUndefined();
   });
 
+  it('says who dismissed it', () => {
+    h.record.record = alert({ status: 'dismissed', dismissedAt: '2026-08-18T01:00:00Z', dismissedByName: 'Tech Two' });
+    expect(words(draw(alert()))).toMatch(/DISMISSED\n[\s\S]*Tech Two/);
+  });
+
   it('offers Resolve on an acknowledged alert, and nothing while the status is not known', () => {
     const acknowledged = draw(alert({ status: 'acknowledged', acknowledged: true }));
     expect(button(acknowledged, 'Acknowledge')).toBeUndefined();

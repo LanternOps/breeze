@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Alert } from '../../../services/api';
-import { alertRowLabel, alertRowMeta, isHandled, nothingToShow } from './alertRowCopy';
+import { alertRowLabel, alertRowMeta, emptyIssuesText, isHandled, nothingToShow } from './alertRowCopy';
 
 const alert = (over: Partial<Alert> = {}): Alert => ({
   id: 'a1', title: 'Disk full', message: '', severity: 'high', type: 'alert', status: 'active',
@@ -29,6 +29,13 @@ describe('alert rows', () => {
     expect(alertRowLabel(alert({ severity: 'critical' }), '5m ago')).toBe(
       'Disk full, severity Critical, Example Org, Front desk, Active, 5m ago'
     );
+  });
+});
+
+describe('emptyIssuesText', () => {
+  it('always says what the section leaves out, and that some are open where they are', () => {
+    expect(emptyIssuesText(false)).toBe('No active critical, high or medium alerts. Low and info alerts are not listed here.');
+    expect(emptyIssuesText(true)).toContain('open alerts of a lower severity');
   });
 });
 

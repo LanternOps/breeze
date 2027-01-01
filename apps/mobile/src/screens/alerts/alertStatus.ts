@@ -43,8 +43,9 @@ export function canResolve(status: AlertStatus | null): boolean {
 }
 
 /**
- * The alert to show: the server's copy once there is one. A name that only the
- * list knew is kept; a state never is.
+ * The alert to show: the server's copy once there is one. A name or category
+ * that only the list knew is kept (the single read sends no category); a state
+ * never is.
  */
 export function mergeAlert(row: Alert, record: Alert | null): Alert {
   if (!record || record.id !== row.id) return row;
@@ -52,12 +53,14 @@ export function mergeAlert(row: Alert, record: Alert | null): Alert {
     ...record,
     deviceName: record.deviceName ?? (record.deviceId === row.deviceId ? row.deviceName : undefined),
     organizationName: record.organizationName ?? row.organizationName,
+    category: record.category ?? row.category,
   };
 }
 
 /**
  * An action's own answer on top of what the page shows. That answer is the bare
- * alert, without the names of device, organization or people.
+ * alert, without the names of device, organization or people; a person's name
+ * is kept only while it is still that person's action.
  */
 export function applyAnswer(shown: Alert, answer: Alert): Alert {
   return {
@@ -66,12 +69,28 @@ export function applyAnswer(shown: Alert, answer: Alert): Alert {
     acknowledged: answer.acknowledged,
     acknowledgedAt: answer.acknowledgedAt,
     acknowledgedBy: answer.acknowledgedBy,
+    acknowledgedByName: answer.acknowledgedBy === shown.acknowledgedBy ? shown.acknowledgedByName : undefined,
     resolvedAt: answer.resolvedAt,
     resolvedBy: answer.resolvedBy,
+    resolvedByName: answer.resolvedBy === shown.resolvedBy ? shown.resolvedByName : undefined,
     resolutionNote: answer.resolutionNote,
     updatedAt: answer.updatedAt,
     metadata: { ...shown.metadata, status: answer.status },
   };
+}
+
+/** Who brought the alert into its status. The server names nobody for the rest. */
+function handlerOf(alert: Alert, status: AlertStatus): { id?: string; name?: string } {
+  switch (status) {
+    case 'acknowledged':
+      return { id: alert.acknowledgedBy, name: alert.acknowledgedByName };
+    case 'resolved':
+      return { id: alert.resolvedBy, name: alert.resolvedByName };
+    case 'dismissed':
+      return { id: alert.dismissedBy, name: alert.dismissedByName };
+    default:
+      return {};
+  }
 }
 
 export type AlertAction = 'acknowledge' | 'resolve';
@@ -110,11 +129,10 @@ export function actionRefused(
       settled: false,
     };
   }
-  const by = status === 'resolved' ? now.resolvedBy : status === 'acknowledged' ? now.acknowledgedBy : undefined;
+  const { id: by, name } = handlerOf(now, status);
   const wanted = action === 'acknowledge' ? 'acknowledged' : 'resolved';
   if (status === wanted && userId !== null && by === userId) return actionDone(action);
   const word = alertStatusWord(status).toLowerCase();
-  const name = status === 'resolved' ? now.resolvedByName : status === 'acknowledged' ? now.acknowledgedByName : undefined;
   return {
     title: `Already ${word}`,
     message: name ? `${name} has ${word} this alert.` : `This alert is already ${word}.`,

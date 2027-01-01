@@ -41,8 +41,15 @@ export function alertRowLabel(alert: Alert, time: string): string {
 
 const LEFT_OUT = 'Low and info alerts are not listed here.';
 
+/** The section's own sentence while it is empty on a page that has others. */
+export function emptyIssuesText(lowerOpen: boolean): string {
+  return lowerOpen
+    ? 'No active critical, high or medium alerts. There are open alerts of a lower severity; they are not listed here.'
+    : `No active critical, high or medium alerts. ${LEFT_OUT}`;
+}
+
 /**
- * The sentence of an empty issue list. The list holds critical, high and medium
+ * The sentences of a page with nothing on it. The list holds critical, high and medium
  * alerts, so with others open it must not say that everything is clear.
  */
 export function nothingToShow(

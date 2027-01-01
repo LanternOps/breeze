@@ -109,6 +109,8 @@ export function DeviceCard({ device }: Props) {
   return (
     <Pressable
       onPress={onPress}
+      // Without an id there is no device page to open.
+      disabled={!device.id}
       style={({ pressed }) => ({
         marginHorizontal: spacing[6],
         marginTop: spacing[3],

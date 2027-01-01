@@ -57,6 +57,12 @@ describe('the state of an alert', () => {
     });
   });
 
+  it('carries who dismissed it', async () => {
+    const dismissed = { dismissedAt: '2026-08-18T02:00:00Z', dismissedBy: 'u2', dismissedByName: 'Tech Two' };
+    answer(alertRow({ status: 'dismissed', ...dismissed }));
+    expect(await api.getAlert('a1')).toMatchObject(dismissed);
+  });
+
   it('keeps the severity word the web shows', async () => {
     answer(alertRow({ severity: 'info' }));
     expect((await api.getAlert('a1')).severity).toBe('info');

@@ -10,14 +10,18 @@ export interface ActionQuestion {
 
 /**
  * The question before a device goes down, in the web's words
- * (`deviceActions.confirm` in its devices.json). In maintenance and in
- * quarantine the server only queues the reboot, and the question says so.
+ * (`deviceActions.confirm` in its devices.json). In every status but online
+ * the server only queues the command, and the question says so.
  */
 export function deviceActionQuestion(action: 'reboot' | 'shutdown', { name, status }: Target): ActionQuestion {
+  const waits = (what: string) =>
+    status === 'online'
+      ? ''
+      : ` The device is ${status === 'maintenance' ? 'in maintenance' : 'not online'}: the ${what} is queued and runs at its next check-in.`;
   if (action === 'shutdown') {
     return {
       title: 'Shut down device',
-      message: `Are you sure you want to shut down ${name}? The device will go offline and will need to be manually powered on again.`,
+      message: `Are you sure you want to shut down ${name}? The device will go offline and will need to be manually powered on again.${waits('shutdown')}`,
       confirm: 'Shut down',
     };
   }
@@ -28,13 +32,9 @@ export function deviceActionQuestion(action: 'reboot' | 'shutdown', { name, stat
       confirm: 'Reboot when online',
     };
   }
-  const message = `Are you sure you want to reboot ${name}? This will temporarily disconnect the device and any active sessions.`;
   return {
     title: 'Reboot Device',
-    message:
-      status === 'maintenance'
-        ? `${message} The device is in maintenance: the reboot is queued and runs at its next check-in.`
-        : message,
+    message: `Are you sure you want to reboot ${name}? This will temporarily disconnect the device and any active sessions.${waits('reboot')}`,
     confirm: 'Reboot',
   };
 }
@@ -45,7 +45,7 @@ export function deviceActionSent(
   { name, status }: Target
 ): { title: string; message: string } {
   const what = action === 'reboot' ? 'Reboot' : 'Shut down';
-  return status === 'maintenance' || status === 'quarantined'
+  return status !== 'online'
     ? { title: `${what} queued`, message: `${what} queued for ${name}.` }
     : { title: `${what} sent`, message: `${what} command sent to ${name}.` };
 }
