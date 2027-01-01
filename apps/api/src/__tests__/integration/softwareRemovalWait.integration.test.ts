@@ -322,7 +322,7 @@ describe('the time a policy is in force on a device', () => {
     await pass(policyId);
     await getTestDb().update(softwareComplianceStatus).set({ inForceSince: null }).where(eq(softwareComplianceStatus.policyId, policyId));
     // The migration again, on a database that has it.
-    await getTestDb().execute(sql.raw(readFileSync(new URL('../../../migrations/2027-03-05-160000-software-compliance-in-force.sql', import.meta.url), 'utf8')));
+    await getTestDb().execute(sql.raw(readFileSync(new URL('../../../migrations/2027-03-05-171000-software-compliance-in-force.sql', import.meta.url), 'utf8')));
     await pass(policyId);
     expect(await rowOf(policyId)).toMatchObject({ inForceSince: null, outOfForceAt: null });
     await age(policyId, GRACE + 1);
