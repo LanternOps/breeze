@@ -53,6 +53,15 @@ describe('NetworkAssetTable (#6641)', () => {
     expect(r.textContent).toContain('MDT');
   });
 
+  it('names the columns without technician words, in the table and on a phone card', () => {
+    render(<NetworkAssetTable initial={ok([row()])} timezone="UTC" />);
+    const table = screen.getByTestId('portal-network-asset-table').textContent ?? '';
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent).slice(0, 3))
+      .toEqual(['Name', 'IP address', 'Hardware address']);
+    expect(table.split('Hardware address')).toHaveLength(3);
+    expect(table).not.toMatch(/MAC address|Hostname/);
+  });
+
   it('renders an unverified (null) state as Unknown, never Offline', () => {
     render(<NetworkAssetTable initial={ok([row({ onlineState: null })])} timezone="UTC" />);
     const status = screen.getByTestId('portal-network-asset-status-a1');

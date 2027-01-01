@@ -81,11 +81,11 @@ export function NetworkOverview({ overview }: { overview: NetworkOverviewDto }) 
           <Figure value={overview.offlineAssets} />
         </LedgerRow>
 
-        <LedgerRow testId="portal-network-overview-snmp-polling" label="SNMP devices polling">
+        <LedgerRow testId="portal-network-overview-snmp-polling" label="Devices sending readings">
           <Figure value={overview.snmpDevicesPolling} />
         </LedgerRow>
 
-        <LedgerRow testId="portal-network-overview-monitors-down" label="Monitors down">
+        <LedgerRow testId="portal-network-overview-monitors-down" label="Checks failing now">
           <Figure value={overview.monitorsDown} />
         </LedgerRow>
       </dl>

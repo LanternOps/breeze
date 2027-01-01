@@ -287,9 +287,9 @@ export function NetworkAssetTable({
           <table className="block w-full sm:table sm:min-w-[72rem]" data-testid="portal-network-asset-table">
             <thead className="hidden border-b border-border sm:table-header-group">
               <tr>
-                <th scope="col" className={cn(TH, 'text-left')}>Hostname</th>
+                <th scope="col" className={cn(TH, 'text-left')}>Name</th>
                 <th scope="col" className={cn(TH, 'text-left')}>IP address</th>
-                <th scope="col" className={cn(TH, 'text-left')}>MAC address</th>
+                <th scope="col" className={cn(TH, 'text-left')}>Hardware address</th>
                 <th scope="col" className={cn(TH, 'text-left')}>Type</th>
                 <th scope="col" className={cn(TH, 'text-left')}>Status</th>
                 <th scope="col" className={cn(TH, 'text-left')}>Make / model</th>
@@ -312,7 +312,7 @@ export function NetworkAssetTable({
                     {a.ipAddress ?? '—'}
                   </td>
                   <td className={cn(CELL, 'order-4 text-sm text-foreground')}>
-                    <span className={PHONE_LABEL}>MAC address</span>
+                    <span className={PHONE_LABEL}>Hardware address</span>
                     {a.macAddress ?? '—'}
                   </td>
                   <td className={cn(CELL, 'order-5 text-sm text-foreground')}>
