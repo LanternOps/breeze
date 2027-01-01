@@ -70,6 +70,16 @@ describe('ConsentForm', () => {
     expect(screen.queryByLabelText(/Connect to which tenant/)).toBeNull();
   });
 
+  it('leads to the connected apps of the account, in a new tab so that the request stays open', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
+    render(<ConsentForm uid="uid-1" />);
+    const link = await screen.findByRole('link', { name: 'Account → Connected apps' });
+    expect(link).toHaveAttribute('href', '/account/connected-apps');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link.closest('p')).toHaveTextContent('You can revoke this access anytime from Account → Connected apps.');
+  });
+
   it('shows the client_id as a subtitle when client_name differs', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
     render(<ConsentForm uid="uid-1" />);

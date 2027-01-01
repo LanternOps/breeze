@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import PasswordInput from './PasswordInput';
 import PasswordStrength from './PasswordStrength';
+import { meetsPasswordRule } from '@/lib/passwordRule';
 import { formatCents, type SignupOffer } from '../../lib/signupOffer';
 
 type PartnerRegisterFormValues = {
@@ -49,8 +50,8 @@ export default function PartnerRegisterForm({
           companyName: z.string().min(2, t('validation.companyNameMin', { defaultValue: 'Company name must be at least 2 characters' })),
           name: z.string().min(2, t('validation.nameMin', { defaultValue: 'Name must be at least 2 characters' })),
           email: z.string().email(t('validation.email', { defaultValue: 'Enter a valid email address' })),
-          password: z.string().min(8, t('validation.passwordMin', { defaultValue: 'Password must be at least 8 characters' })),
-          confirmPassword: z.string().min(8, t('validation.confirmPassword', { defaultValue: 'Confirm your password' })),
+          password: z.string().refine(meetsPasswordRule, t('validation.passwordRule')),
+          confirmPassword: z.string().min(1, t('validation.confirmPassword', { defaultValue: 'Confirm your password' })),
           acceptTerms: z.boolean().refine(val => val === true, {
             message: t('validation.acceptTerms', { defaultValue: 'You must accept the terms of service' }),
           }),
@@ -224,7 +225,7 @@ export default function PartnerRegisterForm({
               }
             })}
           />
-          {errors.password && touchedFields.password && (
+          {errors.password && (
             <p id={passwordErrId} className="text-sm text-destructive">{errors.password.message}</p>
           )}
           <PasswordStrength password={passwordValue ?? ''} />
@@ -243,7 +244,7 @@ export default function PartnerRegisterForm({
             aria-describedby={errors.confirmPassword ? confirmErrId : undefined}
             {...register('confirmPassword')}
           />
-          {errors.confirmPassword && touchedFields.confirmPassword && (
+          {errors.confirmPassword && (
             <p id={confirmErrId} className="text-sm text-destructive">{errors.confirmPassword.message}</p>
           )}
         </div>

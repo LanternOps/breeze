@@ -767,6 +767,7 @@
       "description": "O envio de uma solicitação de exclusão notifica um administrador da sua organização. Sua conta será processada e removida em até 30 dias. Você pode cancelar antes disso.",
       "warningTitle": "Esta é uma solicitação, não uma exclusão imediata.",
       "warningDescription": "Após o envio, um administrador da sua organização será notificado por e-mail. Sua conta será processada em até 30 dias. Você pode entrar e cancelar antes disso.",
+      "noPassword": "Sua conta não tem senha porque você entra por login único, então esta página não pode confirmar a solicitação. Peça a um administrador que exclua sua conta.",
       "confirmPassword": "Confirme sua senha",
       "typePrefix": "Digite",
       "typeSuffix": "para confirmar",
@@ -2947,7 +2948,7 @@
         "deny": "Negar",
         "mfaNextStep": "Para aprovar, entre novamente com seu segundo fator ou configure um primeiro:",
         "mfaSetupAction": "Configurar um segundo fator",
-        "revokeHint": "Você pode revogar este acesso a qualquer momento em Configurações → Aplicativos conectados.",
+        "revokeHint": "Você pode revogar este acesso a qualquer momento em <appsLink>Conta → Aplicativos conectados</appsLink>.",
         "scopeIntro": "Isso permitirá que o aplicativo:",
         "scopes": {
           "mcpRead": "Leia os dados da sua frota (dispositivos, alertas, scripts, automações)",

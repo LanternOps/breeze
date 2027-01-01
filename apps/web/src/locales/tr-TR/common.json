@@ -767,6 +767,7 @@
       "description": "Bir silme isteği gönderdiğinizde kuruluşunuzdaki yöneticiye bilgi verilir. Hesabınız 30 gün içinde işleme koyulacak ve kaldırılacaktır. Bu tarihten önce istediğiniz zaman iptal edebilirsiniz.",
       "warningTitle": "Bu bir istektir, anında silme işlemi değildir.",
       "warningDescription": "Gönderildikten sonra kuruluşunuzdaki bir yönetici e-postayla bilgilendirilir. Hesabınız 30 gün içinde işleme alınacaktır. Bu tarihten önce istediğiniz zaman oturum açabilir ve iptal edebilirsiniz.",
+      "noPassword": "Çoklu oturum açma ile giriş yaptığınız için hesabınızın şifresi yok, bu nedenle bu sayfa isteği onaylayamaz. Hesabınızı silmesini bir yöneticiden isteyin.",
       "confirmPassword": "Şifrenizi doğrulayın",
       "typePrefix": "Tür\nOnaylamak için ",
       "typeSuffix": "",
@@ -2947,7 +2948,7 @@
         "deny": "Reddet",
         "mfaNextStep": "Onaylamak için ikinci faktörünüzle yeniden oturum açın veya önce bir tane ayarlayın:",
         "mfaSetupAction": "İkinci faktör ayarlayın",
-        "revokeHint": "Bu erişimi istediğiniz zaman Ayarlar → Bağlı uygulamalar'dan iptal edebilirsiniz.",
+        "revokeHint": "Bu erişimi istediğiniz zaman <appsLink>Hesap → Bağlı uygulamalar</appsLink> sayfasından iptal edebilirsiniz.",
         "scopeIntro": "Bu, uygulamanın şunları yapmasına olanak tanır:",
         "scopes": {
           "mcpRead": "Filo verilerinizi okuyun (cihazlar, uyarılar, komut dosyaları, otomasyonlar)",

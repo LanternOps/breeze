@@ -5,12 +5,9 @@ import { useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { meetsPasswordRule } from '@/lib/passwordRule';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { useUnsavedForm } from './unsavedForms';
-
-/** What the server asks of a password (`isPasswordStrong` in the API). */
-const meetsPasswordRule = (password: string) =>
-  password.length >= 8 && password.length <= 128 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password);
 
 const createChangePasswordSchema = (t: TFunction) => z
   .object({

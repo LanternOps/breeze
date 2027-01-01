@@ -2,7 +2,7 @@ import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const session = vi.hoisted(() => ({ granted: ['*:*'] as string[] }));
+const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], scope: 'partner', fullAccess: true }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
@@ -16,8 +16,9 @@ vi.mock('../../stores/auth', () => ({
             const [resource, action] = grant.split(':');
             return { resource, action };
           }),
+          canManagePartnerWide: session.fullAccess,
         },
-        tokens: null,
+        tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope, partnerId: 'p-1', orgId: 'o-1' }))}.s` },
       }),
     { getState: () => ({ tokens: null }) },
   ),
@@ -30,6 +31,8 @@ vi.mock('@/hooks/useOrgScope', () => {
 import RolesPage from './RolesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { tabFromHash } from '../organizations/record/orgRecordTabs';
+import { parseListHash } from '../shared/list/useListHashState';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -57,6 +60,8 @@ beforeEach(() => {
   window.location.hash = '';
   window.localStorage.clear();
   session.granted = ['*:*'];
+  session.scope = 'partner';
+  session.fullAccess = true;
   granted = { admin: [{ resource: '*', action: '*' }], desk: [{ resource: 'devices', action: 'read' }] };
   answerList = () => json({ data: ROLES });
   fetchMock.mockImplementation(async (url, init) => {
@@ -198,12 +203,40 @@ describe('RolesPage — the permissions of a role', () => {
 });
 
 describe('RolesPage — the users of a role', () => {
-  it('open from their number, each name leading to the user', async () => {
+  const openUsers = async (id: string, count: string) => {
     await openPage();
-    fireEvent.click(within(row('front')).getByRole('button', { name: '2 users' }));
-    expect(await screen.findByRole('link', { name: 'Kim' })).toHaveAttribute('href', '/settings/users#u');
+    fireEvent.click(within(row(id)).getByRole('button', { name: count }));
+    return screen.findByText('Kim');
+  };
+
+  it('open from their number, each name leading to the user', async () => {
+    ROLES[0] = { ...ROLES[0]!, userCount: 1 };
+    await openUsers('admin', '1 user');
+    expect(screen.getByRole('link', { name: 'Kim' })).toHaveAttribute('href', '/settings/users#u');
     expect(screen.getByText('Disabled')).toBeInTheDocument();
     expect(screen.queryByTestId('role-permissions')).toBeNull();
+  });
+
+  it("of an organization's role lead a partner to that person in the organization's own users", async () => {
+    await openUsers('front', '2 users');
+    const href = screen.getByRole('link', { name: 'Kim' }).getAttribute('href')!;
+    const [path, hash] = href.split('#');
+    expect(path).toBe('/organizations/o-1');
+    // As the record page and its list of users read it.
+    expect(tabFromHash(`#${hash}`)).toBe('users');
+    expect(parseListHash(`#${hash}`, { hashPrefix: 'users' }).search).toBe('kim@example.com');
+  });
+
+  it("of an organization's role lead a person of that organization to Users", async () => {
+    session.scope = 'organization';
+    await openUsers('front', '2 users');
+    expect(screen.getByRole('link', { name: 'Kim' })).toHaveAttribute('href', '/settings/users#u');
+  });
+
+  it("of an organization's role are plain text for a partner member without access to every organization", async () => {
+    session.fullAccess = false;
+    await openUsers('front', '2 users');
+    expect(screen.queryByRole('link', { name: 'Kim' })).toBeNull();
   });
 
   it('are plain text for someone who may not open the users', async () => {

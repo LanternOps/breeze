@@ -767,6 +767,7 @@
       "description": "Soumettre une demande de suppression informe un administrateur de votre organisation. Votre compte sera traité et supprimé dans les 30 jours. Vous pouvez annuler à tout moment avant cette date.",
       "warningTitle": "Ceci est une demande, pas une suppression immédiate.",
       "warningDescription": "Une fois soumis, un administrateur de votre organisation est informé par e-mail. Votre compte sera traité dans les 30 jours. Vous pouvez vous connecter et annuler à tout moment avant cette date.",
+      "noPassword": "Votre compte n’a pas de mot de passe, car vous vous connectez par authentification unique. Cette page ne peut donc pas confirmer la demande. Demandez à un administrateur de supprimer votre compte.",
       "confirmPassword": "Confirmez votre mot de passe",
       "typePrefix": "Type",
       "typeSuffix": "pour confirmer",
@@ -2947,7 +2948,7 @@
         "deny": "Refuser",
         "mfaNextStep": "Pour approuver, reconnectez-vous avec votre second facteur, ou configurez-en un d’abord :",
         "mfaSetupAction": "Configurer un second facteur",
-        "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis les paramètres → les applications connectées.",
+        "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis <appsLink>Compte → Applications connectées</appsLink>.",
         "scopeIntro": "Cela permettra à l’application de :",
         "scopes": {
           "mcpRead": "Lisez les données de votre flotte (appareils, alertes, scripts, automatisations)",

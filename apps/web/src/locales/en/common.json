@@ -767,6 +767,7 @@
       "description": "Submitting a deletion request notifies an administrator on your organization. Your account will be processed and removed within 30 days. You can cancel any time before then.",
       "warningTitle": "This is a request, not an immediate deletion.",
       "warningDescription": "Once submitted, an admin from your organization is notified by email. Your account will be processed within 30 days. You can sign in and cancel any time before then.",
+      "noPassword": "Your account has no password because you sign in through single sign-on, so this page cannot confirm the request. Ask an administrator to delete your account.",
       "confirmPassword": "Confirm your password",
       "typePrefix": "Type",
       "typeSuffix": "to confirm",
@@ -2947,7 +2948,7 @@
         "deny": "Deny",
         "mfaNextStep": "To approve, sign in again with your second factor, or set one up first:",
         "mfaSetupAction": "Set up a second factor",
-        "revokeHint": "You can revoke this access anytime from Settings → Connected apps.",
+        "revokeHint": "You can revoke this access anytime from <appsLink>Account → Connected apps</appsLink>.",
         "scopeIntro": "This will allow the app to:",
         "scopes": {
           "mcpRead": "Read your fleet data (devices, alerts, scripts, automations)",

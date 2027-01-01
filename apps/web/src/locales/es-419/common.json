@@ -767,6 +767,7 @@
       "description": "Al enviar una solicitud de eliminación, se notifica a un administrador de su organización. Su cuenta será procesada y eliminada dentro de los 30 días. Puede cancelar en cualquier momento antes de esa fecha.",
       "warningTitle": "Esta es una solicitud, no una eliminación inmediata.",
       "warningDescription": "Una vez enviada, se notificará por correo electrónico a una persona administradora de su organización. Su cuenta se procesará en un plazo de 30 días. Puede iniciar sesión y cancelar la solicitud antes de esa fecha.",
+      "noPassword": "Su cuenta no tiene contraseña porque usted inicia sesión mediante inicio de sesión único, por lo que esta página no puede confirmar la solicitud. Pida a un administrador que elimine su cuenta.",
       "confirmPassword": "Confirme su contraseña",
       "typePrefix": "Escriba",
       "typeSuffix": "para confirmar",
@@ -2947,7 +2948,7 @@
         "deny": "Denegar",
         "mfaNextStep": "Para aprobar, vuelva a iniciar sesión con su segundo factor o configure uno primero:",
         "mfaSetupAction": "Configurar un segundo factor",
-        "revokeHint": "Puede revocar este acceso en cualquier momento desde Configuración → Aplicaciones conectadas.",
+        "revokeHint": "Puede revocar este acceso en cualquier momento desde <appsLink>Cuenta → Aplicaciones conectadas</appsLink>.",
         "scopeIntro": "Esto permitirá que la aplicación:",
         "scopes": {
           "mcpRead": "Lea los datos de su flota (dispositivos, alertas, scripts, automatizaciones)",

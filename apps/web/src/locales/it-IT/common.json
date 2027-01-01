@@ -767,6 +767,7 @@
       "description": "L'invio di una richiesta di eliminazione invia una notifica a un amministratore della tua organizzazione. Il tuo account verrà elaborato e rimosso entro 30 giorni. Puoi annullare in qualsiasi momento prima di allora.",
       "warningTitle": "Questa è una richiesta, non una cancellazione immediata.",
       "warningDescription": "Una volta inviato, un amministratore della tua organizzazione riceverà una notifica via email. Il tuo account verrà elaborato entro 30 giorni. Puoi accedere e annullare in qualsiasi momento prima di allora.",
+      "noPassword": "Il tuo account non ha una password perché accedi tramite Single Sign-On, quindi questa pagina non può confermare la richiesta. Chiedi a un amministratore di eliminare il tuo account.",
       "confirmPassword": "Conferma la tua password",
       "typePrefix": "Digita",
       "typeSuffix": "per confermare",
@@ -2947,7 +2948,7 @@
         "deny": "Nega",
         "mfaNextStep": "Per approvare, accedi di nuovo con il secondo fattore oppure configurane prima uno:",
         "mfaSetupAction": "Configura un secondo fattore",
-        "revokeHint": "Puoi revocare questo accesso in qualsiasi momento da Impostazioni → App connesse.",
+        "revokeHint": "Puoi revocare questo accesso in qualsiasi momento da <appsLink>Account → App connesse</appsLink>.",
         "scopeIntro": "Ciò consentirà all'app di:",
         "scopes": {
           "mcpRead": "Leggere i dati della tua flotta (dispositivi, avvisi, script, automazioni)",

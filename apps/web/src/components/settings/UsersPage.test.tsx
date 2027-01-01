@@ -15,12 +15,16 @@ vi.mock('../shared/ResponsiveTable', async (orig) => ({
   ...(await orig<typeof import('../shared/ResponsiveTable')>()),
   ResponsiveTable: ({ table }: { table: ReactNode }) => table,
 }));
+const session = vi.hoisted(() => ({ claims: null as object | null }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: Object.assign((sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({ user: { id: 'me' } }) }),
+  useAuthStore: Object.assign((sel: (s: { user: { id: string; permissions: object[] } | null; tokens: { accessToken: string } | null }) => unknown) => sel({
+    user: { id: 'me', permissions: [{ resource: '*', action: '*' }] },
+    tokens: session.claims && { accessToken: `h.${btoa(JSON.stringify(session.claims))}.s` },
+  }), { getState: () => ({ user: { id: 'me' } }) }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }),
@@ -134,11 +138,29 @@ describe('UsersPage — session timeout pointer (#6111)', () => {
     seedUsersAndRoles();
   });
 
+  afterEach(() => {
+    session.claims = null;
+  });
+
   it('points at the Security tab where the idle timeout is configured', async () => {
+    session.claims = { scope: 'partner', partnerId: 'p-1' };
     render(<UsersPage />);
-    const link = await screen.findByTestId('users-session-timeout-pointer');
-    expect(link).toHaveTextContent('Session idle timeout is configured under Security');
+    const link = await screen.findByRole('link', { name: 'Session idle timeout is configured under Security' });
     expect(link).toHaveAttribute('href', '/settings/partner#security');
+  });
+
+  // The server gives an organization's settings to its partner only.
+  it('tells a person of one organization who sets it, without a link to a page they cannot open', async () => {
+    session.claims = { scope: 'organization', orgId: 'o-1' };
+    render(<UsersPage />);
+    expect(await screen.findByText(/Your partner sets the session idle timeout\./)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /idle timeout/ })).toBeNull();
+  });
+
+  it('says neither before it knows who is signed in', async () => {
+    render(<UsersPage />);
+    await screen.findByText('Trevor');
+    expect(screen.queryByText(/idle timeout/)).toBeNull();
   });
 });
 

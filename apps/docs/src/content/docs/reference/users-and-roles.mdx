@@ -448,7 +448,7 @@ Guardrails:
 
 ### Reset Password
 
-`POST /auth/reset-password` accepts the reset `token` and a new `password` (minimum 8 characters, strength-checked). On success, all existing sessions and tokens are invalidated.
+`POST /auth/reset-password` accepts the reset `token` and a new `password` (8 to 128 characters, with a lowercase letter, an uppercase letter and a digit). On success, all existing sessions and tokens are invalidated.
 
 ### Change Password
 

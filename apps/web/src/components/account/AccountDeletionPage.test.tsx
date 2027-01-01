@@ -2,11 +2,12 @@ import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const session = vi.hoisted(() => ({ hasPassword: undefined as boolean | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { name: 'Test User', email: 'user@example.com' } }),
+  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { name: 'Test User', email: 'user@example.com', hasPassword: session.hasPassword } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -32,7 +33,10 @@ async function fillAndSubmit() {
   fireEvent.click(screen.getByRole('button', { name: 'Request account deletion' }));
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  session.hasPassword = undefined;
+});
 afterEach(() => applyLocale('en'));
 
 describe('AccountDeletionPage', () => {
@@ -170,5 +174,36 @@ describe('AccountDeletionPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Conflict');
     expect(screen.getByText('Deletion request received')).toBeInTheDocument();
     expect(screen.queryByLabelText('Confirm your password')).toBeNull();
+  });
+});
+
+describe('AccountDeletionPage for an account without a password', () => {
+  const WHOM = 'Your account has no password because you sign in through single sign-on, so this page cannot confirm the request. Ask an administrator to delete your account.';
+
+  it('says whom to ask in place of a form that asks for a password', async () => {
+    session.hasPassword = false;
+    serve(null);
+    render(<AccountDeletionPage />);
+    expect(await screen.findByText(WHOM)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Confirm your password')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request account deletion' })).toBeNull();
+    // Nothing on the page speaks of a request that cannot be made here.
+    expect(screen.queryByText(/Submitting a deletion request/)).toBeNull();
+  });
+
+  it('still shows a request that is waiting, and lets the person cancel it', async () => {
+    session.hasPassword = false;
+    serve(request);
+    render(<AccountDeletionPage />);
+    expect(await screen.findByRole('button', { name: 'Cancel deletion request' })).toBeInTheDocument();
+    expect(screen.queryByText(WHOM)).toBeNull();
+  });
+
+  it.each([true, undefined])('keeps the form while hasPassword is %s', async (hasPassword) => {
+    session.hasPassword = hasPassword;
+    serve(null);
+    render(<AccountDeletionPage />);
+    expect(await screen.findByLabelText('Confirm your password')).toBeInTheDocument();
+    expect(screen.queryByText(WHOM)).toBeNull();
   });
 });

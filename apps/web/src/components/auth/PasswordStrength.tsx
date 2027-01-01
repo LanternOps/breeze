@@ -1,21 +1,9 @@
 import { useTranslation } from 'react-i18next';
+import { PASSWORD_RULES, meetsPasswordRule } from '@/lib/passwordRule';
 
 interface PasswordStrengthProps {
   password: string;
 }
-
-interface Rule {
-  key: string;
-  label: string;
-  test: (pw: string) => boolean;
-}
-
-const RULES: Rule[] = [
-  { key: 'minLength', label: 'At least 8 characters', test: (pw) => pw.length >= 8 },
-  { key: 'letter', label: 'Contains a letter', test: (pw) => /[A-Za-z]/.test(pw) },
-  { key: 'number', label: 'Contains a number', test: (pw) => /\d/.test(pw) },
-  { key: 'symbol', label: 'Contains a symbol', test: (pw) => /[^A-Za-z0-9]/.test(pw) },
-];
 
 const LEVEL_COLORS = [
   'bg-muted',
@@ -27,10 +15,9 @@ const LEVEL_COLORS = [
 
 function strengthScore(password: string): number {
   if (password.length === 0) return 0;
-  if (password.length < 8) return 1;
-  let score = 1;
-  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score++;
-  if (/\d/.test(password)) score++;
+  // A password that the server refuses is never better than weak.
+  if (!meetsPasswordRule(password)) return 1;
+  let score = 3;
   if (/[^A-Za-z0-9]/.test(password)) score++;
   if (password.length >= 12) score = Math.min(4, score + 1);
   return Math.min(4, score);
@@ -67,7 +54,7 @@ export default function PasswordStrength({ password }: PasswordStrengthProps) {
         ))}
       </div>
       <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-        {RULES.map((rule) => {
+        {PASSWORD_RULES.map((rule) => {
           const passed = rule.test(password);
           return (
             <li
@@ -79,7 +66,7 @@ export default function PasswordStrength({ password }: PasswordStrengthProps) {
               <span aria-hidden="true" className="font-mono leading-none">
                 {passed ? '✓' : '·'}
               </span>
-              <span>{t(/* i18n-dynamic */ `passwordStrength.rules.${rule.key}`, { defaultValue: rule.label })}</span>
+              <span>{t(/* i18n-dynamic */ `passwordStrength.rules.${rule.key}`)}</span>
             </li>
           );
         })}

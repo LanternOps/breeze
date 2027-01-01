@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
@@ -404,7 +404,14 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
       )}
 
       <p className="pt-2 text-xs text-muted-foreground">
-        {t('longTail.oauth.ConsentForm.revokeHint')}
+        <Trans
+          i18nKey="longTail.oauth.ConsentForm.revokeHint"
+          ns="common"
+          components={{
+            // A new tab: leaving this page would end the request.
+            appsLink: <a href="/account/connected-apps" target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline" />,
+          }}
+        />
       </p>
     </ConsentShell>
   );
