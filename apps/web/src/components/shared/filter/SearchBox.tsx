@@ -1,11 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 /** The search waits this long after the last key before the list changes. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
-/** The bar's search box. `scope` says what it looks in; it is both the placeholder and the accessible name. */
-export function SearchBox({ value, onChange, scope, wait = true, maxLength, testId }: { value: string; onChange(next: string): void; scope: string; wait?: boolean; /** The most characters the server searches by. */ maxLength?: number; testId: string }) {
+/** From its base width it takes free space of the bar, up to a limit, so a longer hint is read whole. */
+const IN_BAR = 'shrink-0 max-sm:min-h-10 sm:w-44 sm:max-w-96 sm:grow xl:w-56';
+/** As `FilterSelect`, which stands beside it. */
+const FRAMED = 'h-10 w-full min-w-0 rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-60';
+
+interface SearchBoxProps {
+  value: string;
+  onChange(next: string): void;
+  /** What it looks in: both the placeholder and the accessible name. */
+  scope: string;
+  wait?: boolean;
+  /** The most characters the server searches by. */
+  maxLength?: number;
+  /** For a box that stands outside a `FilterBar`: it draws the frame of a field itself. */
+  framed?: boolean;
+  /** Another width or height of the frame (`sm:w-96`, `sm:h-9`). */
+  className?: string;
+  testId: string;
+}
+
+/** The search box of a list. A press anywhere in it, on the icon or beside the text, goes into the field. */
+export function SearchBox({ value, onChange, scope, wait = true, maxLength, framed = false, className, testId }: SearchBoxProps) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stop = () => {
@@ -32,8 +53,11 @@ export function SearchBox({ value, onChange, scope, wait = true, maxLength, test
   };
 
   return (
-    // From its base width it takes free space of the bar, up to a limit, so a longer hint is read whole.
-    <div className="flex shrink-0 items-center gap-2 max-sm:min-h-10 sm:w-44 sm:max-w-96 sm:grow xl:w-56">
+    // A label passes the press on to its field, which keeps the focus it has: leaving it would send the text early.
+    <label
+      className={cn('flex cursor-text items-center gap-2', framed ? FRAMED : IN_BAR, className)}
+      onMouseDown={(event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
+    >
       <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <input
         type="text"
@@ -57,6 +81,6 @@ export function SearchBox({ value, onChange, scope, wait = true, maxLength, test
         data-testid={testId}
         className="w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
       />
-    </div>
+    </label>
   );
 }

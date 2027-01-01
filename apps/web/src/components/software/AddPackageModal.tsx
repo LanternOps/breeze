@@ -150,6 +150,7 @@ export default function AddPackageModal({
   // stop it. A ref, not state: it must survive re-renders without causing one.
   const uploadAbortRef = useRef<AbortController | null>(null);
   const titleId = useId();
+  const sourceName = useId();
   // Closing the modal's owner mid-upload must not leave the chunk loop running.
   useEffect(
     () => () => {
@@ -866,7 +867,7 @@ export default function AddPackageModal({
               </span>
               <div
                 className="mt-2 inline-flex rounded-md border bg-muted/40 p-0.5"
-                role="tablist"
+                role="radiogroup"
                 aria-label={i18n.t(
                   "policies:software.addPackageModal.installerSource",
                 )}
@@ -890,28 +891,36 @@ export default function AddPackageModal({
                     ],
                   ] as const
                 ).map(([val, label, Icon]) => (
-                  <button
+                  <label
                     key={val}
-                    type="button"
-                    role="tab"
-                    aria-selected={form.source === val}
-                    disabled={val === "file" && !uploadsEnabled}
                     title={
                       val === "file" && uploadDisabledReason
                         ? uploadDisabledReason
                         : undefined
                     }
-                    onClick={() => update("source", val)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                      "relative inline-flex cursor-pointer items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium transition-colors has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
                       form.source === val
                         ? "bg-background text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
+                    <input
+                      type="radio"
+                      name={sourceName}
+                      value={val}
+                      checked={form.source === val}
+                      disabled={val === "file" && !uploadsEnabled}
+                      onChange={() => update("source", val)}
+                      // Enter on a choice does not send the form around it.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.preventDefault();
+                      }}
+                      className="sr-only"
+                    />
                     <Icon className="h-4 w-4" />
                     {label}
-                  </button>
+                  </label>
                 ))}
               </div>
               {uploadDisabledReason && (

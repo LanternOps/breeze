@@ -25,6 +25,7 @@ import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { AiPageContext, AiApprovalAskReason, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
 import { buildApprovalCardDetail } from './approvalCardDetail';
+import { resolveInventoryDenialFacts } from './actionIntents/approvalDenialFacts';
 import { resolveInventoryActionOrgName } from './actionIntents/approvalOrgName';
 import { resolveRemediationPreview } from './actionIntents/remediationImpact';
 import { approvalAskReason, targetDeviceCount } from './approvalAskReason';
@@ -2881,10 +2882,15 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       const cardOrgName = await resolveInventoryActionOrgName(
         toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
       );
+      // #15430: what a Deny or Keep removing changes for other policies and devices. Null for every other call.
+      const cardDenial = await resolveInventoryDenialFacts(
+        toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
+      );
       const cardDetail = buildApprovalCardDetail(
         toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>,
         {
           orgName: cardOrgName,
+          denial: cardDenial,
           remediation: await resolveRemediationPreview(toolName, input as Record<string, unknown>, callReach(session, wispCall.current)),
         },
       );

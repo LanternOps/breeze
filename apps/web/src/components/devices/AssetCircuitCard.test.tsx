@@ -181,17 +181,40 @@ describe('AssetCircuitCard', () => {
     expect(await screen.findByTestId('asset-circuit-termination')).toHaveTextContent('Termination not assigned');
   });
 
-  it('renders nullable fields as a labelled dash and never claims no sites are served', async () => {
+  it('says what did not come as not reported, and never claims no sites are served', async () => {
     route(() => res(payload({
       circuits: [circuit({ bandwidthBps: null, serviceType: null, additionalServedSites: [] })],
     })));
     render(<AssetCircuitCard subject="device" id={ID} />);
-    for (const tid of ['asset-circuit-bandwidth', 'asset-circuit-service-type', 'asset-circuit-sites']) {
-      const el = await screen.findByTestId(tid);
-      expect(el).toHaveTextContent('—');
-      expect(el).toHaveAttribute('aria-label', 'Unknown');
-    }
+    expect((await screen.findByTestId('asset-circuit-bandwidth')).textContent).toBe('—Not reported');
+    expect(screen.getByTestId('asset-circuit-service-type').textContent).toBe('—Not reported');
+    expect(screen.getByTestId('asset-circuit-sites').textContent).toBe('—Not reported');
     expect(screen.queryByText(/no sites/i)).toBeNull();
+  });
+
+  it('names the missing half of a termination in words', async () => {
+    const termination = { interfaceId: IF1, interfaceName: null, asset: { kind: 'device', id: ID, label: 'EDGE-01' }, primarySite: { id: 's1', name: 'HQ' }, placement: null };
+    route(() => res(payload({ circuits: [
+      circuit({ termination }),
+      circuit({ id: 'c2', termination: { ...termination, interfaceName: 'wan1', asset: null } }),
+    ] })));
+    render(<AssetCircuitCard subject="device" id={ID} />);
+    const lines = (await screen.findAllByTestId('asset-circuit-termination')).map((el) => el.textContent);
+    expect(lines).toEqual([
+      'Termination site: HQ (from EDGE-01 / Not reported)',
+      'Termination site: HQ (from Unknown / wan1)',
+    ]);
+  });
+
+  it('calls an interface without a name by its kind, and one with neither not reported', async () => {
+    route(() => res(payload({ interfaces: [
+      { id: IF1, name: null, kind: 'ethernet', role: null, retired: false, circuitId: null },
+      { id: IF2, name: null, kind: null, role: null, retired: false, circuitId: null },
+    ] })));
+    render(<AssetCircuitCard subject="device" id={ID} />);
+    const kind = await screen.findByText('ethernet');
+    expect(kind).not.toHaveAttribute('aria-label');
+    expect(screen.getByTestId(`asset-circuit-iface-${IF2}`).textContent).toMatch(/^—Not reported/);
   });
 
   it('never uses the forbidden "Impacted sites" wording', async () => {

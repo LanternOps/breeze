@@ -9,25 +9,35 @@ import {
   softwareComplianceStatus,
   softwarePolicies,
   type SoftwarePolicyRulesDefinition,
+  type SoftwareRemediationTitle,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { managedSoftwarePolicyRefusal } from '../services/securityAgents/managedSoftwarePolicyGuard';
+import { managedSoftwareOnDevices, nothingManaged } from '../services/softwareManagedTitles';
 import { writeRouteAudit } from '../services/auditEvents';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import {
   cleanupSoftwarePolicyElevations,
+  markPolicyOutOfForce,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS,
 } from '../services/softwarePolicyService';
 import { computeInstallPreviewEligibleDeviceCount } from '../services/softwarePolicyInstallPreview';
+import { softwarePolicyAccessCondition } from '../services/softwarePolicyAccess';
 import { getSoftwarePolicyCoverage } from '../services/softwarePolicyCoverage';
 import {
   MAX_REMEDIATION_DEVICES,
+  MAX_REMEDIATION_TITLES,
+  MAX_REMEDIATION_TITLES_PER_DEVICE,
+  confirmedRemediationTitles,
   implicitRemediationConditions,
   queryRemediationPreview,
   remediationCoveredDeviceIds,
+  remediationTitleKey,
+  readRemovableDevices,
+  remediationTitlesByDevice,
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -35,6 +45,7 @@ import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } 
 import { carriedRuleListsRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
 import { givenRuleLists, readRuleList, ruleListChanges, ruleListSaveRefusal, rulesToStore } from '../services/softwarePolicyRuleLists';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
+import { lockComplianceRows, lockComplianceRowsOfPolicy } from '../services/softwareComplianceRowLock';
 import { cancelDisarmedPolicyUninstalls, type PolicySaveCancelReason } from '../services/softwarePolicyUninstallCancel';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
@@ -171,6 +182,33 @@ const optionalDeviceIdsSchema = z.object({
   deviceIds: z.array(z.string().guid()).min(1).max(MAX_REMEDIATION_DEVICES).optional(),
 });
 
+// #15436: what a person confirmed, as the preview listed it. The lengths leave
+// room for what inventory can hold (its columns count characters, not UTF-16 units).
+const remediationTitleSchema = z.object({
+  name: z.string().min(1).max(1000),
+  vendor: z.string().max(400).nullable(),
+  version: z.string().max(200).nullable(),
+});
+const remediateSchema = optionalDeviceIdsSchema.extend({
+  targets: z.array(z.object({
+    deviceId: z.string().guid().toLowerCase(),
+    titles: z.array(remediationTitleSchema)
+      .max(MAX_REMEDIATION_TITLES_PER_DEVICE, `At most ${MAX_REMEDIATION_TITLES_PER_DEVICE} titles per device`),
+  })).min(1).max(MAX_REMEDIATION_DEVICES, `At most ${MAX_REMEDIATION_DEVICES} devices per request`).optional(),
+}).superRefine(({ deviceIds, targets }, ctx) => {
+  if (!targets) return;
+  const refuse = (message: string) => ctx.addIssue({ code: 'custom', path: ['targets'], message });
+  const named = new Set(targets.map((target) => target.deviceId));
+  if (named.size !== targets.length) refuse('targets names a device more than once');
+  if (targets.reduce((sum, target) => sum + target.titles.length, 0) > MAX_REMEDIATION_TITLES) {
+    refuse(`At most ${MAX_REMEDIATION_TITLES} titles per request`);
+  }
+  if (deviceIds) {
+    const ids = new Set(deviceIds.map((id) => id.toLowerCase()));
+    if (ids.size !== named.size || [...ids].some((id) => !named.has(id))) refuse('targets and deviceIds must name the same devices');
+  }
+});
+
 /**
  * The rules an update stores. A list the request leaves out keeps its stored
  * value unchanged; a supplied one replaces it, and an empty one clears it.
@@ -249,26 +287,7 @@ export function resolveOrgIdForWrite(
   return { error: 'orgId is required for this scope' };
 }
 
-// Dual-axis access condition (#2126): org-owned rows the caller can reach OR
-// partner-wide rows (org_id NULL) owned by the caller's own partner. This
-// app-layer condition keeps partner-owned templates visible to reads that
-// filter by auth.orgCondition (which would otherwise exclude org_id IS NULL
-// rows). RLS is STRICTER, not identical: breeze_has_partner_access only passes
-// for partner-scope callers, so org-scope tokens (which also carry a
-// partnerId) never see partner-wide rows regardless of the app condition —
-// proven by softwarePoliciesPartnerRls.integration.test.ts. Gate the branch on
-// partner scope so app and DB agree.
-function softwarePolicyAccessCondition(auth: AuthContext): SQL | undefined {
-  const orgCond = auth.orgCondition(softwarePolicies.orgId);
-  // System scope: no filter on either axis.
-  if (!orgCond) return undefined;
-  if (auth.scope === 'partner' && auth.partnerId) {
-    return sql`(${orgCond} OR (${softwarePolicies.orgId} IS NULL AND ${softwarePolicies.partnerId} = ${auth.partnerId}))`;
-  }
-  return orgCond;
-}
-
-async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean }) {
+async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean; forReference?: boolean }) {
   const conditions: SQL[] = [eq(softwarePolicies.id, policyId)];
   const accessCondition = softwarePolicyAccessCondition(auth);
   if (accessCondition) conditions.push(accessCondition);
@@ -278,7 +297,11 @@ async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?
     .from(softwarePolicies)
     .where(and(...conditions))
     .limit(1);
-  const [policy] = options?.forUpdate ? await query.for('update') : await query;
+  // Saves wait for each other. A worker's audit, which refers to the policy, does
+  // not wait for them: it may hold the status row that the save needs next (#15435).
+  // `forReference`: for a caller that locks status rows and refers to the policy later (settlePolicyForce).
+  const [policy] = options?.forUpdate ? await query.for('no key update')
+    : options?.forReference ? await query.for('key share') : await query;
 
   return policy ?? null;
 }
@@ -908,6 +931,9 @@ softwarePoliciesRoutes.patch(
             policy, before: policy, after: next, reason: 'policy_update',
           }));
         }
+        // #15435: off, it is in force nowhere. Switched on again, each title waits
+        // from then. After the cancel, which locks its commands first.
+        if (payload.isActive !== undefined && payload.isActive !== policy.isActive) await markPolicyOutOfForce(tx, policy.id);
         return next;
       });
     } catch (error) {
@@ -1004,6 +1030,7 @@ softwarePoliciesRoutes.delete(
             policy, before: policy, after: deleted, reason: 'policy_delete',
           }));
         }
+        await lockComplianceRowsOfPolicy(id, tx);
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, id));
@@ -1160,7 +1187,8 @@ async function resolveRemediationSiteAllowlist(
 // to devices that hold at least one `unauthorized` violation (the only kind the
 // uninstall worker acts on), and returns the exact `deviceIds` the dialog must
 // send back on confirm — so what runs is what was shown, and the set cannot
-// widen between preview and confirm. Read-only, like /:id/install-preview:
+// widen between preview and confirm. `targets` lists the titles of each device,
+// and the confirm sends them back (#15436). Read-only, like /:id/install-preview:
 // arms and queues nothing, so it takes the read gate and no MFA (the confirm
 // POST keeps both the execute permission and MFA).
 softwarePoliciesRoutes.get(
@@ -1223,12 +1251,13 @@ softwarePoliciesRoutes.post(
     } catch {
       return c.json({ error: 'Invalid JSON in request body' }, 400);
     }
-    const parsed = optionalDeviceIdsSchema.safeParse(rawPayload);
+    const parsed = remediateSchema.safeParse(rawPayload);
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues.map((issue) => issue.message).join('; ') }, 400);
     }
 
-    let targetDeviceIds = parsed.data.deviceIds ?? [];
+    const { targets } = parsed.data;
+    let targetDeviceIds = targets?.map((target) => target.deviceId) ?? parsed.data.deviceIds ?? [];
     /** Named devices in the caller's scope that the policy does not cover when this runs. */
     let notCovered = 0;
 
@@ -1261,6 +1290,10 @@ softwarePoliciesRoutes.post(
         .select({ id: devices.id })
         .from(devices)
         .where(and(...deviceConditions));
+      // A confirmed list is an order as a whole: one device out of reach refuses it.
+      if (targets && allowedDevices.length !== targets.length) {
+        return c.json({ error: 'Access to one or more devices denied' }, 403);
+      }
       // Only devices the policy covers when this runs (the preview selected the same way).
       targetDeviceIds = await remediationCoveredDeviceIds(policy.id, allowedDevices.map((device) => device.id));
       notCovered = allowedDevices.length - targetDeviceIds.length;
@@ -1278,18 +1311,46 @@ softwarePoliciesRoutes.post(
         return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
       }
 
-      const rows = await db
-        .select({ deviceId: softwareComplianceStatus.deviceId })
-        .from(softwareComplianceStatus)
-        .innerJoin(devices, eq(softwareComplianceStatus.deviceId, devices.id))
-        .where(and(...complianceConditions))
-        .limit(MAX_REMEDIATION_DEVICES);
-
-      targetDeviceIds = Array.from(new Set(rows.map((row) => row.deviceId)));
+      targetDeviceIds = (await readRemovableDevices(complianceConditions)).removable.map((row) => row.deviceId);
     }
 
     if (targetDeviceIds.length === 0) {
       return c.json({ message: 'No matching violating devices found for remediation', queued: 0, notCovered });
+    }
+
+    // The policy before its rows (settlePolicyForce), and before the jobs are
+    // queued: a wait for it does not come between the queue and the stamp below.
+    if (!(await getPolicyWithAccess(id, auth, { forReference: true }))) {
+      return c.json({ error: 'Policy not found' }, 404);
+    }
+
+    // #15436: the order holds titles, not "whatever is found when it runs": the
+    // confirmed ones that are findings of the device now, or without `targets`
+    // all findings of now but what Breeze manages there (#15438; a confirmed
+    // one is left to the job, which says so). A device with none gets no order.
+    const found = await remediationTitlesByDevice(policy.id, targetDeviceIds);
+    const confirmed = targets && new Map(targets.map((target) => [target.deviceId, target.titles]));
+    const managedOn = confirmed ? null : await managedSoftwareOnDevices([...found].map(([deviceId, rows]) => ({ deviceId, rows })));
+    const titles = new Map<string, SoftwareRemediationTitle[]>();
+    let titleCount = 0;
+    let droppedTitles = 0;
+    for (const deviceId of targetDeviceIds) {
+      const isManaged = managedOn?.get(deviceId) ?? nothingManaged;
+      const findings = (found.get(deviceId) ?? []).filter((title) => !isManaged(title));
+      const asked = confirmed?.get(deviceId);
+      const ordered = confirmed ? confirmedRemediationTitles(findings, asked ?? []) : findings;
+      if (asked) droppedTitles += new Set(asked.map(remediationTitleKey)).size - ordered.length;
+      titleCount += ordered.length;
+      if (ordered.length > 0) titles.set(deviceId, ordered);
+    }
+    const withoutTitles = targetDeviceIds.length - titles.size;
+    targetDeviceIds = [...titles.keys()];
+    const counts = { notCovered, titleCount, droppedTitles, withoutTitles };
+    if (targetDeviceIds.length === 0) {
+      const message = managedOn && managedOn.size > 0
+        ? 'Nothing to remove: Breeze manages the software that is found on these devices'
+        : 'Nothing to remove: none of this software is found on these devices now';
+      return c.json({ message, queued: 0, ...counts });
     }
 
     let queued: number;
@@ -1302,6 +1363,7 @@ softwarePoliciesRoutes.post(
       queued = await scheduleSoftwareRemediation(policy.id, targetDeviceIds, {
         trigger: 'manual',
         requestedByUserId: auth.user.id,
+        titles,
       });
     } catch (error) {
       console.error(`[softwarePolicies] Failed to schedule remediation for policy ${id}:`, error);
@@ -1311,6 +1373,8 @@ softwarePoliciesRoutes.post(
 
     if (queued > 0) {
       const CHUNK = 500;
+      // All of them first, in the order in which a pass locks the same rows.
+      await lockComplianceRows([], sql`(policy_id = ${policy.id}::uuid AND device_id IN (${sql.join(targetDeviceIds.map((deviceId) => sql`${deviceId}::uuid`), sql`, `)}))`);
       for (let i = 0; i < targetDeviceIds.length; i += CHUNK) {
         const chunk = targetDeviceIds.slice(i, i + CHUNK);
         await db
@@ -1322,6 +1386,10 @@ softwarePoliciesRoutes.post(
           .where(and(
             eq(softwareComplianceStatus.policyId, policy.id),
             inArray(softwareComplianceStatus.deviceId, chunk),
+            // A job that is done by now has written its result, and that stands (#15436).
+            sql`EXISTS (SELECT 1 FROM software_remediation_requests AS request
+              WHERE request.policy_id = ${softwareComplianceStatus.policyId} AND request.device_id = ${softwareComplianceStatus.deviceId}
+                AND request.consumed_at IS NULL AND request.expires_at > now())`,
           ));
       }
     }
@@ -1335,7 +1403,7 @@ softwarePoliciesRoutes.post(
       actorId: auth.user.id,
       details: {
         requestedCount: targetDeviceIds.length,
-        notCovered,
+        ...counts,
         queued,
       },
     }).catch((err) => {
@@ -1350,7 +1418,7 @@ softwarePoliciesRoutes.post(
       resourceName: policy.name,
       details: {
         requestedCount: targetDeviceIds.length,
-        notCovered,
+        ...counts,
         queued,
       },
     });
@@ -1359,7 +1427,7 @@ softwarePoliciesRoutes.post(
       message: `Remediation scheduled for ${queued} device(s)`,
       queued,
       deviceIds: targetDeviceIds,
-      notCovered,
+      ...counts,
     });
   }
 );

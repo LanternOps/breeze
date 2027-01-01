@@ -23,6 +23,7 @@ import { ActionError, handleActionError } from '../../lib/runAction';
 import { formatDate } from '../billing/shared/format';
 import { Drawer } from '../shared/Drawer';
 import { runClientAction } from '../../lib/runClientAction';
+import { usePermissions } from '../../lib/permissions';
 import TicketChecklistCard from '../tickets/TicketChecklistCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -99,6 +100,12 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
   const { t } = useTranslation('deliverables');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const uid = useId();
+  // As routes/serviceDeliverables.ts asks: every change for contracts:write, a file
+  // for documents:write as well, a signed agreement for agreements:read as well.
+  const { can } = usePermissions();
+  const canWrite = can('contracts', 'write');
+  const canUpload = canWrite && can('documents', 'write');
+  const canCiteAgreement = canWrite && can('agreements', 'read');
   const [rows, setRows] = useState<Occurrence[]>([]);
   const [evidenceFiles, setEvidenceFiles] = useState<Record<string, File | null>>({});
   const [loading, setLoading] = useState(true);
@@ -421,45 +428,51 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                         ) : (
                           <span className="font-mono">{evidenceRef(ev)}</span>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => remove(occ.id, ev.id)}
-                          disabled={busy}
-                          aria-label={t('actions.removeEvidence')}
-                          className="ml-0.5 rounded-full px-1 leading-none hover:bg-primary/20 disabled:opacity-50"
-                          data-testid={`evidence-remove-${ev.id}`}
-                        >
-                          ×
-                        </button>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => remove(occ.id, ev.id)}
+                            disabled={busy}
+                            aria-label={t('actions.removeEvidence')}
+                            className="ml-0.5 rounded-full px-1 leading-none hover:bg-primary/20 disabled:opacity-50"
+                            data-testid={`evidence-remove-${ev.id}`}
+                          >
+                            ×
+                          </button>
+                        )}
                       </span>
                     ))
                   )}
                 </div>
 
-                {occ.status !== 'waived' && (
+                {canWrite && occ.status !== 'waived' && (
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <label className="sr-only" htmlFor={`${uid}-evidence-file-${occ.id}`}>
-                      {t('drawer.uploadEvidence')}
-                    </label>
-                    <input
-                      id={`${uid}-evidence-file-${occ.id}`}
-                      type="file"
-                      accept="application/pdf,image/jpeg,image/png,image/webp"
-                      className="max-w-[16rem] text-xs"
-                      data-testid={`occurrence-evidence-file-${occ.id}`}
-                      onChange={(e) =>
-                        setEvidenceFiles((prev) => ({ ...prev, [occ.id]: e.target.files?.[0] ?? null }))}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void uploadEvidenceFile(occ.id)}
-                      disabled={busy || !evidenceFiles[occ.id]}
-                      className={ACTION_BTN}
-                      data-testid={`occurrence-evidence-upload-${occ.id}`}
-                    >
-                      {t('drawer.upload')}
-                    </button>
-                    <span className="text-muted-foreground">{t('drawer.uploadEvidenceHint')}</span>
+                    {canUpload && (
+                      <>
+                        <label className="sr-only" htmlFor={`${uid}-evidence-file-${occ.id}`}>
+                          {t('drawer.uploadEvidence')}
+                        </label>
+                        <input
+                          id={`${uid}-evidence-file-${occ.id}`}
+                          type="file"
+                          accept="application/pdf,image/jpeg,image/png,image/webp"
+                          className="max-w-[16rem] text-xs"
+                          data-testid={`occurrence-evidence-file-${occ.id}`}
+                          onChange={(e) =>
+                            setEvidenceFiles((prev) => ({ ...prev, [occ.id]: e.target.files?.[0] ?? null }))}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void uploadEvidenceFile(occ.id)}
+                          disabled={busy || !evidenceFiles[occ.id]}
+                          className={ACTION_BTN}
+                          data-testid={`occurrence-evidence-upload-${occ.id}`}
+                        >
+                          {t('drawer.upload')}
+                        </button>
+                        <span className="text-muted-foreground">{t('drawer.uploadEvidenceHint')}</span>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleLink(occ.id, 'document')}
@@ -470,20 +483,22 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                     >
                       {t('drawer.linkDocument')}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleLink(occ.id, 'agreement')}
-                      disabled={busy}
-                      aria-expanded={linking?.id === occ.id && linking.source === 'agreement'}
-                      className={ACTION_BTN}
-                      data-testid={`occurrence-evidence-link-agreement-${occ.id}`}
-                    >
-                      {t('drawer.linkAgreement')}
-                    </button>
+                    {canCiteAgreement && (
+                      <button
+                        type="button"
+                        onClick={() => toggleLink(occ.id, 'agreement')}
+                        disabled={busy}
+                        aria-expanded={linking?.id === occ.id && linking.source === 'agreement'}
+                        className={ACTION_BTN}
+                        data-testid={`occurrence-evidence-link-agreement-${occ.id}`}
+                      >
+                        {t('drawer.linkAgreement')}
+                      </button>
+                    )}
                   </div>
                 )}
 
-                {occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'agreement' && (
+                {canCiteAgreement && occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'agreement' && (
                   <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`occurrence-evidence-agreement-panel-${occ.id}`}>
                     <label className="sr-only" htmlFor={`${uid}-agreement-${occ.id}`}>
                       {t('drawer.linkAgreementSelect')}
@@ -539,7 +554,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                   </div>
                 )}
 
-                {occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'document' && (
+                {canWrite && occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'document' && (
                   <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`occurrence-evidence-link-panel-${occ.id}`}>
                     <label className="sr-only" htmlFor={`${uid}-doc-${occ.id}`}>
                       {t('drawer.linkDocumentSelect')}
@@ -609,7 +624,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                 {occ.deliveryNote && <p className="text-xs text-muted-foreground">{occ.deliveryNote}</p>}
                 {occ.waivedReason && <p className="text-xs text-muted-foreground">{occ.waivedReason}</p>}
 
-                {!active && (
+                {canWrite && !active && (
                   <div className="flex flex-wrap gap-1.5">
                     {CAN_DELIVER_OR_WAIVE.has(occ.status) && (
                       <button
@@ -658,7 +673,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                   </div>
                 )}
 
-                {active && (
+                {canWrite && active && (
                   <div className="space-y-2 rounded-lg border bg-muted/30 p-3" data-testid={`occurrence-action-${occ.id}`}>
                     {active.kind === 'deliver' && (
                       <>

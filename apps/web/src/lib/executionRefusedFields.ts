@@ -1,3 +1,5 @@
+import { DEVICE_FACT_KEYS } from '@breeze/shared';
+
 /**
  * Early-warning mirror of the API's execution-target denylist
  * (`EXECUTION_REFUSED_AGENT_FIELDS` + `custom.*` in
@@ -25,6 +27,8 @@ export const EXECUTION_REFUSED_FIELDS: readonly string[] = [
   'workloadRuntimes',
   'logShippingFailing',
   'hasBrokenInstall',
+  // What a device reports about its security and OneDrive (#15690) decides who is in a group, never where something runs.
+  ...DEVICE_FACT_KEYS,
 ];
 
 const REFUSED = new Set(EXECUTION_REFUSED_FIELDS);

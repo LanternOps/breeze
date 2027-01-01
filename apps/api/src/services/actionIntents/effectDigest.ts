@@ -168,6 +168,14 @@ function runScriptProposalDigestMaterial(
   });
 }
 
+/** The codes of a Deny's questions in a tool input (SoftwareListConfirm); null without one. */
+function denialConfirm(args: Record<string, unknown>): { takeover: string | null; otherVendors: string | null } | null {
+  const confirm = args.confirm && typeof args.confirm === 'object' ? args.confirm as Record<string, unknown> : {};
+  const code = (value: unknown) => (typeof value === 'string' && value ? value : null);
+  const codes = { takeover: code(confirm.takeover), otherVendors: code(confirm.otherVendors) };
+  return codes.takeover || codes.otherVendors ? codes : null;
+}
+
 const MISSING_ARG: ResolverResult = { kind: 'missing_arg' };
 const TARGET_ABSENT: ResolverResult = { kind: 'target_absent' };
 const material = (value: string | Buffer): ResolverResult => ({ kind: 'material', material: value });
@@ -585,6 +593,25 @@ const EFFECT_DIGEST_RESOLVERS: Record<
       vendor: typeof args.vendor === 'string' && args.vendor.length > 0 ? args.vendor : null,
       keepRemoving: args.keepRemoving === true,
       deviceIds,
+      // Only when there is one, so an approval filed before this field keeps its pin.
+      ...(denialConfirm(args) ? { confirm: denialConfirm(args) } : {}),
+    }));
+  },
+
+  // manage_software_inventory:deny (#15430). Pins the organization, the title and the codes of the questions that the
+  // approver read the answers to. The state behind a code is not read here: the Deny works the code out again when it
+  // runs, and a changed state brings a new question, which needs a new approval.
+  'manage_software_inventory:deny': async (args, _database, { intentOrgId }) => {
+    const name = typeof args.softwareName === 'string' && args.softwareName.length > 0 ? args.softwareName : null;
+    if (!name) return MISSING_ARG;
+    const orgId = intentOrgId?.toLowerCase();
+    if (!orgId || (typeof args.orgId === 'string' && args.orgId.toLowerCase() !== orgId)) return TARGET_ABSENT;
+    return material(canonicalJson({
+      v: 1,
+      orgId,
+      softwareName: name,
+      vendor: typeof args.vendor === 'string' && args.vendor.length > 0 ? args.vendor : null,
+      confirm: denialConfirm(args),
     }));
   },
 

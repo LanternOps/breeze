@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../stores/auth', () => ({
+  // The shared list of deliverables reads the organization store.
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
@@ -76,6 +78,15 @@ describe('ContractDetail — service deliverables section', () => {
     // documents precede deliverables in document order
     expect(documents.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(documents.parentElement).toBe(section.parentElement);
+  });
+
+  it.each([['write', true], ['read', false]])('offers Move here, Apply template and Add with contracts:%s: %s', async (action, there) => {
+    state.permissions = [{ resource: 'contracts', action }];
+    render(<ContractDetail detail={activeDetail} onChanged={vi.fn()} />);
+    await screen.findByText(/No deliverables yet/);
+    for (const id of ['move-here', 'apply-template', 'add']) {
+      expect(screen.queryByTestId(`contract-deliverables-${id}`) !== null, id).toBe(there);
+    }
   });
 
   it("lists deliverables for this contract using the contract's orgId", async () => {
