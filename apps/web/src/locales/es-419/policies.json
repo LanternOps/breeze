@@ -2421,6 +2421,7 @@
       "deploymentsStartedSplit": "{{count}} implementaciones iniciadas",
       "loadingDeploymentOptions": "Cargando opciones de implementación...",
       "tryAgain": "Intentar otra vez",
+      "recordedAsFailed": "No se envió nada a los dispositivos. La implementación aparece en la lista como fallida.",
       "deploymentCreated": "Implementación creada",
       "yourDeploymentHasBeenQueuedSuccessfully": "Su implementación se ha puesto en cola correctamente.",
       "yourDeploymentsWereSplitAndQueuedSuccessfully": "Su implementación se dividió en {{count}} implementaciones por plataforma y se puso en cola correctamente.",
