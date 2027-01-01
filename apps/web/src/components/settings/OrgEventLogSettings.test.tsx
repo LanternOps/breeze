@@ -210,7 +210,7 @@ describe('OrgEventLogSettings: settings that were not read', () => {
     fireEvent.change(await screen.findByDisplayValue('https://es.test:9200'), { target: { value: 'https://new.test:9200' } });
     fetchMock.mockResolvedValue({ ok: false, status: 500, json: vi.fn().mockResolvedValue({}) } as unknown as Response);
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
-    expect(await screen.findByText('Failed to save log forwarding settings')).toBeInTheDocument();
+    expect(await screen.findByText('Failed to save event log settings')).toBeInTheDocument();
     expect(screen.getByDisplayValue('https://new.test:9200')).toBeInTheDocument();
     expect(screen.queryByTestId('org-log-forwarding-load-error')).toBeNull();
   });
@@ -233,5 +233,103 @@ describe('OrgEventLogSettings: tells the page what is unsaved', () => {
     expect(onDirty).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+  });
+});
+
+describe('OrgEventLogSettings: the partner forwards the logs', () => {
+  const ALL = ['enabled', 'elasticsearchUrl', 'elasticsearchApiKey', 'elasticsearchUsername', 'elasticsearchPassword', 'indexPrefix'];
+  const lock = (...fields: string[]) => fields.map((field) => `eventLogs.${field}`);
+  const PARTNER = { enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchApiKey: '********', indexPrefix: 'msp-logs' };
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    loadWith({ enabled: false });
+  });
+
+  it('shows forwarding as on, with the destination that is used and where it is set', async () => {
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl', 'elasticsearchApiKey', 'indexPrefix')} effective={PARTNER} canOpenPartnerSettings />);
+    expect(await screen.findByRole('checkbox', { name: /Forward event logs/ })).toBeChecked();
+    expect(screen.getByDisplayValue('https://partner.test:9200')).toBeDisabled();
+    expect(screen.getByDisplayValue('msp-logs')).toBeDisabled();
+    expect(screen.getByPlaceholderText('Saved in Partner settings')).toBeDisabled();
+    expect(screen.getByTestId('org-event-logs-partner-note')).toHaveTextContent(/go to the destination set in Partner settings/);
+    expect(screen.getByRole('link', { name: 'Open Event Logs in Partner settings' })).toHaveAttribute('href', '/settings/partner#event-logs');
+    expect(screen.queryByText(/Turn on forwarding above/)).toBeNull();
+    // A shared destination keeps the indices of the organizations apart.
+    expect(screen.getByText(`Logs are written to indices named msp-logs-org-${PAGE_ORG}-YYYY.MM.DD.`)).toBeInTheDocument();
+  });
+
+  it('shows an error with Retry, not the own destination, when it is not known what the partner set', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200' });
+    const retry = vi.fn();
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={[]} partnerUnread onRetryPartner={retry} />);
+    expect(await screen.findByTestId('org-event-logs-partner-error')).toHaveTextContent('whether your partner forwards the event logs');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByDisplayValue('https://own.test:9200')).toBeNull();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+    fireEvent.click(screen.getByTestId('org-event-logs-partner-error-retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits while it is being read what the partner set', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={[]} partnerUnread partnerLoading />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(await screen.findByTestId('org-event-logs-partner-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-event-logs-partner-error')).toBeNull();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+  });
+
+  it('tells a person of the organization only that the provider forwards the logs', async () => {
+    const { container } = render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock(...ALL)} effective={{ ...PARTNER, elasticsearchUsername: 'msp-writer' }} />);
+    expect(await screen.findByTestId('org-event-logs-provider-note')).toHaveTextContent(
+      'Your service provider forwards the event logs of this organization. There is nothing to set here.',
+    );
+    for (const control of ['button', 'textbox', 'checkbox', 'radio', 'link']) expect(screen.queryAllByRole(control)).toEqual([]);
+    expect(container.innerHTML).not.toMatch(/partner\.test|msp-logs|msp-writer|Partner settings|Username|API Key/);
+  });
+
+  it('offers nothing to change or save, also when the partner left some fields empty', async () => {
+    const onDirty = vi.fn();
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200' }} canOpenPartnerSettings onDirty={onDirty} />);
+    await screen.findByDisplayValue('https://partner.test:9200');
+    expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
+    for (const control of [...screen.getAllByRole('textbox'), ...screen.getAllByRole('radio'), screen.getByRole('checkbox')]) expect(control).toBeDisabled();
+    expect(screen.getByPlaceholderText('Not set')).toBeInTheDocument();
+    expect(onDirty).not.toHaveBeenCalled();
+  });
+
+  it('shows the user name of a partner destination with basic authentication', async () => {
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock(...ALL)} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchUsername: 'msp-writer', elasticsearchPassword: '********' }} canOpenPartnerSettings />);
+    expect(await screen.findByDisplayValue('msp-writer')).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Username / Password' })).toBeChecked();
+    expect(screen.getByPlaceholderText('Saved in Partner settings')).toBeDisabled();
+  });
+
+  it('never shows the destination of the organization as the one in force', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://own.test:9200', elasticsearchUsername: 'own', elasticsearchPassword: '********', indexPrefix: 'own-logs' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} locked={lock('enabled', 'elasticsearchUrl', 'elasticsearchApiKey')} effective={{ enabled: true, elasticsearchUrl: 'https://partner.test:9200', elasticsearchApiKey: '********' }} canOpenPartnerSettings />);
+    await screen.findByDisplayValue('https://partner.test:9200');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    for (const own of ['https://own.test:9200', 'own', 'own-logs']) expect(screen.queryByDisplayValue(own)).toBeNull();
+  });
+
+});
+
+describe('one name for event logs', () => {
+  it('is the name of the tab, in the title, the menu and the partner settings', async () => {
+    const en = (await import('../../locales/en/settings.json')).default;
+    expect(en.orgEventLogSettings.title).toBe(en.orgSettingsPage.nav.eventLogs);
+    expect(en.orgEventLogSettings.title).toBe(en.partnerSettingsPage.tabs.eventLogs.label);
+    expect(JSON.stringify([en.orgEventLogSettings.toasts, en.orgEventLogSettings.errors, en.orgEventLogSettings.enable, en.partnerEventLogs])).not.toMatch(/log forwarding|log shipping|ship event logs/i);
+    expect(en.orgSettingsPage.nav.eventLogsDescription).not.toMatch(/retention/i);
+  });
+
+  it('and is the same in every language', () => {
+    const files = import.meta.glob<{ default: { orgEventLogSettings: { title: string }; orgSettingsPage: { nav: { eventLogs: string } }; partnerSettingsPage: { tabs: { eventLogs: { label: string } } } } }>('../../locales/*/settings.json', { eager: true });
+    expect(Object.keys(files)).toHaveLength(8);
+    for (const [file, { default: texts }] of Object.entries(files)) {
+      expect(new Set([texts.orgEventLogSettings.title, texts.orgSettingsPage.nav.eventLogs, texts.partnerSettingsPage.tabs.eventLogs.label]).size, file).toBe(1);
+    }
   });
 });

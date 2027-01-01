@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
  * Plain links, not a status widget (M6) — no read-only Stripe/QuickBooks
  * connection-status endpoint exists for this tab to call without an API
  * change (grepped `apps/api/src/routes` for a GET status route; none found).
- * Stripe/QuickBooks keep their full read+write flow on
- * `/integrations#accounting`.
+ * Each keeps its full read+write flow there: QuickBooks and Xero on
+ * `/integrations#accounting`, Stripe on `/integrations#stripe`.
  */
 export default function BillingConnectionsTab() {
   const { t } = useTranslation('billing');
@@ -19,6 +19,16 @@ export default function BillingConnectionsTab() {
           className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
         >
           {t('billingConnectionsTab.accounting.cta')}
+        </a>
+      </section>
+      <section className="rounded-lg border bg-card p-6 shadow-xs">
+        <h2 className="text-lg font-semibold">{t('billingConnectionsTab.payments.title')}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t('billingConnectionsTab.payments.description')}</p>
+        <a
+          href="/integrations#stripe" data-testid="billing-connections-stripe-link"
+          className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+        >
+          {t('billingConnectionsTab.payments.cta')}
         </a>
       </section>
       <section className="rounded-lg border bg-card p-6 shadow-xs">

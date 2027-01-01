@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Vertrag erstellen",
         "activateContract": "Vertrag aktivieren",
-        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu."
+        "activateHint": "Fügen Sie mindestens eine Position zum Aktivieren hinzu.",
+        "activateUnsaved": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Den Vertrag ohne diese Änderung aktivieren?",
+        "activateUnread": "Der Vertrag wurde nicht aktiviert: Er konnte nach der letzten Änderung nicht gelesen werden. Versuchen Sie es erneut.",
+        "activeUnread": "Dieser Vertrag ist aktiv, aber die Seite konnte ihn nicht erneut lesen."
       },
       "removeLineConfirm": {
         "title": "Position entfernen",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Dieser Vertrag enthält eine nicht gespeicherte Änderung. Diese Seite verlassen und die Änderung verwerfen?",
       "errors": {
         "missingContractId": "Fehlende Vertrags-ID",
         "notFound": "Vertrag nicht gefunden.",
@@ -603,6 +607,11 @@
         "version": "Ausgangspunkt ist der Text von Version {{number}}. Beim Speichern entsteht daraus eine neue Version.",
         "new": "Dies ist ein neuer Text. Beim Speichern entsteht daraus eine neue Version.",
         "empty": "Der Editor enthält einen leeren Text. Schreiben und speichern Sie hier, um eine neue Version zu erstellen."
+      },
+      "reading": {
+        "source": "Dies ist der Text von Version {{number}}.",
+        "empty": "Diese Vorlage hat keinen verfassten Text.",
+        "showText": "Text anzeigen"
       },
       "previewExamples": "Die Namen, Daten und Beträge in dieser Vorschau sind Beispiele. Ein Angebot setzt seine eigenen ein.",
       "preview": "Vorschau",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Bildunterschrift (optional)",
         "headingPlaceholder": "Überschriftentext",
+        "imageFileLabel": "Bilddatei",
         "imageHelp": "PNG oder JPEG, bis zu 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Abschnitt hinzufügen",
@@ -2540,7 +2550,23 @@
       "title": "Ausgewählte Rechnungen ausstellen?",
       "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach kann er nur noch storniert werden. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Eine Rechnung, die kein Entwurf ist oder nicht ausgestellt werden kann, wird übersprungen.",
       "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach können sie nur noch storniert werden. Die Rechnungen werden dabei nicht per E-Mail gesendet; Kunden mit automatischer Zahlung erhalten aber die Ankündigung der Abbuchung. Rechnungen, die keine Entwürfe sind oder nicht ausgestellt werden können, werden übersprungen.",
-      "confirm": "Rechnungen ausstellen"
+      "confirm": "Rechnungen ausstellen",
+      "notIssuedNamed": "Nicht ausgestellt: {{names}}",
+      "hours": {
+        "title_one": "Die Stunden von {{count}} Entwurf wurden seit der Erstellung korrigiert",
+        "title_other": "Die Stunden von {{count}} Entwürfen wurden seit der Erstellung korrigiert",
+        "intro": "Wählen Sie für jeden Entwurf, welche Stunden er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
+        "forAll": "Für alle:",
+        "choiceFor": "Stunden für {{name}}",
+        "leaveOut": "Auslassen, jetzt nicht ausstellen",
+        "tickHint": "Angehakte Zeilen übernehmen die Stunden der Zeiterfassung. Die anderen behalten die Stunden der Rechnung.",
+        "checking": "Es wird geprüft, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden …",
+        "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
+        "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
+        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
+        "takenNotIssued": "Diese Entwürfe berechnen jetzt die Stunden der Zeiterfassung, konnten aber nicht ausgestellt werden: {{names}}",
+        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil die Stunden korrigiert wurden: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Der Abrechnungszeitraum eines Vertrags bleibt abgerechnet. Um ihn erneut abzurechnen, öffnen Sie die Rechnung und stornieren Sie sie dort mit „{{reissue}}“.",
@@ -2589,7 +2615,8 @@
       "loadSites": "Die Standorte konnten nicht geladen werden."
     },
     "filters": {
-      "searchPlaceholder": "Nach Nummer oder Organisation suchen"
+      "searchPlaceholder": "Nach Nummer oder Organisation suchen",
+      "issuedNotSent": "Ausgestellt, nicht gesendet"
     },
     "newInvoice": "Neue Rechnung",
     "stats": {
@@ -2802,8 +2829,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Buchhaltung",
-      "description": "Stripe, QuickBooks und Xero werden unter Integrationen verbunden — dort verwalten.",
+      "description": "QuickBooks und Xero werden unter Integrationen verbunden — dort verwalten.",
       "cta": "Buchhaltungsverbindungen verwalten →"
+    },
+    "payments": {
+      "title": "Online-Zahlungen",
+      "description": "Stripe nimmt Kartenzahlungen für Rechnungen und Anzahlungen für Angebote entgegen. Verbunden wird es unter Integrationen.",
+      "cta": "Stripe-Verbindung öffnen →"
     },
     "catalog": {
       "title": "Katalog & Distributoren",
@@ -3179,10 +3211,12 @@
     "invalidAttestation": "Bestätigen Sie beide Aussagen oder keine.",
     "listUnread": "Die Liste konnte nicht gelesen werden.",
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
+    "sendUnknown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Anfrage an {{names}} gesendet wurde. Prüfen Sie den Status in der Liste, bevor Sie erneut senden.",
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
       "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
-      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
+      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
+      "linkEnds": "Ein früher gesendeter Link funktioniert dann nicht mehr."
     },
     "selectFirst": "Wählen Sie mindestens eine Organisation aus."
   },

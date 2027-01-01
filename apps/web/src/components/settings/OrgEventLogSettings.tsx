@@ -7,13 +7,14 @@ import { extractApiError } from '@/lib/apiError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useReportDirty } from './useReportDirty';
 import { MASKED_SECRET, isMaskedSecret } from '@/lib/redactedSecret';
 import PermissionFieldset from './PermissionFieldset';
 
-type LogForwardingData = {
+export type LogForwardingData = {
   enabled: boolean;
   elasticsearchUrl: string;
   elasticsearchApiKey?: string;
@@ -33,17 +34,27 @@ type OrgEventLogSettingsProps = {
   /** Fired after log forwarding saved through its own route. */
   onSaved?: () => void;
   locked?: string[];
+  /** The partner's event log settings in force; used only while `enabled` is locked. Credentials are masked. */
+  effective?: Partial<LogForwardingData>;
+  /** The partner's settings were not read, so it is not known whose destination is in force. */
+  partnerUnread?: boolean;
+  /** They are being read right now. */
+  partnerLoading?: boolean;
+  onRetryPartner?: () => void;
+  /** Whether this person's session can open Partner settings. Without it, a partner's destination is not described. */
+  canOpenPartnerSettings?: boolean;
   /** False for a person who may only look: the fields are locked, Retry is not. */
   allowed?: boolean;
 };
 
-export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, allowed = true }: OrgEventLogSettingsProps) {
+export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked, effective, partnerUnread = false, partnerLoading = false, onRetryPartner, canOpenPartnerSettings = false, allowed = true }: OrgEventLogSettingsProps) {
   const { t } = useTranslation('settings');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
   const stableT = useStableT(t);
-  const isLocked = (field: string) => locked?.includes(`eventLogs.${field}`) ?? false;
-  const allFieldsLocked = ['enabled', 'elasticsearchUrl', 'elasticsearchApiKey', 'elasticsearchUsername', 'elasticsearchPassword', 'indexPrefix'].every(f => isLocked(f));
+  // A destination is used as a whole: while the partner's is in force, nothing of
+  // the organization's own is, so no field can be changed here.
+  const partnerManaged = locked?.includes('eventLogs.enabled') ?? false;
 
   const [enabled, setEnabled] = useState(false);
   const [elasticsearchUrl, setElasticsearchUrl] = useState('');
@@ -70,7 +81,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   const loadSeq = useRef(0);
   const formState = JSON.stringify([enabled, elasticsearchUrl, indexPrefix, authMethod, elasticsearchUsername]);
   useReportDirty(
-    !loading && loadError === null
+    !partnerManaged && !partnerUnread && !loading && loadError === null
       && (formState !== storedForm || elasticsearchApiKey !== '' || elasticsearchPassword !== ''),
     onDirty,
   );
@@ -173,7 +184,55 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
     }
   };
 
-  if (loading || loadError !== null) {
+  // What the fields show: the partner's destination while it is in force, as the
+  // Security tab shows a locked value, else the organization's own.
+  const shown = partnerManaged
+    ? {
+        enabled: effective?.enabled ?? true,
+        elasticsearchUrl: effective?.elasticsearchUrl ?? '',
+        indexPrefix: effective?.indexPrefix || 'breeze-logs',
+        authMethod: (effective?.elasticsearchUsername && !effective.elasticsearchApiKey ? 'basic' : 'apiKey') as AuthMethod,
+        elasticsearchApiKey: '',
+        elasticsearchUsername: effective?.elasticsearchUsername ?? '',
+        elasticsearchPassword: '',
+      }
+    : { enabled, elasticsearchUrl, indexPrefix, authMethod, elasticsearchApiKey, elasticsearchUsername, elasticsearchPassword };
+  const secretPlaceholder = (ownSaved: boolean, partnerValue: string | undefined, empty: string): string => {
+    if (!partnerManaged) return ownSaved ? t('orgEventLogSettings.authentication.savedSecretPlaceholder') : empty;
+    return partnerValue
+      ? t('orgEventLogSettings.authentication.partnerSecretPlaceholder')
+      : t('orgEventLogSettings.authentication.notSet');
+  };
+  // The partner's destination is shared, so each organization has indices of its own there.
+  const indexName = partnerManaged ? `${shown.indexPrefix}-org-${orgId}` : shown.indexPrefix || 'breeze-logs';
+
+  if (partnerUnread) {
+    return (
+      <StateRegion key="region" label={t('orgEventLogSettings.title')}>
+        {partnerLoading
+          ? <LoadingState layout="block" testId="org-event-logs-partner-loading" />
+          : <ErrorState title={t('orgEventLogSettings.errors.loadPartner')} onRetry={onRetryPartner} testId="org-event-logs-partner-error" />}
+      </StateRegion>
+    );
+  }
+
+  // A person of the organization needs to know that it is done for them, not where to.
+  if (partnerManaged && !canOpenPartnerSettings) {
+    return (
+      <StateRegion key="region" label={t('orgEventLogSettings.title')}>
+        <section className="rounded-lg border bg-card p-6 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Database className="h-5 w-5" aria-hidden="true" />
+            <h2 className="text-lg font-semibold">{t('orgEventLogSettings.title')}</h2>
+          </div>
+          <p className="mt-2 text-sm" data-testid="org-event-logs-provider-note">{t('orgEventLogSettings.providerForwards')}</p>
+        </section>
+      </StateRegion>
+    );
+  }
+
+  // The organization's own settings are not used while the partner's are in force: nothing waits for them.
+  if (!partnerManaged && (loading || loadError !== null)) {
     return (
       <StateRegion key="region" label={t('orgEventLogSettings.title')}>
         {loading ? (
@@ -210,7 +269,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || allFieldsLocked}
+            disabled={saving || partnerManaged}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
@@ -224,21 +283,30 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
           </div>
         ) : null}
 
+        {partnerManaged && (
+          <div role="note" data-testid="org-event-logs-partner-note" className="rounded-md border bg-muted/40 px-4 py-3 text-sm">
+            <p>{t('orgEventLogSettings.partnerInForce')}</p>
+            <a href="/settings/partner#event-logs" className="mt-1 inline-block font-medium text-primary hover:underline">
+              {t('orgEventLogSettings.openPartnerSettings')}
+            </a>
+          </div>
+        )}
+
         {/* Enable toggle */}
-        <label className={`flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-3 text-sm ${isLocked('enabled') ? 'opacity-60' : ''}`}>
+        <label className={`flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}>
           <div>
             <p className="font-medium">{t('orgEventLogSettings.enable.title')}</p>
             <p className="text-xs text-muted-foreground">
               {t('orgEventLogSettings.enable.description')}
             </p>
-            {isLocked('enabled') && (
+            {partnerManaged && (
               <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
             )}
           </div>
           <input
             type="checkbox"
-            checked={enabled}
-            disabled={isLocked('enabled')}
+            checked={shown.enabled}
+            disabled={partnerManaged}
             onChange={event => {
               setEnabled(event.target.checked);
               markDirty();
@@ -248,7 +316,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
         </label>
 
         {/* Connection fields — only shown when enabled */}
-        {enabled ? (
+        {shown.enabled ? (
           <div className="space-y-4">
             <div className="space-y-4 rounded-lg border bg-muted/40 p-4">
               <div className="flex items-center gap-2 text-sm font-medium">
@@ -259,44 +327,38 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                 <label className="text-sm font-medium">{t('orgEventLogSettings.connection.endpointUrl')}</label>
                 <input
                   type="text"
-                  value={elasticsearchUrl}
-                  disabled={isLocked('elasticsearchUrl')}
+                  value={shown.elasticsearchUrl}
+                  disabled={partnerManaged}
                   onChange={event => {
                     setElasticsearchUrl(event.target.value);
                     markDirty();
                   }}
                   placeholder={t('orgEventLogSettings.connection.endpointPlaceholder')}
-                  className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('elasticsearchUrl') ? 'opacity-60' : ''}`}
+                  className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                 />
                 <p className="text-xs text-muted-foreground">
                   {t('orgEventLogSettings.connection.endpointDescription')}
                 </p>
-                {isLocked('elasticsearchUrl') && (
-                  <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
-                )}
               </div>
 
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t('orgEventLogSettings.connection.indexPrefix')}</label>
                 <input
                   type="text"
-                  value={indexPrefix}
-                  disabled={isLocked('indexPrefix')}
+                  value={shown.indexPrefix}
+                  disabled={partnerManaged}
                   onChange={event => {
                     setIndexPrefix(event.target.value);
                     markDirty();
                   }}
                   placeholder={t('orgEventLogSettings.connection.indexPlaceholder')}
-                  className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('indexPrefix') ? 'opacity-60' : ''}`}
+                  className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                 />
                 <p className="text-xs text-muted-foreground">
                   {t('orgEventLogSettings.connection.indexDescription', {
-                    index: indexPrefix ? `${indexPrefix}-YYYY.MM.DD` : 'breeze-logs-YYYY.MM.DD',
+                    index: `${indexName}-YYYY.MM.DD`,
                   })}
                 </p>
-                {isLocked('indexPrefix') && (
-                  <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
-                )}
               </div>
             </div>
 
@@ -311,7 +373,8 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                   <input
                     type="radio"
                     name="authMethod"
-                    checked={authMethod === 'apiKey'}
+                    checked={shown.authMethod === 'apiKey'}
+                    disabled={partnerManaged}
                     onChange={() => {
                       setAuthMethod('apiKey');
                       markDirty();
@@ -324,7 +387,8 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                   <input
                     type="radio"
                     name="authMethod"
-                    checked={authMethod === 'basic'}
+                    checked={shown.authMethod === 'basic'}
+                    disabled={partnerManaged}
                     onChange={() => {
                       setAuthMethod('basic');
                       markDirty();
@@ -335,26 +399,21 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                 </label>
               </div>
 
-              {authMethod === 'apiKey' ? (
+              {shown.authMethod === 'apiKey' ? (
                 <div className="space-y-2">
                   <label className="text-sm font-medium">{t('orgEventLogSettings.authentication.apiKey')}</label>
                   <input
                     type="password"
-                    value={elasticsearchApiKey}
-                    disabled={isLocked('elasticsearchApiKey')}
+                    value={shown.elasticsearchApiKey}
+                    disabled={partnerManaged}
                     onChange={event => {
                       setElasticsearchApiKey(event.target.value);
                       markDirty();
                     }}
-                    placeholder={hasSavedApiKey
-                      ? t('orgEventLogSettings.authentication.savedSecretPlaceholder')
-                      : t('orgEventLogSettings.authentication.apiKeyPlaceholder')}
+                    placeholder={secretPlaceholder(hasSavedApiKey, effective?.elasticsearchApiKey, t('orgEventLogSettings.authentication.apiKeyPlaceholder'))}
                     autoComplete="new-password"
-                    className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('elasticsearchApiKey') ? 'opacity-60' : ''}`}
+                    className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                   />
-                  {isLocked('elasticsearchApiKey') && (
-                    <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
-                  )}
                 </div>
               ) : (
                 <div className="grid gap-4 md:grid-cols-2">
@@ -362,38 +421,30 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
                     <label className="text-sm font-medium">{t('orgEventLogSettings.authentication.username')}</label>
                     <input
                       type="text"
-                      value={elasticsearchUsername}
-                      disabled={isLocked('elasticsearchUsername')}
+                      value={shown.elasticsearchUsername}
+                      disabled={partnerManaged}
                       onChange={event => {
                         setElasticsearchUsername(event.target.value);
                         markDirty();
                       }}
                       placeholder={t('orgEventLogSettings.authentication.usernamePlaceholder')}
-                      className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('elasticsearchUsername') ? 'opacity-60' : ''}`}
+                      className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                     />
-                    {isLocked('elasticsearchUsername') && (
-                      <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
-                    )}
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">{t('orgEventLogSettings.authentication.password')}</label>
                     <input
                       type="password"
-                      value={elasticsearchPassword}
-                      disabled={isLocked('elasticsearchPassword')}
+                      value={shown.elasticsearchPassword}
+                      disabled={partnerManaged}
                       onChange={event => {
                         setElasticsearchPassword(event.target.value);
                         markDirty();
                       }}
-                      placeholder={hasSavedPassword
-                        ? t('orgEventLogSettings.authentication.savedSecretPlaceholder')
-                        : t('orgEventLogSettings.authentication.passwordPlaceholder')}
+                      placeholder={secretPlaceholder(hasSavedPassword, effective?.elasticsearchPassword, t('orgEventLogSettings.authentication.passwordPlaceholder'))}
                       autoComplete="new-password"
-                      className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('elasticsearchPassword') ? 'opacity-60' : ''}`}
+                      className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${partnerManaged ? 'opacity-60' : ''}`}
                     />
-                    {isLocked('elasticsearchPassword') && (
-                      <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
-                    )}
                   </div>
                 </div>
               )}

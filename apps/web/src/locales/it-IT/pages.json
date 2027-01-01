@@ -363,6 +363,10 @@
       "label": "Cerca impostazioni",
       "placeholder": "Cerca impostazioni…"
     },
+    "tabs": {
+      "heading": "All’interno di queste pagine",
+      "onPage": "Nella pagina {{page}}"
+    },
     "noResults": "Nessuna impostazione corrisponde alla ricerca.",
     "noResultsAi": "Nessuna impostazione IA corrisponde alla ricerca.",
     "openAll": "Apri tutte le impostazioni"

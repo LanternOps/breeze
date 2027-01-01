@@ -189,6 +189,157 @@ describe('Scans of all devices', () => {
   });
 });
 
+describe('The failed scans of a sweep', () => {
+  const SWEEP = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+  const LINK = `#scans&scans.failedOf=${SWEEP}`;
+  const query = (prefix: string) => new URL(lastRead(prefix), 'http://x').searchParams;
+  const failed = (count: number) => Array.from({ length: count }, (_, i) => scan(i + 1, 'failed', { sweepId: SWEEP }));
+  /** As the endpoint: the sweep's failed scans, or those of everything. */
+  const ended: Handler = (url, init) => pages(() => (url.includes('sweepId=') ? failed(30) : many(60)))(url, init);
+  const routes = { [ACTIVE]: pages(() => []), [ENDED]: ended, '/devices/options': options };
+
+  it('open from a link: only they are asked for and shown, and the page says so', async () => {
+    window.location.hash = LINK;
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    expect(screen.getByTestId('scan-failed-of-sweep')).toHaveTextContent('Only the failed scans of one sweep. Devices removed since then are not listed.');
+    expect([query(ENDED).get('sweepId'), query(ENDED).get('status')]).toEqual([SWEEP, 'failed']);
+    expect(screen.getByTestId('scan-history-total')).toHaveTextContent('30');
+    // Nothing else was ever asked for, and the running scans, which have not failed, are not there.
+    expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/security/scans?') && !String(url).includes(SWEEP))).toEqual([]);
+    expect(screen.queryByTestId('scan-active-list')).toBeNull();
+    expect(screen.queryByTestId('scan-filter-state')).toBeNull();
+  });
+
+  it('keep to the sweep on a later page, and "Show all scans" leads to all from their first page', async () => {
+    window.location.hash = LINK;
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    fireEvent.click(screen.getByTestId('scan-history-pager-next'));
+    await inHistory('pc-26');
+    expect([query(ENDED).get('page'), query(ENDED).get('sweepId')]).toEqual(['2', SWEEP]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all scans' }));
+    await waitFor(() => expect(screen.getByTestId('scan-history-total')).toHaveTextContent('60'));
+    expect(window.location.hash).toBe('#scans');
+    expect([query(ENDED).get('page'), query(ENDED).get('sweepId'), query(ENDED).get('status')]).toEqual([null, null, null]);
+    expect(screen.getByTestId('scan-active-list')).toBeInTheDocument();
+    expect(screen.queryByTestId('scan-failed-of-sweep')).toBeNull();
+  });
+
+  it('say that none is left, not that nothing was ever scanned', async () => {
+    window.location.hash = LINK;
+    serve(fetchWithAuth, { ...routes, [ENDED]: pages(() => []) });
+    render(<SecurityScansPage />);
+    expect(await screen.findByText('This sweep has no failed scans to show.')).toBeInTheDocument();
+    expect(screen.queryByText('No scan history yet.')).toBeNull();
+  });
+
+  it('of one device say that it has none, not that the sweep has none', async () => {
+    window.location.hash = `#scans&device=${DEVICE}&scans.failedOf=${SWEEP}`;
+    serve(fetchWithAuth, { ...routes, [ENDED]: pages(() => []) });
+    render(<SecurityScansPage />);
+    expect(await screen.findByText('This device has no failed scan of this sweep to show.')).toBeInTheDocument();
+    expect(query(ENDED).get('deviceId')).toBe(DEVICE);
+    expect(screen.queryByText('This sweep has no failed scans to show.')).toBeNull();
+  });
+
+  it('"Show all scans" keeps the place of a keyboard user at the list', async () => {
+    window.location.hash = LINK;
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    const button = await screen.findByRole('button', { name: 'Show all scans' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByTestId('scan-failed-of-sweep')).toBeNull());
+    expect(screen.getByTestId('scan-lists')).toHaveFocus();
+  });
+
+  it('give way to all scans when a new one starts, so that it is seen', async () => {
+    window.location.hash = LINK;
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+    serve(fetchWithAuth, { ...routes, [ACTIVE]: pages(() => [scan(7, 'queued')]), '/security/scan/': () => answer({ id: 's7' }) });
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    fireEvent.click(await screen.findByText('pc-far'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+    expect(await screen.findByTestId('scan-active-status-s7')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#scans');
+  });
+
+  const OTHER = '8d2e3f4a-5b6c-4d7e-8f90-1b2c3d4e5f60';
+  const go = (hash: string) => act(async () => {
+    window.history.pushState(null, '', hash);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+  it.each([
+    ['all scans to a sweep', '#scans', LINK],
+    ['a sweep to all scans', LINK, '#scans'],
+    ['one sweep to another', LINK, `#scans&scans.failedOf=${OTHER}`],
+  ])('from %s: the former rows go while the new ones are read', async (_name, from, to) => {
+    window.location.hash = from;
+    let held = false;
+    const gate = new Promise<Response>(() => {});
+    const slow = (handler: Handler): Handler => (url, init) => (held ? gate : handler(url, init));
+    serve(fetchWithAuth, { ...routes, [ACTIVE]: slow(pages(() => [scan(40, 'running')])), [ENDED]: slow(ended) });
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    held = true;
+    await go(to);
+    expect(screen.queryAllByText('pc-1')).toEqual([]);
+    expect(screen.queryByTestId('scan-history-total')).toBeNull();
+    expect(await screen.findByTestId('security-scan-history-loading')).toBeInTheDocument();
+    // The running scans were of the former question as well.
+    expect(screen.queryAllByText('pc-40')).toEqual([]);
+  });
+
+  describe('opened while a scan is being started', () => {
+    const start = async (from: string) => {
+      window.location.hash = from;
+      useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+      let accept = () => {};
+      const gate = new Promise<void>((resolve) => { accept = resolve; });
+      serve(fetchWithAuth, { ...routes, '/security/scan/': async () => { await gate; return answer({ id: 's7' }); } });
+      render(<SecurityScansPage />);
+      await inHistory('pc-1');
+      fireEvent.click(await screen.findByText('pc-far'));
+      fireEvent.click(screen.getByRole('button', { name: 'Start scan' }));
+      return async () => {
+        await act(async () => { accept(); await gate; });
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      };
+    };
+
+    it.each([['another sweep', LINK], ['all scans', '#scans']])('stay when it started from %s', async (_name, from) => {
+      const accepted = await start(from);
+      await go(`#scans&scans.failedOf=${OTHER}`);
+      await accepted();
+      expect(window.location.hash).toBe(`#scans&scans.failedOf=${OTHER}`);
+      expect(screen.getByTestId('scan-failed-of-sweep')).toBeInTheDocument();
+    });
+
+    it('leave the address of another tab alone', async () => {
+      const accepted = await start(LINK);
+      const threats = `#threats&scans.failedOf=${SWEEP}`;
+      await go(threats);
+      await accepted();
+      expect(window.location.hash).toBe(threats);
+    });
+  });
+
+  it('a link with anything but the id of a sweep shows all scans', async () => {
+    window.location.hash = '#scans&scans.failedOf=x%27';
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    expect(screen.getByTestId('scan-history-total')).toHaveTextContent('60');
+    expect(screen.queryByTestId('scan-failed-of-sweep')).toBeNull();
+  });
+});
+
 describe('Scans while the page stays open', () => {
   const tick = (ms = 10_000) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 

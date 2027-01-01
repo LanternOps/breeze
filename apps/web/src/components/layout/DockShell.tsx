@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
 import AiChatSidebar from '@/components/ai/AiChatSidebar';
 import HelpPanel from '@/components/help/HelpPanel';
 import { usePermissions } from '@/lib/permissions';
 import { useAiStore } from '@/stores/aiStore';
 import TicketReplyTool from '@/components/tickets/TicketReplyTool';
 import { useTicketSessionStore } from '@/stores/ticketSessionStore';
-import { releaseDock, useDockStore } from '@/stores/dockStore';
+import { releaseDock, useDockStore, type DockTool } from '@/stores/dockStore';
 import { useHelpStore } from '@/stores/helpStore';
 import { RIGHT_DOCK_BACKDROP_CLASS, RIGHT_DOCK_PANEL_CLASS } from './rightDockPanel';
 
@@ -21,7 +21,7 @@ export default function DockShell() {
 
   const carried = useTicketSessionStore((state) => state.carried);
   const pageTicketId = useTicketSessionStore((state) => state.pageTicketId);
-  const slots = [
+  const allSlots: Array<{ id: DockTool; allowed: boolean; isOpen: boolean; close: () => void; Content: ComponentType }> = [
     { id: 'ai', allowed: canUseAi, isOpen: aiOpen, close: closeAi, Content: AiChatSidebar },
     { id: 'help', allowed: true, isOpen: helpOpen, close: closeHelp, Content: HelpPanel },
     {
@@ -29,7 +29,8 @@ export default function DockShell() {
       isOpen: active === 'ticketReply' && carried !== null && pageTicketId === null,
       close: () => releaseDock('ticketReply'), Content: TicketReplyTool,
     },
-  ].filter((slot) => slot.allowed);
+  ];
+  const slots = allSlots.filter((slot) => slot.allowed);
   const openSlots = slots.filter((slot) => slot.isOpen);
   // A store may have opened without claiming the dock.
   const shown = openSlots.find((slot) => slot.id === active)
@@ -52,6 +53,13 @@ export default function DockShell() {
       opener.current = element;
     }
   }, [shown?.id]);
+
+  // The pages that make room for the dock read it here, whichever tool it shows.
+  const shownId = shown?.id ?? null;
+  useLayoutEffect(() => {
+    useDockStore.setState({ shown: shownId });
+  }, [shownId]);
+  useLayoutEffect(() => () => useDockStore.setState({ shown: null }), []);
 
   const dismiss = useCallback(() => {
     const target = opener.current;

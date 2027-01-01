@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
 import BillablesExportCard from './BillablesExportCard';
+import { BulkIssueQuestion, type TimeChangesAnswer } from './BulkIssueQuestion';
 import { ApproximateMoneyLine } from './shared/ApproximateMoneyLine';
 import AccessDenied from '../shared/AccessDenied';
 import { PageHeader } from '../shared/PageHeader';
@@ -34,7 +35,7 @@ import { AskedRecords } from './shared/AskedRecords';
 import { useBillingListFilter } from './shared/useBillingListFilter';
 import { useAskedRows } from './shared/useAskedRows';
 import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
-import { statusChips, withStatus } from './shared/statusFilter';
+import { showsStatusAlone, statusAlone, statusChips } from './shared/statusFilter';
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
 import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
@@ -64,6 +65,19 @@ interface BlockedCurrencyGroup { currencyCode: string; count: number; amount: st
 interface HeldForHourBlock { count: number; hours: number }
 interface AssembleResult {
   data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; heldForHourBlock?: HeldForHourBlock };
+}
+
+/** What the bulk actions answer; the lists come from the issue alone. */
+interface BulkAnswer {
+  succeeded: number;
+  skipped: number;
+  failed: number;
+  /** Not issued: their hours were corrected and nobody answered for exactly those. */
+  leftOutForHours?: string[];
+  /** Still drafts, but with the hours of the timesheet: the issue after the takeover was refused. */
+  hoursTakenNotIssued?: string[];
+  /** Every one that was asked for and not issued, whatever the reason. */
+  notIssued?: string[];
 }
 
 /** What GET /invoices is asked for, apart from the page. Every choice runs on the server, over every invoice. */
@@ -142,8 +156,6 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const legacyKeys = useMemo(() => invoiceLegacyKeys(hashPrefix ? `${hashPrefix}.` : ''), [hashPrefix]);
   const supports = useMemo(() => invoiceFilterSupports(t('billingUi.listFilter.statusAndDates')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
-  const activeStatus = filterState.held ? undefined : invoiceFilterParams(filterState.filter).status;
-  const showStatus = (status: string) => filterState.setFilter(withStatus(filterState.held ? null : filterState.filter, status));
 
   const pages = useCursorPages<InvoiceSummary, InvoiceQuery>(readInvoices, scope);
   const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<InvoiceQuery> => ({
@@ -168,6 +180,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setRefreshToken((n) => n + 1);
     reloadTotals();
   }, [pages, reloadTotals]);
+  /** A figure opens its rows: both are read again, so that they are of the same moment. */
+  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'issue' | 'void' | 'delete', InvoiceSummary>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);
@@ -329,16 +343,16 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
 
   const runBulkInvoices = useCallback(
-    async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>): Promise<boolean> => {
+    async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>, onDone?: (data: BulkAnswer) => string[]): Promise<boolean> => {
       if (ids.length === 0 || bulkRunning.current) return false;
       bulkRunning.current = true;
       setBulkBusy(true);
       try {
-        const result = await runAction<{ data: { succeeded: number; skipped: number; failed: number } }>({
+        const result = await runAction<{ data: BulkAnswer }>({
           request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ ids, ...extraBody }) }),
           errorFallback: t('invoicesPage.bulk.failed', { verb }),
           suppressErrorToast: isUnknownOutcome,
-          parseSuccess: (data) => requireApiAnswer(data) as { data: { succeeded: number; skipped: number; failed: number } },
+          parseSuccess: (data) => requireApiAnswer(data) as { data: BulkAnswer },
           onUnauthorized: UNAUTHORIZED,
         });
         const { succeeded, skipped, failed } = result.data;
@@ -347,7 +361,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             ? { type: 'warning', message: t('invoicesPage.bulk.partial', { succeeded, verb, skipped, failedText: failed ? t('invoicesPage.bulk.failedSuffix', { failed }) : '' }) }
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
-        untick(ids);
+        const open = new Set(onDone?.(result.data));
+        untick(ids.filter((id) => !open.has(id)));
         refresh();
         return true;
       } catch (err) {
@@ -365,6 +380,30 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     },
     [close, untick, refresh, t],
   );
+
+  const scopeNow = useRef(scope);
+  useEffect(() => { scopeNow.current = scope; }, [scope]);
+  const issueSelected = (ids: string[], timeChanges: TimeChangesAnswer[]) => {
+    // From the question: after a switch of the organization the list no longer knows these invoices.
+    const names = new Map((asked?.rows ?? []).map((inv) => [inv.id, `${invoiceName(t, inv)} (${orgName(inv.orgId)})`]));
+    const named = (of: string[]) => of.map((id) => names.get(id) ?? id.slice(0, 8)).join(', ');
+    void runBulkInvoices(
+      '/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), ids, timeChanges.length > 0 ? { timeChanges } : undefined,
+      ({ leftOutForHours = [], hoursTakenNotIssued = [], notIssued = [] }) => {
+        const say = (message: string) => showToast({ type: 'warning', message });
+        const refused = notIssued.filter((id) => !leftOutForHours.includes(id) && !hoursTakenNotIssued.includes(id));
+        if (refused.length > 0) say(t('invoicesPage.bulkIssue.notIssuedNamed', { names: named(refused) }));
+        if (hoursTakenNotIssued.length > 0) say(t('invoicesPage.bulkIssue.hours.takenNotIssued', { names: named(hoursTakenNotIssued) }));
+        if (leftOutForHours.length > 0) {
+          // Hours that nobody was asked about: these are still drafts, and are named in a new question.
+          if (scopeNow.current === scope) ask('issue', leftOutForHours);
+          else say(t('invoicesPage.bulkIssue.hours.leftOutNamed', { names: named(leftOutForHours) }));
+        }
+        // These stay ticked, so that they can be opened, mended and issued again.
+        return [...leftOutForHours, ...hoursTakenNotIssued, ...refused];
+      },
+    );
+  };
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
   // `runBulkInvoices`: the accounting route answers a bare
@@ -507,6 +546,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             value={formatByCurrency(outstanding, totals.fallbackCurrencyCode)}
             hint={t('invoicesPage.stats.open', { count: totals.openCount })}
             detail={<ApproximateMoneyLine byCurrency={outstanding} testId="invoices-outstanding-approx" />}
+            onClick={() => showStatus('open')}
+            active={showsStatusAlone(filterState, 'open')}
             testId="invoices-outstanding-card"
           />
           {totals.draftCount > 0 && (
@@ -515,7 +556,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               value={totals.draftCount}
               hint={t('invoicesPage.stats.notYetIssued')}
               onClick={() => showStatus('draft')}
-              active={activeStatus === 'draft'}
+              active={showsStatusAlone(filterState, 'draft')}
               testId="invoices-drafts-card"
             />
           )}
@@ -526,7 +567,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               hint={t('invoicesPage.stats.needsFollowUp')}
               tone="destructive"
               onClick={() => showStatus('overdue')}
-              active={activeStatus === 'overdue'}
+              active={showsStatusAlone(filterState, 'overdue')}
               testId="invoices-overdue-card"
             />
           )}
@@ -638,19 +679,14 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         </div>
       </Dialog>
 
-      <ConfirmDialog
-        open={asked?.kind === 'issue'}
+      <BulkIssueQuestion
+        asked={asked?.kind === 'issue' ? asked : null}
+        records={askedRecords}
+        orgName={orgName}
+        canTakeOver={can('invoices', 'write')}
         onClose={close}
-        onConfirm={() => { close(); void runBulkInvoices('/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), asked?.ids ?? []); }}
-        variant="warning"
-        title={t('invoicesPage.bulkIssue.title')}
-        message={t('invoicesPage.bulkIssue.message', { count: asked?.ids.length ?? 0 })}
-        confirmLabel={t('invoicesPage.bulkIssue.confirm')}
-        confirmTestId="invoices-bulk-issue-confirm"
-        dialogTestId="invoices-bulk-issue-question"
-      >
-        {askedRecords}
-      </ConfirmDialog>
+        onIssue={issueSelected}
+      />
 
       <ConfirmDialog
         open={asked?.kind === 'delete'}

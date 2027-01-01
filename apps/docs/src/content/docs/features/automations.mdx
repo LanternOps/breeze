@@ -172,7 +172,7 @@ The **Jobs** page shows all automations in a table with the columns **Name**, **
 - **Search and filter.** Use the search bar to find automations by name or description. Filter by trigger type (Schedule, Event, Webhook, Manual) or by status (Enabled / Disabled).
 - **Sort and page.** Click a column heading to sort. The list shows 50 automations at a time; choose another number below it. When there are more than 1,000, it shows the 1,000 that were changed last, says so, and cannot be sorted.
 - **Enable or disable.** Toggle the switch in the Enabled column. Disabled automations do not fire on schedule or in response to events.
-- **Run manually.** Click **Run** next to any enabled automation to trigger it immediately. The AI assistant and the MCP `manage_automations` tool cannot start a run.
+- **Run manually.** Click **Run** next to any enabled automation. A question names the automation, its organization and its target, with the number of devices when that is known. **Run now** starts it at once. The AI assistant and the MCP `manage_automations` tool cannot start a run.
 - **Edit.** Click the name of the automation, or select **Edit** in the three-dot menu, to open the automation editor and modify triggers, conditions, actions, or failure policies.
 - **Delete.** Open the three-dot menu and select **Delete**. A confirmation dialog appears before the automation is removed. For a Job that was moved to Flows, see [Deleting a Job that was moved to Flows](#deleting-a-job-that-was-moved-to-flows).
 - **View run history.** Open the three-dot menu and select **Run History** to see the state of each run.
@@ -184,9 +184,9 @@ The **Jobs** page shows all automations in a table with the columns **Name**, **
 To see past executions for an automation, click **Run History** from the three-dot menu on the automations list. A modal opens with a chronological list of runs.
 
 Each run entry shows:
-- **Status badge** -- Running (blue), Success (green), Failed (red), Partial (yellow), Skipped, or Cancelled.
+- **Status badge** -- Running (blue), Success (green), Failed (red), Partial (yellow), Skipped (gray), or Cancelled (gray).
 - **Trigger source** -- Scheduled, Event Triggered, Webhook, Manual, or API Call.
-- **Device counts** -- how many devices passed, failed, or were skipped.
+- **Device counts** -- how many devices passed, failed, were skipped, or were cancelled.
 - **Duration** -- total run time.
 
 Click a run to expand it and view:
@@ -194,7 +194,7 @@ Click a run to expand it and view:
 - **Logs** -- click **View Logs** to see a terminal-style log output showing action dispatches and results.
 - **Timestamps** -- exact start and completion times.
 
-Use the status filter dropdown to narrow results to Success, Failed, Partial, Running, or Skipped.
+Use the status filter dropdown to narrow results to Success, Failed, Partial, Running, Skipped, or Cancelled.
 
 ### Cancelling a run
 
@@ -203,7 +203,7 @@ A **Cancel run** button appears on any run that is still `running`. It requires 
 Clicking **Cancel run** asks for confirmation, then stops the run:
 
 - Actions not yet dispatched to any device are marked cancelled immediately.
-- `run_script` actions already sent to a device get a best-effort stop request. A device that does not answer in time may still finish its script. The message afterwards counts only the executions that Breeze took back before the device received them. The API response also gives `executionsRequested`, the number of stop requests sent to devices.
+- `run_script` actions already sent to a device get a best-effort stop request. A device that does not answer in time may still finish its script. The message afterwards gives each number that is not zero: the executions that Breeze took back before the device received them (stopped), those whose device was asked to stop, those that were already being stopped, and those not confirmed as stopped.
 - `execute_command` and `deploy_software` actions cannot be recalled once dispatched -- the shell command or software install runs to completion on the device regardless. A second message gives the number of these actions, so the run is never reported as fully stopped when one of these is still in flight.
 
 The run's status becomes `cancelled` once the stop is processed.

@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Offboarding für eine Person",
     "close": "Schließen",
+    "notAllowed": "Ihre Rolle erlaubt es nicht, dieses Rezept zu starten.",
     "unnamedContact": "Kontakt ohne Namen",
     "unnamedSite": "Standort ohne Namen",
     "person": {

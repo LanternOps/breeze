@@ -310,6 +310,14 @@ describe('QuoteActions — Stripe currency-mismatch warning (#3777)', () => {
 
   beforeEach(() => { mockSenderWithoutBillingManage(); });
 
+  it.each([['no', 'none', 'quote-send-payment-note'], ['a', 'percent', 'quote-send-payment-warning']])(
+    'with %s deposit and no Stripe, the link opens the Stripe connection', async (_what, depositType, place) => {
+      const detail = { ...sendable(), stripeConnected: false } as QuoteDetailData;
+      await openComposer({ ...detail, quote: { ...detail.quote, depositType, depositPercent: depositType === 'none' ? null : '50.00', depositAmount: depositType === 'none' ? null : '50.00' } } as QuoteDetailData);
+      const text = await screen.findByTestId(place);
+      expect(text.querySelector('a')).toHaveAttribute('href', '/integrations#stripe');
+    });
+
   it('warns when the quote currency differs from the Stripe account default — for a quotes:send-only user, without calling /partner/stripe-connect', async () => {
     authState.tokens = PARTNER_TOKENS;
     await openComposer(withStripe({ ...sendable(), quote: { ...sendable().quote, currencyCode: 'EUR' } }, 'USD'));

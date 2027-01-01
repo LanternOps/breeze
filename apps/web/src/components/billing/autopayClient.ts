@@ -18,11 +18,12 @@ export async function readAutopay<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 /** `success` names what changed (e.g. "Automatic payments paused."); the default is generic.
- * `suppressErrorToast` lets a caller handle an expected answer (a step-up request) itself. */
+ * `suppressErrorToast` lets a caller handle an expected answer (a step-up request, or none at all) itself;
+ * `parseSuccess` refuses a body that is not the answer. */
 export function mutateAutopay<T>(path: string, body: unknown, method = 'POST', success?: string,
-  suppressErrorToast?: (status: number, code: string | undefined) => boolean): Promise<T> {
+  suppressErrorToast?: (status: number, code: string | undefined, body?: unknown) => boolean, parseSuccess?: (data: unknown) => T): Promise<T> {
   return runAction<T>({ request: () => fetchWithAuth(path, { method, body: JSON.stringify(body) }),
-    ...(suppressErrorToast ? { suppressErrorToast } : {}),
+    ...(suppressErrorToast ? { suppressErrorToast } : {}), ...(parseSuccess ? { parseSuccess } : {}),
     errorFallback: i18n.t('billing:autopay.error'), successMessage: data => {
       // Skipped requests are explained per organization in the caller's result.
       // A partial or all-skipped response must not produce a success toast.

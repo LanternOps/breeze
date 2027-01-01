@@ -38,8 +38,6 @@ const EXCLUDED_PREFIXES = [
 const ALLOWED: Record<string, string> = {
   'services/monitors/monitorCompiler.ts':
     'copies the monitor override `?? BUILTIN` into the NOT NULL compiled template columns; runtime reads come from the loader',
-  'services/monitors/monitorService.ts':
-    'persists the authored monitor override on create/update (omitted keeps the stored value)',
   'services/monitors/builtInMonitors.ts':
     'seeds the built-in monitors with their authored cooldown',
   'db/seed.ts':

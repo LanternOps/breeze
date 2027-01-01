@@ -34,7 +34,7 @@ vi.mock('../flows/api', () => ({ getFlow: vi.fn() }));
 
 import AutomationsPage from './AutomationsPage';
 import { fetchWithAuth } from '../../stores/auth';
-import { isOff, jobAction, jobRow, jobSwitch } from './jobsListTestKit';
+import { isOff, jobAction, jobRow, jobSwitch, runJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -182,7 +182,7 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       init?.method === 'POST' ? json({ error: 'automation_converted', flowId: 'f-1' }, 409) : json({ data: ROWS }));
     render(<AutomationsPage />);
-    fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'run')!);
+    await runJob(await jobRow('Nightly cleanup'));
     await waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     const message = spy.mock.calls.at(-1)![0].message as string;
     expect(message).toMatch(/moved to Flows/);

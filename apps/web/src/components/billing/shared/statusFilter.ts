@@ -1,6 +1,6 @@
 // The one choice the quote and contract lists take, and the invoice list beside its dates.
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
-import { isAnyOf, isGroup } from '../../shared/filter/filterGroup';
+import { isGroup } from '../../shared/filter/filterGroup';
 import type { FilterSupports, QuickFilter } from '../../shared/filter/types';
 import type { LegacyFilterKey } from '../../shared/filter/legacyFilterKeys';
 
@@ -24,11 +24,14 @@ export function statusOf(filter: FilterConditionGroup | null): string | undefine
   return only && !isGroup(only) && only.field === 'status' ? String(only.value) : undefined;
 }
 
-/** The filter with this status in place of the one it has; everything else in it stays. */
-export function withStatus(filter: FilterConditionGroup | null, status: string): FilterConditionGroup {
-  const rest = filter && !isAnyOf(filter) ? filter.conditions.filter((c) => isGroup(c) || c.field !== 'status') : [];
-  return { operator: 'AND', conditions: [...rest, statusCondition(status)] };
-}
+/** A figure opens the rows it counts: this status alone, in place of every other condition and the search. */
+export const statusAlone = (status: string): { filter: FilterConditionGroup; search: string } => ({
+  filter: { operator: 'AND', conditions: [statusCondition(status)] }, search: '',
+});
+
+/** Does the list show exactly the rows of the figure with this status? */
+export const showsStatusAlone = ({ filter, search, held }: { filter: FilterConditionGroup | null; search: string; held: boolean }, status: string): boolean =>
+  !held && search === '' && filter?.conditions.length === 1 && statusOf(filter) === status;
 
 export function statusField(statuses: readonly string[], labelOf: (status: string) => string, label: string, object: string): FilterFieldDefinition {
   return {

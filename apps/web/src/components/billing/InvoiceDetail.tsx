@@ -943,8 +943,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
 
             {canRecordPayment && !stripeConnected && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-stripe-nudge">
-                {t('invoiceDetail.payments.stripeNudge')}{' '}
-                <a href="/settings/billing" className="underline hover:text-foreground">{t('invoiceDetail.payments.setUp')}</a>
+                {t('invoiceDetail.payments.stripeNudge')}
+                {/* The connection's own routes ask for billing:manage. */}
+                {can('billing', 'manage') && <>{' '}<a href="/integrations#stripe" className="underline hover:text-foreground">{t('invoiceDetail.payments.setUp')}</a></>}
               </p>
             )}
 

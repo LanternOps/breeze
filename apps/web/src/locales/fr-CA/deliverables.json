@@ -134,7 +134,7 @@
   },
   "upcoming": {
     "title": "90 prochains jours",
-    "empty": "Rien n'est dû au cours des 90 prochains jours."
+    "empty": "Aucune échéance au cours des 90 prochains jours."
   },
   "group": {
     "noContract": "Aucun contrat"

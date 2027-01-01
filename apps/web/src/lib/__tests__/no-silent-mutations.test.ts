@@ -198,8 +198,9 @@ const TARGET_GLOBS = [
   // runAction.
   'src/components/settings/OrgAiProcessingToggle.tsx',
   'src/components/aiAgents/AttachArtifactToTicket.tsx',
-  // Account board (W02): org create and restore go through runAction in the
-  // page; the drag/arrow-key reorder PATCH lives in its own hook. Both are
+  // Account board (W02): org create goes through runAction in the page; restore
+  // does so in `organizations/restoreOrganization.ts`, which the record shares.
+  // The drag/arrow-key reorder PATCH lives in its own hook. Page and hook are
   // listed because TARGET_GLOBS is a literal file list, not directory-wide.
   'src/components/organizations/board/OrganizationsBoardPage.tsx',
   'src/components/organizations/board/useManualOrder.ts',

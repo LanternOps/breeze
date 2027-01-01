@@ -361,11 +361,15 @@
     },
     "errors": {
       "handlerNotConfigured": "İşlem sonlandırma işleyicisi yapılandırılmamış",
-      "killFailed": "İşlem sonlandırılamadı"
+      "notChecked": "Bunun hâlâ aynı işlem olup olmadığı denetlenemedi, bu nedenle hiçbir şey gönderilmedi. Yeniden deneyin."
     },
-    "killConfirm": "Sonlandırma Onayı",
     "killProcess": "İşlemi Sonlandır",
-    "killing": "Öldürmek",
+    "question": {
+      "title": "Bu işlem sonlandırılsın mı?",
+      "body": "{{device}} üzerindeki \"{{name}}\" (PID {{pid}}) işlemine sonlanması söylenecek. Kaydedilmemiş çalışmalar kaybolur."
+    },
+    "toldToEnd": "{{name}} (PID {{pid}}) işlemine sonlanması söylendi.",
+    "alreadyEnded": "{{name}} (PID {{pid}}) işlemi zaten sonlanmıştı.",
     "loadingDetails": "Yükleniyor Ayrıntılar",
     "noData": "Veri Yok",
     "noMatches": "Eşleşme Yok",
@@ -375,8 +379,6 @@
     "showing": "{{total}} işlemlerden {{shown}} gösteriliyor",
     "title": "Süreç Yöneticisi",
     "totalCpu": "Toplam CPU",
-    "pid": "PID",
-    "cpu": "CPU",
     "monitorThis": "Bunu izle",
     "listedOf": "{{listed}} / {{total}}",
     "listedCpu": "Listelenenlerin CPU kullanımı",
@@ -507,6 +509,8 @@
     "hexadecimal": "Onaltılı",
     "key": "Anahtar",
     "keyName": "Anahtar Adı",
+    "keys": "Kayıt defteri anahtarları",
+    "keysIn": "{{name}} içindeki anahtarlar",
     "newKey": "Yeni Anahtar",
     "newValue": "Yeni Değer",
     "noMatchingValues": "Eşleşen Değer Yok",
@@ -628,6 +632,15 @@
     "agentRestartingDescription": "Breeze aracısı yeniden başlatılıyor. Cihaz otomatik olarak yeniden bağlanacaktır...",
     "agentRestartingTitle": "Temsilci Yeniden Başlatılıyor",
     "deviceRegion": "Cihaz",
+    "done": {
+      "agentRestarting": "Breeze temsilcisi yeniden başlatılıyor.",
+      "serviceRestarted": "{{service}} yeniden başlatıldı.",
+      "serviceStarted": "{{service}} başlatıldı.",
+      "serviceStopped": "{{service}} durduruldu.",
+      "taskDisabled": "{{task}} devre dışı bırakıldı.",
+      "taskEnabled": "{{task}} etkinleştirildi.",
+      "taskStarted": "{{task}} başlatıldı."
+    },
     "errors": {
       "actionUnverified": "İşlemin yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "createRegistryKey": "Kayıt defteri anahtarı oluşturulamadı",
@@ -673,6 +686,8 @@
       "tasks": "Zamanlanmış Görevler",
       "terminal": "Terminal"
     },
+    "terminalRunning": "Bir oturum çalışıyor",
+    "thisDevice": "Bu cihaz",
     "title": "Uzaktan Araçlar",
     "restartGaveUp": {
       "title": "Sayfa aracıyı beklemeyi bıraktı",
@@ -681,11 +696,6 @@
     }
   },
   "scheduledTasks": {
-    "action": {
-      "restart": "Yeniden başlat",
-      "start": "Başlat",
-      "stop": "Durdur"
-    },
     "adjustSearch": "Arama sorgunuzu değiştirmeyi deneyin",
     "arguments": "Tartışmalar",
     "author": "Yazar",
@@ -703,6 +713,12 @@
     "noneInFolder": "Bu klasörde zamanlanmış görev yok",
     "notLoaded": "Bu cihaz için hiçbir zamanlanmış görev yüklenmedi",
     "programScript": "Program/komut dosyası",
+    "question": {
+      "runTitle": "Bu görev şimdi çalıştırılsın mı?",
+      "runBody": "{{device}} üzerindeki \"{{task}}\" zamanlamasının dışında hemen başlar.",
+      "disableTitle": "Bu görev devre dışı bırakılsın mı?",
+      "disableBody": "{{device}} üzerindeki \"{{task}}\" yeniden etkinleştirilene kadar çalışmaz."
+    },
     "runNow": "Şimdi Çalıştır",
     "searchPlaceholder": "Görevleri arayın...",
     "startProgram": "Program başlat",
@@ -755,21 +771,19 @@
   },
   "servicesManager": {
     "account": "Hesap",
-    "action": {
-      "restart": "Yeniden başlat",
-      "start": "Başlat",
-      "stop": "Durdur"
-    },
-    "actionBlocked": "İşlem Engellendi",
     "adjustHint": "Aramanızı veya filtrelerinizi değiştirmeyi deneyin.",
-    "agentRestartConfirm": "Breeze temsilcisini yeniden başlatmak bu cihazın Breeze ile bağlantısını kısa süreliğine keser. Devam edilsin mi?",
+    "agentRestartConfirm": "{{device}} üzerindeki Breeze temsilcisi yeniden başlatılır. Cihazın Breeze bağlantısı kısa süreliğine kesilir ve ardından kendiliğinden yeniden kurulur.",
     "agentStopBlocked": "Breeze temsilcisi buradan durdurulamaz; durdurmak bu cihazın uzaktan yönetimini keser.",
+    "question": {
+      "stopTitle": "Bu hizmet durdurulsun mu?",
+      "stopBody": "{{device}} üzerindeki \"{{service}}\" yeniden başlatılana kadar durdurulmuş kalır. Ona bağlı olanlar çalışmayabilir.",
+      "restartTitle": "Bu hizmet yeniden başlatılsın mı?",
+      "restartBody": "{{device}} üzerindeki \"{{service}}\" durdurulup yeniden başlatılır. Şu anda onu kullananların işi kesintiye uğrar."
+    },
     "allStatus": "Tüm Durumlar",
     "cannotStartMasked": "Maskelenmiş birimler başlatılamaz. Önce cihazda birimin maskesini kaldırın.",
-    "cannotStopAgent": "Temsilci Durdurulamıyor",
     "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine “Hizmeti Yeniden Başlatın” düğmesini kullanın.",
     "changeStartupType": "Başlangıç Türünü Değiştir",
-    "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",
     "displayName": "Görünen Ad",
     "executablePath": "Yürütülebilir Yol",
@@ -777,12 +791,10 @@
     "noDescription": "Açıklama yok",
     "noServicesAvailable": "Mevcut Hizmet Yok",
     "noServicesFound": "Hiçbir Hizmet Bulunamadı",
-    "ok": "Tamam",
     "page": "Sayfa {{current}} / {{total}}",
     "refreshHint": "Hizmetleri kontrol etmek için yenilemeyi deneyin.",
     "restartService": "Hizmeti Yeniden Başlatın",
     "searchPlaceholder": "Hizmet ara...",
-    "serviceConfirm": "{{action}} hizmetini {{service}} yapmak istediğinizden emin misiniz?",
     "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
     "startService": "Hizmeti Başlat",
     "startup": "Başlatma",

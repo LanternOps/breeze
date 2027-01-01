@@ -21,6 +21,7 @@ import {
   type TemplateOwnerScope,
 } from '../../lib/api/contractTemplates';
 import ArchiveTemplateDialog from './ArchiveTemplateDialog';
+import { useMayWriteTemplate } from './useMayWriteTemplate';
 import { useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { setHashParams, useHashParam } from '@/lib/useHashParam';
@@ -53,11 +54,9 @@ const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 export default function TemplatesPage({ openCreate = false }: { openCreate?: boolean }) {
   const { t } = useTranslation('billing');
   const jwt = useJwtClaims();
-  const isOrgScope = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
   const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
 
-  // UX only: every write route asks for agreements:write, and one on a template
-  // of all organizations for the right to manage those as well.
+  const mayWrite = useMayWriteTemplate();
   const canWrite = usePermissions().can('agreements', 'write');
   const managesAllOrgs = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const offerPartnerWide = isPartnerScope && managesAllOrgs;
@@ -260,7 +259,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     ];
   }, [t, orgNames, ownerLabel]);
 
-  const mayWrite = (tpl: ContractTemplateWithLatest) => tpl.ownerScope !== 'partner' || (!isOrgScope && managesAllOrgs);
   const actionOn = (
     id: 'archive' | 'restore',
     status: ContractTemplateWithLatest['status'],
@@ -469,7 +467,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
-              onClick={() => setDialogOpen(false)}
+              onClick={requestClose}
               disabled={submitting}
               className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
             >

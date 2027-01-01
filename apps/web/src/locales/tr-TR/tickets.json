@@ -87,7 +87,6 @@
     "refreshFailed": "Liste yenilenemedi.",
     "incomplete": "Liste okunurken bazı biletler değişti. Liste eksik olabilir.",
     "showMore": "Daha fazla göster",
-    "searchLabel": "Bu cihazın biletlerinde ara",
     "statusFilter": {
       "any": "Tüm durumlar",
       "allOpen": "Tüm açık olanlar",
