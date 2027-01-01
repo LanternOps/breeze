@@ -293,7 +293,7 @@ describe('GET /client-ai/sessions/:id — is an answer being made', () => {
   function storedTurn(unsettled: boolean) {
     let call = 0;
     dbSelectMock.mockImplementation(() => selectChain(
-      [[SESSION_ROW], [{ noTurn: !unsettled }], []][Math.min(call++, 2)]!,
+      [[SESSION_ROW], unsettled ? [] : [{ id: SESSION_ID }], []][Math.min(call++, 2)]!,
     ));
   }
   const running = async () =>
@@ -320,13 +320,6 @@ describe('GET /client-ai/sessions/:id — is an answer being made', () => {
       storedTurn(true);
       expect(await running()).toBeNull();
     });
-
-  it('null when the session row can no longer be read', async () => {
-    managerMock.get.mockReturnValue(undefined);
-    let call = 0;
-    dbSelectMock.mockImplementation(() => selectChain(call++ === 0 ? [SESSION_ROW] : []));
-    expect(await running()).toBeNull();
-  });
 });
 
 describe('POST /client-ai/sessions/:id/close', () => {

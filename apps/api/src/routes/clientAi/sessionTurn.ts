@@ -24,12 +24,15 @@ import { streamingSessionManager, type ActiveSession } from '../../services/stre
  */
 export async function readTurnRunning(session: { id: string; orgId: string }): Promise<boolean | null> {
   if (streamingSessionManager.get(session.id)?.state === 'processing') return true;
-  const [row] = await db
-    .select({ noTurn: noTurnInFlight().mapWith(Boolean) })
+  // The shared condition goes in the WHERE: in the select list of a one-table
+  // query Drizzle drops the table names, and its subquery would compare the
+  // reservation with itself and always find none.
+  const [settled] = await db
+    .select({ id: aiSessions.id })
     .from(aiSessions)
-    .where(and(eq(aiSessions.id, session.id), eq(aiSessions.orgId, session.orgId)))
+    .where(and(eq(aiSessions.id, session.id), eq(aiSessions.orgId, session.orgId), noTurnInFlight()))
     .limit(1);
-  return row?.noTurn === true ? false : null;
+  return settled ? false : null;
 }
 
 /** The live session whose turn a stop would end, or undefined when none runs here. */
