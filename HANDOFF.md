@@ -192,3 +192,124 @@ Review run: in-session reviewer subagent
 
 https://claude.ai/code/session_01PmtbuqnSeXc53hWRMp1Cv1
 ```
+
+## Round 2
+
+Branch `fix/billing-lists-shared`, new tip `75c40581dc`: one commit on top of the first round. `main` was not merged, no pull request was opened.
+
+| Point | Result | What changed | Seen red |
+|---|---|---|---|
+| 1. List ends too early inside one jump | fixed | `useCursorPages.ts`: every answer that was read on from a cursor is checked, not only the first after a remembered place | a new test with 200 records got 190 |
+| 2. Void with an unknown result | fixed | `InvoicesPage.tsx`: the question closes together with the ticks. Issue and Delete close theirs before they send; the push to accounting asks nothing | the void window stayed open |
+| 3. Drafts without a number | fixed | tick box and question say "Draft invoice" or "Draft quote" and the first 8 characters of the id; the link in the table is as it was | both pages: the names were the same |
+| 4. "Sent" for an invoice that was issued only | fixed | one function, `invoiceStateLabel`, for the column and the question | the question said "Sent" |
+| 5. Two bulk bars on a phone | fixed | `ObjectList` has the optional `bulkBarInList`; passed where `lockedOrgId` is set. Without it the bar's classes are exactly the former ones | the bar was docked to the window on all three pages, and the property did nothing in `BulkBar` and `ObjectList` |
+| 6. Duplicate after a switch or after leaving | fixed | `QuotesPage.tsx`: it stays where the person is and says "Draft quote created"; after a switch the list is read again | switched, switched there and back, and left: each went to the new draft |
+
+**Tests that claimed more than they checked**
+
+- `billingListsBehaviour.test.tsx` now asks for `limit=50`. Seen red by taking `limit` out of the request.
+- `sharedBillingLists.test.tsx`, an action that ends after a switch: it now checks the rows, the tick, the totals, and that the next question names only the new organization's record. Seen red twice: with the list no longer telling organizations apart, and with the late action unticking the wrong record.
+
+**Added, green from the start because the behaviour was right:** an error in the middle of a jump and then Retry (in the page and in the reader), and a page number in the address on load.
+
+**One existing test changed its case.** "Keeps void dialog open and preserves reason when bulk-void fails" answered with a bare 500. By the app's own rule (`lib/unknownOutcome.ts`) that is a result not known, so point 2 now closes the window there. The test uses a refusal with a code (409) instead, and the window still stays open with the reason.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Suites of the first round, `src/components/organizations`, every web test that reads the source from disk | 656 of 656 files, 11,103 tests passed, 1 todo, 0 failed |
+| `pnpm pre-pr`, complete, after the last code change | 62 passed, 0 failed, 0 skipped |
+| Lint and `astro check` | inside `pre-pr`: passed |
+| Chromium, the real Billing tab with made-up data, ticks in contracts and invoices, at 390, 1024 and 1280 px | bars never overlap, each stays inside its section and can be pressed, no sideways overflow |
+
+Not verified: a real API, Playwright specs, the rest of the web suite (left to CI). No new reviewer subagent ran in this round.
+
+**To look at in a browser:** an organization's record, Billing tab, 390 px: tick two contracts and two invoices and scroll. Each bar sticks to the top while its own list is in view.
+
+**Left as it is, for the owner**
+
+- The create dialogs for a quote and an invoice also open the new record when their answer comes late. Only Duplicate was asked for.
+- The button Duplicate on a quote without a number still has no number in its name for a screen reader.
+- `InvoiceDetail.tsx` and `InvoiceWorkspace.tsx` hold their own copies of the "Issued" rule; they could use `invoiceStateLabel`.
+- An unknown result on the quote and contract lists still shows as an error and keeps the ticks, as on `main`.
+
+### Corrected pull request text
+
+Title: Invoices, quotes and contracts use the shared list
+
+```
+## Summary
+
+The lists of invoices, quotes and contracts were tables of their own. They now use the shared `ObjectList` with `FilterBar` (rule 13 of `docs/agents/ui-coherence.md`): columns to choose, numbered pages, search, filters, order and ticks as in the other lists, cards on a phone, and the view in the address.
+
+- **Same requests and actions.** The address, body and organization of the page's requests and of each action are the same; the list request now also names `limit`. Each action is offered for the same permission, and a mixed selection is still sent whole, so the server decides and the message counts what was skipped.
+- **Old links open the same rows.** `#status=`, `#from=` and `#to=`, and the keys of a list inside an organization's record, are still read.
+- **Nothing is offered that the server does not do.** One status, one first and one last issue date, and the orders the endpoints take. Any other filter is refused with a reason.
+- **The question before a bulk action names each record**, also those ticked on another page, and sends exactly those. A draft without a number is named by the start of its id, there and in its tick box. When the result of an invoice action is not known, the question closes and the ticks go, so that it is not sent twice.
+- **After a switch of the organization** rows, totals, ticks and an open question are gone at once, and a late answer is dropped. A duplicate that is answered after that no longer opens the new draft; a message says that it was created.
+- Totals stay per currency and come from the server, as before.
+
+The endpoints only read on from a row, so `billing/shared/useCursorPages.ts` builds numbered pages on top of that. It remembers the places already read and starts again from the top when the count or the rows show that the list moved.
+
+`ObjectList` has one new optional property, `bulkBarInList`. It keeps the bulk bar inside its list at every width. The three lists pass it inside an organization's record, where they stand below each other. No other list changes.
+
+### What a person will notice
+
+- Page numbers in place of "Load more".
+- The first click on a column sorts ascending; invoices and quotes began descending before.
+- A record opens by its link or with Enter, no longer by a click anywhere in the row.
+
+Parts that only these pages used are removed, with their texts in all 8 languages. The docs pages of the three lists are updated.
+
+## Linked Issues
+
+Refs #14987, #14905
+
+The part that ships here is the three lists of invoices, quotes and contracts.
+
+## Merge Danger
+
+**Door:** two-way. Revert the PR; nothing is stored in a new form except a person's columns, order and page size for these lists.
+
+**Blast radius:** the three billing lists, also inside an organization's record, and the bulk actions started from them.
+
+## Type of Change
+
+- [ ] Bug fix
+- [ ] New feature
+- [ ] Refactor (no behavior change)
+- [ ] Documentation
+- [ ] CI / build / tooling
+- [x] Other: three pages move to the shared list
+
+## Testing
+
+- [x] Added new tests
+- [x] Manual testing (the pages drawn with made-up data, see below)
+
+- Named suites in one run on the final commit: 656 test files of 656 passed, 11,103 tests passed, 1 todo (`src/components/billing`, `contracts`, `shared`, `organizations`, `flows`, `audit`, `logs`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, every web test that reads the source from disk, and the settings page that mounts the contract list).
+- `pnpm pre-pr`: 62 passed, 0 failed, 0 skipped. It includes `eslint` on the changed web files and `astro check` for web and docs.
+- `billingListsBehaviour.test.tsx` (64 tests) was green on the old pages first. Since then only the test ids of table, rows and tick boxes changed, and one assertion, which now asks for the `limit` that the new list names.
+- Each page's line was taken out of `no-handwritten-list-search.txt` and the guard seen red before the page was changed.
+- The three pages were drawn in Chromium with made-up data at 390, 1024 and 1280 px: nothing pushes the page sideways. The Billing tab of a record was drawn the same way with ticks in two lists: each bar stays in its own list.
+
+Review run: in-session reviewer subagent
+
+### Not verified
+
+- The lists against a real API, and in a browser with real data.
+- Playwright: `quote-contract-proposal.spec.ts` was adapted to the new list and not run.
+- The rest of the web suite and the whole API suite are left to CI. Nothing under `apps/api` or `packages/` changed, so no contract or integration suite was run.
+
+## Checklist
+
+- [x] I have reviewed my own changes
+- [x] No secrets, credentials, or personal data included
+- [x] Settings: none added or moved.
+- [x] UI coherence: page type "list". Shared parts: `ObjectList`, `FilterBar`, `PageHeader`, `ConfirmDialog`, `Dialog`, `EmptyState`, `AccessDenied`. Hand-written tables, overlays, tab strips, search boxes and formatters added: 0. Removed: 3 tables and 3 search boxes.
+- [x] No table that tracks an operation on several devices.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
