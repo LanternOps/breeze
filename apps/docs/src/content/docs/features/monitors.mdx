@@ -47,6 +47,15 @@ different organizations separately. If some cannot be attached, the dialog names
 them with the reason, and you can try again with those that are left. **Cancel**
 during the run stops after the monitor that is being attached.
 
+For a monitor of **All organizations** you can also create a configuration policy
+for all organizations in this dialog, if you may manage partner-wide policies.
+Inactive policies are in the list and marked: a monitor in one watches nothing
+until you activate the policy.
+
+While no monitor is in force on the devices you can see, **Alerts** and the
+dashboard say "No monitor is watching these devices yet" instead of "All clear".
+If that is so for some of your organizations, they say for how many.
+
 The **Monitors** feature of a configuration policy also has a list to attach an
 existing monitor, **Create monitor**, and **Attach all built-in monitors** while none
 of the built-ins is attached to that policy. Creating a definition alone does not
@@ -58,7 +67,8 @@ attachments are refused rather than widening access.
 
 Breeze ships a set of built-in monitors with sensible defaults. They do
 nothing until you attach them to a configuration policy. **Alerts → Monitors**
-lists those that no policy uses under **Recommended**. A policy's **Monitors**
+recommends them while an organization in view has none of them in force, and
+names the organizations. A policy's **Monitors**
 tab recommends them until you attach one of them, and names every monitor that
 **Attach all built-in monitors** attaches. You can edit their thresholds at any
 time. All of them resolve their own alert automatically

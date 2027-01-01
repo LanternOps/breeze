@@ -129,7 +129,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   const defaultIsPartnerRowInOrgView = orgView && !orgDefault && !!partnerDefault;
 
   return (
-    <section className="space-y-3" data-testid="delivery-routing">
+    <section id="delivery-routing" className="space-y-3" data-testid="delivery-routing">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('deliveryPage.sections.routing')}</h2>

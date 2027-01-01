@@ -226,6 +226,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/managementPostureReport.ts': 'fleet management-posture report/drill-down; org narrowing supplied by the calling route',
   'services/metricAnomalyEpisodeQueries.ts': 'request-scoped episode reads keyed by caller\'s (orgId, deviceId); no fan-out',
   'services/monitors/episodeQueries.ts': 'read models scoped by auth.orgCondition/site/device axes for a human caller',
+  'services/monitors/monitorCoverage.ts': 'GET /monitor-definitions/coverage (#14905): yes, no or unknown per organization for a human caller; scoped via auth.orgCondition and the site axis, and leaves hidden org types out; selects no fan-out targets',
   'services/monitors/listServiceMonitors.ts': 'scopes candidates via auth.orgCondition/site/device axes, re-checks org access per row',
   'services/partnerTrustEvidenceCard.ts': 'review card for one partner, emailed to human admins; not an action selector',
   'services/patchInstallFailures.ts': 'per-patch failure counts for patch dashboards; RLS-scoped read, no action selection',

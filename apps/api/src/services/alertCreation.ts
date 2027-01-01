@@ -31,6 +31,7 @@ import { stagedTriggerDispatch } from './alertDispatchEnvelope';
 import { resolveDeviceSiteId } from './deviceSiteResolver';
 import { scheduleStagedAlertDispatch } from './subjectAlertOutbox';
 import { noticesDueAfterInsert } from './alertNotices/marks';
+import { AUTOMATION_ALERT_RULE_NAME } from './monitors/systemManagedRules';
 
 export type AutomationStyleAlertProvenance =
   | { kind: 'automation'; automationId: string; runId: string }
@@ -47,7 +48,7 @@ export interface AutomationStyleAlertInput {
 
 export async function ensureAutomationAlertRule(orgId: string): Promise<string> {
   const templateName = 'Automation Action Template';
-  const ruleName = 'Automation Action Alerts';
+  const ruleName = AUTOMATION_ALERT_RULE_NAME;
 
   const [existingTemplate] = await db
     .select({ id: alertTemplates.id })

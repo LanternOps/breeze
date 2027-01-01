@@ -411,6 +411,7 @@ Create alert conditions with `POST /monitor-definitions`, or use the AI tool
 |---|---|---|
 | `GET` | `/monitor-definitions` | List monitor definitions |
 | `POST` | `/monitor-definitions` | Create a monitor definition |
+| `GET` | `/monitor-definitions/coverage` | For each organization in which you can see a device: `watched` is `yes`, `no` or `unknown`. Optional `orgId`, `siteId`, `monitors=all\|recommended` |
 | `GET` | `/monitor-definitions/:id` | Get a monitor definition |
 | `PATCH` | `/monitor-definitions/:id` | Update a monitor definition |
 | `DELETE` | `/monitor-definitions/:id` | Delete a monitor definition |
