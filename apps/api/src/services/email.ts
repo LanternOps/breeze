@@ -178,7 +178,7 @@ export interface InvoiceEmailParams {
 }
 
 /**
- * Two audiences share this template: an MSP staff account (platform lane —
+ * Two audiences, each with its own text: an MSP staff account (platform lane —
  * account recovery must never depend on a partner's DNS, spec §8.2) and a
  * customer's portal login (partner lane, `support` stream). The purpose is
  * therefore a caller decision, and it drags `partnerId` with it.
@@ -190,7 +190,12 @@ export type PasswordResetEmailParams = {
   supportEmail?: string;
 } & (
   | { purpose: 'auth.password_reset' }
-  | { purpose: 'portal.password_reset'; trigger: SendTrigger; partnerId: string | null; partnerName?: string | null }
+  | {
+    purpose: 'portal.password_reset'; trigger: SendTrigger; partnerId: string | null; partnerName?: string | null;
+    /** The customer whose portal it is, from the org row. */
+    orgName: string | null;
+    expiresInMinutes: number;
+  }
 );
 
 export interface PortalInviteEmailParams {
@@ -736,8 +741,8 @@ export class EmailService {
   }
 
   async sendPasswordReset(params: PasswordResetEmailParams): Promise<void> {
-    const template = buildPasswordResetTemplate(params);
     if (params.purpose === 'portal.password_reset') {
+      const template = buildPortalPasswordResetTemplate(params);
       await this.sendEmail({
         to: params.to,
         subject: template.subject,
@@ -750,6 +755,7 @@ export class EmailService {
       });
       return;
     }
+    const template = buildPasswordResetTemplate(params);
     await this.sendEmail({
       to: params.to,
       subject: template.subject,
@@ -1406,6 +1412,42 @@ function buildPasswordResetTemplate(params: PasswordResetEmailParams): EmailTemp
     .filter(Boolean)
     .join('\n');
 
+  return { subject, html, text };
+}
+
+function durationText(minutes: number): string {
+  const [n, unit] = minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * The password mail of a customer's portal login. The customer knows the portal
+ * and their service company, not Breeze, so neither Breeze nor the platform's
+ * support address may appear in it.
+ */
+function buildPortalPasswordResetTemplate(
+  params: Extract<PasswordResetEmailParams, { purpose: 'portal.password_reset' }>,
+): EmailTemplate {
+  const orgName = params.orgName?.replace(/\s+/g, ' ').trim();
+  const partnerName = params.partnerName?.trim();
+  const subject = `Reset your password for ${orgName ? `${orgName}'s portal` : 'your customer portal'}`;
+  const portal = `${orgName ? `${orgName}'s` : 'your'} customer portal${partnerName ? `, provided by ${partnerName}` : ''}`;
+  const lead = `Someone, hopefully you, asked for a new password for ${portal}. Choose a new password within ${durationText(params.expiresInMinutes)}:`;
+  const expired = "If the link has expired, ask for a new one on the portal's sign-in page.";
+  const ignore = "If you didn't ask for this, ignore this email. Your password stays as it is.";
+  const html = renderLayout({
+    title: subject,
+    preheader: lead,
+    heading: 'Choose a new password',
+    body: `
+      <p style="${BODY_PARA}">${escapeHtml(lead)}</p>
+      ${renderButton('Choose a new password', params.resetUrl)}
+      <p style="${MUTED_PARA}">${escapeHtml(expired)}</p>
+      <p style="${MUTED_PARA}">${escapeHtml(ignore)}</p>
+    `,
+    brandName: partnerName || 'Customer portal',
+  });
+  const text = [lead, `Choose a new password: ${params.resetUrl}`, expired, ignore].join('\n');
   return { subject, html, text };
 }
 

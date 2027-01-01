@@ -15,6 +15,7 @@ vi.mock('./mailLinks/store', () => ({ attachToken: mocks.attach }));
 
 import type { EmailService } from './mailLinks/deliver';
 import type { MailClaim } from './mailLinks/store';
+import { RESET_TTL_SECONDS } from '../routes/portal/schemas';
 import { noPortalPasswordReset, portalPasswordResetMail, type PortalPasswordResetRequest } from './portalPasswordResetMail';
 
 const ORG = 'f1b0c8a6-45d1-4f84-8b8b-0ad0ce620001';
@@ -28,7 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.attach.mockResolvedValue(true);
   mocks.validate.mockResolvedValue({ ok: true });
-  mocks.sender = [{ partnerId: 'p-1', partnerName: 'CloudWise' }];
+  mocks.sender = [{ orgName: 'Acme Co', partnerId: 'p-1', partnerName: 'CloudWise' }];
 });
 
 describe('portalPasswordResetMail', () => {
@@ -46,6 +47,9 @@ describe('portalPasswordResetMail', () => {
       trigger: 'external',
       partnerId: 'p-1',
       partnerName: 'CloudWise',
+      // What the customer knows, and how long the link works.
+      orgName: 'Acme Co',
+      expiresInMinutes: RESET_TTL_SECONDS / 60,
     });
   });
 

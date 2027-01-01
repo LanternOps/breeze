@@ -21,7 +21,7 @@ export const EMAIL_TEMPLATE_IDS = [
   'payment_reminder',
   'payment_overdue',
   'payment_receipt', 'payment_failed',
-  // Customer work approval (#4617): the approver's Approve/Deny ask, the
+  // Customer work approval (#4617): the approver's Approve/Decline ask, the
   // requester's informational copy, and the decision confirmation. Only the
   // approval summary is mergeable — never ticket comments or time detail.
   'ticket_approval_requested_approver',
@@ -424,7 +424,7 @@ const FIELD_DEFAULTS_BY_ID: Record<EmailTemplateId, EmailTemplateFieldDefaults> 
 <p><strong>{{approval_ask}}</strong></p>
 <p>{{approval_snapshot}}</p>
 <p>{{cta_button}}</p>
-<p>Sign in to the portal to approve or deny. Please decide by {{approval_expires}}.</p>`,
+<p>Sign in to the portal to approve or decline. Please decide by {{approval_expires}}.</p>`,
   },
   ticket_approval_requested_notify: {
     subject: '[{{ticket_number}}] Approval requested: {{ticket_subject}}',
@@ -454,9 +454,18 @@ export const EMAIL_TEMPLATE_VARIANTS = {
   payment_failed: ['confirm', 'update', 'nsf', 'returned', 'expired'],
   autopay_enrolled: ['pending_verification', 'verified'],
   autopay_stopped: ['msp', 'request_withdrawn'],
+  ticket_approval_requested_approver: ['no_login'],
 } as const satisfies Partial<Record<EmailTemplateId, readonly string[]>>;
 
 const VARIANT_DEFAULTS: Record<string, Partial<EmailTemplateFieldDefaults>> = {
+  // An approver who cannot sign in to the portal: the sender puts whom to call
+  // or write to where the button would be (apps/api ticketApprovalNotify.ts).
+  'ticket_approval_requested_approver:no_login': { html:
+    `<p>{{partner_name}} is asking for your approval before billing more work on ticket <strong>{{ticket_number}}</strong> ({{ticket_subject}}).</p>
+<p><strong>{{approval_ask}}</strong></p>
+<p>{{approval_snapshot}}</p>
+<p>{{cta_button}}</p>
+<p>Please decide by {{approval_expires}}.</p>` },
   'payment_failed:confirm': { subject: 'Confirm your payment for invoice {{invoice_number}}',
     heading: 'Your bank needs you to confirm this payment', buttonLabel: 'Confirm payment' },
   'payment_failed:update': { subject: 'Action needed for invoice {{invoice_number}}: update your payment method',

@@ -257,6 +257,7 @@ describe('named helpers carry their purpose to the transport (spec §8.1)', () =
     await svc.sendPasswordReset({
       to: 'buyer@customer.test', resetUrl: 'https://portal.test/r',
       purpose: 'portal.password_reset', trigger: 'external', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+      orgName: 'Acme Co', expiresInMinutes: 60,
     });
     expect(spy.mock.calls[0]![0]).toMatchObject({
       purpose: 'portal.password_reset', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
