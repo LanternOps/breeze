@@ -51,6 +51,8 @@ export default function SupportModal({ open, onClose }: Props) {
         errorFallback: sendFailed,
         successMessage: t('longTail.support.SupportModal.toasts.sent'),
         friendly: (code) => reasons[code] ?? sendFailed,
+        // The route passes on the support service's own status: its 401 is no ended session.
+        treatUnauthorizedAsError: true,
       });
       closeEmpty();
     } catch (err) {

@@ -301,7 +301,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     <div className="space-y-4" data-testid="catalog-items-tab">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2" data-testid="catalog-toolbar">
-        <div className="flex h-10 min-w-48 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:h-9 sm:[&>div]:max-w-none">
+        <div className="flex h-10 min-w-48 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:h-9">
           {/* The pause after the last key is this list's own (SEARCH_DELAY_MS). */}
           <SearchBox
             value={search}

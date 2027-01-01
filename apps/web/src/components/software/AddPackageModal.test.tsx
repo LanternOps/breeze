@@ -451,6 +451,24 @@ describe('AddPackageModal', () => {
       expect(group).not.toContainElement(document.activeElement as HTMLElement);
     });
 
+    it('does not create the package when Enter is pressed on a choice', async () => {
+      managerRouteMock();
+      const user = userEvent.setup();
+      render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
+      await pickChrome();
+      const imports = () => fetchMock.mock.calls.filter(([url]) => url === '/software/catalog/import-package');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create package' })).toBeEnabled());
+      for (const name of ['Package manager', 'Windows']) {
+        screen.getByRole('radio', { name }).focus();
+        await user.keyboard('{Enter}');
+      }
+      expect(imports()).toHaveLength(0);
+
+      // The form is complete: Enter in a text field does send it.
+      await user.type(screen.getByLabelText('Name'), '{Enter}');
+      await waitFor(() => expect(imports()).toHaveLength(1));
+    });
+
     it('requires at least one selected package before submitting', async () => {
       managerRouteMock();
       render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);

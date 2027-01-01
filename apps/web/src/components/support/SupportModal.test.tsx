@@ -89,6 +89,7 @@ describe('SupportModal', () => {
   it.each([
     ['a known reason', () => Promise.resolve(json({ error: 'rate_limited' }, 429)), 'Too many requests. Please wait a few minutes and try again.'],
     ['an unknown reason', () => Promise.resolve(json({ error: 'some_token' }, 502)), 'Failed to send support request. Please try again.'],
+    ['a 401 of the support service', () => Promise.resolve(json({ error: 'unauthorized' }, 401)), 'Failed to send support request. Please try again.'],
     ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), 'Failed to send support request. Please try again.'],
   ])('keeps the text and says why for %s', async (_case, answer, message) => {
     fetchWithAuth.mockImplementation(answer);

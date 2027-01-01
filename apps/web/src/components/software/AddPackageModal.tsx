@@ -912,6 +912,10 @@ export default function AddPackageModal({
                       checked={form.source === val}
                       disabled={val === "file" && !uploadsEnabled}
                       onChange={() => update("source", val)}
+                      // Enter on a choice does not send the form around it.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.preventDefault();
+                      }}
                       className="sr-only"
                     />
                     <Icon className="h-4 w-4" />

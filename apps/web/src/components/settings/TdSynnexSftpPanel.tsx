@@ -572,7 +572,7 @@ function TdSynnexSftpPanel() {
         <div className="flex flex-col gap-2 sm:flex-row">
           {/* Typing sends nothing; Enter and the button do. */}
           <div
-            className="flex min-h-10 min-w-0 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:min-h-9 sm:[&>div]:max-w-none"
+            className="flex min-h-10 min-w-0 flex-1 items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:min-h-9"
             onKeyDown={(e) => {
               if (e.key === 'Enter') void loadProducts(query);
             }}

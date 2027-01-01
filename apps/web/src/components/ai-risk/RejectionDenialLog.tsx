@@ -158,7 +158,7 @@ export function RejectionDenialLog({
           {t("aiRiskRejectionDenialLog.rejectionsAndDenials")}
         </h2>
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
-          <div className="flex min-h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
+          <div className="flex min-h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring [&>div]:w-full [&>div]:max-w-none sm:w-96">
             {/* The rows are here already: the list follows each key. */}
             <SearchBox
               value={search}

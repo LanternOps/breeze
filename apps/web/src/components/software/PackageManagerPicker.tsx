@@ -221,6 +221,10 @@ export default function PackageManagerPicker({
               value={val}
               checked={platform === val}
               onChange={() => selectPlatform(val)}
+              // Enter on a choice does not send the form around it.
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
               className="sr-only"
             />
             {label}
