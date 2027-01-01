@@ -219,8 +219,9 @@
       "breezeTested": "Von Breeze getestet",
       "filterUnsupported": "Diese Liste lässt sich nur nach „Von Breeze getestet“ filtern.",
       "dismiss": "Schließen",
-      "loading": "Katalog wird geladen…",
-      "empty": "Keine Katalogeinträge entsprechen den aktuellen Filtern.",
+      "object": "Katalogeinträge",
+      "empty": "Der Katalog hat noch keine Einträge.",
+      "sortNotHere": "Der Katalog ist immer nach Anbieter und dann nach Paket sortiert.",
       "deleteDialog": {
         "title": "{{name}} aus dem Katalog löschen?",
         "message": "{{name}} ({{packageId}}) wird für alle Kunden auf diesem Server entfernt. Patches dafür verlieren den Namen und den Schweregrad aus diesem Eintrag."
@@ -252,8 +253,7 @@
         "wingetId": "Winget-ID",
         "severity": "Schweregrad",
         "status": "Status",
-        "lastTest": "Letzter Test",
-        "actions": "Aktionen"
+        "lastTest": "Letzter Test"
       },
       "severity": {
         "critical": "kritisch",
@@ -274,6 +274,7 @@
         "retest": "Erneut testen",
         "runSmokeTest": "Smoke-Test ausführen",
         "edit": "Bearbeiten",
+        "editRow": "{{name}} bearbeiten",
         "delete": "Löschen"
       }
     },

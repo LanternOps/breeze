@@ -219,8 +219,9 @@
       "breezeTested": "Breeze-test edildi",
       "filterUnsupported": "Bu liste yalnızca Breeze tarafından test edilme durumuna göre filtrelenebilir.",
       "dismiss": "Kapat",
-      "loading": "Katalog yükleniyor…",
-      "empty": "Mevcut filtrelerle eşleşen katalog girişi yok.",
+      "object": "katalog girişleri",
+      "empty": "Katalogda henüz giriş yok.",
+      "sortNotHere": "Katalog her zaman önce satıcıya, sonra pakete göre sıralanır.",
       "deleteDialog": {
         "title": "{{name}} katalogdan silinsin mi?",
         "message": "{{name}} ({{packageId}}) bu sunucudaki tüm müşteriler için kaldırılır. Yamaları, bu kaydın verdiği adı ve önem derecesini kaybeder."
@@ -252,8 +253,7 @@
         "wingetId": "Winget Kimliği",
         "severity": "Önem",
         "status": "Durum",
-        "lastTest": "Son test",
-        "actions": "Eylemler"
+        "lastTest": "Son test"
       },
       "severity": {
         "critical": "kritik",
@@ -274,6 +274,7 @@
         "retest": "Yeniden test edin",
         "runSmokeTest": "Duman testini çalıştırın",
         "edit": "Düzenle",
+        "editRow": "Düzenle: {{name}}",
         "delete": "Sil"
       }
     },

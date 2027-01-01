@@ -219,8 +219,9 @@
       "breezeTested": "Breeze-tested",
       "filterUnsupported": "This list can only be filtered by Breeze-tested.",
       "dismiss": "Dismiss",
-      "loading": "Loading catalog…",
-      "empty": "No catalog entries match the current filters.",
+      "object": "catalog entries",
+      "empty": "The catalog has no entries yet.",
+      "sortNotHere": "The catalog is always ordered by vendor, then by package.",
       "deleteDialog": {
         "title": "Delete {{name}} from the catalog?",
         "message": "{{name}} ({{packageId}}) is removed for every customer on this server. Patches for it lose the name and severity this entry gave them."
@@ -252,8 +253,7 @@
         "wingetId": "Winget ID",
         "severity": "Severity",
         "status": "Status",
-        "lastTest": "Last test",
-        "actions": "Actions"
+        "lastTest": "Last test"
       },
       "severity": {
         "critical": "critical",
@@ -274,6 +274,7 @@
         "retest": "Re-test",
         "runSmokeTest": "Run smoke test",
         "edit": "Edit",
+        "editRow": "Edit {{name}}",
         "delete": "Delete"
       }
     },

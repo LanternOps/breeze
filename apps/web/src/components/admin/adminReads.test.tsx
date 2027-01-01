@@ -26,7 +26,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import UserDevicesPage from './UserDevicesPage';
 import {
-  answer, blockedApp, catalogEntry, connectedApp, deletionRequest, deletionUrl, hold, killState, noContent, phone, provider, serve, writesOf,
+  answer, blockedApp, catalogEntry, connectedApp, deletionRequest, deletionUrl, hold, killState, noContent, phone, provider, serve, pressRowAction, writesOf,
 } from './adminPagesTestServer';
 
 const settle = (answerIt: () => void) => act(async () => answerIt());
@@ -226,26 +226,26 @@ describe('the package catalog after a change', () => {
   const other = { ...catalogEntry, id: 'app-2', friendlyName: 'Second App', packageId: 'Second.App' };
   const open = async () => {
     let finish!: () => void;
-    const reads = { '/third-party-catalog': { items: [catalogEntry, other], total: 7 }, '/third-party-catalog?limit=500&search=second': { items: [other], total: 1 } };
+    const reads = { '/third-party-catalog': { items: [catalogEntry, other], total: 7 }, '/third-party-catalog?limit=50&offset=0&search=second': { items: [other], total: 1 } };
     serve(fetchWithAuth, reads, () => new Promise((resolve) => { finish = () => resolve(answer({ success: true })); }));
     render(<ThirdPartyCatalog />);
-    await screen.findByTestId('catalog-row-app-1');
+    await screen.findByTestId('catalog-table-row-app-1');
     return () => settle(() => finish());
   };
   const search = async () => {
     act(() => { window.location.hash = '#q=second'; });
-    await waitFor(() => expect(fetchWithAuth.mock.calls.at(-1)![0]).toBe('/third-party-catalog?limit=500&search=second'));
-    await waitFor(() => expect(screen.queryByTestId('catalog-row-app-1')).toBeNull());
+    await waitFor(() => expect(fetchWithAuth.mock.calls.at(-1)![0]).toBe('/third-party-catalog?limit=50&offset=0&search=second'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-table-row-app-1')).toBeNull());
   };
   const expectSearchShown = async () => {
-    await waitFor(() => expect(screen.getByTestId('catalog-row-app-2')).toBeInTheDocument());
-    expect(screen.queryByText('Loading catalog…')).toBeNull();
-    expect(fetchWithAuth.mock.calls.at(-1)![0]).toBe('/third-party-catalog?limit=500&search=second');
+    await waitFor(() => expect(screen.getByTestId('catalog-table-row-app-2')).toBeInTheDocument());
+    expect(screen.queryByTestId('catalog-state-loading')).toBeNull();
+    expect(fetchWithAuth.mock.calls.at(-1)![0]).toBe('/third-party-catalog?limit=50&offset=0&search=second');
   };
 
   it('a delete that ends after the search changed reads the search of now', async () => {
     const finish = await open();
-    fireEvent.click(screen.getByTestId('catalog-row-app-1-delete'));
+    await pressRowAction('catalog', 'app-1', 'delete');
     fireEvent.click(screen.getByTestId('catalog-delete-confirm'));
     await waitFor(() => expect(writesOf(fetchWithAuth)).toHaveLength(1));
     await search();
@@ -257,7 +257,7 @@ describe('the package catalog after a change', () => {
 
   it('so does a save', async () => {
     const finish = await open();
-    fireEvent.click(screen.getByTestId('catalog-row-app-1-edit'));
+    await pressRowAction('catalog', 'app-1', 'edit');
     fireEvent.change(screen.getByTestId('catalog-editor-vendor'), { target: { value: 'Changed' } });
     fireEvent.click(screen.getByTestId('catalog-editor-submit'));
     await waitFor(() => expect(writesOf(fetchWithAuth)).toHaveLength(1));
@@ -269,7 +269,7 @@ describe('the package catalog after a change', () => {
   });
 
   const deleteFirst = async () => {
-    fireEvent.click(screen.getByTestId('catalog-row-app-1-delete'));
+    await pressRowAction('catalog', 'app-1', 'delete');
     fireEvent.click(screen.getByTestId('catalog-delete-confirm'));
     await waitFor(() => expect(writesOf(fetchWithAuth)).toHaveLength(1));
   };
@@ -281,24 +281,24 @@ describe('the package catalog after a change', () => {
     await finish();
     await waitFor(() => expect(reads).toHaveLength(1));
     await settle(() => reads[0]!.answer({ error: 'Down' }, 503));
-    expect(await screen.findByTestId('catalog-load-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('catalog-row-app-1')).toBeNull();
-    expect(screen.getByTestId('catalog-row-app-2')).toBeInTheDocument();
+    expect(await screen.findByTestId('catalog-stale')).toHaveTextContent(MAY_BE_OLD);
+    expect(screen.queryByTestId('catalog-table-row-app-1')).toBeNull();
+    expect(screen.getByTestId('catalog-table-row-app-2')).toBeInTheDocument();
     expect(screen.getByTestId('catalog-total')).toHaveTextContent(/^6$/);
   });
 
   it('an older read does not bring it back, and a failed read does not say that nothing is there', async () => {
     serve(fetchWithAuth);
     render(<ThirdPartyCatalog />);
-    fireEvent.click(await screen.findByTestId('catalog-row-app-1-delete'));
+    await pressRowAction('catalog', 'app-1', 'delete');
     const reads = hold(fetchWithAuth, '/third-party-catalog');
     fireEvent.click(screen.getByTestId('catalog-refresh'));
     fireEvent.click(screen.getByTestId('catalog-delete-confirm'));
     await waitFor(() => expect(reads).toHaveLength(2));
     await settle(() => reads[0]!.answer({ items: [catalogEntry], total: 1 }));
     await settle(() => reads[1]!.fail());
-    expect(await screen.findByTestId('catalog-load-error')).toBeInTheDocument();
-    expect(screen.queryByTestId('catalog-row-app-1')).toBeNull();
+    expect(await screen.findByTestId('catalog-stale')).toHaveTextContent(MAY_BE_OLD);
+    expect(screen.queryByTestId('catalog-table-row-app-1')).toBeNull();
     expect(screen.queryByTestId('catalog-empty')).toBeNull();
   });
 });

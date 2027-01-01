@@ -219,8 +219,9 @@
       "breezeTested": "Breeze-testé",
       "filterUnsupported": "Cette liste ne peut être filtrée que par « Breeze-testé ».",
       "dismiss": "Fermer",
-      "loading": "Catalog de chargement...",
-      "empty": "Aucune entrée de catalogue ne correspond aux filtres actuels.",
+      "object": "entrées du catalogue",
+      "empty": "Le catalogue ne contient encore aucune entrée.",
+      "sortNotHere": "Le catalogue est toujours trié par fournisseur, puis par paquet.",
       "deleteDialog": {
         "title": "Supprimer {{name}} du catalogue ?",
         "message": "{{name}} ({{packageId}}) est supprimé pour tous les clients de ce serveur. Ses correctifs perdent le nom et la gravité que cette entrée leur donnait."
@@ -252,8 +253,7 @@
         "wingetId": "ID Winget",
         "severity": "Gravité",
         "status": "Statut",
-        "lastTest": "Dernier test",
-        "actions": "Actions"
+        "lastTest": "Dernier test"
       },
       "severity": {
         "critical": "Critique",
@@ -274,6 +274,7 @@
         "retest": "Retester",
         "runSmokeTest": "Exécuter un test de vérification",
         "edit": "Modifier",
+        "editRow": "Modifier {{name}}",
         "delete": "Supprimer"
       }
     },

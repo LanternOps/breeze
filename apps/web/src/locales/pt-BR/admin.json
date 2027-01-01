@@ -219,8 +219,9 @@
       "breezeTested": "Testado pela Breeze",
       "filterUnsupported": "Esta lista só pode ser filtrada por Testado pela Breeze.",
       "dismiss": "Dispensar",
-      "loading": "Carregando catálogo…",
-      "empty": "Nenhuma entrada do catálogo corresponde aos filtros atuais.",
+      "object": "entradas do catálogo",
+      "empty": "O catálogo ainda não tem entradas.",
+      "sortNotHere": "O catálogo é sempre ordenado por fornecedor e depois por pacote.",
       "deleteDialog": {
         "title": "Excluir {{name}} do catálogo?",
         "message": "{{name}} ({{packageId}}) é removido para todos os clientes deste servidor. Os patches dele perdem o nome e a gravidade que esta entrada fornecia."
@@ -252,8 +253,7 @@
         "wingetId": "ID do Winget",
         "severity": "Severidade",
         "status": "Status",
-        "lastTest": "Último teste",
-        "actions": "Ações"
+        "lastTest": "Último teste"
       },
       "severity": {
         "critical": "crítica",
@@ -274,6 +274,7 @@
         "retest": "Testar novamente",
         "runSmokeTest": "Executar teste de verificação",
         "edit": "Editar",
+        "editRow": "Editar {{name}}",
         "delete": "Excluir"
       }
     },
