@@ -43,26 +43,48 @@ export class ApiError extends Error {
 
 type FetchLike = typeof fetch;
 
-export async function apiFetch(
+/**
+ * One request as the signed-in person. Fails with 401 `no_session` when nobody
+ * is signed in and the silent sign-in does not help. Only a request with an
+ * abort `signal` — a load the caller takes back when it is no longer wanted —
+ * waits for the same person to sign in again and then goes on. Everything else
+ * the person has to start again: nothing is sent by itself after a sign-in.
+ */
+export function apiFetch(
   path: string,
   init: RequestInit = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<Response> {
-  const owner = sessionOwner();
+  return fetchAs(sessionOwner(), path, init, fetchImpl, !!init.signal);
+}
+
+/** `owner`: whose request this is. It never goes out with the token of anybody else. */
+async function fetchAs(
+  owner: string | null,
+  path: string,
+  init: RequestInit,
+  fetchImpl: FetchLike,
+  waitForSignIn = false,
+): Promise<Response> {
+  const ownToken = (): string => {
+    const token = getSessionToken();
+    if (!token || sessionOwner() !== owner) throw new ApiError(401, 'no_session');
+    return token;
+  };
   const renew = async (): Promise<string> => {
     try {
       await reExchange();
     } catch (err) {
-      if (err instanceof AuthBlockedError) throw err; // access was switched off or revoked
-      throw new ApiError(401, 'no_session');
+      if (waitForSignIn && init.signal) {
+        await nextSignIn(init.signal);
+        init.signal.throwIfAborted();
+      } else if (err instanceof AuthBlockedError) {
+        throw err; // access was switched off or revoked
+      } else {
+        throw new ApiError(401, 'no_session');
+      }
     }
     return ownToken();
-  };
-  /** The live token, but never one of another person who signed in meanwhile. */
-  const ownToken = (): string => {
-    const token = getSessionToken();
-    if (!token || (owner !== null && sessionOwner() !== owner)) throw new ApiError(401, 'no_session');
-    return token;
   };
   const doFetch = async (token: string): Promise<Response> => {
     const headers = new Headers(init.headers);
@@ -71,7 +93,7 @@ export async function apiFetch(
       headers.set('Content-Type', 'application/json');
     return fetchImpl(`${getApiBaseUrl()}${path}`, { ...init, headers });
   };
-  const used = getSessionToken() ?? (await renew());
+  const used = getSessionToken() ? ownToken() : await renew();
   let res = await doFetch(used);
   if (res.status === 401) {
     // Another request may have renewed the session while this one was under way.
@@ -84,6 +106,27 @@ export async function apiFetch(
     }
   }
   return res;
+}
+
+/** Whose conversation it is. A pane that is being replaced can still have an
+ *  answer or a tool result under way when another person is already signed in. */
+const conversationOwners = new Map<string, string | null>();
+
+function conversationFetch(
+  sessionId: string,
+  path: string,
+  init: RequestInit,
+  fetchImpl: FetchLike = fetch,
+): Promise<Response> {
+  return fetchAs(conversationOwner(sessionId), `/client-ai/sessions/${sessionId}${path}`, init, fetchImpl);
+}
+
+function conversationOwner(sessionId: string): string | null {
+  const known = conversationOwners.get(sessionId);
+  if (known !== undefined) return known;
+  const owner = sessionOwner();
+  if (owner !== null) conversationOwners.set(sessionId, owner);
+  return owner;
 }
 
 function isSignInLost(err: unknown): boolean {
@@ -129,6 +172,7 @@ export async function createSession(
   body: CreateSessionBody = {},
   fetchImpl?: FetchLike,
 ): Promise<SessionCreated> {
+  const owner = sessionOwner();
   const res = (await expectOk(
     await apiFetch(
       '/client-ai/sessions',
@@ -136,6 +180,7 @@ export async function createSession(
       fetchImpl,
     ),
   )) as Partial<SessionCreated> & { sessionId: string };
+  if (owner !== null) conversationOwners.set(res.sessionId, owner);
   return {
     sessionId: res.sessionId,
     writeMode: res.writeMode === 'readonly' ? 'readonly' : 'readwrite',
@@ -171,11 +216,7 @@ export async function sendMessage(
   message: SendMessageBody,
   fetchImpl?: FetchLike,
 ): Promise<SendMessageAccepted> {
-  const res = await apiFetch(
-    `/client-ai/sessions/${sessionId}/messages`,
-    { method: 'POST', body: JSON.stringify(message) },
-    fetchImpl,
-  ).catch((err: unknown) => {
+  const res = await conversationFetch(sessionId, '/messages', { method: 'POST', body: JSON.stringify(message) }, fetchImpl).catch((err: unknown) => {
     if (isSignInLost(err)) unsentQuestions.add(sessionId);
     throw err;
   });
@@ -195,11 +236,7 @@ export async function postToolResult(
   fetchImpl?: FetchLike,
 ): Promise<void> {
   await expectOk(
-    await apiFetch(
-      `/client-ai/sessions/${sessionId}/tool-results`,
-      { method: 'POST', body: JSON.stringify(result) },
-      fetchImpl,
-    ),
+    await conversationFetch(sessionId, '/tool-results', { method: 'POST', body: JSON.stringify(result) }, fetchImpl),
   );
 }
 
@@ -211,11 +248,7 @@ export async function flagSession(
 ): Promise<void> {
   const trimmed = reason?.trim();
   await expectOk(
-    await apiFetch(
-      `/client-ai/sessions/${sessionId}/flag`,
-      { method: 'POST', body: JSON.stringify(trimmed ? { reason: trimmed } : {}) },
-      fetchImpl,
-    ),
+    await conversationFetch(sessionId, '/flag', { method: 'POST', body: JSON.stringify(trimmed ? { reason: trimmed } : {}) }, fetchImpl),
   );
 }
 
@@ -240,13 +273,13 @@ export async function getTemplates(
 
 /** GET /client-ai/sessions/:id → { session, messages } (already-redacted history). */
 export async function getSession(sessionId: string, fetchImpl?: FetchLike): Promise<SessionHistory> {
-  return (await expectOk(await apiFetch(`/client-ai/sessions/${sessionId}`, {}, fetchImpl))) as SessionHistory;
+  return (await expectOk(await conversationFetch(sessionId, '', {}, fetchImpl))) as SessionHistory;
 }
 
 /** POST /client-ai/sessions/:id/close — best-effort teardown. */
 export async function closeSession(sessionId: string, fetchImpl?: FetchLike): Promise<void> {
   await expectOk(
-    await apiFetch(`/client-ai/sessions/${sessionId}/close`, { method: 'POST', body: '{}' }, fetchImpl),
+    await conversationFetch(sessionId, '/close', { method: 'POST', body: '{}' }, fetchImpl),
   );
 }
 
@@ -316,7 +349,7 @@ export function streamEvents(
   backoffMs: number[] = DEFAULT_BACKOFF_MS,
 ): StreamHandle {
   const controller = new AbortController();
-  const owner = sessionOwner();
+  const owner = conversationOwner(sessionId);
   let signInLost = false;
   let attempt = 0;
   let connectedBefore = false;
@@ -326,13 +359,13 @@ export function streamEvents(
     for (;;) {
       if (controller.signal.aborted) return;
       try {
-        const res = await apiFetch(
-          `/client-ai/sessions/${sessionId}/events`,
+        const res = await conversationFetch(
+          sessionId,
+          '/events',
           { signal: controller.signal, headers: { Accept: 'text/event-stream' } },
           fetchImpl,
         );
         if (!res.ok || !res.body) throw new ApiError(res.status, `http_${res.status}`);
-        const unsent = unsentQuestions.delete(sessionId);
         if (signInLost) {
           // Its end, if there was a turn, went by while nobody listened; without
           // this the pane would wait for it forever.
@@ -340,7 +373,7 @@ export function streamEvents(
         }
         // The server does not have a question that could not be sent, so its
         // history must not replace a thread that holds one.
-        if (connectedBefore && !(signInLost && unsent)) await callbacks.onReconnect?.();
+        if (connectedBefore && !unsentQuestions.has(sessionId)) await callbacks.onReconnect?.();
         signInLost = false;
         connectedBefore = true;
         for await (const frame of parseSseStream(res.body)) {
@@ -359,7 +392,7 @@ export function streamEvents(
         if (isSignInLost(err)) {
           if (getSessionToken() === null) await nextSignIn(controller.signal);
           if (controller.signal.aborted) return;
-          if (owner !== null && sessionOwner() !== owner) {
+          if (sessionOwner() !== owner) {
             callbacks.onPermanentError?.(err);
             return;
           }

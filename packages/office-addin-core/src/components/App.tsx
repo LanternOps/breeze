@@ -29,7 +29,7 @@ import {
   type PersonaSession,
   type TechPersonaSession,
 } from '../auth/session';
-import { entraErrorForLog, entraFailureMessage } from '../auth/entraToken';
+import { entraErrorForLog, entraFailureMessage, prepareEntraPopup } from '../auth/entraToken';
 import { BlockedScreen } from './BlockedScreen';
 import { SignInScreen } from './SignInScreen';
 import { ChatPane } from './ChatPane';
@@ -66,7 +66,7 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
   const [gate, setGate] = useState<Gate | null>({ name: 'loading' });
   /** Where the person was when the gate closed over the pane. */
   const focusBefore = useRef<Element | null>(null);
-  /** The gate closed while the person was in the pane: the focus goes to it. */
+  /** Whether the next screen takes the focus: not the first one of a pane that just opened. */
   const focusGate = useRef(false);
   const gateElement = useRef<HTMLDivElement>(null);
   const trying = useRef(false);
@@ -137,10 +137,15 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
   // also look when the pane comes back into view.
   useEffect(() => {
     if (!session || gate) return;
+    let timer: ReturnType<typeof setTimeout>;
     const renewIfOver = (): void => {
-      if (!getStoredSession()) void reExchange().catch(() => {}); // the outcome arrives as an event
+      clearTimeout(timer);
+      const live = getStoredSession();
+      // Timers can be a little early, and clocks are set back.
+      if (live) timer = setTimeout(renewIfOver, Math.max(1000, live.expiresAt - Date.now()));
+      else void reExchange().catch(() => {}); // the outcome arrives as an event
     };
-    const timer = setTimeout(renewIfOver, Math.max(0, session.expiresAt - Date.now()));
+    renewIfOver();
     window.addEventListener('focus', renewIfOver);
     document.addEventListener('visibilitychange', renewIfOver);
     return () => {
@@ -150,16 +155,22 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
     };
   }, [session, gate]);
 
+  const gateName = gate && (gate.name === 'blocked' ? gate.kind : gate.name);
   useEffect(() => {
-    if (gate) {
-      if (focusGate.current) gateElement.current?.focus();
-      focusGate.current = false;
+    if (gateName) {
+      if (gateName !== 'loading') {
+        prepareEntraPopup();
+        // A screen that replaces another one takes the button with the focus away.
+        if (focusGate.current) gateElement.current?.focus();
+        focusGate.current = true;
+      }
       return;
     }
+    focusGate.current = false;
     const before = focusBefore.current;
     focusBefore.current = null;
     if (before instanceof HTMLElement && before.isConnected) before.focus();
-  }, [gate]);
+  }, [gateName]);
 
   const interactiveSignIn = useCallback(
     (chooseAccount: boolean) => {
@@ -169,18 +180,23 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
       signIn({ interactive: true, exchangePath, ...(chooseAccount ? { chooseAccount } : {}) })
         .then(open)
         .catch((err: unknown) => {
+          // `g` is null when somebody signed in another way meanwhile: then
+          // this late answer is about nothing any more.
           if (err instanceof AuthBlockedError) {
             const { kind } = err;
-            setGate((g) => ({
-              name: 'blocked',
-              kind,
-              still: !chooseAccount && g?.name === 'blocked' && g.kind === kind,
-            }));
+            setGate(
+              (g) =>
+                g && {
+                  name: 'blocked',
+                  kind,
+                  still: !chooseAccount && g.name === 'blocked' && g.kind === kind,
+                },
+            );
             return;
           }
           console.error('[breeze] sign-in failed', entraErrorForLog(err));
           const failure = entraFailureMessage(err) ?? "Sign-in didn't complete. Try again.";
-          setGate((g) => (g?.name === 'blocked' ? { ...g, busy: false, failure } : { name: 'signin', failure }));
+          setGate((g) => g && (g.name === 'blocked' ? { ...g, busy: false, failure } : { name: 'signin', failure }));
         })
         .finally(() => {
           trying.current = false;
@@ -226,7 +242,7 @@ export function App({ host, clientHost, exchangePath, techPane, signInExtra }: A
             ? {
                 role: 'dialog',
                 'aria-modal': true,
-                'aria-label': 'Sign in to Breeze',
+                'aria-label': gate.name === 'blocked' ? 'No access to Breeze' : 'Sign in to Breeze',
                 className: 'fixed inset-0 z-50 overflow-y-auto bg-white outline-hidden',
               }
             : { className: 'outline-hidden' })}

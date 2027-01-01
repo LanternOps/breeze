@@ -184,6 +184,72 @@ describe('a request with a session that ran out', () => {
   });
 });
 
+describe('a load with an abort signal', () => {
+  const lose = () => {
+    seed(Date.now() - 1, 'tech');
+    stubSso(async () => Promise.reject(new Error('13001')));
+  };
+  const back = async (user: typeof ANNA) => {
+    stubSso();
+    stubExchange(() => json(200, { persona: 'tech', accessToken: 'new-token', expiresInSeconds: 3600, user, partner: { id: 'p-1' } }));
+    await signIn({ interactive: true });
+  };
+
+  it('waits for the same person and then goes on', async () => {
+    lose();
+    const fetchImpl = vi.fn(async () => json(200, {}));
+    const load = apiFetch('/x', { signal: new AbortController().signal }, asFetch(fetchImpl));
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await back(ANNA);
+    expect((await load).status).toBe(200);
+    expect(bearer(fetchImpl.mock.calls[0]!)).toBe('Bearer new-token');
+  });
+
+  it('is not sent for another person, nor after the caller took it back', async () => {
+    lose();
+    const fetchImpl = vi.fn(async () => json(200, {}));
+    const controller = new AbortController();
+    const other = apiFetch('/x', { signal: new AbortController().signal }, asFetch(fetchImpl)).catch((e: unknown) => e);
+    const dropped = apiFetch('/x', { signal: controller.signal }, asFetch(fetchImpl)).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    controller.abort();
+    expect(await dropped).toMatchObject({ name: 'AbortError' });
+    await back(BEN);
+    expect(await other).toMatchObject({ status: 401, code: 'no_session' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('a conversation belongs to one person', () => {
+  it('a late answer of the former person is not sent with the token of the next', async () => {
+    seed(Date.now() + 60_000);
+    const fetchImpl = vi.fn(async () => json(202, { accepted: true }));
+    await sendMessage('s-owned', { content: 'hi' }, asFetch(fetchImpl));
+    signOut();
+    stubSso();
+    stubExchange(() => json(200, exchangeBody(BEN)));
+    await signIn({ interactive: true });
+    const err = await sendMessage('s-owned', { content: 'again' }, asFetch(fetchImpl)).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 401, code: 'no_session' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stream opened after the sign-out never runs for the next person', async () => {
+    seed(Date.now() + 60_000);
+    signOut();
+    const fetchImpl = vi.fn();
+    const onPermanentError = vi.fn();
+    streamEvents('s-late', { onEvent: () => {}, onPermanentError }, asFetch(fetchImpl), [1]);
+    await new Promise((r) => setTimeout(r, 5));
+    stubSso();
+    stubExchange(() => json(200, exchangeBody(BEN)));
+    await signIn({ interactive: true });
+    await vi.waitFor(() => expect(onPermanentError).toHaveBeenCalledTimes(1));
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
 describe("the server's own sentence on an error", () => {
   const failWith = async (body: unknown): Promise<ApiError> =>
     (await sendMessage('s-1', { content: 'hi' }, asFetch(vi.fn(async () => json(400, body)))).catch(

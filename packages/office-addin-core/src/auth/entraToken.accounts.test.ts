@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const A = { homeAccountId: 'a', username: 'a@example.com' };
 const B = { homeAccountId: 'b', username: 'b@example.com' };
+const configs: { system?: object }[] = [];
 const pca = {
   initialize: vi.fn(async () => {}),
   getAllAccounts: vi.fn(() => [A, B]),
@@ -14,7 +15,8 @@ const pca = {
 };
 vi.mock('@azure/msal-browser', () => ({
   PublicClientApplication: class {
-    constructor() {
+    constructor(config: { system?: object }) {
+      configs.push(config);
       return pca;
     }
   },
@@ -51,6 +53,18 @@ describe('the Microsoft account', () => {
     await expect(m.getEntraTokenSilent()).resolves.toBe('silent-b');
     await expect(m.getEntraTokenInteractive()).resolves.toBe('silent-b');
     expect(sso).not.toHaveBeenCalled();
+  });
+
+  it('reads the answer from the popup itself: there is no redirect bridge page', async () => {
+    await (await load()).getEntraTokenChooseAccount();
+    expect(configs.at(-1)!.system).toMatchObject({ enableLegacyPolling: true });
+  });
+
+  it('a failed load of MSAL is tried again at the next click', async () => {
+    pca.initialize.mockRejectedValueOnce(new Error('offline'));
+    const m = await load();
+    await expect(m.getEntraTokenChooseAccount()).rejects.toThrow('offline');
+    await expect(m.getEntraTokenChooseAccount()).resolves.toBe('popup-b');
   });
 
   it('a cancelled choice changes nothing', async () => {

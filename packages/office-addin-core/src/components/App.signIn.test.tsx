@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { App, type AppProps } from './App';
-import { __resetSessionForTests, reExchange, type TechPersonaSession } from '../auth/session';
+import { __resetSessionForTests, reExchange, signIn, type TechPersonaSession } from '../auth/session';
 import type { HostAdapter } from '../host/types';
 
 const KEY = 'breeze-office-addin-session-v2';
@@ -298,6 +298,37 @@ describe('no dead ends on the blocked screens', () => {
 });
 
 describe('the sign-in screen', () => {
+  it('a late failure does not cover a pane that somebody opened another way', async () => {
+    seed();
+    stubExchange(() => json(200, clientExchange()));
+    show();
+    await screen.findByTestId('composer-input');
+    await runOut();
+    let fail!: (e: unknown) => void;
+    msal.popup.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    fireEvent.click(screen.getByTestId('use-another-account'));
+    await waitFor(() => expect(msal.popup).toHaveBeenCalled());
+    sso(true);
+    await act(async () => void (await signIn({ interactive: true })));
+    expect(screen.queryByTestId('signin-button')).toBeNull();
+    await act(async () => fail({ errorCode: 'user_cancelled' }));
+    expect(screen.queryByTestId('signin-button')).toBeNull();
+  });
+
+  it('a screen that replaces another one takes the focus', async () => {
+    sso(false);
+    stubExchange(() => json(403, { error: 'disabled' }));
+    show();
+    const button = await screen.findByTestId('signin-button');
+    expect(document.activeElement).toBe(document.body);
+    button.focus();
+    sso(true);
+    fireEvent.click(button);
+    const blocked = await screen.findByTestId('blocked-disabled');
+    expect(document.activeElement?.contains(blocked)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('says what to do about a blocked popup', async () => {
     sso(false);
     stubExchange(() => json(200, {}));

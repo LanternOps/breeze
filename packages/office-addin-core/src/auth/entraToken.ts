@@ -24,24 +24,24 @@ export type EntraTokenDeps = {
 
 /** Set while the popup's account, not the Office account, is the one in use. */
 const POPUP_ACCOUNT_KEY = 'breeze-office-addin-popup-account';
-/** Only for web views without storage. */
+/** Only used when the storage refuses to keep it. */
 let popupAccount = false;
 
 function usesPopupAccount(): boolean {
   try {
-    return sessionStorage.getItem(POPUP_ACCOUNT_KEY) === '1';
+    return popupAccount || sessionStorage.getItem(POPUP_ACCOUNT_KEY) === '1';
   } catch {
     return popupAccount;
   }
 }
 
 function setUsesPopupAccount(value: boolean): void {
-  popupAccount = value;
+  popupAccount = false;
   try {
     if (value) sessionStorage.setItem(POPUP_ACCOUNT_KEY, '1');
     else sessionStorage.removeItem(POPUP_ACCOUNT_KEY);
   } catch {
-    /* in memory it still holds until the pane is reloaded */
+    popupAccount = value; // holds until the pane is reloaded
   }
 }
 
@@ -75,12 +75,24 @@ function getMsalInstance() {
           redirectUri: `${window.location.origin}/taskpane.html`,
         },
         cache: { cacheLocation: 'sessionStorage' },
+        // MSAL 5 otherwise waits for a message from a "redirect bridge" page,
+        // which the add-ins do not have: the popup then never reports back and
+        // closing it is not noticed either.
+        system: { enableLegacyPolling: true },
       });
       await pca.initialize();
       return pca;
     })();
+    msalInstancePromise.catch(() => {
+      msalInstancePromise = null; // for example offline: the next click loads it again
+    });
   }
   return msalInstancePromise;
+}
+
+/** Load MSAL before the click: a browser opens a popup only shortly after one. */
+export function prepareEntraPopup(): void {
+  getMsalInstance().catch(() => {}); // the click itself reports it
 }
 
 type Msal = Awaited<ReturnType<typeof getMsalInstance>>;
@@ -98,17 +110,11 @@ async function popupToken(pca: Msal, prompt?: 'select_account'): Promise<string>
 }
 
 async function msalPopupToken(): Promise<string> {
-  const pca = await getMsalInstance();
-  const account = msalAccount(pca);
-  if (account) {
-    try {
-      const silent = await pca.acquireTokenSilent({ scopes: msalScopes(), account });
-      return silent.accessToken;
-    } catch {
-      /* fall through to the popup */
-    }
+  try {
+    return await msalSilentToken();
+  } catch {
+    return popupToken(await getMsalInstance());
   }
-  return popupToken(pca);
 }
 
 async function msalChooseAccountToken(): Promise<string> {
