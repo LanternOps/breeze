@@ -4,9 +4,12 @@
   "block": {
     "no_permission": "Per pianificare serve l’autorizzazione a modificare le automazioni.",
     "several_owners": "Una pianificazione appartiene a una sola organizzazione. Scegli dispositivi di una sola organizzazione o un gruppo di dispositivi a livello di partner.",
+    "devices_unavailable": "Alcuni dispositivi appartengono a un’altra organizzazione o non sono più disponibili. Scegli di nuovo i dispositivi.",
     "partner_forbidden": "Solo chi gestisce gli elementi a livello di partner può pianificare su questo gruppo.",
     "partner_script": "Una pianificazione a livello di partner accetta solo script a livello di partner e integrati.",
-    "elevated": "Una pianificazione non può eseguire uno script con privilegi elevati. Scegli un’altra identità."
+    "script_other_owner": "Questo script appartiene a un’organizzazione diversa da quella dei dispositivi o dei gruppi scelti.",
+    "elevated": "Una pianificazione non può eseguire uno script con privilegi elevati. Scegli un’altra identità.",
+    "identity": "Non puoi più scegliere l’identità. Usa quella dello script."
   },
   "limitPerOrganization": "Il limite di 500 vale per ogni organizzazione al momento dell’esecuzione.",
   "checking": "Lettura dell’organizzazione dei dispositivi…",

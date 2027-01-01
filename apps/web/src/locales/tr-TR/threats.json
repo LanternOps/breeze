@@ -1,3 +1,35 @@
 {
-  "title": "Tehditler"
+  "title": "Tehditler",
+  "description": "Breeze taramalarının ve güvenlik ürünlerinizin buldukları tek bir listede.",
+  "search": "Tehditleri ada, dosyaya veya cihaza göre arayın",
+  "columns": {
+    "process": "İşlem",
+    "site": "Site",
+    "closed": "Kapanma"
+  },
+  "incident": {
+    "column": "Olay",
+    "view": "Olayı görüntüle",
+    "exists": "Olayı var"
+  },
+  "sent": {
+    "quarantine": "Karantina gönderildi",
+    "remove": "Kaldırma gönderildi",
+    "restore": "Geri yükleme gönderildi",
+    "kill": "Sonlandırma gönderildi",
+    "rollback": "Geri alma gönderildi",
+    "create_incident": "Olay oluşturuluyor"
+  },
+  "disconnected": "Bağlantısı kesik",
+  "filter": {
+    "open": "Açık veya devam ediyor",
+    "critical": "Kritik",
+    "noIncident": "Olay yok",
+    "allStates": "Tüm durumlar",
+    "showAllStates": "Tüm durumları göster",
+    "organizationIs": "Kuruluş: {{name}}",
+    "oneOrganization": "Bir kuruluş",
+    "deviceIs": "Cihaz: {{name}}",
+    "oneDevice": "Bir cihaz"
+  }
 }

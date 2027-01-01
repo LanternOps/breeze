@@ -8,7 +8,7 @@ import {
   fixedId, ORG_TENANT, rowId, SEEDED, TENANT_OFFSET, u, type Step, type Target, type Tenant, type Tenants,
 } from './policyPredicateDifferentialModel';
 
-const AB: Tenant[] = ['A', 'B'];
+export const AB: Tenant[] = ['A', 'B'];
 
 // Table numbers of the fixed ids.
 const NO = {
@@ -18,7 +18,7 @@ const NO = {
 } as const;
 
 // Rows with a part in one step only, one per tenant.
-const special = (table: number, base: number, k: Tenant) => fixedId(table, base + TENANT_OFFSET[k]);
+export const special = (table: number, base: number, k: Tenant) => fixedId(table, base + TENANT_OFFSET[k]);
 const SCANNED_ASSET = (k: Tenant) => special(NO.assets, 101, k);
 export const MOVED_ASSET = (k: Tenant) => special(NO.assets, 102, k);
 export const DROPPED_ASSET = (k: Tenant) => special(NO.assets, 103, k);
@@ -46,7 +46,7 @@ const profileOf = (k: Tenant) => rowId(NO.profiles, k, 'keep');
 
 // Statements that read no column: only the command's own policy applies to
 // them (a WHERE or RETURNING clause adds the select policy).
-function blindSteps(t: Tenants, table: string, insert: (id: string, k: Tenant) => string, blindId: string, set: string, move: string): Step[] {
+export function blindSteps(t: Tenants, table: string, insert: (id: string, k: Tenant) => string, blindId: string, set: string, move: string): Step[] {
   return [
     ...AB.map((k): Step => ({ name: `insert ${k} reading no column`, kind: 'insert', policyOnly: true, sql: insert(blindId, k) })),
     { name: 'multi-row update reading no column', kind: 'update', policyOnly: true, sql: `UPDATE ${table} SET ${set}` },
@@ -55,7 +55,7 @@ function blindSteps(t: Tenants, table: string, insert: (id: string, k: Tenant) =
   ];
 }
 
-const multiUpdate = (table: string, col: string, cols: string): Step => ({
+export const multiUpdate = (table: string, col: string, cols: string): Step => ({
   name: 'multi-row update of every visible row', kind: 'update', partnerWide: table === 'public.network_monitors',
   sql: `WITH u AS (UPDATE ${table} SET ${col} = ${col} || ' again' RETURNING ${cols}) SELECT * FROM u ORDER BY id`,
 });
@@ -524,14 +524,14 @@ export const NETWORK_WITNESS = `
 export type WrongOutcome = 'others too' | 'inserted' | 'every row' | 'own rows' | 'refused';
 export interface ClauseControl { clause: string; install: string; step: string; outcome: WrongOutcome }
 
-export const orgClauseControls = (table: string, wrong: string): ClauseControl[] => ([
+export const orgClauseControls = (table: string, wrong: string, prefix = 'breeze_org_isolation'): ClauseControl[] => ([
   ['select USING', 'select', `USING (${wrong})`, 'read before', 'others too'],
   ['insert WITH CHECK', 'insert', `WITH CHECK (${wrong})`, 'insert B reading no column', 'inserted'],
   ['update USING', 'update', `USING (${wrong})`, 'multi-row update reading no column', 'refused'],
   ['update WITH CHECK', 'update', `WITH CHECK (${wrong})`, 'multi-row move to B reading no column', 'own rows'],
   ['delete USING', 'delete', `USING (${wrong})`, 'multi-row delete reading no column', 'every row'],
 ] as const).map(([clause, policy, expr, step, outcome]) => ({
-  clause, step, outcome, install: `ALTER POLICY breeze_org_isolation_${policy} ON ${table} ${expr}`,
+  clause, step, outcome, install: `ALTER POLICY ${prefix}_${policy} ON ${table} ${expr}`,
 }));
 
 export function monitorClauseControls(wrong: string): ClauseControl[] {

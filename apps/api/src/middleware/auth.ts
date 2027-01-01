@@ -1069,6 +1069,18 @@ export class PermissionDeniedError extends HTTPException {
   }
 }
 
+/**
+ * The default 403 of {@link requirePermission}: the text stays "Permission
+ * denied", which clients match on, and `missingPermission` (`devices:write`) is
+ * added to the body by `httpExceptionResponse` (#14340).
+ */
+export class MissingPermissionError extends HTTPException {
+  constructor(readonly missingPermission: string) {
+    super(403, { message: 'Permission denied' });
+    this.name = 'MissingPermissionError';
+  }
+}
+
 // Permission-based middleware
 export function requirePermission(
   resource: string,
@@ -1107,7 +1119,7 @@ export function requirePermission(
 
     if (!hasPermission(userPerms, resource, action)) {
       if (options?.denial) throw new PermissionDeniedError(options.denial);
-      throw new HTTPException(403, { message: 'Permission denied' });
+      throw new MissingPermissionError(`${resource}:${action}`);
     }
 
     // Store permissions in context for further checks

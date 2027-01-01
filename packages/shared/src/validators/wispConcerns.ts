@@ -57,7 +57,10 @@ export const concernSubjectSchema = z.object({
   id: z.uuid(),
 });
 
+// #12942: the first sentence is the title of the concern everywhere it is shown.
 const summarySchema = z.string().trim().min(1).max(CONCERN_SUMMARY_MAX);
+const SUMMARY_GUIDANCE = 'The first sentence is the title: the problem as it is now, short, without the specifications of the device. '
+  + 'The name of the subject is shown beside it.';
 const outcomeSchema = z.string().trim().min(1).max(CONCERN_OUTCOME_MAX);
 const cadenceSchema = z.number().int().min(WATCH_CADENCE_MIN_MINUTES).max(WATCH_CADENCE_MAX_MINUTES);
 
@@ -102,7 +105,7 @@ export function normalizeConcernPattern(raw: unknown): string | null {
 /** `record_concern` — the assessment run's way to raise a concern. */
 export const raiseConcernSchema = z.object({
   subject: concernSubjectSchema,
-  summary: summarySchema,
+  summary: summarySchema.describe(SUMMARY_GUIDANCE),
   severity: concernSeveritySchema,
   evidence: evidenceSchema.optional(),
   // #11426: the same-org rollup folds ≥ 3 device concerns sharing this key into
@@ -117,7 +120,9 @@ export type RaiseConcernInput = z.infer<typeof raiseConcernSchema>;
 
 const updateConcernObjectSchema = z.object({
   concernId: z.uuid(),
-  summary: summarySchema.optional(),
+  summary: summarySchema.optional().describe(
+    `${SUMMARY_GUIDANCE} It replaces the old text, so write it new and add no dated update; what changed goes into evidence.`,
+  ),
   severity: concernSeveritySchema.optional(),
   evidence: evidenceSchema.optional(),
   status: z.literal('resolved').optional().describe(

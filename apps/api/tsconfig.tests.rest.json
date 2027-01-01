@@ -1,0 +1,15 @@
+{
+  // Every test that no other part takes, so a test in a new folder is checked
+  // without a change here. `exclude` covers the `include` of all other parts.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-rest.tsbuildinfo" },
+  "include": [
+    "src/**/*.test.ts", "src/**/*.test.tsx"
+  ],
+  "exclude": [
+    "node_modules", "dist",
+    "src/__tests__/**/*.test.ts", "src/services/**/*.test.ts",
+    "src/routes/**/*.test.ts"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

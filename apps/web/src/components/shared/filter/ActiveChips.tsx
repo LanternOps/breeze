@@ -9,7 +9,7 @@ import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
 import { enterInValue } from '../../filters/enterKey';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
-import { editRefusals, isAnyOf, isGroup, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
+import { editRefusals, isAnyOf, isGroup, ownConditions, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
 import type { PartId } from './partId';
 import type { ConditionEditorSlot, FilterSupports, PresetChip } from './types';
 
@@ -22,6 +22,8 @@ export interface ActiveChipsProps {
   filterKey: string;
   lookup: FieldLookup;
   supports?: FilterSupports;
+  /** What the list starts with: such a condition's chip says so. */
+  impliedConditions?: readonly FilterCondition[];
   /** A field just added whose condition has no value yet; drawn last, with its editor open. */
   draft: FilterCondition | null;
   presetChip?: PresetChip;
@@ -85,6 +87,8 @@ export function ActiveChips(props: ActiveChipsProps) {
   const refused = refusals(supports, filter);
   const reasons = [...new Set(refused.map((r) => r.reason))];
   const reasonsAt = (index: number) => [...new Set(refused.filter((r) => r.path[0] === index).map((r) => r.reason))];
+
+  const own = ownConditions(filter, props.impliedConditions);
 
   const remove = (index: number) => {
     if (!filter) return;
@@ -155,6 +159,7 @@ export function ActiveChips(props: ActiveChipsProps) {
                   {...shared}
                   filterKey={filterKey}
                   condition={entry}
+                  implied={!own.includes(entry)}
                   field={lookup.get(entry.field)}
                   label={labelFor?.(entry)}
                   editorField={(field, condition) => fieldAt(field, condition, filter, [index], supports)}
@@ -291,6 +296,8 @@ interface ConditionChipProps extends SharedChipProps {
   index?: number;
   filterKey: string;
   condition: FilterCondition;
+  /** The list starts with it. */
+  implied?: boolean;
   /** Undefined: a field this list does not know; the chip can only be removed. */
   field: FilterFieldDefinition | undefined;
   label?: string;
@@ -304,7 +311,7 @@ interface ConditionChipProps extends SharedChipProps {
   onDone(next: FilterCondition | null, byKeyboard: boolean): void;
 }
 
-function ConditionChip({ index, filterKey, condition, field, label, reason, reasonId, editorField, refusedWhy, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
+function ConditionChip({ index, filterKey, condition, implied = false, field, label, reason, reasonId, editorField, refusedWhy, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(startOpen);
   const [openedOn, setOpenedOn] = useState(filterKey);
@@ -314,6 +321,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   const [atBottom, setAtBottom] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  const impliedId = useId();
 
   // One without a value yet is not refused, it is not ready.
   const ready = conditionIsReady(edited, field);
@@ -372,7 +380,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
 
   return (
     <span ref={ref} className="relative inline-block max-w-full">
-      <span className={`${CHIP} max-w-full pr-1 ${toneOf(reason, applied)}`} title={reason ?? undefined}>
+      <span className={`${CHIP} max-w-full pr-1 ${implied && reason === null ? 'bg-muted' : toneOf(reason, applied)}`} title={reason ?? (implied ? t('filterBar.implied') : undefined)}>
         <RefusedMark reason={reason} />
         {field ? (
           <button
@@ -380,7 +388,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
             onClick={() => (open ? close('apply') : start())}
             aria-expanded={open}
             aria-haspopup="dialog"
-            aria-describedby={reason ? reasonId : undefined}
+            aria-describedby={[reason && reasonId, implied && impliedId].filter(Boolean).join(' ') || undefined}
             data-chip={index ?? 'draft'}
             data-applied={applied}
             data-testid={idOf(part)}
@@ -404,6 +412,7 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
         >
           <X className="h-3 w-3" aria-hidden="true" />
         </button>
+        {implied && <span id={impliedId} className="sr-only">{t('filterBar.implied')}</span>}
       </span>
       {editing && (
         <div

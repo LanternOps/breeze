@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
@@ -42,6 +42,109 @@ const REQUEST_ID = '123e4567-e89b-42d3-a456-426614174000';
 // The Sentry throttle is module state shared by the gate and the route-level
 // limits, so it must not leak between cases.
 beforeEach(() => resetBodyLimitTelemetry());
+
+describe('incoming ticket mail (#15400)', () => {
+  const PATH = '/api/v1/webhooks/tickets/email-inbound';
+  const from = (address: string) => ({ incoming: { socket: { remoteAddress: address } } });
+  const send = (app: Hono, bytes: number, headers: Record<string, string> = { 'Content-Length': String(bytes) }, address = '192.0.2.1') =>
+    app.request(PATH, { method: 'POST', headers, body: 'x'.repeat(bytes) }, from(address));
+  beforeEach(() => vi.stubEnv('TRUST_PROXY_HEADERS', 'false'));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  function mailApp() {
+    const app = new Hono();
+    app.use('*', createGlobalBodyLimitMiddleware({ warn: () => undefined, capture: () => undefined }));
+    const waiting: Array<() => void> = [];
+    app.post(PATH, async (c) => {
+      const size = (await c.req.text()).length;
+      if (c.req.header('X-Hold')) await new Promise<void>((resolve) => waiting.push(resolve));
+      return c.json({ size });
+    });
+    return { app, waiting, releaseAll: () => waiting.splice(0).forEach((release) => release()) };
+  }
+
+  it('takes a mail as large as the mail service allows, and refuses a larger one', async () => {
+    const { app } = mailApp();
+    const mail = await send(app, 25 * MB);
+    expect(mail.status).toBe(200);
+    expect(await mail.json()).toEqual({ size: 25 * MB });
+    expect((await send(app, 32 * MB + 1)).status).toBe(413);
+  });
+
+  it.each([
+    ['declared', (bytes: number) => ({ 'Content-Length': String(bytes) })],
+    ['not declared', () => ({})],
+  ])('reads four large ones at a time (length %s); small mail is not held up', async (_name, lengthOf) => {
+    const { app, waiting, releaseAll } = mailApp();
+    const headers = lengthOf(2 * MB) as Record<string, string>;
+    const held = [1, 1, 2, 2].map((host) => send(app, 2 * MB, { ...headers, 'X-Hold': '1' }, `192.0.2.${host}`));
+    await expect.poll(() => waiting.length).toBe(4);
+
+    const fifth = await send(app, 2 * MB, headers, '192.0.2.3');
+    expect(fifth.status).toBe(503);
+    expect(fifth.headers.get('Retry-After')).toBe('60');
+    expect((await send(app, 1000)).status).toBe(200);
+
+    releaseAll();
+    expect((await Promise.all(held)).map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect((await send(app, 2 * MB, headers)).status).toBe(200);
+  });
+
+  it('one address gets two of the four places, and an IPv6 network counts as one address', async () => {
+    const { app, waiting, releaseAll } = mailApp();
+    const hold = { 'Content-Length': String(2 * MB), 'X-Hold': '1' };
+    const held = ['2001:db8:0:1::1', '2001:db8:0:1::2'].map((address) => send(app, 2 * MB, hold, address));
+    await expect.poll(() => waiting.length).toBe(2);
+    expect((await send(app, 2 * MB, undefined, '2001:db8:0:1::3')).status).toBe(503);
+    expect((await send(app, 2 * MB, undefined, '192.0.2.9')).status).toBe(200);
+    releaseAll();
+    await Promise.all(held);
+  });
+
+  it.each([
+    ['declared', { 'Content-Length': String(2 * MB) }],
+    ['not declared', {}],
+  ])('a sender that stops sending loses its place after a minute (length %s)', async (_name, headers) => {
+    vi.useFakeTimers();
+    const { app } = mailApp();
+    const cancelled = vi.fn();
+    const stuck = () => app.request(PATH, {
+      method: 'POST', headers, duplex: 'half',
+      body: new ReadableStream({ start: (stream) => stream.enqueue(new Uint8Array(10)), cancel: cancelled }),
+    } as RequestInit, from('192.0.2.1'));
+    const held = [stuck(), stuck()];
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect((await send(app, 2 * MB)).status).toBe(503);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await Promise.all(held)).map((r) => r.status)).toEqual([408, 408]);
+    expect(cancelled).toHaveBeenCalledTimes(2);
+    expect((await send(app, 2 * MB)).status).toBe(200);
+  });
+
+  it('the minute is for the arrival only: slow work on a mail that is here is not cut off', async () => {
+    vi.useFakeTimers();
+    const { app, waiting, releaseAll } = mailApp();
+    const held = send(app, 2 * MB, { 'Content-Length': String(2 * MB), 'X-Hold': '1' });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(120_000);
+    releaseAll();
+    expect((await held).status).toBe(200);
+  });
+
+  it('gives the place back when the request is refused or fails', async () => {
+    const app = new Hono();
+    app.use('*', createGlobalBodyLimitMiddleware({ warn: () => undefined, capture: () => undefined }));
+    app.onError((_err, c) => c.text('failed', 500));
+    app.post(PATH, () => { throw new Error('boom'); });
+    for (let i = 0; i < 6; i++) {
+      expect((await send(app, 2 * MB)).status).toBe(500);
+      expect((await send(app, 32 * MB + 1)).status).toBe(413);
+    }
+  });
+});
 
 describe('createGlobalBodyLimitMiddleware', () => {
   it('flow webhook body over 262144 bytes is 413 before the handler; at 262144 it passes', async () => {

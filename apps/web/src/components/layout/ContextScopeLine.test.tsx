@@ -71,7 +71,7 @@ describe('ContextScopeLine', () => {
   });
 
   it('names the organization on an org-required page in org view', () => {
-    stubPathname('/monitoring');
+    stubPathname('/backup');
     render(<ContextScopeLine />);
     const line = screen.getByTestId('context-scope-line');
     expect(line.getAttribute('data-kind')).toBe('org');
@@ -113,6 +113,14 @@ describe('ContextScopeLine', () => {
     expect(screen.getByTestId('context-scope-line').getAttribute('data-kind')).toBe('fleet');
   });
 
+  it.each(['/discovery', '/monitoring', '/monitoring/printers'])('states fleet view on %s, which lists every organization', (path) => {
+    stubPathname(path);
+    mockStoreState.currentOrgId = null;
+    mockStoreState.allOrgs = true;
+    render(<ContextScopeLine />);
+    expect(screen.getByTestId('context-scope-line').getAttribute('data-kind')).toBe('fleet');
+  });
+
   it('renders nothing for a transient null (not yet resolved context)', () => {
     stubPathname('/devices');
     mockStoreState.currentOrgId = null;
@@ -122,7 +130,7 @@ describe('ContextScopeLine', () => {
   });
 
   it('prompts on an org-required page in fleet view', () => {
-    stubPathname('/monitoring');
+    stubPathname('/backup');
     mockStoreState.currentOrgId = null;
     mockStoreState.allOrgs = true;
     render(<ContextScopeLine />);

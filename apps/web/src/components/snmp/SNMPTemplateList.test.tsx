@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SNMPTemplateList from './SNMPTemplateList';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -21,6 +22,9 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
+
+// The usage is counted for the chosen organization; with none, see MonitoringPage.allOrgs.test.tsx.
+beforeEach(() => useOrgStore.setState({ currentOrgId: 'org-1' }));
 
 describe('SNMPTemplateList', () => {
   beforeEach(() => {
@@ -45,7 +49,7 @@ describe('SNMPTemplateList', () => {
         });
       }
 
-      if (url === '/snmp/dashboard' && method === 'GET') {
+      if (url === '/snmp/dashboard?orgId=org-1' && method === 'GET') {
         return makeJsonResponse({
           data: {
             templateUsage: [
@@ -112,7 +116,7 @@ describe('SNMPTemplateList', () => {
         return makeJsonResponse({ data: templates });
       }
 
-      if (url === '/snmp/dashboard' && method === 'GET') {
+      if (url === '/snmp/dashboard?orgId=org-1' && method === 'GET') {
         return makeJsonResponse({ data: { templateUsage: [] } });
       }
 

@@ -195,6 +195,15 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #15191 — each device's pending patches against its ring's rules and deadline.
+    name: 'patchComplianceWorker',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchComplianceWorker');
+      return { init: m.initializePatchComplianceWorker, shutdown: m.shutdownPatchComplianceWorker };
+    },
+  },
+  {
     name: 'alertWorkers',
     placement: 'global',
     load: async () => {

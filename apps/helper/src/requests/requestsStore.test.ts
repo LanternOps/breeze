@@ -194,6 +194,94 @@ describe('the request draft', () => {
     expect(sessionStorage.getItem(REQUEST_DRAFT_KEY)).toBeNull();
   });
 
+  describe('an edit made after a send whose answer never came (#13460)', () => {
+    const lost = new Error('connection reset');
+    const filed = (body: string) => {
+      const view = thread();
+      view.messages[0]!.body = body;
+      return reply(200, view);
+    };
+    const start = () => {
+      useRequestsStore.getState().show({ kind: 'form' });
+      useRequestsStore.getState().setDraft({ text: 'Printer', blocking: false, contactHint: '' });
+    };
+    const send = () => useRequestsStore.getState().send();
+    const replyDraft = () => useRequestsStore.getState().replyDrafts[A];
+
+    it('timeout, edit, Try again: the edited text is put in the reply box, marked as not sent', async () => {
+      start();
+      vi.mocked(helperRequest).mockRejectedValueOnce(lost).mockResolvedValueOnce(reply(200, summary())).mockResolvedValueOnce(filed('Printer'));
+      await send();
+      useRequestsStore.getState().setDraft({ text: 'Printer and scanner', blocking: true, contactHint: 'ext. 214' });
+      // Also when the window was reloaded in between.
+      resetRequestsForTests({ keepStorage: true });
+      useRequestsStore.getState().show({ kind: 'form' });
+      await send();
+      const posts = calls().filter((c) => c.method === 'POST').map((c) => c.body as { clientNonce: string });
+      expect(posts[1]!.clientNonce).toBe(posts[0]!.clientNonce);
+      const s = useRequestsStore.getState();
+      expect(s.view).toEqual({ kind: 'thread', id: A });
+      expect(s.thread?.messages[0]?.body).toBe('Printer');
+      expect(replyDraft()).toMatchObject({
+        body: 'Printer and scanner\n\nThis is stopping me from working.\n\nBest way to reach me: ext. 214',
+        earlierSent: true,
+      });
+      expect(JSON.parse(sessionStorage.getItem(REPLY_DRAFTS_KEY)!)[A].earlierSent).toBe(true);
+      expect(s.draft.text).toBe('');
+    });
+
+    it('the first attempt never arrived: the edited text is filed and nothing is left over', async () => {
+      start();
+      vi.mocked(helperRequest).mockRejectedValueOnce(lost).mockResolvedValueOnce(reply(201, summary())).mockResolvedValueOnce(filed('Printer and scanner'));
+      await send();
+      useRequestsStore.getState().setDraft({ text: 'Printer and scanner' });
+      await send();
+      expect(calls()[1]!.body).toMatchObject({ text: 'Printer and scanner' });
+      expect(replyDraft()).toBeUndefined();
+    });
+
+    it('sent again unedited, or after a clear refusal, leaves the reply box empty', async () => {
+      start();
+      vi.mocked(helperRequest).mockRejectedValueOnce(lost).mockResolvedValueOnce(reply(200, summary())).mockResolvedValueOnce(filed('Printer'));
+      await send();
+      await send();
+      expect(replyDraft()).toBeUndefined();
+
+      start();
+      vi.mocked(helperRequest).mockResolvedValueOnce(reply(429));
+      await send();
+      expect(useRequestsStore.getState().draft.attempts).toBeUndefined();
+    });
+
+    it('after two versions without an answer, the thread shows which one was filed', async () => {
+      for (const [body, left] of [['Printer', 'Scanner'], ['Scanner', undefined]] as const) {
+        sessionStorage.clear();
+        resetRequestsForTests();
+        start();
+        vi.mocked(helperRequest)
+          .mockRejectedValueOnce(lost)
+          .mockRejectedValueOnce(lost)
+          .mockResolvedValueOnce(reply(200, summary()))
+          .mockResolvedValueOnce(filed(body));
+        await send();
+        useRequestsStore.getState().setDraft({ text: 'Scanner' });
+        await send();
+        await send();
+        expect(replyDraft()?.body).toBe(left);
+      }
+    });
+
+    it('a reply already written on that request is kept', async () => {
+      start();
+      vi.mocked(helperRequest).mockRejectedValueOnce(lost).mockResolvedValueOnce(reply(200, summary())).mockResolvedValueOnce(filed('Printer'));
+      await send();
+      useRequestsStore.getState().setReplyDraft(A, 'Room 4');
+      useRequestsStore.getState().setDraft({ text: 'Scanner' });
+      await send();
+      expect(replyDraft()?.body).toBe('Room 4\n\nScanner');
+    });
+  });
+
   it('discardDraft clears the stored draft and starts a new nonce', () => {
     useRequestsStore.getState().setDraft({ text: 'Help', blocking: true });
     const nonce = useRequestsStore.getState().draft.clientNonce;
@@ -548,7 +636,7 @@ describe('requests from the chat (#13240 W07)', () => {
   it('sends entryPoint chat with the subject, session and the caller nonce, writes no draft, and lists the request', async () => {
     vi.mocked(helperRequest).mockResolvedValueOnce(reply(201, summary()));
     const outcome = await useRequestsStore.getState().sendFromChat(input);
-    expect(outcome).toEqual({ ok: true, request: summary() });
+    expect(outcome).toEqual({ ok: true, request: summary(), replayed: false });
     expect(calls()).toEqual([
       { url: API, method: 'POST', body: { entryPoint: 'chat', subject: 'Printer offline', text: 'It stopped.', wantsPerson: true, sessionId: S, clientNonce: N } },
     ]);

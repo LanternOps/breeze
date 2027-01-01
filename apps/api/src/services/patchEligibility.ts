@@ -36,7 +36,7 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { PatchIneligibleReason } from '@breeze/shared';
+import type { DevicePatchEffectiveApproval, PatchIneligibleReason } from '@breeze/shared';
 import { DEFAULT_RING_FEATURE_UPDATES, featureUpdateGate } from '@breeze/shared/validators';
 import { db } from '../db';
 import {
@@ -48,7 +48,7 @@ import { resolvePatchConfigPolicyForDevice } from './featureConfigResolver';
 import { getVendorLaneDelivery, type VendorLaneDelivery, type VendorManagedClass } from './oemUpdates/laneDelivery';
 import { captureException } from './sentry';
 import { loadHeldVersions } from './patchHolds/resolver';
-import type { HeldVersionIndex } from './patchHolds/match';
+import { holdOriginOf, type HeldVersionIndex } from './patchHolds/match';
 import { leftOutReasonOf } from './patchDecisionLeftOut';
 import { patchProviderKey, type ProviderKey } from './patchOutcomes/providerKey';
 import { resolveLatestManualDecisions, selectManualDecisionRows } from './patchManualDecisions';
@@ -64,6 +64,7 @@ import {
 import {
   buildAllowedPatchSources,
   buildAppRuleMap,
+  buildCategoryRuleMap,
   canonicalizePatchCategory,
   decidePatchApproval,
   evaluateAppRuleSets,
@@ -101,6 +102,8 @@ export interface PatchIneligibleEntry {
    * released (#14133).
    */
   holdUntil?: string | null;
+  /** For `held_version`: why the version is held, and who holds it (#14627). */
+  hold?: DevicePatchEffectiveApproval['hold'];
 }
 
 export interface PatchInstallEligibility {
@@ -199,7 +202,7 @@ export interface OutstandingPatchRow {
 export interface OutstandingPatchVerdict<R> {
   eligible: Array<{ row: R; approvalReason: ApprovalReason }>;
   /** `holdUntil` as on {@link PatchIneligibleEntry}. */
-  ineligible: Array<{ row: R; reason: PatchIneligibleReason; holdUntil?: string | null }>;
+  ineligible: Array<{ row: R; reason: PatchIneligibleReason; holdUntil?: string | null; hold?: PatchIneligibleEntry['hold'] }>;
 }
 
 /**
@@ -366,7 +369,12 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
       warn(
         `patch ${p.patchId} (${p.externalId} v${p.offeredVersion ?? '?'}) excluded by a version hold (${hold.origin}, ${hold.reasonCode})`
       );
-      ineligible.push({ row: p, reason: 'held_version', holdUntil: hold.expiresAt ? hold.expiresAt.toISOString() : null });
+      ineligible.push({
+        row: p,
+        reason: 'held_version',
+        holdUntil: hold.expiresAt ? hold.expiresAt.toISOString() : null,
+        hold: { reasonCode: hold.reasonCode, origin: holdOriginOf(hold) },
+      });
       return false;
     })
     : appRuleFiltered;
@@ -409,13 +417,7 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
     resolveLatestManualDecisions(manualApprovals, { ringId: ringConfig.ringId }, now);
 
   // 3. Build category rules index
-  const categoryRules = Array.isArray(ringConfig.categoryRules) ? ringConfig.categoryRules : [];
-  const categoryRuleMap = new Map<string, CategoryRule>();
-  for (const rule of categoryRules) {
-    if (rule.category) {
-      categoryRuleMap.set(canonicalizePatchCategory(rule.category), rule);
-    }
-  }
+  const categoryRuleMap = buildCategoryRuleMap(ringConfig.categoryRules);
 
   // 4. Parse ring-level auto-approve config (#1317): enabled + severities +
   //    deferral. Backward-compatible with the legacy boolean / no-deferral shapes.
@@ -445,6 +447,12 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
   }
 
   return { eligible, ineligible };
+}
+
+/** The config with another partner's ring turned into an invalid reference; otherwise as given. */
+export function refuseForeignRing(config: ApprovalEvaluationConfig, partnerId: string): ApprovalEvaluationConfig {
+  if (!config.ringId || !config.ringPartnerId || config.ringPartnerId === partnerId) return config;
+  return { ...config, ringId: null, ringAppRules: [], ringReferenceInvalid: true };
 }
 
 /** The core: config injected, three reads, a reason for every exclusion. */
@@ -482,10 +490,7 @@ export async function evaluatePatchInstallEligibility(args: {
   // ring's partner != this device-org's partner, it is an invalid reference
   // and fails closed like any other (#8186): the ring owns the app rules, so
   // treating it as "no ring" could let a manual approval install a blocked app.
-  let ringConfig = args.config;
-  if (ringConfig.ringId && ringConfig.ringPartnerId && ringConfig.ringPartnerId !== partnerId) {
-    ringConfig = { ...ringConfig, ringId: null, ringAppRules: [], ringReferenceInvalid: true };
-  }
+  const ringConfig = refuseForeignRing(args.config, partnerId);
 
   // 1. The device's device_patches rows joined with patch details, pinned to
   //    the ORG (the tenant boundary — a device id alone is not one). With a
@@ -740,15 +745,30 @@ export async function resolveDevicePatchEvaluationConfig(deviceId: string): Prom
  * opposed to a reference that never pointed at a usable ring. The verdict is
  * the same either way; the job executor uses it only to record the reason.
  */
-export async function resolveDevicePatchEvaluation(
-  deviceId: string
-): Promise<{ config: ApprovalEvaluationConfig; ringName: string | null; ringUnavailable: boolean }> {
+export async function resolveDevicePatchEvaluation(deviceId: string): Promise<PolicyPatchEvaluation> {
   // Timezone-free on purpose (#7647): the evaluator needs only the winning
   // policy, and the timezone read would open a second pooled connection.
   const resolved = await resolvePatchConfigPolicyForDevice(deviceId);
-  if (!resolved) return { config: NO_POLICY_CONFIG, ringName: null, ringUnavailable: false };
-  const policyLocal = await loadPolicyLocalPatchConfig(resolved.configPolicyId);
-  if (!policyLocal) return { config: NO_POLICY_CONFIG, ringName: null, ringUnavailable: false };
+  return resolvePolicyPatchEvaluation(resolved?.configPolicyId ?? null, `device ${deviceId}`);
+}
+
+export interface PolicyPatchEvaluation {
+  config: ApprovalEvaluationConfig;
+  ringName: string | null;
+  ringUnavailable: boolean;
+  /** The ring's `deadline_days`; null without a usable ring, or when it sets none. */
+  deadlineDays: number | null;
+}
+
+/**
+ * `resolveDevicePatchEvaluation` for the policy that wins, so that a reader of many
+ * devices (patchCompliance/evaluate.ts) resolves it once for all of them. `subject`
+ * names them in the log. Null = no patch policy at all.
+ */
+export async function resolvePolicyPatchEvaluation(configPolicyId: string | null, subject: string): Promise<PolicyPatchEvaluation> {
+  const none: PolicyPatchEvaluation = { config: NO_POLICY_CONFIG, ringName: null, ringUnavailable: false, deadlineDays: null };
+  const policyLocal = configPolicyId ? await loadPolicyLocalPatchConfig(configPolicyId) : null;
+  if (!policyLocal) return none;
 
   const { settings, ring } = policyLocal;
   const ringId = ring.valid ? ring.ringId : null;
@@ -758,9 +778,11 @@ export async function resolveDevicePatchEvaluation(
       config: { ...NO_POLICY_CONFIG, sources: settings.sources, ringAppRules: [], ringReferenceInvalid: true },
       ringName: null,
       ringUnavailable: ring.classification === 'disabled_ring',
+      deadlineDays: null,
     };
   }
   const config = ringEvaluationConfig(ring, settings.sources);
+  let deadlineDays: number | null = null;
 
   if (ringId) {
     // deferralDays and partnerId come off the ring row itself, exactly as the
@@ -769,6 +791,7 @@ export async function resolveDevicePatchEvaluation(
     const [ringRow] = await db
       .select({
         deferralDays: patchPolicies.deferralDays,
+        deadlineDays: patchPolicies.deadlineDays,
         partnerId: patchPolicies.partnerId,
         enabled: patchPolicies.enabled,
       })
@@ -778,6 +801,7 @@ export async function resolveDevicePatchEvaluation(
     if (ringRow && ringRow.enabled === true) {
       config.deferralDays = ringRow.deferralDays;
       config.ringPartnerId = ringRow.partnerId;
+      deadlineDays = ringRow.deadlineDays ?? null;
     } else {
       // The ring resolved as valid a moment ago and is gone now: deleted or
       // disabled between the two reads (a delete is a soft delete, so the row
@@ -787,17 +811,18 @@ export async function resolveDevicePatchEvaluation(
       // treating it as "no ring" would drop its app rules, the only ones there
       // are (#8186). Fail closed: deny everything, as for any unresolvable
       // ring, and say so.
-      const message = `[patchEligibility] device ${deviceId}: ring ${ringId} vanished between resolution and read (${ringRow ? 'disabled' : 'missing'}) — denying every candidate (ring_reference_invalid)`;
+      const message = `[patchEligibility] ${subject}: ring ${ringId} vanished between resolution and read (${ringRow ? 'disabled' : 'missing'}) — denying every candidate (ring_reference_invalid)`;
       console.warn(message);
       captureException(new Error(message));
       return {
         config: { ...NO_POLICY_CONFIG, sources: config.sources, ringAppRules: [], ringReferenceInvalid: true },
         ringName: null,
         ringUnavailable: true,
+        deadlineDays: null,
       };
     }
   }
-  return { config, ringName: ringId ? ring.ringName : null, ringUnavailable: false };
+  return { config, ringName: ringId ? ring.ringName : null, ringUnavailable: false, deadlineDays };
 }
 
 /**

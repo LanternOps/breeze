@@ -45,13 +45,18 @@ const {
     devices: { id: 'devices.id', hostname: 'devices.hostname', siteId: 'devices.siteId', orgId: 'devices.orgId' },
   };
 
-  type Predicate = { op: string; col?: unknown; val?: unknown; vals?: unknown[]; args?: Predicate[] } | undefined;
+  type Predicate = { op: string; col?: unknown; val?: unknown; vals?: unknown[]; args?: Predicate[]; values?: unknown[] } | undefined;
   const columnKey = (col: unknown) => String(col).split('.').pop()!;
   const evalPredicate = (row: Record<string, unknown>, predicate: Predicate): boolean => {
     if (!predicate) return true;
     if (predicate.op === 'eq') return row[columnKey(predicate.col)] === predicate.val;
     if (predicate.op === 'gte') return Number(row[columnKey(predicate.col)]) >= Number(predicate.val);
     if (predicate.op === 'inArray') return (predicate.vals ?? []).includes(row[columnKey(predicate.col)]);
+    // `column = ANY(${sql.param(ids)}::uuid[])`
+    if (predicate.op === 'sql') {
+      const [column, bound] = predicate.values as [unknown, { op: string; value: unknown[] } | undefined];
+      if (bound?.op === 'param') return bound.value.includes(row[columnKey(column)]);
+    }
     if (predicate.op === 'and') return (predicate.args ?? []).every((arg) => evalPredicate(row, arg));
     if (predicate.op === 'or') return (predicate.args ?? []).some((arg) => evalPredicate(row, arg));
     return true;
@@ -73,15 +78,17 @@ const {
 
   class SelectQuery {
     private predicate: Predicate;
+    private join?: { table: unknown; on: Predicate };
     constructor(private table: unknown, private projection?: Record<string, unknown>) {}
     where(predicate: Predicate) { this.predicate = predicate; state.selectPredicates.push({ table: this.table, predicate }); return this; }
+    innerJoin(table: unknown, on: Predicate) { this.join = { table, on }; return this; }
     orderBy() { return this; }
     limit(limit: number) { return Promise.resolve(this.rows().slice(0, limit)); }
     then(resolve: (value: unknown[]) => void, reject?: (reason: unknown) => void) {
       return Promise.resolve(this.rows()).then(resolve, reject);
     }
     private rows() {
-      const source = this.table === tables.alerts
+      const table = this.table === tables.alerts
         ? state.alerts
         : this.table === tables.alertCorrelations
           ? state.correlations
@@ -92,6 +99,13 @@ const {
               : this.table === tables.mlFeedbackEvents
                 ? state.feedback
                 : state.devices;
+      const { join } = this;
+      // The only join read here is a link to its parent alert.
+      const source = join
+        ? table.flatMap((row) => state.alerts
+          .filter((alert) => alert[columnKey(join.on!.col)] === row[columnKey(join.on!.val)])
+          .map((alert) => ({ ...alert, ...row })))
+        : table;
       const filtered = source.filter((row) => evalPredicate(row, this.predicate));
       if (!this.projection) return filtered;
       return filtered.map((row) => {
@@ -187,7 +201,7 @@ vi.mock('drizzle-orm', () => ({
   // has to provide it or the suite fails to load.
   sql: Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
-    { join: (...args: unknown[]) => ({ op: 'sqlJoin', args }), raw: (s: string) => ({ op: 'raw', s }) },
+    { join: (...args: unknown[]) => ({ op: 'sqlJoin', args }), raw: (s: string) => ({ op: 'raw', s }), param: (value: unknown) => ({ op: 'param', value }) },
   ),
   asc: (col: unknown) => ({ op: 'asc', col }),
   isNull: (col: unknown) => ({ op: 'isNull', col }),
@@ -392,6 +406,9 @@ describe('/alerts correlation routes', () => {
     state.alerts.push(...Array.from({ length: 1000 }, (_, index) => ({
       ...state.alerts[0], id: `historical-${index}`,
     })));
+    state.correlations.push(...Array.from({ length: 1000 }, (_, index) => ({
+      ...state.correlations[0], id: `historical-link-${index}`, childAlertId: `historical-${index}`,
+    })));
     const res = await makeApp().request('/alerts/correlations');
     expect(res.status).toBe(200);
     const deviceRead = state.selectPredicates.find(read => read.table === tables.devices);
@@ -399,6 +416,23 @@ describe('/alerts correlation routes', () => {
       { op: 'inArray', col: tables.devices.id, vals: [DEVICE_1] },
       { op: 'inArray', col: tables.devices.orgId, vals: [ORG_1] },
     ] });
+  });
+
+  it('reads only linked alerts and binds each alert id list as one parameter', async () => {
+    state.alerts.push({ ...state.alerts[0], id: 'unlinked' });
+    const res = await makeApp().request('/alerts/correlations');
+    expect(res.status).toBe(200);
+
+    const idLists = state.selectPredicates
+      .filter(({ table }) => table === tables.alerts || table === tables.alertCorrelations)
+      .flatMap(({ predicate }) => predicate?.args ?? [])
+      .filter((arg) => arg?.op !== 'eq');
+    expect(idLists.map((arg) => [arg?.values?.[0], arg?.values?.[1]])).toEqual([
+      // ALERT_3 is linked but belongs to another org, so the org condition drops it from the second read.
+      [tables.alerts.id, { op: 'param', value: [ALERT_1, ALERT_2, ALERT_3] }],
+      [tables.alertCorrelations.parentAlertId, { op: 'param', value: [ALERT_1, ALERT_2] }],
+      [tables.alertCorrelations.childAlertId, { op: 'param', value: [ALERT_1, ALERT_2] }],
+    ]);
   });
 
   it('returns grouped correlations at GET /alerts/correlations', async () => {

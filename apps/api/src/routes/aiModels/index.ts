@@ -21,7 +21,8 @@ aiModelsRoutes.use('*', authMiddleware);
 
 aiModelsRoutes.get('/', ...partnerRead, async (c) => {
   const { partnerId } = requirePartnerWide(c);
-  return c.json(await buildPartnerModelsSnapshot(partnerId, await loadToolProfileCatalog()));
+  const auth = c.get('auth');
+  return c.json(await buildPartnerModelsSnapshot(partnerId, await loadToolProfileCatalog(), (orgId) => auth.canAccessOrg(orgId)));
 });
 
 aiModelsRoutes.route('/connections', aiModelConnectionRoutes);

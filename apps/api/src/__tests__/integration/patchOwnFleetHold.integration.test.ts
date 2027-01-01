@@ -425,7 +425,7 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
       .where(eq(userNotifications.priority, 'high'));
     const mine = notices.filter((n) => [tech, viewer, narrow].includes(n.userId));
     expect(mine.map((n) => n.userId)).toEqual([tech]);
-    expect(mine[0]).toMatchObject({ orgId: null, type: 'system' });
+    expect(mine[0]).toMatchObject({ orgId: null, type: 'system', link: '/patches#held-versions' });
     expect(mine[0]!.dedupeKey).toContain(`${partnerId}:winget:zoom.zoom:${VERSION}`);
 
     expect(await apply(partnerId, await missing(orgId))).toBe('extended');

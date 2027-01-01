@@ -49,7 +49,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
-import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
+import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import AlphaBadge from '../shared/AlphaBadge';
 import { isIncomplete } from './snapshotCoverage';
 import type { TFunction } from 'i18next';
@@ -286,9 +286,11 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
 
 type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
 const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
+/** How many of the device's newest jobs the Job History table reads and draws. */
+const JOB_HISTORY_ROWS = 20;
 const readUrl = (name: BackupRead, deviceId: string): string => ({
   status: `/backup/status/${deviceId}`,
-  jobs: `/backup/jobs?deviceId=${deviceId}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS}`,
   snapshots: `/backup/snapshots?deviceId=${deviceId}`,
   series: `/backup/seed-series?deviceId=${deviceId}`,
 })[name];
@@ -667,7 +669,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     );
   }
 
-  const recentJobs = jobs.slice(0, 20);
+  const recentJobs = jobs.slice(0, JOB_HISTORY_ROWS);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
   const runningPhase = status?.lastJob?.status === 'running' ? phaseWithWait(status.lastJob, t) : null;
@@ -689,6 +691,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
     splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t, lastJob?.autoRefusal)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
+  const lastJobInterrupted = isInterruptedBackup(lastJob);
   const lastJobCancelled = lastJobStatus === 'cancelled';
   const lastJobSkipped = isSkippedBackupMessage(lastJobStatus ?? '', lastJobDiagnostic);
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
@@ -908,6 +911,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   const jStatus = job.status as BackupJobStatus;
                   const cfg = jobStatusConfig[jStatus] ?? jobStatusConfig.pending;
                   const Icon = cfg.icon;
+                  const interrupted = isInterruptedBackup(job);
                   const errorCount = job.errorCount ?? 0;
                   const diagnostic = job.errorLog ?? job.warning;
                   const rawJobDiagnostic = splitReparseSkipNotice(
@@ -918,7 +922,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
                     : translateSeedLog(rawJobDiagnostic, t, job.autoRefusal);
                   // A completed job's text is a degradation note, not an error.
-                  const jobDiagnosticSeverity = jobSkipped ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
+                  const jobDiagnosticSeverity = jobSkipped || interrupted ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
                     : jStatus === 'checkpointed' ? 'neutral' : 'error';
                   // #13805: the row names why the run failed — the log's last
                   // line, from the API — not its first characters, which are
@@ -941,11 +945,11 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                           data-testid="device-backup-job-status"
                           className={cn(
                             'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-                            cfg.className
+                            interrupted ? INTERRUPTED_STATUS_CLASS : cfg.className
                           )}
                         >
                           <Icon className="h-3 w-3" />
-                          {statusLabel(jStatus, job)}
+                          {interrupted ? t('backupJobList.interrupted') : statusLabel(jStatus, job)}
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
@@ -1043,20 +1047,22 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         <div
           className={cn(
             'flex items-start gap-2 rounded-lg border p-4 text-sm',
-            lastJobFailed
+            lastJobFailed && !lastJobInterrupted
               ? 'border-destructive/40 bg-destructive/10 text-destructive-ink'
-              : lastJobCancelled
+              : lastJobCancelled || lastJobInterrupted
                 ? 'border-border bg-muted text-foreground'
                 : 'border-warning/40 bg-warning/10 text-warning-ink'
           )}
           data-testid="backup-last-job-diagnostic"
         >
-          {lastJobCancelled
+          {lastJobCancelled || lastJobInterrupted
             ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
           <div className="min-w-0">
             <p className="font-medium">
-              {lastJobFailed
+              {lastJobInterrupted
+                ? t('failureCause.agent_restarted.label')
+                : lastJobFailed
                 ? lastFailureCategory
                   ? t('deviceBackupTab.lastBackupFailedWithCategory', {
                       category: t(/* i18n-dynamic */ `failureCategory.${lastFailureCategory}.label`),

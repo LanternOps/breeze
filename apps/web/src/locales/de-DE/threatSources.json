@@ -1,3 +1,21 @@
 {
-  "lookedAt": "Quellen"
+  "lookedAt": "Quellen",
+  "breezeScans": "Breeze-Scans",
+  "stale": "Breeze hat {{source}} zuletzt am {{when}} abgefragt. Neuere Bedrohungen können fehlen.",
+  "neverRead": "Breeze hat {{source}} noch nicht abgefragt. Bedrohungen von dort können fehlen.",
+  "disconnected": "{{source}} ist getrennt.",
+  "hidden_one": "{{formatted}} älterer Befund wird nicht angezeigt.",
+  "hidden_other": "{{formatted}} ältere Befunde werden nicht angezeigt.",
+  "show_one": "Anzeigen.",
+  "show_other": "Anzeigen.",
+  "siteLimited": "Bedrohungen ohne Gerät werden Ihnen nicht angezeigt, weil Sie nur bestimmte Standorte sehen.",
+  "none": "Keine offenen Bedrohungen",
+  "noneShown": "Keine offenen Bedrohungen anzuzeigen",
+  "lookedAtList": "Quellen: {{sources}}.",
+  "partial": "Breeze erhält nur einen Teil der Bedrohungen von {{source}}.",
+  "connectionUnknown": "Sie können nicht sehen, ob {{source}} verbunden ist.",
+  "syncUnknown": "Sie können nicht sehen, ob Breeze alles von {{source}} gelesen hat.",
+  "notKnown": "Es ist nicht bekannt, welche Quellen diese Liste geprüft hat. Bedrohungen können fehlen.",
+  "onlyBreeze": "Keine andere Quelle ist verbunden.",
+  "openIntegrations": "Integrationen öffnen"
 }
