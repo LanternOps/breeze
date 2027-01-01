@@ -592,7 +592,11 @@ complianceRoutes.get(
       data: rows.map((row) => ({
         id: row.id,
         policyId: row.policyId,
+        // The feature link; the policy itself is the three fields below.
         configPolicyId: row.configPolicyId,
+        configurationPolicyId: row.configurationPolicyId,
+        configurationPolicyName: row.configurationPolicyName,
+        configurationPolicyOwner: row.configurationPolicyOwner,
         configItemName: row.configItemName,
         deviceId: row.deviceId,
         status: row.status,

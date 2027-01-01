@@ -870,6 +870,11 @@ export function currentConfigRuleResult(): SQL {
 /**
  * Gets config policy compliance results for a specific device. Results of
  * rules removed or renamed in a readable policy are left out (#12187).
+ *
+ * Each row names the policy that its rule is written in, also one for all
+ * organizations or one that is not active now. The joins run in the caller's
+ * own context: a policy it cannot read leaves the three fields null, and the
+ * result stays.
  */
 export async function getConfigPolicyComplianceForDevice(
   deviceId: string,
@@ -879,11 +884,14 @@ export async function getConfigPolicyComplianceForDevice(
     return { rows: [], ruleInfoMap: new Map<string, ConfigPolicyComplianceInfo[]>() };
   }
 
-  const rows = await db
+  const results = await db
     .select({
       id: automationPolicyCompliance.id,
       policyId: automationPolicyCompliance.policyId,
       configPolicyId: automationPolicyCompliance.configPolicyId,
+      configurationPolicyId: configurationPolicies.id,
+      configurationPolicyName: configurationPolicies.name,
+      configurationPolicyOrgId: configurationPolicies.orgId,
       configItemName: automationPolicyCompliance.configItemName,
       deviceId: automationPolicyCompliance.deviceId,
       status: automationPolicyCompliance.status,
@@ -897,12 +905,21 @@ export async function getConfigPolicyComplianceForDevice(
     })
     .from(automationPolicyCompliance)
     .leftJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
+    .leftJoin(configPolicyFeatureLinks, eq(configPolicyFeatureLinks.id, automationPolicyCompliance.configPolicyId))
+    .leftJoin(configurationPolicies, eq(configurationPolicies.id, configPolicyFeatureLinks.configPolicyId))
     .where(
       and(
         eq(automationPolicyCompliance.deviceId, deviceId),
         currentConfigRuleResult()
       )
     );
+
+  const rows = results.map(({ configurationPolicyOrgId, ...row }) => ({
+    ...row,
+    configurationPolicyOwner: row.configurationPolicyId === null
+      ? null
+      : configurationPolicyOrgId === null ? 'partner' as const : 'organization' as const,
+  }));
 
   // Get the featureLinkIds from the results and load rule info
   const featureLinkIds = [...new Set(rows.map((r) => r.configPolicyId).filter(Boolean) as string[])];
