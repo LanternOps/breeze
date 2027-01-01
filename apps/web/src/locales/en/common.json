@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "No devices enrolled yet",
       "description": "Enroll your first device to start monitoring your fleet.",
-      "add": "Add Device"
+      "add": "Add Device",
+      "noneVisible": "No devices that you can see yet. Ask an administrator to add one."
+    },
+    "noCards": {
+      "title": "Nothing on the dashboard for your role",
+      "description": "Its cards need permissions that your role does not have. You can open these pages:"
     },
     "fleetStatus": {
       "title": "Fleet Status",
@@ -799,6 +804,10 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "appStore": "Install Breeze RMM from the App Store",
+      "opensInNewTab": "(opens in a new tab)",
+      "android": "Android: not published to Google Play yet.",
+      "ownServer": "If Breeze runs on your own server, choose “Custom server” in the app and enter this address:",
       "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
       "unknownDevice": "Unknown device",

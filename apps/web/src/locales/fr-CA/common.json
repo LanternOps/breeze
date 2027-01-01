@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
       "description": "Inscrivez votre premier appareil pour commencer à surveiller votre flotte.",
-      "add": "Ajouter un dispositif"
+      "add": "Ajouter un dispositif",
+      "noneVisible": "Aucun appareil visible pour vous pour l’instant. Demandez à un administrateur d’en ajouter un."
+    },
+    "noCards": {
+      "title": "Rien sur le tableau de bord pour votre rôle",
+      "description": "Ses cartes nécessitent des autorisations que votre rôle n’a pas. Vous pouvez ouvrir ces pages :"
     },
     "fleetStatus": {
       "title": "Statut de la flotte",
@@ -799,6 +804,10 @@
       "description": "Téléphones et tablettes que vous avez associés à l’application mobile Breeze. Ces appareils peuvent approuver les demandes MCP à haut risque en votre nom. Révoquez tout appareil que vous n’utilisez plus.",
       "empty": "Pas d’appareils appariés",
       "emptyDescription": "Installez l’application mobile Breeze et connectez-vous pour appairer un appareil. Les approbations apparaîtront alors sur votre téléphone.",
+      "appStore": "Installer Breeze RMM depuis l’App Store",
+      "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
+      "android": "Android : pas encore publiée sur Google Play.",
+      "ownServer": "Si Breeze fonctionne sur votre propre serveur, choisissez « Custom server » dans l’application et entrez cette adresse :",
       "loadFailed": "Vos appareils de confiance n’ont pas pu être chargés",
       "thisDevice": "Cet appareil",
       "unknownDevice": "Appareil inconnu",

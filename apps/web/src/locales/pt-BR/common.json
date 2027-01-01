@@ -371,7 +371,12 @@
     "emptyDevices": {
       "title": "Nenhum dispositivo registrado ainda",
       "description": "Registre seu primeiro dispositivo para começar a monitorar sua frota.",
-      "add": "Adicionar dispositivo"
+      "add": "Adicionar dispositivo",
+      "noneVisible": "Ainda não há dispositivos que você possa ver. Peça a um administrador que adicione um."
+    },
+    "noCards": {
+      "title": "Nada no painel para a sua função",
+      "description": "Os cartões exigem permissões que a sua função não tem. Você pode abrir estas páginas:"
     },
     "fleetStatus": {
       "title": "Status da frota",
@@ -799,6 +804,10 @@
       "description": "Telefones e tablets pareados com o aplicativo Breeze Mobile. Esses dispositivos podem aprovar solicitações MCP de alto risco em seu nome. Revogue os dispositivos que não usa mais.",
       "empty": "Nenhum dispositivo pareado",
       "emptyDescription": "Instale o aplicativo Breeze Mobile e entre para parear um dispositivo. As aprovações aparecerão no seu telefone.",
+      "appStore": "Instalar o Breeze RMM pela App Store",
+      "opensInNewTab": "(abre em uma nova guia)",
+      "android": "Android: ainda não publicado no Google Play.",
+      "ownServer": "Se o Breeze roda no seu próprio servidor, escolha “Custom server” no aplicativo e digite este endereço:",
       "loadFailed": "Não foi possível carregar seus dispositivos confiáveis",
       "thisDevice": "Este dispositivo",
       "unknownDevice": "Dispositivo desconhecido",

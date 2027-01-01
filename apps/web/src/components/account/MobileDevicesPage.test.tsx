@@ -2,12 +2,13 @@ import { applyLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn(), resolveApiOrigin: () => 'https://breeze.example.com' }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import MobileDevicesPage from './MobileDevicesPage';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const toastMock = vi.mocked(showToast);
@@ -190,5 +191,52 @@ describe('MobileDevicesPage', () => {
     expect(await screen.findByTestId('account-devices-stale')).toBeInTheDocument();
     expect(screen.queryByText('Phone a')).toBeNull();
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+  });
+});
+
+describe('MobileDevicesPage without a phone: the way to the app (#14905)', () => {
+  const config = (answerConfig: () => Response | Promise<Response>) =>
+    fetchMock.mockImplementation(async (url) => (url === '/config' ? answerConfig() : answer({ devices: [] })));
+  const address = () => screen.queryByText('https://breeze.example.com');
+  beforeEach(() => useFeaturesStore.setState((s) => ({ loaded: false, configOk: false, features: { ...s.features, billing: false } })));
+
+  it('links the App Store and says that Android has no published app', async () => {
+    config(() => answer({ features: { billing: true } }));
+    render(<MobileDevicesPage />);
+    expect(await screen.findByRole('link', { name: /^Install Breeze RMM from the App Store/ }))
+      .toHaveAttribute('href', 'https://apps.apple.com/app/breeze-rmm/id6789370762');
+    expect(screen.getByText('Android: not published to Google Play yet.')).toBeInTheDocument();
+  });
+
+  it('gives the address to enter for a server of one\'s own', async () => {
+    config(() => answer({ features: { billing: false } }));
+    render(<MobileDevicesPage />);
+    await waitFor(() => expect(address()).toBeInTheDocument());
+    expect(screen.getByText(/choose “Custom server” in the app/)).toBeInTheDocument();
+  });
+
+  it('leaves the address out on the hosted service, and until that is known', async () => {
+    let send: (r: Response) => void = () => {};
+    config(() => new Promise<Response>((resolve) => { send = resolve; }));
+    render(<MobileDevicesPage />);
+    await screen.findByText('No paired devices');
+    expect(address()).toBeNull();
+    await act(async () => send(answer({ features: { billing: true } })));
+    expect(address()).toBeNull();
+  });
+
+  it('gives the address when the kind of server could not be read: the sentence says for whom it is', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    config(() => answer({}, 500));
+    render(<MobileDevicesPage />);
+    await waitFor(() => expect(address()).toBeInTheDocument());
+    quiet.mockRestore();
+  });
+
+  it('asks nothing about the server while a phone is listed', async () => {
+    serve([phone('a')]);
+    render(<MobileDevicesPage />);
+    await screen.findByText('Phone a');
+    expect(gets().map(([url]) => url)).toEqual(['/me/mobile-devices']);
   });
 });

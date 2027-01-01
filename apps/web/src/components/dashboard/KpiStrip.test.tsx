@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/lib/i18n/format', () => ({ formatNumber: (n: number) => String(n) }));
@@ -20,6 +20,7 @@ vi.mock('../../lib/navVisibility', async (orig) => ({
 }));
 
 import KpiStrip from './KpiStrip';
+import { useAuthStore } from '../../stores/auth';
 import { parseListHash } from '../shared/list/useListHashState';
 const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
@@ -159,6 +160,46 @@ describe('KpiStrip', () => {
 
     expect(screen.getByText('dashboard.emptyDevices.title')).toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-total-devices-card')).not.toBeInTheDocument();
+  });
+});
+
+describe('KpiStrip without devices: who may add one (#14905)', () => {
+  const renderEmpty = (permissions: Array<{ resource: string; action: string }> | undefined) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions } as never });
+    return render(
+      <KpiStrip
+        devices={loaded({ ...deviceStats, total: 0, online: 0, offline: 0, byStatus: {} })}
+        alerts={loaded(alertsSummary)}
+        tickets={unavailable<TicketStats>()}
+        patch={unavailable<PatchCompliance>()}
+        onRetry={() => {}}
+      />
+    );
+  };
+  afterEach(() => useAuthStore.setState({ user: null }));
+
+  it.each([
+    ['organizations:write', [{ resource: 'organizations', action: 'write' }]],
+    ['*:*', [{ resource: '*', action: '*' }]],
+  ])('offers Add Device with %s, the permission that its dialog asks for', (_name, permissions) => {
+    renderEmpty(permissions);
+    expect(screen.getByRole('link', { name: 'dashboard.emptyDevices.add' })).toHaveAttribute('href', '/devices#add-device');
+    expect(screen.queryByText('dashboard.emptyDevices.noneVisible')).toBeNull();
+  });
+
+  it('a technician reads whom to ask, and gets no button', () => {
+    renderEmpty([{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }]);
+    expect(screen.getByText('dashboard.emptyDevices.noneVisible')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText('dashboard.emptyDevices.description')).toBeNull();
+  });
+
+  it('says neither while the permissions are not known', () => {
+    renderEmpty(undefined);
+    expect(screen.getByText('dashboard.emptyDevices.title')).toBeInTheDocument();
+    expect(screen.queryByText('dashboard.emptyDevices.noneVisible')).toBeNull();
+    expect(screen.queryByText('dashboard.emptyDevices.description')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });
 
