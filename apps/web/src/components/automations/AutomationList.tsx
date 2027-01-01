@@ -21,8 +21,9 @@ import {
 } from 'lucide-react';
 import type { FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
 import { cn } from '@/lib/utils';
-import { ErrorState } from '../shared/states';
+import { ErrorState, MissingValue } from '../shared/states';
 import { formatNumber } from '@/lib/i18n/format';
+import { formatDate } from '@/lib/dateTimeFormat';
 import { FilterSelect } from '../shared/FilterSelect';
 import { FidelityBadge } from './conversion/FidelityBadge';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -126,9 +127,10 @@ const triggerConfig: Record<TriggerType, { label: string; icon: typeof Clock; co
 
 type ScriptsT = TFunction<'scripts'>;
 
-function formatDate(dateString: string, timezone: string, t: ScriptsT): string {
+/** When the last run was; null for a date that cannot be read. */
+function lastRunText(dateString: string, timezone: string, t: ScriptsT): string | null {
   const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
+  if (Number.isNaN(date.getTime())) return null;
 
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
@@ -140,7 +142,7 @@ function formatDate(dateString: string, timezone: string, t: ScriptsT): string {
   if (diffMins < 60) return t('automationList.relativeTime.minutesAgo', { count: diffMins });
   if (diffHours < 24) return t('automationList.relativeTime.hoursAgo', { count: diffHours });
   if (diffDays < 7) return t('automationList.relativeTime.daysAgo', { count: diffDays });
-  return date.toLocaleDateString([], { timeZone: timezone });
+  return formatDate(date, { timeZone: timezone });
 }
 
 export default function AutomationList({
@@ -392,7 +394,7 @@ export default function AutomationList({
                       {automation.lastRunAt ? (
                         <div className="flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
-                          {formatDate(automation.lastRunAt, timezone, t)}
+                          {lastRunText(automation.lastRunAt, timezone, t) ?? <MissingValue reason="unknown" />}
                         </div>
                       ) : (
                         <span className="text-muted-foreground/60">{t('automationList.never')}</span>
