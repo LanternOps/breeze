@@ -6,6 +6,8 @@ Branch: `feature/15430-software-approve-and-deny/wave-15446`, started from `ca9d
 
 **The branch may reach `main` only after waves A10, A11 and W4.**
 
+**"Round 2" at the end replaces older statements where they differ.**
+
 ## What was asked, and where it stands
 
 1. A refusal names the right list: done.
@@ -221,3 +223,95 @@ Tests seen red first: 250 of 615 for the names and texts, 11 of 383 for unlisted
 
 https://claude.ai/code/session_013fj5MhfEBjgxeJs9wT6m9K
 ````
+
+## Round 2
+
+Thirteen review points, on commit `8721c8dd74`. Nothing under `apps/api/src` changed except `data/docsIndex.json`. This section replaces the older statements above where they differ.
+
+### Per point
+
+| # | What changed | Test, or where it was read |
+|---|---|---|
+| 1 | `KEEP_REMOVING_WILDCARD` says: choose Deny on the application here, then turn on "Uninstall when found" for that row in the policy editor. The documentation adds that a name typed in the editor with `*` covers every name that fits, and that nothing is uninstalled while enforcement is off. | `softwareListNames.test.ts`: in each language Deny comes before the option |
+| 2 | With a wider rule left, Approve says that the title's own denial was taken off the list. Many titles are counted apart: own denial taken off, and no longer denied. If the answer does not say which title is which, all are counted under the first words, which are true for both. Without a wider rule the words stay. The sentence for one title shows only with an answer from a server before #15430; the count for many titles shows with today's server too. | `policyListActions.test.tsx` |
+| 3 | The two reasons are told apart. The server names titles only when other applications are set to be removed; that text stays. Without titles the new text says that automatic uninstall is on for the list, and that the list would then uninstall by itself everything that is denied on it. | `titleRemovalActions.test.tsx`; `softwareKeepRemoving.ts` sends `titles` in one case only |
+| 4 | Keep removing and Stop removing: an answer with status 200 that is no object shows "Saved. The summary of the changes could not be shown.", the text the bulk actions already use. An absent field of a readable answer still means the Default Blocklist. | `titleRemovalActions.test.tsx`: not JSON, null, a text, an array |
+| 5 | `codeAllowlistWouldNotApply` takes the list's name from its placeholder in all 8 languages; each had it written out. `noDefaultAllowlist` in German now says "Zulassungsliste" too. `KEEP_REMOVING_APPROVED` had both names written out in all 8, and no placeholder can be filled there: it now says "one of the organization's default software lists". | `softwareListNames.test.ts`: no software text writes out the name of a default list |
+| 6 | Clear status: No policy, unless another software policy still names the software or a wider rule still denies it. | `titlesNamedByOtherPolicies`, `policyStatusCtes` |
+| 7 | The page asks for several titles, and before Approve of one title without a publisher. Before Deny of one, the server asks, and only if the inventory has the name from other vendors. | `policyListActions.tsx`, `askOtherVendors` |
+| 8 | The waiting time starts at the latest of the denial, the finding, and the policy coming into force on the device. | `removalDueAt` |
+| 9 | Keep removing goes on one list. If each list decides some devices, it covers only those of the Default Blocklist. The Default Allowlist denies the application too, and uninstalls it only if it already does so by itself. | "two default lists" in `softwareKeepRemovingAllowlist.integration.test.ts`, read and not run |
+| 10 | Every list with a change of mode: only if the policy holds approved or denied titles. Above the table: the permission is needed only if the policy uninstalls software by itself after the change; the row about linking says it too. Installing has its own sentence below the table, which was already right. | `carriedRuleListsRefusal`, `automaticSoftwareChangeGate.ts` |
+| 11 | `keep_removing_off` reports other rules on the organization's default lists, and not those of other policies. The policy in question is always one of these lists. | `rulesStillKeepRemoving` |
+| 12 | Third test: exactly one Deny request in the whole test, counted to after the reload. First test: "Default Blocklist Config" is active and assigned to the organization. | see "End-to-end spec" |
+| 13 | The organization is retired in a transaction of its own, after the deletes. | see "End-to-end spec" |
+
+### Seen red
+
+- 73 of 499 tests in 3 files, before the texts and the code changed.
+- Three of them (null, a text, an array, point 4) were red for a fault in the test itself. With that fixed and only the code of point 4 taken out, all four cases of point 4 were red.
+- Points 6 to 11 are documentation and have no test. Each sentence was compared with the code named above.
+
+### End-to-end spec
+
+- The orchestrator ran the spec on a local stack: with the change of point 13 all three tests passed twice each, 6 of 6. A fresh stack needs no wait. The "two minutes" under "What it needs" and "Look at it in a browser" apply only to a stack that was just updated.
+- **The two checks of point 12 were added after that run and have not run in a browser.** The new query ran on a migrated database, on rows made by hand, and gave the expected line. The two transactions of `removePlace` ran there too.
+- The lock error of point 13 did not show on those few rows when the update shared the transaction. That it is fixed rests on the orchestrator's run.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `npx vitest run` in `apps/web`: `components/software`, all of `src/lib`, `src/locales`, `ConfirmDialog`, and every test that reads source from disk (208) | 574 of 3392 web test files, 10387 passed, 1 todo |
+| `cd apps/api && npx vitest run contract` | 296 files, 9716 passed, 3 skipped |
+| The four API tests that read `docsIndex.json` | 4 files, 65 passed |
+| `npx tsc --noEmit -p .` in `e2e-tests` | 0 errors in the spec; 3 in files this branch does not touch |
+| `npx playwright test --list` for the spec | 3 tests |
+| `pnpm pre-pr` | 65 passed, 0 failed |
+
+All ran on `8721c8dd74`.
+
+### Not verified
+
+- The new texts were not looked at in a browser, and not at 390 px.
+- The seven translations are machine-drafted.
+- The documentation site was not built.
+
+### Decisions
+
+Decided by the orchestrator: 1, the refusal about the Default Allowlist stays in the server's words for now, fields from the API come later. 2, as written. 3, yes. None is open.
+
+### Corrected sentences of the pull request text
+
+Summary, third point:
+
+> - A new end-to-end spec covers approve beside deny, a wider denial over an approval, and a Deny that asks and is cancelled.
+> - A saved Keep removing or Stop removing whose answer cannot be read says so, and names no list.
+
+Testing, in place of the table and the sentence below it:
+
+> | Command | Result |
+> |---|---|
+> | `npx vitest run` in `apps/web`: `components/software`, `src/lib`, `src/locales`, `ConfirmDialog`, and every test that reads source from disk | 574 of 3392 web test files, 10387 passed, 1 todo, on the final commit |
+> | `cd apps/api && npx vitest run contract` (`docsIndex.json` changed) | 296 files, 9716 passed, 3 skipped |
+> | The four API tests that read `docsIndex.json` | 4 files, 65 passed |
+> | `pnpm pre-pr` (lint, script contracts, type checks of api, web, shared and docs) | 65 passed, 0 failed, on the final commit |
+> | `npx tsc --noEmit -p .` in `e2e-tests` | 0 errors in the new spec; 3 in files this branch does not touch |
+> | `software-approve-and-deny.spec.ts` on a local stack, joined with newer web work | 3 tests, twice each, 6 of 6 passed. Two checks were added afterwards: the assignment after the first Deny, and no request after Cancel |
+>
+> Tests seen red first: 250 of 615 for the names and texts, 11 of 383 for unlisted software, 3 of 38 after the first review, 73 of 499 after the second.
+
+Not verified, in place of its first two points:
+
+> - The new texts were not looked at in a browser, and not at 390 px.
+> - Two checks of the end-to-end spec were added after its last run: the assignment after the first Deny, and no request after Cancel.
+
+### Corrected sentences of the release note
+
+For technicians, in place of the sentence about Keep removing:
+
+> - **Keep removing** also works where the Default Allowlist decides the devices. If the Default Blocklist decides some devices and the Default Allowlist others, it covers only those of the Default Blocklist. It is refused when it would also install or uninstall anything else.
+
+For technicians, added:
+
+> - If a wider rule still denies an application that you approve, the message says so and names the rule.
