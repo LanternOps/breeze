@@ -69,13 +69,16 @@ describe('PublicInvoiceView — back from the payment page, not confirmed yet', 
     render(<PublicInvoiceView token="t" />);
     const notice = await screen.findByTestId('public-invoice-pending-banner');
     expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
-    expect(notice).toHaveTextContent("You can't pay again while we confirm it");
+    expect(notice).toHaveTextContent("This can take up to 15 minutes. You can't pay again while we confirm it");
 
     fireEvent.click(screen.getByTestId('public-invoice-check-again'));
     await waitFor(() => expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent(/Last checked at .*not confirmed yet/));
-    // A payment that was never finished has a way back to Pay.
-    expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent("If you didn't finish paying, or something is still left to pay, open the invoice again from your email");
+    // That address offers Pay, so only a payment that was never finished is sent there: the
+    // full balance still stands beside a payment that was made and is not booked yet.
     expect(screen.getByTestId('public-invoice-check-result')).toHaveTextContent('contact Example IT');
+    expect(screen.getByTestId('public-invoice-check-result').lastElementChild)
+      .toHaveTextContent(/^Only if you did not finish paying: open the invoice again from your email and pay it there\.$/);
+    expect(notice).not.toHaveTextContent(/left to pay|minute or two/);
     expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
 
     get.mockResolvedValue(ok(paid()));
@@ -187,5 +190,49 @@ describe('PublicInvoiceView — back from the payment page, not confirmed yet', 
     const banner = screen.getByTestId('public-invoice-paid-banner');
     expect(banner).toHaveTextContent('To pay the rest, open the invoice again from your email');
     expect(banner).not.toHaveTextContent('It may take a moment');
+  });
+
+  const autopay = (state: string, over: object = {}) => ({ autopayStatus: { state, amount: '60.00', currency: 'USD', chargeDate: '2026-08-31',
+    fee: null, methodLabel: null, methodType: null, reason: null, paidAt: null, canPayNow: true, ...over } as never });
+  const withDeposit = (over: Partial<PublicInvoiceDetail>) => ({ ...depositPaid(), ...over });
+
+  it.each([
+    ['scheduled', {}, 'will be paid automatically on August 31, 2026'],
+    ['awaiting_notice', { chargeDate: null }, "We'll email you the payment date first"],
+    ['delayed', { reason: 'pending_verification' }, 'once your bank account is verified'],
+    ['retry_scheduled', {}, "We'll try your saved payment method again on August 31, 2026"],
+    ['processing', {}, '$60.00 is being collected'],
+    ['unapplied', {}, "you don't need to pay again"],
+  ])('after a received deposit the rest is paid automatically (%s): says so and asks for nothing', (state, over, text) => {
+    returned('paid=1');
+    render(<PublicInvoiceView token="t" initial={withDeposit(autopay(state, over))} />);
+    expect(screen.getByTestId('invoice-payment-panel')).toHaveTextContent(text);
+    expect(screen.getByTestId('public-invoice-paid-banner')).toHaveTextContent('It is on your invoice now.');
+    expect(document.body.textContent).not.toContain('To pay the rest');
+    expect(screen.queryByTestId('public-invoice-pay')).toBeNull();
+  });
+
+  it('after a received deposit an automatic payment under way without a status asks for nothing', () => {
+    returned('paid=1');
+    render(<PublicInvoiceView token="t" initial={withDeposit({ collectionInProgress: { amount: '60.00' } } as never)} />);
+    expect(screen.getByTestId('invoice-payment-panel')).toHaveTextContent('$60.00 is being collected');
+    expect(document.body.textContent).not.toContain('To pay the rest');
+  });
+
+  it.each([
+    ['skipped', {}], ['failed', {}], ['reversed', {}], ['not_included', {}], ['action_required', {}],
+    ['delayed', { reason: 'on_hold' }], ['delayed', { reason: 'method_not_usable' }],
+  ])('after a received deposit without a planned automatic payment (%s %o) says how to pay the rest', (state, over) => {
+    returned('paid=1');
+    render(<PublicInvoiceView token="t" initial={withDeposit(autopay(state, over))} />);
+    expect(screen.getByTestId('public-invoice-paid-banner')).toHaveTextContent('To pay the rest, open the invoice again from your email');
+    // The button those words point at is not there on this return.
+    expect(document.body.textContent).not.toMatch(/pay (it|this invoice) (below|here|now)/i);
+  });
+
+  it.each([['pending=1', depositPaid], ['paid=1', detail]])('nothing new is booked (%s): the automatic payment stays out of the way', (flag, make) => {
+    returned(flag);
+    render(<PublicInvoiceView token="t" initial={{ ...make(), ...autopay('scheduled') }} />);
+    expect(document.body.textContent).not.toContain('paid automatically');
   });
 });

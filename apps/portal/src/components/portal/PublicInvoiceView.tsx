@@ -50,6 +50,14 @@ function loadFailure(statusCode: number | undefined): LoadFailure {
   return statusCode === 404 || statusCode === 410 ? 'gone' : 'retry';
 }
 
+/** The rest of a part-paid invoice needs nothing from the customer: an automatic payment is
+ *  planned or under way. Every other state asks for a payment or a confirmation. */
+function restPaidAutomatically({ autopayStatus: s, collectionInProgress }: PublicInvoiceDetail): boolean {
+  if (collectionInProgress) return !collectionInProgress.actionRequired;
+  if (s?.state === 'delayed') return s.reason === 'pending_verification';
+  return s != null && ['scheduled', 'awaiting_notice', 'retry_scheduled', 'processing', 'unapplied'].includes(s.state);
+}
+
 export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewProps) {
   const [detail, setDetail] = useState<PublicInvoiceDetail | null>(initial);
   const [failure, setFailure] = useState<LoadFailure | null>(null);
@@ -205,6 +213,9 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
   const arrived = returned && paidBefore != null && cents(invoice.amountPaid) > cents(paidBefore);
   const confirming = returned && !arrived;
   const canPay = payable && !isRefunded && chargeNow != null && !confirming;
+  // A deposit is booked before this page opens with paid=1: what is left may be paid automatically.
+  const partBooked = justPaid && confirming && cents(invoice.amountPaid) > 0;
+  const restIsAutomatic = partBooked && restPaidAutomatically(detail);
   const checkAgain = async () => {
     if (checking) return;
     setChecking(true);
@@ -264,8 +275,9 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       {checked.failed
         ? <p>{`We couldn't check just now (${checkedAt}). Please check again in a moment.`}</p>
         : <p>{`Last checked at ${checkedAt}: ${paymentPending ? 'not confirmed yet' : 'not on the invoice yet'}.`}</p>}
-      {paymentPending && <p>If you didn&apos;t finish paying, or something is still left to pay, open the invoice again from your email and pay it there.</p>}
       <p>{`If it stays like this, contact ${branding.partnerName}.`}</p>
+      {/* That address offers Pay, and a payment that was made can take a while to be booked. */}
+      {paymentPending && <p>Only if you did not finish paying: open the invoice again from your email and pay it there.</p>}
     </div>
   );
 
@@ -284,9 +296,8 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       {(arrived || (justPaid && confirming)) && (
         <Notice tone="success" title="Payment received. Thank you!" data-testid="public-invoice-paid-banner"
           action={confirming && cents(invoice.amountPaid) === 0 ? checkButton : undefined}>
-          {/* A deposit is booked before this page opens: nothing here will change by waiting. */}
-          <p>{arrived ? 'It is on your invoice now.'
-            : cents(invoice.amountPaid) > 0 ? 'To pay the rest, open the invoice again from your email.'
+          <p>{arrived || restIsAutomatic ? 'It is on your invoice now.'
+            : partBooked ? 'To pay the rest, open the invoice again from your email.'
             : 'It may take a moment to show on the invoice.'}</p>
           {confirming && checkResult}
         </Notice>
@@ -294,7 +305,7 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
       {paymentPending && confirming && (
         <Notice tone="primary" title="Thanks! We're still confirming your payment." data-testid="public-invoice-pending-banner"
           action={checkButton}>
-          <p>This usually takes a minute or two. You can&apos;t pay again while we confirm it, so that you don&apos;t pay twice.</p>
+          <p>This can take up to 15 minutes. You can&apos;t pay again while we confirm it, so that you don&apos;t pay twice.</p>
           {checkResult}
         </Notice>
       )}
@@ -312,8 +323,8 @@ export function PublicInvoiceView({ token, initial = null }: PublicInvoiceViewPr
           currency={currency} balance={invoice.balance ?? '0'} dueDate={invoice.dueDate ?? null} status={invoice.status}
           paidAt={invoice.paidAt ?? null} canPay={canPay} onlinePaymentUnavailable={!payable && !isPaid && !isRefunded && !confirming}
           charge={chargeNow ?? { amount: invoice.balance ?? '0', isDeposit: false }}
-          // Not "please pay it below" while the payment that was just made is being confirmed.
-          autopayStatus={confirming ? null : detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
+          // Not "please pay it below" on a return that offers no Pay.
+          autopayStatus={confirming && !restIsAutomatic ? null : detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
           saveOffer={detail.autopay} bankTarget={{ invoiceId: invoice.id, publicToken: token }} bankOffer={detail.bankAutopay}
           collectionInProgress={collectionInProgress} partnerName={branding.partnerName}
           paying={paying} onPay={save => void pay(save)} payTestId="public-invoice-pay" processingTestId="public-invoice-collection-processing"
