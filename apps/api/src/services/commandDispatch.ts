@@ -350,8 +350,10 @@ async function closeUnwantedInstall(
     .where(claim)
     .for('update');
   if (!command) return false;
+  // By the attempt, not by the link: each retry and each return raises it, and a
+  // row whose link is not written still wants its install.
   const isCurrent = row.status === 'pending' && row.windowNextCheckAt === null
-    && row.deviceCommandId === commandId && row.retryCount === attemptOf(command.payload);
+    && row.retryCount === attemptOf(command.payload);
   if (isCurrent && row.cancelRequestedAt === null) return false;
 
   const now = new Date();

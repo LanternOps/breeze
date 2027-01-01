@@ -661,12 +661,14 @@ function cancelPolicyWindowDeployment(params: Parameters<typeof cancelSoftwareDe
  * link to the last command stays until the next start replaces it.
  *
  * A device that was decommissioned or is in another organization is left out:
- * nothing can start on it. The lock on the device holds off both until the
- * commit, and each of them then ends the row that waits.
+ * nothing can start on it. The lock on the device holds off a decommission and a
+ * move until the commit, and each of these two then ends the row that waits. One
+ * that is decommissioned without them ends at the next check of the scheduler.
  */
 function retryPolicyWindowDeployment(params: Parameters<typeof retrySoftwareDeployment>[0]): Promise<SoftwareOpResult> {
   const { orgId, deploymentId: id, audit } = params;
-  const deviceIds = params.payload.deviceIds ?? [];
+  // As the database writes them, each once: `skippedDeviceIds` is compared with its ids.
+  const deviceIds = [...new Set((params.payload.deviceIds ?? []).map((deviceId) => deviceId.toLowerCase()))];
   const named = deviceIds.length > 0 ? { deviceIds } : {};
   return withPolicyWindowLocks(params, { status: 'failed', ...named }, async (deployment, lockedDevices) => {
     const startable = lockedDevices.filter((device) => device.orgId === orgId && device.status !== 'decommissioned');

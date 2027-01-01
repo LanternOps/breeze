@@ -19,6 +19,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const stops = vi.hoisted(() => ({
   settled: [] as Array<string | undefined>,
   fanOuts: [] as Array<{ deviceIds: string[]; deviceRetryCounts?: Record<string, number> }>,
+  /** Before the clean-up of Quick Support takes a device, with nothing of it held. */
+  beforePurge: undefined as ((deviceId: string) => Promise<void>) | undefined,
   /** After the clean-up of Quick Support removed a device, with its locks still held. */
   afterPurge: undefined as ((deviceId: string) => Promise<void>) | undefined,
 }));
@@ -44,6 +46,7 @@ vi.mock('../../services/deviceLifecycle', async (importOriginal) => {
   return {
     ...actual,
     purgeEphemeralDevice: async (...args: Parameters<typeof actual.purgeEphemeralDevice>) => {
+      await stops.beforePurge?.(args[1]);
       const outcome = await actual.purgeEphemeralDevice(...args);
       await stops.afterPurge?.(args[1]);
       return outcome;
@@ -94,6 +97,7 @@ beforeEach(async () => {
   stops.fanOuts = [];
 });
 afterEach(async () => {
+  stops.beforePurge = undefined;
   stops.afterPurge = undefined;
   vi.restoreAllMocks();
   await endOpenPaths();
@@ -445,6 +449,18 @@ describe('a failed push looks at the row again', () => {
     expect((await push(install.commandId)).status).toBe('claimed');
   });
 
+  for (const cancelled of [false, true]) {
+    runDb(`the row does not name the command yet, ${cancelled ? 'and a person cancelled: it is closed' : 'and wants it: back to the queue'}`, async () => {
+      const install = await installOf('queued');
+      const at = await pushed(install.commandId);
+      await setRow(install.resultId, { deviceCommandId: null });
+      if (cancelled) expect(numbers(await cancel(install.deploymentId))).toMatchObject({ late: 1 });
+      await sendFails(install.commandId, at);
+      if (cancelled) await neverAgain(install);
+      else expect(await command(install.commandId)).toMatchObject({ status: 'pending', executedAt: null });
+    });
+  }
+
   for (const status of ['completed', 'failed', 'cancelled'] as const) {
     runDb(`the row has ended meanwhile (${status}): the command is closed and the row stays`, async () => {
       const install = await installOf('queued');
@@ -519,6 +535,13 @@ describe('retry of a policy window deployment', () => {
     expect((await retry(id, [rows[1]!.deviceId])).body).toMatchObject({ retriedDeviceIds: [rows[1]!.deviceId] });
     expect((await result(rows[0]!.resultId)).status).toBe('failed');
     expect(((await retry(id, [])).body.retriedDeviceIds as string[]).sort()).toEqual([rows[0]!.deviceId, rows[2]!.deviceId].sort());
+  });
+
+  runDb('an id in capitals or named twice counts once', async () => {
+    const { id, rows } = await deploy('failed', 'waiting');
+    const [failed, waiting] = rows.map(({ deviceId }) => deviceId) as [string, string];
+    expect((await retry(id, [failed.toUpperCase(), failed, waiting, waiting.toUpperCase()])).body)
+      .toEqual({ retriedDeviceIds: [failed], skippedDeviceIds: [waiting] });
   });
 
   runDb('possible before any device started', async () => {
@@ -776,17 +799,38 @@ describe('a device that another path holds', () => {
     });
   }
 
+  for (const [name, path] of Object.entries(leave)) {
+    runDb(`${name} first, then cancel: both devices are cancelled, one by each`, async () => {
+      const { id, rows } = await deploy('waiting', 'waiting');
+      const [, cancelled] = await oneAfterTheOther(() => path(rows[0]!.deviceId), () => cancel(id));
+      expect(numbers(cancelled)).toMatchObject({ waiting: 1, queued: 0, late: 0 });
+      for (const { resultId } of rows) expect((await result(resultId)).status).toBe('cancelled');
+    });
+
+    runDb(`cancel first, then ${name}: both end and everything is cancelled`, async () => {
+      const { id, rows } = await deploy('waiting', 'queued');
+      const [cancelled] = await oneAfterTheOther(() => ACTIONS.cancel.here(id), () => withSystemDbAccessContext(() => path(rows[0]!.deviceId)));
+      expect(numbers(cancelled)).toMatchObject({ waiting: 1, queued: 1, late: 0 });
+      for (const { resultId } of rows) expect((await result(resultId)).status).toBe('cancelled');
+    });
+  }
+
   // The clean-up of Quick Support removes many devices in one transaction: a
   // device and its rows, then the next device and its rows, in no fixed order.
   describe('the clean-up of Quick Support', () => {
     async function endedSessions(state: PolicyWindowRowState) {
       const { id, rows } = await deploy(state, state, state);
       const [one, two, stays] = rows as [Row, Row, Row];
-      // The one that is removed first has the greater row id, so whoever locks by row id takes the other one first.
-      const ids = { [one.resultId]: 'ffffffff-0000-4000-8000-000000000001', [two.resultId]: '00000000-0000-4000-8000-000000000001' };
+      // The clean-up has no fixed order. The one that it takes first gets the
+      // greater row id, so whoever locks by row id takes the other one first.
+      const ids = ['ffffffff-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001'];
+      stops.beforePurge = async (deviceId) => {
+        stops.beforePurge = undefined;
+        for (const row of deviceId === one.deviceId ? [one, two] : [two, one]) {
+          await setRow(row.resultId, { id: ids.shift()! });
+        }
+      };
       for (const row of [one, two]) {
-        await getTestDb().update(deploymentResults).set({ id: ids[row.resultId]! }).where(eq(deploymentResults.id, row.resultId));
-        row.resultId = ids[row.resultId]!;
         await getTestDb().update(devices).set({ isEphemeral: true }).where(eq(devices.id, row.deviceId));
         await getTestDb().insert(supportSessions).values({
           orgId: first.orgId, createdByUserId: actorId, codeHash: row.resultId, codeExpiresAt: new Date(), hardExpiresAt: new Date(),
@@ -814,7 +858,6 @@ describe('a device that another path holds', () => {
         const cleaning = reapOnce();
         started.push(cleaning);
         await reached;
-        expect(removed).toEqual([one.deviceId]);
         const [running] = await startUntilItWaits(() => run(id));
         open();
         await cleaning;
@@ -822,12 +865,14 @@ describe('a device that another path holds', () => {
         expect(answered.status).toBe(200);
         expect(errors.mock.calls.filter(([text]) => String(text).includes('QuickSupportReaper'))).toEqual([]);
         await gone([one, two]);
+        expect([...removed].sort()).toEqual([one.deviceId, two.deviceId].sort());
         if (name === 'cancel') expect(numbers(answered)).toEqual({ waiting: 0, queued: 1, late: 0, commands: 1 });
         else expect(answered.body).toEqual({ retriedDeviceIds: [stays.deviceId], skippedDeviceIds: [] });
       });
 
       runDb(`${name}, then the clean-up: both end`, async () => {
         const { id, one, two } = await endedSessions(state);
+        stops.beforePurge = undefined; // The action holds the rows then.
         const errors = vi.spyOn(console, 'error');
         const [answered] = await oneAfterTheOther(() => here(id), () => reapOnce());
         expect(answered.status).toBe(200);

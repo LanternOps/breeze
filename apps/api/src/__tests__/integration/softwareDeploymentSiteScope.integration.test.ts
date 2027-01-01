@@ -167,7 +167,7 @@ describe('cancel and retry of a policy window deployment by a person limited to 
   });
 
   for (const action of ['cancel', 'retry'] as const) {
-    runDb(`a device that goes to another site while the ${action} waits is left alone and not counted`, async () => {
+    runDb(`a device that goes to another site while the ${action} waits: 404, and its row is left alone`, async () => {
       const { first } = await seedWindowOrganizations();
       const state = action === 'cancel' ? 'waiting' : 'failed';
       const { deploymentId, rows } = await createPolicyWindowDeployment({ org: first, rows: [state, state] });
