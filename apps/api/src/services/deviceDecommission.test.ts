@@ -14,6 +14,11 @@ vi.mock('./deviceUninstallDrain', () => ({
   queueDeviceUninstall: vi.fn(async () => ({ queued: true, mergedIntoExisting: false })),
 }));
 
+// The locks and the ended rows are proven on real Postgres, in
+// softwareDeploymentDeviceExit.integration.test.ts.
+const { endWaitingRows } = vi.hoisted(() => ({ endWaitingRows: vi.fn(async () => 0) }));
+vi.mock('./softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: endWaitingRows }));
+
 import { decommissionDeviceInTransaction } from './deviceDecommission';
 
 const DEV = '11111111-1111-4111-8111-111111111111';
@@ -79,5 +84,24 @@ describe('decommissionDeviceInTransaction — dynamic group membership (#9933)',
       expect(query.params).toEqual([DEV, 'pending', 'self_uninstall', 'release_containment']);
       expect(query.sql.match(/<>/g)).toHaveLength(2);
     }
+  });
+});
+
+describe('decommissionDeviceInTransaction, order of locks', () => {
+  it('takes the device FOR UPDATE first, then the software deployment rows, before it writes', async () => {
+    const tx = makeTx({ id: DEV, orgId: ORG, status: 'decommissioned' }) as unknown as {
+      execute: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>;
+    };
+    endWaitingRows.mockClear();
+
+    await decommissionDeviceInTransaction(tx as never, { deviceId: DEV, queueUninstall: false, actorUserId: null });
+
+    const firstStatement = new PgDialect().sqlToQuery(tx.execute.mock.calls[0]![0] as SQL);
+    expect(firstStatement.sql).toMatch(/^SELECT id FROM devices WHERE id = \$1 FOR UPDATE$/);
+    expect(firstStatement.params).toEqual([DEV]);
+    expect(endWaitingRows).toHaveBeenCalledExactlyOnceWith(tx, { deviceId: DEV, reason: 'decommissioned' });
+    const at = endWaitingRows.mock.invocationCallOrder[0]!;
+    expect(at).toBeGreaterThan(tx.execute.mock.invocationCallOrder[0]!);
+    expect(at).toBeLessThan(tx.update.mock.invocationCallOrder[0]!);
   });
 });

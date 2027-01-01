@@ -47,15 +47,14 @@ export const commandsHandler: BoundaryHandler = {
   tables: ['device_commands', 'script_executions', 'patch_job_results', 'deployment_results', 'automation_action_results'],
   async run(ctx) {
     await lockWorkstationVerifications(db, ctx.orgId, ctx.deviceId);
+    // Result rows of software installs before their commands (softwareInstallRowLock.ts).
+    const windowRows = await lockPolicyWindowRowsOfDevice(db, ctx.deviceId);
 
     const earlierIncarnation = and(
       eq(deviceCommands.deviceId, ctx.deviceId),
       inArray(deviceCommands.status, [...OPEN_COMMAND_STATUSES]),
       sql`COALESCE(${deviceCommands.deviceIncarnation}, 1) < ${ctx.newIncarnation}`,
     );
-
-    // Before any command (softwareInstallRowLock.ts).
-    const windowRows = await lockPolicyWindowRowsOfDevice(db, ctx.deviceId);
 
     // Read id/type/payload BEFORE the erasing UPDATE: the propagation keys on
     // `payload.executionId` / `payload.runId`, which the erasure strips. The
@@ -87,7 +86,8 @@ export const commandsHandler: BoundaryHandler = {
 
     const cancelledIds = new Set(cancelled.map((row) => row.id));
     // First: what this ends or sends back is then no longer the cancelled command's.
-    await endInstallsOfOldAgent(db, { rows: windowRows, commands: open.filter((row) => cancelledIds.has(row.id)), now: ctx.at });
+    // Not `ctx.at`: that is from before the wait for the rows.
+    await endInstallsOfOldAgent(db, { rows: windowRows, commands: open.filter((row) => cancelledIds.has(row.id)), now: new Date() });
     await propagateCancelledDeviceCommands(
       open
         .filter((row) => cancelledIds.has(row.id))

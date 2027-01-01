@@ -33,6 +33,8 @@ const screenshotMocks = vi.hoisted(() => ({
   listDeviceScreenshotStorageKeys: vi.fn(async (_tx: unknown, _deviceId: string): Promise<string[]> => []),
   removeScreenshotFiles: vi.fn(async (_keys: readonly string[], _context: string) => ({ removed: 0, missing: 0, failed: 0 })),
 }));
+// The row locks are proven on real Postgres, in softwareDeploymentDeviceExit.integration.test.ts.
+vi.mock('../../services/softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: vi.fn(async () => 0), lockRowsOfDevice: vi.fn(async () => []) }));
 vi.mock('../../services/screenshotStorage', () => ({
   listDeviceScreenshotStorageKeys: screenshotMocks.listDeviceScreenshotStorageKeys,
 }));

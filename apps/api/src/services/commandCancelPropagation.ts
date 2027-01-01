@@ -8,7 +8,7 @@ import { applyAutomationActionTerminal } from './automationActionResults';
 import { CommandTypes } from './commandTypes';
 import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
 import {
-  closedAfterSending, isPolicyWindowInstall, policyWindowRowOf, rowOfCommandCondition, wasSentOnce,
+  cancelledAfterSending, closedAfterSending, isPolicyWindowInstall, policyWindowRowOf, rowOfCommandCondition, wasSentOnce,
 } from './softwareDeploymentWaiting';
 import { captureException } from './sentry';
 import { PG_UUID_REGEX } from '../utils/uuid';
@@ -55,6 +55,8 @@ export type DeviceCommandCancelSubject = {
   claimCancelReason?: ClaimCancelReason;
   /** The sentence the claim wrote on the command, for an owning record that shows it (a threat). */
   sentence?: string;
+  /** An install of a `policy_window` deployment that was sent once and given back: its row must not say that the device never received it. */
+  sentOnce?: boolean;
 };
 
 const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
@@ -71,11 +73,13 @@ const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
  * The text a cancelled command leaves on what it owned. A claim-time re-check
  * of the requester names its reason, so the operator reading the run or the
  * deployment sees why; every other cancel keeps the generic text (its reason
- * is on the command's own result).
+ * is on the command's own result). `sentOnce`: see {@link DeviceCommandCancelSubject}.
  */
-export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string {
+export function cancelledMessage(claimCancelReason?: ClaimCancelReason, sentOnce = false): string {
   const text = claimCancelReason ? CLAIM_CANCEL_REASON_TEXT[claimCancelReason] : undefined;
-  return text ? `${CANCELLED_BEFORE_DELIVERY}: ${text} (${claimCancelReason})` : CANCELLED_BEFORE_DELIVERY;
+  const why = text ? `${text} (${claimCancelReason})` : undefined;
+  if (sentOnce) return cancelledAfterSending(why);
+  return why ? `${CANCELLED_BEFORE_DELIVERY}: ${why}` : CANCELLED_BEFORE_DELIVERY;
 }
 
 /**
@@ -109,6 +113,7 @@ export async function propagateCancelledDeviceCommands(
       ...(row.patchCancelReason ? { patchCancelReason: row.patchCancelReason } : {}),
       ...(row.claimCancelReason ? { claimCancelReason: row.claimCancelReason } : {}),
       ...(row.sentence ? { sentence: row.sentence } : {}),
+      ...(row.sentOnce ? { sentOnce: true } : {}),
     });
   }
 }
@@ -233,6 +238,7 @@ export async function cancelDeviceCommands(params: {
         completedAt,
         executor: hookExecutor,
         ...(params.patchCancelReason ? { patchCancelReason: params.patchCancelReason } : {}),
+        ...(sentOnce.includes(subject.id) ? { sentOnce: true } : {}),
       });
     if (!isolateFailures) {
       await run(executor);
@@ -295,10 +301,12 @@ export async function propagateCancelledDeviceCommand(params: {
   claimCancelReason?: ClaimCancelReason;
   /** The sentence the claim wrote on the command (see {@link DeviceCommandCancelSubject}). */
   sentence?: string;
+  /** See {@link DeviceCommandCancelSubject}. */
+  sentOnce?: boolean;
 }): Promise<void> {
   const { commandId, type, payload, completedAt } = params;
   const executor: DbExecutor = params.executor ?? db;
-  const errorMessage = cancelledMessage(params.claimCancelReason);
+  const errorMessage = cancelledMessage(params.claimCancelReason, params.sentOnce);
 
   if (type === 'script') {
     const executionId =

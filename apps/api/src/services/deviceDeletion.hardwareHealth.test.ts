@@ -4,6 +4,7 @@ import type { SQL } from 'drizzle-orm';
 const m=vi.hoisted(()=>({retire:vi.fn(),keys:['collector:storcli','storcli:c0'],order:[] as string[]}));
 vi.mock('./hardwareHealth/retire',()=>({resolveAlertsForRemovedComponents:m.retire}));
 vi.mock('./sentry',()=>({captureMessage:vi.fn()}));
+vi.mock('./softwareDeploymentDeviceExit',()=>({lockRowsOfDevice:vi.fn(async()=>[])}));
 vi.mock('./fixMemory/store',()=>({deleteDeviceFixOutcomes:vi.fn(async()=>({deleted:0,identitiesMarked:0}))}));
 vi.mock('../db/lockTimeout',()=>({tightenLockTimeout:vi.fn(async()=>null),lockTimeoutWasChanged:()=>false}));
 vi.mock('./deviceCascadeTables',()=>({DEVICE_CASCADE_DELETE_PREDICATES:new Map(),DEVICE_DETACH_DEVICE_ID_TABLES:[],DEVICE_LINKED_DEVICE_ID_TABLES:[],DEVICE_LINK_DEPENDENT_COLUMNS:[],getDeviceCascadeDeleteTables:()=>['alerts','device_hardware_components','device_hardware_events','device_hardware_health']}));
@@ -11,6 +12,7 @@ import { deleteDeviceCascade,type DeviceDeletionTx } from './deviceDeletion';
 const dialect=new PgDialect();
 function tx():DeviceDeletionTx{
  return {
+  select:vi.fn(),
   execute:vi.fn(async query=>{
    const text=dialect.sqlToQuery(query as SQL).sql;m.order.push(text);
    if(text.includes('FROM device_hardware_components'))return m.keys.map(component_key=>({component_key}));

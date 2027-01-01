@@ -10,11 +10,12 @@
  * the one this runs in. Never wrap it in `runOutsideDbContext` — the command
  * writes would then commit independently of the status write.
  */
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { db } from '../db';
 import { deviceCommands, devices } from '../db/schema';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { propagateCancelledDeviceCommands } from './commandCancelPropagation';
+import { endWaitingRowsOfDevice } from './softwareDeploymentDeviceExit';
 import { queueDeviceUninstall } from './deviceUninstallDrain';
 import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
 import { assertNoUnresolvedIsolation } from './networkIsolation/lifecycle';
@@ -27,7 +28,14 @@ export async function decommissionDeviceInTransaction(
   input: { deviceId: string; queueUninstall: boolean; actorUserId: string | null },
 ): Promise<{ updated: typeof devices.$inferSelect | undefined; uninstallQueued: boolean }> {
   const { deviceId } = input;
+  // The device first, with the lock that also holds off new work for it: queueing
+  // a command takes a key share of this row.
+  await tx.execute(sql`SELECT id FROM devices WHERE id = ${deviceId} FOR UPDATE`);
   await assertNoUnresolvedIsolation(tx, { deviceId }, 'decommission');
+  // Then its software deployment rows by id, before any command
+  // (softwareInstallRowLock.ts). A row that waits for its maintenance window has
+  // no command and ends here; a queued install ends with its command below.
+  await endWaitingRowsOfDevice(tx, { deviceId, reason: 'decommissioned' });
   // A decommissioned device no longer is what a person admitted (#13824).
   // Before the status write, whose trigger would otherwise end the rows
   // without an audit row; audited after this function's last write.
@@ -74,7 +82,7 @@ export async function decommissionDeviceInTransaction(
     );
 
   const decommissionCancelledAt = new Date();
-  await tx
+  const cancelledIds = new Set((await tx
     .update(deviceCommands)
     .set({
       status: 'cancelled',
@@ -93,14 +101,18 @@ export async function decommissionDeviceInTransaction(
         ne(deviceCommands.type, 'self_uninstall'),
         ne(deviceCommands.type, 'release_containment'),
       ),
-    );
+    )
+    .returning({ id: deviceCommands.id })).map((row) => row.id));
 
   // Terminalise the OWNING records in the same transaction — otherwise a
   // cancelled command strands its script_executions / deployment_results
   // row `pending` forever (the command reaper only scans pending/sent
   // COMMANDS, and this one is already terminal).
+  // Only what the UPDATE changed: a command that a claim took after the read is
+  // with the agent, so its owning record is not "cancelled before delivery". It
+  // ends by the agent's answer or by the reaper.
   await propagateCancelledDeviceCommands(
-    cancelledOnDecommission.map((row) => ({
+    cancelledOnDecommission.filter((row) => cancelledIds.has(row.id)).map((row) => ({
       id: row.id,
       type: row.type,
       payload: row.payload as Record<string, unknown> | null,

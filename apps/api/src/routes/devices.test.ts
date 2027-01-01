@@ -49,6 +49,8 @@ vi.mock('../services', () => ({}));
 // core.ts (decommission handler) imports both terminateDeviceRemoteSessions and
 // TEARDOWN_FAILED (#1283). The mock must export both, or the DELETE /devices/:id
 // path runs the real teardown service and 500s. Mirrors core.decommission.test.ts.
+// The row locks are proven on real Postgres, in softwareDeploymentDeviceExit.integration.test.ts.
+vi.mock('../services/softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: vi.fn(async () => 0), lockRowsOfDevice: vi.fn(async () => []) }));
 vi.mock('../services/remoteSessionTeardown', () => ({
   terminateDeviceRemoteSessions: vi.fn().mockResolvedValue(0),
   TEARDOWN_FAILED: -1,

@@ -16,23 +16,23 @@ import { CommandTypes } from './commandTypes';
 
 type DbExecutor = Pick<typeof db, 'select'>;
 
+/** A result row, as the one that locked it reads it. */
+export interface InstallRow {
+  id: string;
+  status: string;
+  retryCount: number;
+  deviceCommandId: string | null;
+  windowNextCheckAt: Date | null;
+  windowWaitUntil: Date | null;
+  cancelRequestedAt: Date | null;
+}
+
 export type InstallRowLock =
   /** Not a software_install, or no deployment in the payload, or no row. */
   | { kind: 'none' }
   /** Only with `skipLocked`: another transaction holds the row. */
   | { kind: 'busy' }
-  | {
-      kind: 'locked';
-      row: {
-        id: string;
-        status: string;
-        retryCount: number;
-        deviceCommandId: string | null;
-        windowNextCheckAt: Date | null;
-        windowWaitUntil: Date | null;
-        cancelRequestedAt: Date | null;
-      };
-    };
+  | { kind: 'locked'; row: InstallRow };
 
 const NONE: InstallRowLock = { kind: 'none' };
 const BUSY: InstallRowLock = { kind: 'busy' };
@@ -58,7 +58,11 @@ export async function lockInstallRowOfCommand(
   return (await lockInstallRowsOfCommands(tx, [commandId], opts)).get(commandId) ?? NONE;
 }
 
-/** The same for many commands: one statement, `ORDER BY deployment_results.id`. Every given id is in the answer. */
+/**
+ * The same for many commands: one statement, `ORDER BY deployment_results.id`.
+ * Every given id is in the answer, spelled as it was given: an agent may send its
+ * id in upper case, and the database answers in lower case.
+ */
 export async function lockInstallRowsOfCommands(
   tx: DbExecutor,
   commandIds: readonly string[],
@@ -78,23 +82,7 @@ export async function lockInstallRowsOfCommands(
   if (installs.length === 0) return locks;
 
   // The pair, never the deployment alone: a row belongs to the device of the command.
-  const rows = await tx
-    .select({
-      id: deploymentResults.id,
-      deploymentId: deploymentResults.deploymentId,
-      deviceId: deploymentResults.deviceId,
-      status: deploymentResults.status,
-      retryCount: deploymentResults.retryCount,
-      deviceCommandId: deploymentResults.deviceCommandId,
-      windowNextCheckAt: deploymentResults.windowNextCheckAt,
-      windowWaitUntil: deploymentResults.windowWaitUntil,
-      cancelRequestedAt: deploymentResults.cancelRequestedAt,
-    })
-    .from(deploymentResults)
-    .where(rowsOf(installs))
-    // Postgres sorts first, then locks row by row in this order.
-    .orderBy(asc(deploymentResults.id))
-    .for('update', opts.skipLocked ? { skipLocked: true } : {});
+  const rows = await lockInstallRowsWhere(tx, rowsOf(installs), opts);
   const locked = new Map<string, InstallRowLock>();
   for (const { deploymentId, deviceId, ...row } of rows) {
     const key = pairKey(deploymentId, deviceId);
@@ -111,11 +99,37 @@ export async function lockInstallRowsOfCommands(
     for (const { deploymentId, deviceId } of there) locked.set(pairKey(deploymentId, deviceId), BUSY);
   }
 
-  for (const { id, deploymentId, deviceId } of installs) {
-    const lock = locked.get(pairKey(deploymentId, deviceId));
-    if (lock) locks.set(id, lock);
+  const pairOf = new Map(installs.map(({ id, deploymentId, deviceId }) => [id, pairKey(deploymentId, deviceId)]));
+  for (const given of locks.keys()) {
+    const lock = locked.get(pairOf.get(given.toLowerCase()) ?? '');
+    if (lock) locks.set(given, lock);
   }
   return locks;
+}
+
+/** The one statement that locks result rows: those that match `where`, in the order of their ids. */
+export async function lockInstallRowsWhere(
+  tx: DbExecutor,
+  where: SQL | undefined,
+  opts: { skipLocked?: boolean } = {},
+): Promise<Array<InstallRow & { deploymentId: string; deviceId: string }>> {
+  return tx
+    .select({
+      id: deploymentResults.id,
+      deploymentId: deploymentResults.deploymentId,
+      deviceId: deploymentResults.deviceId,
+      status: deploymentResults.status,
+      retryCount: deploymentResults.retryCount,
+      deviceCommandId: deploymentResults.deviceCommandId,
+      windowNextCheckAt: deploymentResults.windowNextCheckAt,
+      windowWaitUntil: deploymentResults.windowWaitUntil,
+      cancelRequestedAt: deploymentResults.cancelRequestedAt,
+    })
+    .from(deploymentResults)
+    .where(where)
+    // Postgres sorts first, then locks row by row in this order.
+    .orderBy(asc(deploymentResults.id))
+    .for('update', opts.skipLocked ? { skipLocked: true } : {});
 }
 
 const pairKey = (deploymentId: string, deviceId: string): string => `${deploymentId}:${deviceId}`;

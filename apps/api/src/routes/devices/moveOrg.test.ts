@@ -42,6 +42,11 @@ vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
   auditEndedAdmissions: vi.fn(),
 }));
 
+// The rows of software deployments are locked and ended against real Postgres
+// in softwareDeploymentDeviceExit.integration.test.ts; only its place is pinned here.
+const { endWaitingRowsMock } = vi.hoisted(() => ({ endWaitingRowsMock: vi.fn(async () => 0) }));
+vi.mock('../../services/softwareDeploymentDeviceExit', () => ({ endWaitingRowsOfDevice: endWaitingRowsMock }));
+
 vi.mock('../../services/businessCalendars/reresolve', () => ({
   reresolveMovedTicketCalendars: vi.fn(async () => 0),
   calendarPatchForOrgMove: vi.fn(async () => ({})),
@@ -201,7 +206,7 @@ vi.mock('../../extensions/tenancyRegistry', () => ({
 }));
 
 import { db } from '../../db';
-import { auditLogs, ticketComments, ticketOutbox, tickets } from '../../db/schema';
+import { auditLogs, deviceCommands, ticketComments, ticketOutbox, tickets } from '../../db/schema';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { disconnect as disconnectAgent } from '../../services/agentRouting';
@@ -314,6 +319,8 @@ let deviceBarrierOrgId: string = SOURCE_ORG;
  * lock-order/audit tests are unaffected; the propagation tests set it.
  */
 let pendingCommandRows: Array<{ id: string; type: string; payload: unknown }> = [];
+/** What the cancel UPDATE changed; null: every row that was read. */
+let changedCommandIds: Array<{ id: string }> | null = null;
 
 /** #5573 W02 — rows the deliverable-pin precondition finds. Empty (unpinned)
  *  for every test but the one that asserts the 409. */
@@ -414,7 +421,9 @@ function rigTransactionSuccess(
             where: vi.fn().mockImplementation((cond: any) => {
               updateWheres.push(cond);
               return {
-                returning: vi.fn().mockImplementation(() => deviceUpdateError
+                returning: vi.fn().mockImplementation(() => table === deviceCommands
+                  ? Promise.resolve(changedCommandIds ?? pendingCommandRows.map(({ id }) => ({ id })))
+                  : deviceUpdateError
                   ? Promise.reject(deviceUpdateError)
                   : Promise.resolve([updatedRow])),
               };
@@ -532,6 +541,7 @@ describe('POST /devices/:id/move-org', () => {
     executeResultFor = null;
     deviceBarrierOrgId = SOURCE_ORG;
     pendingCommandRows = [];
+    changedCommandIds = null;
     pinnedOccurrenceRows = [];
     guardMock.mockReset();
     guardMock.mockResolvedValue(null);
@@ -642,6 +652,19 @@ describe('POST /devices/:id/move-org', () => {
         expect(text).toMatch(/"type"\s*<>/);
         expect(params).toContain('pending');
       }
+    });
+
+    it('leaves the owning record of a command that the UPDATE did not change', async () => {
+      pendingCommandRows = [
+        { id: 'cmd-claimed', type: 'software_install', payload: { deploymentId: 'dep-1' } },
+        { id: 'cmd-queued', type: 'software_install', payload: { deploymentId: 'dep-2' } },
+      ];
+      changedCommandIds = [{ id: 'cmd-queued' }];
+      rigMove();
+      expect((await move()).status).toBe(200);
+      expect(propagateCancelledMock.mock.calls[0]![0]).toEqual([
+        { id: 'cmd-queued', type: 'software_install', payload: { deploymentId: 'dep-2' } },
+      ]);
     });
 
     it('propagates the SELECTED rows to the owning records on the SAME transaction', async () => {
@@ -1829,6 +1852,22 @@ describe('POST /devices/:id/move-org', () => {
         sourceOrgId: SOURCE_ORG,
         transferEnabled: false,
       });
+    });
+
+    it('ends the waiting software deployment rows after the device lock and before the devices UPDATE', async () => {
+      rigMove();
+      const { statements } = rigTransactionSuccess();
+      endWaitingRowsMock.mockImplementationOnce(async () => { statements.push('end waiting rows'); return 0; });
+
+      expect((await postMove()).status).toBe(200);
+
+      const [, input] = endWaitingRowsMock.mock.lastCall as unknown as [unknown, unknown];
+      expect(input).toEqual({ deviceId: DEVICE_ID, reason: 'moved_org' });
+      const at = statements.indexOf('end waiting rows');
+      const lock = statements.findIndex((s) => /^SELECT devices FOR update/i.test(s));
+      expect(lock).toBeGreaterThan(-1);
+      expect(at).toBeGreaterThan(lock);
+      expect(statements.indexOf('UPDATE devices')).toBeGreaterThan(at);
     });
 
     it('#6263 W05: move detaches sweep scans: queued → cancelled, sweep_id NULL, running keeps status with sweep_id NULL; runs before the devices UPDATE', async () => {
