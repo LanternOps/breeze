@@ -59,6 +59,14 @@ BEGIN
     RAISE EXCEPTION 'seed: no organization found';
   END IF;
 
+  -- Partner-wide script (org_id NULL, partner_id set). First of all writes: it
+  -- locks every organization of the partner for the partner export, and a
+  -- transaction that already wrote one organization's rows may not widen its lock.
+  INSERT INTO scripts (org_id, partner_id, name, description, os_types, language, content, timeout_seconds, run_as)
+  VALUES (NULL, v_partner, 'E2E Restart Spooler ' || v_tag, 'Restarts the print spooler', ARRAY['windows'],
+          'powershell', 'Restart-Service -Name Spooler', 60, 'system')
+  RETURNING id INTO v_script_id;
+
   -- Org flag that enables the suggestions surface.
   UPDATE organizations
   SET settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{mlFeatureFlags}',
@@ -79,12 +87,6 @@ BEGIN
           'Synthetic alert for the suggested-fixes e2e.',
           '{"kind":"script_exit_code","scriptId":"e2e","exitCode":1}'::jsonb, now())
   RETURNING id INTO v_alert_id;
-
-  -- Partner-wide script (org_id NULL, partner_id set).
-  INSERT INTO scripts (org_id, partner_id, name, description, os_types, language, content, timeout_seconds, run_as)
-  VALUES (NULL, v_partner, 'E2E Restart Spooler ' || v_tag, 'Restarts the print spooler', ARRAY['windows'],
-          'powershell', 'Restart-Service -Name Spooler', 60, 'system')
-  RETURNING id INTO v_script_id;
 
   -- 1. memory / script target
   INSERT INTO remediation_suggestions (

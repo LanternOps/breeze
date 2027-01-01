@@ -201,7 +201,7 @@ test.describe('Partner settings save model', () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await open('defaults');
       const line = page.getByTestId('partner-settings-line-defaults.defaultEnrollmentDeviceCount');
-      const count = line.locator('button');
+      const count = line.locator('[data-testid^="partner-settings-line-defaults.defaultEnrollmentDeviceCount-"]');
       await expect(count).toBeVisible();
       await count.click();
       const drawer = page.getByTestId('partner-settings-drilldown-drawer');
@@ -215,7 +215,7 @@ test.describe('Partner settings save model', () => {
       await page.setViewportSize({ width: 1920, height: 1080 });
       const panel = page.getByTestId('partner-settings-side-panel');
       await expect(panel).toBeVisible();
-      await line.locator('button').click();
+      await count.click();
       await expect(panel.getByTestId(`partner-settings-drilldown-row-${orgId}`)).toBeVisible();
       await expect(drawer).toHaveCount(0);
     } finally {
