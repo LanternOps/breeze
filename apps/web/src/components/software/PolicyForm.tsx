@@ -157,10 +157,12 @@ export default function PolicyForm({
   useTranslation("policies");
   const needsSoftwareRule = ({ mode, approved, denied }: Pick<PolicyFormValues, "mode" | "approved" | "denied">) => {
     if (executableRuleCount > 0) return false;
-    // While the mode is the stored one, a list that it cannot hold stays too.
+    // While the mode is the stored one, a stored list that it cannot hold stays too.
     const unchanged = policyId !== undefined && mode === defaultValues?.mode;
     const lists = { approved, denied };
-    return !OPPOSITE_RULE_LISTS.some((list) => (unchanged || oppositeListOf(mode) === list) && (lists[list]?.length ?? 0) > 0);
+    return !OPPOSITE_RULE_LISTS.some(
+      (list) => ((oppositeListOf(mode) === list ? lists[list] : unchanged ? defaultValues?.[list] : undefined)?.length ?? 0) > 0,
+    );
   };
   const form = useForm<PolicyFormValues>({
     // Judged on the values of that moment: what the policy needs follows its mode and lists.
@@ -195,8 +197,6 @@ export default function PolicyForm({
     handleSubmit,
     control,
     watch,
-    getValues,
-    setValue,
     setError,
     formState: { errors, isSubmitting, isDirty },
   } = form;
@@ -205,21 +205,23 @@ export default function PolicyForm({
     name: "software",
   });
   const { container: softwareRows, focusRule } = useRuleRowFocus<HTMLDivElement>();
-  const [permittedCleared, setPermittedCleared] = useState(false);
   const watchMode = watch("mode");
   const modeChanged = policyId !== undefined && watchMode !== defaultValues?.mode;
   const oppositeList = oppositeListOf(watchMode);
   const softwareRuleNeeded = needsSoftwareRule({ mode: watchMode, approved: watch("approved"), denied: watch("denied") });
   const counts = { approved: namedRows(watch("approved")), denied: namedRows(watch("denied")) };
   // Of a list that the mode cannot hold: an older server can have left one
-  // behind, which stays. Under a mode chosen here it goes with the save.
-  const otherLists = OPPOSITE_RULE_LISTS.filter((list) => list !== oppositeList && counts[list] > 0);
-  const keptLists = policyId !== undefined && !modeChanged ? otherLists : [];
-  const droppedLists = keptLists.length > 0 ? [] : otherLists;
+  // behind, which stays. Under a mode chosen here it goes with the save, and so
+  // do the titles that were typed while another mode was chosen.
+  const otherLists = OPPOSITE_RULE_LISTS.filter((list) => list !== oppositeList);
+  const stays = (list: OppositeRuleList) => (policyId !== undefined && !modeChanged ? namedRows(defaultValues?.[list]) : 0);
+  const keptLists = otherLists.filter((list) => stays(list) > 0);
+  const dropped = (list: OppositeRuleList) => counts[list] - stays(list);
+  const droppedLists = otherLists.filter((list) => dropped(list) > 0);
   const droppedLines = droppedLists.map((list) =>
     i18n.t(
       /* i18n-dynamic */ list === "approved" ? "policies:software.oppositeRules.dropsApproved" : "policies:software.oppositeRules.dropsDenied",
-      { count: counts[list], formatted: formatNumber(counts[list]) },
+      { count: dropped(list), formatted: formatNumber(dropped(list)) },
     ),
   );
   /** A save that waits for a yes, because the new mode cannot hold some titles. */
@@ -246,6 +248,7 @@ export default function PolicyForm({
       (watchMode === "allowlist" && (!watchAllowUnknown || (watch("denied")?.length ?? 0) > 0)));
   const showAutoUninstallError = !!autoUninstallError && !!watchAutoUninstall;
   const watchSoftware = watch("software");
+  const permittedCleared = watchMode !== "allowlist" && watchSoftware.some((rule) => rule?.permittedOnly);
   const catalogOptions = (linked?: string) => [
     ...(linked && !catalogItems.some((item) => item.id === linked)
       ? [{ id: linked, label: i18n.t("policies:software.policyForm.catalogLinkNotListed") }]
@@ -319,14 +322,20 @@ export default function PolicyForm({
     <>
     <form
       onSubmit={handleSubmit(
-        async (values) => {
+        async (edited) => {
+          // "Permitted, not required" only exists on allowlist rules. The form
+          // keeps it, for when the earlier mode is chosen again.
+          const values = edited.mode === "allowlist"
+            ? edited
+            : { ...edited, software: edited.software.map((rule) => ({ ...rule, permittedOnly: undefined })) };
           if (droppedLists.length > 0) setDropping(values);
           else await onSubmit?.(values);
         },
         (invalid) => {
           // The first field that is wrong gets the focus; a row can be on another page.
           if (!oppositeList || invalid.name || invalid.software) return;
-          const index = Array.from(invalid[oppositeList] ?? []).findIndex(Boolean);
+          const rowErrors = invalid[oppositeList];
+          const index = Array.isArray(rowErrors) ? rowErrors.findIndex(Boolean) : -1;
           if (index >= 0) setRevealed({ list: oppositeList, index });
         },
       )}
@@ -403,22 +412,8 @@ export default function PolicyForm({
             aria-describedby={droppedLists.length > 0 ? "policy-mode-drops-note" : undefined}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register("mode", {
-              onChange: (event: { target: { value: string } }) => {
-                if (event.target.value === "allowlist") {
-                  setPermittedCleared(false);
-                  return;
-                }
-                // "Permitted, not required" only exists on allowlist rules.
-                const rules = getValues("software") ?? [];
-                let cleared = false;
-                rules.forEach((rule, i) => {
-                  if (rule?.permittedOnly) {
-                    cleared = true;
-                    setValue(`software.${i}.permittedOnly`, false);
-                  }
-                });
-                setPermittedCleared(cleared);
-              },
+              // An earlier refusal does not take the focus from the next choice.
+              onChange: () => setRevealed(null),
             })}
           >
             <option value="blocklist">
@@ -539,7 +534,7 @@ export default function PolicyForm({
           </div>
         )}
 
-        {permittedCleared && watchMode !== "allowlist" && (
+        {permittedCleared && (
           <p
             className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
             data-testid="policy-permitted-cleared-note"
@@ -568,7 +563,7 @@ export default function PolicyForm({
           <p key={list} className="text-xs text-muted-foreground" data-testid={`policy-${list}-rules-note`}>
             {i18n.t(
               /* i18n-dynamic */ list === "approved" ? "policies:software.policyForm.approvedRulesKept" : "policies:software.policyForm.deniedRulesKept",
-              { count: counts[list] },
+              { count: stays(list) },
             )}
           </p>
         ))}

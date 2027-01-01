@@ -217,6 +217,11 @@ describe("PolicyForm: approved and denied titles", () => {
       expect(nameOf("approved", 0)).toBeDisabled();
       expect(screen.queryByTestId("policy-approved-add")).toBeNull();
       expect(screen.queryByTestId("policy-approved-remove-0")).toBeNull();
+      fireEvent.click(screen.getByTestId("policy-approved-pager-next"));
+      expect(nameOf("approved", 25)).toHaveValue("Title 25");
+      fireEvent.change(screen.getByTestId("policy-approved-search"), { target: { value: "title 59" } });
+      expect(rows("approved")).toHaveLength(1);
+      expect(nameOf("approved", 59)).toHaveValue("Title 59");
     });
   });
 
@@ -232,6 +237,27 @@ describe("PolicyForm: approved and denied titles", () => {
       // Any change of the row answers it.
       fireEvent.change(within(row).getByPlaceholderText("Vendor"), { target: { value: "Other" } });
       await waitFor(() => expect(row).not.toHaveTextContent("Requires it."));
+    });
+
+    it("moves with its row when an earlier one is taken out", async () => {
+      const { rerender } = renderForm({ mode: "allowlist", denied: titles(3) });
+      act(() => rerender({ ruleRefusal: { list: "denied", index: 2, message: "Requires it." } }));
+      await waitFor(() => expect(nameOf("denied", 2)).toHaveFocus());
+      fireEvent.click(removeOf("denied", 0));
+      expect(screen.getByTestId("policy-denied-row-1")).toHaveTextContent("Requires it.");
+      expect(nameOf("denied", 1)).toHaveValue("Title 2");
+      expect(screen.getByTestId("policy-denied-row-0")).not.toHaveTextContent("Requires it.");
+    });
+
+    it("does not take the focus again when the mode is changed later", async () => {
+      const { rerender } = renderForm({ mode: "allowlist", denied: titles(3) });
+      act(() => rerender({ ruleRefusal: { list: "denied", index: 1, message: "Requires it." } }));
+      await waitFor(() => expect(nameOf("denied", 1)).toHaveFocus());
+      screen.getByLabelText("Mode").focus();
+      setMode("blocklist");
+      setMode("allowlist");
+      await act(async () => {});
+      expect(screen.getByLabelText("Mode")).toHaveFocus();
     });
   });
 
@@ -258,6 +284,43 @@ describe("PolicyForm: approved and denied titles", () => {
       fireEvent.click(await screen.findByTestId("policy-mode-drops-confirm"));
       await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
       expect(onSubmit.mock.calls[0]![0].mode).toBe("allowlist");
+    });
+
+    it("titles typed under another mode are not said to stay once the stored mode is back", async () => {
+      const { onSubmit } = renderForm({ mode: "blocklist" });
+      setMode("allowlist");
+      fireEvent.click(screen.getByTestId("policy-denied-add"));
+      fireEvent.change(nameOf("denied", 0), { target: { value: "Torrent" } });
+      setMode("blocklist");
+      expect(screen.queryByTestId("policy-denied-rules-note")).toBeNull();
+      expect(screen.getByTestId("policy-mode-drops-note")).toHaveTextContent("1 denied title cannot be kept in this mode.");
+      submit();
+      fireEvent.click(await screen.findByTestId("policy-mode-drops-confirm"));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    });
+
+    it("titles typed under another mode do not stand in for the software rule", async () => {
+      const { onSubmit } = renderForm({ mode: "blocklist", software: [], approved: titles(1) });
+      setMode("allowlist");
+      fireEvent.click(screen.getByTestId("policy-denied-add"));
+      fireEvent.change(nameOf("denied", 0), { target: { value: "Torrent" } });
+      setMode("blocklist");
+      fireEvent.click(removeOf("approved", 0));
+      submit();
+      expect(await screen.findByText("At least one software rule is required")).toBeInTheDocument();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('the earlier mode brings "Permitted, not required" back too', async () => {
+      const { onSubmit } = renderForm({ mode: "allowlist", software: [{ name: "Zoom", permittedOnly: true }], denied: titles(1) });
+      setMode("audit");
+      expect(screen.getByTestId("policy-permitted-cleared-note")).toBeInTheDocument();
+      setMode("allowlist");
+      expect(screen.queryByTestId("policy-permitted-cleared-note")).toBeNull();
+      expect(screen.getByTestId("policy-rule-permitted-0")).toBeChecked();
+      submit();
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(onSubmit.mock.calls[0]![0].software[0].permittedOnly).toBe(true);
     });
 
     it("an unfinished row of the list that is left does not stop the save", async () => {
@@ -294,6 +357,13 @@ describe("PolicyForm: approved and denied titles", () => {
       expect(await screen.findByText("At least one software rule is required")).toBeInTheDocument();
       expect(onSubmit).not.toHaveBeenCalled();
     });
+  });
+
+  it("a policy without such titles offers every mode and has no note", () => {
+    renderForm({ mode: "blocklist" });
+    for (const name of ["Blocklist", "Allowlist", "Audit Only"]) expect(screen.getByRole("option", { name })).toBeEnabled();
+    for (const note of ["policy-approved-rules-note", "policy-denied-rules-note", "policy-mode-drops-note"])
+      expect(screen.queryByTestId(note)).toBeNull();
   });
 
   it("a list that an older server left under another mode is named, and not edited", async () => {

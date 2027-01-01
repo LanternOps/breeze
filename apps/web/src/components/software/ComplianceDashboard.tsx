@@ -476,6 +476,9 @@ export default function ComplianceDashboard({
     return undefined;
   };
 
+  const createFormKey = `create-${prefillNonce}`;
+  // The form of a new policy that stays open once the policy is stored: it is not built again.
+  const [createdFormKey, setCreatedFormKey] = useState<string | null>(null);
   // The refusal the open form shows at Auto-uninstall.
   const [autoUninstallError, setAutoUninstallError] = useState<string | null>(null);
   // The refusal the open form shows at one of its rows.
@@ -521,7 +524,8 @@ export default function ComplianceDashboard({
     // An edit sends only what the person changed: the server keeps a list that
     // the request leaves out, as it is stored (#15440).
     const before = isEdit ? { mode: selectedPolicy.mode, ...policyToFormDefaults(selectedPolicy) } : null;
-    const { mode, rules } = rulesToSave(before, values);
+    const replaced = stored ? { mode: stored.mode, ...policyToFormDefaults(stored) } : before;
+    const { mode, rules } = rulesToSave(before, values, replaced);
     const body = {
       name: values.name,
       // The server keeps the stored text when this is left out, so an edit
@@ -575,7 +579,7 @@ export default function ComplianceDashboard({
         ),
         friendly: (code, _message, refused) => armInstallFriendly(code) ?? listRefusalMessage(code, refused, refusalOrg),
       });
-      if (answer?.data && answerLacksTitles(rules, answer.data.rules)) storedWithout = answer.data;
+      if (answer?.data && answerLacksTitles(rules, replaced, values.mode, answer.data.rules)) storedWithout = answer.data;
       showToast(
         storedWithout
           ? { type: "warning", message: i18n.t("policies:software.oppositeRules.savedWithout") }
@@ -605,8 +609,12 @@ export default function ComplianceDashboard({
     if (isEdit && readById.has(selectedPolicy.id)) remember(selectedPolicy.id, { ...selectedPolicy, name: values.name });
     if (shown === newestPress.current) {
       // The titles that were not stored stay in the form for another try.
-      if (isEdit && storedWithout) setSelectedPolicy(storedWithout);
-      else closeModal();
+      // A new policy is stored by then: the same form goes on as its editor.
+      if (storedWithout) {
+        if (!isEdit) setCreatedFormKey(createFormKey);
+        setSelectedPolicy(storedWithout);
+        setModalMode("edit");
+      } else closeModal();
     }
     // refresh() surfaces its own failures via setError()'s banner and does not
     // rethrow, so this catch is belt-and-braces rather than the operative error
@@ -773,6 +781,7 @@ export default function ComplianceDashboard({
     setFormDirty(false);
     setModalMode("closed");
     setSelectedPolicy(null);
+    setCreatedFormKey(null);
     setAutoUninstallError(null);
     setRuleRefusal(null);
     setChangedMeanwhile(null);
@@ -1158,8 +1167,8 @@ export default function ComplianceDashboard({
                 onDirtyChange={setFormDirty}
                 key={
                   modalMode === "create"
-                    ? `create-${prefillNonce}`
-                    : (selectedPolicy?.id ?? "create")
+                    ? createFormKey
+                    : (createdFormKey ?? selectedPolicy?.id ?? "create")
                 }
                 onSubmit={(values) => handleFormSubmit(values)}
                 onCancel={requestClose}

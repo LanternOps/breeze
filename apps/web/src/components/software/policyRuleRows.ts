@@ -90,25 +90,34 @@ export type SentRules = Partial<Record<SoftwareRuleList, ReturnType<typeof rowsT
  * with it, null for a new one. The server keeps a list that a request leaves
  * out, so only an edited one is sent (#15440). Another mode gives every list
  * another meaning: then each one that the policy has goes, and an empty one
- * clears what the new mode cannot hold.
+ * clears what the new mode cannot hold. `replaced` is the version that the save
+ * overwrites: when somebody else gave it another mode, its lists mean something
+ * else too, so none of them may stay beside an edited one.
  */
-export function rulesToSave(before: RuleLists | null, values: RuleLists): { mode?: SoftwarePolicyRuleMode; rules?: SentRules } {
+export function rulesToSave(
+  before: RuleLists | null,
+  values: RuleLists,
+  replaced: RuleLists | null = before,
+): { mode?: SoftwarePolicyRuleMode; rules?: SentRules } {
   const { mode } = values;
-  const modeChanged = before?.mode !== mode;
+  const held = (list: SoftwareRuleList) => list === "software" || oppositeListOf(mode) === list;
+  const editedList = (list: SoftwareRuleList) =>
+    held(list) &&
+    JSON.stringify(rowsToSend(values[list] ?? [], list, mode)) !== JSON.stringify(rowsToSend(before?.[list] ?? [], list, mode));
+  const allowUnknownEdited = mode === "allowlist" && values.allowUnknown !== before?.allowUnknown;
+  const replacesOtherMode = replaced?.mode !== mode;
+  const everyList =
+    before?.mode !== mode || (replacesOtherMode && (allowUnknownEdited || SOFTWARE_RULE_LISTS.some(editedList)));
   const rules: SentRules = {};
   for (const list of SOFTWARE_RULE_LISTS) {
-    const held = list === "software" || oppositeListOf(mode) === list;
-    const rows = held ? rowsToSend(values[list] ?? [], list, mode) : [];
-    const had = before?.[list] ?? [];
-    const send = modeChanged
-      ? list === "software" || rows.length > 0 || had.length > 0
-      : held && JSON.stringify(rows) !== JSON.stringify(rowsToSend(had, list, mode));
-    if (send) rules[list] = rows;
+    const rows = held(list) ? rowsToSend(values[list] ?? [], list, mode) : [];
+    const had = (before?.[list]?.length ?? 0) > 0 || (replacesOtherMode && (replaced?.[list]?.length ?? 0) > 0);
+    if (everyList ? list === "software" || rows.length > 0 || had : editedList(list)) rules[list] = rows;
   }
   // The mode goes with the lists, because it says what they mean.
   const listsEdited = Object.keys(rules).length > 0;
   // The server reads `allowUnknown` as off when it is missing beside new software rules.
-  if (mode === "allowlist" && (rules.software || values.allowUnknown !== before?.allowUnknown)) {
+  if (mode === "allowlist" && (rules.software || allowUnknownEdited)) {
     rules.allowUnknown = values.allowUnknown;
   }
   return {
@@ -117,17 +126,36 @@ export function rulesToSave(before: RuleLists | null, values: RuleLists): { mode
   };
 }
 
-/** True when the answer shows the stored rules without titles that were sent: an older server drops them unsaid. */
-export function answerLacksTitles(sent: SentRules | undefined, answered: unknown): boolean {
-  if (!sent || !answered || typeof answered !== "object") return false;
-  return OPPOSITE_RULE_LISTS.some((list) => {
-    const stored = (answered as Record<string, unknown>)[list];
-    return (sent[list]?.length ?? 0) > 0 && !(Array.isArray(stored) && stored.length > 0);
-  });
+/**
+ * True when the answer shows the stored rules without titles that were sent, or
+ * that were stored and not sent: an older server drops them unsaid.
+ */
+export function answerLacksTitles(
+  sent: SentRules | undefined,
+  replaced: RuleLists | null,
+  mode: SoftwarePolicyRuleMode,
+  answered: unknown,
+): boolean {
+  const list = oppositeListOf(mode);
+  if (!list || !answered || typeof answered !== "object") return false;
+  const expected = sent?.[list] ?? (replaced?.mode === mode ? replaced[list] : undefined);
+  const stored = (answered as Record<string, unknown>)[list];
+  return (expected?.length ?? 0) > 0 && !(Array.isArray(stored) && stored.length > 0);
 }
 
 /** A refusal that belongs to one row of a list. */
 export type RuleRefusal = { list: OppositeRuleList; index: number; message: string };
+
+/** What a rule matches: the server calls a rule new when this differs, not when a reason does. */
+const identityOf = (rule: ReturnType<typeof rowsToSend>[number]) =>
+  JSON.stringify([
+    rule.name.trim().toLowerCase(),
+    (rule.vendor ?? "").trim().toLowerCase(),
+    (rule.minVersion ?? "").trim(),
+    (rule.maxVersion ?? "").trim(),
+    rule.catalogId ?? "",
+    rule.literalName === true,
+  ]);
 
 /** The server cannot take a new entry of the list: it is too old, or another one still is. */
 const NEW_ENTRY_REFUSED: readonly string[] = [ERROR_CODES.SOFTWARE_ANSWER_NOT_STORABLE, "SOFTWARE_LIST_ANSWERS_NOT_READY"];
@@ -146,8 +174,8 @@ export function refusedRow(
   const list = oppositeListOf(values.mode);
   if (!list || !code) return null;
   const sent = rowsToSend(values[list] ?? [], list, values.mode);
-  const known = new Set(rowsToSend(before?.[list] ?? [], list, values.mode).map((rule) => JSON.stringify(rule)));
-  const fresh = sent.map((rule) => !known.has(JSON.stringify(rule)));
+  const known = new Set(rowsToSend(before?.[list] ?? [], list, values.mode).map(identityOf));
+  const fresh = sent.map((rule) => !known.has(identityOf(rule)));
   let index = -1;
   if (code === ERROR_CODES.SOFTWARE_TITLE_REQUIRED) {
     const said = text((body as { error?: unknown } | null)?.error);

@@ -18,10 +18,10 @@ describe("softwarePolicyChanges: the denied titles of an allowlist", () => {
     ["Auto-uninstall on a strict list without denials", { denied: [] }, { autoUninstall: true }, "notListed"],
     ["a denial without a switch", { denied: [PLAIN], allowUnknown: true }, {}, null],
     ["Auto-uninstall, nothing denied, unknown software allowed", { denied: [], allowUnknown: true }, { autoUninstall: true }, null],
-  ] as const)(
+  ] as Array<[string, NonNullable<SoftwarePolicyRules["rules"]>, { autoUninstall?: boolean }, string | null]>)(
     "an armed denial on an allowlist counts as something the policy uninstalls by itself: %s",
     (_name, rules, options, uninstalls) => {
-      expect(allowlist({ software: [{}], ...rules } as SoftwarePolicyRules["rules"], options).uninstalls).toBe(uninstalls);
+      expect(allowlist({ software: [{}], ...rules }, options).uninstalls).toBe(uninstalls);
     },
   );
 

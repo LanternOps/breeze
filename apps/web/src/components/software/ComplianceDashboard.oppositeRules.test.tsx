@@ -56,11 +56,14 @@ const policy = (mode: string, rules: Record<string, unknown>) => ({ ...base, mod
 type Stored = ReturnType<typeof policy>;
 
 let answer: (body: Record<string, unknown>) => Response;
+/** What the server holds now: another person can have changed it. */
+let onServer: Stored;
 async function openEditor(stored: Stored) {
+  onServer = stored;
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === "PATCH" || init?.method === "POST")
       return Promise.resolve(answer(JSON.parse(init.body as string)));
-    if (url === "/software-policies/pol-1") return Promise.resolve(json({ data: stored }));
+    if (url === "/software-policies/pol-1") return Promise.resolve(json({ data: onServer }));
     if (url.startsWith("/software-policies/compliance/overview"))
       return Promise.resolve(json({ total: 0, compliant: 0, violations: 0, unknown: 0 }));
     if (url.startsWith("/software-policies?")) return Promise.resolve(json({ data: [stored] }));
@@ -190,6 +193,65 @@ describe("ComplianceDashboard: approved and denied titles", () => {
     });
   });
 
+  it("titles that an older server left under another mode go untouched when something else is edited", async () => {
+    await openEditor(policy("blocklist", { software: [{ name: "Zoom" }], denied: [{ name: "Torrent" }] }));
+    type(screen.getAllByPlaceholderText("Reason")[0]!, "x");
+    const body = await saved();
+    expect(body.mode).toBe("blocklist");
+    expect(body.rules).toEqual({ software: [{ name: "Zoom", reason: "x" }] });
+  });
+
+  describe('"Save anyway" over a version of another mode', () => {
+    const newer = (mode: string, rules: Record<string, unknown>) => ({ ...policy(mode, rules), updatedAt: "2026-12-02T08:00:00.000Z" });
+    const saveAnyway = async () => {
+      save();
+      fireEvent.click(await screen.findByTestId("software-policy-save-anyway"));
+      await waitFor(() => expect(sentBodies()).toHaveLength(1));
+      return sentBodies()[0]!;
+    };
+
+    it("sends every list, so that none of the other version's rules changes its meaning", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Torrent" }] }));
+      onServer = newer("allowlist", { software: [{ name: "Zoom" }, { name: "Chrome" }] });
+      add("approved", "Slack");
+      expect(await saveAnyway()).toMatchObject({ mode: "blocklist", rules: { software: [{ name: "Torrent" }], approved: [{ name: "Slack" }] } });
+    });
+
+    it("the other way round, and clears the list that this mode cannot hold", async () => {
+      await openEditor(policy("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Torrent" }] }));
+      onServer = newer("blocklist", { software: [{ name: "Games" }], approved: [{ name: "Slack" }] });
+      type(field("denied", 0, "Reason"), "x");
+      const body = await saveAnyway();
+      expect(body.mode).toBe("allowlist");
+      expect(body.rules).toEqual({ software: [{ name: "Zoom" }], allowUnknown: false, approved: [], denied: [{ name: "Torrent", reason: "x" }] });
+    });
+
+    it('"Allow unknown software" alone sends every list too', async () => {
+      await openEditor(policy("allowlist", { software: [{ name: "Zoom" }] }));
+      onServer = newer("blocklist", { software: [{ name: "Games" }] });
+      fireEvent.click(screen.getByLabelText(/Allow unknown software/));
+      const body = await saveAnyway();
+      expect(body.mode).toBe("allowlist");
+      expect(body.rules).toEqual({ software: [{ name: "Zoom" }], allowUnknown: true });
+    });
+
+    it("a new name leaves the other version's rules and mode alone", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Torrent" }] }));
+      onServer = newer("allowlist", { software: [{ name: "Zoom" }], denied: [{ name: "Games" }] });
+      type(screen.getByLabelText("Policy Name"), "Renamed");
+      const body = await saveAnyway();
+      expect(body).not.toHaveProperty("mode");
+      expect(body).not.toHaveProperty("rules");
+    });
+
+    it("under the same mode, a list that was not edited here keeps the newer titles", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Torrent" }], approved: [{ name: "Slack" }] }));
+      onServer = newer("blocklist", { software: [{ name: "Torrent" }], approved: [{ name: "Slack" }, { name: "Notion" }] });
+      type(screen.getAllByPlaceholderText("Reason")[0]!, "x");
+      expect(Object.keys((await saveAnyway()).rules!)).toEqual(["software"]);
+    });
+  });
+
   describe("the server's refusals stand at the row", () => {
     const REQUIRED = {
       code: "SOFTWARE_TITLE_REQUIRED",
@@ -218,6 +280,16 @@ describe("ComplianceDashboard: approved and denied titles", () => {
       answer = (body) => json({ data: { ...base, ...body } });
       save();
       await waitFor(() => expect(screen.queryByText("Edit Software Policy")).not.toBeInTheDocument());
+    });
+
+    it("is not at a row where only the reason changed", async () => {
+      answer = () => json(NOT_READY, 409);
+      await openEditor(stored);
+      type(field("denied", 0, "Reason"), "x");
+      add("denied", "New");
+      await saved();
+      await waitFor(() => expect(field("denied", 2, "Software name *")).toHaveFocus());
+      expect(field("denied", 0, "Software name *")).not.toHaveAttribute("aria-invalid", "true");
     });
 
     it("an allow rule that now requires a stored denial: at that denial", async () => {
@@ -249,6 +321,44 @@ describe("ComplianceDashboard: approved and denied titles", () => {
       );
       expect(showToast).toHaveBeenCalledTimes(1);
       expect(field("approved", 0, "Software name *")).toHaveValue("Slack");
+
+      // The next save sends them again.
+      onServer = policy("blocklist", { software: [{ name: "Zoom" }], allowUnknown: false });
+      answer = (body) => json({ data: { ...base, ...body } });
+      expect((await saved()).rules).toEqual({ approved: [{ name: "Slack" }] });
+      await waitFor(() => expect(screen.queryByText("Edit Software Policy")).not.toBeInTheDocument());
+    });
+
+    it("is said for stored titles that an edit of the other list lost", async () => {
+      answer = () => json({ data: { ...base, mode: "blocklist", rules: { software: [{ name: "Zoom", reason: "x" }] } } });
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }], approved: [{ name: "Slack" }] }));
+      type(screen.getAllByPlaceholderText("Reason")[0]!, "x");
+      await saved();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })));
+      onServer = policy("blocklist", { software: [{ name: "Zoom", reason: "x" }] });
+      answer = (body) => json({ data: { ...base, ...body } });
+      expect((await saved()).rules).toEqual({ approved: [{ name: "Slack" }] });
+    });
+
+    it("a new policy stays open as the stored one, with its titles, and is not created twice", async () => {
+      await openEditor(policy("blocklist", { software: [{ name: "Zoom" }] }));
+      fireEvent.click(screen.getByText("Cancel", { selector: "button" }));
+      fireEvent.click(screen.getByText("Create Policy", { selector: "button" }));
+      type(await screen.findByLabelText("Policy Name"), "New");
+      type(screen.getAllByPlaceholderText("Software name *")[0]!, "Zoom");
+      add("approved", "Slack");
+      const created = policy("blocklist", { software: [{ name: "Zoom" }] });
+      answer = () => json({ data: created });
+      fireEvent.click(screen.getByText("Create Policy", { selector: 'button[type="submit"]' }));
+      expect(await screen.findByText("Edit Software Policy")).toBeInTheDocument();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
+      expect(screen.getByLabelText("Policy Name")).toHaveValue("New");
+      expect(field("approved", 0, "Software name *")).toHaveValue("Slack");
+      onServer = created;
+      answer = (body) => json({ data: { ...base, ...body } });
+      expect((await saved()).rules).toEqual({ approved: [{ name: "Slack" }] });
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
     });
   });
 
