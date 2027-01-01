@@ -16,6 +16,13 @@ describe('dashboard page failure state', () => {
   });
 });
 
+describe('dashboard page links', () => {
+  it('hands over the switches of this company, which decide which rows are links', () => {
+    expect(pageSource).toContain('const branding = await loadPortalBranding(Astro.request);');
+    expect(pageSource).toContain('branding={branding}');
+  });
+});
+
 describe('dashboard page visibility gate', () => {
   it('bounces a dashboard the MSP switched off instead of reporting a load failure', () => {
     // #4932 — DashboardUnavailable is the concierge state for a page that
@@ -52,7 +59,7 @@ describe('dashboard page agreements card', () => {
   it('hands the agreements read to DashboardTiles, which places the card under the heading (success branch only)', () => {
     // DashboardTiles renders the card between the page heading and the tiles and
     // counts signable agreements in its awaiting-you line (DashboardTiles.test.tsx).
-    expect(pageSource).toContain('<DashboardTiles dashboard={response.data} agreements={agreements} />');
+    expect(pageSource).toContain('<DashboardTiles dashboard={response.data} agreements={agreements} branding={branding} />');
     expect(pageSource).not.toContain('<AgreementsAwaitingSignature');
   });
 });
