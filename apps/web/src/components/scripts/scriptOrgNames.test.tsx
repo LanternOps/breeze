@@ -1,6 +1,6 @@
 /** Whose script a row is: by the name of the organization, which opens its record. */
 import '@/lib/i18n';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 
@@ -13,6 +13,7 @@ vi.mock('@/lib/authScope', () => {
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import ScriptList, { type Script } from './ScriptList';
+import { ScriptScope } from './ScriptScope';
 import { scriptRunColumns } from './scriptRunColumns';
 import type { ScriptExecution } from './scriptRun';
 
@@ -51,6 +52,17 @@ describe('the list of scripts', () => {
     const row = within(await screen.findByTestId('script-table-row-s1'));
     expect(row.getByTestId('scope-badge')).toHaveTextContent('Acme Dental');
     expect(row.queryByRole('link', { name: 'Acme Dental' })).toBeNull();
+  });
+});
+
+describe('before the names of the organizations are read', () => {
+  it('the badge is text, and becomes the link once the name is known', () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false } as never);
+    render(<ScriptScope orgId="org-1" partnerId={null} isSystem={false} />);
+    expect(screen.getByTestId('scope-badge')).toHaveTextContent('Organization');
+    expect(screen.queryByRole('link')).toBeNull();
+    act(() => orgs(null));
+    expect(screen.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', '/organizations/org-1');
   });
 });
 
